@@ -23,8 +23,8 @@ use crate::movers::{DoorBlocker, MoverSystem};
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
-use fio_math::DVec3;
 use fio_logic::{register_all_input_handlers, IoHost, IoManager};
+use fio_math::DVec3;
 use fio_physics::{Ground, MoveInput, Player, Scene, SpatialGrid};
 use fio_render::TransformTable;
 use fio_world::{Handle, Mode, ObjectRef, World};
@@ -74,8 +74,7 @@ struct GroupEntityGroup {
 /// Python oracle: engine.logic_groups::carried_entities. Called after brush
 /// followers are attached, so group_follower rows cannot become leaders.
 fn collect_group_entities(world: &World) -> Vec<GroupEntityGroup> {
-    let mut brushes_by_group: BTreeMap<String, (Option<Handle>, Option<Handle>)> =
-        BTreeMap::new();
+    let mut brushes_by_group: BTreeMap<String, (Option<Handle>, Option<Handle>)> = BTreeMap::new();
     for row in 0..world.brushes.len() {
         let record = &world.brushes.records[row];
         if record.get("group_follower").is_some_and(Value::truthy) {
@@ -122,7 +121,10 @@ fn collect_group_entities(world: &World) -> Vec<GroupEntityGroup> {
         if props.get("type").and_then(Value::as_str) == Some("light") {
             if let Some(target) = props.get("path_target") {
                 let nonempty = target.truthy()
-                    && target.as_str().map(|value| !value.trim().is_empty()).unwrap_or(true);
+                    && target
+                        .as_str()
+                        .map(|value| !value.trim().is_empty())
+                        .unwrap_or(true);
                 if nonempty {
                     continue;
                 }
@@ -134,10 +136,8 @@ fn collect_group_entities(world: &World) -> Vec<GroupEntityGroup> {
         let Some(leader_record) = world.brushes.record(leader) else {
             continue;
         };
-        let bounds = fio_geometry::placement::authored_box(
-            leader_record,
-            &fio_geometry::brush::Solve,
-        );
+        let bounds =
+            fio_geometry::placement::authored_box(leader_record, &fio_geometry::brush::Solve);
         let leader_home = [bounds[0], bounds[1], bounds[2]];
         let pos = world.things.pos[row].to_array();
         let member = GroupEntityMember {
@@ -637,7 +637,12 @@ impl PlaySession {
     /// mover and door poses have advanced. Facing/properties are untouched.
     fn update_group_entities(&mut self, world: &mut World) {
         for group in &mut self.group_entities {
-            let pose = self.mover_runtime.runtime_table.entries.get(&group.leader).copied();
+            let pose = self
+                .mover_runtime
+                .runtime_table
+                .entries
+                .get(&group.leader)
+                .copied();
             let (centre, axis, angle) = match pose {
                 Some(pose) => (pose.centre, pose.axis, pose.angle),
                 None => (group.leader_home, [0.0, 1.0, 0.0], 0.0),
@@ -1061,12 +1066,7 @@ mod tests {
 
     fn thing_handle(world: &World, name: &str) -> Handle {
         (0..world.things.len())
-            .find(|&row| {
-                world.things.props[row]
-                    .get("name")
-                    .and_then(Value::as_str)
-                    == Some(name)
-            })
+            .find(|&row| world.things.props[row].get("name").and_then(Value::as_str) == Some(name))
             .map(|row| world.things.handle(row))
             .unwrap_or_else(|| panic!("missing thing {name}"))
     }
@@ -1148,7 +1148,11 @@ mod tests {
         );
         assert_position(
             thing_position(&world, scenery),
-            [leader_now[0] - 30.0, leader_now[1] + 25.0, leader_now[2] + 20.0],
+            [
+                leader_now[0] - 30.0,
+                leader_now[1] + 25.0,
+                leader_now[2] + 20.0,
+            ],
             "grouped scenery Prop did not follow its lift",
         );
         assert_eq!(
@@ -1164,16 +1168,48 @@ mod tests {
 
         // Python's carried_entities exclusions: parent_mover owns its child,
         // and a path-driven light owns its own path animation.
-        assert_position(thing_position(&world, parented), parented_home, "parented entity moved");
-        assert_position(thing_position(&world, path_lamp), path_home, "path light moved");
-        assert_position(thing_position(&world, other), other_home, "unrelated group moved");
+        assert_position(
+            thing_position(&world, parented),
+            parented_home,
+            "parented entity moved",
+        );
+        assert_position(
+            thing_position(&world, path_lamp),
+            path_home,
+            "path light moved",
+        );
+        assert_position(
+            thing_position(&world, other),
+            other_home,
+            "unrelated group moved",
+        );
 
         session.stop(&mut world);
-        assert_position(thing_position(&world, lamp), lamp_home, "light was not restored on Stop");
-        assert_position(thing_position(&world, scenery), scenery_home, "Prop was not restored on Stop");
-        assert_position(thing_position(&world, parented), parented_home, "parented entity changed");
-        assert_position(thing_position(&world, path_lamp), path_home, "path light changed");
-        assert_position(thing_position(&world, other), other_home, "unrelated entity changed");
+        assert_position(
+            thing_position(&world, lamp),
+            lamp_home,
+            "light was not restored on Stop",
+        );
+        assert_position(
+            thing_position(&world, scenery),
+            scenery_home,
+            "Prop was not restored on Stop",
+        );
+        assert_position(
+            thing_position(&world, parented),
+            parented_home,
+            "parented entity changed",
+        );
+        assert_position(
+            thing_position(&world, path_lamp),
+            path_home,
+            "path light changed",
+        );
+        assert_position(
+            thing_position(&world, other),
+            other_home,
+            "unrelated entity changed",
+        );
     }
 
     #[test]
@@ -1207,7 +1243,12 @@ mod tests {
         let mut session = PlaySession::start(&mut world).unwrap();
         assert_eq!(session.group_entities.len(), 1);
         assert_eq!(session.group_entities[0].leader, door);
-        assert!(world.brushes.record(mover).unwrap().get("group_follower").is_some_and(Value::truthy));
+        assert!(world
+            .brushes
+            .record(mover)
+            .unwrap()
+            .get("group_follower")
+            .is_some_and(Value::truthy));
 
         let centre = [110.0, 140.0, 30.0];
         let axis = [0.0, 1.0, 0.0];
@@ -1220,18 +1261,35 @@ mod tests {
         let matrix = fio_geometry::placement::rotation_matrix(axis, angle).unwrap();
         let offset = [40.0, 30.0, 20.0];
         let expected = [
-            centre[0] + matrix[0][0] * offset[0] + matrix[0][1] * offset[1] + matrix[0][2] * offset[2],
-            centre[1] + matrix[1][0] * offset[0] + matrix[1][1] * offset[1] + matrix[1][2] * offset[2],
-            centre[2] + matrix[2][0] * offset[0] + matrix[2][1] * offset[1] + matrix[2][2] * offset[2],
+            centre[0]
+                + matrix[0][0] * offset[0]
+                + matrix[0][1] * offset[1]
+                + matrix[0][2] * offset[2],
+            centre[1]
+                + matrix[1][0] * offset[0]
+                + matrix[1][1] * offset[1]
+                + matrix[1][2] * offset[2],
+            centre[2]
+                + matrix[2][0] * offset[0]
+                + matrix[2][1] * offset[1]
+                + matrix[2][2] * offset[2],
         ];
-        assert_position(thing_position(&world, lamp), expected, "entity did not orbit the door centre");
+        assert_position(
+            thing_position(&world, lamp),
+            expected,
+            "entity did not orbit the door centre",
+        );
         assert_eq!(
             world.things.props[world.things.row(lamp).unwrap()].get("rotation"),
             facing.as_ref(),
             "the entity's authored facing must remain unchanged"
         );
         session.stop(&mut world);
-        assert_position(thing_position(&world, lamp), authored, "door entity was not restored");
+        assert_position(
+            thing_position(&world, lamp),
+            authored,
+            "door entity was not restored",
+        );
     }
 
     #[test]
