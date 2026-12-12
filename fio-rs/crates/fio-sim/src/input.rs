@@ -92,6 +92,29 @@ impl InputState {
         }
         self.weapon_slots.extend_from_slice(&input.weapon_slots);
     }
+    /// Replace the continuously-held key state without touching queued edges.
+    pub fn set_keys(&mut self, keys: Keys) {
+        self.keys = keys;
+    }
+    /// Accumulate raw device motion until the next simulation tick consumes it.
+    pub fn add_mouse_delta(&mut self, dx: f64, dy: f64) {
+        self.mouse.0 += dx;
+        self.mouse.1 += dy;
+    }
+    /// Mouse motion awaiting consumption by the next tick.
+    pub fn pending_mouse_delta(&self) -> (f64, f64) {
+        self.mouse
+    }
+    pub fn queue_use_key(&mut self) {
+        self.use_pressed = true;
+    }
+    pub fn queue_shot(&mut self) {
+        self.shot = true;
+    }
+    pub fn queue_weapon_slot(&mut self, slot: u8) {
+        self.weapon_slots.push(slot);
+    }
+
     pub fn keys(&self) -> Keys {
         self.keys
     }
@@ -106,6 +129,16 @@ impl InputState {
     }
     pub fn consume_weapon_slots(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.weapon_slots)
+    }
+    /// Snapshot the held keys and consume every one-shot input for one tick.
+    pub fn consume_tick(&mut self) -> TickInput {
+        TickInput {
+            keys: self.keys,
+            mouse: self.consume_mouse_delta(),
+            use_key: self.consume_use_key(),
+            shoot: self.consume_shot(),
+            weapon_slots: self.consume_weapon_slots(),
+        }
     }
     /// Drop everything latched (a session starting or stopping).
     pub fn clear(&mut self) {
@@ -136,6 +169,27 @@ mod tests {
         assert_eq!(TickInput::trace_play(13).mouse, (3.0, 0.0));
         assert_eq!(TickInput::trace_play(12).mouse, (0.0, 0.0));
         assert!(!TickInput::trace_play(90).keys.contains(Keys::D));
+    }
+
+    #[test]
+    fn accumulated_device_input_is_consumed_once_per_tick() {
+        let mut s = InputState::default();
+        s.set_keys(Keys::W | Keys::A);
+        s.add_mouse_delta(2.0, 1.0);
+        s.add_mouse_delta(3.0, -4.0);
+        s.queue_use_key();
+        s.queue_shot();
+        s.queue_weapon_slot(2);
+        let first = s.consume_tick();
+        assert_eq!(first.keys, Keys::W | Keys::A);
+        assert_eq!(first.mouse, (5.0, -3.0));
+        assert!(first.use_key && first.shoot);
+        assert_eq!(first.weapon_slots, [2]);
+        let second = s.consume_tick();
+        assert_eq!(second.keys, first.keys);
+        assert_eq!(second.mouse, (0.0, 0.0));
+        assert!(!second.use_key && !second.shoot);
+        assert!(second.weapon_slots.is_empty());
     }
 
     #[test]

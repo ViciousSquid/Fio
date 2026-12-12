@@ -13,7 +13,7 @@
 mod gfx;
 
 use fio_app::mapview;
-use fio_app::play::{Held, PlaySession, TICK_DT};
+use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
@@ -48,7 +48,7 @@ struct App {
     gfx: Option<Gfx>,
 }
 
-fn camera_from_eye(e: &fio_app::play::Eye) -> Camera {
+fn camera_from_eye(e: &Eye) -> Camera {
     // Eye dir (sin a·cos p, sin p, cos a·cos p) == Camera dir
     // (cos y·cos p, sin p, sin y·cos p) for y = pi/2 - a.
     Camera {
@@ -64,7 +64,9 @@ impl App {
     fn grab(&mut self, on: bool) {
         if let Some(w) = &self.window {
             let ok = if on {
-                w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined)).is_ok()
+                w.set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined))
+                    .is_ok()
             } else {
                 let _ = w.set_cursor_grab(CursorGrabMode::None);
                 false
@@ -114,12 +116,24 @@ impl App {
         let mut mv = [0.0f32; 3];
         let mut add = |d: [f32; 3], s: f32| (0..3).for_each(|i| mv[i] += d[i] * s);
         let k = |c| self.keys.contains(&c);
-        if k(KeyCode::KeyW) { add(f, 1.0) }
-        if k(KeyCode::KeyS) { add(f, -1.0) }
-        if k(KeyCode::KeyD) { add(right, 1.0) }
-        if k(KeyCode::KeyA) { add(right, -1.0) }
-        if k(KeyCode::Space) { add([0.0, 1.0, 0.0], 1.0) }
-        if k(KeyCode::KeyC) { add([0.0, 1.0, 0.0], -1.0) }
+        if k(KeyCode::KeyW) {
+            add(f, 1.0)
+        }
+        if k(KeyCode::KeyS) {
+            add(f, -1.0)
+        }
+        if k(KeyCode::KeyD) {
+            add(right, 1.0)
+        }
+        if k(KeyCode::KeyA) {
+            add(right, -1.0)
+        }
+        if k(KeyCode::Space) {
+            add([0.0, 1.0, 0.0], 1.0)
+        }
+        if k(KeyCode::KeyC) {
+            add([0.0, 1.0, 0.0], -1.0)
+        }
         for i in 0..3 {
             self.fly.pos[i] += mv[i] * self.fly_speed * dt;
         }
@@ -166,7 +180,11 @@ impl ApplicationHandler for App {
                 self.keys.clear();
                 self.grab(false);
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.grab(true),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.grab(true),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
@@ -190,7 +208,11 @@ impl ApplicationHandler for App {
                     Some(s) => {
                         // --frames runs advance one tick per frame so the
                         // scripted result does not depend on the GPU's pace.
-                        let dt = if self.max_frames.is_some() { TICK_DT } else { elapsed };
+                        let dt = if self.max_frames.is_some() {
+                            TICK_DT
+                        } else {
+                            elapsed
+                        };
                         s.advance(&self.world, dt, held);
                         camera_from_eye(&s.render_eye())
                     }
@@ -236,8 +258,20 @@ fn main() {
     let mut map = "../maps/Simple_Map_Test.json".to_string();
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--frames" => max_frames = Some(args.next().and_then(|v| v.parse().ok()).expect("--frames needs a number")),
-            "--ticks" => ticks = Some(args.next().and_then(|v| v.parse::<u64>().ok()).expect("--ticks needs a number")),
+            "--frames" => {
+                max_frames = Some(
+                    args.next()
+                        .and_then(|v| v.parse().ok())
+                        .expect("--frames needs a number"),
+                )
+            }
+            "--ticks" => {
+                ticks = Some(
+                    args.next()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .expect("--ticks needs a number"),
+                )
+            }
             "--map" => map = args.next().expect("--map needs a path"),
             "--walk" => walk = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
@@ -262,7 +296,10 @@ fn main() {
         Some(s) => {
             println!(
                 "fio-app: Play at PlayerStart {:?} (angle {}), {} collision rows, kill height {}",
-                s.start.pos, s.start.angle, s.grid.len(), s.kill_height
+                s.start.pos,
+                s.start.angle,
+                s.grid.len(),
+                s.kill_height
             );
             report(s, "spawn");
         }
@@ -274,7 +311,10 @@ fn main() {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)
         };
-        let held = Held { forward: walk, ..Default::default() };
+        let held = Held {
+            forward: walk,
+            ..Default::default()
+        };
         let mut worst = 0.0f64;
         for i in 0..n {
             s.tick(&world, held);
@@ -291,7 +331,11 @@ fn main() {
     let centre: Vec<f64> = (0..3).map(|k| (lo[k] + hi[k]) * 0.5).collect();
     let ext = (0..3).map(|k| hi[k] - lo[k]).fold(1.0f64, f64::max);
     let fly = Camera {
-        pos: [centre[0] as f32, (centre[1] + ext * 0.5) as f32, (centre[2] + ext) as f32],
+        pos: [
+            centre[0] as f32,
+            (centre[1] + ext * 0.5) as f32,
+            (centre[2] + ext) as f32,
+        ],
         yaw: -std::f32::consts::FRAC_PI_2,
         pitch: 0.0,
         fov_y: FLY_FOV,
