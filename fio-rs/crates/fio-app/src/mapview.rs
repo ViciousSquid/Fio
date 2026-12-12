@@ -223,7 +223,11 @@ pub fn build_mesh(world: &World) -> Mesh {
 
 #[cfg(test)]
 mod tests {
-    use super::transform_vertex;
+    use super::{build_mesh, transform_vertex};
+    use fio_json::parse;
+    use fio_render::TransformTable;
+    use fio_sim::movers::MoverSystem;
+    use fio_world::World;
 
     fn close(actual: [f32; 3], expected: [f32; 3]) {
         for axis in 0..3 {
@@ -286,4 +290,140 @@ mod tests {
         close(position, [10.0, 0.0, -1.0]);
         close(normal, [0.0, 0.0, -1.0]);
     }
+
+    /// End-to-end CPU proof of the live mover render path.
+    ///
+    /// Oracle contracts:
+    /// - Python LinearMovers._one: eased lift position at t=60.
+    /// - Python Doors._swing_pose / MoverTable.publish: swing-door centre and
+    ///   Y-axis rotation after opening.
+    /// - Python brush_placement.rotation_matrix: rotate mesh vertices and
+    ///   normals around the authored centre, then place at the published
+    ///   runtime centre.
+    #[test]
+    fn live_lift_and_swing_door_transforms_reach_every_mesh_vertex() {
+        let doc = parse(
+            r#"{"version":5,"brushes":[
+                {
+                    "id":"lift","name":"lift",
+                    "pos":[300,16,0],"size":[128,32,128],
+                    "is_mover":true,"start_on":true,
+                    "speed":96.0,"distance":256.0,"direction":[0,1,0]
+                },
+                {
+                    "id":"swing","name":"swing",
+                    "pos":[-64,88,208],"size":[128,176,8],
+                    "is_door":true,"door_mode":"swing",
+                    "door_hinge":"min","door_swing_side":"negative",
+                    "door_swing_angle":90.0,"door_speed":200.0,"open_time":3.0
+                }
+            ],"things":[]}"#,
+        )
+        .unwrap();
+        let world = World::from_level(&doc).unwrap();
+        let lift = world.brushes.handle(0);
+        let swing = world.brushes.handle(1);
+
+        // Keep the mesh static: only the dense transform columns may move it.
+        let mesh = build_mesh(&world);
+        assert!(!mesh.vertices.is_empty());
+        let mut movers = MoverSystem::new(&world);
+        let mut table = TransformTable::from_world(&world);
+
+        // Python's ease-in-out at progress 0.375 is 0.2109375, so
+        // 256 * ease(0.375) = 54 units above the authored lift centre.
+        for _ in 0..60 {
+            movers.advance_mover(lift, &world, 1.0 / 60.0);
+        }
+
+        // A fixed negative hinge side removes player-position ambiguity.
+        assert_eq!(
+            movers.door_input_at(swing, "open", &world, Some([-64.0, 100.0, 300.0])),
+            Some("OnOpen")
+        );
+        for _ in 0..120 {
+            movers.advance_door(swing, &world, 1.0 / 60.0);
+        }
+
+        assert_eq!(movers.publish_render_table(&world, &mut table), 2);
+        let lift_slot = table.slot_of(lift).unwrap();
+        let swing_slot = table.slot_of(swing).unwrap();
+
+        let lift_centre = [
+            table.bounds[lift_slot * 6] as f32,
+            table.bounds[lift_slot * 6 + 1] as f32,
+            table.bounds[lift_slot * 6 + 2] as f32,
+        ];
+        close(lift_centre, [300.0, 70.0, 0.0]);
+        assert_eq!(&table.rot[lift_slot * 4..lift_slot * 4 + 4], &[0.0; 4]);
+
+        let swing_centre = [
+            table.bounds[swing_slot * 6] as f32,
+            table.bounds[swing_slot * 6 + 1] as f32,
+            table.bounds[swing_slot * 6 + 2] as f32,
+        ];
+        close(swing_centre, [-124.0, 88.0, 140.0]);
+        assert_eq!(
+            &table.rot[swing_slot * 4..swing_slot * 4 + 4],
+            &[0.0, 1.0, 0.0, 90.0]
+        );
+
+        let mut lift_vertices = 0;
+        let mut swing_vertices = 0;
+        for vertex in &mesh.vertices {
+            if vertex.slot as usize == lift_slot {
+                let (position, normal) = transform_vertex(
+                    vertex.position,
+                    vertex.normal,
+                    vertex.anchor,
+                    lift_centre,
+                    [0.0; 4],
+                );
+                close(
+                    position,
+                    [vertex.position[0], vertex.position[1] + 54.0, vertex.position[2]],
+                );
+                close(normal, vertex.normal);
+                lift_vertices += 1;
+            } else if vertex.slot as usize == swing_slot {
+                let (position, normal) = transform_vertex(
+                    vertex.position,
+                    vertex.normal,
+                    vertex.anchor,
+                    swing_centre,
+                    [0.0, 1.0, 0.0, 90.0],
+                );
+                let offset = [
+                    vertex.position[0] - vertex.anchor[0],
+                    vertex.position[1] - vertex.anchor[1],
+                    vertex.position[2] - vertex.anchor[2],
+                ];
+                // Exact +90 degree Y rotation, independently expressed in
+                // the same row/column convention as Python's rotation_matrix.
+                close(
+                    position,
+                    [
+                        swing_centre[0] + offset[2],
+                        swing_centre[1] + offset[1],
+                        swing_centre[2] - offset[0],
+                    ],
+                );
+                close(normal, [vertex.normal[2], vertex.normal[1], -vertex.normal[0]]);
+                swing_vertices += 1;
+            }
+        }
+        assert!(lift_vertices >= 8, "only {lift_vertices} lift vertices");
+        assert!(swing_vertices >= 8, "only {swing_vertices} swing vertices");
+
+        // Rendering is a projection only; authored placements remain intact.
+        assert_eq!(
+            world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(),
+            Some([300.0, 16.0, 0.0])
+        );
+        assert_eq!(
+            world.brushes.record(swing).unwrap().get("pos").unwrap().as_vec3(),
+            Some([-64.0, 88.0, 208.0])
+        );
+    }
+
 }
