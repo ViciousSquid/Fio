@@ -129,7 +129,9 @@ mod tests {
         assert_eq!(py_mod(-90.0, 360.0), 270.0);
         assert_eq!(py_mod(370.0, 360.0), 10.0);
         assert!(py_mod(-0.0, 360.0).is_sign_positive());
-        assert!(py_mod(-1e-20, 360.0) < 360.0);
+        // IEEE-754 rounds 360.0 - 1e-20 back to exactly 360.0,
+        // matching Python's float modulo result for this input.
+        assert_eq!(py_mod(-1e-20, 360.0), 360.0);
     }
 
     #[test]
