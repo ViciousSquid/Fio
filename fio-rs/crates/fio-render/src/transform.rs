@@ -36,7 +36,10 @@ pub struct TransformTable {
 impl TransformTable {
     /// Build a transform table from authored rows in render-slot order.
     pub fn from_rows(rows: impl IntoIterator<Item = (Handle, [f64; 6])>) -> Self {
-        let mut table = Self { generation: 1, ..Self::default() };
+        let mut table = Self {
+            generation: 1,
+            ..Self::default()
+        };
         for (handle, bounds) in rows {
             let slot = table.slots.len();
             table.slots.insert(handle, slot);
@@ -59,8 +62,10 @@ impl TransformTable {
     /// The generation invalidates any cached handle-to-slot projection.
     pub fn rebuild(&mut self, world: &World) {
         let generation = self.generation.wrapping_add(1).max(1);
+        let turning = self.turning;
         *self = Self::from_world(world);
         self.generation = generation;
+        self.turning |= turning;
     }
 
     /// Number of brush rows held by the frame table.
@@ -174,7 +179,6 @@ mod tests {
         let version = table.transform_version();
         assert!(!table.write_transform(handle(9, 4), [11.0, 22.0, 33.0], None));
         assert_eq!(table.transform_version(), version);
-        assert!(table.write_transform(handle(9, 4), [11.0, 22.0, 33.0], None) == false);
         assert_eq!(&table.rot[4..8], &[0.0, 1.0, 0.0, 45.0]);
     }
 
@@ -186,6 +190,9 @@ mod tests {
             table.write_transform(h, [n as f64, 0.0, 0.0], None);
         }
         assert_eq!(table.changes_since(0), None);
-        assert_eq!(table.changes_since(table.transform_version()), Some(Vec::new()));
+        assert_eq!(
+            table.changes_since(table.transform_version()),
+            Some(Vec::new())
+        );
     }
 }
