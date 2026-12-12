@@ -751,7 +751,7 @@ mod tests {
             .mover_runtime
             .runtime_table
             .set(lift, fio_geometry::placement::Runtime::moved(moved_lift));
-        session.mover_runtime.update_group_followers(&world);
+        session.mover_runtime.update_group_followers(&mut world);
 
         let mut table = TransformTable::from_world(&world);
         session.publish_render_table(&world, &mut table);
@@ -768,7 +768,7 @@ mod tests {
             lift,
             fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
         );
-        session.mover_runtime.update_group_followers(&world);
+        session.mover_runtime.update_group_followers(&mut world);
         session.publish_render_table(&world, &mut table);
         let expected = [
             moved_lift[0] + authored_wall[2] - authored_lift[2],
@@ -1053,6 +1053,43 @@ mod tests {
             Some(&Value::Bool(false))
         );
         session.stop(&mut world);
+        assert_eq!(world.mode, Mode::Edit);
+    }
+
+    #[test]
+    fn grouped_light_moves_during_play_and_returns_home_on_stop() {
+        // Python oracle: tests/logic/test_brush_groups_play.py::
+        // test_a_grouped_entity_rides_its_group_s_mover.
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"id":"lift","name":"lift","pos":[0,100,0],"size":[128,16,128],
+                 "is_mover":true,"start_on":true,"direction":[0,1,0],
+                 "distance":200.0,"speed":400.0,"brush_group":"lift"}
+            ],"things":[
+                {"type":"playerstart","pos":[0,300,400],
+                 "properties":{"name":"PlayerStart","primary":true,"creation_index":0}},
+                {"type":"light","pos":[40,150,0],
+                 "properties":{"type":"light","name":"lamp","brush_group":"lift"}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let lamp = world.things.handle(1);
+        let mut session = PlaySession::start(&mut world).expect("map has PlayerStart");
+
+        for _ in 0..20 {
+            session.tick(&mut world, Held::default());
+        }
+
+        let row = world.things.row(lamp).unwrap();
+        let carried = world.things.pos[row].to_array();
+        assert!(carried[1] > 150.0, "the grouped light should ride the lift");
+        assert!((carried[0] - 40.0).abs() < 1.0e-9);
+        assert!(carried[2].abs() < 1.0e-9);
+
+        session.stop(&mut world);
+        let row = world.things.row(lamp).unwrap();
+        assert_eq!(world.things.pos[row].to_array(), [40.0, 150.0, 0.0]);
         assert_eq!(world.mode, Mode::Edit);
     }
 
