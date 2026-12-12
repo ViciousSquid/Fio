@@ -325,7 +325,7 @@ impl MoverSystem {
             let runtime = self.runtime_table.entries.get(handle).copied();
             let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
             let rotation = render_rotation(runtime);
-            written += usize::from(table.write_transform(*handle, position, Some(rotation)));
+            written += if table.write_transform(*handle, position, Some(rotation)) { 1 } else { 0 };
         }
         for handle in &self.doors {
             let Some(record) = world.brushes.record(*handle) else {
@@ -334,7 +334,7 @@ impl MoverSystem {
             let runtime = self.runtime_table.entries.get(handle).copied();
             let position = runtime.map(|pose| pose.centre).unwrap_or_else(|| centre(record));
             let rotation = swing_settings(record).map(|_| render_rotation(runtime));
-            written += usize::from(table.write_transform(*handle, position, rotation));
+            written += if table.write_transform(*handle, position, rotation) { 1 } else { 0 };
         }
         written
     }
@@ -1019,34 +1019,55 @@ mod tests {
     #[test]
     fn render_publication_matches_runtime_columns_and_returns_rows_home() {
         let doc = parse(
-            r#"{\"version\":5,\"brushes\":[
-                {\"pos\":[0,0,0],\"size\":[64,16,64],\"is_mover\":true,\"id\":\"lift\"},
-                {\"pos\":[100,0,0],\"size\":[64,64,64],\"is_door\":true,\"id\":\"slide\"},
-                {\"pos\":[200,88,0],\"size\":[128,176,8],\"is_door\":true,\"door_mode\":\"swing\",\"id\":\"swing\"}
-            ],\"things\":[]}"#,
+            r#"{"version":5,"brushes":[
+                {"pos":[0,0,0],"size":[64,16,64],"is_mover":true,"id":"lift"},
+                {"pos":[100,0,0],"size":[64,64,64],"is_door":true,"id":"slide"},
+                {"pos":[200,88,0],"size":[128,176,8],"is_door":true,"door_mode":"swing","id":"swing"}
+            ],"things":[]}"#,
         )
         .unwrap();
-        let mut world = World::from_document(doc).unwrap();
+        let mut world = World::from_level(&doc).unwrap();
         let lift = world.brushes.handle(0);
         let slide = world.brushes.handle(1);
         let swing = world.brushes.handle(2);
         let mut movers = MoverSystem::new(&world);
         let mut table = TransformTable::from_world(&world);
 
-        movers.runtime_table.set(lift, Runtime::spun([10.0, 20.0, 30.0], [0.0, 1.0, 0.0], 30.0));
+        movers.runtime_table.set(
+            lift,
+            Runtime::spun([10.0, 20.0, 30.0], [0.0, 1.0, 0.0], 30.0),
+        );
         movers.runtime_table.set(slide, Runtime::moved([110.0, 0.0, 0.0]));
-        movers.runtime_table.set(swing, Runtime::spun([180.0, 88.0, -64.0], [0.0, 1.0, 0.0], 90.0));
+        movers.runtime_table.set(
+            swing,
+            Runtime::spun([180.0, 88.0, -64.0], [0.0, 1.0, 0.0], 90.0),
+        );
 
         assert_eq!(movers.publish_render_table(&world, &mut table), 3);
         let lift_slot = table.slot_of(lift).unwrap();
         let slide_slot = table.slot_of(slide).unwrap();
         let swing_slot = table.slot_of(swing).unwrap();
-        assert_eq!(&table.bounds[lift_slot * 6..lift_slot * 6 + 3], &[10.0, 20.0, 30.0]);
-        assert_eq!(&table.rot[lift_slot * 4..lift_slot * 4 + 4], &[0.0, 1.0, 0.0, 30.0]);
-        assert_eq!(&table.bounds[slide_slot * 6..slide_slot * 6 + 3], &[110.0, 0.0, 0.0]);
+        assert_eq!(
+            &table.bounds[lift_slot * 6..lift_slot * 6 + 3],
+            &[10.0, 20.0, 30.0]
+        );
+        assert_eq!(
+            &table.rot[lift_slot * 4..lift_slot * 4 + 4],
+            &[0.0, 1.0, 0.0, 30.0]
+        );
+        assert_eq!(
+            &table.bounds[slide_slot * 6..slide_slot * 6 + 3],
+            &[110.0, 0.0, 0.0]
+        );
         assert_eq!(&table.rot[slide_slot * 4..slide_slot * 4 + 4], &[0.0; 4]);
-        assert_eq!(&table.bounds[swing_slot * 6..swing_slot * 6 + 3], &[180.0, 88.0, -64.0]);
-        assert_eq!(&table.rot[swing_slot * 4..swing_slot * 4 + 4], &[0.0, 1.0, 0.0, 90.0]);
+        assert_eq!(
+            &table.bounds[swing_slot * 6..swing_slot * 6 + 3],
+            &[180.0, 88.0, -64.0]
+        );
+        assert_eq!(
+            &table.rot[swing_slot * 4..swing_slot * 4 + 4],
+            &[0.0, 1.0, 0.0, 90.0]
+        );
 
         let version = table.transform_version();
         assert_eq!(movers.publish_render_table(&world, &mut table), 0);
@@ -1056,14 +1077,26 @@ mod tests {
         movers.runtime_table.clear(slide);
         movers.runtime_table.clear(swing);
         assert_eq!(movers.publish_render_table(&world, &mut table), 3);
-        assert_eq!(&table.bounds[lift_slot * 6..lift_slot * 6 + 3], &[0.0, 0.0, 0.0]);
+        assert_eq!(
+            &table.bounds[lift_slot * 6..lift_slot * 6 + 3],
+            &[0.0, 0.0, 0.0]
+        );
         assert_eq!(&table.rot[lift_slot * 4..lift_slot * 4 + 4], &[0.0; 4]);
-        assert_eq!(&table.bounds[slide_slot * 6..slide_slot * 6 + 3], &[100.0, 0.0, 0.0]);
-        assert_eq!(&table.bounds[swing_slot * 6..swing_slot * 6 + 3], &[200.0, 88.0, 0.0]);
+        assert_eq!(
+            &table.bounds[slide_slot * 6..slide_slot * 6 + 3],
+            &[100.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            &table.bounds[swing_slot * 6..swing_slot * 6 + 3],
+            &[200.0, 88.0, 0.0]
+        );
         assert_eq!(&table.rot[swing_slot * 4..swing_slot * 4 + 4], &[0.0; 4]);
 
-        // The publication path is render-only: authored map data is intact.
-        assert_eq!(world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(), Some([0.0, 0.0, 0.0]));
+        // Render publication never changes authored map placement.
+        assert_eq!(
+            world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(),
+            Some([0.0, 0.0, 0.0])
+        );
     }
 
     fn world(record: &str) -> World {
