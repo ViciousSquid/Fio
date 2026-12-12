@@ -159,9 +159,9 @@ without embedding a developer machine's absolute checkout path.
 * `fio-app` subscribes to `BrushStore`'s existing `ALL` change journal and remembers the world's structural epoch.
 * Before each draw it drains the journal. Brush additions/removals, transform edits, geometry/size/patch edits, visibility changes, and material/property changes invalidate the render projection. Journal overflow also forces a rebuild.
 * An invalidation rebuilds the dense `TransformTable` and static brush mesh together, then replaces the GPU vertex/index buffers. The frame subsequently calls `PlaySession::publish_render_table` again, so active lift/door runtime poses are not lost when the authored projection is rebuilt.
-* The structural epoch is checked in addition to the journal as a conservative fallback. Entity-only structural edits can therefore cause an unnecessary rebuild; no correctness dependency is placed on a particular row surviving a compaction.
+* The brush row count is checked as a conservative fallback, while every brush add/remove is also journalled. A same-count add/remove batch is therefore still detected, but entity-only structural edits do not rebuild the brush mesh. No correctness dependency is placed on a particular row surviving a compaction.
 * Python oracle: `BrushStore.set/change_kind` is checked against Python's row-driven invalidation model; runtime transform publication still follows `MoverTable.publish` and `RenderTable.bounds/rot`. Rebuilding is deliberately coarse-grained at this stage.
-* Tests cover a shape edit, a new brush row, empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
+* Tests cover a shape edit, a new brush row, a same-count add/remove batch, an entity-only add (no brush invalidation), empty journal batches and journal overflow. Fine-grained per-brush geometry rebuilding remains deferred until correctness is established.
 
 ## Next step — visual mover parity on real maps
 
