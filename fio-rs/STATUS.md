@@ -190,9 +190,9 @@ without embedding a developer machine's absolute checkout path.
 
 ## Milestone 2L — full LiftCar brush follower parity (implemented; CI pending)
 
-* `attach_group_followers` now mirrors Python `engine/logic_groups.py::_follower_values`: followers are passive mover rows with zero independent speed/distance, no path target, and the leader's rotation settings. All temporary fields are tracked as internal writes and restored on Stop.
+* `attach_group_followers` now mirrors Python `engine/logic_groups.py::_follower_values`: followers are passive mover rows with zero independent speed/distance, no path target, and the leader's rotation settings. Internal writes restore authored brush fields on Stop; a serialized `group_follower` is treated as runtime state and its follower fields are stripped on Stop, matching Python `detach`.
 * The `Elevator_Test.json` regression enumerates all seven non-leader brushes in `LiftCar`, not only `Lift_Wall_W`. Every follower is checked at a translated pose and a +Y 90-degree pose against the Python offset/rotation formula.
-* The regression also checks the complete authored record is unchanged during motion and equal after Stop. A second synthetic case verifies Python's door-before-mover leader rule and reattaches both a non-leader mover and a pre-existing saved-game follower as passive followers.
+* The regression also checks the complete authored record is unchanged during motion and equal after Stop. A synthetic case verifies Python's door-before-mover leader rule, demotes a second mover, and strips the runtime fields from a pre-existing saved-game follower on Stop.
 * Validation is pending for the current branch commit.
 
 ## Next step — grouped entities/lights and model collision-proxy carriage
