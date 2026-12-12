@@ -1,8 +1,0 @@
-[package]
-name = "fio-math"
-description = "Small, dependency-free vector/matrix maths for Fio: f64 for authoring and simulation parity, f32 for GPU data."
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
