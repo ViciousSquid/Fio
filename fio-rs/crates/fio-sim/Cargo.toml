@@ -10,6 +10,5 @@ fio-json = { workspace = true }
 fio-math = { workspace = true }
 fio-world = { path = "../fio-world" }
 fio-logic = { path = "../fio-logic" }
-fio-physics = { path = "../fio-physics" }
 fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
