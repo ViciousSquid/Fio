@@ -13,7 +13,7 @@
 //!   collision brush minus `KILL_MARGIN` (1024), respawn at the start;
 //! * fixed tick — the logic thread steps at 60 Hz.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::f64::consts::PI;
 
 use crate::host::WorldIoHost;
@@ -38,6 +38,66 @@ pub const MOUSE_SENSITIVITY: f64 = 0.002;
 pub const PITCH_LIMIT: f64 = 1.5;
 /// `LogicPlayer.KILL_MARGIN`.
 pub const KILL_MARGIN: f64 = 1024.0;
+
+
+/// Temporarily mark ordinary brushes in a mover/door brush group as dynamic
+/// follower rows. Python oracle: engine/logic_groups.py::attach.
+///
+/// The write log marks these as session-internal changes, so Stop always
+/// removes the runtime flags without changing the authored map.
+fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
+    let mut groups: BTreeMap<String, Vec<(Handle, bool, bool, bool)>> = BTreeMap::new();
+    for row in 0..world.brushes.len() {
+        let record = &world.brushes.records[row];
+        let Some(group) = record
+            .get("brush_group")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|group| !group.is_empty())
+        else {
+            continue;
+        };
+        groups.entry(group.to_string()).or_default().push((
+            world.brushes.handle(row),
+            record.get("is_mover").is_some_and(Value::truthy),
+            record.get("is_door").is_some_and(Value::truthy),
+            record.get("group_follower").is_some_and(Value::truthy),
+        ));
+    }
+
+    let mut followers = Vec::new();
+    for members in groups.values() {
+        // Python gives a door precedence when a group has both a door and a
+        // mover; otherwise the first mover in brush order is the leader.
+        let leader = members
+            .iter()
+            .find(|(_, _, door, follower)| *door && !*follower)
+            .or_else(|| {
+                members
+                    .iter()
+                    .find(|(_, mover, _, follower)| *mover && !*follower)
+            })
+            .map(|(handle, _, _, _)| *handle);
+        let Some(leader) = leader else {
+            continue;
+        };
+        for (handle, mover, door, follower) in members {
+            if *handle != leader && !*mover && !*door && !*follower {
+                followers.push(*handle);
+            }
+        }
+    }
+
+    for handle in followers {
+        write_log.begin(world, ObjectRef::Brush(handle), true);
+        if let Some(record) = world.brush_record_mut(handle) {
+            record.insert("is_mover".to_string(), Value::Bool(true));
+            record.insert("group_follower".to_string(), Value::Bool(true));
+            record.insert("start_on".to_string(), Value::Bool(false));
+        }
+        let _ = write_log.flush_one(world, ObjectRef::Brush(handle));
+    }
+}
 
 /// A PlayerStart as Play reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -221,6 +281,8 @@ impl PlaySession {
         }
         let start = pick_start(world)?;
         let solver = GeoCache::new();
+        let mut write_log = WriteLog::default();
+        attach_group_followers(world, &mut write_log);
         let mut mover_runtime = MoverSystem::new(world);
         let mut grid = SpatialGrid::new();
         grid.populate(world, &mover_runtime.runtime_table, &solver);
@@ -240,7 +302,6 @@ impl PlaySession {
         let timer_things = index.timer_things.clone();
         let trigger_brushes = index.brush_list(world);
         io.triggers.rebuild_trigger_index(trigger_brushes);
-        let mut write_log = WriteLog::default();
         {
             let mut host = WorldIoHost::new(
                 world,
@@ -410,6 +471,10 @@ impl PlaySession {
                 self.carry_grounded_player(handle, before, after);
             }
         }
+
+        // Followers are derived from their leader's current centre and spin
+        // before the grid sync and player step later in this same tick.
+        self.mover_runtime.update_group_followers(world);
     }
 
     /// Translation-only platform carrying, matching mover_table._carry.
@@ -641,6 +706,76 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 mod tests {
     use super::*;
     use fio_world::ObjectRef;
+
+
+    #[test]
+    fn grouped_elevator_brushes_follow_the_leader_and_restore_on_stop() {
+        // Python oracle: engine/logic_groups.py::attach and LogicGroups.follow.
+        // This fixture exercises the real lift-car grouping in Elevator_Test.
+        let doc = fio_json::parse(include_str!("../../../../maps/Elevator_Test.json")).unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+
+        let find_brush = |world: &World, name: &str| {
+            (0..world.brushes.len())
+                .find(|&row| {
+                    world.brushes.records[row]
+                        .get("name")
+                        .and_then(Value::as_str)
+                        == Some(name)
+                })
+                .map(|row| world.brushes.handle(row))
+                .unwrap_or_else(|| panic!("missing brush {name}"))
+        };
+        let lift = find_brush(&world, "Lift");
+        let wall = find_brush(&world, "Lift_Wall_W");
+        let authored_lift = fio_geometry::placement::authored_box(
+            world.brushes.record(lift).unwrap(),
+            &fio_geometry::brush::Solve,
+        );
+        let authored_wall = fio_geometry::placement::authored_box(
+            world.brushes.record(wall).unwrap(),
+            &fio_geometry::brush::Solve,
+        );
+
+        let session = PlaySession::start(&mut world).expect("elevator map has a PlayerStart");
+        let wall_record = world.brushes.record(wall).unwrap();
+        assert!(wall_record.get("is_mover").is_some_and(Value::truthy));
+        assert!(wall_record.get("group_follower").is_some_and(Value::truthy));
+        assert_eq!(wall_record.get("start_on"), Some(&Value::Bool(false)));
+
+        // Simulate the lift at another floor. The group wall must keep its
+        // authored offset from the lift, without changing either authored pos.
+        let moved_lift = [authored_lift[0], authored_lift[1] + 256.0, authored_lift[2]];
+        session.mover_runtime.runtime_table.set(
+            lift,
+            fio_geometry::placement::Runtime::moved(moved_lift),
+        );
+        session.mover_runtime.update_group_followers(&world);
+
+        let mut table = TransformTable::from_world(&world);
+        session.publish_render_table(&world, &mut table);
+        let slot = table.slot_of(wall).unwrap();
+        assert_eq!(
+            &table.bounds[slot * 6..slot * 6 + 3],
+            &[
+                authored_wall[0],
+                authored_wall[1] + 256.0,
+                authored_wall[2],
+            ]
+        );
+        assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0; 4]);
+
+        session.stop(&mut world);
+        let restored = world.brushes.record(wall).unwrap();
+        assert!(restored.get("is_mover").is_none());
+        assert!(restored.get("group_follower").is_none());
+        assert!(restored.get("start_on").is_none());
+        assert_eq!(
+            restored.get("pos").and_then(Value::as_vec3),
+            Some([authored_wall[0], authored_wall[1], authored_wall[2]])
+        );
+        assert_eq!(world.mode, Mode::Edit);
+    }
 
     #[test]
     fn game_angle_matches_python() {
