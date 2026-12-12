@@ -114,7 +114,11 @@ fn mover_direction(record: &Map) -> [f64; 3] {
 }
 
 fn door_direction(record: &Map) -> [f64; 3] {
-    match record.get("door_direction").and_then(Value::as_str).unwrap_or("") {
+    match record
+        .get("door_direction")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+    {
         "down" => [0.0, -1.0, 0.0],
         "north" => [0.0, 0.0, 1.0],
         "south" => [0.0, 0.0, -1.0],
@@ -131,7 +135,6 @@ fn door_distance(record: &Map) -> f64 {
     }
     distance
 }
-
 
 fn find_path_node(world: &World, name: &str) -> Option<(Handle, [f64; 3], Map)> {
     for row in 0..world.things.len() {
@@ -232,7 +235,11 @@ impl MoverSystem {
         let speed = number(record, "speed", 64.0);
         let distance = number(record, "distance", 128.0);
         let direction = mover_direction(record);
-        let step = if distance > 0.0 { speed * dt / distance } else { 0.0 };
+        let step = if distance > 0.0 {
+            speed * dt / distance
+        } else {
+            0.0
+        };
         let was_end = state.progress >= 1.0;
         let was_start = state.progress <= 0.0;
         let mut outputs = Vec::new();
@@ -278,7 +285,10 @@ impl MoverSystem {
             original[2] + direction[2] * distance * eased,
         ];
         self.publish(handle, original, position);
-        MoverTick { outputs, ..MoverTick::default() }
+        MoverTick {
+            outputs,
+            ..MoverTick::default()
+        }
     }
 
     fn advance_path(&mut self, handle: Handle, record: &Map, world: &World, dt: f64) -> MoverTick {
@@ -292,7 +302,8 @@ impl MoverSystem {
             .map(|runtime| runtime.centre)
             .unwrap_or_else(|| centre(record));
 
-        let Some((node_handle, target, node_props)) = find_path_node(world, &state.current_node) else {
+        let Some((node_handle, target, node_props)) = find_path_node(world, &state.current_node)
+        else {
             self.path_states.remove(&handle);
             return MoverTick::default();
         };
@@ -499,7 +510,11 @@ impl MoverSystem {
         let speed = number(record, "door_speed", number(record, "speed", 128.0));
         let distance = door_distance(record);
         let direction = door_direction(record);
-        let step = if distance > 0.0 { speed * dt / distance } else { 0.0 };
+        let step = if distance > 0.0 {
+            speed * dt / distance
+        } else {
+            0.0
+        };
         let open_time = number(record, "open_time", 3.0);
         let mut output = None;
 
@@ -546,7 +561,10 @@ impl MoverSystem {
         let state = self.door_states.get_mut(&handle)?;
         match input {
             "open" => {
-                if matches!(state.phase, DoorPhase::Closed | DoorPhase::Closing | DoorPhase::Stopped) {
+                if matches!(
+                    state.phase,
+                    DoorPhase::Closed | DoorPhase::Closing | DoorPhase::Stopped
+                ) {
                     state.phase = DoorPhase::Opening;
                     Some("OnOpen")
                 } else {
@@ -554,7 +572,10 @@ impl MoverSystem {
                 }
             }
             "close" => {
-                if matches!(state.phase, DoorPhase::Open | DoorPhase::Opening | DoorPhase::Stopped) {
+                if matches!(
+                    state.phase,
+                    DoorPhase::Open | DoorPhase::Opening | DoorPhase::Stopped
+                ) {
                     state.phase = DoorPhase::Closing;
                     Some("OnClose")
                 } else {
@@ -655,7 +676,9 @@ mod tests {
 
     #[test]
     fn mover_uses_eased_progress_and_preserves_authored_position() {
-        let w = world(r#"{"pos":[0,0,0],"size":[64,16,64],"is_mover":true,"start_on":true,"speed":64,"distance":128}"#);
+        let w = world(
+            r#"{"pos":[0,0,0],"size":[64,16,64],"is_mover":true,"start_on":true,"speed":64,"distance":128}"#,
+        );
         let h = w.brushes.handle(0);
         let mut movers = MoverSystem::new(&w);
         for _ in 0..60 {
@@ -695,7 +718,9 @@ mod tests {
 
     #[test]
     fn door_uses_direction_lip_and_linear_progress() {
-        let w = world(r#"{"pos":[10,20,30],"size":[64,128,64],"is_door":true,"door_direction":"east","door_speed":64,"door_distance":128,"door_lip":8}"#);
+        let w = world(
+            r#"{"pos":[10,20,30],"size":[64,128,64],"is_door":true,"door_direction":"east","door_speed":64,"door_distance":128,"door_lip":8}"#,
+        );
         let h = w.brushes.handle(0);
         let mut movers = MoverSystem::new(&w);
         assert_eq!(movers.door_input(h, "open"), Some("OnOpen"));
@@ -712,7 +737,6 @@ mod tests {
         }
         assert!(!movers.runtime_table.entries.contains_key(&h));
     }
-
 
     fn lift_world() -> World {
         let doc = parse(
@@ -741,7 +765,10 @@ mod tests {
             events.extend(tick.outputs.into_iter().map(|event| event.output));
         }
 
-        assert_eq!(movers.runtime_table.entries[&lift].centre, [0.0, 288.0, 0.0]);
+        assert_eq!(
+            movers.runtime_table.entries[&lift].centre,
+            [0.0, 288.0, 0.0]
+        );
         assert!(!movers.is_following_path(lift));
         assert!(events.contains(&"OnPathNodeReached"));
         assert!(events.contains(&"OnFullyOpen"));
