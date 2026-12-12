@@ -13,3 +13,4 @@ fio-logic = { path = "../fio-logic" }
 fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
 fio-physics = { path = "../fio-physics" }
+fio-render = { path = "../fio-render" }
