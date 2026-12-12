@@ -1356,16 +1356,21 @@ mod tests {
                 {"type":"light","pos":[40,0,0],
                  "properties":{"type":"light","name":"other","brush_group":"elsewhere"}},
                 {"type":"light","pos":[50,0,0],
-                 "properties":{"type":"light","name":"loose"}}
+                 "properties":{"type":"light","name":"loose"}},
+                {"type":"thing","properties":{"type":"thing","name":"default-pos",
+                                                "brush_group":"lift"}}
             ]}"#,
         )
         .unwrap();
         let world = World::from_level(&doc).unwrap();
         let movers = MoverSystem::new(&world);
 
-        assert_eq!(movers.group_entities.len(), 1);
+        assert_eq!(movers.group_entities.len(), 2);
         let row = world.things.row(world.things.handle(0)).unwrap();
         assert_eq!(world.things.pos[row].to_array(), [10.0, 0.0, 0.0]);
+        let default_pos = world.things.handle(5);
+        let row = world.things.row(default_pos).unwrap();
+        assert_eq!(world.things.pos[row].to_array(), [0.0, 0.0, 0.0]);
     }
 
     #[test]
