@@ -1246,7 +1246,15 @@ mod tests {
             state.progress = 0.8;
             state.swing_side = 1.0;
         }
-        let events = movers.give_way(&w, &[player_blocker(300.0, None)], 1.0 / 60.0);
+        let events = movers.give_way(
+            &w,
+            &[DoorBlocker {
+                pos: [-95.0, 100.0, 300.0],
+                half: [16.0, 36.0, 16.0],
+                ground: None,
+            }],
+            1.0 / 60.0,
+        );
         assert_eq!(
             events.iter().map(|event| event.source).collect::<Vec<_>>(),
             [ObjectRef::Brush(first), ObjectRef::Brush(second)]
