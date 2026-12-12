@@ -160,13 +160,22 @@ fn candidate_paths(model_path: &str) -> Vec<PathBuf> {
 
     if portable.starts_with("assets/") {
         paths.push(Path::new("..").join(&portable));
+        paths.push(Path::new("../../..").join(&portable));
+        paths.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../").join(&portable));
     } else {
         paths.push(Path::new("assets/models").join(&portable));
         paths.push(Path::new("../assets/models").join(&portable));
+        paths.push(Path::new("../../../assets/models").join(&portable));
+        paths.push(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../assets/models")
+                .join(&portable),
+        );
     }
 
-    // A caller may provide a path relative to assets/models with that folder
-    // already prefixed; the direct candidates above cover that spelling.
+    // Cargo runs crate tests from the package directory (fio-rs/crates/fio-sim),
+    // whereas the Python editor resolves assets from the repository root.
+    // Include the manifest-relative repository asset path as well as cwd paths.
     paths.dedup();
     paths
 }
