@@ -10,11 +10,13 @@ on:
       - 'engine/**'
       - 'editor/**'
       - 'tests/**'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - 'engine/**'
       - 'editor/**'
       - 'tests/**'
+      - '.github/workflows/**'
   workflow_dispatch:
   workflow_call:
 
@@ -102,6 +104,10 @@ jobs:
           cache: pip
       - name: Install Qt/XCB runtime libraries
         run: |
+          # The hosted image's optional Microsoft feed can intermittently return
+          # 403. Fio uses Ubuntu packages only, so this unrelated feed must not
+          # prevent apt from refreshing the Ubuntu package indexes.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -print -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
@@ -138,6 +144,10 @@ jobs:
           cache: pip
       - name: Install Mesa and a virtual display
         run: |
+          # The hosted image's optional Microsoft feed can intermittently return
+          # 403. Fio uses Ubuntu packages only, so this unrelated feed must not
+          # prevent apt from refreshing the Ubuntu package indexes.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -print -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 glslang-tools
       - name: Install dependencies
@@ -184,6 +194,10 @@ jobs:
           cache: pip
       - name: Install Mesa and a virtual display
         run: |
+          # The hosted image's optional Microsoft feed can intermittently return
+          # 403. Fio uses Ubuntu packages only, so this unrelated feed must not
+          # prevent apt from refreshing the Ubuntu package indexes.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -print -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
       - name: Install dependencies
@@ -215,6 +229,10 @@ jobs:
           cache: pip
       - name: Install Qt/OpenGL runtime libraries
         run: |
+          # The hosted image's optional Microsoft feed can intermittently return
+          # 403. Fio uses Ubuntu packages only, so this unrelated feed must not
+          # prevent apt from refreshing the Ubuntu package indexes.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -iname '*microsoft*' -print -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
       - name: Install Fio dependencies
