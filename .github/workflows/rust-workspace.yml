@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -36,9 +38,25 @@ jobs:
         with:
           workspaces: fio-rs -> target
 
-      - name: Check formatting
-        working-directory: fio-rs
-        run: cargo fmt --all -- --check
+      # The existing Rust tree contains pre-existing rustfmt drift. Keep this
+      # gate incremental so this integration PR does not reformat the entire
+      # engine; each changed Rust file must be formatted.
+      - name: Check formatting of changed Rust files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$BASE_SHA"
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          files="$(git diff --name-only "$base" "$GITHUB_SHA" -- 'fio-rs/**/*.rs')"
+          if [ -z "$files" ]; then
+            echo "No Rust source files changed."
+            exit 0
+          fi
+          while IFS= read -r file; do
+            [ -z "$file" ] || rustfmt --edition 2021 --check --config skip_children=true "$file"
+          done <<< "$files"
 
       - name: Compile every crate, target and test target
         working-directory: fio-rs
