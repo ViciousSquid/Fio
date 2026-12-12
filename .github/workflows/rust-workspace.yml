@@ -1,0 +1,49 @@
+name: Rust workspace
+
+on:
+  push:
+    paths:
+      - "fio-rs/**"
+      - ".github/workflows/rust-workspace.yml"
+  pull_request:
+    paths:
+      - "fio-rs/**"
+      - ".github/workflows/rust-workspace.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-workspace-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Format, compile and test (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
+
+      - name: Check formatting
+        working-directory: fio-rs
+        run: cargo fmt --all -- --check
+
+      - name: Compile every crate, target and test target
+        working-directory: fio-rs
+        run: cargo check --workspace --all-targets
+
+      - name: Run every workspace test
+        working-directory: fio-rs
+        run: cargo test --workspace --all-targets
