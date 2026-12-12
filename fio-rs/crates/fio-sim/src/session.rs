@@ -332,21 +332,34 @@ impl PlaySession {
     fn advance_movers_and_doors(&mut self, world: &mut World) {
         let movers = self.mover_runtime.movers.clone();
         for handle in movers {
-            if let Some(output) = self.mover_runtime.advance_mover(handle, world, TICK_DT) {
-                self.dispatch_brush_output(world, handle, output);
+            let tick = self.mover_runtime.advance_mover(handle, world, TICK_DT);
+            if tick.stop_before_outputs {
+                self.set_mover_start_off(world, handle);
+            }
+            for event in tick.outputs {
+                self.dispatch_world_output(world, event.source, event.output, event.value.as_deref());
+            }
+            if tick.stop_after_outputs {
+                self.set_mover_start_off(world, handle);
             }
         }
 
         let doors = self.mover_runtime.doors.clone();
         for handle in doors {
             if let Some(output) = self.mover_runtime.advance_door(handle, world, TICK_DT) {
-                self.dispatch_brush_output(world, handle, output);
+                self.dispatch_world_output(world, ObjectRef::Brush(handle), output, None);
             }
         }
     }
 
-    fn dispatch_brush_output(&mut self, world: &mut World, handle: Handle, output: &str) {
-        let Some(source) = self.index.lookup(ObjectRef::Brush(handle)) else {
+    fn dispatch_world_output(
+        &mut self,
+        world: &mut World,
+        source_object: ObjectRef,
+        output: &str,
+        value: Option<&str>,
+    ) {
+        let Some(source) = self.index.lookup(source_object) else {
             return;
         };
         let mut host = WorldIoHost::new(
@@ -356,7 +369,25 @@ impl PlaySession {
             &mut self.player,
             &mut self.mover_runtime,
         );
-        self.io.fire_output(&mut host, source, output, None, None);
+        self.io.fire_output(&mut host, source, output, value, None);
+        host.finish();
+    }
+
+    fn set_mover_start_off(&mut self, world: &mut World, handle: Handle) {
+        self.mover_runtime.stop_path(handle);
+        let Some(entity) = self.index.lookup(ObjectRef::Brush(handle)) else {
+            return;
+        };
+        let mut host = WorldIoHost::new(
+            world,
+            &mut self.index,
+            &mut self.write_log,
+            &mut self.player,
+            &mut self.mover_runtime,
+        );
+        if let Some(props) = host.props_mut(entity) {
+            props.insert("start_on", Value::Bool(false));
+        }
         host.finish();
     }
 
@@ -718,6 +749,38 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
         assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
+    fn trigger_can_send_a_mover_to_a_path_node_and_stop_there() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"pos":[0,64,0],"size":[128,128,128],"is_trigger":true,"trigger_type":"Multiple","trigger_poll_interval":0.25,"name":"CallLift","io_connections":[{"output":"OnStartTouch","target":"Lift","input":"MoveToPathNode","parameter":"Floor2","delay":0,"fire_once":false}]},
+                {"pos":[0,32,0],"size":[128,16,128],"is_mover":true,"start_on":false,"speed":200,"distance":0,"name":"Lift","id":"lift","io_connections":[]}
+            ],"things":[
+                {"type":"playerstart","pos":[0,64,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}},
+                {"type":"path_node","pos":[0,288,0],"properties":{"name":"Floor2","next_node":"Floor3","wait_time":0.5,"speed":1.0}},
+                {"type":"path_node","pos":[0,544,0],"properties":{"name":"Floor3","wait_time":0.0,"speed":1.0}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut session = PlaySession::start(&mut world).unwrap();
+        let lift = world.brushes.handle(1);
+
+        for _ in 0..180 {
+            session.tick(&mut world, Held::default());
+        }
+
+        let pose = session.mover_runtime.runtime_table.entries.get(&lift).unwrap();
+        assert_eq!(pose.centre, [0.0, 288.0, 0.0]);
+        assert!(!session.mover_runtime.is_following_path(lift));
+        assert_eq!(
+            world.brushes.record(lift).unwrap().get("start_on"),
+            Some(&Value::Bool(false))
+        );
+        session.stop(&mut world);
+        assert_eq!(world.mode, Mode::Edit);
     }
 
     #[test]
