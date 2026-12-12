@@ -393,15 +393,9 @@ impl PlaySession {
         } else {
             Vec::new()
         };
-        let give_way_outputs =
-            self.mover_runtime.give_way(world, &door_players, TICK_DT);
+        let give_way_outputs = self.mover_runtime.give_way(world, &door_players, TICK_DT);
         for event in give_way_outputs {
-            self.dispatch_world_output(
-                world,
-                event.source,
-                event.output,
-                event.value.as_deref(),
-            );
+            self.dispatch_world_output(world, event.source, event.output, event.value.as_deref());
         }
 
         let doors = self.mover_runtime.doors.clone();
