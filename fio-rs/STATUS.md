@@ -195,9 +195,17 @@ without embedding a developer machine's absolute checkout path.
 * The regression also checks the complete authored record is unchanged during motion and equal after Stop. A synthetic case verifies Python's door-before-mover leader rule, demotes a second mover, and strips the runtime fields from a pre-existing saved-game follower on Stop.
 * Validation is pending for the current branch commit.
 
-## Next step — grouped entities/lights and model collision-proxy carriage
+## Milestone 2M — grouped entity position carriage (implemented; validation pending)
 
-Port Python `engine/logic_groups.py::carried_entities` / `LogicGroups.update`: entities in a mover/door group follow the leader's translation and spin around its authored centre, while preserving their own facing and restoring their authored positions on Stop. Match the Python exclusions for `parent_mover` and path-driven lights. Then port `CarriedModels` so solid model collision proxies follow grouped Props, including spatial-grid filing and riders. Keep turning-prop collision and visual frame comparison as separate validation slices; editor UI and savegame motion restore remain separate.
+* Python oracle: `engine/logic_groups.py::carried_entities` and `LogicGroups.update`. Play collects entities whose `brush_group` has a mover/door leader, preserving their authored offset from the leader's centre.
+* After movers and doors advance, each leader pose is compared once; its member entities are placed at the rotated offset from the live centre. Only position changes: entity facing and properties remain unchanged.
+* `parent_mover` entities and path-driven lights are excluded as in Python. Entity positions are written as internal `WriteLog` changes and restored on Stop under either stop policy.
+* Regressions cover a moving lift carrying a light and scenery Prop, exclusion of parented/path-driven/unrelated entities, door-before-mover selection, a 90-degree orbit around a door centre, unchanged facing, and Stop restoration.
+* Validation is pending on this branch. The same implementation is present in the integrated Python baseline, but Rust workspace CI must run against this branch.
+
+## Next step — carried model collision proxies
+
+Port Python `CarriedModels` from `engine/logic_groups.py`: solid scenery Prop collision proxies need runtime translations matching their grouped entity positions. File the proxy for the full travel range of its leader, including rotational orbit; update the spatial grid and collision readers from one runtime transform; carry a player standing on the proxy; and remove all runtime state on Stop or proxy rebuild. Keep model Rotate support and visual-frame comparison as separate validation steps.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
