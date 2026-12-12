@@ -11,7 +11,7 @@ use fio_geometry::brush::Solve;
 use fio_geometry::placement::{authored_box, Runtime};
 use fio_json::{Map, Value};
 use fio_physics::RuntimeTable;
-use fio_world::{Handle, World};
+use fio_world::{Handle, ObjectRef, World};
 
 #[derive(Clone, Debug)]
 struct MoverState {
@@ -37,6 +37,30 @@ struct DoorState {
     open_timer: f64,
 }
 
+#[derive(Clone, Debug)]
+struct PathState {
+    current_node: String,
+    lerp_t: f64,
+    origin: [f64; 3],
+    waiting: bool,
+    wait_remaining: f64,
+    stop_here: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct MoverOutput {
+    pub source: ObjectRef,
+    pub output: &'static str,
+    pub value: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MoverTick {
+    pub outputs: Vec<MoverOutput>,
+    pub stop_before_outputs: bool,
+    pub stop_after_outputs: bool,
+}
+
 /// Session-owned mover and sliding-door state. Dropping this value drops
 /// every runtime transform and returns brushes to their authored placement.
 #[derive(Clone, Debug, Default)]
@@ -46,6 +70,7 @@ pub struct MoverSystem {
     pub doors: Vec<Handle>,
     mover_states: HashMap<Handle, MoverState>,
     door_states: HashMap<Handle, DoorState>,
+    path_states: HashMap<Handle, PathState>,
 }
 
 fn truthy(record: &Map, key: &str) -> bool {
@@ -106,6 +131,33 @@ fn door_distance(record: &Map) -> f64 {
     distance
 }
 
+
+fn find_path_node(world: &World, name: &str) -> Option<(Handle, [f64; 3], Map)> {
+    for row in 0..world.things.len() {
+        if &*world.things.kind[row] != "pathnode" {
+            continue;
+        }
+        let props = &world.things.props[row];
+        if props.get("name").and_then(Value::as_str).unwrap_or("") == name {
+            return Some((
+                world.things.handle(row),
+                world.things.pos[row].to_array(),
+                props.clone(),
+            ));
+        }
+    }
+    None
+}
+
+fn next_node_name(props: &Map) -> String {
+    props
+        .get("next_node")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
 impl MoverSystem {
     /// Build moving rows in authored brush order, like LogicMovers at Play
     /// start. Move-once movers intentionally have no repeatable state row.
@@ -117,7 +169,24 @@ impl MoverSystem {
             let original = centre(record);
             if truthy(record, "is_mover") {
                 this.movers.push(handle);
-                if !truthy(record, "move_once") {
+                let path_target = record
+                    .get("path_target")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if truthy(record, "start_on") && !path_target.is_empty() {
+                    this.path_states.insert(
+                        handle,
+                        PathState {
+                            current_node: path_target.to_string(),
+                            lerp_t: 0.0,
+                            origin: original,
+                            waiting: false,
+                            wait_remaining: 0.0,
+                            stop_here: false,
+                        },
+                    );
+                } else if !truthy(record, "move_once") {
                     this.mover_states.insert(
                         handle,
                         MoverState {
@@ -144,20 +213,28 @@ impl MoverSystem {
         this
     }
 
-    /// Advance one repeatable mover using LinearMovers._one semantics.
-    pub fn advance_mover(&mut self, handle: Handle, world: &World, dt: f64) -> Option<&'static str> {
-        let record = world.brushes.record(handle)?;
+    /// Advance one mover row. Path state takes precedence over the regular
+    /// back-and-forth mover state, just as LinearMovers._one does in Python.
+    pub fn advance_mover(&mut self, handle: Handle, world: &World, dt: f64) -> MoverTick {
+        let Some(record) = world.brushes.record(handle) else {
+            return MoverTick::default();
+        };
         if !truthy(record, "start_on") {
-            return None;
+            return MoverTick::default();
         }
-        let state = self.mover_states.get_mut(&handle)?;
+        if self.path_states.contains_key(&handle) {
+            return self.advance_path(handle, record, world, dt);
+        }
+        let Some(state) = self.mover_states.get_mut(&handle) else {
+            return MoverTick::default();
+        };
         let speed = number(record, "speed", 64.0);
         let distance = number(record, "distance", 128.0);
         let direction = mover_direction(record);
         let step = if distance > 0.0 { speed * dt / distance } else { 0.0 };
         let was_end = state.progress >= 1.0;
         let was_start = state.progress <= 0.0;
-        let mut output = None;
+        let mut outputs = Vec::new();
 
         if state.forward {
             state.progress += step;
@@ -165,7 +242,11 @@ impl MoverSystem {
                 state.progress = 1.0;
                 state.forward = false;
                 if !was_end {
-                    output = Some("OnFullyOpen");
+                    outputs.push(MoverOutput {
+                        source: ObjectRef::Brush(handle),
+                        output: "OnFullyOpen",
+                        value: None,
+                    });
                 }
             }
         } else {
@@ -174,7 +255,11 @@ impl MoverSystem {
                 state.progress = 0.0;
                 state.forward = true;
                 if !was_start {
-                    output = Some("OnFullyClosed");
+                    outputs.push(MoverOutput {
+                        source: ObjectRef::Brush(handle),
+                        output: "OnFullyClosed",
+                        value: None,
+                    });
                 }
             }
         }
@@ -192,7 +277,202 @@ impl MoverSystem {
             original[2] + direction[2] * distance * eased,
         ];
         self.publish(handle, original, position);
-        output
+        MoverTick { outputs, ..MoverTick::default() }
+    }
+
+    fn advance_path(&mut self, handle: Handle, record: &Map, world: &World, dt: f64) -> MoverTick {
+        let Some(mut state) = self.path_states.get(&handle).cloned() else {
+            return MoverTick::default();
+        };
+        let current = self
+            .runtime_table
+            .entries
+            .get(&handle)
+            .map(|runtime| runtime.centre)
+            .unwrap_or_else(|| centre(record));
+
+        let Some((node_handle, target, node_props)) = find_path_node(world, &state.current_node) else {
+            self.path_states.remove(&handle);
+            return MoverTick::default();
+        };
+
+        if state.waiting {
+            state.wait_remaining -= dt;
+            if state.wait_remaining <= 0.0 {
+                state.waiting = false;
+                let next = next_node_name(&node_props);
+                if next.is_empty() {
+                    self.path_states.remove(&handle);
+                    return MoverTick {
+                        outputs: vec![MoverOutput {
+                            source: ObjectRef::Brush(handle),
+                            output: "OnFullyClosed",
+                            value: None,
+                        }],
+                        stop_before_outputs: true,
+                        stop_after_outputs: false,
+                    };
+                }
+                state.origin = current;
+                state.current_node = next;
+                state.lerp_t = 0.0;
+            }
+            self.path_states.insert(handle, state);
+            return MoverTick::default();
+        }
+
+        let segment = [
+            target[0] - state.origin[0],
+            target[1] - state.origin[1],
+            target[2] - state.origin[2],
+        ];
+        let segment_len =
+            (segment[0] * segment[0] + segment[1] * segment[1] + segment[2] * segment[2]).sqrt();
+        if segment_len < 1.0 {
+            state.lerp_t = 1.0;
+        } else {
+            let speed = number(record, "speed", 64.0) * number(&node_props, "speed", 1.0).max(0.01);
+            state.lerp_t += (speed * dt) / segment_len;
+        }
+
+        if state.lerp_t >= 1.0 {
+            self.publish(handle, centre(record), target);
+            let node_name = state.current_node.clone();
+            let mover_name = record
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut outputs = vec![
+                MoverOutput {
+                    source: ObjectRef::Brush(handle),
+                    output: "OnPathNodeReached",
+                    value: Some(node_name),
+                },
+                MoverOutput {
+                    source: ObjectRef::Brush(handle),
+                    output: "OnFullyOpen",
+                    value: None,
+                },
+                MoverOutput {
+                    source: ObjectRef::Thing(node_handle),
+                    output: "OnMoverArrived",
+                    value: Some(mover_name),
+                },
+            ];
+
+            if state.stop_here {
+                self.path_states.remove(&handle);
+                return MoverTick {
+                    outputs,
+                    stop_before_outputs: false,
+                    stop_after_outputs: true,
+                };
+            }
+
+            let wait_time = number(&node_props, "wait_time", 0.0).max(0.0);
+            if wait_time > 0.0 {
+                state.waiting = true;
+                state.wait_remaining = wait_time;
+                self.path_states.insert(handle, state);
+            } else {
+                let next = next_node_name(&node_props);
+                if next.is_empty() {
+                    outputs.push(MoverOutput {
+                        source: ObjectRef::Brush(handle),
+                        output: "OnFullyClosed",
+                        value: None,
+                    });
+                    self.path_states.remove(&handle);
+                } else {
+                    state.origin = target;
+                    state.current_node = next;
+                    state.lerp_t = 0.0;
+                    self.path_states.insert(handle, state);
+                }
+            }
+            MoverTick { outputs, ..MoverTick::default() }
+        } else {
+            let t = state.lerp_t;
+            let eased = if t < 0.5 {
+                4.0 * t * t * t
+            } else {
+                1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+            };
+            let position = [
+                state.origin[0] + segment[0] * eased,
+                state.origin[1] + segment[1] * eased,
+                state.origin[2] + segment[2] * eased,
+            ];
+            self.publish(handle, centre(record), position);
+            self.path_states.insert(handle, state);
+            MoverTick::default()
+        }
+    }
+
+    pub fn start_follow_path(&mut self, handle: Handle, world: &World, target: &str) -> bool {
+        if target.trim().is_empty() {
+            return false;
+        }
+        let Some(record) = world.brushes.record(handle) else {
+            return false;
+        };
+        if !self.path_states.contains_key(&handle) {
+            let origin = self.current_position(handle, record);
+            self.path_states.insert(
+                handle,
+                PathState {
+                    current_node: target.trim().to_string(),
+                    lerp_t: 0.0,
+                    origin,
+                    waiting: false,
+                    wait_remaining: 0.0,
+                    stop_here: false,
+                },
+            );
+        }
+        self.mover_states.remove(&handle);
+        true
+    }
+
+    pub fn move_to_path_node(&mut self, handle: Handle, world: &World, target: &str) -> bool {
+        if target.trim().is_empty() || find_path_node(world, target.trim()).is_none() {
+            return false;
+        }
+        let Some(record) = world.brushes.record(handle) else {
+            return false;
+        };
+        let origin = self.current_position(handle, record);
+        self.path_states.insert(
+            handle,
+            PathState {
+                current_node: target.trim().to_string(),
+                lerp_t: 0.0,
+                origin,
+                waiting: false,
+                wait_remaining: 0.0,
+                stop_here: true,
+            },
+        );
+        self.mover_states.remove(&handle);
+        true
+    }
+
+    pub fn stop_path(&mut self, handle: Handle) {
+        self.path_states.remove(&handle);
+        self.mover_states.remove(&handle);
+    }
+
+    pub fn is_following_path(&self, handle: Handle) -> bool {
+        self.path_states.contains_key(&handle)
+    }
+
+    fn current_position(&self, handle: Handle, record: &Map) -> [f64; 3] {
+        self.runtime_table
+            .entries
+            .get(&handle)
+            .map(|runtime| runtime.centre)
+            .unwrap_or_else(|| centre(record))
     }
 
     /// Advance a sliding door using Doors._one semantics. Swing-door hinge
@@ -364,21 +644,31 @@ mod tests {
         let h = w.brushes.handle(0);
         let mut movers = MoverSystem::new(&w);
         for _ in 0..60 {
-            assert_eq!(movers.advance_mover(h, &w, 1.0 / 60.0), None);
+            assert!(movers.advance_mover(h, &w, 1.0 / 60.0).outputs.is_empty());
         }
         let halfway = movers.runtime_table.entries[&h].centre;
         assert!((halfway[1] - 64.0).abs() < 1e-9, "{halfway:?}");
 
         let mut opened = None;
         for _ in 0..61 {
-            opened = movers.advance_mover(h, &w, 1.0 / 60.0).or(opened);
+            opened = movers
+                .advance_mover(h, &w, 1.0 / 60.0)
+                .outputs
+                .first()
+                .map(|event| event.output)
+                .or(opened);
         }
         assert_eq!(opened, Some("OnFullyOpen"));
         assert_eq!(movers.runtime_table.entries[&h].centre, [0.0, 128.0, 0.0]);
 
         let mut closed = None;
         for _ in 0..121 {
-            closed = movers.advance_mover(h, &w, 1.0 / 60.0).or(closed);
+            closed = movers
+                .advance_mover(h, &w, 1.0 / 60.0)
+                .outputs
+                .first()
+                .map(|event| event.output)
+                .or(closed);
         }
         assert_eq!(closed, Some("OnFullyClosed"));
         assert!(!movers.runtime_table.entries.contains_key(&h));
@@ -406,6 +696,89 @@ mod tests {
             movers.advance_door(h, &w, 1.0 / 60.0);
         }
         assert!(!movers.runtime_table.entries.contains_key(&h));
+    }
+
+
+    fn lift_world() -> World {
+        let doc = parse(
+            r#"{"version":5,"brushes":[
+                {"pos":[0,32,0],"size":[128,16,128],"is_mover":true,"start_on":true,"speed":200,"distance":0,"name":"Lift","id":"lift"}
+            ],"things":[
+                {"type":"path_node","pos":[0,32,0],"properties":{"name":"Floor1","next_node":"Floor2","speed":1.0,"wait_time":0.0}},
+                {"type":"path_node","pos":[0,288,0],"properties":{"name":"Floor2","next_node":"Floor3","speed":1.0,"wait_time":0.5}},
+                {"type":"path_node","pos":[0,544,0],"properties":{"name":"Floor3","next_node":"Floor1","speed":1.0,"wait_time":0.0}}
+            ]}"#,
+        )
+        .unwrap();
+        World::from_level(&doc).unwrap()
+    }
+
+    #[test]
+    fn move_to_path_node_ignores_next_node_and_wait_time_then_stops() {
+        let world = lift_world();
+        let lift = world.brushes.handle(0);
+        let mut movers = MoverSystem::new(&world);
+        assert!(movers.move_to_path_node(lift, &world, "Floor2"));
+
+        let mut events = Vec::new();
+        for _ in 0..240 {
+            let tick = movers.advance_mover(lift, &world, 1.0 / 60.0);
+            events.extend(tick.outputs.into_iter().map(|event| event.output));
+        }
+
+        assert_eq!(movers.runtime_table.entries[&lift].centre, [0.0, 288.0, 0.0]);
+        assert!(!movers.is_following_path(lift));
+        assert!(events.contains(&"OnPathNodeReached"));
+        assert!(events.contains(&"OnFullyOpen"));
+        assert!(!events.contains(&"OnFullyClosed"));
+    }
+
+    #[test]
+    fn follow_path_continues_through_chained_nodes() {
+        let world = lift_world();
+        let lift = world.brushes.handle(0);
+        let mut movers = MoverSystem::new(&world);
+        assert!(movers.start_follow_path(lift, &world, "Floor2"));
+
+        let mut reached = Vec::new();
+        for _ in 0..190 {
+            let tick = movers.advance_mover(lift, &world, 1.0 / 60.0);
+            for event in tick.outputs {
+                if event.output == "OnPathNodeReached" {
+                    reached.push(event.value.unwrap());
+                }
+            }
+        }
+
+        assert_eq!(reached, ["Floor2", "Floor3"]);
+        assert!(movers.is_following_path(lift));
+    }
+
+    #[test]
+    fn move_to_path_node_from_mid_journey_uses_current_runtime_position() {
+        let world = lift_world();
+        let lift = world.brushes.handle(0);
+        let mut movers = MoverSystem::new(&world);
+        assert!(movers.start_follow_path(lift, &world, "Floor3"));
+        for _ in 0..20 {
+            movers.advance_mover(lift, &world, 1.0 / 60.0);
+        }
+        let before = movers.runtime_table.entries[&lift].centre;
+        assert!(before[1] > 32.0 && before[1] < 544.0);
+
+        assert!(movers.move_to_path_node(lift, &world, "Floor1"));
+        movers.advance_mover(lift, &world, 1.0 / 60.0);
+        let after = movers.runtime_table.entries[&lift].centre;
+        assert!(after[1] <= before[1] + 1e-9);
+    }
+
+    #[test]
+    fn unknown_path_node_does_not_start_a_journey() {
+        let world = lift_world();
+        let lift = world.brushes.handle(0);
+        let mut movers = MoverSystem::new(&world);
+        assert!(!movers.move_to_path_node(lift, &world, "Floor9"));
+        assert!(!movers.is_following_path(lift));
     }
 
     #[test]
