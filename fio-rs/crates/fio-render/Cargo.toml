@@ -11,4 +11,3 @@ fio-math.workspace = true
 fio-format = { path = "../fio-format" }
 fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
-fio-world = { path = "../fio-world" }
