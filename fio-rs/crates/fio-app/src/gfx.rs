@@ -4,7 +4,12 @@ use std::sync::Arc;
 use winit::window::Window;
 
 /// Classic dark background (placeholder: no Classic palette exists in Rust yet).
-pub const CLASSIC_BG: wgpu::Color = wgpu::Color { r: 0.08, g: 0.09, b: 0.11, a: 1.0 };
+pub const CLASSIC_BG: wgpu::Color = wgpu::Color {
+    r: 0.08,
+    g: 0.09,
+    b: 0.11,
+    a: 1.0,
+};
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 const SHADER: &str = r#"
@@ -65,7 +70,8 @@ fn bytes(f: &[f32]) -> Vec<u8> {
 fn vertex_bytes(vertices: &[Vertex]) -> Vec<u8> {
     let mut out = Vec::with_capacity(vertices.len() * 52);
     for vertex in vertices {
-        for value in vertex.position
+        for value in vertex
+            .position
             .into_iter()
             .chain(vertex.normal)
             .chain(vertex.colour)
@@ -106,7 +112,12 @@ pub struct Camera {
 
 impl Camera {
     pub fn forward(&self) -> [f32; 3] {
-        let (sy, cy, sp, cp) = (self.yaw.sin(), self.yaw.cos(), self.pitch.sin(), self.pitch.cos());
+        let (sy, cy, sp, cp) = (
+            self.yaw.sin(),
+            self.yaw.cos(),
+            self.pitch.sin(),
+            self.pitch.cos(),
+        );
         [cy * cp, sp, sy * cp]
     }
     /// Column-major view-projection (right-handed, Y up, depth 0..1).
@@ -116,18 +127,53 @@ impl Camera {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
             [v[0] / l, v[1] / l, v[2] / l]
         };
-        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
         let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let s = norm(cross(f, [0.0, 1.0, 0.0]));
         let u = cross(s, f);
         let e = self.pos;
         let view = [
-            s[0], u[0], -f[0], 0.0, s[1], u[1], -f[1], 0.0, s[2], u[2], -f[2], 0.0, -dot(s, e), -dot(u, e), dot(f, e), 1.0,
+            s[0],
+            u[0],
+            -f[0],
+            0.0,
+            s[1],
+            u[1],
+            -f[1],
+            0.0,
+            s[2],
+            u[2],
+            -f[2],
+            0.0,
+            -dot(s, e),
+            -dot(u, e),
+            dot(f, e),
+            1.0,
         ];
         let (near, t) = (self.near, (self.fov_y.to_radians() / 2.0).tan());
         let proj = [
-            1.0 / (t * aspect), 0.0, 0.0, 0.0, 0.0, 1.0 / t, 0.0, 0.0, 0.0, 0.0, far / (near - far), -1.0, 0.0, 0.0,
-            near * far / (near - far), 0.0,
+            1.0 / (t * aspect),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0 / t,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0,
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
         ];
         let mut out = [0.0f32; 16];
         for c in 0..4 {
@@ -164,7 +210,11 @@ fn make_depth(device: &wgpu::Device, w: u32, h: u32) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -187,7 +237,8 @@ impl Gfx {
         }))
         .expect("adapter");
         let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+                .expect("device");
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");
@@ -246,8 +297,14 @@ impl Gfx {
             label: None,
             layout: &bind_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: transform_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: transform_buffer.as_entire_binding(),
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -309,8 +366,13 @@ impl Gfx {
             b
         };
         let vbuf = mk(vertex_bytes(&mesh.vertices), wgpu::BufferUsages::VERTEX);
-        let ibuf = mk(mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(), wgpu::BufferUsages::INDEX);
-        let ext = (0..3).map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs()).fold(1.0, f64::max);
+        let ibuf = mk(
+            mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(),
+            wgpu::BufferUsages::INDEX,
+        );
+        let ext = (0..3)
+            .map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs())
+            .fold(1.0, f64::max);
         let depth = make_depth(&device, config.width, config.height);
         Self {
             surface,
@@ -360,8 +422,14 @@ impl Gfx {
                     label: None,
                     layout: &self.bind_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 1, resource: self.transform_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.ubuf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: self.transform_buffer.as_entire_binding(),
+                        },
                     ],
                 });
             }
@@ -398,13 +466,15 @@ impl Gfx {
                 end += 1;
             } else {
                 let data = transform_bytes(table, start, end);
-                self.queue.write_buffer(&self.transform_buffer, (start * 32) as u64, &data);
+                self.queue
+                    .write_buffer(&self.transform_buffer, (start * 32) as u64, &data);
                 start = slot;
                 end = slot + 1;
             }
         }
         let data = transform_bytes(table, start, end);
-        self.queue.write_buffer(&self.transform_buffer, (start * 32) as u64, &data);
+        self.queue
+            .write_buffer(&self.transform_buffer, (start * 32) as u64, &data);
         self.transform_version = version;
     }
 
@@ -417,7 +487,8 @@ impl Gfx {
     ) -> Option<(usize, f32)> {
         self.sync_transform_table(transforms);
         let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 self.surface.configure(&self.device, &self.config);
                 return None;
@@ -436,11 +507,17 @@ impl Gfx {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLASSIC_BG), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(CLASSIC_BG),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
                     stencil_ops: None,
                 }),
                 ..Default::default()
@@ -467,9 +544,17 @@ impl Gfx {
                 frame.texture.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buf,
-                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) },
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bpr),
+                        rows_per_image: Some(h),
+                    },
                 },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
             self.queue.submit([enc.finish()]);
             let slice = buf.slice(..);
