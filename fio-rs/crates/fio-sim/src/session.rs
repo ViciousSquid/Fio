@@ -82,33 +82,12 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
         };
         for (handle, mover, door, follower) in members {
             if *handle != leader && !*mover && !*door && !*follower {
-                followers.push(*handle);
+                followers.push((*handle, leader));
             }
         }
     }
 
-    for handle in followers {
-        let Some(leader) = groups
-            .values()
-            .find_map(|members| {
-                members
-                    .iter()
-                    .find(|(member, _, _, _)| *member == handle)
-                    .and_then(|_| {
-                        members
-                            .iter()
-                            .find(|(_, _, door, follower)| *door && !*follower)
-                            .or_else(|| {
-                                members
-                                    .iter()
-                                    .find(|(_, mover, _, follower)| *mover && !*follower)
-                            })
-                            .map(|(leader, _, _, _)| *leader)
-                    })
-            })
-        else {
-            continue;
-        };
+    for (handle, leader) in followers {
         let Some(leader_record) = world.brushes.record(leader).cloned() else {
             continue;
         };
