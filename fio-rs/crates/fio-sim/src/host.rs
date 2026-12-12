@@ -67,7 +67,10 @@ impl<'a> WorldIoHost<'a> {
         if let Some(shape) = get_shape(record, &Solve) {
             return shape.shape_bounds();
         }
-        match (record.get("pos").and_then(Value::as_vec3), record.get("size").and_then(Value::as_vec3)) {
+        match (
+            record.get("pos").and_then(Value::as_vec3),
+            record.get("size").and_then(Value::as_vec3),
+        ) {
             (Some(p), Some(s)) => [
                 p[0] - s[0].abs() * 0.5,
                 p[1] - s[1].abs() * 0.5,
@@ -193,7 +196,9 @@ impl TriggerHost for WorldIoHost<'_> {
             let Some(row) = self.world.things.row(handle) else { continue };
             let kind = &*self.world.things.kind[row];
             let props = &self.world.things.props[row];
-            if !Self::is_physics_prop(props, kind) || props.get("disabled").is_some_and(Value::truthy) {
+            if !Self::is_physics_prop(props, kind)
+                || props.get("disabled").is_some_and(Value::truthy)
+            {
                 continue;
             }
             if let Some(e) = self.index.lookup(ObjectRef::Thing(handle)) {
