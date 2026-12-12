@@ -80,8 +80,10 @@ fn attach_group_followers(world: &mut World, write_log: &mut WriteLog) {
         let Some(leader) = leader else {
             continue;
         };
-        for (handle, mover, door, follower) in members {
-            if *handle != leader && !*mover && !*door && !*follower {
+        for (handle, _, _, _) in members {
+            // Python attaches every non-leader member, including an extra
+            // mover/door or a follower loaded from a saved game.
+            if *handle != leader {
                 followers.push((*handle, leader));
             }
         }
@@ -875,6 +877,84 @@ mod tests {
             );
         }
         assert_eq!(world.mode, Mode::Edit);
+    }
+
+    #[test]
+    fn group_attachment_uses_python_door_precedence_and_rewrites_saved_followers() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[
+                {"id":"mover","name":"mover","pos":[0,100,0],"size":[64,16,64],
+                 "is_mover":true,"start_on":true,"speed":120,"distance":256,"brush_group":"g"},
+                {"id":"door","name":"door","pos":[100,100,0],"size":[64,128,8],
+                 "is_door":true,"door_speed":120,"door_distance":64,"brush_group":"g"},
+                {"id":"saved","name":"saved","pos":[200,100,0],"size":[32,32,32],
+                 "is_mover":true,"group_follower":true,"start_on":true,
+                 "speed":1,"distance":10,"brush_group":"g"},
+                {"id":"static","name":"static","pos":[300,100,0],"size":[32,32,32],
+                 "brush_group":"g"}
+            ],"things":[
+                {"type":"player_start","pos":[0,128,200],
+                 "properties":{"name":"PlayerStart","primary":true,"angle":0}}
+            ]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let handles: Vec<_> = (0..world.brushes.len())
+            .map(|row| {
+                let handle = world.brushes.handle(row);
+                (handle, world.brushes.record(handle).unwrap().clone())
+            })
+            .collect();
+        let mut session = PlaySession::start(&mut world).unwrap();
+
+        // _leader_of picks a door before an earlier mover. That mover and a
+        // previously-saved follower are both reattached as passive followers.
+        for name in ["mover", "saved", "static"] {
+            let handle = handles
+                .iter()
+                .find(|(handle, _)| {
+                    world.brushes.record(*handle).unwrap().get("name").and_then(Value::as_str)
+                        == Some(name)
+                })
+                .map(|(handle, _)| *handle)
+                .unwrap();
+            let record = world.brushes.record(handle).unwrap();
+            assert!(record.get("is_mover").is_some_and(Value::truthy), "{name}");
+            assert!(record.get("group_follower").is_some_and(Value::truthy), "{name}");
+            assert_eq!(record.get("start_on"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(record.get("move_once"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(record.get("path_target"), Some(&Value::String(String::new())), "{name}");
+            assert_eq!(record.get("distance"), Some(&Value::Float(0.0)), "{name}");
+            assert_eq!(record.get("speed"), Some(&Value::Float(0.0)), "{name}");
+            assert_eq!(record.get("rotate"), Some(&Value::Bool(false)), "{name}");
+            assert_eq!(
+                record.get("rot_axis").and_then(Value::as_vec3),
+                Some([0.0, 1.0, 0.0]),
+                "{name}"
+            );
+        }
+
+        let door = handles
+            .iter()
+            .find(|(handle, _)| {
+                world.brushes.record(*handle).unwrap().get("name").and_then(Value::as_str)
+                    == Some("door")
+            })
+            .map(|(handle, _)| *handle)
+            .unwrap();
+        let leader = world.brushes.record(door).unwrap();
+        assert!(leader.get("is_door").is_some_and(Value::truthy));
+        assert!(!leader.get("group_follower").is_some_and(Value::truthy));
+
+        session.stop(&mut world);
+        for (handle, original) in &handles {
+            assert_eq!(
+                world.brushes.record(*handle),
+                Some(original),
+                "Stop did not restore {:?}",
+                original.get("name")
+            );
+        }
     }
 
     #[test]
