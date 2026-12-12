@@ -336,13 +336,7 @@ fn model_bounds(points: &[DVec3]) -> Bounds {
 /// Build the collision brush body for one grouped model Thing.  Unsupported
 /// formats and unreadable models follow Python's 64-unit fallback box.
 pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyGeometry> {
-    if truthy(props, "no_collision")
-        || props
-            .get("render_mode")
-            .and_then(Value::as_str)
-            .unwrap_or("model")
-            .eq_ignore_ascii_case("billboard")
-    {
+    if truthy(props, "no_collision") {
         return None;
     }
     let model_path = props.get("model_path").and_then(Value::as_str)?.trim();
@@ -369,6 +363,17 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
             centre: thing_pos,
             mode: "aabb",
         });
+    }
+
+    // Explicit collision_size is entity-authored and remains valid for
+    // billboard Props. A billboard without that override has no model shape.
+    if props
+        .get("render_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("model")
+        .eq_ignore_ascii_case("billboard")
+    {
+        return None;
     }
 
     let vertices = read_obj_vertices(model_path);
@@ -496,6 +501,20 @@ mod tests {
         assert!((built.centre[2] - 20.0).abs() < 1.0e-4);
         let size = built.record.get("size").and_then(Value::as_vec3).unwrap();
         assert!((size[1] - 64.3).abs() < 1.0);
+    }
+
+    #[test]
+    fn custom_collision_size_overrides_billboard_model_rendering() {
+        let mut p = props("mesh");
+        p.insert("render_mode", Value::Str("billboard".into()));
+        p.insert("collision_size", Value::vec3([24.0, 48.0, 16.0]));
+        let built = build_model_proxy(&p, [10.0, 20.0, 30.0]).unwrap();
+        assert_eq!(built.mode, "aabb");
+        assert_eq!(built.centre, [10.0, 20.0, 30.0]);
+        assert_eq!(
+            built.record.get("size").and_then(Value::as_vec3),
+            Some([24.0, 48.0, 16.0])
+        );
     }
 
     #[test]
