@@ -565,9 +565,6 @@ impl MoverSystem {
             .unwrap_or_else(|| centre(record))
     }
 
-    /// Advance a sliding door using Doors._one semantics. Swing-door hinge
-    /// motion and the give-way test are separate behaviours, not approximated
-    /// by this linear translation.
     /// Advance a sliding or swinging door using Python Doors._one semantics.
     pub fn advance_door(&mut self, handle: Handle, world: &World, dt: f64) -> Option<&'static str> {
         let record = world.brushes.record(handle)?;
