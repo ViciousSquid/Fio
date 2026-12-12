@@ -7,11 +7,12 @@
 
 use std::collections::HashMap;
 
+use crate::model_proxies::build_model_proxy;
 use fio_geometry::brush::Solve;
 use fio_geometry::placement::{authored_box, rotation_matrix, turned_half_now, Runtime};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_physics::travel::swing_settings;
+use fio_physics::travel::{swing_settings, CARRIED_TRAVEL_KEY};
 use fio_physics::RuntimeTable;
 use fio_render::TransformTable;
 use fio_world::{Handle, ObjectRef, World};
@@ -99,6 +100,17 @@ struct GroupEntity {
     last: Option<([f64; 3], f64)>,
 }
 
+/// A temporary World brush used by the spatial grid for a carried model's
+/// collision. The proxy moves with the Thing, but its own shape does not turn.
+#[derive(Clone, Copy, Debug)]
+struct GroupModelProxy {
+    brush: Handle,
+    thing: Handle,
+    thing_home: [f64; 3],
+    proxy_home: [f64; 3],
+    last_thing: [f64; 3],
+}
+
 /// Session-owned mover and door state. Dropping this value drops
 /// every runtime transform and returns brushes to their authored placement.
 #[derive(Clone, Debug, Default)]
@@ -111,6 +123,7 @@ pub struct MoverSystem {
     path_states: HashMap<Handle, PathState>,
     group_followers: Vec<GroupFollower>,
     group_entities: Vec<GroupEntity>,
+    group_model_proxies: Vec<GroupModelProxy>,
 }
 
 fn truthy(record: &Map, key: &str) -> bool {
@@ -481,6 +494,89 @@ impl MoverSystem {
         written
     }
 
+    /// Build temporary collision brushes for eligible grouped model Things.
+    /// Must run after the mover/group tables are constructed but before the
+    /// session's spatial grid is populated.
+    pub fn attach_group_model_proxies(&mut self, world: &mut World) -> usize {
+        let entities = self.group_entities.clone();
+        let mut created = 0;
+        for entity in entities {
+            let Some(row) = world.things.row(entity.handle) else {
+                continue;
+            };
+            let props = &world.things.props[row];
+            if props.get("type").and_then(Value::as_str) != Some("prop") {
+                continue;
+            }
+            let Some(leader_record) = world.brushes.record(entity.leader) else {
+                continue;
+            };
+            // Path movers have no bounded travel envelope in this milestone;
+            // their proxies will be handled with the path-range follow-up.
+            if leader_record
+                .get("path_target")
+                .and_then(Value::as_str)
+                .is_some_and(|target| !target.trim().is_empty())
+            {
+                continue;
+            }
+            let Some(mut built) = build_model_proxy(props, entity.original) else {
+                continue;
+            };
+            let leader_home = centre(leader_record);
+            let travel = fio_physics::travel::travel_range(leader_record, &Solve);
+            let mut low = [
+                travel.lo[0] - leader_home[0],
+                travel.lo[1] - leader_home[1],
+                travel.lo[2] - leader_home[2],
+            ];
+            let mut high = [
+                travel.hi[0] - leader_home[0],
+                travel.hi[1] - leader_home[1],
+                travel.hi[2] - leader_home[2],
+            ];
+            if travel.turns {
+                let radius = (entity.offset[0] * entity.offset[0]
+                    + entity.offset[1] * entity.offset[1]
+                    + entity.offset[2] * entity.offset[2])
+                    .sqrt();
+                for axis in 0..3 {
+                    low[axis] += -radius - entity.offset[axis];
+                    high[axis] += radius - entity.offset[axis];
+                }
+            }
+
+            built.record.insert("is_mover", Value::Bool(true));
+            built.record.insert("start_on", Value::Bool(false));
+            built.record.insert("direction", Value::vec3([0.0; 3]));
+            built.record.insert("distance", Value::Float(0.0));
+            built.record.insert("_model_collision", Value::Bool(true));
+            built.record.insert("_group_model_proxy", Value::Bool(true));
+            built.record.insert(
+                "_collision_mode",
+                Value::Str(built.mode.to_string()),
+            );
+            built.record.insert(
+                CARRIED_TRAVEL_KEY,
+                Value::Array(vec![
+                    Value::vec3(low),
+                    Value::vec3(high),
+                    Value::Bool(false),
+                ]),
+            );
+            let brush = world.add_brush(built.record);
+            self.group_model_proxies.push(GroupModelProxy {
+                brush,
+                thing: entity.handle,
+                thing_home: entity.original,
+                proxy_home: built.centre,
+                last_thing: entity.original,
+            });
+            created += 1;
+        }
+        created
+    }
+
     /// Recompute grouped brush poses from their leader after all movers and
     /// doors have advanced for this tick. Authored brush records stay fixed.
     pub fn update_group_followers(&mut self, world: &mut World) {
@@ -575,12 +671,47 @@ impl MoverSystem {
                 world.set_thing_pos(entity.handle, DVec3::from_array(position));
             }
         }
+
+        // Python CarriedModels.follow: translate each collision proxy by the
+        // Thing's carried displacement; do not inherit the group's spin.
+        for proxy in &mut self.group_model_proxies {
+            let Some(row) = world.things.row(proxy.thing) else {
+                continue;
+            };
+            let thing_now = world.things.pos[row].to_array();
+            if thing_now == proxy.last_thing {
+                continue;
+            }
+            proxy.last_thing = thing_now;
+            let centre = [
+                proxy.proxy_home[0] + thing_now[0] - proxy.thing_home[0],
+                proxy.proxy_home[1] + thing_now[1] - proxy.thing_home[1],
+                proxy.proxy_home[2] + thing_now[2] - proxy.thing_home[2],
+            ];
+            if centre == proxy.proxy_home {
+                if self.runtime_table.entries.contains_key(&proxy.brush) {
+                    self.runtime_table.clear(proxy.brush);
+                }
+            } else {
+                let transform = Runtime::moved(centre);
+                if self.runtime_table.entries.get(&proxy.brush) != Some(&transform) {
+                    self.runtime_table.set(proxy.brush, transform);
+                }
+            }
+        }
     }
 
     /// Put carried entities back at their authored positions when Play ends.
     /// This is independent of the brush-property StopPolicy: Python's
     /// LogicGroups.detach always restores the entity home.
     pub fn restore_group_entities(&mut self, world: &mut World) {
+        // Remove temporary collision brushes before returning the live world
+        // to Edit mode. The grid is session-owned and is dropped immediately
+        // after this cleanup.
+        for proxy in self.group_model_proxies.drain(..) {
+            self.runtime_table.clear(proxy.brush);
+            let _ = world.remove_brush(proxy.brush);
+        }
         for entity in &self.group_entities {
             let Some(row) = world.things.row(entity.handle) else {
                 continue;
