@@ -111,6 +111,29 @@ impl WriteLog {
         }
     }
 
+    /// Begin an internal replacement whose listed keys are runtime-only,
+    /// even when they arrived from a serialized Play save. On Stop those
+    /// fields are removed, matching Python logic_groups.detach for a saved
+    /// `group_follower`.
+    pub fn begin_without_original_fields(
+        &mut self,
+        world: &World,
+        o: ObjectRef,
+        internal: bool,
+        fields: &[&str],
+    ) {
+        if self.pending.iter().any(|(p, _, _)| *p == o) {
+            return;
+        }
+        if let Some(record) = props_of(world, o) {
+            let mut before = record.clone();
+            for field in fields {
+                before.remove(*field);
+            }
+            self.pending.push((o, before, internal));
+        }
+    }
+
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
     }
