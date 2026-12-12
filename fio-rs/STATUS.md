@@ -188,14 +188,14 @@ without embedding a developer machine's absolute checkout path.
 * Deferred within the broader Python contract: grouped entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
 * Validation: GitHub Actions Rust workspace run [49008529845](https://github.com/ViciousSquid/Fio/actions/runs/49008529845) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`. The full LiftCar follower translation/rotation/Stop regression is included in the next run.
 
-## Milestone 2L — grouped entity and light carriage (implemented; CI pending)
+## Milestone 2L — grouped entity and light carriage (implemented; CI passed)
 
 * Python oracle: `engine/logic_groups.py::carried_entities` and `LogicGroups.update`. A Thing with a matching `brush_group` follows that group's mover/door at its authored offset; leader spin rotates the position offset, but the Thing's own facing is unchanged.
 * `MoverSystem` now captures eligible Thing handles, authored positions and leader-relative offsets at Play start. After movers and doors advance, it updates `ThingStore.pos` and journals position changes. Grouped entities with a truthy `parent_mover` are excluded; lights with a non-empty `path_target` are left to their light-path system; unmatched/ungrouped Things remain still.
 * `PlaySession::stop_with_policy` restores every carried Thing to its authored position under either Stop policy. Default positions match Python `Thing.__init__`'s `[0, 0, 0]` when a map omits `pos`.
 * Tests cover lift translation and Stop restoration through a real `PlaySession`, a 90-degree leader spin with unchanged entity facing, and the parent/path/unmatched-group exclusions.
 * Deferred: model collision-proxy carriage and rider carriage on a model/follower; entity/light drawing is not yet part of the native viewer, so this milestone proves simulation data parity, not visible light rendering.
-* Validation: pending GitHub Actions on this branch.
+* Validation: [GitHub Actions Rust workspace run 49015362948](https://github.com/ViciousSquid/Fio/actions/runs/49015362948) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets` at code commit `6ac06f4ec171a36131eb8aecefef9ad0b5206bcc`.
 
 ## Next step — grouped model collision proxies
 
