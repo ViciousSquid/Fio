@@ -33,7 +33,13 @@ impl<'a> WorldIoHost<'a> {
         write_log: &'a mut WriteLog,
         player: &'a mut Player,
     ) -> Self {
-        Self { world, index, write_log, player, collision_dirty: false }
+        Self {
+            world,
+            index,
+            write_log,
+            player,
+            collision_dirty: false,
+        }
     }
 
     /// Commit writes made by APIs that do not call touch themselves.
@@ -62,8 +68,12 @@ impl<'a> WorldIoHost<'a> {
     }
 
     fn bounds(&self, e: EntityRef) -> [f64; 6] {
-        let Some(h) = self.index.brush_handle(e) else { return [0.0; 6] };
-        let Some(record) = self.world.brushes.record(h) else { return [0.0; 6] };
+        let Some(h) = self.index.brush_handle(e) else {
+            return [0.0; 6];
+        };
+        let Some(record) = self.world.brushes.record(h) else {
+            return [0.0; 6];
+        };
         if let Some(shape) = get_shape(record, &Solve) {
             return shape.shape_bounds();
         }
@@ -193,7 +203,9 @@ impl TriggerHost for WorldIoHost<'_> {
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
         let mut found = Vec::new();
         for &handle in &self.index.thing_order {
-            let Some(row) = self.world.things.row(handle) else { continue };
+            let Some(row) = self.world.things.row(handle) else {
+                continue;
+            };
             let kind = &*self.world.things.kind[row];
             let props = &self.world.things.props[row];
             if !Self::is_physics_prop(props, kind)
@@ -226,7 +238,9 @@ impl TriggerHost for WorldIoHost<'_> {
     }
 
     fn use_centre(&self, e: EntityRef) -> [f64; 3] {
-        let Some(props) = self.record(e) else { return [0.0; 3] };
+        let Some(props) = self.record(e) else {
+            return [0.0; 3];
+        };
         let moving = ["is_mover", "is_door", "is_physics"]
             .iter()
             .any(|k| props.get(k).is_some_and(Value::truthy));
@@ -238,12 +252,19 @@ impl TriggerHost for WorldIoHost<'_> {
                 (b[2] + b[5]) * 0.5,
             ];
         }
-        props.get("pos").and_then(Value::as_vec3).unwrap_or([0.0; 3])
+        props
+            .get("pos")
+            .and_then(Value::as_vec3)
+            .unwrap_or([0.0; 3])
     }
 
     fn teleport(&mut self, _trigger: EntityRef, node: &str, _activator: Contact) -> bool {
-        let Some(handle) = self.index.find_path_node(self.world, node) else { return false };
-        let Some(row) = self.world.things.row(handle) else { return false };
+        let Some(handle) = self.index.find_path_node(self.world, node) else {
+            return false;
+        };
+        let Some(row) = self.world.things.row(handle) else {
+            return false;
+        };
         self.player.pos = self.world.things.pos[row].as_vec3();
         self.player.velocity = Vec3::ZERO;
         self.player.on_ground = false;
