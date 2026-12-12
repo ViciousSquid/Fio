@@ -122,12 +122,12 @@ impl App {
     /// dense table slots; field edits can change a brush's bounds, visibility,
     /// or material. Rebuild the coarse mesh/table projection once per batch.
     fn sync_world_render_data(&mut self) {
-        let epoch_changed = self.world.epoch != self.world_epoch;
-        let journal_changed = match self.world.drain_brushes(self.brush_cursor) {
-            Drained::Rows(rows) => !rows.is_empty(),
-            Drained::Overflow => true,
-        };
-        if !epoch_changed && !journal_changed {
+        let dirty = render_data_dirty(
+            self.world_epoch,
+            self.world.epoch,
+            self.world.drain_brushes(self.brush_cursor),
+        );
+        if !dirty {
             return;
         }
 
