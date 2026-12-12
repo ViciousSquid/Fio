@@ -505,6 +505,7 @@ dependencies = [
  "fio-logic",
  "fio-math",
  "fio-physics",
+ "fio-render",
  "fio-world",
 ]
 
