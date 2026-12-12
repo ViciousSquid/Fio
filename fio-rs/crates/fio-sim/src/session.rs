@@ -744,10 +744,10 @@ mod tests {
         // Simulate the lift at another floor. The group wall must keep its
         // authored offset from the lift, without changing either authored pos.
         let moved_lift = [authored_lift[0], authored_lift[1] + 256.0, authored_lift[2]];
-        session.mover_runtime.runtime_table.set(
-            lift,
-            fio_geometry::placement::Runtime::moved(moved_lift),
-        );
+        session
+            .mover_runtime
+            .runtime_table
+            .set(lift, fio_geometry::placement::Runtime::moved(moved_lift));
         session.mover_runtime.update_group_followers(&world);
 
         let mut table = TransformTable::from_world(&world);
@@ -755,20 +755,19 @@ mod tests {
         let slot = table.slot_of(wall).unwrap();
         assert_eq!(
             &table.bounds[slot * 6..slot * 6 + 3],
-            &[
-                authored_wall[0],
-                authored_wall[1] + 256.0,
-                authored_wall[2],
-            ]
+            &[authored_wall[0], authored_wall[1] + 256.0, authored_wall[2],]
         );
         assert_eq!(&table.rot[slot * 4..slot * 4 + 4], &[0.0; 4]);
 
         // A rotating leader carries the same follower offset and spin. This
         // is the Python LogicGroups.follow rigid-assembly contract.
-        session.mover_runtime.runtime_table.set(
-            lift,
-            fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
-        );
+        session
+            .mover_runtime
+            .runtime_table
+            .set(
+                lift,
+                fio_geometry::placement::Runtime::spun(moved_lift, [0.0, 1.0, 0.0], 90.0),
+            );
         session.mover_runtime.update_group_followers(&world);
         session.publish_render_table(&world, &mut table);
         assert_eq!(
