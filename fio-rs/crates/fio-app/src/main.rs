@@ -126,10 +126,8 @@ impl App {
     fn sync_world_render_data(&mut self) {
         let structural = self.brush_rows != self.world.brushes.len()
             || self.brush_epoch != self.world.brush_epoch;
-        let changed = changed_brush_rows(
-            &self.world,
-            self.world.drain_brushes(self.brush_cursor),
-        );
+        let journal_changes = self.world.drain_brushes(self.brush_cursor);
+        let changed = changed_brush_rows(&self.world, journal_changes);
 
         if !structural {
             if let Some(rows) = changed {
@@ -472,10 +470,8 @@ mod tests {
             "size",
             fio_json::Value::vec3([16.0, 8.0, 8.0]),
         ));
-        assert_eq!(
-            changed_brush_rows(&world, world.drain_brushes(cursor)),
-            Some(vec![1]),
-        );
+        let changes = world.drain_brushes(cursor);
+        assert_eq!(changed_brush_rows(&world, changes), Some(vec![1]));
     }
 
     #[test]
@@ -489,10 +485,8 @@ mod tests {
         let brush = world.brushes.handle(0);
         assert!(world.remove_brush(brush).is_some());
 
-        assert_eq!(
-            changed_brush_rows(&world, world.drain_brushes(cursor)),
-            None,
-        );
+        let changes = world.drain_brushes(cursor);
+        assert_eq!(changed_brush_rows(&world, changes), None);
         assert_eq!(changed_brush_rows(&world, Drained::Overflow), None);
     }
 
@@ -507,9 +501,7 @@ mod tests {
         .unwrap();
         world.add_thing_record(thing.as_object().unwrap());
 
-        assert_eq!(
-            changed_brush_rows(&world, world.drain_brushes(cursor)),
-            Some(vec![]),
-        );
+        let changes = world.drain_brushes(cursor);
+        assert_eq!(changed_brush_rows(&world, changes), Some(vec![]));
     }
 }
