@@ -23,7 +23,7 @@ use crate::movers::MoverSystem;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
-use fio_logic::{register_all_input_handlers, IoManager};
+use fio_logic::{register_all_input_handlers, IoHost, IoManager};
 use fio_physics::{MoveInput, Player, Scene, SpatialGrid};
 use fio_world::{Handle, Mode, ObjectRef, World};
 
