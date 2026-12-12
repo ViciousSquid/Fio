@@ -180,12 +180,13 @@ without embedding a developer machine's absolute checkout path.
 * Oracle: Python `RenderTable.begin_frame` / `refresh_rows` / `refresh_transforms` in `engine/render_table.py`; the Rust path deliberately retains a full rebuild fallback wherever row identity or topology cannot be preserved.
 * Tests cover same-topology row isolation, atomic fallback on visibility/topology changes, stable transform-row refresh, deleted slots, journal overflow, and brush-only structural epoch tracking. GitHub Actions Rust workspace run [48940094356](https://github.com/ViciousSquid/Fio/actions/runs/48940094356) passed formatting, all-target compilation and the full workspace test suite.
 
-## Milestone 2K — grouped brush followers (implementation in progress)
+## Milestone 2K — grouped brush followers (implemented; CI passed)
 
 * Python oracle: `engine/logic_groups.py::attach`, `_leader_of`, and `LogicGroups.follow`; grouped non-moving brushes inherit their leader's runtime translation and spin while their authored records remain unchanged. Doors take precedence over movers as group leaders.
 * Rust Play temporarily marks grouped non-leader brushes as mover rows through the session's internal `WriteLog`, then derives each follower pose from its leader's current transform and authored offset. Stop restores the original brush properties.
 * Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The test checks the wall's translation and inherited +Y 90-degree spin in the transform table, verifies the authored position stays unchanged, and confirms restoration on Stop.
 * Deferred within the broader Python contract: carried entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
+* Validation: GitHub Actions Rust workspace run [49008529845](https://github.com/ViciousSquid/Fio/actions/runs/49008529845) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`. The elevator follower translation/rotation/Stop regression passed.
 
 ## Next step — finish group follower parity and visual validation
 
