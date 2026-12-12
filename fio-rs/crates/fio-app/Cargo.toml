@@ -10,6 +10,7 @@ fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }
+fio-render = { path = "../fio-render" }
 fio-sim = { path = "../fio-sim" }
 fio-json.workspace = true
 fio-math.workspace = true

@@ -145,9 +145,18 @@ without embedding a developer machine's absolute checkout path.
 * Rust tests cover stable slot lookup, transform writes/no-op writes, optional rotation preservation, change-log overflow, mover/sliding-door/swing-door publication, and return-to-authored pose. **GitHub Actions run 48929286312 passed:** formatting, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`; **671 passed, 0 failed across 50 targets** (commit `f26aaa392d6d9321c913cb732d2aff103cdc1d77`).
 * Scope: this is the transform-column projection, not the complete renderer table. It is not yet wired into the `fio-app` frame/draw loop. Full material/geometry table resolution, row-cache/dense-dirty optimisation, row reindexing during live world edits, parking/streaming, GPU consumption, and savegame motion restore remain separate work.
 
-## Next step — wire the transform table into the live frame path
+## Milestone 2G — live app transform consumption (implemented; visual validation pending)
 
-Have `fio-app` own/rebuild the `TransformTable` when the world's brush-row generation changes, call `PlaySession::publish_render_table` before drawing each frame, and make the map viewer consume the published centre/rotation columns. Add an end-to-end view/test that opens a swing door and moves a lift through the actual frame path. Keep the remaining material/geometry table work and savegame motion restore separate.
+* The map viewer now records a brush-row slot and the authored AABB centre on every emitted vertex. Static mesh geometry remains unchanged; a mover or door pose is no longer baked into or written back to the mesh.
+* `fio-app` owns a `TransformTable` built in BrushStore row order. After each fixed-step advance, it calls `PlaySession::publish_render_table` before drawing. Stopping Play rebuilds the table from authored World poses, so the next frame returns to rest.
+* `fio-app::Gfx` exposes the table as a read-only vertex-stage storage buffer. Its 32-byte row is centre vec4 + axis/angle vec4; changed rows are uploaded from `TransformTable::changes_since`, contiguous slots are coalesced, and a generation/row-count change refreshes the full buffer.
+* The vertex shader applies centre displacement to translations and Rodrigues axis-angle rotation to positions and normals. This matches Python's `RenderTable.bounds` / `rot` convention and the mover publication order: the centre follows the hinge arc while the spin turns the leaf about its authored centre.
+* `mapview::transform_vertex` is the CPU reference for the WGSL operation. Tests cover a translated mover and a 90-degree Y-axis swing pose, including the normal.
+* Not yet verified: interactive visual appearance on a real map or a door/lift driven through the complete app input path. The viewer still builds one static brush mesh at load; live editor geometry changes/reindexing and the full material/geometry frame tables remain later work.
+
+## Next step — validate and extend the live render path
+
+Run a real map containing both a swing door and a lift through the native viewer, capture the rendered poses while each moves, and compare them against Python `MoverTable.publish` / `brush_placement.placed_box`. Then add row-generation-driven mesh/table rebuilds for live editor changes. Keep savegame motion restore, full material resolution, patches, and GPU backend work separate.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.

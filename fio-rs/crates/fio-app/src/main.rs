@@ -13,6 +13,7 @@
 mod gfx;
 
 use fio_app::mapview;
+use fio_render::TransformTable;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use fio_world::World;
 use gfx::{Camera, Gfx};
@@ -38,6 +39,7 @@ struct App {
     frames: u32,
     walk: bool,
     mesh: mapview::Mesh,
+    transforms: TransformTable,
     session: Option<PlaySession>,
     fly: Camera,
     fly_speed: f32,
@@ -100,6 +102,8 @@ impl App {
             cam.near = FLY_NEAR;
             self.fly = cam;
             s.stop(&mut self.world);
+            // Stopping Play restores authored poses before the next draw.
+            self.transforms.rebuild(&self.world);
             println!("fio-app: Play stopped; free-fly camera");
         } else {
             self.session = PlaySession::start(&mut self.world);
@@ -147,7 +151,7 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes().with_title("Fio");
         let window = Arc::new(el.create_window(attrs).expect("create window"));
-        self.gfx = Some(Gfx::new(window.clone(), &self.mesh));
+        self.gfx = Some(Gfx::new(window.clone(), &self.mesh, &self.transforms));
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
@@ -214,6 +218,8 @@ impl ApplicationHandler for App {
                             elapsed
                         };
                         s.advance(&mut self.world, dt, held);
+                        // Publish after the tick and before the frame is drawn.
+                        s.publish_render_table(&self.world, &mut self.transforms);
                         camera_from_eye(&s.render_eye())
                     }
                     None => {
@@ -223,7 +229,7 @@ impl ApplicationHandler for App {
                 };
                 self.frames += 1;
                 let last = self.max_frames.is_some_and(|n| self.frames >= n);
-                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, last));
+                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, &self.transforms, last));
                 if last {
                     if let Some((colours, frac)) = stats {
                         println!("fio-app: readback: {colours} unique colours, {:.1}% pixels differ from corner pixel", frac * 100.0);
@@ -282,6 +288,7 @@ fn main() {
         std::process::exit(1)
     });
     let mesh = mapview::build_mesh(&world);
+    let transforms = TransformTable::from_world(&world);
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
         mesh.brushes_total,
@@ -349,6 +356,7 @@ fn main() {
         frames: 0,
         walk,
         mesh,
+        transforms,
         session,
         fly,
         fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
