@@ -55,17 +55,33 @@ fn creation_key(row_pos: usize, props: &fio_json::Map) -> (u8, i64, usize) {
 /// the earliest-created start.
 pub fn pick_start(world: &World) -> Option<Start> {
     let t = &world.things;
-    let starts: Vec<usize> = (0..t.len()).filter(|&r| &*t.kind[r] == "playerstart").collect();
-    let primaries: Vec<usize> =
-        starts.iter().copied().filter(|&r| matches!(t.props[r].get("primary"), Some(Value::Bool(true)))).collect();
-    let pool = if primaries.is_empty() { &starts } else { &primaries };
+    let starts: Vec<usize> = (0..t.len())
+        .filter(|&r| &*t.kind[r] == "playerstart")
+        .collect();
+    let primaries: Vec<usize> = starts
+        .iter()
+        .copied()
+        .filter(|&r| matches!(t.props[r].get("primary"), Some(Value::Bool(true))))
+        .collect();
+    let pool = if primaries.is_empty() {
+        &starts
+    } else {
+        &primaries
+    };
     let (pos_in_list, row) = pool
         .iter()
         .map(|&r| (starts.iter().position(|&s| s == r).unwrap(), r))
         .min_by_key(|&(i, r)| creation_key(i, &t.props[r]))?;
     let _ = pos_in_list;
-    let angle = t.props[row].get("angle").and_then(Value::as_f64).unwrap_or(0.0);
-    Some(Start { pos: t.pos[row].to_array(), angle, row })
+    let angle = t.props[row]
+        .get("angle")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    Some(Start {
+        pos: t.pos[row].to_array(),
+        angle,
+        row,
+    })
 }
 
 /// The game angle for an authored PlayerStart angle.
@@ -158,7 +174,11 @@ pub struct Eye {
 impl Eye {
     /// `get_view_matrix`'s direction: `(sin a·cos p, sin p, cos a·cos p)`.
     pub fn dir(&self) -> [f64; 3] {
-        [self.angle.sin() * self.pitch.cos(), self.pitch.sin(), self.angle.cos() * self.pitch.cos()]
+        [
+            self.angle.sin() * self.pitch.cos(),
+            self.pitch.sin(),
+            self.angle.cos() * self.pitch.cos(),
+        ]
     }
 }
 
@@ -200,8 +220,14 @@ impl PlaySession {
         grid.populate(world, &Still, &solver);
         let store = &world.brushes;
         let flag = |r: usize, k: &str| store.records[r].get(k).is_some_and(Value::truthy);
-        let movers = (0..store.len()).filter(|&r| flag(r, "is_mover")).map(|r| store.handle(r)).collect();
-        let doors = (0..store.len()).filter(|&r| flag(r, "is_door")).map(|r| store.handle(r)).collect();
+        let movers = (0..store.len())
+            .filter(|&r| flag(r, "is_mover"))
+            .map(|r| store.handle(r))
+            .collect();
+        let doors = (0..store.len())
+            .filter(|&r| flag(r, "is_door"))
+            .map(|r| store.handle(r))
+            .collect();
         let kill_height = kill_height(&grid, start.pos[1]);
         let mut player = spawn(&start);
         player.kill_height = kill_height;
@@ -342,8 +368,16 @@ impl PlaySession {
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
         let p = &self.player;
-        let pos = [p.pos.x as f64, p.pos.y as f64 + p.view_height(), p.pos.z as f64];
-        Eye { pos, angle: p.angle, pitch: p.pitch }
+        let pos = [
+            p.pos.x as f64,
+            p.pos.y as f64 + p.view_height(),
+            p.pos.z as f64,
+        ];
+        Eye {
+            pos,
+            angle: p.angle,
+            pitch: p.pitch,
+        }
     }
 
     /// The eye to render: position interpolated between the last two ticks
@@ -359,7 +393,8 @@ impl PlaySession {
         }
         let pending_mouse = self.input.pending_mouse_delta();
         let angle = now.angle - pending_mouse.0 * MOUSE_SENSITIVITY;
-        let pitch = (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        let pitch =
+            (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
         Eye { pos, angle, pitch }
     }
 
@@ -397,7 +432,10 @@ impl PlaySession {
 /// `LogicPlayer.kill_height`: the lowest point of the collision brushes and
 /// the start, minus `KILL_MARGIN`.
 pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
-    let low = (0..grid.len() as u32).map(|r| grid.row_bounds(r)[1]).filter(|v| v.is_finite()).fold(start_y, f64::min);
+    let low = (0..grid.len() as u32)
+        .map(|r| grid.row_bounds(r)[1])
+        .filter(|v| v.is_finite())
+        .fold(start_y, f64::min);
     low - KILL_MARGIN
 }
 
@@ -415,11 +453,27 @@ mod tests {
 
     #[test]
     fn held_keys_build_move_dir() {
-        let m = Held { forward: true, left: true, ..Default::default() }.to_move();
+        let m = Held {
+            forward: true,
+            left: true,
+            ..Default::default()
+        }
+        .to_move();
         assert_eq!((m.x, m.z), (1.0, 1.0));
-        let m = Held { back: true, right: true, sprint: true, ..Default::default() }.to_move();
+        let m = Held {
+            back: true,
+            right: true,
+            sprint: true,
+            ..Default::default()
+        }
+        .to_move();
         assert_eq!((m.x, m.z, m.sprint), (-1.0, -1.0, true));
-        let m = Held { forward: true, back: true, ..Default::default() }.to_move();
+        let m = Held {
+            forward: true,
+            back: true,
+            ..Default::default()
+        }
+        .to_move();
         assert_eq!(m.z, 0.0);
     }
 
@@ -443,8 +497,14 @@ mod tests {
         let door = world.things.handle(1);
         let object = ObjectRef::Thing(door);
         session.write_log_mut().begin(&world, object, false);
-        world.thing_props_mut(door).unwrap().insert("door_locked", Value::Bool(false));
-        assert_eq!(world.things.props[1].get("door_locked"), Some(&Value::Bool(false)));
+        world
+            .thing_props_mut(door)
+            .unwrap()
+            .insert("door_locked", Value::Bool(false));
+        assert_eq!(
+            world.things.props[1].get("door_locked"),
+            Some(&Value::Bool(false))
+        );
         // Stop must flush the outstanding in-place write before restoring it.
 
         session.stop(&mut world);
@@ -467,7 +527,11 @@ mod tests {
         let mut world_b = test_world();
         let mut a = PlaySession::start(&mut world_a).unwrap();
         let mut b = PlaySession::start(&mut world_b).unwrap();
-        let held = Held { forward: true, left: true, ..Default::default() };
+        let held = Held {
+            forward: true,
+            left: true,
+            ..Default::default()
+        };
 
         for _ in 0..180 {
             a.advance(&world_a, TICK_DT * 2.0, held);
@@ -490,7 +554,14 @@ mod tests {
     fn catch_up_is_bounded_and_drops_excess_backlog() {
         let mut world = test_world();
         let mut session = PlaySession::start(&mut world).unwrap();
-        assert_eq!(session.advance(&world, TICK_DT * (MAX_TICKS_PER_FRAME as f64 + 2.0), Held::default()), MAX_TICKS_PER_FRAME);
+        assert_eq!(
+            session.advance(
+                &world,
+                TICK_DT * (MAX_TICKS_PER_FRAME as f64 + 2.0),
+                Held::default()
+            ),
+            MAX_TICKS_PER_FRAME
+        );
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64);
         assert_eq!(session.advance(&world, TICK_DT, Held::default()), 1);
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64 + 1);
@@ -524,7 +595,11 @@ mod tests {
 
     #[test]
     fn eye_dir_is_view_matrix_dir() {
-        let e = Eye { pos: [0.0; 3], angle: 0.0, pitch: 0.0 };
+        let e = Eye {
+            pos: [0.0; 3],
+            angle: 0.0,
+            pitch: 0.0,
+        };
         let d = e.dir();
         assert!((d[2] - 1.0).abs() < 1e-12 && d[0].abs() < 1e-12);
     }
