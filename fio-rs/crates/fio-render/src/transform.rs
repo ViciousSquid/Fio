@@ -7,7 +7,8 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use fio_geometry::brush::{authored_box, Solve};
+use fio_geometry::brush::Solve;
+use fio_geometry::placement::authored_box;
 use fio_world::{Handle, World};
 
 /// Python's `RenderTable.TRANSFORM_LOG`: enough history for readers to
