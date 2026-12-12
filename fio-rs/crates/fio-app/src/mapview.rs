@@ -108,7 +108,9 @@ pub fn transform_vertex(
     let axis_len_sq = rotation[0] * rotation[0]
         + rotation[1] * rotation[1]
         + rotation[2] * rotation[2];
-    if rotation[3].abs() < 1.0e-6 || axis_len_sq < 1.0e-12 {
+    // Match Python brush_placement.rotation_matrix: zero angle or an axis
+    // no longer than MIN_AXIS (0.001) leaves the geometry unturned.
+    if rotation[3] == 0.0 || axis_len_sq <= 1.0e-6 {
         return (moved, normal);
     }
 
@@ -234,6 +236,31 @@ mod tests {
         );
         close(position, [32.0, 9.0, -5.0]);
         close(normal, [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn degenerate_spin_axis_matches_python_min_axis_guard() {
+        let (position, normal) = transform_vertex(
+            [2.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0; 3],
+            [5.0, 0.0, 0.0],
+            [0.0005, 0.0, 0.0, 90.0],
+        );
+        close(position, [7.0, 0.0, 0.0]);
+        close(normal, [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn nonzero_tiny_angle_is_not_discarded() {
+        let (position, _) = transform_vertex(
+            [100_000_000.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0; 3],
+            [0.0; 3],
+            [0.0, 1.0, 0.0, 1.0e-7],
+        );
+        assert!((position[2] + 0.17453292).abs() < 1.0e-5);
     }
 
     #[test]
