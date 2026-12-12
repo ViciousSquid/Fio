@@ -460,16 +460,8 @@ mod tests {
         let cursor = world.subscribe_brushes(ALL);
         let brush = world.brushes.handle(1);
 
-        assert!(world.set_brush_field(
-            brush,
-            "pos",
-            fio_json::Value::vec3([40.0, 0.0, 0.0]),
-        ));
-        assert!(world.set_brush_field(
-            brush,
-            "size",
-            fio_json::Value::vec3([16.0, 8.0, 8.0]),
-        ));
+        assert!(world.set_brush_field(brush, "pos", fio_json::Value::vec3([40.0, 0.0, 0.0]),));
+        assert!(world.set_brush_field(brush, "size", fio_json::Value::vec3([16.0, 8.0, 8.0]),));
         let changes = world.drain_brushes(cursor);
         assert_eq!(changed_brush_rows(&world, changes), Some(vec![1]));
     }
@@ -495,10 +487,7 @@ mod tests {
         let level = fio_json::parse(r#"{"brushes":[],"things":[]}"#).unwrap();
         let mut world = World::from_level(&level).unwrap();
         let cursor = world.subscribe_brushes(ALL);
-        let thing = fio_json::parse(
-            r#"{"type":"light","pos":[0,0,0],"properties":{}}"#,
-        )
-        .unwrap();
+        let thing = fio_json::parse(r#"{"type":"light","pos":[0,0,0],"properties":{}}"#).unwrap();
         world.add_thing_record(thing.as_object().unwrap());
 
         let changes = world.drain_brushes(cursor);
