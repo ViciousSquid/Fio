@@ -22,7 +22,7 @@ use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
-use fio_world::{Handle, Mode, ObjectRef, World};
+use fio_world::{Handle, Mode, World};
 
 pub const TICK_HZ: f64 = 60.0;
 pub const TICK_DT: f64 = 1.0 / TICK_HZ;
@@ -404,6 +404,7 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fio_world::ObjectRef;
 
     #[test]
     fn game_angle_matches_python() {
@@ -442,7 +443,7 @@ mod tests {
         let door = world.things.handle(1);
         let object = ObjectRef::Thing(door);
         session.write_log_mut().begin(&world, object, false);
-        world.thing_props_mut(door).unwrap().insert("door_locked".into(), Value::Bool(false));
+        world.thing_props_mut(door).unwrap().insert("door_locked", Value::Bool(false));
         assert_eq!(world.things.props[1].get("door_locked"), Some(&Value::Bool(false)));
         // Stop must flush the outstanding in-place write before restoring it.
 
