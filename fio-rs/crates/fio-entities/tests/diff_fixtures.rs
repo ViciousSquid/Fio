@@ -86,7 +86,7 @@ fn map_round_trips_match_python() {
             normalize_project_paths(&mut got);
             compared += 1;
             if dumps_compact(&got) != dumps_compact(&want) {
-                failures.push(format!("{name}[{i}]:\n  python {}\n  rust   {}", dumps_compact(want), dumps_compact(&got)));
+                failures.push(format!("{name}[{i}]:\n  python {}\n  rust   {}", dumps_compact(&want), dumps_compact(&got)));
             }
         }
     }
@@ -111,7 +111,7 @@ fn fresh_defaults_match_python() {
         normalize_project_paths(&mut want);
         normalize_project_paths(&mut got);
         if dumps_compact(&got) != dumps_compact(&want) {
-            failures.push(format!("{class}:\n  python {}\n  rust   {}", dumps_compact(want), dumps_compact(&got)));
+            failures.push(format!("{class}:\n  python {}\n  rust   {}", dumps_compact(&want), dumps_compact(&got)));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
