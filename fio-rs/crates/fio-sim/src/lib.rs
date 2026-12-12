@@ -8,9 +8,9 @@
 //! full trace parity remain later milestones.
 
 mod host;
-pub mod movers;
 pub mod index;
 pub mod input;
+pub mod movers;
 pub mod session;
 pub mod sha256;
 pub mod writes;
