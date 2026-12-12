@@ -184,13 +184,22 @@ without embedding a developer machine's absolute checkout path.
 
 * Python oracle: `engine/logic_groups.py::attach`, `_leader_of`, and `LogicGroups.follow`; grouped non-moving brushes inherit their leader's runtime translation and spin while their authored records remain unchanged. Doors take precedence over movers as group leaders.
 * Rust Play temporarily marks grouped non-leader brushes as mover rows through the session's internal `WriteLog`, then derives each follower pose from its leader's current transform and authored offset. Stop restores the original brush properties.
-* Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The test checks the wall's translation and inherited +Y 90-degree spin in the transform table, verifies the authored position stays unchanged, and confirms restoration on Stop.
-* Deferred within the broader Python contract: carried entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
-* Validation: GitHub Actions Rust workspace run [49008529845](https://github.com/ViciousSquid/Fio/actions/runs/49008529845) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`. The elevator follower translation/rotation/Stop regression passed.
+* Regression fixture: the shipped `maps/Elevator_Test.json`, specifically the `LiftCar` group (`Lift`, walls, rails, lamps and tablet). The session test now checks all seven non-leader follower brushes under both translation and +Y 90-degree rotation, verifies authored positions remain unchanged, and confirms restoration on Stop.
+* Deferred within the broader Python contract: grouped entities/lights, model collision proxies, rider carrying on a follower, and conservative filing ranges for path-driven groups.
+* Validation: GitHub Actions Rust workspace run [49008529845](https://github.com/ViciousSquid/Fio/actions/runs/49008529845) passed changed-file rustfmt, `cargo check --workspace --all-targets`, and `cargo test --workspace --all-targets`. The full LiftCar follower translation/rotation/Stop regression is included in the next run.
 
-## Next step — finish group follower parity and visual validation
+## Milestone 2L — grouped entity and light carriage (implemented; CI pending)
 
-Extend the `Elevator_Test.json` oracle to all follower brushes, then port grouped entities/lights and collision-proxy carriage. Once these agree with Python, run the lift and swing-door map through the native viewer and compare captured frames against Python `MoverTable.publish` / `brush_placement.placed_box`. Keep editor UI and savegame motion restore separate.
+* Python oracle: `engine/logic_groups.py::carried_entities` and `LogicGroups.update`. A Thing with a matching `brush_group` follows that group's mover/door at its authored offset; leader spin rotates the position offset, but the Thing's own facing is unchanged.
+* `MoverSystem` now captures eligible Thing handles, authored positions and leader-relative offsets at Play start. After movers and doors advance, it updates `ThingStore.pos` and journals position changes. Grouped entities with a truthy `parent_mover` are excluded; lights with a non-empty `path_target` are left to their light-path system; unmatched/ungrouped Things remain still.
+* `PlaySession::stop_with_policy` restores every carried Thing to its authored position under either Stop policy. Default positions match Python `Thing.__init__`'s `[0, 0, 0]` when a map omits `pos`.
+* Tests cover lift translation and Stop restoration through a real `PlaySession`, a 90-degree leader spin with unchanged entity facing, and the parent/path/unmatched-group exclusions.
+* Deferred: model collision-proxy carriage and rider carriage on a model/follower; entity/light drawing is not yet part of the native viewer, so this milestone proves simulation data parity, not visible light rendering.
+* Validation: pending GitHub Actions on this branch.
+
+## Next step — grouped model collision proxies
+
+Port the translation-only portion of Python `engine.logic_groups.CarriedModels`: a solid, non-physics Prop in a moving brush group must move its collision proxy with the Thing. Start with both mesh and AABB proxies on a sliding lift, verify the spatial grid and narrow-phase columns at the carried position, and restore the proxy at Stop. Keep model Rotate/orbit travel filing and rider carriage for follow-up milestones.
 ## fio-app (MVP window)
 
 * `crates/fio-app`: winit 0.30 window + wgpu 31 surface, clears to a dark background each frame; handles resize (surface reconfigure, zero-size ignored) and close; `--frames N` renders N frames then exits.
