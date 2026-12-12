@@ -125,8 +125,12 @@ mod tests {
         assert_eq!(t1.mouse, (0.0, 0.0));
         let t5 = TickInput::trace_play(5);
         assert!(t5.keys.contains(Keys::W) && !t5.keys.contains(Keys::D));
+        let t60 = TickInput::trace_play(60);
+        assert!(!t60.keys.contains(Keys::D));
         let t61 = TickInput::trace_play(61);
-        assert!(t61.use_key && !t61.keys.contains(Keys::D));
+        // Tick 61 is both a use press and inside the D-held window:
+        // 61 % 90 == 61, which is greater than 60.
+        assert!(t61.use_key && t61.keys.contains(Keys::D));
         assert!(TickInput::trace_play(62).keys.contains(Keys::D));
         assert!(TickInput::trace_play(23).shoot && !TickInput::trace_play(23).use_key);
         assert_eq!(TickInput::trace_play(13).mouse, (3.0, 0.0));
