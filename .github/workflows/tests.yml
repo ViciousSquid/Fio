@@ -1,0 +1,280 @@
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+    # Runs by itself only for a change to the engine or the editor; any
+    # other run is started by hand (Run workflow) or by FULL BUILD ALL
+    # PLATFORMS, which runs every suite before a release.
+    paths:
+      - 'engine/**'
+      - 'editor/**'
+      - 'tests/**'
+  pull_request:
+    paths:
+      - 'engine/**'
+      - 'editor/**'
+      - 'tests/**'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Keep CI focused on the latest commit for a branch. Rapid hardening/release
+# work should not leave a queue of obsolete test runs behind it.
+concurrency:
+  # The event is part of the key: a release calls this workflow, and a push
+  # to the same branch must not cancel the tests the release is waiting on.
+  group: fio-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Each tier is independent so a graphical failure cannot hide a core failure.
+jobs:
+  no_gpu:
+    name: No-GPU fast core (no Qt, CPython ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    # The tests alone take about 75 s on a hosted runner; at 2 minutes a slow
+    # runner cancelled the job, and with it the release that waits on it.
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is the oldest interpreter Fio runs on (python_runtime.py);
+        # 3.14 is what the releases are built with.
+        python: ['3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Verify CPython 3.13+ GIL-enabled baseline
+        run: |
+          python - <<'PY'
+          import sys
+          import sysconfig
+
+          assert sys.implementation.name == "cpython"
+          assert sys.version_info[:2] >= (3, 13)
+          assert sysconfig.get_config_var("Py_GIL_DISABLED") not in (1, "1")
+          assert sys._is_gil_enabled()
+          print(sys.version)
+          PY
+      - name: Install headless runtime baseline
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest "numpy==2.5.3" "PyGLM==2.8.3" "pygame-ce==2.5.8" "Pillow==11.3.0"
+      - name: Verify headless dependency versions
+        run: |
+          python - <<'PY'
+          import numpy
+          import pygame
+
+          assert numpy.__version__ == "2.5.3"
+          assert pygame.version.ver == "2.5.8"
+          print("NumPy:", numpy.__version__)
+          print("pygame-ce:", pygame.version.ver)
+          PY
+      # `slow` tests are in: 35 of them (the headless-boundary checks, the
+      # publication-order tests) are not `qt` either, so leaving `slow` out
+      # here left them out of every job. They take a few seconds.
+      - name: Run core tests that do not need Qt or a GPU
+        env:
+          FIO_HEADLESS_TIER: '1'
+        run: python -m pytest -m "not qt and not gl and not benchmark" -q
+  # The editor, the logic thread and everything reached through editor.things
+  # live in this tier. It ran only on manual dispatch, and 35 failures built up
+  # in it unseen; it runs on every push now.
+  qt_no_gpu:
+    name: Qt / no-GPU suite (offscreen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Qt/XCB runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      # pyflakes: tests/engine/test_names_resolve.py checks 30 modules with
+      # it and skips without it, which is what it did in every job.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest pyflakes
+          python -m pip install -r requirements.txt
+      - name: Run the complete Qt suite without a GPU or a display
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -m "qt and not gl and not benchmark" -q
+
+  opengl:
+    name: Renderer (OpenGL, software rasteriser)
+    runs-on: ubuntu-latest
+    # No timeout meant a hung GL call held the runner, and a release waiting
+    # on this workflow, for six hours. The tier takes about nine minutes.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Mesa and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 glslang-tools
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -r requirements.txt
+      - name: Verify pinned dependency baseline
+        run: |
+          python - <<'PY'
+          import numpy
+          import pygame
+          from OpenGL import GL
+
+          assert numpy.__version__ == "2.5.3"
+          assert pygame.version.ver == "2.5.8"
+          assert GL is not None
+          print("NumPy:", numpy.__version__)
+          print("pygame-ce:", pygame.version.ver)
+          print("PyOpenGL import: OK")
+          PY
+      # FIO_REQUIRE_GL: without a context every gl test skips, and a job
+      # of 566 skips is green. Here a missing context is a failure.
+      - name: Run the visual tier against llvmpipe
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          FIO_REQUIRE_GL: '1'
+        run: xvfb-run -a python -m pytest -m gl -q
+      - name: Compile every shader with the Khronos reference compiler
+        env:
+          FIO_REQUIRE_GLSLANG: '1'
+        run: python -m pytest tests/renderer/test_shader_portability.py -q
+
+  benchmark:
+    name: Renderer benchmark (reported, never fails on timing)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Mesa and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -r requirements.txt
+      - name: Measure and report
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          FIO_BENCH_OUT: benchmark.json
+        run: xvfb-run -a python -m pytest tests/performance/test_renderer_benchmark.py -m benchmark --run-benchmarks -q -s
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: renderer-benchmark
+          path: benchmark.json
+          if-no-files-found: ignore
+
+  launch:
+    name: Fio launch (CPython 3.14, Qt + software GL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Qt/OpenGL runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1             libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Install Fio dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Verify CPython 3.14 GIL-enabled baseline
+        run: |
+          python - <<'PY'
+          import sys
+          import sysconfig
+
+          assert sys.implementation.name == "cpython"
+          assert sys.version_info >= (3, 14)
+          assert sysconfig.get_config_var("Py_GIL_DISABLED") not in (1, "1")
+          assert sys._is_gil_enabled()
+          print(sys.version)
+          PY
+      - name: Verify pinned runtime dependencies
+        run: |
+          python - <<'PY'
+          import numpy
+          import pygame
+          from PyQt5 import QtCore
+          import OpenGL
+
+          assert numpy.__version__ == "2.5.3"
+          assert pygame.version.ver == "2.5.8"
+          print("NumPy:", numpy.__version__)
+          print("pygame-ce:", pygame.version.ver)
+          print("PyQt5:", QtCore.PYQT_VERSION_STR)
+          print("PyOpenGL import: OK")
+          PY
+      - name: Launch Fio
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          QT_QPA_PLATFORM: xcb
+        run: |
+          xvfb-run -a python - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import sys
+          import time
+
+          log_path = pathlib.Path("fio-launch.log")
+          with log_path.open("w", encoding="utf-8") as log:
+              proc = subprocess.Popen(
+                  [sys.executable, "main.py"],
+                  stdout=log,
+                  stderr=subprocess.STDOUT,
+                  env=os.environ.copy(),
+              )
+              try:
+                  time.sleep(12)
+                  returncode = proc.poll()
+                  if returncode is not None:
+                      raise SystemExit(
+                          f"Fio exited during launch with code {returncode}.\n"
+                          + log_path.read_text(encoding="utf-8")
+                      )
+                  print("Fio remained running for 12 seconds: launch succeeded.")
+              finally:
+                  if proc.poll() is None:
+                      proc.terminate()
+                  try:
+                      proc.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      proc.kill()
+                      proc.wait()
+          PY

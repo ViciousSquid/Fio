@@ -1,0 +1,94 @@
+//! What the simulation supplies: where movers and doors are now, and the
+//! terrain. Python reaches both through process-wide registries
+//! (`brush_placement`'s runtime sources, the session's terrain object);
+//! here they are explicit inputs, implemented by the simulation crate.
+
+use std::collections::HashMap;
+
+use fio_geometry::placement::Runtime;
+use fio_world::Handle;
+
+/// Where each dynamic brush (mover, door, carried model) is *now*.
+///
+/// The authored record says where it was built; the mover table moves it
+/// by a runtime transform (`(centre, axis, angle)`) without writing the
+/// record. `generation` must change whenever any transform changes: the
+/// grid re-derives its mover rows only then (Python's
+/// `runtime_generation` stamp).
+pub trait MoverRuntime {
+    /// The brush's transform now, or `None` when it stands where authored.
+    fn runtime(&self, brush: Handle) -> Option<Runtime>;
+    /// Bumped by every change of any transform.
+    fn generation(&self) -> u64;
+}
+
+/// No mover has moved: every dynamic brush stands where it was authored.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Still;
+
+impl MoverRuntime for Still {
+    fn runtime(&self, _brush: Handle) -> Option<Runtime> {
+        None
+    }
+    fn generation(&self) -> u64 {
+        0
+    }
+}
+
+/// A plain table of transforms, for tests and simple hosts.
+#[derive(Clone, Debug, Default)]
+pub struct RuntimeTable {
+    pub entries: HashMap<Handle, Runtime>,
+    pub generation: u64,
+}
+
+impl RuntimeTable {
+    pub fn set(&mut self, h: Handle, r: Runtime) {
+        self.entries.insert(h, r);
+        self.generation += 1;
+    }
+    pub fn clear(&mut self, h: Handle) {
+        self.entries.remove(&h);
+        self.generation += 1;
+    }
+}
+
+impl MoverRuntime for RuntimeTable {
+    fn runtime(&self, brush: Handle) -> Option<Runtime> {
+        self.entries.get(&brush).copied()
+    }
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+/// The map's terrain as collision sees it (`engine.terrain.Terrain`'s
+/// `is_solid` / `get_height_at_safe` / `get_heights_at_safe`). The terrain
+/// crate implements it.
+pub trait Terrain: Send + Sync {
+    /// Enabled and solid: something can stand on it.
+    fn is_solid(&self) -> bool;
+    /// The built surface's height at `(x, z)` (`get_height_at_safe`), `None`
+    /// outside the terrain.
+    fn height_at(&self, x: f64, z: f64) -> Option<f64>;
+    /// Heights at many points, NaN outside (`get_heights_at_safe`).
+    fn heights(&self, x: &[f64], z: &[f64]) -> Vec<f64> {
+        x.iter().zip(z).map(|(&x, &z)| self.height_at(x, z).unwrap_or(f64::NAN)).collect()
+    }
+}
+
+/// A flat solid terrain at one height everywhere, for tests.
+#[derive(Clone, Copy, Debug)]
+pub struct FlatTerrain {
+    pub height: f64,
+    pub solid: bool,
+}
+
+impl Terrain for FlatTerrain {
+    fn is_solid(&self) -> bool {
+        self.solid
+    }
+    fn height_at(&self, _x: f64, _z: f64) -> Option<f64> {
+        Some(self.height)
+    }
+}

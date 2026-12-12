@@ -1,0 +1,3541 @@
+{
+ "map": "Projector_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     -150.0,
+     96.0,
+     70.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 270.0,
+     "id": "5f4a744c-0acf-4862-98ec-e02efbcb407e",
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -348.0,
+     16.0,
+     432.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      20.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Ficus_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Plant0",
+     "id": "b5d74032-ac73-5860-8011-7fa6823f6920",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -70.0,
+     16.0,
+     436.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      75.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Orange_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Plant1",
+     "id": "3673ace5-e786-5f8a-be49-f6be7df5c9ba",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -356.0,
+     16.0,
+     36.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      200.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Orange_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Plant2",
+     "id": "0ab296b7-470e-5507-b415-d02c0963a596",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 4,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -62.0,
+     16.0,
+     122.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      130.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Ficus_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Plant3",
+     "id": "800bce16-e6d6-5b39-abb2-f0827041139e",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 5,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -206.0,
+     56.0,
+     213.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Carafe_Tray_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Carafe",
+     "id": "056f56a8-3645-52bf-9960-9288640ebcfa",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 6,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -160.0,
+     16.0,
+     22.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Waste_Bin_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Bin",
+     "id": "3e7d7dec-9930-59fb-b3ff-ab3867dc1975",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 7,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -54.0,
+     16.0,
+     24.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      200.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Coat_Stand_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Coat_Stand",
+     "id": "63d95479-4a1a-54b8-b0b1-9e4f9c2589f0",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 8,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     34.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_0",
+     "id": "747ce1d9-f318-5d98-bc7d-4548b89c976a",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 9,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     34.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_1",
+     "id": "64c51ac5-c01d-52cc-b1ad-0bfe71719b4f",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 10,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     102.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_2",
+     "id": "89eeb6f0-deb5-5730-9a5f-d34aa9abf564",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 11,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     102.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_3",
+     "id": "aba71cc4-595a-5ca6-91ef-5245fbabe961",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 12,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     170.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_4",
+     "id": "d5ffe3b1-60ff-57e7-b191-c7a3a4fb2743",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 13,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     170.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_5",
+     "id": "bc3e256d-2951-5faf-9a60-5d75335a73b3",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 14,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     238.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_6",
+     "id": "ee63217b-46f8-59ea-9d0d-5d9cc6a4ff10",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 15,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     238.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_7",
+     "id": "5aa895cd-ec2f-5f06-9e70-3e7025d371c3",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 16,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     306.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_8",
+     "id": "919a6b7f-c683-5d67-9932-806be3448bf4",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 17,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     306.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_9",
+     "id": "322412b2-d389-5203-9eda-904eb867e96b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 18,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     374.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_10",
+     "id": "de72ced4-075e-5ed5-8bd6-0688819ae594",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 19,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     374.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_11",
+     "id": "be981392-ea66-5aff-ba5a-56deddee377b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 20,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -354.0,
+     196.0,
+     442.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_12",
+     "id": "565a4e94-5b70-588e-af09-44862eaed395",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 21,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -66.0,
+     196.0,
+     442.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Downlight_13",
+     "id": "8b38a141-13f0-5340-9ba5-f845d3595883",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 22,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -210.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Boat_Table_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Table",
+     "id": "58c124d5-09f8-50ca-9b2c-dc084615d70a",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 23,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -260.0,
+     16.0,
+     131.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      85.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_W0",
+     "id": "1736a0f1-7e73-5305-b839-97b60cecd469",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 24,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -160.0,
+     16.0,
+     131.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -86.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_E0",
+     "id": "3ad221ff-2702-513f-ad72-f65eb148ccc2",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 25,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -264.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      91.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_W1",
+     "id": "277524f5-1113-51c8-a1f7-c2f3095023ac",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 26,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -156.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -91.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_E1",
+     "id": "1b209926-b483-5f61-94ba-61e10c09f075",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 27,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -260.0,
+     16.0,
+     245.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      97.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_W2",
+     "id": "b82611cc-1296-523f-adc5-4a06965011a1",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 28,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -160.0,
+     16.0,
+     245.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -96.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_E2",
+     "id": "2db630a8-3f6f-59e6-b3b9-80c7abce7bcd",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 29,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -207.0,
+     16.0,
+     71.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      8.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Chair_S",
+     "id": "51400cb3-1794-591c-929b-f733d4d1ee4f",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 30,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -240.0,
+     16.0,
+     16.8
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Walnut_Cupboard_Wall_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Cupboards",
+     "id": "087115e5-18fb-578b-bdfa-3432b78ee65a",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 31,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -150.0,
+     144.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Wall_Clock_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Clock",
+     "id": "88f86496-99da-5e53-8f4a-4a5de928ce4c",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 32,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -380.0,
+     62.0,
+     190.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      90.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Whiteboard_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Whiteboard",
+     "id": "80b33766-d45b-5848-a762-14b92ebe52a1",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 33,
+   "output": {
+    "type": "prop",
+    "pos": [
+     -210.0,
+     56.0,
+     273.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Overhead_Projector_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_A_Projector",
+     "id": "b12d6fe2-b16a-530a-a1e1-bf9e29bc5778",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 34,
+   "output": {
+    "type": "light",
+    "pos": [
+     -210.0,
+     78.862,
+     273.364
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Rooms/PT_A_Stage_Glow",
+     "colour": [
+      255,
+      236,
+      200
+     ],
+     "intensity": 0.5,
+     "radius": 150.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "d5014018-48f8-54ab-b1a1-922ab3989658",
+     "io_enabled": true,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 35,
+   "output": {
+    "type": "light",
+    "pos": [
+     -210.0,
+     140.1763679808471,
+     413.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Rooms/PT_A_Screen_Bounce",
+     "colour": [
+      255,
+      240,
+      215
+     ],
+     "intensity": 0.9,
+     "radius": 420.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "a3074295-54f8-5339-bac9-5a424c7bcf2e",
+     "io_enabled": true,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 36,
+   "output": {
+    "type": "prop",
+    "pos": [
+     72.0,
+     16.0,
+     432.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      20.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Ficus_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Plant0",
+     "id": "78772d5f-8a3e-571f-967d-f7f624560d51",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 37,
+   "output": {
+    "type": "prop",
+    "pos": [
+     350.0,
+     16.0,
+     436.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      75.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Orange_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Plant1",
+     "id": "6b77092c-0393-5c8e-b454-7dbbdb7b8385",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 38,
+   "output": {
+    "type": "prop",
+    "pos": [
+     64.0,
+     16.0,
+     36.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      200.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Orange_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Plant2",
+     "id": "75baf0b8-2cb9-5fc6-a659-0066e2b7e1a9",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 39,
+   "output": {
+    "type": "prop",
+    "pos": [
+     358.0,
+     16.0,
+     122.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      130.0,
+      0
+     ],
+     "model_path": "assets/models/plants/Ficus_Planter.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Plant3",
+     "id": "e6726e2e-ee0a-5886-86fe-3588aa227bf8",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 40,
+   "output": {
+    "type": "prop",
+    "pos": [
+     214.0,
+     56.0,
+     213.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Carafe_Tray_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Carafe",
+     "id": "76782152-de2a-5605-8766-c1c34423a388",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 41,
+   "output": {
+    "type": "prop",
+    "pos": [
+     260.0,
+     16.0,
+     22.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Waste_Bin_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Bin",
+     "id": "d7e7dd51-bcfe-5882-8cb6-5b05c1413e68",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 42,
+   "output": {
+    "type": "prop",
+    "pos": [
+     366.0,
+     16.0,
+     24.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      200.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Coat_Stand_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Coat_Stand",
+     "id": "4bed9ee0-4746-5b0b-9a84-abbbd301b373",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 43,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     34.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_0",
+     "id": "6904371c-c1b7-52ef-860b-7ea238a7a32a",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 44,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     34.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_1",
+     "id": "1a86aa25-fb60-5cfa-97b1-2867b7df96a0",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 45,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     102.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_2",
+     "id": "e6ac76e1-409a-55d0-b7c3-49cefbf8c137",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 46,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     102.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_3",
+     "id": "70a594bf-1c76-53b9-bfdf-4615b23f248d",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 47,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     170.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_4",
+     "id": "36516d39-9a16-5315-858d-c3b4217c9857",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 48,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     170.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_5",
+     "id": "3a9b5508-98c7-592b-88e4-bf3a30464ab5",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 49,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     238.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_6",
+     "id": "dba1aacb-238a-54bd-bba3-47a24325bc48",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 50,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     238.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_7",
+     "id": "7eb95bfc-2bad-5f15-969f-52b6984e5cdf",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 51,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     306.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_8",
+     "id": "d312a37f-1e1d-5b05-8f2b-2ad85f726beb",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 52,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     306.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_9",
+     "id": "cf1f074d-043b-59f8-ab53-1a643652b73b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 53,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     374.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_10",
+     "id": "ec8d632f-80b2-5949-8138-9bdb10378c9d",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 54,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     374.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_11",
+     "id": "5a4cb5ea-f1d6-5e24-ba47-42076c1b59aa",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 55,
+   "output": {
+    "type": "prop",
+    "pos": [
+     66.0,
+     196.0,
+     442.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_12",
+     "id": "14dfff35-1301-5334-bbef-1589d6a7dea3",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 56,
+   "output": {
+    "type": "prop",
+    "pos": [
+     354.0,
+     196.0,
+     442.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Downlight_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Downlight_13",
+     "id": "18f1a190-56d4-5219-977b-e38f74c1745b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 57,
+   "output": {
+    "type": "prop",
+    "pos": [
+     210.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Boat_Table_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Table",
+     "id": "09e7acbb-9ddb-5e36-9e29-450c255cb889",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 58,
+   "output": {
+    "type": "prop",
+    "pos": [
+     160.0,
+     16.0,
+     131.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      85.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_W0",
+     "id": "c7926b68-7077-5fdf-a437-e1739fd0c71b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 59,
+   "output": {
+    "type": "prop",
+    "pos": [
+     260.0,
+     16.0,
+     131.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -86.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_E0",
+     "id": "685e8ce1-334d-55bf-aa04-f8cb234fd8a4",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 60,
+   "output": {
+    "type": "prop",
+    "pos": [
+     156.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      91.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_W1",
+     "id": "c90eccc5-7d18-5f72-9594-e7eb39a1999b",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 61,
+   "output": {
+    "type": "prop",
+    "pos": [
+     264.0,
+     16.0,
+     193.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -91.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_E1",
+     "id": "bd4e868d-e33f-5d76-87a7-160bd5ce18d7",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 62,
+   "output": {
+    "type": "prop",
+    "pos": [
+     160.0,
+     16.0,
+     245.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      97.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_W2",
+     "id": "d4166ed6-8ca0-5b3b-8310-63e1ee5a330f",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 63,
+   "output": {
+    "type": "prop",
+    "pos": [
+     260.0,
+     16.0,
+     245.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      -96.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_E2",
+     "id": "86bd7e6d-d778-5593-858a-3ea2d6f8ff06",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 64,
+   "output": {
+    "type": "prop",
+    "pos": [
+     213.0,
+     16.0,
+     71.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      8.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Tub_Swivel_Chair_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Chair_S",
+     "id": "a1fba185-4456-5ae4-b499-a61ed3498f29",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 65,
+   "output": {
+    "type": "prop",
+    "pos": [
+     180.0,
+     16.0,
+     16.8
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Walnut_Cupboard_Wall_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Cupboards",
+     "id": "155af6f7-e7b4-5e66-93e8-cf1bc9caf1f7",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 66,
+   "output": {
+    "type": "prop",
+    "pos": [
+     270.0,
+     144.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Wall_Clock_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Clock",
+     "id": "ecbcd853-16a1-5fa6-9291-f7376fc2a997",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 67,
+   "output": {
+    "type": "prop",
+    "pos": [
+     40.0,
+     62.0,
+     190.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      90.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Whiteboard_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Whiteboard",
+     "id": "cad1d175-4bc1-5c28-a68b-a1c090c0201f",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 68,
+   "output": {
+    "type": "light",
+    "pos": [
+     210.0,
+     100.0,
+     278.5
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Rooms/PT_B_Beam",
+     "colour": [
+      255,
+      246,
+      228
+     ],
+     "intensity": 5.0,
+     "radius": 420.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": true,
+     "id": "324ea70f-8c5b-51ac-b7a5-39951b5a819c",
+     "io_enabled": true,
+     "cookie_enabled": true,
+     "cookie_texture": "assets/textures/1970s/cookies/ohp_beam_pz.png",
+     "cookie_shadow_floor": 0.0,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadow_map_size": 1024,
+     "shadow_softness": 0.6,
+     "shadow_bias": 1.0,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 69,
+   "output": {
+    "type": "prop",
+    "pos": [
+     210.0,
+     56.0,
+     273.364
+    ],
+    "properties": {
+     "render_mode": "model",
+     "rotation": [
+      0,
+      0.0,
+      0
+     ],
+     "model_path": "assets/models/1970s/Overhead_Projector_70s.obj",
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Rooms/PT_B_Projector",
+     "id": "197d6f5c-aa0d-59fe-830a-e5afbad42e07",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "no_collision": false,
+     "collision_shape": "aabb",
+     "disabled": false,
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 70,
+   "output": {
+    "type": "light",
+    "pos": [
+     210.0,
+     78.862,
+     273.364
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Rooms/PT_B_Stage_Glow",
+     "colour": [
+      255,
+      236,
+      200
+     ],
+     "intensity": 0.5,
+     "radius": 150.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "324b8556-be08-5739-bd27-19d3ff31b48b",
+     "io_enabled": true,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 71,
+   "output": {
+    "type": "light",
+    "pos": [
+     210.0,
+     140.1763679808471,
+     413.0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Rooms/PT_B_Screen_Bounce",
+     "colour": [
+      255,
+      240,
+      215
+     ],
+     "intensity": 0.9,
+     "radius": 420.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "id": "a3b7c6dc-ba16-573d-9c07-beaf4fd9e132",
+     "io_enabled": true,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

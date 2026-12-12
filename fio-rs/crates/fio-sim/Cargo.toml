@@ -1,0 +1,16 @@
+[package]
+name = "fio-sim"
+description = "Play-mode simulation session: lifecycle, fixed-timestep loop, per-tick system schedule, movers/doors, interaction, I/O host wiring, trace digest (Python parity with engine/logic_session.py, engine/logic_thread.py, engine/logic_movers.py, engine/mover_table.py)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+fio-math = { workspace = true }
+fio-world = { path = "../fio-world" }
+fio-logic = { path = "../fio-logic" }
+fio-geometry = { path = "../fio-geometry" }
+fio-entities = { path = "../fio-entities" }
+fio-physics = { path = "../fio-physics" }
+fio-render = { path = "../fio-render" }

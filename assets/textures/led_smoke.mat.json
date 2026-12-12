@@ -1,0 +1,18 @@
+{
+  "ao_strength": 1.0,
+  "detail": 0.0,
+  "emission": 2.0,
+  "emission_mask": null,
+  "emission_threshold": -1.0,
+  "generated": {
+    "params_sha256": "17c3d2b4776d086af7764e9c1afc690c6a3ae573604d53cd674a4400fa880c6f",
+    "source_sha256": "5f50aa61c30cf37eca205eefc687ee62df0ab9e765d14d9a4efc7785811fa219",
+    "version": 1
+  },
+  "height_strength": 0.0,
+  "invert": false,
+  "metal": 0.0,
+  "parallax": 0.0,
+  "roughness_base": 0.25,
+  "roughness_range": 0.0
+}

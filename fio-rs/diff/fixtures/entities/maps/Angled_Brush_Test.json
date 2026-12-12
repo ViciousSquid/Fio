@@ -1,0 +1,206 @@
+{
+ "map": "Angled_Brush_Test.json",
+ "records": [
+  {
+   "index": 0,
+   "output": {
+    "type": "playerstart",
+    "pos": [
+     0,
+     60,
+     0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "name": "PlayerStart_1",
+     "angle": 180.0,
+     "id": "9d0adfff-e558-4e82-9f88-08ba43f9fb14",
+     "io_enabled": true,
+     "primary": true,
+     "creation_index": 0
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 1,
+   "output": {
+    "type": "light",
+    "pos": [
+     0,
+     600,
+     0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "color": [
+      1.0,
+      0.95,
+      0.85
+     ],
+     "intensity": 1.2,
+     "radius": 2500.0,
+     "state": "on",
+     "id": "7271c0ba-16f2-4355-b8b5-0bf6a3ecf086",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 2,
+   "output": {
+    "type": "light",
+    "pos": [
+     -400,
+     400,
+     0
+    ],
+    "properties": {
+     "type": "light",
+     "name": "Light_1",
+     "color": [
+      1.0,
+      0.95,
+      0.85
+     ],
+     "intensity": 0.8,
+     "radius": 1500.0,
+     "state": "on",
+     "id": "1ad457ef-f253-462f-b5d2-81950b633114",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "show_radius": false,
+     "casts_shadows": false,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "io_enabled": true,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   }
+  },
+  {
+   "index": 3,
+   "output": {
+    "type": "prop_physics",
+    "pos": [
+     144.0,
+     96.0,
+     -176.0
+    ],
+    "properties": {
+     "type": "prop_physics",
+     "io_enabled": true,
+     "name": "Prop_1",
+     "id": "53280f20-a51b-443e-ad4b-113a8fb7b22d",
+     "model_path": "assets/models/ball_numbers.obj",
+     "render_mode": "model",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "carry_enabled": true,
+     "carry_reach": 110.0,
+     "carry_distance": 55.0,
+     "carry_offset": [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     "drop_velocity": 0.0,
+     "drop_angular_velocity": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "collect_enabled": false,
+     "collect_type": "item",
+     "collect_value": 25,
+     "collect_activation": "walk_over",
+     "collect_collected": false,
+     "collect_respawns": false,
+     "collect_respawn_time": 20.0,
+     "collect_key_name": "blue_key",
+     "collect_item": "gun1",
+     "collect_custom_sprite": "",
+     "mass": 1.0,
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "physics_enabled": true,
+     "no_collision": false,
+     "collision_shape": "simple",
+     "gravity": true,
+     "friction": 0.55,
+     "linear_damping": 0.08,
+     "angular_damping": 0.12,
+     "disabled": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.0,
+      3.0,
+      3.0
+     ],
+     "rolls": true,
+     "bounciness": 0.5,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "collect_lit": true,
+     "topples": false
+    },
+    "io_connections": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "fio-format"
+description = "Fio's document formats: the map document model, level/save validation, version migrations, `.fiopak` (ZIP) read/write and `.fiosave`."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+# Raw DEFLATE for `.fiopak` members (Python's zipfile uses zlib). Pure Rust,
+# no transitive dependencies beyond `adler2`; writing an inflater by hand
+# would be a needless correctness risk for an untrusted-input path.
+miniz_oxide = "0.8"

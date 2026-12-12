@@ -1,0 +1,94 @@
+# fio-rs — architecture
+
+A native Rust successor to Fio. The Python tree one directory up is the
+**behavioural specification**: where this document and the Python disagree on
+behaviour, the Python wins and this document is wrong.
+
+## Core idea preserved
+
+> The map is the program. The editor is the engine.
+
+There is one `World`. The editor mutates it; Play runs the simulation on the
+same `World`; the renderer reads tables published from it. There is no export
+or bake step, and no separate "game" representation.
+
+```
+          fio-format (load/save/.fiopak)          fio-plugin
+                     │                                 │
+                     ▼                                 ▼
+fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (UI, undo)
+                     │  ▲
+           publish   │  │ simulate (fixed tick)
+                     ▼  │
+                 fio-sim ── fio-logic (LogicState, I/O, gates, timers)
+                     │   └─ fio-physics (player, collision, rigid)
+                     ▼
+          fio-render (contract) ─► classic | hd_high
+```
+
+## Crates
+
+| Crate | Responsibility | Python reference |
+|---|---|---|
+| `fio-json` | JSON with Python `json` parity: ordered keys, int/float, NaN, byte-identical `dumps` | stdlib `json` |
+| `fio-math` | `DVec3` (f64), `Vec3` (f32), `Aabb`, `DMat3`, `Mat4`, `Plane` | numpy, PyGLM |
+| `fio-format` | Map document model, validation, version migration, `.fiopak` (ZIP) read/write, `.fiosave` | `engine/level_validation.py`, `engine/fiopak.py`, `editor/editor_state.py` (load/save), `engine/brush_placement.py` (MAP_VERSION), `engine/savegame.py` |
+| `fio-geometry` | Convex brushes from planes, windings, box planes, clipping, hulls, transforms, collision meshes, UV axes, face materials | `engine/brush_geometry.py`, `engine/brush_faces.py`, `engine/brush_placement.py`, `engine/brush_kinds.py`, `engine/patch_geometry.py` |
+| `fio-logic` | LogicState values and stores, Entity I/O connections, dispatch queue with delays, relays/gates/timers/counters | `editor/state_values.py`, `editor/things.py` (LogicState), `editor/io_system.py`, `editor/io_handlers.py`, `engine/logic_timing.py`, `engine/logic_triggers.py` |
+| `fio-world` | The live world: brush store + entity store as SoA tables, stable ids, change journal, spatial grid, render/entity table publication | `engine/render_table.py`, `engine/entity_table.py`, `engine/change_journal.py`, `engine/spatial*.py`, `editor/things.py` |
+| `fio-physics` | Player movement (Quake-2 rules), brush collision, rigid bodies | `engine/player.py`, `engine/physics/*` |
+| `fio-sim` | Fixed-timestep logic thread: movers, doors, monsters, triggers, portals, session | `engine/logic_*.py`, `engine/mover_table.py`, `engine/monster_*.py` |
+| `fio-plugin` | Plugin host and API | `plugins/api.py`, `plugins/manager.py` |
+| `fio-render` | Renderer contract + Classic and HD_High | `engine/renderer/**` |
+| `fio-app` | Editor + player binaries for desktop and Android | `main.py`, `editor/`, `player/` |
+| `fio-diff` | Differential-testing harness against the Python reference | `tools/trace_play.py` |
+
+Dependency direction is strictly downward in the table above; no cycles.
+
+## Conventions
+
+* **Data-oriented.** Hot, homogeneous data lives in struct-of-arrays tables
+  (`Vec<f32>`/`Vec<DVec3>` columns, a row per brush/entity) with version
+  counters so unchanged rows are not republished. Authored, irregular data
+  (arbitrary brush keys, entity properties) stays in an ordered property bag
+  (`fio_json::Map`) so unknown keys round-trip losslessly.
+* **Lossless compatibility.** Loading then saving a map with no edits must
+  produce the same JSON value. Unknown keys are preserved. Version migrations
+  mirror the Python exactly (`MAP_VERSION = 5`, `CANONICAL_MAP_VERSION = 4`).
+* **Precision.** `f64` wherever the Python uses Python floats / float64
+  NumPy; `f32` where it uses PyGLM `vec3` or float32 arrays.
+* **No unnecessary dependencies.** `std` first. Accepted so far: none outside
+  the workspace. Expected later: `miniz_oxide` (deflate for `.fiopak`), a GPU
+  API (`wgpu`) and a windowing layer (`winit`) for rendering/apps. Anything
+  else needs a stated reason in the crate's `Cargo.toml`.
+* **Parallelism.** `std::thread::scope` over row chunks for bulk table work;
+  the simulation tick is deterministic regardless of thread count.
+* **Errors.** Validation errors carry the Python's message text so tests can
+  compare them.
+* **Tooling hazard.** When writing Rust test fixtures, do not put literal
+  backslash-u escape sequences (backslash, `u`, four hex digits) in source
+  text: some editing tools decode them. Build such strings at runtime, e.g.
+  `"%u00e9".replace('%', "\\")`.
+
+## Verification
+
+1. **Ported assertions.** Each crate ports the relevant Python tests
+   (`tests/**`) as Rust tests, citing the source test in a comment.
+2. **Corpus tests.** Every map under `../maps` is loaded, validated and
+   round-tripped (`fio-json/tests/corpus.rs` already proves byte-identical
+   JSON for all 38 shipped maps).
+3. **Differential fixtures.** `diff/python/` holds pytest modules that drive
+   the Python implementation and write JSON fixtures into `diff/fixtures/`.
+   Rust tests load the fixtures when present and compare. Regenerate with:
+
+   ```bash
+   cd ..   # the Python Fio checkout
+   pytest fio-rs/diff/python -q
+   ```
+
+4. **Trace parity.** `tools/trace_play.py` digests 600 ticks of Play per map;
+   `fio-diff` will reproduce the same digest stream once `fio-sim` exists.
+
+## Status
+
+See `STATUS.md`.

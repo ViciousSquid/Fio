@@ -1,0 +1,59 @@
+name: Barrel trial
+
+# Three exploding barrels, one of each wreck (pieces, husk stays, husk
+# launched), each with physics props around it, set off in the real game on
+# a runner with a software OpenGL context. tools/barrel_trial.py checks that
+# the props are pushed out and come to rest, that each wreck does what it
+# says, and that the floor is scorched; the screenshots and report are kept.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'engine/explosions.py'
+      - 'engine/physics/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: barrel-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDL_AUDIODRIVER: dummy
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  trial:
+    name: Three barrels, real physics
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - name: Install Mesa and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Set off the barrels
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python tools/barrel_trial.py barrel_trial
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: barrel-trial
+          path: barrel_trial
+          if-no-files-found: ignore

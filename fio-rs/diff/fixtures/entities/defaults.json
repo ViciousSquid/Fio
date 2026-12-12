@@ -1,0 +1,896 @@
+{
+ "PlayerStart": {
+  "type": "playerstart",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "playerstart",
+   "io_enabled": true,
+   "name": "PlayerStart_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "angle": 0.0,
+   "primary": false
+  },
+  "io_connections": []
+ },
+ "Light": {
+  "type": "light",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "light",
+   "io_enabled": true,
+   "name": "Light_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "colour": [
+    255,
+    255,
+    255
+   ],
+   "intensity": 1.0,
+   "radius": 512.0,
+   "state": "on",
+   "show_radius": false,
+   "casts_shadows": false,
+   "shadow_map_size": 0,
+   "shadow_softness": 1.25,
+   "shadow_bias": 1.0,
+   "cookie_enabled": false,
+   "cookie_texture": "",
+   "cookie_shadow_floor": 0.15,
+   "parent_mover": "",
+   "parent_offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "path_target": "",
+   "path_speed": 64.0,
+   "path_start_on": true
+  },
+  "io_connections": []
+ },
+ "LightVolume": {
+  "type": "light_volume",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "light_volume",
+   "io_enabled": true,
+   "name": "LightVolume_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "colour": [
+    255,
+    255,
+    255
+   ],
+   "intensity": 1.0,
+   "state": "on",
+   "volume_size": [
+    256.0,
+    256.0,
+    256.0
+   ],
+   "source_offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "falloff": "round",
+   "casts_shadows": false,
+   "shadow_map_size": 0,
+   "shadow_softness": 1.25,
+   "shadow_bias": 1.0
+  },
+  "io_connections": []
+ },
+ "Speaker": {
+  "type": "speaker",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "speaker",
+   "io_enabled": true,
+   "name": "Speaker_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "sound_file": "",
+   "radius": 512.0,
+   "global": false,
+   "show_radius": false,
+   "volume": 1.0,
+   "looping": false,
+   "play_on_start": false,
+   "state": "off"
+  },
+  "io_connections": []
+ },
+ "ReflectionProbe": {
+  "type": "reflectionprobe",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "reflectionprobe",
+   "io_enabled": true,
+   "name": "ReflectionProbe_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "radius": 512.0,
+   "show_radius": true
+  },
+  "io_connections": []
+ },
+ "Decal": {
+  "type": "decal",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "decal",
+   "io_enabled": true,
+   "name": "Decal_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "texture": "Banner01.png",
+   "width": 128.0,
+   "height": 128.0,
+   "depth": 32.0,
+   "yaw": 0.0,
+   "pitch": -90.0,
+   "roll": 0.0,
+   "mirrored": false,
+   "opacity": 1.0,
+   "tint": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "text": "",
+   "font": "Fio UI",
+   "text_colour": "Black",
+   "text_scale": 1.0,
+   "text_offset_x": 0.0,
+   "text_offset_y": 0.0,
+   "emissive": false,
+   "emissive_intensity": 1.0,
+   "emissive_radius": 256.0
+  },
+  "io_connections": []
+ },
+ "Monster": {
+  "type": "monster",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "monster",
+   "io_enabled": true,
+   "name": "Monster_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "monster_type": "human",
+   "monster_id": 0,
+   "angle": 0.0,
+   "health": 100,
+   "damage": 10,
+   "triggered": false,
+   "wake_on_sight": true,
+   "awake": false,
+   "patrol": false,
+   "patrol_target": "",
+   "patrol_mode": "loop",
+   "portal_aware": false,
+   "variant": "<None>",
+   "sprite_width": 128,
+   "sprite_height": 192
+  },
+  "io_connections": []
+ },
+ "LogicRelay": {
+  "type": "logic_relay",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_relay",
+   "io_enabled": true,
+   "name": "LogicRelay_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "disabled": false,
+   "fire_once": false
+  },
+  "io_connections": []
+ },
+ "LogicGate": {
+  "type": "logic_gate",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_gate",
+   "io_enabled": true,
+   "name": "LogicGate_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "logic_type": "AND",
+   "initial_state": "off"
+  },
+  "io_connections": []
+ },
+ "LogicTimer": {
+  "type": "logic_timer",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_timer",
+   "io_enabled": true,
+   "name": "LogicTimer_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "interval": 1.0,
+   "timer_enabled": false,
+   "start_on": false,
+   "one_shot": false,
+   "show_on_screen": false,
+   "screen_text": ""
+  },
+  "io_connections": []
+ },
+ "LogicCommand": {
+  "type": "logic_command",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_command",
+   "io_enabled": true,
+   "name": "LogicCommand_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "command": "",
+   "disabled": false
+  },
+  "io_connections": []
+ },
+ "LevelChanger": {
+  "type": "levelchanger",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "levelchanger",
+   "io_enabled": true,
+   "name": "LevelChanger_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "target_map": "maps/Simple_Map_Test.json",
+   "delay": 0.0,
+   "fade_time": 0.5,
+   "show_radius": false,
+   "radius": 128.0,
+   "usable": false,
+   "destination_spawn": "",
+   "generate_level": false
+  },
+  "io_connections": []
+ },
+ "PathNode": {
+  "type": "path_node",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "path_node",
+   "io_enabled": true,
+   "name": "PathNode_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "radius": 256.0,
+   "show_radius": false,
+   "affects_type": "both",
+   "next_node": "",
+   "wait_time": 0.0,
+   "speed": 1.0
+  },
+  "io_connections": []
+ },
+ "LogicCamera": {
+  "type": "logic_camera",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_camera",
+   "io_enabled": true,
+   "name": "LogicCamera_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "cutscene_file": "",
+   "path_target": "",
+   "speed": 200.0,
+   "fov_override": 0.0,
+   "look_ahead": true,
+   "lookat_return_time": 5.0
+  },
+  "io_connections": []
+ },
+ "LogicSpawner": {
+  "type": "logic_spawner",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_spawner",
+   "io_enabled": true,
+   "name": "LogicSpawner_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "spawn_type": "Monster",
+   "target_node": "",
+   "max_spawn": 0,
+   "spawn_properties": {},
+   "spawn_count": 1,
+   "spawn_radius": 0.0
+  },
+  "io_connections": []
+ },
+ "Shake": {
+  "type": "shake",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "shake",
+   "io_enabled": true,
+   "name": "Shake_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "intensity": 0.5,
+   "duration": 1.0
+  },
+  "io_connections": []
+ },
+ "Portal": {
+  "type": "portal",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "portal",
+   "io_enabled": true,
+   "name": "Portal_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "portal_target": "",
+   "width": 128.0,
+   "height": 256.0,
+   "fade_distance": 2048.0,
+   "rotation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "angle": 0.0,
+   "active": true,
+   "portal_direction": "both",
+   "color": [
+    255,
+    255,
+    255
+   ],
+   "show_rim": true,
+   "glasses": false,
+   "transit_sound": "",
+   "auto_open": false,
+   "auto_open_distance": 512.0,
+   "shimmer": "feather",
+   "shimmer_pulse": true,
+   "parent_mover": "",
+   "parent_offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "parent_local_pos": null,
+   "parent_local_yaw": 0.0
+  },
+  "io_connections": []
+ },
+ "LogicState": {
+  "type": "logic_state",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "logic_state",
+   "io_enabled": true,
+   "name": "LogicState_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "store_name": "LogicState_1",
+   "initial_data": {}
+  },
+  "io_connections": [],
+  "runtime_data": {}
+ },
+ "Effect": {
+  "type": "effect",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "effect",
+   "io_enabled": true,
+   "name": "Effect_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "effect_type": "FIRE",
+   "preview": false,
+   "silent": false,
+   "fire_texture": "assets/textures/effects/fire01.gif",
+   "orb_texture": "assets/textures/effects/orb01.gif",
+   "custom_gif": "",
+   "custom_loop": true,
+   "width": 32.0,
+   "height": 46.0,
+   "intensity": 1.0,
+   "colour": [
+    255,
+    110,
+    25
+   ],
+   "lifetime": 0.5,
+   "light_enabled": true,
+   "light_radius": 128.0,
+   "light_intensity": 2.5,
+   "light_colour": [
+    255,
+    165,
+    70
+   ],
+   "emitter": "NONE",
+   "emitter_rate": 1.0,
+   "emitter_scale": 1.0,
+   "emitter_tint": [
+    255,
+    255,
+    255
+   ],
+   "effect_seed": 3480239522
+  },
+  "io_connections": []
+ },
+ "BigWorldSettings": {
+  "type": "bigworldsettings",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "bigworldsettings",
+   "io_enabled": true,
+   "name": "BigWorldSettings_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "enabled": true,
+   "editor_streaming": true,
+   "activation_radius": 2048.0,
+   "deactivation_radius": 2304.0,
+   "sim_near_radius": 1024.0,
+   "show_cell_debug": false,
+   "terrain_fill": false,
+   "terrain_infinite": false,
+   "terrain_stream_radius": 0.0,
+   "terrain_stream": false,
+   "disk_streaming": false,
+   "render_mode": "billboard",
+   "sprite_path": "plugins/bigworld/assets/bigworldsettings.png",
+   "sprite_size": [
+    64.0,
+    64.0
+   ]
+  },
+  "io_connections": []
+ },
+ "TidyReceptacle": {
+  "type": "tidyreceptacle",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "tidyreceptacle",
+   "io_enabled": true,
+   "name": "TidyReceptacle_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "accepts": "any",
+   "capacity": 24,
+   "slot_cols": 6,
+   "slot_spacing": [
+    28.0,
+    40.0,
+    0.0
+   ],
+   "slot_offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "reach": 140.0,
+   "disabled": false
+  },
+  "io_connections": []
+ },
+ "TidyGoal": {
+  "type": "tidygoal",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "tidygoal",
+   "io_enabled": true,
+   "name": "TidyGoal_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "target": "all",
+   "category": "any",
+   "show_hud": true,
+   "disabled": false
+  },
+  "io_connections": []
+ },
+ "Prop": {
+  "type": "prop",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "prop",
+   "io_enabled": true,
+   "name": "Prop_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "no_collision": false,
+   "collision_shape": "mesh",
+   "model_path": "",
+   "render_mode": "billboard",
+   "sprite_path": "assets/sprites/pickup.png",
+   "sprite_size": [
+    32.0,
+    32.0
+   ],
+   "collision_size": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "disabled": false,
+   "rotate_enabled": false,
+   "rotate_mode": "continuous",
+   "rotate_axis": "auto",
+   "rotate_speed": 90.0,
+   "rotate_angle": 90.0,
+   "rotate_ease": 0.6,
+   "rotate_autostart": false,
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ]
+  },
+  "io_connections": []
+ },
+ "prop_physics": {
+  "type": "prop_physics",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "no_collision": false,
+   "gravity": true,
+   "collision_shape": "simple",
+   "carry_enabled": true,
+   "render_mode": "model",
+   "physics_enabled": true,
+   "type": "prop_physics",
+   "io_enabled": true,
+   "name": "prop_physics_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "model_path": "assets/models/Oil_Drum.obj",
+   "sprite_path": "assets/sprites/pickup.png",
+   "sprite_size": [
+    32.0,
+    32.0
+   ],
+   "collision_size": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "disabled": false,
+   "rotate_enabled": false,
+   "rotate_mode": "continuous",
+   "rotate_axis": "auto",
+   "rotate_speed": 90.0,
+   "rotate_angle": 90.0,
+   "rotate_ease": 0.6,
+   "rotate_autostart": false,
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "carry_reach": 110.0,
+   "carry_distance": 55.0,
+   "carry_offset": [
+    0.0,
+    -6.0,
+    0.0
+   ],
+   "drop_velocity": 0.0,
+   "drop_angular_velocity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collect_enabled": false,
+   "collect_type": "item",
+   "collect_value": 25,
+   "collect_activation": "walk_over",
+   "collect_collected": false,
+   "collect_respawns": false,
+   "collect_respawn_time": 20.0,
+   "collect_key_name": "blue_key",
+   "collect_item": "gun1",
+   "collect_custom_sprite": "",
+   "collect_lit": true,
+   "mass": 20.0,
+   "friction": 0.55,
+   "linear_damping": 0.08,
+   "angular_damping": 0.12,
+   "topples": true
+  },
+  "io_connections": []
+ },
+ "DeathmatchSettings": {
+  "type": "deathmatchsettings",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "deathmatchsettings",
+   "io_enabled": true,
+   "name": "DeathmatchSettings_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "frag_limit": 50,
+   "time_limit": 1800.0,
+   "respawn_delay": 3.0,
+   "spawn_protection": 1.5,
+   "seed": 42,
+   "show_hud": true,
+   "game_type": "deathmatch",
+   "player_team": "red",
+   "friendly_fire": false,
+   "capture_limit": 10,
+   "flag_return_time": 40.0,
+   "team_skins": true
+  },
+  "io_connections": []
+ },
+ "DeathmatchBot": {
+  "type": "deathmatchbot",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "deathmatchbot",
+   "io_enabled": true,
+   "name": "DeathmatchBot_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "monster_type": "human",
+   "monster_id": 0,
+   "angle": 0.0,
+   "health": 100,
+   "damage": 10,
+   "triggered": false,
+   "wake_on_sight": true,
+   "awake": false,
+   "patrol": false,
+   "patrol_target": "",
+   "patrol_mode": "loop",
+   "portal_aware": false,
+   "variant": "<None>",
+   "sprite_width": 128,
+   "sprite_height": 192,
+   "skill": "normal",
+   "max_health": 100,
+   "vision_range": 1800.0,
+   "hearing_range": 1000.0,
+   "field_of_view": 160.0,
+   "preferred_range": 480.0,
+   "disabled": true,
+   "team": "auto"
+  },
+  "io_connections": []
+ },
+ "DeathmatchSpawn": {
+  "type": "deathmatchspawn",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "deathmatchspawn",
+   "io_enabled": true,
+   "name": "DeathmatchSpawn_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "angle": 0.0,
+   "team": "any"
+  },
+  "io_connections": []
+ },
+ "DeathmatchNode": {
+  "type": "deathmatchnode",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "deathmatchnode",
+   "io_enabled": true,
+   "name": "DeathmatchNode_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "links": "",
+   "radius": 36.0,
+   "show_radius": false,
+   "auto_link": true,
+   "link_range": 512.0
+  },
+  "io_connections": []
+ },
+ "DeathmatchFlag": {
+  "type": "deathmatchflag",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "deathmatchflag",
+   "io_enabled": true,
+   "name": "DeathmatchFlag_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "model_path": "",
+   "render_mode": "billboard",
+   "sprite_path": "$PROJECT_ROOT/plugins/deathmatch/sprites/red_flag.png",
+   "sprite_size": [
+    128,
+    128
+   ],
+   "collision_size": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "no_collision": true,
+   "collision_shape": "aabb",
+   "disabled": false,
+   "rotate_enabled": false,
+   "rotate_mode": "continuous",
+   "rotate_axis": "auto",
+   "rotate_speed": 90.0,
+   "rotate_angle": 90.0,
+   "rotate_ease": 0.6,
+   "rotate_autostart": false,
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "carry_enabled": false,
+   "carry_reach": 110.0,
+   "carry_distance": 55.0,
+   "carry_offset": [
+    0.0,
+    -6.0,
+    0.0
+   ],
+   "drop_velocity": 0.0,
+   "drop_angular_velocity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "collect_enabled": false,
+   "collect_type": "item",
+   "collect_value": 25,
+   "collect_activation": "walk_over",
+   "collect_collected": false,
+   "collect_respawns": false,
+   "collect_respawn_time": 20.0,
+   "collect_key_name": "blue_key",
+   "collect_item": "gun1",
+   "collect_custom_sprite": "",
+   "collect_lit": true,
+   "mass": 20.0,
+   "gravity": true,
+   "friction": 0.55,
+   "linear_damping": 0.08,
+   "angular_damping": 0.12,
+   "topples": false,
+   "team": "red"
+  },
+  "io_connections": []
+ },
+ "Trigger": {
+  "type": "trigger",
+  "pos": [
+   0,
+   0,
+   0
+  ],
+  "properties": {
+   "type": "trigger",
+   "io_enabled": true,
+   "name": "Trigger_1",
+   "id": "00000000-0000-4000-8000-000000000001",
+   "action": "on_enter"
+  },
+  "io_connections": []
+ }
+}

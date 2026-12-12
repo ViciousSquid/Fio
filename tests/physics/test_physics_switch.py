@@ -1,0 +1,168 @@
+"""The Physics setting (Settings > Play Modes > Physics): Off or Soma.
+
+Off, a play session has no physics world at all: no Soma is created, and a
+prop_physics is the scenery it otherwise is. The engine runs without one.
+"""
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+SESSION = '''
+import sys
+from editor.editor_state import EditorState
+from engine.logic_thread import LogicThread
+from engine.prop_entity import Prop
+from engine.threaded_game_state import ThreadedGameState
+
+state = EditorState()
+state.brushes = [{'pos': [0.0, -50.0, 0.0], 'size': [2000.0, 100.0, 2000.0]}]
+state.things = [Prop(pos=[0.0, 200.0, 0.0], properties={
+    'physics_enabled': True, 'no_collision': False,
+    'model_path': 'assets/models/Oil_Drum.obj', 'collision_shape': 'aabb'})]
+logic = LogicThread(ThreadedGameState(), state)
+session = logic.session_runtime
+out = []
+for enabled in %(sequence)r:
+    session.physics_enabled = enabled
+    session.apply_play_mode(True)
+    for _ in range(5):
+        logic._step_frame(logic.TICK_DURATION) if hasattr(logic, '_step_frame') else None
+    out.append((session.physics_world is not None,
+                len(logic.collision_runtime._physics_body_brushes)))
+    session.apply_play_mode(False)
+logic.stop()
+print(out)
+'''
+
+
+def _sessions(*sequence):
+    pytest.importorskip("PyQt5", reason="a play session needs the real LogicThread")
+    out = subprocess.run([sys.executable, '-c', SESSION % {'sequence': sequence}],
+                         cwd=ROOT, capture_output=True, text=True,
+                         env={**__import__('os').environ, 'QT_QPA_PLATFORM': 'offscreen'})
+    assert out.returncode == 0, out.stderr[-2000:]
+    return eval(out.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.qt
+def test_with_physics_off_a_session_has_no_physics_world():
+    (has_world, bodies), = _sessions(False)
+    assert has_world is False
+    assert bodies == 0                          # a physics Prop is scenery
+
+
+@pytest.mark.qt
+def test_with_physics_on_a_session_runs_soma():
+    (has_world, bodies), = _sessions(True)
+    assert has_world is True
+    assert bodies == 1
+
+
+@pytest.mark.qt
+def test_switching_physics_off_and_on_again():
+    on, off, on_again = _sessions(True, False, True)
+    assert on == (True, 1)
+    assert off == (False, 0)
+    assert on_again == (True, 1)
+
+
+# -- the Physics setting: Off, Soma ---------------------------------------------
+
+MODES = '''
+import sys
+from editor.editor_state import EditorState
+from engine.logic_thread import LogicThread
+from engine.prop_entity import Prop
+from engine.threaded_game_state import ThreadedGameState
+
+state = EditorState()
+state.brushes = [{'pos': [0.0, -50.0, 0.0], 'size': [2000.0, 100.0, 2000.0]}]
+state.things = [Prop(pos=[0.0, 200.0, 0.0], properties={
+    'physics_enabled': True, 'no_collision': False,
+    'model_path': 'assets/models/Oil_Drum.obj', 'collision_shape': 'aabb'})]
+logic = LogicThread(ThreadedGameState(), state)
+session = logic.session_runtime
+out = []
+for mode in %(sequence)r:
+    session.physics_mode = mode
+    session.apply_play_mode(True)
+    world = session.physics_world
+    out.append((type(world).__name__ if world is not None else None,
+                len(logic.collision_runtime._physics_body_brushes)))
+    session.apply_play_mode(False)
+logic.stop()
+print(out)
+'''
+
+
+def _modes(*sequence):
+    pytest.importorskip("PyQt5", reason="a play session needs the real LogicThread")
+    out = subprocess.run([sys.executable, '-c', MODES % {'sequence': sequence}],
+                         cwd=ROOT, capture_output=True, text=True,
+                         env={**__import__('os').environ, 'QT_QPA_PLATFORM': 'offscreen'})
+    assert out.returncode == 0, out.stderr[-2000:]
+    return eval(out.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.qt
+def test_the_physics_setting_runs_soma_or_no_physics_at_all():
+    soma, off, soma_again = _modes('soma', 'off', 'soma')
+    assert soma == ('Soma', 1)
+    assert off == (None, 0)                     # nothing simulated
+    assert soma_again == ('Soma', 1)
+
+
+def _config(**settings):
+    import configparser
+    config = configparser.ConfigParser()
+    config['Settings'] = {k: str(v) for k, v in settings.items()}
+    return config
+
+
+def test_the_physics_setting_is_read_from_the_dropdown_or_the_old_switch():
+    from engine.physics import DEFAULT_PHYSICS_MODE, PHYSICS_MODES, physics_mode_from
+    assert PHYSICS_MODES == ('off', 'soma')
+    assert physics_mode_from(_config(physics_mode='soma')) == 'soma'
+    assert physics_mode_from(_config(physics_mode='Soma')) == 'soma'
+    assert physics_mode_from(_config(physics_mode='off', physics=True)) == 'off'
+    # The old switch turned off by something that knows only it: off.
+    assert physics_mode_from(_config(physics_mode='soma', physics=False)) == 'off'
+    # A settings file from before the dropdown: on is Soma.
+    assert physics_mode_from(_config(physics=True)) == 'soma'
+    assert physics_mode_from(_config(physics=False)) == 'off'
+    assert physics_mode_from(_config()) == DEFAULT_PHYSICS_MODE == 'soma'
+    # Anything else a settings file says is Soma.
+    assert physics_mode_from(_config(physics_mode='nonsense')) == 'soma'
+
+
+def test_the_old_switch_on_a_session_keeps_the_engine_chosen():
+    pytest.importorskip("PyQt5")
+    from engine.logic_session import LogicSession
+    session = LogicSession(logic=None)
+    assert session.physics_mode == 'soma' and session.physics_enabled
+    session.physics_enabled = True                  # still Soma
+    assert session.physics_mode == 'soma'
+    session.physics_enabled = False
+    assert session.physics_mode == 'off' and not session.physics_enabled
+    session.physics_enabled = True                  # back on: the default
+    assert session.physics_mode == 'soma'
+
+
+@pytest.mark.qt
+def test_the_settings_window_offers_off_and_soma(qt_app):
+    import configparser
+    from editor.SettingsWindow import SettingsWindow
+    config = configparser.ConfigParser()
+    config.read_string('[Settings]\nphysics = False\n')
+    window = SettingsWindow(config)
+    combo = window.physics_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == ['Off', 'Soma']
+    assert combo.currentData() == 'off'             # the old switch, read
+    combo.setCurrentIndex(combo.findData('soma'))
+    window._save_settings()
+    assert config.get('Settings', 'physics_mode') == 'soma'
+    assert config.getboolean('Settings', 'physics') is True

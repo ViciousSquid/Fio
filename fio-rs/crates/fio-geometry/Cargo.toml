@@ -1,0 +1,10 @@
+[package]
+name = "fio-geometry"
+description = "Convex brush geometry for Fio: windings from planes, clipping, hulls, transforms, collision meshes, UV axes, face materials, placement and brush kinds (behavioural parity with the Python engine)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+fio-math = { workspace = true }

@@ -1,0 +1,19 @@
+[package]
+name = "fio-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-world = { path = "../fio-world" }
+fio-geometry = { path = "../fio-geometry" }
+fio-entities = { path = "../fio-entities" }
+fio-format = { path = "../fio-format" }
+fio-physics = { path = "../fio-physics" }
+fio-render = { path = "../fio-render" }
+fio-sim = { path = "../fio-sim" }
+fio-json.workspace = true
+fio-math.workspace = true
+winit = "0.30"
+wgpu = "31"
+pollster = "0.4"

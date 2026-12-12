@@ -1,0 +1,18 @@
+[package]
+name = "fio-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Monster AI for the Fio engine (port of engine/monster_ai.py and friends)."
+
+[dependencies]
+fio-math = { workspace = true }
+fio-json = { workspace = true }
+fio-world = { path = "../fio-world" }
+fio-geometry = { path = "../fio-geometry" }
+
+[dev-dependencies]
+# Only to load shipped maps through fio_world::load::load_map in tests.
+fio-entities = { path = "../fio-entities" }
+fio-format = { path = "../fio-format" }

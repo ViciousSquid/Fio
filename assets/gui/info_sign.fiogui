@@ -1,0 +1,101 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      512,
+      384
+    ],
+    "background": "",
+    "background_colour": [
+      22,
+      26,
+      32
+    ],
+    "border": [
+      90,
+      160,
+      210
+    ],
+    "border_width": 6,
+    "rotation": 0,
+    "cursor": false,
+    "enabled": true,
+    "params": {
+      "title": "INFORMATION",
+      "text": "Set this sign's title and text in its\nparameters: title=... and text=..."
+    },
+    "style": "modern",
+    "phosphor": "green",
+    "columns": 48,
+    "bezel": true,
+    "bezel_colour": [
+      40,
+      38,
+      35
+    ],
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          6.0,
+          6.0,
+          500.0,
+          80.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.title}",
+        "font": "Fio UI Bold",
+        "size": 44,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "center",
+        "frame": false,
+        "inverse": false,
+        "large": false,
+        "fill": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Body",
+        "visible": true,
+        "rect": [
+          24.0,
+          104.0,
+          464.0,
+          256.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "{param.text}",
+        "font": "Fio UI",
+        "size": 28,
+        "colour": [
+          235,
+          240,
+          245
+        ],
+        "align": "center",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,212 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      512,
+      320
+    ],
+    "background": "",
+    "background_colour": [
+      22,
+      26,
+      32
+    ],
+    "border": [
+      90,
+      160,
+      210
+    ],
+    "border_width": 6,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "params": {},
+    "style": "modern",
+    "phosphor": "green",
+    "columns": 48,
+    "bezel": true,
+    "bezel_colour": [
+      40,
+      38,
+      35
+    ],
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Floor",
+        "visible": true,
+        "rect": [
+          6.0,
+          6.0,
+          500.0,
+          80.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "FLOOR 1",
+        "font": "Fio UI Bold",
+        "size": 52,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "center",
+        "frame": false,
+        "inverse": false,
+        "large": false,
+        "fill": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Status",
+        "visible": true,
+        "rect": [
+          16.0,
+          96.0,
+          480.0,
+          40.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "",
+        "font": "Fio UI",
+        "size": 28,
+        "colour": [
+          235,
+          240,
+          245
+        ],
+        "align": "center",
+        "frame": false,
+        "inverse": false,
+        "large": false
+      },
+      {
+        "type": "button",
+        "name": "Floor1",
+        "visible": true,
+        "rect": [
+          24.0,
+          156.0,
+          144.0,
+          136.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "1",
+        "font": "Fio UI Bold",
+        "size": 56,
+        "colour": [
+          235,
+          240,
+          245
+        ],
+        "fill": [
+          52,
+          86,
+          120
+        ],
+        "border": [
+          150,
+          200,
+          240
+        ],
+        "enabled": true,
+        "enabled_if": "!Lift_Ride.enabled",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "top_left"
+      },
+      {
+        "type": "button",
+        "name": "Floor2",
+        "visible": true,
+        "rect": [
+          184.0,
+          156.0,
+          144.0,
+          136.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "2",
+        "font": "Fio UI Bold",
+        "size": 56,
+        "colour": [
+          235,
+          240,
+          245
+        ],
+        "fill": [
+          52,
+          86,
+          120
+        ],
+        "border": [
+          150,
+          200,
+          240
+        ],
+        "enabled": true,
+        "enabled_if": "!Lift_Ride.enabled",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "top_left"
+      },
+      {
+        "type": "button",
+        "name": "Floor3",
+        "visible": true,
+        "rect": [
+          344.0,
+          156.0,
+          144.0,
+          136.0
+        ],
+        "visible_if": "",
+        "animation": "none",
+        "anim_speed": 60.0,
+        "page": "",
+        "text": "3",
+        "font": "Fio UI Bold",
+        "size": 56,
+        "colour": [
+          235,
+          240,
+          245
+        ],
+        "fill": [
+          52,
+          86,
+          120
+        ],
+        "border": [
+          150,
+          200,
+          240
+        ],
+        "enabled": true,
+        "enabled_if": "!Lift_Ride.enabled",
+        "goto": "",
+        "align": "center",
+        "cut_corner": "top_left"
+      }
+    ]
+  }
+}

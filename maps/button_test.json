@@ -1,0 +1,1188 @@
+{
+    "version": 5,
+    "mass_unit": "kg",
+    "brushes": [
+        {
+            "id": "585df701-c26e-457a-b20b-cb5e8220b14d",
+            "pos": [
+                -376.0,
+                192.0,
+                128.0
+            ],
+            "size": [
+                16.0,
+                512.0,
+                768.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "0a2d9d08-5959-4a62-949b-981827f0068f",
+            "pos": [
+                376.0,
+                192.0,
+                128.0
+            ],
+            "size": [
+                16.0,
+                512.0,
+                768.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "52a8619b-fa06-46cd-87bd-9d075d43903b",
+            "pos": [
+                0.0,
+                -56.0,
+                128.0
+            ],
+            "size": [
+                736.0,
+                16.0,
+                768.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "23116995-8a6f-4ef2-bd4d-0b04f6725d9a",
+            "pos": [
+                0.0,
+                440.0,
+                128.0
+            ],
+            "size": [
+                736.0,
+                16.0,
+                768.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "6cc24f97-25e6-4d9d-af29-54fe1805cccb",
+            "pos": [
+                0.0,
+                192.0,
+                -248.0
+            ],
+            "size": [
+                736.0,
+                480.0,
+                16.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "b49be807-be6e-4391-8c63-3f0d9210e536",
+            "pos": [
+                0.0,
+                192.0,
+                504.0
+            ],
+            "size": [
+                736.0,
+                480.0,
+                16.0
+            ],
+            "operation": "add",
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "6e85acce-c841-44f7-b6ee-ebe50a720813",
+            "pos": [
+                -184.0,
+                192.0,
+                24.0
+            ],
+            "size": [
+                368.0,
+                480.0,
+                48.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "756eb89d-c604-495a-a910-4e66c81202c9",
+            "pos": [
+                312.0,
+                192.0,
+                24.0
+            ],
+            "size": [
+                112.0,
+                480.0,
+                48.0
+            ],
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "6f96b622-d7c4-4cd5-bf5e-c3bec611dfa9",
+            "name": "door",
+            "pos": [
+                128,
+                192,
+                24
+            ],
+            "size": [
+                256.0,
+                480.0,
+                32.0
+            ],
+            "colour": [
+                0.4196078431372549,
+                0.4196078431372549,
+                0.4196078431372549
+            ],
+            "is_door": true,
+            "door_direction": "up",
+            "door_distance": 200.0,
+            "door_lip": 8.0,
+            "door_speed": 80.0,
+            "door_locked": true,
+            "textures": {
+                "east": "default.png",
+                "west": "default.png",
+                "top": "default.png",
+                "down": "default.png",
+                "north": "default.png",
+                "south": "default.png"
+            }
+        },
+        {
+            "id": "93fa0bea-5fe0-55ee-b8f5-a96b6f3216b3",
+            "name": "Keypad",
+            "pos": [
+                -48.0,
+                24.0,
+                49.5
+            ],
+            "size": [
+                48.0,
+                64.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "tools/gui.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "gui_faces": {
+                "north": {
+                    "size": [
+                        384,
+                        512
+                    ],
+                    "background": "",
+                    "background_colour": [
+                        22,
+                        26,
+                        32
+                    ],
+                    "border": [
+                        90,
+                        160,
+                        210
+                    ],
+                    "border_width": 6,
+                    "rotation": 0,
+                    "cursor": true,
+                    "enabled": true,
+                    "params": {
+                        "code": "1234",
+                        "mask": "no",
+                        "correct_message": "ACCESS GRANTED",
+                        "wrong_message": "WRONG CODE",
+                        "typed": "",
+                        "entry": "",
+                        "message": ""
+                    },
+                    "style": "modern",
+                    "phosphor": "green",
+                    "columns": 48,
+                    "bezel": true,
+                    "bezel_colour": [
+                        40,
+                        38,
+                        35
+                    ],
+                    "pages": [],
+                    "page": "",
+                    "elements": [
+                        {
+                            "type": "text",
+                            "name": "Entry",
+                            "visible": true,
+                            "rect": [
+                                6.0,
+                                6.0,
+                                372.0,
+                                72.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{param.entry}",
+                            "font": "Fio UI Bold",
+                            "size": 56,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "fill": [
+                                0,
+                                0,
+                                0
+                            ]
+                        },
+                        {
+                            "type": "text",
+                            "name": "Message",
+                            "visible": true,
+                            "rect": [
+                                6.0,
+                                80.0,
+                                372.0,
+                                24.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{param.message}",
+                            "font": "Fio UI",
+                            "size": 20,
+                            "colour": [
+                                255,
+                                196,
+                                0
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key1",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                112.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "1",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "1",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key2",
+                            "visible": true,
+                            "rect": [
+                                140.0,
+                                112.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "2",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "2",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key3",
+                            "visible": true,
+                            "rect": [
+                                256.0,
+                                112.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "3",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "3",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key4",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                210.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "4",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "4",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key5",
+                            "visible": true,
+                            "rect": [
+                                140.0,
+                                210.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "5",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "5",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key6",
+                            "visible": true,
+                            "rect": [
+                                256.0,
+                                210.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "6",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "6",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key7",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                308.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "7",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "7",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key8",
+                            "visible": true,
+                            "rect": [
+                                140.0,
+                                308.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "8",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "8",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key9",
+                            "visible": true,
+                            "rect": [
+                                256.0,
+                                308.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "9",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "9",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Clear",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                406.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "CLR",
+                            "font": "Fio UI Bold",
+                            "size": 30,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                198,
+                                40,
+                                40
+                            ],
+                            "border": [
+                                239,
+                                83,
+                                80
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "clear",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Key0",
+                            "visible": true,
+                            "rect": [
+                                140.0,
+                                406.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "0",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                52,
+                                86,
+                                120
+                            ],
+                            "border": [
+                                150,
+                                200,
+                                240
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "type",
+                            "value": "0",
+                            "cut_corner": "top_left"
+                        },
+                        {
+                            "type": "button",
+                            "name": "Enter",
+                            "visible": true,
+                            "rect": [
+                                256.0,
+                                406.0,
+                                104.0,
+                                86.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "OK",
+                            "font": "Fio UI Bold",
+                            "size": 30,
+                            "colour": [
+                                235,
+                                240,
+                                245
+                            ],
+                            "fill": [
+                                46,
+                                125,
+                                50
+                            ],
+                            "border": [
+                                76,
+                                175,
+                                80
+                            ],
+                            "enabled": true,
+                            "enabled_if": "",
+                            "goto": "",
+                            "align": "center",
+                            "action": "enter",
+                            "cut_corner": "top_left"
+                        }
+                    ]
+                }
+            },
+            "io_connections": [
+                {
+                    "output": "OnCodeCorrect",
+                    "target": "door",
+                    "input": "Open",
+                    "parameter": "",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "6f96b622-d7c4-4cd5-bf5e-c3bec611dfa9"
+                },
+                {
+                    "output": "OnCodeCorrect",
+                    "target": "Lock_Screen",
+                    "input": "HideElement",
+                    "parameter": "Locked",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "7a85e1a0-f968-57df-97da-260f9d5097f0"
+                },
+                {
+                    "output": "OnCodeCorrect",
+                    "target": "Lock_Screen",
+                    "input": "ShowElement",
+                    "parameter": "Unlocked",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "7a85e1a0-f968-57df-97da-260f9d5097f0"
+                },
+                {
+                    "output": "OnCodeCorrect",
+                    "target": "Lock_Screen",
+                    "input": "SetGuiParam",
+                    "parameter": "notice=ACCESS GRANTED",
+                    "delay": 0.0,
+                    "fire_once": false,
+                    "target_id": "7a85e1a0-f968-57df-97da-260f9d5097f0"
+                }
+            ]
+        },
+        {
+            "id": "7a85e1a0-f968-57df-97da-260f9d5097f0",
+            "name": "Lock_Screen",
+            "pos": [
+                312.0,
+                32.0,
+                49.5
+            ],
+            "size": [
+                64.0,
+                48.0,
+                3.0
+            ],
+            "textures": {
+                "east": "Metal_08-512x512.png",
+                "west": "Metal_08-512x512.png",
+                "top": "Metal_08-512x512.png",
+                "down": "Metal_08-512x512.png",
+                "north": "tools/gui.png",
+                "south": "Metal_08-512x512.png"
+            },
+            "gui_faces": {
+                "north": {
+                    "size": [
+                        512,
+                        384
+                    ],
+                    "background": "",
+                    "background_colour": [
+                        36,
+                        6,
+                        6
+                    ],
+                    "border": [
+                        239,
+                        83,
+                        80
+                    ],
+                    "border_width": 6,
+                    "rotation": 0,
+                    "cursor": false,
+                    "enabled": true,
+                    "params": {
+                        "title": "SECURITY DOOR",
+                        "zone": "BUTTON TEST",
+                        "notice": "RESTRICTED ACCESS"
+                    },
+                    "style": "modern",
+                    "phosphor": "green",
+                    "columns": 48,
+                    "bezel": true,
+                    "bezel_colour": [
+                        40,
+                        38,
+                        35
+                    ],
+                    "pages": [],
+                    "page": "",
+                    "elements": [
+                        {
+                            "type": "text",
+                            "name": "Badge",
+                            "visible": true,
+                            "rect": [
+                                6.0,
+                                6.0,
+                                132.0,
+                                84.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "LOCK",
+                            "font": "Fio UI Bold",
+                            "size": 40,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "fill": [
+                                150,
+                                18,
+                                18
+                            ]
+                        },
+                        {
+                            "type": "text",
+                            "name": "Title",
+                            "visible": true,
+                            "rect": [
+                                144.0,
+                                6.0,
+                                362.0,
+                                84.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{param.title}",
+                            "font": "Fio UI Bold",
+                            "size": 38,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "fill": [
+                                0,
+                                0,
+                                0
+                            ]
+                        },
+                        {
+                            "type": "text",
+                            "name": "Zone",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                110.0,
+                                464.0,
+                                40.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{param.zone}",
+                            "font": "Fio UI",
+                            "size": 30,
+                            "colour": [
+                                255,
+                                190,
+                                190
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Notice",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                156.0,
+                                464.0,
+                                40.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "{param.notice}",
+                            "font": "Fio UI Bold",
+                            "size": 30,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        },
+                        {
+                            "type": "text",
+                            "name": "Locked",
+                            "visible": true,
+                            "rect": [
+                                6.0,
+                                226.0,
+                                500.0,
+                                104.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "LOCKED",
+                            "font": "Fio UI Bold",
+                            "size": 80,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "fill": [
+                                198,
+                                40,
+                                40
+                            ]
+                        },
+                        {
+                            "type": "text",
+                            "name": "Unlocked",
+                            "visible": false,
+                            "rect": [
+                                6.0,
+                                226.0,
+                                500.0,
+                                104.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "UNLOCKED",
+                            "font": "Fio UI Bold",
+                            "size": 72,
+                            "colour": [
+                                255,
+                                255,
+                                255
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false,
+                            "fill": [
+                                46,
+                                125,
+                                50
+                            ]
+                        },
+                        {
+                            "type": "text",
+                            "name": "Hint",
+                            "visible": true,
+                            "rect": [
+                                24.0,
+                                338.0,
+                                464.0,
+                                32.0
+                            ],
+                            "visible_if": "",
+                            "animation": "none",
+                            "anim_speed": 60.0,
+                            "page": "",
+                            "text": "USE THE KEYPAD",
+                            "font": "Fio UI",
+                            "size": 22,
+                            "colour": [
+                                255,
+                                190,
+                                190
+                            ],
+                            "align": "center",
+                            "frame": false,
+                            "inverse": false,
+                            "large": false
+                        }
+                    ]
+                }
+            }
+        }
+    ],
+    "things": [
+        {
+            "type": "light",
+            "pos": [
+                0.0,
+                208.0,
+                128.0
+            ],
+            "properties": {
+                "type": "light",
+                "name": "Light_1",
+                "id": "e4af8f42-a0ed-485a-ada9-0307ad8c7f5f",
+                "colour": [
+                    255,
+                    255,
+                    255
+                ],
+                "intensity": 1.0,
+                "radius": 51024.0,
+                "state": "on",
+                "show_radius": false,
+                "casts_shadows": false,
+                "parent_mover": "",
+                "parent_offset": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "io_enabled": true,
+                "shadow_map_size": 0,
+                "shadow_softness": 1.25,
+                "shadow_bias": 1.0,
+                "cookie_enabled": false,
+                "cookie_texture": "",
+                "cookie_shadow_floor": 0.15,
+                "path_target": "",
+                "path_speed": 64.0,
+                "path_start_on": true
+            },
+            "io_connections": []
+        },
+        {
+            "type": "playerstart",
+            "pos": [
+                -96,
+                32,
+                288
+            ],
+            "properties": {
+                "type": "playerstart",
+                "name": "PlayerStart_1",
+                "id": "b6c2e83d-6c03-4306-8bf7-81c9ab1f8c00",
+                "angle": 0.0,
+                "io_enabled": true,
+                "primary": true,
+                "creation_index": 0
+            },
+            "io_connections": []
+        }
+    ],
+    "created": "2026-12-09T00:00:00"
+}
