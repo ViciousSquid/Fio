@@ -505,7 +505,12 @@ impl MoverSystem {
                 continue;
             };
             let props = &world.things.props[row];
-            if props.get("type").and_then(Value::as_str) != Some("prop") {
+            if props.get("type").and_then(Value::as_str) != Some("prop")
+                || truthy(props, "physics_enabled")
+                || truthy(props, "rotate_enabled")
+            {
+                // Physics bodies own their collision, and model-local Rotate
+                // needs the separate pivot/orbit transform path.
                 continue;
             }
             let Some(leader_record) = world.brushes.record(entity.leader) else {
@@ -1528,7 +1533,17 @@ mod tests {
                      "properties":{{"type":"prop","name":"drum","id":"drum",
                        "model_path":"assets/models/Oil_Drum.obj",
                        "collision_shape":"{mode}","no_collision":false,
-                       "render_mode":"model","brush_group":"lift"}}}}
+                       "render_mode":"model","brush_group":"lift"}}}},
+                    {{"type":"prop","pos":[20,108,0],
+                     "properties":{{"type":"prop","name":"physics-drum","id":"physics-drum",
+                       "model_path":"assets/models/Oil_Drum.obj",
+                       "collision_shape":"{mode}","no_collision":false,
+                       "physics_enabled":true,"brush_group":"lift"}}}},
+                    {{"type":"prop","pos":[40,108,0],
+                     "properties":{{"type":"prop","name":"rotating-drum","id":"rotating-drum",
+                       "model_path":"assets/models/Oil_Drum.obj",
+                       "collision_shape":"{mode}","no_collision":false,
+                       "rotate_enabled":true,"brush_group":"lift"}}}}
                 ]}}"#,
             ))
             .unwrap();
