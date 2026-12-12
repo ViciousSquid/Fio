@@ -346,6 +346,9 @@ impl PlaySession {
         self.input.clear();
         self.pending_actions.clear();
         self.io.reset();
+        // Grouped entities are transient Play placements, not authored edits.
+        // Python LogicGroups.detach restores their homes on every Stop policy.
+        self.mover_runtime.restore_group_entities(world);
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
