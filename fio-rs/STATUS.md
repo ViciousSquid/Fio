@@ -13,12 +13,12 @@ including parity evidence against the Python reference.
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
 | `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Deferred: model-mesh (Prop) triangle collision, Soma bodies as player colliders, portal holes, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
-| `fio-sim` | in progress (agent) | session start/stop/pause with authored-world restore, fixed 60 Hz tick in the Python order (`engine/logic_thread.py::_tick_play_mode`), movers/doors, `IoHost`/`TriggerHost` impls, `trace_play.py` digest |
+| `fio-sim` | in progress (Milestone 2A delivered) | owns `PlaySession`, start/stop lifecycle, entity-index initialisation, fixed 60 Hz player tick, frame-rate-independent accumulator, input latch and action-edge consumption, reversible `WriteLog` restoration; deterministic tick-partition and lifecycle tests. Not yet: full gameplay schedule, `IoHost`/`TriggerHost` integration, movers/doors, monster updates, renderer publication or trace parity |
 | `fio-ai` | in progress (agent) | MonsterTable + monster AI, MT19937 parity for `random`/`numpy.random` |
 | `fio-render` (data side) | in progress (agent) | renderer contract, RenderTable/EntityTable publication with byte-exact columns; no GPU yet |
 | `fio-plugin` | planned (wave 3) | |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
-| `fio-app` | planned (wave 3) | desktop + Android |
+| `fio-app` | in progress | desktop window + map viewer; delegates Play session ownership to `fio-sim`; editor and Android remain planned |
 | `fio-diff` | planned | `trace_play.py`-compatible digests |
 
 Current test counts (verified 2026-12-11: `cargo test --workspace` all
@@ -86,6 +86,14 @@ in Python, an absolute, resolved path. `EntityEnv::from_project_root` now sets
 `$PROJECT_ROOT/plugins/...`, and the Rust differential test applies the same
 normalisation. This preserves exact path parity beneath the project root
 without embedding a developer machine's absolute checkout path.
+
+## Milestone 2A — Play session ownership
+
+* `fio-sim::session::PlaySession` owns the first-person player, collision grid, session entity index, input latch, fixed-step accumulator and reversible runtime-write log. The native app imports it directly; `fio-app::play` remains a compatibility re-export.
+* Start initialises the entity index and LogicState stores, resets per-session connection fired flags and rejects nested sessions. Stop clears latched input, restores logged runtime writes according to `StopPolicy`, then returns the world to Edit.
+* Held keys are sampled for every tick; mouse deltas accumulate until consumed; use/shot/weapon-slot edges are consumed once and retained via `drain_actions` for the upcoming gameplay schedule. Catch-up is bounded at eight ticks per rendered frame.
+* Tests cover authored-world restoration, nested-session rejection, deterministic 360-tick results under two frame partitions, bounded catch-up, one-shot input consumption and the existing angle/movement contracts.
+* Scope is intentionally limited: this does not yet implement the full Python gameplay tick order, I/O handlers, movers/doors, combat, monster AI or render-table publication.
 
 ## fio-app (MVP window)
 
