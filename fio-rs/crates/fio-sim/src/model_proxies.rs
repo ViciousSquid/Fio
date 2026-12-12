@@ -102,9 +102,9 @@ fn model_basis(rotation: [f64; 3], scale: [f64; 3]) -> [[f64; 3]; 3] {
         rotation[1].to_radians(),
         rotation[2].to_radians(),
     );
-    let (cy, sy) = yaw.cos_sin();
-    let (cp, sp) = pitch.cos_sin();
-    let (cr, sr) = roll.cos_sin();
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let (sr, cr) = roll.sin_cos();
 
     // Rz @ S
     let rz_s = [
@@ -320,6 +320,7 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
     }
 
     let vertices = read_obj_vertices(model_path);
+    let has_model_mesh = vertices.is_some();
     let vertices = vertices.unwrap_or_else(|| {
         vec![
             DVec3::new(-32.0, -32.0, -32.0),
@@ -332,9 +333,10 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
             DVec3::new(32.0, 32.0, 32.0),
         ]
     });
+    let source_bounds = model_bounds(&vertices);
     let local_points: Vec<DVec3> = vertices.iter().map(|v| transform(basis, v.to_array())).collect();
-    let bounds = model_bounds(&local_points);
-    let (local_centre, local_half) = bounds.centre_half();
+    let transformed_bounds = model_bounds(&local_points);
+    let (local_centre, _local_half) = transformed_bounds.centre_half();
     let world_centre = [
         thing_pos[0] + local_centre[0],
         thing_pos[1] + local_centre[1],
@@ -342,7 +344,7 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
     ];
 
     let collision_shape = props.get("collision_shape").and_then(Value::as_str).unwrap_or("aabb");
-    if collision_shape.eq_ignore_ascii_case("mesh") || collision_shape.eq_ignore_ascii_case("simple") {
+    if has_model_mesh && (collision_shape.eq_ignore_ascii_case("mesh") || collision_shape.eq_ignore_ascii_case("simple")) {
         let selected = reduce_hull_points(&local_points);
         let planes = convex_hull_planes(&selected, HULL_EPS);
         let hull = ConvexGeometry::from_planes(&planes);
@@ -367,24 +369,22 @@ pub fn build_model_proxy(props: &Map, thing_pos: [f64; 3]) -> Option<ModelProxyG
         // No usable hull: Python falls back to model_world_box below.
     }
 
-    // model_world_box: centre/half of the transformed model-space AABB.
-    let world_half = [
-        basis[0][0].abs() * ((bounds.high[0] - bounds.low[0]) * 0.5)
-            + basis[0][1].abs() * ((bounds.high[1] - bounds.low[1]) * 0.5)
-            + basis[0][2].abs() * ((bounds.high[2] - bounds.low[2]) * 0.5),
-        basis[1][0].abs() * ((bounds.high[0] - bounds.low[0]) * 0.5)
-            + basis[1][1].abs() * ((bounds.high[1] - bounds.low[1]) * 0.5)
-            + basis[1][2].abs() * ((bounds.high[2] - bounds.low[2]) * 0.5),
-        basis[2][0].abs() * ((bounds.high[0] - bounds.low[0]) * 0.5)
-            + basis[2][1].abs() * ((bounds.high[1] - bounds.low[1]) * 0.5)
-            + basis[2][2].abs() * ((bounds.high[2] - bounds.low[2]) * 0.5),
+    // model_world_box: centre/half of the transformed source AABB.  The
+    // source bounds are unrotated; applying basis a second time to the
+    // transformed bounds would double-rotate and overstate the size.
+    let (source_centre, source_half) = source_bounds.centre_half();
+    let offset = transform(basis, source_centre);
+    let world_centre = [
+        thing_pos[0] + offset.x,
+        thing_pos[1] + offset.y,
+        thing_pos[2] + offset.z,
     ];
-    // If the file was unavailable, use Python's untransformed 64-unit cube.
-    let size = if vertices.is_empty() {
-        [64.0; 3]
-    } else {
-        [world_half[0] * 2.0, world_half[1] * 2.0, world_half[2] * 2.0]
-    };
+    let world_half = [
+        basis[0][0].abs() * source_half[0] + basis[0][1].abs() * source_half[1] + basis[0][2].abs() * source_half[2],
+        basis[1][0].abs() * source_half[0] + basis[1][1].abs() * source_half[1] + basis[1][2].abs() * source_half[2],
+        basis[2][0].abs() * source_half[0] + basis[2][1].abs() * source_half[1] + basis[2][2].abs() * source_half[2],
+    ];
+    let size = [world_half[0] * 2.0, world_half[1] * 2.0, world_half[2] * 2.0];
     let mut record = Map::new();
     set_box_record(&mut record, world_centre, size);
     Some(ModelProxyGeometry { record, centre: world_centre, mode: "aabb" })
@@ -400,7 +400,6 @@ mod tests {
         p.insert("collision_shape", Value::Str(mode.into()));
         p.insert("no_collision", Value::Bool(false));
         p.insert("render_mode", Value::Str("model".into()));
-        Some(Value::Null);
         p
     }
 
