@@ -26,6 +26,38 @@ fn python_registry() -> Registry {
     r
 }
 
+/// Python's plugin classes serialize some defaults from absolute
+/// `Path(__file__)` values. Those prefixes necessarily differ between the
+/// developer checkout that emitted the fixture and this test checkout. Keep
+/// the meaningful project-relative path exact while replacing only that
+/// machine-specific prefix.
+fn normalize_project_paths(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                if key == "sprite_path" {
+                    if let Value::Str(path) = child {
+                        let normalized = path.replace('\\', "/");
+                        if let Some(index) = normalized.find("/plugins/") {
+                            *path = format!("$PROJECT_ROOT{}", &normalized[index..]);
+                        } else if normalized.starts_with("plugins/") {
+                            *path = format!("$PROJECT_ROOT/{normalized}");
+                        }
+                    }
+                } else {
+                    normalize_project_paths(child);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                normalize_project_paths(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[test]
 fn map_round_trips_match_python() {
     let dir = fixtures().join("maps");
@@ -44,14 +76,16 @@ fn map_round_trips_match_python() {
         let mut cx = EntityContext::deterministic();
         for rec in fixture.get("records").and_then(Value::as_array).unwrap() {
             let i = rec.get("index").and_then(Value::as_i64).unwrap() as usize;
-            let want = rec.get("output").unwrap();
-            let got = match registry.from_dict(&things[i], &mut cx) {
+            let mut want = rec.get("output").unwrap().clone();
+            let mut got = match registry.from_dict(&things[i], &mut cx) {
                 Ok(Some(t)) => t.to_dict(),
                 Ok(None) => Value::Null,
                 Err(err) => Value::Str(format!("error: {err}")),
             };
+            normalize_project_paths(&mut want);
+            normalize_project_paths(&mut got);
             compared += 1;
-            if dumps_compact(&got) != dumps_compact(want) {
+            if dumps_compact(&got) != dumps_compact(&want) {
                 failures.push(format!("{name}[{i}]:\n  python {}\n  rust   {}", dumps_compact(want), dumps_compact(&got)));
             }
         }
@@ -72,8 +106,11 @@ fn fresh_defaults_match_python() {
     let mut failures = Vec::new();
     for (class, want) in fixture.as_object().unwrap().iter() {
         let mut cx = EntityContext::deterministic();
-        let got = registry.construct(class, None, None, &mut cx).unwrap().to_dict();
-        if dumps_compact(&got) != dumps_compact(want) {
+        let mut want = want.clone();
+        let mut got = registry.construct(class, None, None, &mut cx).unwrap().to_dict();
+        normalize_project_paths(&mut want);
+        normalize_project_paths(&mut got);
+        if dumps_compact(&got) != dumps_compact(&want) {
             failures.push(format!("{class}:\n  python {}\n  rust   {}", dumps_compact(want), dumps_compact(&got)));
         }
     }

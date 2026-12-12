@@ -812,7 +812,7 @@
    "id": "00000000-0000-4000-8000-000000000001",
    "model_path": "",
    "render_mode": "billboard",
-   "sprite_path": "/Users/rufus/Claude/Fio-3.6.0.0_Latest/plugins/deathmatch/sprites/red_flag.png",
+   "sprite_path": "$PROJECT_ROOT/plugins/deathmatch/sprites/red_flag.png",
    "sprite_size": [
     128,
     128
