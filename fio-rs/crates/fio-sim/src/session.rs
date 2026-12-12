@@ -25,6 +25,7 @@ use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::{register_all_input_handlers, IoHost, IoManager};
 use fio_physics::{Ground, MoveInput, Player, Scene, SpatialGrid};
+use fio_render::TransformTable;
 use fio_world::{Handle, Mode, ObjectRef, World};
 
 pub const TICK_HZ: f64 = 60.0;
@@ -292,6 +293,12 @@ impl PlaySession {
         world.mode = Mode::Edit;
     }
 
+    /// Publish this session's mover and door transforms into the current render frame.
+    /// The caller owns the frame table and rebuilds it when the world's brush rows change.
+    pub fn publish_render_table(&self, world: &World, table: &mut TransformTable) -> usize {
+        self.mover_runtime.publish_render_table(world, table)
+    }
+
     /// The write log used by systems before mutating authored world records.
     pub fn write_log_mut(&mut self) -> &mut WriteLog {
         &mut self.write_log
@@ -386,15 +393,9 @@ impl PlaySession {
         } else {
             Vec::new()
         };
-        let give_way_outputs =
-            self.mover_runtime.give_way(world, &door_players, TICK_DT);
+        let give_way_outputs = self.mover_runtime.give_way(world, &door_players, TICK_DT);
         for event in give_way_outputs {
-            self.dispatch_world_output(
-                world,
-                event.source,
-                event.output,
-                event.value.as_deref(),
-            );
+            self.dispatch_world_output(world, event.source, event.output, event.value.as_deref());
         }
 
         let doors = self.mover_runtime.doors.clone();

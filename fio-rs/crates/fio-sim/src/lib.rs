@@ -4,13 +4,13 @@
 //! entity index, input latch, I/O dispatcher, trigger runtime and reversible
 //! runtime-write log. The concrete I/O host borrows the live fio-world tables;
 //! the application remains a presentation layer. Sliding mover/door motion is
-//! session-owned; path/swing motion, combat, plugins, renderer publication and
+//! session-owned; path/swing motion, combat, plugins, full renderer integration and
 //! full trace parity remain later milestones.
 
 mod host;
-pub mod movers;
 pub mod index;
 pub mod input;
+pub mod movers;
 pub mod session;
 pub mod sha256;
 pub mod writes;
