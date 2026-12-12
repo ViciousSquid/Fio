@@ -341,18 +341,9 @@ impl MoverSystem {
             {
                 continue;
             }
-            // Python ignores Things whose pos is None. The raw shape retains
-            // whether a position was authored; a missing/null/malformed pos
-            // must not silently become a carried origin at (0, 0, 0).
-            let has_position = world.things.shape[row]
-                .get("pos")
-                .and_then(Value::as_array)
-                .is_some_and(|values| {
-                    values.len() >= 3 && values.iter().take(3).all(|v| v.as_f64().is_some())
-                });
-            if !has_position {
-                continue;
-            }
+            // Python Thing.__init__ normalises an omitted/None position to
+            // [0, 0, 0], so ThingStore's zero default is a real authored home
+            // for this purpose, not a missing-position sentinel.
             let original = world.things.pos[row].to_array();
             let Some(leader_record) = world.brushes.record(leader) else {
                 continue;
