@@ -175,7 +175,9 @@ struct BrushMesh {
 fn build_brush_mesh(rec: &fio_json::Map, flags: u16, row: usize) -> BrushMesh {
     let mut mesh = BrushMesh::default();
     if flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
-        || rec.get("_group_model_proxy").is_some_and(fio_json::Value::truthy)
+        || rec
+            .get("_group_model_proxy")
+            .is_some_and(fio_json::Value::truthy)
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
         || faces::is_clip(rec)
@@ -279,8 +281,7 @@ pub fn refresh_brush_rows(mesh: &mut Mesh, world: &World, rows: &[usize]) -> boo
     for (row, replacement) in replacements {
         let range = mesh.brush_ranges[row];
         let vertex_end = range.vertex_start + range.vertex_count;
-        mesh.vertices[range.vertex_start..vertex_end]
-            .copy_from_slice(&replacement.vertices);
+        mesh.vertices[range.vertex_start..vertex_end].copy_from_slice(&replacement.vertices);
 
         let index_end = range.index_start + range.index_count;
         for (destination, local) in mesh.indices[range.index_start..index_end]
@@ -438,7 +439,10 @@ mod tests {
         assert!(!super::refresh_brush_rows(&mut mesh, &world, &[1]));
 
         // The unsuccessful patch did not partially apply the visibility edit.
-        assert_eq!(mesh.vertices[mesh.brush_ranges[1].vertex_start].position, before);
+        assert_eq!(
+            mesh.vertices[mesh.brush_ranges[1].vertex_start].position,
+            before
+        );
         assert_eq!(mesh.brushes_drawn, 2);
     }
 
