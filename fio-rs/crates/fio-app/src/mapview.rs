@@ -381,7 +381,11 @@ mod tests {
                 );
                 close(
                     position,
-                    [vertex.position[0], vertex.position[1] + 54.0, vertex.position[2]],
+                    [
+                        vertex.position[0],
+                        vertex.position[1] + 54.0,
+                        vertex.position[2],
+                    ],
                 );
                 close(normal, vertex.normal);
                 lift_vertices += 1;
@@ -408,7 +412,10 @@ mod tests {
                         swing_centre[2] - offset[0],
                     ],
                 );
-                close(normal, [vertex.normal[2], vertex.normal[1], -vertex.normal[0]]);
+                close(
+                    normal,
+                    [vertex.normal[2], vertex.normal[1], -vertex.normal[0]],
+                );
                 swing_vertices += 1;
             }
         }
@@ -417,13 +424,24 @@ mod tests {
 
         // Rendering is a projection only; authored placements remain intact.
         assert_eq!(
-            world.brushes.record(lift).unwrap().get("pos").unwrap().as_vec3(),
+            world
+                .brushes
+                .record(lift)
+                .unwrap()
+                .get("pos")
+                .unwrap()
+                .as_vec3(),
             Some([300.0, 16.0, 0.0])
         );
         assert_eq!(
-            world.brushes.record(swing).unwrap().get("pos").unwrap().as_vec3(),
+            world
+                .brushes
+                .record(swing)
+                .unwrap()
+                .get("pos")
+                .unwrap()
+                .as_vec3(),
             Some([-64.0, 88.0, 208.0])
         );
     }
-
 }
