@@ -129,7 +129,7 @@ def test_the_panel_drives_portals_spawner_gravity_and_door(fio_session, level):
 @pytest.mark.parametrize("mode", ["full", "delta"])
 def test_a_save_keeps_what_play_did_to_the_screens(fio_session, level, tmp_path, mode):
     from engine.savegame import normalize_base_level
-    base = normalize_base_level(level) if mode == "delta" else None
+    base = normalize_base_level(json.loads(json.dumps(level))) if mode == "delta" else None
     session = fio_session(level).start_play()
     session.step(5)
     logic = session.logic
