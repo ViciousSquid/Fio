@@ -68,6 +68,52 @@ fn colour_for(tex: &str) -> [f32; 3] {
     [r + m, g + m, b + m]
 }
 
+/// Whether the 3D view draws this brush at all (tool, trigger, volume and
+/// hidden brushes are not drawn; curves have no mesh here yet).
+pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
+    !(flags & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
+        || kinds::is_water_or_fog(rec)
+        || kinds::is_gravity_volume(rec)
+        || faces::is_clip(rec)
+        || faces::solid_tool_kind(rec).is_some()
+        || brush::is_curve(rec))
+}
+
+/// Append one brush's faces (fan-triangulated, texture-hashed colour) to
+/// `verts` / `indices`. Indices are relative to the start of `verts`.
+/// Returns whether any face was emitted.
+pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 9]>, indices: &mut Vec<u32>) -> bool {
+    if !brush_drawn(rec, flags) {
+        return false;
+    }
+    let Some(shape) = brush::get_shape(rec, &brush::Solve) else { return false };
+    if !shape.is_valid() {
+        return false;
+    }
+    let mut drawn = false;
+    for face in shape.faces() {
+        let tex = face.texture_str().unwrap_or("");
+        if !tex.is_empty() && faces::is_tool_texture(tex) {
+            continue;
+        }
+        if face.indices.len() < 3 {
+            continue;
+        }
+        let col = colour_for(tex);
+        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let base = verts.len() as u32;
+        for &i in face.indices {
+            let p = shape.mesh.verts[i as usize];
+            verts.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2]]);
+        }
+        for t in 1..face.indices.len() as u32 - 1 {
+            indices.extend([base, base + t, base + t + 1]);
+        }
+        drawn = true;
+    }
+    drawn
+}
+
 pub fn build_mesh(world: &World) -> Mesh {
     let mut m = Mesh {
         vertices: vec![],
@@ -76,50 +122,25 @@ pub fn build_mesh(world: &World) -> Mesh {
         brushes_drawn: 0,
         bounds: ([f64::MAX; 3], [f64::MIN; 3]),
     };
-    let solver = brush::Solve;
     for (row, rec) in world.brushes.records.iter().enumerate() {
-        let f = world.brushes.flags[row];
-        if f & (bf::HIDDEN | bf::DISABLED | bf::TRIGGER | bf::WATER) != 0
-            || kinds::is_water_or_fog(rec)
-            || kinds::is_gravity_volume(rec)
-            || faces::is_clip(rec)
-            || faces::solid_tool_kind(rec).is_some()
-            || brush::is_curve(rec)
-        {
-            continue;
-        }
-        let Some(shape) = brush::get_shape(rec, &solver) else { continue };
-        if !shape.is_valid() {
-            continue;
-        }
-        let mut drawn = false;
-        for face in shape.faces() {
-            let tex = face.texture_str().unwrap_or("");
-            if !tex.is_empty() && faces::is_tool_texture(tex) {
-                continue;
-            }
-            if face.indices.len() < 3 {
-                continue;
-            }
-            let col = colour_for(tex);
-            let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
-            let base = m.vertices.len() as u32;
-            for &i in face.indices {
-                let p = shape.mesh.verts[i as usize];
-                for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
-                    m.bounds.0[k] = m.bounds.0[k].min(v);
-                    m.bounds.1[k] = m.bounds.1[k].max(v);
-                }
-                m.vertices.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2]]);
-            }
-            for t in 1..face.indices.len() as u32 - 1 {
-                m.indices.extend([base, base + t, base + t + 1]);
-            }
-            drawn = true;
-        }
-        if drawn {
+        if brush_mesh(rec, world.brushes.flags[row], &mut m.vertices, &mut m.indices) {
             m.brushes_drawn += 1;
         }
     }
+    m.grow_bounds_from_vertices();
     m
+}
+
+impl Mesh {
+    pub fn empty() -> Mesh {
+        Mesh { vertices: vec![], indices: vec![], brushes_total: 0, brushes_drawn: 0, bounds: ([f64::MAX; 3], [f64::MIN; 3]) }
+    }
+    pub fn grow_bounds_from_vertices(&mut self) {
+        for v in &self.vertices {
+            for k in 0..3 {
+                self.bounds.0[k] = self.bounds.0[k].min(v[k] as f64);
+                self.bounds.1[k] = self.bounds.1[k].max(v[k] as f64);
+            }
+        }
+    }
 }

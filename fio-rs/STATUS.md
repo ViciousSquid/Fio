@@ -18,10 +18,11 @@ including parity evidence against the Python reference.
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
 | `fio-plugin` | not started | World streaming is **core** (switch entity `BigWorld`), not a plugin. A general plugin host (`plugins/api.py`) and the deathmatch/tidy plugins are not ported |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
-| `fio-app` | in progress | desktop window + map viewer; delegates Play session ownership to `fio-sim`; editor and Android remain planned |
+| `fio-editor` | in progress (editor model at parity on 8 scenarios) | Editor model over the one `World`, GPU/UI-free: checkpoint undo/redo (49 steps, selection restore by id then row, no empty steps), selection gestures (click, Shift toggle, Alt cycle, marquee/enclose with Python's strict intersect), Brush draw, drag (one step), nudge (per-view key map, snap), clone/copy/paste/delete, entity placement (Python `pos_3d` + `place_thing_clear`), PlayerStart settling + sky ownership, inspector defaults (`show_in_panel`), save with backup. 6 unit + 12 operation tests; **differential**: `tests/editor_fixtures.rs` replays 8 scenarios (90 steps) recorded from the real Qt editor driven headless (`diff/python/test_emit_editor_fixtures.py`) — saved level text and selection identical at every step. Gaps below |
+| `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Incremental scene cache (`scene.rs`, 2 tests: equals a full rebuild after draw/nudge/select/undo/redo, rebuilds only touched brushes). Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
 | `fio-diff` | done (harness) | Replays `diff/fixtures/trace` (itemised `tools/trace_play.py`, emitted by `diff/python/emit_trace_fixtures.py`) through `fio-sim`; per-component first-divergence report (`cargo run -p fio-diff`); ratchet `diff/trace_parity.json`; extra exact fixtures for movers, Soma start, streaming far-walk, terrain, armed combat |
 
-**Local result (2026-12-14):** `cargo test --workspace --exclude fio-app`: **810 passed, 0 failed**; `cargo check -p fio-app --all-targets` passes (the app could not be run in the build container: no display libraries).
+**Local result (2026-12-14):** `cargo test --workspace --exclude fio-app`: **830 passed, 0 failed** (includes fio-editor); `cargo test -p fio-app`: 4 passed. The app was run under Xvfb + lavapipe (`mesa-vulkan-drivers`) and screenshotted from its own frame readback.
 
 **Integration debt**: consolidated — `OutputConnection` (lossless: non-string authored field values are kept for `to_dict`) and `StoreRegistry` live only in `fio-logic`, the mass migration only in `fio-format`; `fio-entities` depends on both and re-exports. Remaining: `drop_play_state` in both `fio-format` and `fio-geometry` (idempotent, so the load pipeline is correct, just redundant; differences on malformed `original_pos` documented in `fio-format/src/level.rs`). `fio-physics::grid::sync` should switch to the new `journal::SHAPE` flag instead of recomputing bounds to detect shape edits. Process-global state is limited to three monotonic atomic counters (staleness stamps / id seeds), safe across multiple worlds.
 
@@ -181,6 +182,46 @@ without embedding a developer machine's absolute checkout path.
 * Results: `Simple_Map_Test.json`: 9 brushes (8 drawn), 3 things, 192 vertices, 288 indices; readback 6 unique colours, 89.5% of pixels differ from the corner pixel. `Office_1970s.json`: 9406 brushes (9185 drawn), 220440 vertices, 330660 indices; 32 colours, 54.6%.
 * `cargo check --workspace --all-targets` and `cargo test --workspace` pass.
 * Not verified: appearance (no screenshot inspected, only pixel statistics), winding/orientation visually, interactive input (WASD/mouse not exercised), eye height relative to PlayerStart. Background is still a placeholder dark colour, not a real Classic value. No textures, patches, entities or map lighting.
+
+## fio-editor + native editor UI (verified 2026-12-14)
+
+* `crates/fio-editor`: the editor model (see the table). Every scene change is a
+  recorded `Change` (insert / remove / edit of a whole record at a row), so undo
+  is exact and the World stays the only scene representation.
+* Oracle: `QT_QPA_PLATFORM=offscreen python -m pytest diff/python/test_emit_editor_fixtures.py`
+  drives the real Python editor (Qt mouse/key/context-menu events, sequential
+  uuids) and writes `diff/fixtures/editor/*.json`; `cargo test -p fio-editor --test editor_fixtures`
+  replays the same gestures. Scenarios: draw_and_undo, drag_nudge,
+  clone_copy_paste_delete, place_entities, selection_gestures, primary_start_sky,
+  place_in_solid, office_floor_edit.
+* `crates/fio-app`: run from the repo root, `fio-rs/target/debug/fio-app --map maps/X.json`.
+  Flags: `--frames N --screenshot out.ppm` (frame readback), `--select-brush ROW`,
+  `--play`, `--walk`, `--ticks N` (headless Play). Layout: 3D view (offscreen
+  target shown as an egui image; opens at the primary PlayerStart's eye) and
+  three orthographic views drawn with egui's painter from cached brush bounds.
+* Verified by eye (screenshots) on conference_room: views, selection highlight in
+  all views and 3D, inspector, outliner; xdotool: Brush tool drag in the Top view
+  creates a brush (status "Draw brush", undo 1), Ctrl+S writes 69 brushes,
+  Ctrl+Z → 68 / redo 1. `--play --walk` walks from the start into a wall with
+  zero penetration; the UI disables editing while playing.
+* Gaps (editor): BigWorld editor streaming (Python edits a resident window);
+  brush groups (`movable_with_mates`, `regroup_copies`); `sync_item_props`;
+  terrain in placement; the history byte budget; resize handles, group
+  scale/rotate, vertex/face editing, texture browser, I/O editor; clone
+  placement follows the cursor in Python (finalised immediately here); Python
+  removes by equality, Rust by identity. Inspector edits commit on drag end /
+  focus loss (no live preview); typed property widgets (`PropertySpec`) not used.
+* Gaps (app): no textures (hash colours), no Classic/HD_High renderer (the 3D
+  view is the viewer shader), curves/patches not drawn, things drawn as cubes,
+  no in-app file browser beyond `maps/*.json`, no plugin UI.
+* Optimisation candidates (not applied): pick/marquee (`fio-editor::pick`)
+  re-solve every brush's bounds per click (O(N) shape solves) — could read the
+  same revision-keyed bounds cache the app uses; `Scene::sync` compares an
+  O(N) key vector per frame — could drain the World journal instead; mesh
+  re-assembly concatenates all brushes on any change — could write per-brush
+  sub-ranges; 2D views draw every brush rect per frame (culled, no spatial
+  query); undo `Edit` stores whole records (fine for brushes, heavy for large
+  entity records).
 
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 

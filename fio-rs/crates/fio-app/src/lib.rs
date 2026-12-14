@@ -1,6 +1,9 @@
 //! fio-app library: the GPU-free parts of the native app (map loading,
-//! mesh extraction, first-person Play), testable headless. The `fio-app`
-//! binary adds the window and renderer.
+//! mesh extraction, the editor's view caches, first-person Play), testable
+//! headless. The `fio-app` binary adds the window, the egui editor UI and
+//! the renderer.
 
 pub mod mapview;
 pub mod play;
+pub mod scene;
+pub mod view2d;

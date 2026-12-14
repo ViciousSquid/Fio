@@ -14,5 +14,11 @@ fio-sim = { path = "../fio-sim" }
 fio-json.workspace = true
 fio-math.workspace = true
 winit = "0.30"
-wgpu = "31"
+wgpu = "30"
 pollster = "0.4"
+fio-editor = { path = "../fio-editor" }
+# Editor UI: immediate-mode panels, menus and text fields drawn with wgpu.
+# egui-wgpu 0.38 is built against wgpu 30 (hence wgpu 30 above).
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }

@@ -1,10 +1,15 @@
-use crate::mapview::Mesh;
+//! wgpu renderer: the 3D view into an offscreen target (shown as an egui
+//! image in the editor layout), then the egui UI onto the window surface.
+
+use fio_app::mapview::Mesh;
 use std::sync::Arc;
 use winit::window::Window;
 
 /// Classic dark background (placeholder: no Classic palette exists in Rust yet).
 pub const CLASSIC_BG: wgpu::Color = wgpu::Color { r: 0.08, g: 0.09, b: 0.11, a: 1.0 };
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// egui samples user textures as Rgba8Unorm.
+const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 const SHADER: &str = r#"
 struct U { vp: mat4x4<f32>, light: vec4<f32> };
@@ -23,6 +28,7 @@ fn bytes(f: &[f32]) -> Vec<u8> {
     f.iter().flat_map(|v| v.to_ne_bytes()).collect()
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Camera {
     pub pos: [f32; 3],
     pub yaw: f32,
@@ -38,17 +44,29 @@ impl Camera {
         let (sy, cy, sp, cp) = (self.yaw.sin(), self.yaw.cos(), self.pitch.sin(), self.pitch.cos());
         [cy * cp, sp, sy * cp]
     }
-    /// Column-major view-projection (right-handed, Y up, depth 0..1).
-    fn view_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
+    /// Right and up unit vectors of the view.
+    pub fn basis(&self) -> ([f32; 3], [f32; 3], [f32; 3]) {
         let f = self.forward();
         let norm = |v: [f32; 3]| {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
             [v[0] / l, v[1] / l, v[2] / l]
         };
         let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let s = norm(cross(f, [0.0, 1.0, 0.0]));
         let u = cross(s, f);
+        (f, s, u)
+    }
+    /// World-space ray direction through normalised device coords (-1..1, y up).
+    pub fn ray(&self, ndc: [f32; 2], aspect: f32) -> [f32; 3] {
+        let (f, s, u) = self.basis();
+        let t = (self.fov_y.to_radians() / 2.0).tan();
+        let (a, b) = (ndc[0] * t * aspect, ndc[1] * t);
+        [f[0] + s[0] * a + u[0] * b, f[1] + s[1] * a + u[1] * b, f[2] + s[2] * a + u[2] * b]
+    }
+    /// Column-major view-projection (right-handed, Y up, depth 0..1).
+    fn view_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
+        let (f, s, u) = self.basis();
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let e = self.pos;
         let view = [
             s[0], u[0], -f[0], 0.0, s[1], u[1], -f[1], 0.0, s[2], u[2], -f[2], 0.0, -dot(s, e), -dot(u, e), dot(f, e), 1.0,
@@ -68,39 +86,88 @@ impl Camera {
     }
 }
 
+struct SceneTarget {
+    size: [u32; 2],
+    view: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    id: egui::TextureId,
+}
+
+/// A frame read back from the window surface (RGBA8, tightly packed).
+pub struct Capture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Capture {
+    /// (unique colours, fraction of pixels differing from pixel (0,0)).
+    pub fn stats(&self) -> (usize, f32) {
+        let mut set = std::collections::HashSet::new();
+        let first = [self.rgba[0], self.rgba[1], self.rgba[2]];
+        let mut diff = 0usize;
+        for px in self.rgba.chunks_exact(4) {
+            let p = [px[0], px[1], px[2]];
+            set.insert(p);
+            diff += (p != first) as usize;
+        }
+        (set.len(), diff as f32 / (self.rgba.len() / 4).max(1) as f32)
+    }
+    /// Binary PPM (P6), viewable and convertible everywhere.
+    pub fn write_ppm(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let mut out = format!("P6\n{} {}\n255\n", self.width, self.height).into_bytes();
+        out.reserve(self.rgba.len() / 4 * 3);
+        for px in self.rgba.chunks_exact(4) {
+            out.extend_from_slice(&px[..3]);
+        }
+        std::fs::write(path, out)
+    }
+}
+
 pub struct Gfx {
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    depth: wgpu::TextureView,
+    pub egui: egui_wgpu::Renderer,
     pipeline: wgpu::RenderPipeline,
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
     n_indices: u32,
-    far: f32,
+    scene: Option<SceneTarget>,
+    /// egui texture updates not yet applied (kept across a lost frame).
+    pending: egui::TexturesDelta,
+    pub far: f32,
 }
 
-fn make_depth(device: &wgpu::Device, w: u32, h: u32) -> wgpu::TextureView {
+fn make_tex(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
-            label: Some("depth"),
+            label: None,
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            usage,
             view_formats: &[],
-            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }
 
+fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: size.max(4),
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 impl Gfx {
-    pub fn new(window: Arc<Window>, mesh: &Mesh) -> Self {
+    pub fn new(window: Arc<Window>) -> Self {
         let size = window.inner_size();
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(window).expect("surface");
@@ -114,6 +181,11 @@ impl Gfx {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");
+        // egui wants a gamma-space (non-sRGB) target.
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(f) = caps.formats.iter().find(|f| !f.is_srgb()) {
+            config.format = *f;
+        }
         config.usage |= wgpu::TextureUsages::COPY_SRC;
         surface.configure(&device, &config);
 
@@ -168,7 +240,7 @@ impl Gfx {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(config.format.into())],
+                targets: &[Some(SCENE_FORMAT.into())],
             }),
             primitive: wgpu::PrimitiveState::default(), // no culling: robust to winding
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -182,40 +254,10 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        let flat: Vec<f32> = mesh.vertices.iter().flatten().copied().collect();
-        let mk = |data: Vec<u8>, usage| {
-            // Never create a zero-sized buffer.
-            let mut data = data;
-            if data.is_empty() {
-                data = vec![0; 4];
-            }
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: data.len() as u64,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&b, 0, &data);
-            b
-        };
-        let vbuf = mk(bytes(&flat), wgpu::BufferUsages::VERTEX);
-        let ibuf = mk(mesh.indices.iter().flat_map(|v| v.to_ne_bytes()).collect(), wgpu::BufferUsages::INDEX);
-        let ext = (0..3).map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs()).fold(1.0, f64::max);
-        let depth = make_depth(&device, config.width, config.height);
-        Self {
-            surface,
-            device,
-            queue,
-            config,
-            depth,
-            pipeline,
-            ubuf,
-            bind,
-            vbuf,
-            ibuf,
-            n_indices: mesh.indices.len() as u32,
-            far: (ext * 4.0).max(1000.0) as f32,
-        }
+        let egui = egui_wgpu::Renderer::new(&device, config.format, egui_wgpu::RendererOptions::default());
+        let vbuf = buffer(&device, 4, wgpu::BufferUsages::VERTEX);
+        let ibuf = buffer(&device, 4, wgpu::BufferUsages::INDEX);
+        Self { surface, device, queue, config, egui, pipeline, ubuf, bind, vbuf, ibuf, n_indices: 0, scene: None, pending: Default::default(), far: 10000.0 }
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -225,11 +267,69 @@ impl Gfx {
         self.config.width = w;
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
-        self.depth = make_depth(&self.device, w, h);
     }
 
-    /// Render one frame; if `readback`, return (unique colours, non-background fraction).
-    pub fn render(&mut self, cam: &Camera, readback: bool) -> Option<(usize, f32)> {
+    /// Upload the assembled scene mesh; buffers grow geometrically, so most
+    /// edits are a `write_buffer` into the existing allocation.
+    pub fn upload(&mut self, mesh: &Mesh) {
+        let v: Vec<f32> = mesh.vertices.iter().flatten().copied().collect();
+        let vb = bytes(&v);
+        let ib: Vec<u8> = mesh.indices.iter().flat_map(|i| i.to_ne_bytes()).collect();
+        if (vb.len() as u64) > self.vbuf.size() {
+            self.vbuf = buffer(&self.device, (vb.len() as u64).next_power_of_two(), wgpu::BufferUsages::VERTEX);
+        }
+        if (ib.len() as u64) > self.ibuf.size() {
+            self.ibuf = buffer(&self.device, (ib.len() as u64).next_power_of_two(), wgpu::BufferUsages::INDEX);
+        }
+        if !vb.is_empty() {
+            self.queue.write_buffer(&self.vbuf, 0, &vb);
+        }
+        if !ib.is_empty() {
+            self.queue.write_buffer(&self.ibuf, 0, &ib);
+        }
+        self.n_indices = mesh.indices.len() as u32;
+        let ext = (0..3).map(|k| (mesh.bounds.1[k] - mesh.bounds.0[k]).abs()).filter(|e| e.is_finite()).fold(1.0, f64::max);
+        self.far = (ext * 4.0).max(10000.0) as f32;
+    }
+
+    /// The egui texture the 3D view renders into, sized `w`x`h` pixels.
+    pub fn scene_texture(&mut self, w: u32, h: u32) -> egui::TextureId {
+        let (w, h) = (w.max(1), h.max(1));
+        if let Some(s) = &self.scene {
+            if s.size == [w, h] {
+                return s.id;
+            }
+        }
+        let view = make_tex(
+            &self.device,
+            w,
+            h,
+            SCENE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let depth = make_tex(&self.device, w, h, DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let id = match &self.scene {
+            Some(s) => {
+                self.egui.update_egui_texture_from_wgpu_texture(&self.device, &view, wgpu::FilterMode::Linear, s.id);
+                s.id
+            }
+            None => self.egui.register_native_texture(&self.device, &view, wgpu::FilterMode::Linear),
+        };
+        self.scene = Some(SceneTarget { size: [w, h], view, depth, id });
+        id
+    }
+
+    /// Draw one frame: the 3D view (if `cam`) into the scene target, then the
+    /// egui output onto the surface. With `capture`, read the frame back.
+    pub fn frame(
+        &mut self,
+        cam: Option<&Camera>,
+        jobs: &[egui::ClippedPrimitive],
+        textures: egui::TexturesDelta,
+        ppp: f32,
+        capture: bool,
+    ) -> Option<Capture> {
+        self.pending.append(textures);
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
@@ -237,23 +337,28 @@ impl Gfx {
                 return None;
             }
         };
-        let aspect = self.config.width as f32 / self.config.height as f32;
-        let mut u = cam.view_proj(aspect, self.far).to_vec();
-        u.extend([0.4, 0.8, 0.3, 0.0]);
-        self.queue.write_buffer(&self.ubuf, 0, &bytes(&u));
-        let view = frame.texture.create_view(&Default::default());
+        let textures = std::mem::take(&mut self.pending);
+        for (id, deltas) in &textures.set {
+            for delta in deltas.iter() {
+                self.egui.update_texture(&self.device, &self.queue, *id, delta);
+            }
+        }
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
+        if let (Some(cam), Some(scene)) = (cam, &self.scene) {
+            let aspect = scene.size[0] as f32 / scene.size[1] as f32;
+            let mut u = cam.view_proj(aspect, self.far).to_vec();
+            u.extend([0.4, 0.8, 0.3, 0.0]);
+            self.queue.write_buffer(&self.ubuf, 0, &bytes(&u));
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("map"),
+                label: Some("scene"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &scene.view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLASSIC_BG), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: &scene.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
@@ -267,10 +372,31 @@ impl Gfx {
                 pass.draw_indexed(0..self.n_indices, 0, 0..1);
             }
         }
+        let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [self.config.width, self.config.height], pixels_per_point: ppp };
+        let user = self.egui.update_buffers(&self.device, &self.queue, &mut enc, jobs, &sd);
+        let view = frame.texture.create_view(&Default::default());
+        {
+            let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(CLASSIC_BG), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            self.egui.render(&mut pass.forget_lifetime(), jobs, &sd);
+        }
+        for id in &textures.free {
+            self.egui.free_texture(id);
+        }
+        let mut textures = textures;
+        textures.clear();
         let mut out = None;
-        if readback {
-            let (w, h) = (self.config.width, self.config.height);
-            let bpr = (w * 4 + 255) / 256 * 256;
+        let (w, h) = (self.config.width, self.config.height);
+        let bpr = (w * 4 + 255) / 256 * 256;
+        let readback = capture.then(|| {
             let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
                 size: (bpr * h) as u64,
@@ -285,29 +411,27 @@ impl Gfx {
                 },
                 wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             );
-            self.queue.submit([enc.finish()]);
+            buf
+        });
+        self.queue.submit(user.into_iter().chain([enc.finish()]));
+        if let Some(buf) = readback {
             let slice = buf.slice(..);
             slice.map_async(wgpu::MapMode::Read, |_| {});
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
             let data = slice.get_mapped_range().expect("map");
-            let mut set = std::collections::HashSet::new();
-            let first = [data[0], data[1], data[2]];
-            let (mut diff, mut total) = (0usize, 0usize);
+            let bgra = matches!(self.config.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+            let mut rgba = Vec::with_capacity((w * h * 4) as usize);
             for y in 0..h as usize {
-                for x in 0..w as usize {
-                    let o = y * bpr as usize + x * 4;
-                    let px = [data[o], data[o + 1], data[o + 2]];
-                    set.insert(px);
-                    total += 1;
-                    if px != first {
-                        diff += 1;
+                let row = &data[y * bpr as usize..y * bpr as usize + w as usize * 4];
+                for px in row.chunks_exact(4) {
+                    if bgra {
+                        rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+                    } else {
+                        rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
                     }
                 }
             }
-            // Pixel (0,0) is background unless geometry fills the corner.
-            out = Some((set.len(), diff as f32 / total as f32));
-        } else {
-            self.queue.submit([enc.finish()]);
+            out = Some(Capture { width: w, height: h, rgba });
         }
         self.queue.present(frame);
         out

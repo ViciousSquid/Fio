@@ -1,51 +1,72 @@
-//! Native Fio: loads a shipped map through fio-world, renders its brushes
-//! with winit + wgpu, and plays it first-person with the existing
-//! fio-physics player on a fixed 60 Hz tick.
+//! Native Fio editor: one authoritative World (`fio_editor::Editor`), edited
+//! in three 2D views and a 3D view, and played in place (`PlaySession` on
+//! the same World; Stop restores what Play wrote). No bake or export step.
 //!
-//! Controls (Python `logic_player` keys): WASD move, mouse look (click to
-//! grab, Esc to release), Space jump, C crouch, Shift sprint. Tab switches
-//! between Play and a free-fly camera on the same live world.
+//! UI: egui (always dark). Rendering: wgpu, the 3D view drawn offscreen and
+//! composited as an egui image.
 //!
-//! Flags: `--map PATH`, `--frames N` (exit after N frames, with a pixel
-//! readback), `--walk` (hold W, for scripted runs), `--ticks N` (no window:
-//! run N physics ticks and print the player's state).
+//! Editing: Select tool (1) picks, drags, marquees (Alt: enclose, Shift:
+//! toggle); Brush tool (2) draws boxes. Right-click a 2D view to add an
+//! entity. Ctrl+Z/Y undo/redo, Ctrl+C/V copy/paste, Shift+Space clone,
+//! Delete, arrows nudge (in the hovered 2D view), [ ] grid, Ctrl+S save.
+//! 3D view: right-drag to look, WASD (with right button) to fly, wheel to
+//! dolly, click to select. F5: Play / Stop (Play: WASD, mouse, Space, C,
+//! Shift; Esc releases the mouse).
+//!
+//! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
+//! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
+//! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
+//! ticks and print the player's state).
 
 mod gfx;
+mod ui;
 
-use fio_app::mapview;
+use fio_app::scene::Scene;
+use fio_editor::Editor;
+use fio_entities::{EntityContext, RandomIds};
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
-use fio_world::World;
 use gfx::{Camera, Gfx};
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{CursorGrabMode, Theme, Window, WindowId};
 
 /// Classic Play's vertical field of view and near plane
 /// (`glm.perspective(radians(90), aspect, 0.1, far)`).
 const PLAY_FOV: f32 = 90.0;
 const PLAY_NEAR: f32 = 0.1;
-const FLY_FOV: f32 = 60.0;
-const FLY_NEAR: f32 = 1.0;
+pub(crate) const FLY_FOV: f32 = 60.0;
+pub(crate) const FLY_NEAR: f32 = 1.0;
 
-struct App {
-    world: World,
+pub(crate) struct Opts {
     max_frames: Option<u32>,
-    frames: u32,
+    screenshot: Option<PathBuf>,
     walk: bool,
-    mesh: mapview::Mesh,
-    session: Option<PlaySession>,
-    fly: Camera,
-    fly_speed: f32,
+}
+
+pub(crate) struct App {
+    pub(crate) ed: Editor,
+    pub(crate) root: PathBuf,
+    pub(crate) scene: Scene,
+    pub(crate) ui: ui::UiState,
+    pub(crate) session: Option<PlaySession>,
+    pub(crate) cam: Camera,
+    pub(crate) fly_speed: f32,
+    opts: Opts,
+    frames: u32,
     keys: HashSet<KeyCode>,
     grabbed: bool,
+    pub(crate) want_grab: bool,
     last: Instant,
     window: Option<Arc<Window>>,
-    gfx: Option<Gfx>,
+    pub(crate) gfx: Option<Gfx>,
+    egui_ctx: egui::Context,
+    egui_state: Option<egui_winit::State>,
 }
 
 fn camera_from_eye(e: &Eye) -> Camera {
@@ -60,30 +81,30 @@ fn camera_from_eye(e: &Eye) -> Camera {
     }
 }
 
+pub(crate) fn new_context() -> EntityContext {
+    EntityContext::new(Box::new(RandomIds::new()))
+}
+
 impl App {
     fn grab(&mut self, on: bool) {
         if let Some(w) = &self.window {
-            let ok = if on {
-                w.set_cursor_grab(CursorGrabMode::Locked)
-                    .or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined))
-                    .is_ok()
+            if on {
+                let _ = w
+                    .set_cursor_grab(CursorGrabMode::Locked)
+                    .or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined));
             } else {
                 let _ = w.set_cursor_grab(CursorGrabMode::None);
-                false
-            };
-            w.set_cursor_visible(!on);
-            self.grabbed = on && ok;
-            if on && !ok {
-                // No grab on this platform: still look while focused.
-                self.grabbed = true;
             }
+            w.set_cursor_visible(!on);
+            // Without a grab on this platform we still look while focused.
+            self.grabbed = on;
         }
     }
 
     fn held(&self) -> Held {
         let k = |c| self.keys.contains(&c);
         Held {
-            forward: k(KeyCode::KeyW) || self.walk,
+            forward: k(KeyCode::KeyW) || self.opts.walk,
             back: k(KeyCode::KeyS),
             left: k(KeyCode::KeyA),
             right: k(KeyCode::KeyD),
@@ -93,49 +114,112 @@ impl App {
         }
     }
 
-    fn toggle_play(&mut self) {
+    pub(crate) fn playing(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// F5: enter Play on the editor's own World, or stop and restore it.
+    pub(crate) fn toggle_play(&mut self) {
         if let Some(s) = self.session.take() {
-            let mut cam = camera_from_eye(&s.render_eye());
-            cam.fov_y = FLY_FOV;
-            cam.near = FLY_NEAR;
-            self.fly = cam;
-            s.stop(&mut self.world);
-            println!("fio-app: Play stopped; free-fly camera");
+            s.stop(&mut self.ed.world);
+            self.grab(false);
+            self.ed.prune_selection();
+            self.ui.status = "Play stopped: the world is back as authored".into();
+        } else if self.ed.in_operation() || self.ed.dragging().is_some() {
+            self.ui.status = "Finish the current edit before Play".into();
         } else {
-            self.session = PlaySession::start(&mut self.world);
-            match &self.session {
-                Some(s) => println!("fio-app: Play started at PlayerStart {:?}", s.start.pos),
-                None => println!("fio-app: no PlayerStart; staying in free-fly"),
-            }
+            self.session = PlaySession::start(&mut self.ed.world);
+            self.ui.status = match &self.session {
+                Some(s) => format!("Playing from PlayerStart {:?} (click the view to look; Esc frees the mouse; F5 stops)", s.start.pos),
+                None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
+            };
+            self.keys.clear();
         }
     }
 
-    fn fly_step(&mut self, dt: f32) {
-        let f = self.fly.forward();
-        let right = [-f[2], 0.0, f[0]];
-        let mut mv = [0.0f32; 3];
-        let mut add = |d: [f32; 3], s: f32| (0..3).for_each(|i| mv[i] += d[i] * s);
-        let k = |c| self.keys.contains(&c);
-        if k(KeyCode::KeyW) {
-            add(f, 1.0)
+    fn redraw(&mut self, el: &ActiveEventLoop) {
+        let Some(window) = self.window.clone() else { return };
+        let now = Instant::now();
+        let elapsed = (now - self.last).as_secs_f64();
+        self.last = now;
+        self.ui.frame_ms = elapsed * 1000.0;
+        let held = self.held();
+        if let Some(s) = self.session.as_mut() {
+            // --frames runs advance one tick per frame so the scripted
+            // result does not depend on the GPU's pace.
+            let dt = if self.opts.max_frames.is_some() { TICK_DT } else { elapsed };
+            s.advance(&mut self.ed.world, dt, held);
         }
-        if k(KeyCode::KeyS) {
-            add(f, -1.0)
+        if self.scene.sync(&self.ed.world, &self.ed.selection) {
+            if let (Some(g), Some(m)) = (self.gfx.as_mut(), self.scene.mesh.as_ref()) {
+                g.upload(m);
+            }
         }
-        if k(KeyCode::KeyD) {
-            add(right, 1.0)
+        self.ui.dt = elapsed.min(0.1) as f32;
+        let ctx = self.egui_ctx.clone();
+        let input = self.egui_state.as_mut().expect("egui state").take_egui_input(&window);
+        let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
+        let mut textures = std::mem::take(&mut full.textures_delta);
+        self.egui_state.as_mut().unwrap().handle_platform_output(&window, full.platform_output);
+        if self.want_grab {
+            self.want_grab = false;
+            self.grab(true);
         }
-        if k(KeyCode::KeyA) {
-            add(right, -1.0)
+        if self.ui.quit {
+            textures.clear();
+            el.exit();
+            return;
         }
-        if k(KeyCode::Space) {
-            add([0.0, 1.0, 0.0], 1.0)
+        // Edits made by this frame's UI reach the GPU in the same frame.
+        if self.scene.sync(&self.ed.world, &self.ed.selection) {
+            if let (Some(g), Some(m)) = (self.gfx.as_mut(), self.scene.mesh.as_ref()) {
+                g.upload(m);
+            }
         }
-        if k(KeyCode::KeyC) {
-            add([0.0, 1.0, 0.0], -1.0)
+        let cam = match &self.session {
+            Some(s) => camera_from_eye(&s.render_eye()),
+            None => self.cam,
+        };
+        let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
+        self.frames += 1;
+        let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
+        let show_3d = self.ui.scene_visible;
+        let capture = self.gfx.as_mut().and_then(|g| {
+            g.frame(show_3d.then_some(&cam), &jobs, std::mem::take(&mut textures), full.pixels_per_point, last)
+        });
+        textures.clear(); // no-op unless there was no renderer
+        if last {
+            if let Some(c) = &capture {
+                let (colours, frac) = c.stats();
+                println!(
+                    "fio-app: readback {}x{}: {colours} unique colours, {:.1}% pixels differ from corner pixel",
+                    c.width,
+                    c.height,
+                    frac * 100.0
+                );
+                if let Some(p) = &self.opts.screenshot {
+                    match c.write_ppm(p) {
+                        Ok(()) => println!("fio-app: screenshot written to {}", p.display()),
+                        Err(e) => eprintln!("fio-app: screenshot {}: {e}", p.display()),
+                    }
+                }
+            }
+            if let Some(s) = &self.session {
+                report(s, "final");
+            }
+            println!("fio-app: rendered {} frames, exiting", self.frames);
+            el.exit();
+            return;
         }
-        for i in 0..3 {
-            self.fly.pos[i] += mv[i] * self.fly_speed * dt;
+        let again = self.playing()
+            || self.opts.max_frames.is_some()
+            || self.ui.flying
+            || full
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|v| v.repaint_delay.is_zero());
+        if again {
+            window.request_redraw();
         }
     }
 }
@@ -145,9 +229,22 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes().with_title("Fio");
+        let attrs = Window::default_attributes()
+            .with_title("Fio")
+            .with_theme(Some(Theme::Dark))
+            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(el.create_window(attrs).expect("create window"));
-        self.gfx = Some(Gfx::new(window.clone(), &self.mesh));
+        let gfx = Gfx::new(window.clone());
+        let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
+        self.egui_state = Some(egui_winit::State::new(
+            self.egui_ctx.clone(),
+            egui::ViewportId::ROOT,
+            &window,
+            Some(window.scale_factor() as f32),
+            Some(Theme::Dark),
+            Some(max_tex),
+        ));
+        self.gfx = Some(gfx);
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
@@ -158,40 +255,45 @@ impl ApplicationHandler for App {
             if !self.grabbed || self.window.as_ref().is_some_and(|w| !w.has_focus()) {
                 return;
             }
-            match self.session.as_mut() {
-                Some(s) => s.add_mouse(dx, dy),
-                None => {
-                    self.fly.yaw += dx as f32 * 0.003;
-                    self.fly.pitch = (self.fly.pitch - dy as f32 * 0.003).clamp(-1.5, 1.5);
-                }
+            if let Some(s) = self.session.as_mut() {
+                s.add_mouse(dx, dy);
             }
         }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
+        let Some(window) = self.window.clone() else { return };
+        // While Play has the mouse, the game gets the input, not egui.
+        let to_game = self.playing() && self.grabbed;
+        if !to_game {
+            if let Some(st) = self.egui_state.as_mut() {
+                let r = st.on_window_event(&window, &ev);
+                if r.repaint {
+                    window.request_redraw();
+                }
+            }
+        }
         match ev {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {
                     g.resize(s.width, s.height);
                 }
+                window.request_redraw();
             }
             WindowEvent::Focused(false) => {
                 self.keys.clear();
                 self.grab(false);
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => self.grab(true),
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
-                        match k {
-                            KeyCode::Escape => self.grab(false),
-                            KeyCode::Tab if !event.repeat => self.toggle_play(),
-                            _ => {}
+                        if to_game {
+                            match k {
+                                KeyCode::Escape => self.grab(false),
+                                KeyCode::F5 if !event.repeat => self.toggle_play(),
+                                _ => {}
+                            }
                         }
                         self.keys.insert(k);
                     } else {
@@ -199,44 +301,7 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::RedrawRequested => {
-                let now = Instant::now();
-                let elapsed = (now - self.last).as_secs_f64();
-                self.last = now;
-                let held = self.held();
-                let cam = match self.session.as_mut() {
-                    Some(s) => {
-                        // --frames runs advance one tick per frame so the
-                        // scripted result does not depend on the GPU's pace.
-                        let dt = if self.max_frames.is_some() {
-                            TICK_DT
-                        } else {
-                            elapsed
-                        };
-                        s.advance(&mut self.world, dt, held);
-                        camera_from_eye(&s.render_eye())
-                    }
-                    None => {
-                        self.fly_step(elapsed.min(0.1) as f32);
-                        Camera { ..self.fly }
-                    }
-                };
-                self.frames += 1;
-                let last = self.max_frames.is_some_and(|n| self.frames >= n);
-                let stats = self.gfx.as_mut().and_then(|g| g.render(&cam, last));
-                if last {
-                    if let Some((colours, frac)) = stats {
-                        println!("fio-app: readback: {colours} unique colours, {:.1}% pixels differ from corner pixel", frac * 100.0);
-                    }
-                    if let Some(s) = &self.session {
-                        report(s, "final");
-                    }
-                    println!("fio-app: rendered {} frames, exiting", self.frames);
-                    el.exit();
-                } else if let Some(w) = &self.window {
-                    w.request_redraw();
-                }
-            }
+            WindowEvent::RedrawRequested => self.redraw(el),
             _ => {}
         }
     }
@@ -250,74 +315,104 @@ fn report(s: &PlaySession, label: &str) {
     );
 }
 
+/// The editor's 3D camera at open: at the primary PlayerStart's eye, facing
+/// its angle (what Play will show first); else framing the whole world.
+pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
+    let (framed, speed) = frame_camera(scene);
+    match fio_sim::session::pick_start(&ed.world) {
+        Some(st) => {
+            let cam = Camera {
+                pos: [st.pos[0] as f32, st.pos[1] as f32 + 30.0, st.pos[2] as f32],
+                yaw: (std::f64::consts::FRAC_PI_2 - fio_sim::session::game_angle(st.angle)) as f32,
+                pitch: -0.15,
+                fov_y: FLY_FOV,
+                near: FLY_NEAR,
+            };
+            (cam, speed)
+        }
+        None => (framed, speed),
+    }
+}
+
+/// A free-fly camera framing the editor's world.
+pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
+    let (lo, hi) = match &scene.mesh {
+        Some(m) if m.bounds.0[0] <= m.bounds.1[0] => m.bounds,
+        _ => ([-512.0; 3], [512.0; 3]),
+    };
+    let centre: Vec<f64> = (0..3).map(|k| (lo[k] + hi[k]) * 0.5).collect();
+    let ext = (0..3).map(|k| hi[k] - lo[k]).fold(1.0f64, f64::max);
+    // From outside the bounds, above and to one side, looking at the centre.
+    let dir = [0.55f64, 0.6, 0.85];
+    let l = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+    let dist = ext * 0.95;
+    let pos: Vec<f64> = (0..3).map(|k| centre[k] + dir[k] / l * dist).collect();
+    let look: Vec<f64> = (0..3).map(|k| -dir[k] / l).collect();
+    let cam = Camera {
+        pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
+        // forward = (cos y cos p, sin p, sin y cos p)
+        yaw: look[2].atan2(look[0]) as f32,
+        pitch: look[1].asin() as f32,
+        fov_y: FLY_FOV,
+        near: FLY_NEAR,
+    };
+    (cam, (ext as f32 / 10.0).clamp(50.0, 2000.0))
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut max_frames = None;
     let mut ticks = None;
     let mut walk = false;
-    let mut map = "../maps/Simple_Map_Test.json".to_string();
+    let mut play = false;
+    let mut screenshot = None;
+    let mut select_brush: Option<usize> = None;
+    let root = fio_sim::assets::default_project_root();
+    let mut map = root.join("maps/Simple_Map_Test.json").to_string_lossy().into_owned();
+    let num = |v: Option<String>, flag: &str| -> u64 {
+        v.and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{flag} needs a number"))
+    };
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--frames" => {
-                max_frames = Some(
-                    args.next()
-                        .and_then(|v| v.parse().ok())
-                        .expect("--frames needs a number"),
-                )
-            }
-            "--ticks" => {
-                ticks = Some(
-                    args.next()
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .expect("--ticks needs a number"),
-                )
-            }
+            "--frames" => max_frames = Some(num(args.next(), "--frames") as u32),
+            "--ticks" => ticks = Some(num(args.next(), "--ticks")),
+            "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
+            "--screenshot" => screenshot = Some(PathBuf::from(args.next().expect("--screenshot needs a path"))),
             "--walk" => walk = true,
+            "--play" => play = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
-    let mut world = mapview::load_world(&map).unwrap_or_else(|e| {
-        eprintln!("fio-app: {e}");
+    let registry = fio_editor::default_registry(Some(&root));
+    let mut ed = Editor::open(&map, registry, new_context()).unwrap_or_else(|e| {
+        eprintln!("fio-app: {e:?}");
         std::process::exit(1)
     });
-    let mesh = mapview::build_mesh(&world);
-    println!(
-        "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} indices ({} triangles)",
-        mesh.brushes_total,
-        mesh.brushes_drawn,
-        world.things.len(),
-        mesh.vertices.len(),
-        mesh.indices.len(),
-        mesh.indices.len() / 3
-    );
-    let session = PlaySession::start(&mut world);
-    match &session {
-        Some(s) => {
-            println!(
-                "fio-app: Play at PlayerStart {:?} (angle {}), {} collision rows, kill height {}",
-                s.start.pos,
-                s.start.angle,
-                s.grid.len(),
-                s.kill_height
-            );
-            report(s, "spawn");
-        }
-        None => println!("fio-app: no PlayerStart; free-fly camera from map bounds"),
+    let mut scene = Scene::new();
+    scene.sync(&ed.world, &ed.selection);
+    {
+        let m = scene.mesh.as_ref().unwrap();
+        println!(
+            "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} triangles",
+            m.brushes_total,
+            m.brushes_drawn,
+            ed.world.things.len(),
+            m.vertices.len(),
+            m.indices.len() / 3
+        );
     }
 
     if let Some(n) = ticks {
-        let Some(mut s) = session else {
+        let Some(mut s) = PlaySession::start(&mut ed.world) else {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)
         };
-        let held = Held {
-            forward: walk,
-            ..Default::default()
-        };
+        report(&s, "spawn");
+        let held = Held { forward: walk, ..Default::default() };
         let mut worst = 0.0f64;
         for i in 0..n {
-            s.tick(&mut world, held);
+            s.tick(&mut ed.world, held);
             worst = worst.max(s.penetration());
             if (i + 1) % 60 == 0 || i + 1 == n {
                 report(&s, "tick");
@@ -327,36 +422,43 @@ fn main() {
         return;
     }
 
-    let (lo, hi) = mesh.bounds;
-    let centre: Vec<f64> = (0..3).map(|k| (lo[k] + hi[k]) * 0.5).collect();
-    let ext = (0..3).map(|k| hi[k] - lo[k]).fold(1.0f64, f64::max);
-    let fly = Camera {
-        pos: [
-            centre[0] as f32,
-            (centre[1] + ext * 0.5) as f32,
-            (centre[2] + ext) as f32,
-        ],
-        yaw: -std::f32::consts::FRAC_PI_2,
-        pitch: 0.0,
-        fov_y: FLY_FOV,
-        near: FLY_NEAR,
-    };
+    if let Some(row) = select_brush {
+        if row < ed.world.brushes.len() {
+            let h = ed.world.brushes.handle(row);
+            ed.set_selection([fio_world::ObjectRef::Brush(h)]);
+        }
+    }
+    let (cam, fly_speed) = start_camera(&ed, &scene);
+    let egui_ctx = egui::Context::default();
+    // Always dark, whatever the OS theme.
+    egui_ctx.set_theme(egui::ThemePreference::Dark);
     let el = EventLoop::new().expect("event loop");
-    el.set_control_flow(ControlFlow::Poll);
+    el.set_control_flow(ControlFlow::Wait);
     let mut app = App {
-        world,
-        max_frames,
+        ed,
+        root,
+        scene,
+        ui: ui::UiState::new(),
+        session: None,
+        cam,
+        fly_speed,
+        opts: Opts { max_frames, screenshot, walk },
         frames: 0,
-        walk,
-        mesh,
-        session,
-        fly,
-        fly_speed: (ext as f32 / 10.0).clamp(50.0, 2000.0),
         keys: HashSet::new(),
         grabbed: false,
+        want_grab: false,
         last: Instant::now(),
         window: None,
         gfx: None,
+        egui_ctx,
+        egui_state: None,
     };
+    if play {
+        app.toggle_play();
+        if let Some(s) = &app.session {
+            report(s, "spawn");
+        }
+    }
     el.run_app(&mut app).expect("run");
 }
+
