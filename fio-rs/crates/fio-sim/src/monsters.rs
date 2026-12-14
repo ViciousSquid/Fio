@@ -17,9 +17,11 @@
 //! restores the authored world. A monster that did nothing costs one record
 //! comparison and no allocation.
 //!
-//! Not wired yet (each belongs to another system): I/O outputs fired by
-//! monsters and PathNodes are dropped, doors answer "not in the table",
-//! explosive barrels never take a shot, and a flyer's projectile is stored
+//! I/O outputs fired by monsters and PathNodes go through the session's
+//! I/O manager, synchronously; doors are read from, and asked through, the
+//! session's door table (`crate::movers`).
+//!
+//! Not wired yet (each belongs to another system): explosive barrels never take a shot, and a flyer's projectile is stored
 //! but not flown (`LogicCombat._update_monster_projectiles`).
 
 use fio_ai::constants::DEFAULT_GRAVITY;
@@ -35,7 +37,15 @@ use fio_math::DVec3;
 use fio_physics::{Player, SpatialGrid};
 use fio_world::{Handle, ObjectRef, World};
 
+use std::path::Path;
+
+use fio_ai::host::DoorView;
+use fio_geometry::GeoCache;
+
+use crate::cutscene::CutsceneRuntime;
+use crate::gameplay::Gameplay;
 use crate::index::EntityIndex;
+use crate::io_host::Parts;
 use crate::writes::WriteLog;
 
 /// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
@@ -102,11 +112,62 @@ impl Combat {
 /// The AI's host for one step.
 struct Host<'a> {
     combat: &'a mut Combat,
-    index: &'a EntityIndex,
+    index: &'a mut EntityIndex,
     now: f64,
+    /// The session's I/O manager and gameplay state (the door table).
+    gameplay: &'a mut Gameplay,
+    log: &'a mut WriteLog,
+    player: &'a mut Player,
+    solver: &'a GeoCache,
+    cutscene: &'a mut CutsceneRuntime,
+    root: &'a Path,
 }
 
 impl MonsterHost for Host<'_> {
+    fn fire_output(&mut self, world: &mut World, source: Handle, output: &str) {
+        // Synchronous, as `io_manager.fire_output` is inside the AI's pass.
+        let parts = Parts {
+            world,
+            index: &mut *self.index,
+            writes: &mut *self.log,
+            player: &mut *self.player,
+            solver: self.solver,
+            cutscene: &mut *self.cutscene,
+            root: self.root,
+        };
+        self.gameplay.fire_thing_output(parts, source, output);
+    }
+    fn door(&self, world: &World, door: Handle) -> Option<DoorView> {
+        // `monster_doors`: the door table's row and the brush's own flags.
+        let table = &self.gameplay.state.movers;
+        let d = &table.doors[table.door_row(door)?];
+        let index = world.brushes.row(door)?;
+        let rec = &world.brushes.records[index];
+        let ident = ["id", "name"]
+            .iter()
+            .find_map(|k| rec.get(k).filter(|v| v.truthy()));
+        let key = match ident {
+            Some(v) => fio_geometry::py::py_str(v),
+            None => format!("door #{index}"),
+        };
+        let flag = |k: &str| rec.get(k).is_some_and(Value::truthy);
+        Some(DoorView {
+            index,
+            key,
+            original: d.original,
+            half: d.half,
+            code: d.code,
+            open_timer: d.open_timer,
+            locked: flag("door_locked"),
+            needs_key: flag("door_needs_key"),
+        })
+    }
+    fn request_monster_open(&mut self, door: Handle, _index: usize, from: [f64; 3], hold: f64) {
+        self.gameplay
+            .state
+            .movers
+            .request_monster_open(door, from, hold);
+    }
     fn damage_player(&mut self, _world: &mut World, damage: f64, _source: [f64; 3]) {
         self.combat.apply_player_damage(damage);
     }
@@ -231,14 +292,21 @@ impl Monsters {
     /// the session clock (`time.perf_counter()` in seconds).
     pub fn step(
         &mut self,
-        world: &mut World,
+        parts: Parts<'_>,
+        gameplay: &mut Gameplay,
         grid: &SpatialGrid,
-        index: &EntityIndex,
-        player: &Player,
-        log: &mut WriteLog,
         delta: f64,
         now: f64,
     ) {
+        let Parts {
+            world,
+            index,
+            writes: log,
+            player,
+            solver,
+            cutscene,
+            root,
+        } = parts;
         self.refresh(world);
         if self.handles.is_empty() {
             return;
@@ -253,6 +321,12 @@ impl Monsters {
             combat: &mut self.combat,
             index,
             now,
+            gameplay,
+            log: &mut *log,
+            player,
+            solver,
+            cutscene,
+            root,
         };
         let mut cx = Cx {
             world,

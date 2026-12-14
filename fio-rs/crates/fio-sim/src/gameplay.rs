@@ -170,6 +170,16 @@ impl Gameplay {
         host.flush();
     }
 
+    /// `io_manager.fire_output(thing, output)` from outside the tick's own
+    /// phases (the monster AI's outputs).
+    pub fn fire_thing_output(&mut self, parts: Parts<'_>, source: Handle, output: &str) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        let e = host.thing_ref(source);
+        io.fire_output(&mut host, e, output, None, None);
+        host.flush();
+    }
+
     /// Play stops: the table's cursor is returned and every row is at rest.
     pub fn stop(&mut self, world: &mut World) {
         if let Some(c) = self.state.brush_cursor.take() {

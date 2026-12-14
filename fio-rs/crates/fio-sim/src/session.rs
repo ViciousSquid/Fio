@@ -508,6 +508,10 @@ impl PlaySession {
         self.props.step(TICK_DT);
         self.gameplay
             .triggers(parts!(self, world), self.last_use_key);
+        // `_apply_player_damage` of the hurt triggers, on the player's health.
+        for damage in self.gameplay.state.pending_player_damage.drain(..) {
+            self.monsters.combat.apply_player_damage(damage as f64);
+        }
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         self.portals_phase(world);
         self.portals.flush(world, &mut self.write_log);
@@ -528,7 +532,17 @@ impl PlaySession {
             return;
         }
         let now = self.ticks as f64 * TICK_DT;
-        self.monsters.step(world, &self.grid, &self.index, &self.player, &mut self.write_log, 2.0 * TICK_DT, now);
+        let parts = crate::io_host::Parts {
+            world,
+            index: &mut self.index,
+            writes: &mut self.write_log,
+            player: &mut self.player,
+            solver: &self.solver,
+            cutscene: &mut self.cutscene,
+            root: &self.root,
+        };
+        self.monsters
+            .step(parts, &mut self.gameplay, &self.grid, 2.0 * TICK_DT, now);
     }
 
     /// Project the world into `frame` as the logic thread does after its
