@@ -5,6 +5,7 @@
 //! Gameplay systems (I/O dispatch, movers, triggers, monster updates and
 //! render-table publication) are integrated in later milestones.
 
+pub mod brush_table;
 pub mod index;
 pub mod input;
 pub mod publish;

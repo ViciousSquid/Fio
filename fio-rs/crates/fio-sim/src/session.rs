@@ -354,7 +354,7 @@ impl PlaySession {
     /// Publishers are added here as they are ported; a column nobody writes
     /// is simply absent from the frame.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
-        let _ = (world, session, frame);
+        crate::brush_table::publish(world, session.map(|s| &s.solver as _), &Still, frame);
     }
 
     /// `LogicPlayer.player_health`.
