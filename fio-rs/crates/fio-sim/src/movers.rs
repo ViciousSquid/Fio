@@ -1,0 +1,1506 @@
+//! Movers and doors in Play: their runtime state, advanced per tick.
+//!
+//! Python reference: `engine/mover_table.py` (`MoverTable`, `LinearMovers`,
+//! `Doors`: `_one`, `_walk_rows`, `give_way`, `_swing_pose`, `_publish_row`,
+//! `sync`, `position_of`, `move_to`, `restore_placement`) and
+//! `engine/logic_movers.py` (`LogicMovers`: `_init_movers`, `_init_doors`,
+//! `_trigger_door_open`, `aim_door_swing`, `_open_for_monsters`,
+//! `_update_mover_path`).
+//!
+//! # What is reproduced
+//!
+//! Python advances the rows with a vectorised *plan* that it documents (and
+//! tests) as bit-identical to its own per-row walk, `_one`, taken in list
+//! order with I/O fired synchronously. This module implements that walk:
+//! one row at a time, in brush order, each output delivered in place, so an
+//! input it reaches changes a later row on this tick and an earlier row on
+//! the next. Arithmetic is the walk's, in its order, in `f64`.
+//!
+//! # Where a moving brush's placement lives (for readers)
+//!
+//! Nothing is written into the brush record: `pos` stays the authored
+//! placement, exactly as in Python's unified brush model. The runtime
+//! transform of a displaced or turned brush is published by this table:
+//!
+//! * [`MoverTable::runtime`] (the [`fio_physics::MoverRuntime`] impl) is
+//!   Python's `MoverTable.runtime_of(brush)`: `(centre, axis, angle°)`, or
+//!   `None` for a row standing where it was authored, unturned. This is
+//!   what Python's render table derives a mover's `bounds` and `rot` from
+//!   (`_aabb_runtime` -> `constants.mover_box`), and what collision reads.
+//! * [`MoverTable::generation`] moves on with every publication
+//!   (`brush_placement.runtime_generation`).
+//! * [`MoverTable::take_moved`] lists the brushes whose transform was
+//!   published since the last call (Python's `_marked_rows`), so a render
+//!   table rewrites only those rows.
+//! * [`MoverTable::position_of`] is the centre now (`position_of`); a
+//!   mover's spin is [`MoverRow::rot_angle`] about [`MoverRow::rot_axis`], a
+//!   swinging door's turn is [`DoorRow::swing_now`] degrees about +Y.
+//!
+//! # Cost
+//!
+//! Only rows that can move cost anything in a tick: the table keeps sorted
+//! lists of the *live* doors (not closed-at-rest) and the *active* movers
+//! (`start_on`, not `move_once`), maintained where state changes, so a map
+//! of thousands of idle doors walks none of them. The walk allocates
+//! nothing. Brush parameters are copied into the rows at Play start and
+//! re-read only for rows the brush journal names ([`MoverTable::sync`]).
+//!
+//! # Not ported
+//!
+//! * Parked rows (`PARKED_HIDDEN_KEY`; the BigWorld streaming plugin's
+//!   closed-form catch-up `_after`/`settle`) -- every row is walked.
+//! * Door sounds (`_door_sounds`): nothing consumes sounds yet.
+//! * `resync` briefly resetting a swung door's `turned` half-extents until
+//!   its next tick (a Python cache artefact between an input and the next
+//!   door tick): readers here derive the turned box from the transform.
+
+use std::collections::{HashMap, VecDeque};
+
+use fio_geometry::brush::Solver;
+use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runtime};
+use fio_geometry::py::{py_float, py_str};
+use fio_json::{Map, Value};
+use fio_physics::MoverRuntime;
+use fio_world::{Handle, World};
+
+/// Door state codes (`mover_table.CLOSED` ...).
+pub const CLOSED: u8 = 0;
+pub const OPENING: u8 = 1;
+pub const OPEN: u8 = 2;
+pub const CLOSING: u8 = 3;
+pub const STOPPED: u8 = 4;
+/// Any unrecognised state string.
+pub const OTHER: u8 = 5;
+
+/// `Doors.TOUCH`.
+pub const TOUCH: f64 = 0.01;
+/// `MONSTER_DOOR_REQUESTS`.
+pub const MONSTER_DOOR_REQUESTS: usize = 256;
+/// `SWING_ANGLE_RANGE`.
+pub const SWING_ANGLE_RANGE: (f64, f64) = (1.0, 180.0);
+
+/// `_DOOR_CODES[name]`, `OTHER` for anything else.
+pub fn door_code(name: &str) -> u8 {
+    match name {
+        "closed" => CLOSED,
+        "opening" => OPENING,
+        "open" => OPEN,
+        "closing" => CLOSING,
+        "stopped" => STOPPED,
+        _ => OTHER,
+    }
+}
+
+/// `_DOOR_NAMES[code]`.
+pub fn door_state_name(code: u8) -> &'static str {
+    match code {
+        CLOSED => "closed",
+        OPENING => "opening",
+        OPEN => "open",
+        CLOSING => "closing",
+        STOPPED => "stopped",
+        _ => "other",
+    }
+}
+
+/// `DOOR_DIRECTION_MAP.get(name, [0, 1, 0])`.
+pub fn door_direction(name: &str) -> [f64; 3] {
+    match name {
+        "down" => [0.0, -1.0, 0.0],
+        "north" => [0.0, 0.0, 1.0],
+        "south" => [0.0, 0.0, -1.0],
+        "east" => [1.0, 0.0, 0.0],
+        "west" => [-1.0, 0.0, 0.0],
+        _ => [0.0, 1.0, 0.0],
+    }
+}
+
+/// `np.linalg.norm` of a 3-vector: `sqrt(x.dot(x))`, where the BLAS dot
+/// accumulates with fused multiply-adds (verified against NumPy 2.5 /
+/// OpenBLAS: 200k random vectors agree with this form and ~12% disagree
+/// with the plain sum of squares).
+pub fn norm3(d: [f64; 3]) -> f64 {
+    d[2].mul_add(d[2], d[1].mul_add(d[1], d[0] * d[0])).sqrt()
+}
+
+/// `_unit_direction(raw)`.
+pub fn unit_direction(d: [f64; 3]) -> [f64; 3] {
+    let length = norm3(d);
+    if length > 0.0 {
+        [d[0] / length, d[1] / length, d[2] / length]
+    } else {
+        d
+    }
+}
+
+fn vec3_of(v: Option<&Value>, default: [f64; 3]) -> [f64; 3] {
+    match v.and_then(Value::as_array) {
+        Some(a) if a.len() >= 3 => [
+            py_float(&a[0]).unwrap_or(0.0),
+            py_float(&a[1]).unwrap_or(0.0),
+            py_float(&a[2]).unwrap_or(0.0),
+        ],
+        _ => default,
+    }
+}
+
+fn num(rec: &Map, key: &str, default: f64) -> f64 {
+    rec.get(key).and_then(py_float).unwrap_or(default)
+}
+
+fn flag(rec: &Map, key: &str) -> bool {
+    rec.get(key).is_some_and(Value::truthy)
+}
+
+/// Python's float `%` (the result takes the divisor's sign).
+fn py_mod(a: f64, b: f64) -> f64 {
+    let r = a % b;
+    if r != 0.0 && ((r < 0.0) != (b < 0.0)) {
+        r + b
+    } else {
+        r
+    }
+}
+
+/// The movers' ease-in-out: `4*t*t*t if t < 0.5 else 1 - pow(-2*t + 2, 3) / 2`
+/// (libm `pow`, which is not `x*x*x`).
+#[inline]
+pub fn eased(t: f64) -> f64 {
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        // black_box: keep the call to libm's pow whatever the optimiser
+        // thinks of a constant exponent.
+        1.0 - (-2.0 * t + 2.0).powf(std::hint::black_box(3.0)) / 2.0
+    }
+}
+
+/// `swing_settings(brush)`: `(angle, hinge end, side)`, `None` for a door
+/// that slides.
+pub fn swing_settings(rec: &Map) -> Option<(f64, f64, i8)> {
+    let mode = match rec.get("door_mode") {
+        Some(v) if v.truthy() => py_str(v),
+        _ => "slide".to_string(),
+    };
+    if mode.trim().to_lowercase() != "swing" {
+        return None;
+    }
+    let mut angle = match rec.get("door_swing_angle") {
+        None => 90.0,
+        Some(v) => py_float(v).unwrap_or(90.0),
+    };
+    if !angle.is_finite() {
+        angle = 90.0;
+    }
+    // min(max(angle, lo), hi)
+    let angle = if angle < SWING_ANGLE_RANGE.0 {
+        SWING_ANGLE_RANGE.0
+    } else {
+        angle
+    };
+    let angle = if angle > SWING_ANGLE_RANGE.1 {
+        SWING_ANGLE_RANGE.1
+    } else {
+        angle
+    };
+    let hinge = match rec.get("door_hinge") {
+        None => -1.0,
+        Some(v) if py_str(v).trim().to_lowercase() == "min" => -1.0,
+        Some(_) => 1.0,
+    };
+    let side = match rec.get("door_swing_side") {
+        None => 0,
+        Some(v) => match py_str(v).trim().to_lowercase().as_str() {
+            "positive" => 1,
+            "negative" => -1,
+            _ => 0,
+        },
+    };
+    Some((angle, hinge, side))
+}
+
+/// One linear mover (`LinearMovers`' columns for a row).
+#[derive(Clone, Debug)]
+pub struct MoverRow {
+    pub handle: Handle,
+    /// Where it is now (its centre) and its authored centre.
+    pub pos: [f64; 3],
+    pub original: [f64; 3],
+    pub half: [f64; 3],
+    pub has_state: bool,
+    pub progress: f64,
+    pub forward: bool,
+    pub direction: [f64; 3],
+    pub dir_valid: bool,
+    pub move_once: bool,
+    pub start_on: bool,
+    pub rotate: bool,
+    pub speed: f64,
+    pub spin_speed: f64,
+    pub distance: f64,
+    /// The spin now, degrees about `rot_axis`.
+    pub rot_angle: f64,
+    pub rot_axis: [f64; 3],
+    /// The door row holding the same brush, if it is both.
+    pub twin: Option<u32>,
+    /// On a path (`mover_path_states` has it).
+    pub on_path: bool,
+}
+
+/// One door (`Doors`' columns for a row).
+#[derive(Clone, Debug)]
+pub struct DoorRow {
+    pub handle: Handle,
+    pub pos: [f64; 3],
+    pub original: [f64; 3],
+    pub half: [f64; 3],
+    pub has_state: bool,
+    pub progress: f64,
+    pub code: u8,
+    pub open_timer: f64,
+    pub speed: f64,
+    pub distance: f64,
+    pub direction: [f64; 3],
+    pub dir_valid: bool,
+    /// The state's `direction` (as authored), when it has one.
+    pub raw_direction: Option<[f64; 3]>,
+    pub open_time: f64,
+    /// The widest it opens, degrees; 0: it slides.
+    pub swing_max: f64,
+    pub swing_cfg: i8,
+    /// The way this opening goes (+1 / -1); 0: not chosen (closed).
+    pub swing_side: f64,
+    pub hinge_long: [f64; 3],
+    pub thin: [f64; 3],
+    pub half_thin: f64,
+    /// How far it has turned now, degrees about +Y.
+    pub swing_now: f64,
+    pub twin: Option<u32>,
+    /// Stopped for a player in its way (`Doors.waiting`).
+    pub waiting: bool,
+    /// The authored `pos` / `size` the use-key reach test reads
+    /// (`LogicInteraction.handle`), refreshed with the row.
+    pub reach_pos: [f64; 3],
+    pub reach_size: [f64; 3],
+    /// `door_link`, stripped (empty: none).
+    pub link: Box<str>,
+}
+
+/// A path follower's state (`mover_path_states[i]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathState {
+    pub current_node: String,
+    pub lerp_t: f64,
+    pub origin: [f64; 3],
+    pub waiting: bool,
+    pub wait_remaining: f64,
+    pub stop_here: bool,
+    /// Identity of this state object (a handler that replaces the state
+    /// while the step that fired it is running gets a new one).
+    serial: u64,
+}
+
+/// A PathNode as a path step reads it.
+#[derive(Clone, Debug)]
+pub struct PathNodeView {
+    pub thing: Handle,
+    pub pos: [f64; 3],
+    /// `get_speed()`.
+    pub speed: f64,
+    /// `get_wait_time()`.
+    pub wait_time: f64,
+    /// `get_next_node_name()`.
+    pub next: String,
+}
+
+/// A door state for a brush that has no row (`_Group.fallback`: a door
+/// opened by I/O that was not a door when Play started). Never ticked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallbackDoor {
+    pub progress: f64,
+    pub code: u8,
+    pub open_timer: f64,
+}
+
+/// What a tick of the table needs from the session.
+pub trait MoverCtx {
+    fn table(&mut self) -> &mut MoverTable;
+    /// Whether there is an I/O manager (`logic.io_manager`).
+    fn has_io(&self) -> bool {
+        true
+    }
+    /// `io_manager.fire_output(brush, output, value=value)`.
+    fn fire_brush(&mut self, brush: Handle, output: &'static str, value: Option<&str>);
+    /// `io_manager.fire_output(node, output, value=value)` on a PathNode.
+    fn fire_thing(&mut self, thing: Handle, output: &'static str, value: Option<&str>);
+    /// `table.sync()`: re-read the rows the brush journal names.
+    fn sync_table(&mut self);
+    /// The brush the player stands on (`player.ground_object`), when the
+    /// player exists.
+    fn ground(&self) -> Option<Handle>;
+    /// `player.pos += glm.vec3(dx, dy, dz)`.
+    fn carry_player(&mut self, d: [f64; 3]);
+    /// The players a door must not move into: `(lo, hi, ground)` of each
+    /// with physics on.
+    fn player_boxes(&self, out: &mut Vec<([f64; 3], [f64; 3], Option<Handle>)>);
+    /// The player's position (`aim_door_swing`'s default `at`).
+    fn player_pos(&self) -> Option<[f64; 3]>;
+    /// `world_runtime.find_path_node_by_name(name)`.
+    fn path_node(&self, name: &str) -> Option<PathNodeView>;
+    /// `_unit_direction(brush.get('direction', [0, 1, 0]))`.
+    fn brush_direction(&self, brush: Handle) -> [f64; 3];
+    /// `brush.get("speed", 64.0)` read live (a path step).
+    fn brush_speed(&self, brush: Handle) -> f64;
+    /// `brush.get("name", "")`.
+    fn brush_name(&self, brush: Handle) -> String;
+    /// `brush_placement.world_bounds(brush)` now.
+    fn world_bounds(&self, brush: Handle) -> [f64; 6];
+    /// `brush["start_on"] = False; touch(brush)`.
+    fn clear_start_on(&mut self, brush: Handle);
+    /// `brush.get("door_locked") or brush.get("door_needs_key")`.
+    fn door_barred(&self, brush: Handle) -> bool;
+    /// `logic._plugin_emit("door_open", ...)`.
+    fn door_opened(&mut self, _brush: Handle) {}
+    fn log(&mut self, _category: &str, _message: &str) {}
+}
+
+/// Every mover and door in play.
+#[derive(Debug, Default)]
+pub struct MoverTable {
+    pub movers: Vec<MoverRow>,
+    pub doors: Vec<DoorRow>,
+    mover_of: HashMap<Handle, u32>,
+    door_of: HashMap<Handle, u32>,
+    /// Rows that take part in a tick, ascending (see the module docs).
+    active_movers: Vec<u32>,
+    live_doors: Vec<u32>,
+    /// Doors waiting for a player to clear, in the order they stopped.
+    waiting: Vec<u32>,
+    /// `mover_path_states`.
+    paths: HashMap<Handle, PathState>,
+    path_serial: u64,
+    /// `reached_nodes`: the PathNode each mover last reached.
+    pub reached_nodes: HashMap<Handle, String>,
+    /// `runtime_entries`.
+    runtime: HashMap<Handle, Runtime>,
+    generation: u64,
+    moved: Vec<Handle>,
+    any_swing: bool,
+    any_twin: bool,
+    /// `Doors.fallback`.
+    pub fallback_doors: HashMap<Handle, FallbackDoor>,
+    /// `monster_door_requests`: `(door brush, at, hold seconds)`.
+    monster_requests: VecDeque<(Handle, [f64; 3], f64)>,
+    /// Ticks walked (`_Group.ticks`).
+    pub ticks: u64,
+    scratch_rows: Vec<u32>,
+    scratch_players: Vec<([f64; 3], [f64; 3], Option<Handle>)>,
+}
+
+impl MoverRuntime for MoverTable {
+    fn runtime(&self, brush: Handle) -> Option<Runtime> {
+        self.runtime.get(&brush).copied()
+    }
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+fn insert_sorted(list: &mut Vec<u32>, row: u32) {
+    if let Err(at) = list.binary_search(&row) {
+        list.insert(at, row);
+    }
+}
+
+fn remove_sorted(list: &mut Vec<u32>, row: u32) {
+    if let Ok(at) = list.binary_search(&row) {
+        list.remove(at);
+    }
+}
+
+/// The next listed row at or after `cursor`.
+fn next_from(list: &[u32], cursor: u32) -> Option<u32> {
+    let at = list.partition_point(|&r| r < cursor);
+    list.get(at).copied()
+}
+
+impl MoverTable {
+    // -- building ------------------------------------------------------------
+
+    /// `_init_movers()` + `_init_doors()` + the table's first `_link`: rows
+    /// for every `is_mover` / `is_door` brush, in brush order, with their
+    /// initial states.
+    pub fn init(&mut self, world: &World, solver: &dyn Solver) {
+        *self = MoverTable::default();
+        let store = &world.brushes;
+        for r in 0..store.len() {
+            let rec = &store.records[r];
+            let h = store.handle(r);
+            if flag(rec, "is_mover") {
+                self.add_mover(h, rec, solver);
+            }
+            if flag(rec, "is_door") {
+                self.add_door(h, rec, solver);
+            }
+        }
+        self.link_twins();
+        // `_adopt`: every row published (a row at rest publishes nothing).
+        for row in 0..self.movers.len() {
+            self.publish_mover(row);
+        }
+        for row in 0..self.doors.len() {
+            self.publish_door(row);
+        }
+    }
+
+    fn add_mover(&mut self, h: Handle, rec: &Map, solver: &dyn Solver) {
+        let row = self.movers.len() as u32;
+        let mut m = MoverRow {
+            handle: h,
+            pos: [0.0; 3],
+            original: [0.0; 3],
+            half: [0.0; 3],
+            has_state: false,
+            progress: 0.0,
+            forward: true,
+            direction: [0.0; 3],
+            dir_valid: false,
+            move_once: false,
+            start_on: false,
+            rotate: false,
+            speed: 0.0,
+            spin_speed: 0.0,
+            distance: 0.0,
+            rot_angle: 0.0,
+            rot_axis: [0.0; 3],
+            twin: None,
+            on_path: false,
+        };
+        resync_mover(&mut m, rec, solver);
+        // _init_movers: a path follower, else a linear state unless it
+        // moves once.
+        let path_target = rec.get("path_target").filter(|v| v.truthy()).map(py_str);
+        if let (Some(target), true) = (path_target, flag(rec, "start_on")) {
+            self.path_serial += 1;
+            self.paths.insert(
+                h,
+                PathState {
+                    current_node: target,
+                    lerp_t: 0.0,
+                    origin: m.pos,
+                    waiting: false,
+                    wait_remaining: 0.0,
+                    stop_here: false,
+                    serial: self.path_serial,
+                },
+            );
+            m.on_path = true;
+        } else if !flag(rec, "move_once") {
+            m.has_state = true;
+        }
+        if m.start_on && !m.move_once {
+            self.active_movers.push(row);
+        }
+        self.mover_of.insert(h, row);
+        self.movers.push(m);
+    }
+
+    fn add_door(&mut self, h: Handle, rec: &Map, solver: &dyn Solver) {
+        let row = self.doors.len() as u32;
+        let mut d = DoorRow {
+            handle: h,
+            pos: [0.0; 3],
+            original: [0.0; 3],
+            half: [0.0; 3],
+            has_state: true,
+            progress: 0.0,
+            code: CLOSED,
+            open_timer: 0.0,
+            speed: 128.0,
+            distance: 128.0,
+            direction: [0.0; 3],
+            dir_valid: false,
+            raw_direction: None,
+            open_time: 0.0,
+            swing_max: 0.0,
+            swing_cfg: 0,
+            swing_side: 0.0,
+            hinge_long: [0.0; 3],
+            thin: [0.0; 3],
+            half_thin: 0.0,
+            swing_now: 0.0,
+            twin: None,
+            waiting: false,
+            reach_pos: [0.0; 3],
+            reach_size: [0.0; 3],
+            link: "".into(),
+        };
+        resync_door(&mut d, rec, solver);
+        if d.swing_max > 0.0 {
+            self.any_swing = true;
+        }
+        // _init_doors' state.
+        let speed = rec
+            .get("door_speed")
+            .or_else(|| rec.get("speed"))
+            .and_then(py_float)
+            .unwrap_or(128.0);
+        let mut distance = rec
+            .get("door_distance")
+            .or_else(|| rec.get("distance"))
+            .and_then(py_float)
+            .unwrap_or(128.0);
+        let direction = door_direction(
+            &rec.get("door_direction").map(py_str).unwrap_or_default(),
+        );
+        if let Some(lip) = rec.get("door_lip") {
+            let lip = py_float(lip).unwrap_or(0.0);
+            distance = f64::max(1.0, distance - lip);
+        }
+        if let Some((angle, _, _)) = swing_settings(rec) {
+            // The arc its free edge travels.
+            let width = 2.0 * f64::max(d.half[0], d.half[2]);
+            distance = f64::max(1.0, width * angle.to_radians());
+        }
+        d.speed = speed;
+        d.distance = distance;
+        d.raw_direction = Some(direction);
+        d.direction = direction;
+        d.dir_valid = true;
+        self.door_of.insert(h, row);
+        self.doors.push(d);
+    }
+
+    /// `_link_twins()`: a brush that is both a mover and a door.
+    fn link_twins(&mut self) {
+        self.any_twin = false;
+        for d in &mut self.doors {
+            d.twin = None;
+        }
+        for (row, m) in self.movers.iter_mut().enumerate() {
+            m.twin = self.door_of.get(&m.handle).copied();
+            if let Some(other) = m.twin {
+                self.doors[other as usize].twin = Some(row as u32);
+                self.any_twin = true;
+            }
+        }
+    }
+
+    /// `reset()` at Stop: no row is displaced or turned any more.
+    pub fn reset(&mut self) {
+        let generation = self.generation + 1;
+        *self = MoverTable::default();
+        self.generation = generation;
+    }
+
+    // -- lookups -------------------------------------------------------------
+
+    pub fn mover_row(&self, brush: Handle) -> Option<usize> {
+        self.mover_of.get(&brush).map(|&r| r as usize)
+    }
+    pub fn door_row(&self, brush: Handle) -> Option<usize> {
+        self.door_of.get(&brush).map(|&r| r as usize)
+    }
+    pub fn is_swing(&self, row: usize) -> bool {
+        self.any_swing && self.doors[row].swing_max > 0.0
+    }
+    pub fn path_state(&self, brush: Handle) -> Option<&PathState> {
+        self.paths.get(&brush)
+    }
+    /// The rows that will be walked next tick (for tests and profiling).
+    pub fn live_door_rows(&self) -> &[u32] {
+        &self.live_doors
+    }
+    pub fn active_mover_rows(&self) -> &[u32] {
+        &self.active_movers
+    }
+
+    /// `position_of(brush)`: its row's position (a door row first), `None`
+    /// when it has no row (the caller answers its authored centre).
+    pub fn position_of(&self, brush: Handle) -> Option<[f64; 3]> {
+        if let Some(&r) = self.door_of.get(&brush) {
+            return Some(self.doors[r as usize].pos);
+        }
+        self.mover_of.get(&brush).map(|&r| self.movers[r as usize].pos)
+    }
+
+    /// The brushes whose runtime transform was published since the last
+    /// call (a brush may repeat), for a render table's incremental write.
+    pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
+        out.clear();
+        out.append(&mut self.moved);
+    }
+
+    // -- publication ---------------------------------------------------------
+
+    fn set_runtime(&mut self, h: Handle, entry: Option<Runtime>) {
+        // Python stamps every publication; the stamp only tells readers to
+        // look again, so an unchanged transform is not announced.
+        match entry {
+            Some(rt) => {
+                if self.runtime.insert(h, rt) == Some(rt) {
+                    return;
+                }
+            }
+            None => {
+                if self.runtime.remove(&h).is_none() {
+                    return;
+                }
+            }
+        }
+        // Bounded between drains: a headless run never takes them.
+        if self.moved.len() < 4096 {
+            self.moved.push(h);
+        }
+        self.generation += 1;
+    }
+
+    /// `_publish_row(movers, row, ...)`.
+    fn publish_mover(&mut self, row: usize) {
+        let m = &self.movers[row];
+        let (h, c, rest) = (m.handle, m.pos, m.original);
+        let angle = m.rot_angle;
+        let entry = if angle != 0.0 {
+            Some(Runtime { centre: c, axis: m.rot_axis, angle })
+        } else if c == rest {
+            None
+        } else {
+            Some(Runtime { centre: c, axis: [0.0, 1.0, 0.0], angle: 0.0 })
+        };
+        self.set_runtime(h, entry);
+    }
+
+    /// `_publish_row(doors, row, ...)`.
+    fn publish_door(&mut self, row: usize) {
+        let d = &self.doors[row];
+        let (h, c, rest) = (d.handle, d.pos, d.original);
+        let (mut angle, mut axis) = (0.0, [0.0, 1.0, 0.0]);
+        if let Some(t) = d.twin {
+            let m = &self.movers[t as usize];
+            angle = m.rot_angle;
+            if angle != 0.0 {
+                axis = m.rot_axis;
+            }
+        }
+        let swing = if self.any_swing { d.swing_now } else { 0.0 };
+        if swing != 0.0 {
+            angle = swing;
+            axis = [0.0, 1.0, 0.0];
+        }
+        let entry = if angle != 0.0 || c != rest {
+            Some(Runtime { centre: c, axis, angle })
+        } else {
+            None
+        };
+        self.set_runtime(h, entry);
+    }
+
+    /// `_store_one` for a mover row.
+    fn store_mover(&mut self, row: usize, new: [f64; 3]) {
+        self.movers[row].pos = new;
+        if let Some(t) = self.movers[row].twin {
+            self.doors[t as usize].pos = new;
+        }
+        self.publish_mover(row);
+    }
+
+    /// `_store_one` for a door row.
+    fn store_door(&mut self, row: usize, new: [f64; 3]) {
+        self.doors[row].pos = new;
+        if let Some(t) = self.doors[row].twin {
+            self.movers[t as usize].pos = new;
+        }
+        self.publish_door(row);
+    }
+
+    // -- brush parameters (the journal) --------------------------------------
+
+    /// `sync()` for one journalled brush: its rows re-read their brush
+    /// parameters and are republished.
+    pub fn resync(&mut self, world: &World, solver: &dyn Solver, brush: Handle) {
+        let Some(rec) = world.brushes.record(brush) else { return };
+        if let Some(&r) = self.mover_of.get(&brush) {
+            let m = &mut self.movers[r as usize];
+            resync_mover(m, rec, solver);
+            if m.start_on && !m.move_once {
+                insert_sorted(&mut self.active_movers, r);
+            } else {
+                remove_sorted(&mut self.active_movers, r);
+            }
+            self.publish_mover(r as usize);
+        }
+        if let Some(&r) = self.door_of.get(&brush) {
+            let d = &mut self.doors[r as usize];
+            resync_door(d, rec, solver);
+            if d.swing_max > 0.0 {
+                self.any_swing = true;
+            }
+            self.publish_door(r as usize);
+        }
+    }
+
+    // -- door state ----------------------------------------------------------
+
+    fn door_is_live(d: &DoorRow) -> bool {
+        d.has_state && !(d.code == CLOSED && d.progress == 0.0)
+    }
+
+    fn note_door(&mut self, row: usize) {
+        if Self::door_is_live(&self.doors[row]) {
+            insert_sorted(&mut self.live_doors, row as u32);
+        }
+        // A row gone idle is dropped by the walk when it reaches it.
+    }
+
+    /// `door_states[i]["state"] = code`.
+    pub fn set_door_code(&mut self, row: usize, code: u8) {
+        self.doors[row].code = code;
+        self.note_door(row);
+    }
+
+    /// `door_states[i]["progress"] = value`.
+    pub fn set_door_progress(&mut self, row: usize, progress: f64) {
+        self.doors[row].progress = progress;
+        self.note_door(row);
+    }
+
+    /// `Doors.aim_swing(row, at)`.
+    pub fn aim_swing(&mut self, row: usize, at: Option<[f64; 3]>) {
+        if !self.is_swing(row) {
+            return;
+        }
+        let d = &mut self.doors[row];
+        if d.progress > 0.0 {
+            return;
+        }
+        if d.swing_cfg != 0 {
+            d.swing_side = d.swing_cfg as f64;
+            return;
+        }
+        let Some(at) = at else {
+            d.swing_side = 1.0;
+            return;
+        };
+        // sum(...) over the three axes, starting from int 0.
+        let mut offset = 0.0;
+        for k in 0..3 {
+            offset += (d.original[k] - at[k]) * d.thin[k];
+        }
+        d.swing_side = if offset >= 0.0 { 1.0 } else { -1.0 };
+    }
+
+    /// `Doors._swing_pose(row, progress)`: `(centre, angle°)`.
+    pub fn swing_pose(&self, row: usize, progress: f64) -> ([f64; 3], f64) {
+        let d = &self.doors[row];
+        let side = if d.swing_side != 0.0 {
+            d.swing_side
+        } else if d.swing_cfg != 0 {
+            d.swing_cfg as f64
+        } else {
+            1.0
+        };
+        let reach = d.half_thin * side;
+        let mut hinge = [0.0; 3];
+        let mut v = [0.0; 3];
+        for k in 0..3 {
+            hinge[k] = d.original[k] + d.hinge_long[k] + d.thin[k] * reach;
+            v[k] = d.original[k] - hinge[k];
+        }
+        let push = (v[2] * d.thin[0] - v[0] * d.thin[2]) * side;
+        let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * d.swing_max * progress;
+        let r = theta.to_radians();
+        let (c, sn) = (r.cos(), r.sin());
+        let turned = [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
+        (
+            [hinge[0] + turned[0], hinge[1] + turned[1], hinge[2] + turned[2]],
+            theta,
+        )
+    }
+
+    /// `Doors._swing_store(row, theta, progress)`.
+    fn swing_store(&mut self, row: usize, theta: f64, progress: f64) {
+        let d = &mut self.doors[row];
+        d.swing_now = theta;
+        if progress <= 0.0 {
+            d.swing_side = 0.0;
+        }
+    }
+
+    /// The half-extents of a door's box as it is turned now (`turned`).
+    pub fn door_turned_half(&self, row: usize) -> [f64; 3] {
+        let d = &self.doors[row];
+        turned_half_now(d.half[0], d.half[1], d.half[2], 0.0, 1.0, 0.0, d.swing_now)
+    }
+
+    // -- path followers ------------------------------------------------------
+
+    /// `mover_path_states[i] = {...}` (FollowPath / MoveToPathNode): from
+    /// where the mover is now.
+    pub fn start_path(&mut self, brush: Handle, node: String, origin: [f64; 3], stop_here: bool) {
+        self.path_serial += 1;
+        self.paths.insert(
+            brush,
+            PathState {
+                current_node: node,
+                lerp_t: 0.0,
+                origin,
+                waiting: false,
+                wait_remaining: 0.0,
+                stop_here,
+                serial: self.path_serial,
+            },
+        );
+        if let Some(&r) = self.mover_of.get(&brush) {
+            self.movers[r as usize].on_path = true;
+        }
+    }
+
+    /// `mover_path_states.pop(i, None)`.
+    pub fn stop_path(&mut self, brush: Handle) {
+        if self.paths.remove(&brush).is_some() {
+            if let Some(&r) = self.mover_of.get(&brush) {
+                self.movers[r as usize].on_path = false;
+            }
+        }
+    }
+
+    /// `mover_states.pop(i, None)`.
+    pub fn drop_mover_state(&mut self, brush: Handle) {
+        if let Some(&r) = self.mover_of.get(&brush) {
+            self.movers[r as usize].has_state = false;
+        }
+    }
+
+    /// `move_to(brush, position)`.
+    pub fn move_to(&mut self, brush: Handle, position: [f64; 3]) -> bool {
+        match self.mover_of.get(&brush) {
+            Some(&r) => {
+                self.store_mover(r as usize, position);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `restore_placement(brush, position, angle)` (a saved game, a group's
+    /// follower): its centre and spin, on every row it has.
+    pub fn restore_placement(&mut self, brush: Handle, position: [f64; 3], angle: f64) -> bool {
+        let mut found = false;
+        if let Some(&r) = self.mover_of.get(&brush) {
+            found = true;
+            self.movers[r as usize].rot_angle = angle;
+            self.store_mover(r as usize, position);
+        }
+        if let Some(&r) = self.door_of.get(&brush) {
+            found = true;
+            self.store_door(r as usize, position);
+        }
+        found
+    }
+
+    // -- monsters ------------------------------------------------------------
+
+    /// `request_monster_open(door_idx, brush, at, hold)`.
+    pub fn request_monster_open(&mut self, brush: Handle, at: [f64; 3], hold: f64) {
+        if self.monster_requests.len() == MONSTER_DOOR_REQUESTS {
+            self.monster_requests.pop_front();
+        }
+        self.monster_requests.push_back((brush, at, hold));
+    }
+}
+
+/// `_Group.resync` + `LinearMovers.resync`.
+fn resync_mover(m: &mut MoverRow, rec: &Map, solver: &dyn Solver) {
+    let b = authored_box(rec, solver);
+    rebase(&mut m.pos, &mut m.original, [b[0], b[1], b[2]]);
+    m.half = [b[3], b[4], b[5]];
+    m.move_once = flag(rec, "move_once");
+    m.start_on = flag(rec, "start_on");
+    m.rotate = flag(rec, "rotate");
+    m.speed = num(rec, "speed", 64.0);
+    m.spin_speed = num(rec, "speed", 45.0);
+    m.distance = num(rec, "distance", 128.0);
+    m.rot_axis = match rec.get("rot_axis") {
+        Some(v) if v.truthy() => vec3_of(Some(v), [0.0, 1.0, 0.0]),
+        _ => [0.0, 1.0, 0.0],
+    };
+}
+
+/// `_Group.resync` + `Doors.resync` (`_swing_setup`).
+fn resync_door(d: &mut DoorRow, rec: &Map, solver: &dyn Solver) {
+    let b = authored_box(rec, solver);
+    rebase(&mut d.pos, &mut d.original, [b[0], b[1], b[2]]);
+    d.half = [b[3], b[4], b[5]];
+    d.open_time = num(rec, "open_time", 3.0);
+    d.reach_pos = vec3_of(rec.get("pos"), [0.0; 3]);
+    d.reach_size = vec3_of(rec.get("size"), [0.0; 3]);
+    d.link = match rec.get("door_link") {
+        Some(v) if v.truthy() => py_str(v).trim().into(),
+        _ => "".into(),
+    };
+    match swing_settings(rec) {
+        None => d.swing_max = 0.0,
+        Some((angle, hinge_end, side)) => {
+            let [hx, _, hz] = d.half;
+            let (long_axis, thin_axis) = if hx >= hz { (0, 2) } else { (2, 0) };
+            d.hinge_long = [0.0; 3];
+            d.hinge_long[long_axis] = hinge_end * if long_axis == 0 { hx } else { hz };
+            d.thin = [0.0; 3];
+            d.thin[thin_axis] = 1.0;
+            d.half_thin = if thin_axis == 2 { hz } else { hx };
+            d.swing_max = angle;
+            d.swing_cfg = side;
+        }
+    }
+}
+
+/// Only an authored centre that changed rebases a row, keeping the
+/// displacement it has travelled.
+fn rebase(pos: &mut [f64; 3], original: &mut [f64; 3], authored: [f64; 3]) {
+    if *original != authored {
+        let travelled = [pos[0] - original[0], pos[1] - original[1], pos[2] - original[2]];
+        *original = authored;
+        for k in 0..3 {
+            pos[k] = original[k] + travelled[k];
+        }
+    }
+}
+
+// ===========================================================================
+// The tick
+// ===========================================================================
+
+/// `MoverTable.tick_movers(logic, delta)`.
+pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
+    cx.sync_table();
+    cx.table().ticks += 1;
+    if cx.table().active_movers.is_empty() {
+        return;
+    }
+    // `_ride`: the row the player stands on, decided once for the pass.
+    let ride = cx.ground().and_then(|g| cx.table().mover_of.get(&g).copied());
+    let mut cursor = 0u32;
+    while let Some(row) = next_from(&cx.table().active_movers, cursor) {
+        cursor = row + 1;
+        if mover_one(cx, row as usize, delta, ride) {
+            cx.sync_table();
+        }
+    }
+}
+
+/// `LinearMovers._one`. Returns whether it ran code that could have changed
+/// another row.
+fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) -> bool {
+    let io = cx.has_io();
+    let t = cx.table();
+    let brush = t.movers[row].handle;
+    if t.movers[row].on_path {
+        update_mover_path(cx, brush, delta);
+        return true;
+    }
+    // Resolved on first use (and with a state created lazily), from the
+    // brush as it is then.
+    if !t.movers[row].has_state || !t.movers[row].dir_valid {
+        let d = cx.brush_direction(brush);
+        let m = &mut cx.table().movers[row];
+        if !m.has_state {
+            m.has_state = true;
+            m.progress = 0.0;
+            m.forward = true;
+        }
+        m.direction = d;
+        m.dir_valid = true;
+    }
+    let m = &mut cx.table().movers[row];
+    let mut spun = false;
+    if m.rotate {
+        m.rot_angle = py_mod(m.rot_angle + m.spin_speed * delta, 360.0);
+        spun = true;
+    }
+    let distance = m.distance;
+    let step = if distance > 0.0 { (m.speed * delta) / distance } else { 0.0 };
+    let was_end = m.progress >= 1.0;
+    let was_start = m.progress <= 0.0;
+    let mut event: Option<&'static str> = None;
+    if m.forward {
+        m.progress += step;
+        if m.progress >= 1.0 {
+            m.progress = 1.0;
+            m.forward = false;
+            if !was_end && io {
+                event = Some("OnFullyOpen");
+            }
+        }
+    } else {
+        m.progress -= step;
+        if m.progress <= 0.0 {
+            m.progress = 0.0;
+            m.forward = true;
+            if !was_start && io {
+                event = Some("OnFullyClosed");
+            }
+        }
+    }
+    // The direction is read before the output fires.
+    let direction = m.direction;
+    if let Some(output) = event {
+        if spun {
+            cx.table().publish_mover(row);
+        }
+        cx.fire_brush(brush, output, None);
+    }
+    let t = cx.table();
+    let Some(m) = t.movers.get(row).filter(|m| m.handle == brush) else {
+        return event.is_some(); // an input rebuilt the rows
+    };
+    let e = eased(m.progress);
+    let original = m.original;
+    let new = [
+        original[0] + (direction[0] * distance) * e,
+        original[1] + (direction[1] * distance) * e,
+        original[2] + (direction[2] * distance) * e,
+    ];
+    if ride == Some(row as u32) {
+        let cur = m.pos;
+        cx.carry_player([new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    }
+    cx.table().store_mover(row, new);
+    event.is_some()
+}
+
+/// `LogicMovers._update_mover_path(idx, brush, delta)`.
+fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
+    let Some(mut state) = cx.table().paths.get(&brush).cloned() else { return };
+    if state.current_node.is_empty() {
+        return;
+    }
+    let Some(node) = cx.path_node(&state.current_node) else {
+        let message = format!("Mover path: node '{}' not found — stopping", state.current_node);
+        cx.log("IO", &message);
+        cx.table().stop_path(brush);
+        return;
+    };
+    // Writes go to the state object the step started with: one a handler
+    // replaced meanwhile keeps its own values.
+    fn write_back<C: MoverCtx>(cx: &mut C, brush: Handle, state: &PathState) {
+        if let Some(live) = cx.table().paths.get_mut(&brush) {
+            if live.serial == state.serial {
+                *live = state.clone();
+            }
+        }
+    }
+    let position = |cx: &mut C| cx.table().position_of(brush).unwrap_or([0.0; 3]);
+
+    if state.waiting {
+        state.wait_remaining -= delta;
+        if state.wait_remaining <= 0.0 {
+            state.waiting = false;
+            if !node.next.is_empty() {
+                state.origin = position(cx);
+                state.current_node = node.next;
+                state.lerp_t = 0.0;
+                write_back(cx, brush, &state);
+            } else {
+                write_back(cx, brush, &state);
+                cx.clear_start_on(brush);
+                if cx.has_io() {
+                    cx.fire_brush(brush, "OnFullyClosed", None);
+                }
+                cx.table().stop_path(brush);
+            }
+        } else {
+            write_back(cx, brush, &state);
+        }
+        return;
+    }
+
+    let origin = state.origin;
+    let target = node.pos;
+    let segment = [target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]];
+    let segment_len = norm3(segment);
+    if segment_len < 1.0 {
+        state.lerp_t = 1.0;
+    } else {
+        let speed = cx.brush_speed(brush) * node.speed;
+        state.lerp_t += (speed * delta) / segment_len;
+    }
+    let riding = cx.ground() == Some(brush);
+    if state.lerp_t >= 1.0 {
+        state.lerp_t = 1.0;
+        write_back(cx, brush, &state);
+        let cur = position(cx);
+        let move_delta = [target[0] - cur[0], target[1] - cur[1], target[2] - cur[2]];
+        cx.table().move_to(brush, target);
+        if riding {
+            cx.carry_player(move_delta);
+        }
+        let node_name = state.current_node.clone();
+        cx.table().reached_nodes.insert(brush, node_name.clone());
+        if cx.has_io() {
+            cx.fire_brush(brush, "OnPathNodeReached", Some(&node_name));
+            cx.fire_brush(brush, "OnFullyOpen", None);
+            let name = cx.brush_name(brush);
+            cx.fire_thing(node.thing, "OnMoverArrived", Some(&name));
+        }
+        if state.stop_here {
+            cx.clear_start_on(brush);
+            cx.table().stop_path(brush);
+            return;
+        }
+        if node.wait_time > 0.0 {
+            state.waiting = true;
+            state.wait_remaining = node.wait_time;
+            write_back(cx, brush, &state);
+        } else if !node.next.is_empty() {
+            state.origin = position(cx);
+            state.current_node = node.next;
+            state.lerp_t = 0.0;
+            write_back(cx, brush, &state);
+        } else {
+            if cx.has_io() {
+                cx.fire_brush(brush, "OnFullyClosed", None);
+            }
+            cx.table().stop_path(brush);
+        }
+    } else {
+        let e = eased(state.lerp_t);
+        write_back(cx, brush, &state);
+        let new = [
+            origin[0] + segment[0] * e,
+            origin[1] + segment[1] * e,
+            origin[2] + segment[2] * e,
+        ];
+        let cur = position(cx);
+        let move_delta = [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]];
+        cx.table().move_to(brush, new);
+        if riding {
+            cx.carry_player(move_delta);
+        }
+    }
+}
+
+/// `LogicMovers._update_doors` up to the groups: monsters' requests, then
+/// `MoverTable.tick_doors(logic, delta)`.
+pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
+    if !cx.table().monster_requests.is_empty() {
+        open_for_monsters(cx);
+    }
+    cx.sync_table();
+    give_way(cx, delta);
+    if cx.table().live_doors.is_empty() {
+        return;
+    }
+    let ride = cx.ground().and_then(|g| cx.table().door_of.get(&g).copied());
+    let mut cursor = 0u32;
+    while let Some(row) = next_from(&cx.table().live_doors, cursor) {
+        cursor = row + 1;
+        if !MoverTable::door_is_live(&cx.table().doors[row as usize]) {
+            // Shut and at rest since it was listed.
+            remove_sorted(&mut cx.table().live_doors, row);
+            continue;
+        }
+        if door_one(cx, row as usize, delta, ride) {
+            cx.sync_table();
+        }
+    }
+}
+
+/// `Doors._one`.
+fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) -> bool {
+    let io = cx.has_io();
+    let t = cx.table();
+    let d = &mut t.doors[row];
+    let brush = d.handle;
+    let distance = d.distance;
+    if !d.dir_valid {
+        d.direction = unit_direction(d.raw_direction.unwrap_or([0.0, 1.0, 0.0]));
+        d.dir_valid = true;
+    }
+    let direction = d.direction;
+    let step = if distance > 0.0 { (d.speed * delta) / distance } else { 0.0 };
+    let mut event: Option<&'static str> = None;
+    match d.code {
+        OPENING => {
+            d.progress += step;
+            if d.progress >= 1.0 {
+                d.progress = 1.0;
+                d.code = OPEN;
+                d.open_timer = d.open_time;
+                event = Some("OnFullyOpen");
+            }
+        }
+        OPEN => {
+            d.open_timer -= delta;
+            if d.open_timer <= 0.0 {
+                d.code = CLOSING;
+                event = Some("OnClose");
+            }
+        }
+        CLOSING => {
+            d.progress -= step;
+            if d.progress <= 0.0 {
+                d.progress = 0.0;
+                d.code = CLOSED;
+                event = Some("OnFullyClosed");
+            }
+        }
+        _ => {}
+    }
+    let fired = event.is_some() && io;
+    if fired {
+        cx.fire_brush(brush, event.unwrap(), None);
+    }
+    let t = cx.table();
+    let Some(d) = t.doors.get(row).filter(|d| d.handle == brush) else {
+        return fired;
+    };
+    let progress = d.progress;
+    let original = d.original;
+    let mut new = [
+        original[0] + (direction[0] * distance) * progress,
+        original[1] + (direction[1] * distance) * progress,
+        original[2] + (direction[2] * distance) * progress,
+    ];
+    if t.is_swing(row) {
+        let (centre, angle) = t.swing_pose(row, progress);
+        new = centre;
+        t.swing_store(row, angle, progress);
+    }
+    if ride == Some(row as u32) {
+        let cur = t.doors[row].pos;
+        cx.carry_player([new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    }
+    cx.table().store_door(row, new);
+    fired
+}
+
+/// `Doors.give_way(logic, delta)`: doors do not move into a player.
+fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
+    let t = cx.table();
+    if t.doors.is_empty() {
+        t.waiting.clear();
+        return;
+    }
+    let mut rows = std::mem::take(&mut t.scratch_rows);
+    rows.clear();
+    // The moving rows are among the live ones.
+    for &r in &t.live_doors {
+        let c = t.doors[r as usize].code;
+        if c == OPENING || c == CLOSING {
+            rows.push(r);
+        }
+    }
+    if rows.is_empty() && t.waiting.is_empty() {
+        t.scratch_rows = rows;
+        return; // the usual tick
+    }
+    let mut players = std::mem::take(&mut t.scratch_players);
+    players.clear();
+    cx.player_boxes(&mut players);
+    let t = cx.table();
+    // Waiting rows that moved on (Open, Close) are forgotten; the rest are
+    // looked at after the moving ones.
+    let mut k = 0;
+    while k < t.waiting.len() {
+        let r = t.waiting[k];
+        if t.doors[r as usize].code != STOPPED {
+            t.doors[r as usize].waiting = false;
+            t.waiting.remove(k);
+        } else {
+            rows.push(r);
+            k += 1;
+        }
+    }
+    if players.is_empty() {
+        for k in 0..t.waiting.len() {
+            let r = t.waiting[k] as usize;
+            t.doors[r].waiting = false;
+            t.set_door_code(r, OPENING);
+        }
+        t.waiting.clear();
+    } else {
+        for &r in &rows {
+            let row = r as usize;
+            let t = cx.table();
+            let d = &t.doors[row];
+            if !d.has_state || !d.dir_valid {
+                continue; // the walk resolves these first
+            }
+            let brush = d.handle;
+            let opening = d.code != CLOSING;
+            let is_waiting = d.waiting;
+            let blocked = in_the_way(cx, row, opening, delta, &players);
+            let t = cx.table();
+            if is_waiting {
+                if !blocked {
+                    t.doors[row].waiting = false;
+                    t.waiting.retain(|&w| w != r);
+                    t.set_door_code(row, OPENING);
+                }
+            } else if blocked && opening {
+                t.doors[row].waiting = true;
+                t.waiting.push(r);
+                t.set_door_code(row, STOPPED);
+            } else if blocked {
+                // A closing door turns back, with the leaves linked to it.
+                // (The linked leaves are listed before any turns: rare.)
+                let mut linked: Vec<(usize, Handle)> = Vec::new();
+                if !t.doors[row].link.is_empty() {
+                    let link = &t.doors[row].link;
+                    for (other, o) in t.doors.iter().enumerate() {
+                        if other != row && o.code == CLOSING && o.link == *link {
+                            linked.push((other, o.handle));
+                        }
+                    }
+                }
+                turn_back(cx, row, brush);
+                for (other, leaf) in linked {
+                    turn_back(cx, other, leaf);
+                }
+            }
+        }
+    }
+    let t = cx.table();
+    t.scratch_rows = rows;
+    t.scratch_players = players;
+}
+
+fn turn_back<C: MoverCtx>(cx: &mut C, row: usize, leaf: Handle) {
+    cx.table().set_door_code(row, OPENING);
+    if cx.has_io() {
+        cx.fire_brush(leaf, "OnOpen", None);
+    }
+    cx.door_opened(leaf);
+}
+
+/// `Doors._in_the_way(row, brush, opening, delta, players)`.
+fn in_the_way<C: MoverCtx>(
+    cx: &mut C,
+    row: usize,
+    opening: bool,
+    delta: f64,
+    players: &[([f64; 3], [f64; 3], Option<Handle>)],
+) -> bool {
+    let t = cx.table();
+    let d = &t.doors[row];
+    let brush = d.handle;
+    let distance = d.distance;
+    if distance <= 0.0 {
+        return false;
+    }
+    let progress = d.progress;
+    let step = d.speed * delta / distance;
+    let after = if opening {
+        f64::min(1.0, progress + step)
+    } else {
+        f64::max(0.0, progress - step)
+    };
+    if after == progress {
+        return false;
+    }
+    let (lo, hi) = if t.is_swing(row) {
+        let (c, angle) = t.swing_pose(row, after);
+        let h = turned_half_now(d.half[0], d.half[1], d.half[2], 0.0, 1.0, 0.0, angle);
+        (
+            [c[0] - h[0], c[1] - h[1], c[2] - h[2]],
+            [c[0] + h[0], c[1] + h[1], c[2] + h[2]],
+        )
+    } else {
+        let mv = distance * (after - progress);
+        let dir = d.direction;
+        let shift = [dir[0] * mv, dir[1] * mv, dir[2] * mv];
+        let b = cx.world_bounds(brush);
+        (
+            [b[0] + shift[0], b[1] + shift[1], b[2] + shift[2]],
+            [b[3] + shift[0], b[4] + shift[1], b[5] + shift[2]],
+        )
+    };
+    for (p_lo, p_hi, ground) in players {
+        if *ground == Some(brush) {
+            continue; // riding it
+        }
+        if (0..3).all(|k| lo[k] < p_hi[k] - TOUCH && hi[k] > p_lo[k] + TOUCH) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `LogicMovers._trigger_door_open(door_idx, brush, at)`.
+pub fn trigger_door_open<C: MoverCtx>(cx: &mut C, brush: Handle, at: Option<[f64; 3]>) {
+    let Some(row) = cx.table().door_row(brush) else {
+        // A stray state (no row): opened, never walked.
+        if let Some(f) = cx.table().fallback_doors.get_mut(&brush) {
+            if f.code == CLOSED || f.code == CLOSING {
+                f.code = OPENING;
+                if cx.has_io() {
+                    cx.fire_brush(brush, "OnOpen", None);
+                }
+                cx.door_opened(brush);
+            }
+        }
+        return;
+    };
+    let d = &cx.table().doors[row];
+    if !d.has_state {
+        return;
+    }
+    if d.code == CLOSED || d.code == CLOSING {
+        aim_door_swing(cx, row, at);
+        cx.table().set_door_code(row, OPENING);
+        if cx.has_io() {
+            cx.fire_brush(brush, "OnOpen", None);
+        }
+        cx.door_opened(brush);
+    }
+}
+
+/// `LogicMovers.aim_door_swing(door_idx, at)`: away from `at`, by default
+/// the player.
+pub fn aim_door_swing<C: MoverCtx>(cx: &mut C, row: usize, at: Option<[f64; 3]>) {
+    if !cx.table().is_swing(row) {
+        return;
+    }
+    let at = at.or_else(|| cx.player_pos());
+    cx.table().aim_swing(row, at);
+}
+
+/// `LogicMovers._open_for_monsters()`.
+fn open_for_monsters<C: MoverCtx>(cx: &mut C) {
+    // Rows whose open timer was topped up this pass (`held`): few.
+    let mut held: [u32; 8] = [u32::MAX; 8];
+    let mut n_held = 0;
+    while let Some((brush, at, hold)) = cx.table().monster_requests.pop_front() {
+        let Some(row) = cx.table().door_row(brush) else { continue };
+        if cx.door_barred(brush) {
+            continue;
+        }
+        let code = cx.table().doors[row].code;
+        if code == CLOSED || code == CLOSING {
+            trigger_door_open(cx, brush, Some(at));
+        } else if code == OPEN && hold > 0.0 && !held[..n_held].contains(&(row as u32)) {
+            if n_held < held.len() {
+                held[n_held] = row as u32;
+                n_held += 1;
+            }
+            let d = &mut cx.table().doors[row];
+            if d.open_timer < hold {
+                d.open_timer = hold;
+            }
+        }
+    }
+}
+
+/// The default [`MoverCtx::world_bounds`]: the brush's derived bounds with
+/// the table's transform.
+pub fn brush_world_bounds(world: &World, solver: &dyn Solver, table: &MoverTable, brush: Handle) -> [f64; 6] {
+    match world.brushes.record(brush) {
+        Some(rec) => world_bounds(rec, solver, table.runtime(brush).as_ref()),
+        None => [0.0; 6],
+    }
+}
+
+/// `_unit_direction(brush.get('direction', [0, 1, 0]))`.
+pub fn authored_direction(rec: &Map) -> [f64; 3] {
+    unit_direction(vec3_of(rec.get("direction"), [0.0, 1.0, 0.0]))
+}

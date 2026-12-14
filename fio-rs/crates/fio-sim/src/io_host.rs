@@ -1,0 +1,756 @@
+//! The live session as the Entity I/O system and the triggers see it:
+//! [`Host`] implements `fio_logic::IoHost` and `fio_logic::TriggerHost`
+//! over the authoritative `World`, the session's entity index, the write
+//! log, the player and the gameplay state.
+//!
+//! Python reference: the `logic` object the handlers of
+//! `editor/io_handlers.py` receive (`door_open` ... `door_toggle`,
+//! `mover_open` ... `mover_stop_path`, `trigger_teleport`,
+//! `trigger_touch_test`, `levelchanger_changelevel`), `editor/io_system.py`'s
+//! finders, and the world-facing half of `engine/logic_triggers.py`
+//! (`_use_centre`, `brush_aabb_bounds`, `_going_its_way`, the teleport
+//! action, the activator lists).
+//!
+//! Every runtime write to an authored record goes through
+//! [`Host::props_mut`], which opens a write-log transaction; `touch`
+//! commits it (columns, journal), so Stop restores the authored world and
+//! the collision grid and mover table hear of the change through the brush
+//! journal.
+//!
+//! Inputs that belong to systems this crate has not ported (sounds,
+//! effects, props, portals, cameras, gravity volumes, spawners, shakes,
+//! decals, light paths) are accepted and counted in
+//! [`GameState::unported_inputs`]; they do nothing.
+
+use std::collections::BTreeSet;
+
+use fio_geometry::placement::{authored_box, world_bounds, world_box};
+use fio_geometry::py::{py_float, py_str};
+use fio_geometry::GeoCache;
+use fio_json::{Map, Value};
+use fio_logic::groups::GroupScene;
+use fio_logic::index::{SceneEntity, TargetIndex};
+use fio_logic::manager::{HostInput, IoHost, IoManager};
+use fio_logic::store::LogicStateMut;
+use fio_logic::triggers::{ActorCategory, Contact, PlayerView, TriggerHost, TriggerKey};
+use fio_logic::{EntityKind, EntityRef, OutputConnection, StoreRegistry};
+use fio_math::DVec3;
+use fio_physics::{Ground, MoverRuntime, Player};
+use fio_world::journal::{Cursor, Drained};
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::index::EntityIndex;
+use crate::interact::Interaction;
+use crate::movers::{self, MoverCtx, MoverTable, PathNodeView, CLOSED, CLOSING, OPEN, OPENING, STOPPED};
+use crate::writes::WriteLog;
+
+/// A level change the session asked for (`LevelChanger.change_level` /
+/// `logic.request_level_change`): the embedding application carries it out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelChange {
+    /// `maps/...json`, or `None` for a generated level.
+    pub target_map: Option<String>,
+    pub destination_spawn: String,
+    pub generate: bool,
+}
+
+/// Gameplay state owned by the session besides the player and the grid.
+#[derive(Debug, Default)]
+pub struct GameState {
+    /// Movers and doors (`logic.mover_runtime`).
+    pub movers: MoverTable,
+    /// Use-key interaction and the HUD line (`logic.interaction_runtime`).
+    pub interaction: Interaction,
+    /// `player_runtime.collected_keys`.
+    pub collected_keys: BTreeSet<String>,
+    /// The table's cursor on the brush journal.
+    pub(crate) brush_cursor: Option<Cursor>,
+    /// `collision_runtime._dirty`.
+    pub collision_dirty: bool,
+    /// The latest level change asked for, until the application takes it.
+    pub level_change: Option<LevelChange>,
+    /// Damage dealt to the player by triggers, awaiting the system that
+    /// owns the player's health (`_apply_player_damage`).
+    pub pending_player_damage: Vec<i64>,
+    /// `game_state.queue_console_command`.
+    pub console_commands: Vec<String>,
+    /// How many inputs of unported systems were delivered (and dropped).
+    pub unported_inputs: u64,
+    /// `debug_log` lines, when a caller wants them (`Some`).
+    pub log: Option<Vec<(String, String)>>,
+    /// The player was moved by a teleport this tick
+    /// (`portal_runtime.note_player_teleported`).
+    pub player_teleported: bool,
+}
+
+/// Everything the I/O handlers and triggers may touch, borrowed for one
+/// phase of a tick.
+pub struct Host<'a> {
+    pub world: &'a mut World,
+    pub index: &'a mut EntityIndex,
+    pub writes: &'a mut WriteLog,
+    pub player: &'a mut Player,
+    pub state: &'a mut GameState,
+    pub solver: &'a GeoCache,
+}
+
+fn truthy(m: &Map, k: &str) -> bool {
+    m.get(k).is_some_and(Value::truthy)
+}
+
+impl<'a> Host<'a> {
+    pub fn brush_ref(&mut self, h: Handle) -> EntityRef {
+        self.index.brush(h)
+    }
+    pub fn thing_ref(&mut self, h: Handle) -> EntityRef {
+        self.index.thing(h)
+    }
+    fn brush_rec(&self, h: Handle) -> Option<&Map> {
+        self.world.brushes.record(h)
+    }
+
+    /// `brush_placement.world_bounds(brush)` now.
+    pub fn brush_world_bounds(&self, h: Handle) -> [f64; 6] {
+        movers::brush_world_bounds(self.world, self.solver, &self.state.movers, h)
+    }
+
+    /// `MoverTable.position_of(brush)`: its row's position, or its authored
+    /// centre.
+    pub fn position_of(&self, h: Handle) -> [f64; 3] {
+        if let Some(p) = self.state.movers.position_of(h) {
+            return p;
+        }
+        match self.brush_rec(h) {
+            Some(rec) => {
+                let b = authored_box(rec, self.solver);
+                [b[0], b[1], b[2]]
+            }
+            None => [0.0; 3],
+        }
+    }
+
+    /// `table.sync()`: the rows of every brush the journal names re-read
+    /// their brush.
+    pub fn sync_movers(&mut self) {
+        let Some(cursor) = self.state.brush_cursor else { return };
+        match self.world.drain_brushes(cursor) {
+            Drained::Rows(rows) => {
+                for (slot, _) in rows {
+                    let Some(r) = self.world.brushes.slot_row(slot) else { continue };
+                    let h = self.world.brushes.handle(r);
+                    self.state.movers.resync(self.world, self.solver, h);
+                }
+            }
+            Drained::Overflow => {
+                for r in 0..self.world.brushes.len() {
+                    let h = self.world.brushes.handle(r);
+                    self.state.movers.resync(self.world, self.solver, h);
+                }
+            }
+        }
+    }
+
+    /// Commit every write still open (a phase of the tick is over).
+    pub fn flush(&mut self) {
+        if self.writes.has_pending() {
+            self.writes.flush(self.world);
+        }
+    }
+
+    fn path_node_view(&self, name: &str) -> Option<PathNodeView> {
+        let h = self.index.find_path_node(self.world, name)?;
+        let r = self.world.things.row(h)?;
+        let p = &self.world.things.props[r];
+        let speed = match p.get("speed") {
+            None => 1.0,
+            Some(v) => py_float(v).map(|s| f64::max(0.01, s)).unwrap_or(1.0),
+        };
+        let wait_time = match p.get("wait_time") {
+            None => 0.0,
+            Some(v) => py_float(v).map(|s| f64::max(0.0, s)).unwrap_or(0.0),
+        };
+        let next = match p.get("next_node") {
+            Some(v) if v.truthy() => py_str(v).trim().to_string(),
+            _ => String::new(),
+        };
+        Some(PathNodeView { thing: h, pos: self.world.things.pos[r].to_array(), speed, wait_time, next })
+    }
+
+    fn set_brush(&mut self, h: Handle, key: &str, v: Value) {
+        self.writes.begin(self.world, ObjectRef::Brush(h), false);
+        if let Some(rec) = self.world.brush_record_mut(h) {
+            rec.insert(key, v);
+        }
+    }
+
+    /// Put the player at a PathNode (`trigger_teleport`, the teleport
+    /// action): `pos = glm.vec3(node.pos)`, velocity zeroed.
+    fn teleport_player(&mut self, node: &str) -> bool {
+        let Some(n) = self.path_node_view(node) else { return false };
+        self.player.pos.x = n.pos[0] as f32;
+        self.player.pos.y = n.pos[1] as f32;
+        self.player.pos.z = n.pos[2] as f32;
+        self.player.velocity.x = 0.0;
+        self.player.velocity.y = 0.0;
+        self.player.velocity.z = 0.0;
+        self.state.player_teleported = true;
+        true
+    }
+}
+
+impl<'a> IoHost for Host<'a> {
+    fn find_by_name(&self, name: &str) -> Option<EntityRef> {
+        self.index.find_by_name(name)
+    }
+    fn find_by_id(&self, id: &str) -> Option<EntityRef> {
+        self.index.find_by_id(id)
+    }
+    fn find_group(&self, name: &str, group_id: &str) -> Option<Vec<EntityRef>> {
+        let brushes = self.index.brush_list(self.world);
+        let things = self.index.thing_list(self.world);
+        GroupScene { visgroups: &self.index.visgroups, brushes: &brushes, things: &things }.resolve(name, group_id)
+    }
+    fn kind(&self, e: EntityRef) -> Option<EntityKind> {
+        self.index.kind(self.world, e)
+    }
+    fn props(&self, e: EntityRef) -> Option<&Map> {
+        self.index.props(self.world, e)
+    }
+    fn props_mut(&mut self, e: EntityRef) -> Option<&mut Map> {
+        let o = self.index.object(e)?;
+        self.writes.begin(self.world, o, false);
+        match o {
+            ObjectRef::Brush(h) => self.world.brush_record_mut(h),
+            ObjectRef::Thing(h) => self.world.thing_props_mut(h),
+        }
+    }
+    fn solid_tool_kind(&self, e: EntityRef) -> Option<&'static str> {
+        let h = self.index.brush_handle(e)?;
+        fio_geometry::kinds::solid_tool_kind(self.world.brushes.record(h)?)
+    }
+    fn connections(&self, e: EntityRef) -> &[OutputConnection] {
+        self.index.connections(e)
+    }
+    fn connections_mut(&mut self, e: EntityRef) -> Option<&mut Vec<OutputConnection>> {
+        self.index.connections_mut(e)
+    }
+    fn logic_state(&mut self, e: EntityRef) -> Option<LogicStateMut<'_>> {
+        self.index.logic_state(self.world, e)
+    }
+    fn store_registry(&mut self) -> Option<&mut StoreRegistry> {
+        Some(&mut self.index.registry)
+    }
+    fn touch(&mut self, e: EntityRef) {
+        if let Some(o) = self.index.object(e) {
+            self.writes.flush_one(self.world, o);
+        }
+    }
+    fn mark_collision_dirty(&mut self) {
+        self.state.collision_dirty = true;
+    }
+    fn log(&mut self, category: &str, message: &str) {
+        if let Some(log) = self.state.log.as_mut() {
+            log.push((category.to_string(), message.to_string()));
+        }
+    }
+    fn queue_console_command(&mut self, command: &str) {
+        self.state.console_commands.push(command.to_string());
+    }
+    fn count_incoming_connections(&self, target_name: &str, target_id: &str, input_name: &str) -> usize {
+        // A LogicGate's expected inputs: rare, so the reverse index is built
+        // when asked rather than kept current.
+        let brushes: Vec<SceneEntity<'_>> = self
+            .index
+            .brush_list(self.world)
+            .into_iter()
+            .map(|(e, props)| SceneEntity {
+                entity: e,
+                kind: EntityKind::Brush,
+                props,
+                connections: self.index.connections(e),
+                solid_tool: fio_geometry::kinds::solid_tool_kind(props),
+            })
+            .collect();
+        let things: Vec<SceneEntity<'_>> = self
+            .index
+            .thing_list(self.world)
+            .into_iter()
+            .map(|(e, props)| SceneEntity {
+                entity: e,
+                kind: EntityKind::Thing,
+                props,
+                connections: self.index.connections(e),
+                solid_tool: None,
+            })
+            .collect();
+        TargetIndex::build(&brushes, &things).count_incoming_connections(target_name, target_id, input_name)
+    }
+    fn player_inside_trigger(&self, e: EntityRef) -> Option<bool> {
+        let h = self.index.brush_handle(e)?;
+        let b = self.brush_world_bounds(h);
+        let p = self.player.pos;
+        let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
+        Some(b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5])
+    }
+
+    fn handle_input(&mut self, io: &mut IoManager, call: &HostInput<'_>) -> Result<(), String> {
+        let target = call.target;
+        match (call.entity_type, call.input) {
+            ("door", input) => {
+                let Some(h) = self.index.brush_handle(target) else { return Ok(()) };
+                let mut cx = Cx { io, host: self };
+                match input {
+                    "open" => door_open(&mut cx, h),
+                    "close" => door_close(&mut cx, h),
+                    "toggle" => door_toggle(&mut cx, h),
+                    "stop" => {
+                        if let Some(row) = cx.host.state.movers.door_row(h) {
+                            let d = &cx.host.state.movers.doors[row];
+                            if d.has_state && (d.code == OPENING || d.code == CLOSING) {
+                                cx.host.state.movers.set_door_code(row, STOPPED);
+                            }
+                        }
+                    }
+                    "reverse" => door_reverse(&mut cx, h),
+                    _ => {}
+                }
+                Ok(())
+            }
+            ("mover", input) => {
+                let Some(h) = self.index.brush_handle(target) else { return Ok(()) };
+                self.mover_input(h, input, call.parameter);
+                Ok(())
+            }
+            ("trigger", "teleport") => {
+                let node = if !call.parameter.is_empty() {
+                    call.parameter.to_string()
+                } else {
+                    match self.props(target).and_then(|p| p.get("target_node")) {
+                        Some(v) => py_str(v),
+                        None => String::new(),
+                    }
+                };
+                if self.teleport_player(&node) {
+                    io.fire_output(self, target, "OnTeleport", None, None);
+                }
+                Ok(())
+            }
+            ("levelchanger", "changelevel") | ("levelchanger", "trigger") => {
+                if let Some(p) = self.props(target) {
+                    let change = level_change(p, call.parameter);
+                    if change.generate || change.target_map.is_some() {
+                        self.state.level_change = Some(change);
+                    }
+                }
+                Ok(())
+            }
+            _ => {
+                self.state.unported_inputs += 1;
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `LevelChanger.map_path(target)`.
+pub fn map_path(target: &str) -> Option<String> {
+    let mut t = target.trim().replace('\\', "/");
+    if t.is_empty() {
+        return None;
+    }
+    if !t.to_lowercase().ends_with(".json") {
+        t.push_str(".json");
+    }
+    if !t.starts_with("maps/") {
+        t = format!("maps/{t}");
+    }
+    // posixpath.normpath
+    let absolute = t.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in t.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|p| *p != "..") {
+                    parts.pop();
+                } else if !absolute {
+                    parts.push("..");
+                }
+            }
+            p => parts.push(p),
+        }
+    }
+    let mut norm = parts.join("/");
+    if absolute {
+        norm.insert(0, '/');
+    }
+    if norm.is_empty() {
+        norm.push('.');
+    }
+    norm.starts_with("maps/").then_some(norm)
+}
+
+/// `LevelChanger.destination(parameter)` / `generates_level(parameter)`.
+pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
+    let generate = truthy(props, "generate_level") && parameter.trim().is_empty();
+    let authored = map_path(&props.get("target_map").map(py_str).unwrap_or_default());
+    let target = if !parameter.trim().is_empty() { map_path(parameter) } else { authored.clone() };
+    let mut spawn = String::new();
+    if target.is_some() && target == authored {
+        if let Some(v) = props.get("destination_spawn").filter(|v| v.truthy()) {
+            spawn = py_str(v);
+        }
+    }
+    if generate {
+        return LevelChange { target_map: None, destination_spawn: String::new(), generate: true };
+    }
+    LevelChange { target_map: target, destination_spawn: spawn, generate: false }
+}
+
+impl<'a> Host<'a> {
+    /// The mover inputs of `editor/io_handlers.py` that reach the table.
+    fn mover_input(&mut self, h: Handle, input: &str, parameter: &str) {
+        let row = self.state.movers.mover_row(h);
+        let state_row = row.filter(|&r| self.state.movers.movers[r].has_state);
+        match input {
+            "open" | "close" => {
+                self.set_brush(h, "start_on", Value::Bool(true));
+                if let Some(r) = state_row {
+                    self.state.movers.movers[r].forward = input == "open";
+                }
+            }
+            "setposition" => {
+                if let (Some(v), Some(r)) = (fio_logic::handlers::finite(parameter), state_row) {
+                    self.state.movers.movers[r].progress = f64::max(0.0, f64::min(1.0, v));
+                }
+            }
+            "reverse" => {
+                if let Some(r) = state_row {
+                    let m = &mut self.state.movers.movers[r];
+                    m.forward = !m.forward;
+                }
+            }
+            "followpath" => {
+                let target = if !parameter.is_empty() {
+                    parameter.to_string()
+                } else {
+                    match self.brush_rec(h).and_then(|r| r.get("path_target")) {
+                        Some(v) if v.truthy() => py_str(v),
+                        _ => return,
+                    }
+                };
+                self.set_brush(h, "path_target", Value::Str(target.clone()));
+                self.set_brush(h, "start_on", Value::Bool(true));
+                if self.state.movers.path_state(h).is_none() {
+                    let origin = self.position_of(h);
+                    self.state.movers.start_path(h, target, origin, false);
+                }
+                self.state.movers.drop_mover_state(h);
+            }
+            "movetopathnode" => {
+                let target = if !parameter.is_empty() {
+                    parameter.to_string()
+                } else {
+                    match self.brush_rec(h).and_then(|r| r.get("path_target")) {
+                        Some(v) if v.truthy() => py_str(v),
+                        _ => return,
+                    }
+                };
+                if self.index.find_path_node(self.world, &target).is_none() {
+                    return;
+                }
+                self.set_brush(h, "start_on", Value::Bool(true));
+                self.writes.flush_one(self.world, ObjectRef::Brush(h));
+                let origin = self.position_of(h);
+                self.state.movers.start_path(h, target, origin, true);
+                self.state.movers.drop_mover_state(h);
+            }
+            "stoppath" => self.state.movers.stop_path(h),
+            _ => {}
+        }
+    }
+}
+
+// -- door inputs (they fire outputs, so they run over the I/O pair) -----------
+
+fn door_state_code(cx: &mut Cx<'_, '_>, h: Handle, create: bool) -> Option<u8> {
+    let t = &mut cx.host.state.movers;
+    match t.door_row(h) {
+        Some(row) => {
+            let d = &mut t.doors[row];
+            if !d.has_state {
+                if !create {
+                    return None;
+                }
+                // A state deleted and made again: the plain dict's values.
+                d.has_state = true;
+                d.progress = 0.0;
+                d.code = CLOSED;
+                d.open_timer = 0.0;
+                d.speed = 128.0;
+                d.distance = 128.0;
+                d.raw_direction = None;
+                d.dir_valid = false;
+                d.swing_side = 0.0;
+                d.swing_now = 0.0;
+            }
+            Some(d.code)
+        }
+        None => {
+            if create {
+                t.fallback_doors.entry(h).or_insert(movers::FallbackDoor {
+                    progress: 0.0,
+                    code: CLOSED,
+                    open_timer: 0.0,
+                });
+            }
+            t.fallback_doors.get(&h).map(|f| f.code)
+        }
+    }
+}
+
+fn set_door_state(cx: &mut Cx<'_, '_>, h: Handle, code: u8) {
+    let t = &mut cx.host.state.movers;
+    match t.door_row(h) {
+        Some(row) => t.set_door_code(row, code),
+        None => {
+            if let Some(f) = t.fallback_doors.get_mut(&h) {
+                f.code = code;
+            }
+        }
+    }
+}
+
+fn door_open(cx: &mut Cx<'_, '_>, h: Handle) {
+    let Some(code) = door_state_code(cx, h, true) else { return };
+    if code == CLOSED || code == CLOSING || code == STOPPED {
+        if let Some(row) = cx.host.state.movers.door_row(h) {
+            movers::aim_door_swing(cx, row, None);
+        }
+        set_door_state(cx, h, OPENING);
+        cx.fire_brush(h, "OnOpen", None);
+    }
+}
+
+fn door_close(cx: &mut Cx<'_, '_>, h: Handle) {
+    let Some(code) = door_state_code(cx, h, false) else { return };
+    if code == OPEN || code == OPENING || code == STOPPED {
+        set_door_state(cx, h, CLOSING);
+        cx.fire_brush(h, "OnClose", None);
+    }
+}
+
+fn door_toggle(cx: &mut Cx<'_, '_>, h: Handle) {
+    match door_state_code(cx, h, false) {
+        Some(CLOSED) => door_open(cx, h),
+        Some(OPEN) => door_close(cx, h),
+        Some(_) => {}
+        None => door_open(cx, h),
+    }
+}
+
+fn door_reverse(cx: &mut Cx<'_, '_>, h: Handle) {
+    let Some(code) = door_state_code(cx, h, false) else { return };
+    match code {
+        OPENING => door_close(cx, h),
+        CLOSING => door_open(cx, h),
+        STOPPED => {
+            let t = &cx.host.state.movers;
+            let progress = match t.door_row(h) {
+                Some(row) => t.doors[row].progress,
+                None => t.fallback_doors.get(&h).map(|f| f.progress).unwrap_or(0.0),
+            };
+            if progress >= 0.5 {
+                door_close(cx, h)
+            } else {
+                door_open(cx, h)
+            }
+        }
+        _ => door_toggle(cx, h),
+    }
+}
+
+// -- triggers ---------------------------------------------------------------
+
+impl<'a> TriggerHost for Host<'a> {
+    fn player(&self) -> Option<PlayerView> {
+        let p = &self.player;
+        Some(PlayerView {
+            entity: None,
+            pos: [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64],
+            angle: p.angle,
+            flat_forward: None,
+        })
+    }
+    fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
+        self.actors("propphysics")
+    }
+    fn monsters(&self) -> Vec<(EntityRef, [f64; 3])> {
+        self.actors("monster")
+    }
+    fn trigger_bounds(&self, e: EntityRef) -> [f64; 6] {
+        let Some(h) = self.index.brush_handle(e) else { return [0.0; 6] };
+        let Some(rec) = self.brush_rec(h) else { return [0.0; 6] };
+        let rt = self.state.movers.runtime(h);
+        fio_physics::grid::aabb_of(&world_box(rec, self.solver, rt.as_ref()))
+    }
+    fn use_centre(&self, e: EntityRef) -> [f64; 3] {
+        let Some(h) = self.index.brush_handle(e) else { return [0.0; 3] };
+        let Some(rec) = self.brush_rec(h) else { return [0.0; 3] };
+        if truthy(rec, "is_mover") || truthy(rec, "is_door") || truthy(rec, "is_physics") {
+            let b = world_bounds(rec, self.solver, self.state.movers.runtime(h).as_ref());
+            return [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+        }
+        match rec.get("pos").and_then(Value::as_array) {
+            Some(a) if a.len() >= 3 => [
+                py_float(&a[0]).unwrap_or(0.0),
+                py_float(&a[1]).unwrap_or(0.0),
+                py_float(&a[2]).unwrap_or(0.0),
+            ],
+            _ => [0.0; 3],
+        }
+    }
+    /// `dolly_zoom.heads_its_way(brush, velocity, angle)`.
+    fn going_its_way(&self, e: EntityRef) -> bool {
+        let Some(rec) = self.props(e) else { return true };
+        if !truthy(rec, "dolly_zoom") {
+            return true;
+        }
+        let word = match rec.get("dolly_direction") {
+            Some(v) if v.truthy() => py_str(v).trim().to_lowercase(),
+            _ => "auto".to_string(),
+        };
+        let (axis, sign) = match word.as_str() {
+            "east" => (0, 1.0),
+            "west" => (0, -1.0),
+            "north" => (2, 1.0),
+            "south" => (2, -1.0),
+            _ => return true,
+        };
+        let v = self.player.velocity;
+        let moving = [v.x as f64, v.y as f64, v.z as f64][axis] * sign;
+        if moving.abs() >= 20.0 {
+            return moving > 0.0;
+        }
+        let angle = self.player.angle;
+        let facing = [angle.sin(), 0.0, angle.cos()][axis] * sign;
+        facing > 0.0
+    }
+    fn teleport(&mut self, _trigger: EntityRef, node: &str, activator: Contact) -> bool {
+        match (activator.category, activator.entity) {
+            (ActorCategory::Player, _) | (_, None) => self.teleport_player(node),
+            (_, Some(e)) => {
+                let Some(n) = self.path_node_view(node) else { return false };
+                let Some(h) = self.index.thing_handle(e) else { return false };
+                // `activator.pos = [dest.x, dest.y, dest.z]`: through glm.vec3.
+                let dest = DVec3::new(n.pos[0] as f32 as f64, n.pos[1] as f32 as f64, n.pos[2] as f32 as f64);
+                self.writes.set_thing_pos(self.world, h, dest, false);
+                true
+            }
+        }
+    }
+    fn apply_player_damage(&mut self, damage: i64) {
+        self.state.pending_player_damage.push(damage);
+    }
+    fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
+        if is_default {
+            self.state.interaction.hint(crate::interact::Hint::Trigger, prompt, None);
+        } else {
+            self.state.interaction.set_message(prompt);
+        }
+    }
+    fn begin_dolly(&mut self, _key: &TriggerKey, _trigger: EntityRef) {}
+}
+
+impl<'a> Host<'a> {
+    fn actors(&self, kind: &str) -> Vec<(EntityRef, [f64; 3])> {
+        let t = &self.world.things;
+        (0..t.len())
+            .filter(|&r| &*t.kind[r] == kind && !truthy(&t.props[r], "disabled"))
+            .filter_map(|r| {
+                let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
+                Some((e, t.pos[r].to_array()))
+            })
+            .collect()
+    }
+}
+
+// -- the I/O pair -------------------------------------------------------------
+
+/// The I/O manager and its host together: what a system that fires outputs
+/// while it works needs (the mover table's tick, interaction).
+pub struct Cx<'c, 'a> {
+    pub io: &'c mut IoManager,
+    pub host: &'c mut Host<'a>,
+}
+
+impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
+    fn table(&mut self) -> &mut MoverTable {
+        &mut self.host.state.movers
+    }
+    fn fire_brush(&mut self, brush: Handle, output: &'static str, value: Option<&str>) {
+        let e = self.host.index.brush(brush);
+        self.io.fire_output(self.host, e, output, value, None);
+    }
+    fn fire_thing(&mut self, thing: Handle, output: &'static str, value: Option<&str>) {
+        let e = self.host.index.thing(thing);
+        self.io.fire_output(self.host, e, output, value, None);
+    }
+    fn sync_table(&mut self) {
+        self.host.sync_movers();
+    }
+    fn ground(&self) -> Option<Handle> {
+        match self.host.player.ground_object {
+            Some(Ground::Brush(h)) => Some(h),
+            _ => None,
+        }
+    }
+    fn carry_player(&mut self, d: [f64; 3]) {
+        let p = &mut self.host.player.pos;
+        p.x += d[0] as f32;
+        p.y += d[1] as f32;
+        p.z += d[2] as f32;
+    }
+    fn player_boxes(&self, out: &mut Vec<([f64; 3], [f64; 3], Option<Handle>)>) {
+        let p = &*self.host.player;
+        if !p.physics_enabled {
+            return;
+        }
+        let (pos, half) = (p.pos, p.half);
+        // `float(pos.x - half.x)`: f32 arithmetic.
+        out.push((
+            [(pos.x - half.x) as f64, (pos.y - half.y) as f64, (pos.z - half.z) as f64],
+            [(pos.x + half.x) as f64, (pos.y + half.y) as f64, (pos.z + half.z) as f64],
+            self.ground(),
+        ));
+    }
+    fn player_pos(&self) -> Option<[f64; 3]> {
+        let p = self.host.player.pos;
+        Some([p.x as f64, p.y as f64, p.z as f64])
+    }
+    fn path_node(&self, name: &str) -> Option<PathNodeView> {
+        self.host.path_node_view(name)
+    }
+    fn brush_direction(&self, brush: Handle) -> [f64; 3] {
+        self.host.brush_rec(brush).map(movers::authored_direction).unwrap_or([0.0, 1.0, 0.0])
+    }
+    fn brush_speed(&self, brush: Handle) -> f64 {
+        self.host.brush_rec(brush).and_then(|r| r.get("speed")).and_then(py_float).unwrap_or(64.0)
+    }
+    fn brush_name(&self, brush: Handle) -> String {
+        self.host.brush_rec(brush).and_then(|r| r.get("name")).map(py_str).unwrap_or_default()
+    }
+    fn world_bounds(&self, brush: Handle) -> [f64; 6] {
+        self.host.brush_world_bounds(brush)
+    }
+    fn clear_start_on(&mut self, brush: Handle) {
+        self.host.set_brush(brush, "start_on", Value::Bool(false));
+        self.host.writes.flush_one(self.host.world, ObjectRef::Brush(brush));
+    }
+    fn door_barred(&self, brush: Handle) -> bool {
+        self.host.brush_rec(brush).is_some_and(|r| truthy(r, "door_locked") || truthy(r, "door_needs_key"))
+    }
+    fn log(&mut self, category: &str, message: &str) {
+        IoHost::log(self.host, category, message);
+    }
+}

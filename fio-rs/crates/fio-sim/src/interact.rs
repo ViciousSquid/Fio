@@ -1,0 +1,249 @@
+//! Use-key interaction local to the player: doors, LevelChangers, the HUD
+//! line and its one-time hints.
+//!
+//! Python reference: `engine/logic_interaction.py` (`LogicInteraction.handle`,
+//! `hint`, `_advance_hints`, `reset_hints`, `facing_levelchanger_row`) and
+//! `engine/logic_world.py::refresh_levelchanger_table`.
+//!
+//! The door reach test reads each door's authored `pos` / `size` from the
+//! mover table's rows (copied at Play start, refreshed by the journal), in
+//! door order, first match winning, exactly as the Python loop does; the
+//! brush record is read only for the one door found.
+
+use fio_geometry::py::{py_float, py_str};
+use fio_json::Value;
+use fio_logic::EntityRef;
+use fio_world::{Handle, World};
+
+use crate::index::EntityIndex;
+use crate::io_host::{level_change, Cx, LevelChange};
+use crate::movers::{self, MoverCtx, CLOSED};
+
+/// `reach_distance`.
+pub const REACH_DISTANCE: f64 = 80.0;
+
+/// The one-time how-to prompts (`LogicInteraction.HINTS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hint {
+    Drop = 1,
+    Door = 2,
+    Trigger = 4,
+}
+
+/// `level_complete_ui`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelCompleteUi {
+    pub change: LevelChange,
+    pub title: &'static str,
+    pub button_text: &'static str,
+}
+
+/// `LogicInteraction`'s state.
+#[derive(Debug, Default)]
+pub struct Interaction {
+    /// `current_hud_message`.
+    pub hud_message: String,
+    /// `current_hud_key_name`.
+    pub hud_key_name: Option<String>,
+    /// `level_complete_ui`: while set, the player's input is frozen.
+    pub level_complete_ui: Option<LevelCompleteUi>,
+    hints_done: u8,
+    hints_before: u8,
+    hints_now: u8,
+    /// The LevelChanger table (`levelchanger_centres` / `_radii` /
+    /// `_eligible`), float32 as NumPy packs it.
+    lc_things: Vec<Handle>,
+    lc_centres: Vec<[f32; 3]>,
+    lc_radii: Vec<f32>,
+    lc_eligible: Vec<bool>,
+}
+
+impl Interaction {
+    /// `reset_hints()`.
+    pub fn reset_hints(&mut self) {
+        self.hints_done = 0;
+        self.hints_before = 0;
+        self.hints_now = 0;
+    }
+
+    /// `hint(kind, text, key_name)`: shown unless the hint has had its one
+    /// showing this session.
+    pub fn hint(&mut self, kind: Hint, text: &str, key_name: Option<&str>) -> bool {
+        if self.hints_done & kind as u8 != 0 {
+            return false;
+        }
+        self.hints_now |= kind as u8;
+        self.set_message(text);
+        if let Some(k) = key_name {
+            self.hud_key_name = Some(k.to_string());
+        }
+        true
+    }
+
+    /// `current_hud_message = text` (the buffer is reused).
+    pub fn set_message(&mut self, text: &str) {
+        self.hud_message.clear();
+        self.hud_message.push_str(text);
+    }
+
+    fn advance_hints(&mut self) {
+        self.hints_done |= self.hints_before & !self.hints_now;
+        self.hints_before = self.hints_now;
+        self.hints_now = 0;
+    }
+
+    /// `refresh_levelchanger_table()`.
+    pub fn refresh_levelchangers(&mut self, world: &World, index: &EntityIndex) {
+        self.lc_things.clear();
+        self.lc_centres.clear();
+        self.lc_radii.clear();
+        self.lc_eligible.clear();
+        for &e in &index.levelchangers {
+            let Some(h) = index.thing_handle(e) else { continue };
+            let Some(r) = world.things.row(h) else { continue };
+            let p = &world.things.props[r];
+            let c = world.things.pos[r].to_array();
+            self.lc_things.push(h);
+            self.lc_centres.push([c[0] as f32, c[1] as f32, c[2] as f32]);
+            self.lc_radii.push(p.get("radius").and_then(py_float).unwrap_or(128.0) as f32);
+            let disabled = p.get("disabled").is_some_and(Value::truthy);
+            let usable = p.get("usable").map(Value::truthy).unwrap_or(true);
+            self.lc_eligible.push(!disabled && usable);
+        }
+    }
+
+    /// `facing_levelchanger_row(centres, radii, eligible, pos, angle)`.
+    pub fn facing_levelchanger_row(&self, pos: [f64; 3], angle: f64) -> Option<usize> {
+        if self.lc_centres.is_empty() {
+            return None;
+        }
+        let (fx, fz) = (angle.sin(), angle.cos());
+        for row in 0..self.lc_centres.len() {
+            if !self.lc_eligible[row] {
+                continue;
+            }
+            let c = self.lc_centres[row];
+            let (ox, oy, oz) = (c[0] as f64 - pos[0], c[1] as f64 - pos[1], c[2] as f64 - pos[2]);
+            let distance_sq = ox * ox + oy * oy + oz * oz;
+            let r = self.lc_radii[row] as f64;
+            if distance_sq >= r * r {
+                continue;
+            }
+            let forward_dot = ox * fx + oz * fz;
+            if forward_dot > 0.0 && forward_dot * forward_dot > 0.25 * distance_sq {
+                return Some(row);
+            }
+        }
+        None
+    }
+}
+
+/// `LogicInteraction.handle(use_key_pressed)`.
+pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
+    {
+        let it = &mut cx.host.state.interaction;
+        it.hud_message.clear();
+        it.hud_key_name = None;
+        it.advance_hints();
+    }
+    let p = cx.host.player.pos;
+    let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
+
+    // The first door in reach, in door order.
+    let mut found: Option<(usize, Handle)> = None;
+    for (row, d) in cx.host.state.movers.doors.iter().enumerate() {
+        let (pos, size) = (d.reach_pos, d.reach_size);
+        let dx = (pos[0] - px).abs();
+        let dy = (pos[1] - py).abs();
+        let dz = (pos[2] - pz).abs();
+        if dx < size[0] / 2.0 + REACH_DISTANCE && dz < size[2] / 2.0 + REACH_DISTANCE && dy < size[1] / 2.0 + 64.0 {
+            found = Some((row, d.handle));
+            break;
+        }
+    }
+
+    let mut door_consumed_use = false;
+    if let Some((row, brush)) = found {
+        let d = &cx.host.state.movers.doors[row];
+        let closed = !d.has_state || d.code == CLOSED;
+        if closed {
+            let rec = cx.host.world.brushes.record(brush);
+            let get = |k: &str| rec.and_then(|r| r.get(k)).is_some_and(Value::truthy);
+            let auto_open = get("door_auto_open");
+            let is_locked = get("door_locked");
+            let needs_key = get("door_needs_key");
+            if auto_open {
+                if !is_locked && !needs_key {
+                    movers::trigger_door_open(cx, brush, None);
+                }
+            } else if is_locked {
+                // A locked door says nothing to a player beside it; one
+                // that also takes a key says it is locked.
+                if needs_key {
+                    cx.host.state.interaction.set_message("Locked");
+                }
+                if use_key_pressed {
+                    cx.fire_brush(brush, "OnLockedUse", None);
+                }
+                door_consumed_use = use_key_pressed;
+            } else if needs_key {
+                let key_name = rec.and_then(|r| r.get("door_key_name")).map(py_str).unwrap_or_default();
+                let key = (!key_name.is_empty()).then_some(key_name.as_str());
+                if cx.host.state.collected_keys.contains(&key_name) {
+                    cx.host.state.interaction.hint(Hint::Door, "[E] Use", key);
+                    if use_key_pressed {
+                        movers::trigger_door_open(cx, brush, None);
+                        door_consumed_use = true;
+                    }
+                } else {
+                    let it = &mut cx.host.state.interaction;
+                    it.set_message("Need");
+                    it.hud_key_name = key.map(str::to_string);
+                }
+            } else {
+                cx.host.state.interaction.hint(Hint::Door, "[E] Open", None);
+                if use_key_pressed {
+                    movers::trigger_door_open(cx, brush, None);
+                    door_consumed_use = true;
+                }
+            }
+        }
+    }
+
+    if door_consumed_use || cx.host.index.levelchangers.is_empty() {
+        return;
+    }
+    if cx.host.state.interaction.lc_centres.len() != cx.host.index.levelchangers.len() {
+        let (world, index) = (&*cx.host.world, &*cx.host.index);
+        cx.host.state.interaction.refresh_levelchangers(world, index);
+    }
+    let angle = cx.host.player.angle;
+    let Some(row) = cx.host.state.interaction.facing_levelchanger_row([px, py, pz], angle) else { return };
+    let thing = cx.host.state.interaction.lc_things[row];
+    cx.host.state.interaction.set_message("[E] Complete Level");
+    if use_key_pressed {
+        let change = match cx.host.world.things.row(thing) {
+            Some(r) => {
+                let mut c = level_change(&cx.host.world.things.props[r], "");
+                if c.target_map.is_none() {
+                    c.target_map = Some(String::new());
+                }
+                if c.generate {
+                    c.target_map = Some(String::new());
+                    c.destination_spawn.clear();
+                }
+                c
+            }
+            None => return,
+        };
+        cx.host.state.interaction.level_complete_ui =
+            Some(LevelCompleteUi { change, title: "Complete", button_text: "Continue" });
+        cx.fire_thing(thing, "OnUse", None);
+    }
+}
+
+/// The entity ref of a LevelChanger row (for callers that hold only the
+/// table).
+pub fn levelchanger_entity(index: &EntityIndex, row: usize) -> Option<EntityRef> {
+    index.levelchangers.get(row).copied()
+}
