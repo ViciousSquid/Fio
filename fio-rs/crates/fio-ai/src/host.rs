@@ -143,6 +143,10 @@ pub trait MonsterHost {
     fn noise_events(&self, _max_age: f64) -> Vec<NoiseEvent> {
         Vec::new()
     }
+    /// Whether `get_recent_noise_events(max_age)` is non-empty.
+    fn has_noise(&self, max_age: f64) -> bool {
+        !self.noise_events(max_age).is_empty()
+    }
     /// `time.perf_counter()` (noise stamps are compared against it).
     fn now(&self) -> f64 {
         0.0
@@ -164,6 +168,30 @@ pub trait MonsterHost {
     /// The player's health reached zero this tick: `player_dead = True` and
     /// the session's start fires `OnPlayerDeath`.
     fn player_died(&mut self, _world: &mut World) {}
+    /// `_find_path_node_by_name(name)`: the PathNode the name cache holds
+    /// under `name`. The default scans the things (first PathNode of that
+    /// name); a session answers from its name index.
+    fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
+        if name.is_empty() {
+            return None;
+        }
+        let t = &world.things;
+        (0..t.len()).find(|&r| &*t.kind[r] == PATH_NODE_KIND && &*t.names[r] == name).map(|r| t.handle(r))
+    }
+    /// `world_runtime.find_entity_by_name(name)` for a monster's
+    /// `target_name`: the named entity's position when it has one.
+    fn find_entity_pos(&self, world: &World, name: &str) -> Option<[f64; 3]> {
+        if name.is_empty() {
+            return None;
+        }
+        let t = &world.things;
+        (0..t.len()).find(|&r| &*t.names[r] == name).map(|r| t.pos[r].to_array())
+    }
+    /// `combat_runtime.projectile_damage_owner`: the monster whose
+    /// projectile is being applied now (`MonsterAI._hurt_source`).
+    fn projectile_damage_owner(&self) -> Option<Handle> {
+        None
+    }
     /// `debug_log(category, line)` (only lines that are not behind
     /// `monster_debug_active`).
     fn debug(&mut self, _category: &str, _line: String) {}

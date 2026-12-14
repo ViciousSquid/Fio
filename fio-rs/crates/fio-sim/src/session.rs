@@ -204,6 +204,8 @@ pub struct PlaySession {
     write_log: WriteLog,
     /// Eye before and after the latest tick, for render interpolation.
     prev_eye_pos: [f64; 3],
+    /// Monster AI and the player's health (`crate::monsters`).
+    pub monsters: crate::monsters::Monsters,
 }
 
 impl PlaySession {
@@ -236,6 +238,8 @@ impl PlaySession {
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
+        let mut write_log = WriteLog::default();
+        let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
             player,
             grid,
@@ -249,8 +253,9 @@ impl PlaySession {
             ticks: 0,
             input: InputState::default(),
             pending_actions: VecDeque::new(),
-            write_log: WriteLog::default(),
+            write_log,
             prev_eye_pos: [0.0; 3],
+            monsters,
         };
         s.prev_eye_pos = s.eye_now().pos;
         world.mode = Mode::Play;
@@ -345,6 +350,12 @@ impl PlaySession {
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
         self.input.feed(input);
         self.tick_pending_input(world);
+        // `FioTestSession.step`: the monster AI every other tick, after the
+        // logic tick, with two ticks' worth of time.
+        if (self.ticks - 1) % 2 == 0 {
+            let now = self.ticks as f64 * TICK_DT;
+            self.monsters.step(world, &self.grid, &self.index, &self.player, &mut self.write_log, 2.0 * TICK_DT, now);
+        }
     }
 
     /// Project the world into `frame` as the logic thread does after its
@@ -359,7 +370,7 @@ impl PlaySession {
 
     /// `LogicPlayer.player_health`.
     pub fn player_health(&self) -> f64 {
-        100.0
+        self.monsters.combat.health
     }
 
     /// One fixed tick with an explicit held-key state.

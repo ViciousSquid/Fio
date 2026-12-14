@@ -7,6 +7,7 @@
 
 pub mod index;
 pub mod input;
+pub mod monsters;
 pub mod publish;
 pub mod session;
 pub mod sha256;

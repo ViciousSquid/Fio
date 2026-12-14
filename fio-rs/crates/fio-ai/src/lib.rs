@@ -5,11 +5,17 @@
 //! compile the implementation instead of silently leaving source files
 //! outside the crate.
 
+pub mod ai;
+pub mod alert;
 pub mod constants;
+pub mod doors;
 pub mod facing;
 pub mod host;
+pub mod patrol;
 pub mod projectile;
 pub mod props;
 pub mod rng;
 pub mod state;
 pub mod table;
+
+pub use ai::{Cx, MonsterAi};
