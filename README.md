@@ -12,6 +12,7 @@ This branch:
 Complete rewrite of Fio in the Rust language 
 
 - Experimental work in progress
-- Currently loads maps and has collision
+- Play simulation reproduces the Python engine's `tools/trace_play.py` digest bit for bit on all eight trace maps (`cd fio-rs && cargo run -p fio-diff`)
+- Not yet ported: full renderers, editor UI, GUI screens, stepped rigid bodies, plugins, Android — see `fio-rs/STATUS.md`
 
 > cargo run -p fio-app -- --map ../maps/Office_1970s.json
