@@ -114,6 +114,22 @@ impl World {
         Value::Object(out)
     }
 
+    /// A world holding only the given brush and thing rows (in the order
+    /// given), with every other top-level key of the level: the window a
+    /// streamed map's editor works in (`fio_sim::streaming::edit_view`).
+    /// Costs what it copies, not the size of this world.
+    pub fn subset(&self, brush_rows: &[usize], thing_rows: &[usize]) -> World {
+        let mut w = World::new();
+        w.level_extra = self.level_extra.clone();
+        for &r in brush_rows {
+            w.add_brush(self.brushes.records[r].clone());
+        }
+        for &r in thing_rows {
+            w.add_thing_record(&self.thing_record(r));
+        }
+        w
+    }
+
     fn brushes_value(&self) -> Value {
         Value::Array(self.brushes.records.iter().cloned().map(Value::Object).collect())
     }

@@ -198,6 +198,9 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         .ok_or("fixture has no frames")?;
     let ticks = fixture.get("ticks").and_then(Value::as_f64).unwrap_or(0.0) as u64;
     let mut world = load_world(&workspace_root().join("..").join(&map))?;
+    // A streamed map's editor holds only the records resident around the
+    // PlayerStart (frame 0); Play runs on the whole world.
+    let edit = fio_sim::streaming::edit_view(&world);
     let mut track = Track::new();
 
     // The reference state, rebuilt from the deltas.
@@ -279,7 +282,11 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         }
 
         // -- publish, and fold the frame as trace_play._digest does --
-        PlaySession::publish(&world, session.as_ref(), &mut published);
+        let shown: &World = match (&session, &edit) {
+            (None, Some(e)) => e,
+            _ => &world,
+        };
+        PlaySession::publish(shown, session.as_ref(), &mut published);
         if let Some(s) = session.as_ref() {
             let p = &s.player;
             for v in [
@@ -292,13 +299,13 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 digest.update(&v.to_le_bytes());
             }
         }
-        for i in 0..world.things.len() {
-            let g = world.things.pos[i];
+        for i in 0..shown.things.len() {
+            let g = shown.things.pos[i];
             for v in [g.x, g.y, g.z] {
                 digest.update(&v.to_le_bytes());
             }
-            if &*world.things.kind[i] == "monster" {
-                let props = &world.things.props[i];
+            if &*shown.things.kind[i] == "monster" {
+                let props = &shown.things.props[i];
                 digest.update(
                     &props
                         .get("angle")
@@ -377,24 +384,24 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                 });
             }
         }
-        if world.things.len() != want_count[0] {
+        if shown.things.len() != want_count[0] {
             track.fail("counts", t, || {
                 format!(
                     "things: rust {} python {}",
-                    world.things.len(),
+                    shown.things.len(),
                     want_count[0]
                 )
             });
         }
         for (i, w) in want_things.iter().enumerate().take(want_count[0]) {
             let Some(w) = w else { continue };
-            let Some(g) = world.things.pos.get(i) else {
+            let Some(g) = shown.things.pos.get(i) else {
                 track.fail("thing_pos", t, || format!("thing {i} missing in rust"));
                 break;
             };
             let got = [g.x, g.y, g.z];
             if (0..3).any(|k| !same(got[k], w[k])) {
-                let kind = world.things.kind[i].to_string();
+                let kind = shown.things.kind[i].to_string();
                 track.fail("thing_pos", t, || {
                     format!("thing {i} ({kind}): rust {got:?} python {w:?}")
                 });
@@ -403,7 +410,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         }
         for (i, w) in want_monsters.iter().enumerate().take(want_count[0]) {
             let Some((angle, flags)) = w else { continue };
-            let Some(props) = world.things.props.get(i) else {
+            let Some(props) = shown.things.props.get(i) else {
                 track.fail("monsters", t, || format!("monster {i} missing in rust"));
                 break;
             };

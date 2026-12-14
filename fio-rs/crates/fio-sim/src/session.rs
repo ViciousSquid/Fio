@@ -217,6 +217,8 @@ pub struct PlaySession {
     meshes: fio_physics::MeshWorld,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
+    /// World streaming, when the map has a `BigWorld` entity.
+    pub streaming: Option<crate::streaming::Streaming>,
 }
 
 impl PlaySession {
@@ -276,6 +278,7 @@ impl PlaySession {
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
+            streaming: None,
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
@@ -298,6 +301,14 @@ impl PlaySession {
             };
             s.cutscene
                 .fire_player_spawn(&mut cx, &mut crate::cutscene::NoIo, start);
+        }
+        // `dispatch_play_start`: streaming parks the world and brings in
+        // the cells round the player, before `prepare_first_tick`.
+        let at = s.player.pos;
+        let at = [at.x as f64, at.y as f64, at.z as f64];
+        s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
+        if s.streaming.is_some() {
+            s.grid.sync(world, &Still, &s.solver);
         }
         s.props.prepare(&s.grid);
         world.mode = Mode::Play;
@@ -431,6 +442,14 @@ impl PlaySession {
         self.tick_pending_input(world);
         // `physics_world.step(delta, player)`, after the player and props.
         self.props.step(TICK_DT);
+        // The streaming tick (Python: after triggers, before the portals).
+        if let Some(streaming) = self.streaming.as_mut() {
+            let at = self.player.pos;
+            let at = [at.x as f64, at.y as f64, at.z as f64];
+            if streaming.tick(world, &mut self.write_log, at) {
+                self.grid.sync(world, &Still, &self.solver);
+            }
+        }
         self.portals.flush(world, &mut self.write_log);
     }
 
