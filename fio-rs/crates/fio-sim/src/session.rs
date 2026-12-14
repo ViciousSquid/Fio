@@ -208,6 +208,8 @@ pub struct PlaySession {
     pub gameplay: crate::gameplay::Gameplay,
     /// The use key as the latest tick consumed it.
     last_use_key: bool,
+    /// Monster AI and the player's health (`crate::monsters`).
+    pub monsters: crate::monsters::Monsters,
     /// The Rotate animations of the session's model Props.
     pub rotations: crate::model_rotate::Rotations,
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
@@ -274,8 +276,9 @@ impl PlaySession {
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
-        let write_log = WriteLog::default();
+        let mut write_log = WriteLog::default();
         let gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
+        let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
             player,
             grid,
@@ -293,6 +296,7 @@ impl PlaySession {
             prev_eye_pos: [0.0; 3],
             gameplay,
             last_use_key: false,
+            monsters,
             rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
             props: Default::default(),
@@ -516,6 +520,17 @@ impl PlaySession {
             .input(parts!(self, world), target, input, parameter);
     }
 
+    /// `FioTestSession.step`'s tail: after the logic tick and its frame
+    /// projection, the monster AI runs every other tick with two ticks'
+    /// worth of time. Call it after [`PlaySession::publish`].
+    pub fn step_monster_ai(&mut self, world: &mut World) {
+        if self.ticks == 0 || (self.ticks - 1) % 2 != 0 {
+            return;
+        }
+        let now = self.ticks as f64 * TICK_DT;
+        self.monsters.step(world, &self.grid, &self.index, &self.player, &mut self.write_log, 2.0 * TICK_DT, now);
+    }
+
     /// Project the world into `frame` as the logic thread does after its
     /// ticks (`LogicRender.prepare_render_state` + publication). Also valid
     /// outside Play (`session` is `None`: the editor's frame).
@@ -536,7 +551,7 @@ impl PlaySession {
 
     /// `LogicPlayer.player_health`.
     pub fn player_health(&self) -> f64 {
-        100.0
+        self.monsters.combat.health
     }
 
     /// One fixed tick with an explicit held-key state.

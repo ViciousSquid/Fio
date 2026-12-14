@@ -409,6 +409,7 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
+ "fio-physics",
  "fio-world",
 ]
 
@@ -510,6 +511,7 @@ dependencies = [
 name = "fio-sim"
 version = "0.1.0"
 dependencies = [
+ "fio-ai",
  "fio-entities",
  "fio-format",
  "fio-geometry",

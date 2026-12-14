@@ -1,0 +1,352 @@
+//! Monsters and player damage in a Play session: the glue between
+//! [`fio_ai::MonsterAi`] and the session.
+//!
+//! Python references:
+//! * Play start -- `engine/logic_session.py::reset_all_monsters`
+//!   (`forget_monsters`, the runtime flags popped, `awake` derived);
+//! * the AI step -- `engine/monster_ai.py::MonsterAI.update`, called as
+//!   `tests/helpers/session.py::step` calls it (every other tick, with
+//!   `2 * TICK_DURATION`);
+//! * player damage -- `engine/logic_triggers.py::_apply_player_damage`
+//!   (armour first, buddha floor, one `random.choice` per pain cry).
+//!
+//! The AI writes monsters straight into the `World` (positions, `angle`,
+//! `awake`, `dead`, `is_shooting`, `alert_icon`, ...). [`Monsters`] keeps a
+//! shadow of each monster's record and position as last logged, and after
+//! each AI step records what changed in the session's write log, so Stop
+//! restores the authored world. A monster that did nothing costs one record
+//! comparison and no allocation.
+//!
+//! Not wired yet (each belongs to another system): I/O outputs fired by
+//! monsters and PathNodes are dropped, doors answer "not in the table",
+//! explosive barrels never take a shot, and a flyer's projectile is stored
+//! but not flown (`LogicCombat._update_monster_projectiles`).
+
+use fio_ai::constants::DEFAULT_GRAVITY;
+use fio_ai::host::{
+    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND,
+    PATH_NODE_KIND,
+};
+use fio_ai::projectile::{owner_key, ProjectileStore};
+use fio_ai::rng::{pain_sound_index, PyRandom};
+use fio_ai::{Cx, MonsterAi};
+use fio_json::{Map, Value};
+use fio_math::DVec3;
+use fio_physics::{Player, SpatialGrid};
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::index::EntityIndex;
+use crate::writes::WriteLog;
+
+/// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
+/// Python's `random` before Play. A game seeds [`Monsters::rng`] itself.
+pub const TRACE_SEED: i128 = 1234;
+
+/// The player's side of combat (`LogicPlayer` health fields) and what the
+/// AI's host needs besides the world.
+#[derive(Debug)]
+pub struct Combat {
+    /// `player_health` (100 at Play start).
+    pub health: f64,
+    pub armor: f64,
+    pub god_mode: bool,
+    pub buddha_mode: bool,
+    /// `player_dead`: set when a monster tick ends with no health left.
+    pub dead: bool,
+    /// Python's module-level `random`.
+    pub rng: PyRandom,
+    /// `LogicCombat._gunfire_events`.
+    pub noise: NoiseLog,
+    /// `LogicCombat._monster_projectiles`.
+    pub projectiles: ProjectileStore,
+    /// Pain cries queued (index into `PAIN_SOUNDS`), newest last.
+    pub last_pain: Option<usize>,
+}
+
+impl Combat {
+    fn new() -> Self {
+        Combat {
+            health: 100.0,
+            armor: 0.0,
+            god_mode: false,
+            buddha_mode: false,
+            dead: false,
+            rng: PyRandom::new(TRACE_SEED),
+            noise: NoiseLog::default(),
+            projectiles: ProjectileStore::default(),
+            last_pain: None,
+        }
+    }
+
+    /// `_apply_player_damage(damage)`.
+    pub fn apply_player_damage(&mut self, damage: f64) {
+        if self.god_mode {
+            return;
+        }
+        let was_alive = self.health > 0.0;
+        let absorbed = self.armor.min(if damage > 0.0 { damage } else { 0.0 });
+        self.armor -= absorbed;
+        let left = self.health - (damage - absorbed);
+        self.health = if left > 0.0 { left } else { 0.0 };
+        if self.buddha_mode && self.health < 2.0 {
+            self.health = 2.0;
+        }
+        let became_dead = was_alive && self.health <= 0.0;
+        if was_alive && damage > 0.0 && !became_dead {
+            // `random.choice(PAIN_SOUNDS)`; the death cry draws nothing.
+            self.last_pain = Some(pain_sound_index(&mut self.rng));
+        }
+    }
+}
+
+/// The AI's host for one step.
+struct Host<'a> {
+    combat: &'a mut Combat,
+    index: &'a EntityIndex,
+    now: f64,
+}
+
+impl MonsterHost for Host<'_> {
+    fn damage_player(&mut self, _world: &mut World, damage: f64, _source: [f64; 3]) {
+        self.combat.apply_player_damage(damage);
+    }
+    fn spawn_projectile(&mut self, spawn: ProjectileSpawn) {
+        self.combat.projectiles.add(
+            spawn.pos,
+            spawn.vel,
+            owner_key(spawn.owner),
+            spawn.damage as f64,
+            spawn.lifetime,
+        );
+    }
+    fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
+        self.combat.noise.recent(max_age, self.now)
+    }
+    fn has_noise(&self, max_age: f64) -> bool {
+        self.combat
+            .noise
+            .events
+            .iter()
+            .any(|e| (self.now - e.time) < max_age)
+    }
+    fn now(&self) -> f64 {
+        self.now
+    }
+    fn player_health(&self) -> f64 {
+        self.combat.health
+    }
+    fn player_died(&mut self, _world: &mut World) {
+        self.combat.dead = true;
+    }
+    fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
+        let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
+        let r = world.things.row(h)?;
+        (&*world.things.kind[r] == PATH_NODE_KIND).then_some(h)
+    }
+    fn find_entity_pos(&self, world: &World, name: &str) -> Option<[f64; 3]> {
+        let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
+        world.things.row(h).map(|r| world.things.pos[r].to_array())
+    }
+}
+
+/// The session's monsters.
+#[derive(Debug)]
+pub struct Monsters {
+    pub ai: MonsterAi,
+    pub combat: Combat,
+    /// `world_runtime.monster_things`: every monster, in thing order.
+    handles: Vec<Handle>,
+    /// The thing count `handles` was read at.
+    thing_count: usize,
+    /// Each monster's record and position as the write log last saw them.
+    shadow: Vec<Map>,
+    shadow_pos: Vec<DVec3>,
+}
+
+impl Monsters {
+    /// Play start: `reset_all_monsters(clear_dead=True)`.
+    pub fn start(world: &mut World, log: &mut WriteLog) -> Self {
+        let handles = monster_handles(world);
+        for &h in &handles {
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
+            let before = world.things.props[r].clone();
+            for key in ["is_shooting", "alert_icon", "_vel_y", "dead"] {
+                if before.contains_key(key) {
+                    world.remove_thing_property(h, key);
+                }
+            }
+            let triggered = before.get("triggered").is_some_and(Value::truthy);
+            let wake_sight = before.get("wake_on_sight").map_or(true, Value::truthy);
+            world.set_thing_property(h, "awake", Value::Bool(!(triggered || wake_sight)));
+            log.record_direct(world, ObjectRef::Thing(h), &before, false);
+        }
+        let mut m = Monsters {
+            ai: MonsterAi::new(),
+            combat: Combat::new(),
+            handles,
+            thing_count: 0,
+            shadow: Vec::new(),
+            shadow_pos: Vec::new(),
+        };
+        m.reshadow(world);
+        m
+    }
+
+    /// The monsters, in thing order.
+    pub fn handles(&self) -> &[Handle] {
+        &self.handles
+    }
+
+    fn reshadow(&mut self, world: &World) {
+        self.thing_count = world.things.len();
+        self.shadow.clear();
+        self.shadow_pos.clear();
+        for &h in &self.handles {
+            let r = world.things.row(h);
+            self.shadow
+                .push(r.map(|r| world.things.props[r].clone()).unwrap_or_default());
+            self.shadow_pos
+                .push(r.map_or(DVec3::new(0.0, 0.0, 0.0), |r| world.things.pos[r]));
+        }
+    }
+
+    /// Re-read the monster list when things came or went.
+    fn refresh(&mut self, world: &World) {
+        let t = &world.things;
+        if t.len() == self.thing_count
+            && self
+                .handles
+                .iter()
+                .all(|&h| t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND))
+        {
+            return;
+        }
+        self.handles = monster_handles(world);
+        self.reshadow(world);
+    }
+
+    /// One `MonsterAI.update(delta)` and its writes into the log. `now` is
+    /// the session clock (`time.perf_counter()` in seconds).
+    pub fn step(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        index: &EntityIndex,
+        player: &Player,
+        log: &mut WriteLog,
+        delta: f64,
+        now: f64,
+    ) {
+        self.refresh(world);
+        if self.handles.is_empty() {
+            return;
+        }
+        let view = PlayerView {
+            pos: player.pos,
+            camera_height: player.camera_height,
+            notarget: false,
+            dead: self.combat.dead,
+        };
+        let mut host = Host {
+            combat: &mut self.combat,
+            index,
+            now,
+        };
+        let mut cx = Cx {
+            world,
+            grid,
+            host: &mut host,
+            player: view,
+            gravity: DEFAULT_GRAVITY,
+        };
+        self.ai.update(&mut cx, delta, &self.handles);
+        self.log_writes(world, log);
+    }
+
+    /// Record what the AI changed since the last step.
+    fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
+        for (i, &h) in self.handles.iter().enumerate() {
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
+            if world.things.props[r] != self.shadow[i] {
+                log.record_direct(world, ObjectRef::Thing(h), &self.shadow[i], false);
+                sync_map(&mut self.shadow[i], &world.things.props[r]);
+            }
+            let at = world.things.pos[r];
+            let was = self.shadow_pos[i];
+            if at != was {
+                // Through the log's own position write, from where it was.
+                world.things.pos[r] = was;
+                log.set_thing_pos(world, h, at, false);
+                self.shadow_pos[i] = at;
+            }
+        }
+    }
+}
+
+/// Make `shadow` equal `now`, touching only what differs.
+fn sync_map(shadow: &mut Map, now: &Map) {
+    if shadow.keys().any(|k| !now.contains_key(k)) {
+        shadow.retain(|k, _| now.contains_key(k));
+    }
+    for (k, v) in now.iter() {
+        match shadow.get_mut(k) {
+            Some(slot) => {
+                if slot != v {
+                    *slot = v.clone();
+                }
+            }
+            None => {
+                shadow.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    if shadow != now {
+        *shadow = now.clone(); // same entries in another order
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn damage_takes_armor_first_and_draws_one_pain_cry() {
+        let mut c = Combat::new();
+        let mut reference = PyRandom::new(TRACE_SEED);
+        c.armor = 15.0;
+        c.apply_player_damage(10.0);
+        assert_eq!((c.health, c.armor), (100.0, 5.0));
+        assert_eq!(c.last_pain, Some(pain_sound_index(&mut reference)));
+        c.apply_player_damage(10.0);
+        assert_eq!((c.health, c.armor), (95.0, 0.0));
+        assert_eq!(c.last_pain, Some(pain_sound_index(&mut reference)));
+        c.buddha_mode = true;
+        c.apply_player_damage(500.0);
+        assert_eq!(c.health, 2.0);
+        c.buddha_mode = false;
+        let before = c.last_pain;
+        c.apply_player_damage(500.0);
+        assert_eq!(c.health, 0.0);
+        assert_eq!(c.last_pain, before, "the death cry draws nothing");
+        c.god_mode = true;
+        c.health = 50.0;
+        c.apply_player_damage(20.0);
+        assert_eq!(c.health, 50.0);
+    }
+
+    #[test]
+    fn sync_map_tracks_sets_and_removes() {
+        let mut shadow = Map::new();
+        shadow.insert("a", Value::Int(1));
+        shadow.insert("gone", Value::Bool(true));
+        let mut now = Map::new();
+        now.insert("a", Value::Int(2));
+        now.insert("new", Value::Float(0.5));
+        sync_map(&mut shadow, &now);
+        assert_eq!(shadow, now);
+    }
+}

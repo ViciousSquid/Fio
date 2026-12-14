@@ -19,6 +19,7 @@ pub mod model_bounds;
 pub mod model_rotate;
 pub mod movers;
 pub mod obj_bounds;
+pub mod monsters;
 pub mod portals;
 pub mod props;
 pub mod publish;

@@ -1,0 +1,588 @@
+//! `engine/monster_ai.py`: the patrol along a chain of PathNodes
+//! (`_update_monster_patrol`, `_advance_patrol_index`,
+//! `_build_patrol_chain`, the detour search) and the PathNode accessors of
+//! `editor/things.py::PathNode` it reads.
+//!
+//! Not ported: the walk through a portal pair (`portal_aware`; no pair is
+//! ever open without the portal system) and the `debug_log("Pathfinding")`
+//! lines, which nothing in the simulation reads.
+
+use fio_json::Map;
+use fio_math::Vec3;
+use fio_world::Handle;
+
+use crate::ai::{flatten_to_ground, glen, ground_vector, pos32, props, set_pos_v, Cx, MonsterAi};
+use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
+use crate::facing::face_direction;
+use crate::host::PATH_NODE_KIND;
+use crate::props::{floor_i, get_f64_or, get_str, truthy};
+
+/// `DETOUR_RETRY_TICKS`, `DETOUR_MEMO_CELL`.
+pub const DETOUR_RETRY_TICKS: i64 = 30;
+pub const DETOUR_MEMO_CELL: f64 = 32.0;
+
+/// `PathNode.get_radius()`.
+pub fn node_radius(p: &Map) -> f64 {
+    get_f64_or(p, "radius", 256.0)
+}
+
+/// `PathNode.get_wait_time()`.
+pub fn node_wait_time(p: &Map) -> f64 {
+    let v = get_f64_or(p, "wait_time", 0.0);
+    if v > 0.0 {
+        v
+    } else {
+        0.0
+    }
+}
+
+/// `PathNode.get_speed()`.
+pub fn node_speed(p: &Map) -> f64 {
+    let v = match p.get("speed") {
+        None => 1.0,
+        Some(v) => match crate::props::py_float(v) {
+            Some(f) => f,
+            None => return 1.0,
+        },
+    };
+    if v > 0.01 {
+        v
+    } else {
+        0.01
+    }
+}
+
+/// `PathNode.accepts_monster_type(mtype)`.
+pub fn node_accepts(p: &Map, flying: bool) -> bool {
+    let affects = match p.get("affects_type") {
+        Some(fio_json::Value::Str(s)) => s.trim(),
+        _ => "both",
+    };
+    if affects.eq_ignore_ascii_case("human") {
+        !flying
+    } else if affects.eq_ignore_ascii_case("flying") {
+        flying
+    } else {
+        true
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PatrolMode {
+    Loop,
+    PingPong,
+    Once,
+}
+
+fn patrol_mode(p: &Map) -> PatrolMode {
+    let s = get_str(p, "patrol_mode");
+    if s.eq_ignore_ascii_case("ping_pong") {
+        PatrolMode::PingPong
+    } else if s.eq_ignore_ascii_case("once") {
+        PatrolMode::Once
+    } else {
+        PatrolMode::Loop
+    }
+}
+
+fn detour_cell(m_pos: Vec3) -> (i64, i64, i64) {
+    (
+        floor_i(m_pos.x as f64 / DETOUR_MEMO_CELL),
+        floor_i(m_pos.y as f64 / DETOUR_MEMO_CELL),
+        floor_i(m_pos.z as f64 / DETOUR_MEMO_CELL),
+    )
+}
+
+impl MonsterAi {
+    /// The chain's node at `idx`, resolved by name as Python does each tick.
+    fn chain_node(&self, cx: &Cx, monster: Handle, idx: usize) -> Option<Handle> {
+        let name = self.states.get(&monster)?.patrol_chain.get(idx)?;
+        cx.host.find_path_node(cx.world, name)
+    }
+
+    /// `to_node, dist_to_node` from `m_pos` to `node`.
+    fn toward(cx: &Cx, node: Handle, m_pos: Vec3, flying: bool) -> (Vec3, f32) {
+        let n_pos = pos32(cx.world, node);
+        let to_node = if flying {
+            n_pos - m_pos
+        } else {
+            ground_vector(n_pos, m_pos)
+        };
+        (to_node, glen(to_node))
+    }
+
+    /// `_update_monster_patrol(monster, state, mtype, delta)`.
+    pub(crate) fn update_monster_patrol(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+    ) {
+        self.state_for(cx.world, monster);
+        let p = props(cx.world, monster);
+        if !truthy(p, "patrol") {
+            let st = self.states.get_mut(&monster).expect("state");
+            if st.patrol_at_target {
+                st.patrol_at_target = false;
+                st.patrol_chain.clear();
+            }
+            st.detour_node.clear();
+            return;
+        }
+        let target_name = get_str(p, "patrol_target");
+        if target_name.is_empty() {
+            return;
+        }
+        let mode = patrol_mode(p);
+
+        // ---- Build / rebuild chain when target changes ----
+        let rebuild = {
+            let st = &self.states[&monster];
+            st.patrol_chain_built_from != target_name || st.patrol_chain.is_empty()
+        };
+        if rebuild {
+            let chain = self.build_patrol_chain(cx, target_name, flying);
+            let st = self.states.get_mut(&monster).expect("state");
+            if chain.is_empty() {
+                if st.patrol_warn_missing != target_name {
+                    st.patrol_warn_missing = target_name.to_string();
+                }
+                return;
+            }
+            st.patrol_chain = chain;
+            st.patrol_chain_built_from = target_name.to_string();
+            st.patrol_chain_idx = 0;
+            st.patrol_chain_dir = 1;
+            st.patrol_at_target = false;
+            st.patrol_waiting = false;
+            st.patrol_wait_remaining = 0.0;
+            st.patrol_finished = false;
+            st.patrol_warn_missing.clear();
+            st.patrol_walking_to.clear();
+            st.detour_node.clear();
+        }
+
+        let mut idx = {
+            let st = self.states.get_mut(&monster).expect("state");
+            if st.patrol_chain.is_empty() || st.patrol_finished {
+                return;
+            }
+            if st.patrol_chain_idx < 0 || st.patrol_chain_idx as usize >= st.patrol_chain.len() {
+                st.patrol_chain_idx = 0;
+            }
+            st.patrol_chain_idx as usize
+        };
+        let Some(mut node) = self.chain_node(cx, monster, idx) else {
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_chain
+                .clear();
+            return;
+        };
+
+        // ---- Waiting at node? ----
+        if self.states[&monster].patrol_waiting {
+            let st = self.states.get_mut(&monster).expect("state");
+            let remaining = st.patrol_wait_remaining - delta;
+            if remaining > 0.0 {
+                st.patrol_wait_remaining = remaining;
+                return;
+            }
+            st.patrol_waiting = false;
+            st.patrol_wait_remaining = 0.0;
+            cx.host.fire_output(cx.world, node, "OnWaitEnd");
+            self.advance_patrol_index(cx, monster, mode);
+            match self.after_advance(cx, monster) {
+                Some((i, n)) => {
+                    idx = i;
+                    node = n;
+                }
+                None => return,
+            }
+        }
+
+        // ---- Distance to target node ----
+        let m_pos = pos32(cx.world, monster);
+        let (mut to_node, mut dist_to_node) = Self::toward(cx, node, m_pos, flying);
+        let radius = node_radius(props(cx.world, node));
+
+        // ---- Arrived at current node? ----
+        if dist_to_node as f64 <= radius {
+            let st = self.states.get_mut(&monster).expect("state");
+            st.sidestep = None; // there: whatever it was stuck on is behind it
+            if !st.patrol_at_target {
+                st.patrol_at_target = true;
+                cx.host.fire_output(cx.world, node, "OnMonsterArrived");
+            }
+            let wait = node_wait_time(props(cx.world, node));
+            let st = self.states.get_mut(&monster).expect("state");
+            if wait > 0.0 && !st.patrol_waiting {
+                st.patrol_waiting = true;
+                st.patrol_wait_remaining = wait;
+                cx.host.fire_output(cx.world, node, "OnWaitStart");
+                return;
+            }
+            self.advance_patrol_index(cx, monster, mode);
+            match self.after_advance(cx, monster) {
+                Some((i, n)) => {
+                    idx = i;
+                    node = n;
+                }
+                None => return,
+            }
+            (to_node, dist_to_node) = Self::toward(cx, node, m_pos, flying);
+            if dist_to_node as f64 <= node_radius(props(cx.world, node)) {
+                return;
+            }
+        }
+
+        // ---- Left a node? ----
+        if self.states[&monster].patrol_at_target {
+            let prev =
+                self.chain_node(cx, monster, self.states[&monster].patrol_chain_idx as usize);
+            if let Some(prev) = prev {
+                cx.host.fire_output(cx.world, prev, "OnMonsterLeft");
+            }
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_at_target = false;
+        }
+        {
+            let st = self.states.get_mut(&monster).expect("state");
+            if st.patrol_walking_to != st.patrol_chain[idx] {
+                st.patrol_walking_to.clone_from(&st.patrol_chain[idx]);
+            }
+        }
+
+        // ---- Detour handling ----
+        let mut speed_mult = None;
+        if !self.states[&monster].detour_node.is_empty() {
+            let detour = cx
+                .host
+                .find_path_node(cx.world, &self.states[&monster].detour_node);
+            match detour.filter(|d| !truthy(props(cx.world, *d), "disabled")) {
+                None => self
+                    .states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .detour_node
+                    .clear(),
+                Some(d) => {
+                    let (d_vec, d_dist) = Self::toward(cx, d, m_pos, flying);
+                    let dp = props(cx.world, d);
+                    if d_dist as f64 <= node_radius(dp) {
+                        let st = self.states.get_mut(&monster).expect("state");
+                        st.detour_node.clear();
+                        st.patrol_blocked_count = 0;
+                        st.sidestep = None;
+                        return;
+                    }
+                    to_node = d_vec;
+                    dist_to_node = d_dist;
+                    speed_mult = Some(node_speed(dp));
+                }
+            }
+        }
+        // (A detour node that is gone leaves `speed_mult` unbound in Python
+        // only on a path that never reads it: the node's own speed is read
+        // when no detour was named at all. With the name just cleared the
+        // Python raises; the node's speed is the one sensible reading.)
+        let speed_mult = speed_mult.unwrap_or_else(|| node_speed(props(cx.world, node)));
+
+        // ---- Movement toward node ----
+        let dir_len = glen(to_node);
+        if dir_len as f64 <= 0.001 {
+            return;
+        }
+        let mut direction = to_node / dir_len;
+        if !flying {
+            match flatten_to_ground(direction) {
+                Some(d) => direction = d,
+                None => return, // the node is directly overhead
+            }
+        }
+        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
+        let door_work = self.doors.wanted(cx, monster);
+        if door_work {
+            let st = self.states.get_mut(&monster).expect("state");
+            if self.doors.before_step(
+                cx,
+                monster,
+                st,
+                m_pos,
+                direction,
+                dist_to_node as f64,
+                delta,
+            ) {
+                st.patrol_blocked_count = 0;
+                return;
+            }
+        }
+        let rec = self.states[&monster].sidestep;
+        let stepped = self.stuck_step(
+            cx,
+            rec,
+            m_pos,
+            direction,
+            &[MONSTER_MOVE_SPEED, speed_mult, delta],
+            flying,
+            dist_to_node as f64,
+        );
+        self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
+        if let Some(mut moved) = stepped.moved {
+            if flying && moved.y < m_pos.y {
+                moved = self.floor_clamp(cx, monster, moved);
+            }
+            set_pos_v(cx.world, monster, moved);
+            if door_work {
+                let st = self.states.get_mut(&monster).expect("state");
+                self.doors.after_step(cx, monster, st, m_pos, moved);
+            }
+        }
+        if stepped.free {
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_blocked_count = 0;
+            return;
+        }
+        let blocked_count = {
+            let st = self.states.get_mut(&monster).expect("state");
+            st.patrol_blocked_count += 1;
+            st.patrol_blocked_count
+        };
+        if blocked_count >= MONSTER_STUCK_THRESHOLD
+            && self.states[&monster].detour_node.is_empty()
+            && self.detour_search_due(monster, m_pos, idx, blocked_count)
+        {
+            let detour = self.find_nearby_detour_node(cx, monster, m_pos, idx, flying);
+            let st = self.states.get_mut(&monster).expect("state");
+            match detour {
+                Some(d) => {
+                    st.detour_miss = None;
+                    st.detour_node = get_str(props(cx.world, d), "name").to_string();
+                    st.patrol_blocked_count = 0;
+                    st.sidestep = None; // a new goal: a new spell
+                }
+                None => {
+                    // Nothing found from here: don't ask again every tick.
+                    st.detour_miss = Some((
+                        st.patrol_chain[idx].clone(),
+                        detour_cell(m_pos),
+                        blocked_count,
+                    ));
+                }
+            }
+        }
+    }
+
+    /// The index and node the patrol is on after `_advance_patrol_index`,
+    /// `None` where the Python returns (finished, off the chain, node gone).
+    fn after_advance(&mut self, cx: &Cx, monster: Handle) -> Option<(usize, Handle)> {
+        let st = &self.states[&monster];
+        if st.patrol_finished {
+            return None;
+        }
+        let idx = st.patrol_chain_idx;
+        if idx < 0 || idx as usize >= st.patrol_chain.len() {
+            return None;
+        }
+        match self.chain_node(cx, monster, idx as usize) {
+            Some(n) => Some((idx as usize, n)),
+            None => {
+                self.states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .patrol_chain
+                    .clear();
+                None
+            }
+        }
+    }
+
+    /// `_advance_patrol_index(monster, state, chain, patrol_mode, mname)`.
+    fn advance_patrol_index(&mut self, cx: &mut Cx, monster: Handle, mode: PatrolMode) {
+        let st = self.states.get_mut(&monster).expect("state");
+        let len = st.patrol_chain.len() as i64;
+        if len == 0 {
+            return;
+        }
+        let old_idx = st.patrol_chain_idx;
+        let mut direction = st.patrol_chain_dir;
+        let mut new_idx = old_idx + direction;
+        match mode {
+            PatrolMode::Loop => {
+                if new_idx >= len {
+                    new_idx = 0;
+                } else if new_idx < 0 {
+                    new_idx = len - 1;
+                }
+            }
+            PatrolMode::PingPong => {
+                if new_idx >= len {
+                    direction = -1;
+                    new_idx = 0.max(old_idx - 1);
+                    if len == 1 {
+                        new_idx = 0;
+                    }
+                } else if new_idx < 0 {
+                    direction = 1;
+                    new_idx = (len - 1).min(old_idx + 1);
+                    if len == 1 {
+                        new_idx = 0;
+                    }
+                }
+                st.patrol_chain_dir = direction;
+            }
+            PatrolMode::Once => {
+                if new_idx >= len || new_idx < 0 {
+                    st.patrol_finished = true;
+                    return;
+                }
+            }
+        }
+        if new_idx == old_idx {
+            return; // nowhere to advance to; the monster has not left
+        }
+        if old_idx < len {
+            let old_node = self.chain_node(cx, monster, old_idx as usize);
+            if let Some(old_node) = old_node {
+                cx.host.fire_output(cx.world, old_node, "OnMonsterLeft");
+            }
+        }
+        let st = self.states.get_mut(&monster).expect("state");
+        st.patrol_at_target = false;
+        st.patrol_walking_to.clear();
+        st.patrol_chain_idx = new_idx;
+    }
+
+    /// `_build_patrol_chain(start_name, mtype)`.
+    fn build_patrol_chain(&self, cx: &Cx, start_name: &str, flying: bool) -> Vec<String> {
+        let mut chain: Vec<String> = Vec::new();
+        let mut current = start_name.to_string();
+        while !current.is_empty() && !chain.contains(&current) {
+            let Some(node) = cx.host.find_path_node(cx.world, &current) else {
+                break;
+            };
+            let np = props(cx.world, node);
+            if !node_accepts(np, flying) {
+                break;
+            }
+            let next = get_str(np, "next_node").trim().to_string();
+            chain.push(current);
+            current = next;
+        }
+        chain
+    }
+
+    /// `_detour_search_due(state, m_pos, node_name, blocked_count)`.
+    fn detour_search_due(
+        &self,
+        monster: Handle,
+        m_pos: Vec3,
+        idx: usize,
+        blocked_count: i64,
+    ) -> bool {
+        let st = &self.states[&monster];
+        let Some((miss_node, miss_cell, miss_count)) = &st.detour_miss else {
+            return true;
+        };
+        if *miss_node != st.patrol_chain[idx] || blocked_count < *miss_count {
+            return true; // another node, or a new spell
+        }
+        if *miss_cell != detour_cell(m_pos) {
+            return true;
+        }
+        blocked_count - miss_count >= DETOUR_RETRY_TICKS
+    }
+
+    /// `_find_nearby_detour_node(m_pos, blocked_node_name, mtype)`.
+    fn find_nearby_detour_node(
+        &mut self,
+        cx: &Cx,
+        monster: Handle,
+        m_pos: Vec3,
+        idx: usize,
+        flying: bool,
+    ) -> Option<Handle> {
+        // `_path_nodes()`: cached per thing count.
+        let count = cx.world.things.len();
+        if self.path_nodes.as_ref().is_none_or(|c| c.0 != count) {
+            self.path_node_scans += 1;
+            let t = &cx.world.things;
+            self.path_nodes = Some((
+                count,
+                (0..count)
+                    .filter(|&r| &*t.kind[r] == PATH_NODE_KIND)
+                    .map(|r| t.handle(r))
+                    .collect(),
+            ));
+        }
+        let blocked = &self.states[&monster].patrol_chain[idx];
+        let mut best = None;
+        let mut best_dist = MONSTER_DETOUR_RANGE + 1.0;
+        for &h in &self.path_nodes.as_ref().expect("cache").1 {
+            let Some(r) = cx.world.things.row(h) else {
+                continue;
+            };
+            let np = &cx.world.things.props[r];
+            let name = get_str(np, "name");
+            if name.is_empty() || name == blocked {
+                continue;
+            }
+            if truthy(np, "disabled") || !node_accepts(np, flying) {
+                continue;
+            }
+            let n_pos = pos32(cx.world, h);
+            let diff = if flying {
+                n_pos - m_pos
+            } else {
+                ground_vector(n_pos, m_pos)
+            };
+            let dist = glen(diff);
+            if dist as f64 > MONSTER_DETOUR_RANGE || (dist as f64) < 1.0 {
+                continue;
+            }
+            if dist as f64 >= best_dist {
+                continue;
+            }
+            let direction = diff / dist;
+            let test_pos = m_pos + direction * (MONSTER_MOVE_SPEED as f32) * 0.016f32;
+            if self.step_blocked(cx, test_pos) {
+                continue;
+            }
+            best_dist = dist as f64;
+            best = Some(h);
+        }
+        best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fio_json::Value;
+
+    #[test]
+    fn node_accessors_follow_pathnode() {
+        let mut p = Map::new();
+        assert_eq!(node_radius(&p), 256.0);
+        assert_eq!(node_wait_time(&p), 0.0);
+        assert_eq!(node_speed(&p), 1.0);
+        assert!(node_accepts(&p, true) && node_accepts(&p, false));
+        p.insert("wait_time", Value::Float(-2.0));
+        p.insert("speed", Value::Float(0.0));
+        p.insert("affects_type", Value::Str(" Flying ".into()));
+        assert_eq!(node_wait_time(&p), 0.0);
+        assert_eq!(node_speed(&p), 0.01);
+        assert!(node_accepts(&p, true) && !node_accepts(&p, false));
+    }
+
+    #[test]
+    fn detour_cells_floor() {
+        assert_eq!(detour_cell(Vec3::new(-1.0, 31.9, 32.0)), (-1, 0, 1));
+    }
+}

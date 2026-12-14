@@ -33,7 +33,12 @@ pub struct PlayerView {
 
 impl PlayerView {
     pub fn at(pos: [f64; 3]) -> Self {
-        PlayerView { pos: Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32), camera_height: 64.0, notarget: false, dead: false }
+        PlayerView {
+            pos: Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32),
+            camera_height: 64.0,
+            notarget: false,
+            dead: false,
+        }
     }
     pub fn pos64(&self) -> [f64; 3] {
         [self.pos.x as f64, self.pos.y as f64, self.pos.z as f64]
@@ -60,7 +65,12 @@ pub struct NoiseLog {
 
 impl NoiseLog {
     pub fn emit(&mut self, pos: [f64; 3], source: &str, loudness: f64, now: f64) {
-        self.events.push(NoiseEvent { pos, time: now, source: source.into(), loudness });
+        self.events.push(NoiseEvent {
+            pos,
+            time: now,
+            source: source.into(),
+            loudness,
+        });
     }
     /// Discard events `max_age` seconds old or older.
     pub fn prune(&mut self, max_age: f64, now: f64) {
@@ -68,7 +78,11 @@ impl NoiseLog {
     }
     /// The events younger than `max_age`, oldest first.
     pub fn recent(&self, max_age: f64, now: f64) -> Vec<NoiseEvent> {
-        self.events.iter().filter(|e| (now - e.time) < max_age).cloned().collect()
+        self.events
+            .iter()
+            .filter(|e| (now - e.time) < max_age)
+            .cloned()
+            .collect()
     }
 }
 
@@ -136,12 +150,23 @@ pub trait MonsterHost {
     fn spawn_projectile(&mut self, _spawn: ProjectileSpawn) {}
     /// An explosive barrel in the line of fire takes the shot
     /// (`MonsterAI._shot_hits_barrel`): true if one did.
-    fn shot_hits_barrel(&mut self, _world: &mut World, _shooter: Handle, _start: [f64; 3], _end: [f64; 3], _damage: i64) -> bool {
+    fn shot_hits_barrel(
+        &mut self,
+        _world: &mut World,
+        _shooter: Handle,
+        _start: [f64; 3],
+        _end: [f64; 3],
+        _damage: i64,
+    ) -> bool {
         false
     }
     /// `combat_runtime.get_recent_noise_events(max_age)`.
     fn noise_events(&self, _max_age: f64) -> Vec<NoiseEvent> {
         Vec::new()
+    }
+    /// Whether `get_recent_noise_events(max_age)` is non-empty.
+    fn has_noise(&self, max_age: f64) -> bool {
+        !self.noise_events(max_age).is_empty()
     }
     /// `time.perf_counter()` (noise stamps are compared against it).
     fn now(&self) -> f64 {
@@ -164,6 +189,34 @@ pub trait MonsterHost {
     /// The player's health reached zero this tick: `player_dead = True` and
     /// the session's start fires `OnPlayerDeath`.
     fn player_died(&mut self, _world: &mut World) {}
+    /// `_find_path_node_by_name(name)`: the PathNode the name cache holds
+    /// under `name`. The default scans the things (first PathNode of that
+    /// name); a session answers from its name index.
+    fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
+        if name.is_empty() {
+            return None;
+        }
+        let t = &world.things;
+        (0..t.len())
+            .find(|&r| &*t.kind[r] == PATH_NODE_KIND && &*t.names[r] == name)
+            .map(|r| t.handle(r))
+    }
+    /// `world_runtime.find_entity_by_name(name)` for a monster's
+    /// `target_name`: the named entity's position when it has one.
+    fn find_entity_pos(&self, world: &World, name: &str) -> Option<[f64; 3]> {
+        if name.is_empty() {
+            return None;
+        }
+        let t = &world.things;
+        (0..t.len())
+            .find(|&r| &*t.names[r] == name)
+            .map(|r| t.pos[r].to_array())
+    }
+    /// `combat_runtime.projectile_damage_owner`: the monster whose
+    /// projectile is being applied now (`MonsterAI._hurt_source`).
+    fn projectile_damage_owner(&self) -> Option<Handle> {
+        None
+    }
     /// `debug_log(category, line)` (only lines that are not behind
     /// `monster_debug_active`).
     fn debug(&mut self, _category: &str, _line: String) {}
@@ -172,11 +225,26 @@ pub trait MonsterHost {
 /// Everything the AI asked for, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MonsterEvent {
-    Output { source: Handle, output: String },
-    PlayerDamage { damage: f64, source: [f64; 3] },
-    Sound { file: String, volume: f64, monster: Handle },
+    Output {
+        source: Handle,
+        output: String,
+    },
+    PlayerDamage {
+        damage: f64,
+        source: [f64; 3],
+    },
+    Sound {
+        file: String,
+        volume: f64,
+        monster: Handle,
+    },
     Projectile(ProjectileSpawn),
-    DoorOpen { door: Handle, index: usize, from: [f64; 3], hold: f64 },
+    DoorOpen {
+        door: Handle,
+        index: usize,
+        from: [f64; 3],
+        hold: f64,
+    },
     PlayerDied,
 }
 
@@ -256,10 +324,14 @@ impl RecordingHost {
 
 impl MonsterHost for RecordingHost {
     fn fire_output(&mut self, _world: &mut World, source: Handle, output: &str) {
-        self.events.push(MonsterEvent::Output { source, output: output.into() });
+        self.events.push(MonsterEvent::Output {
+            source,
+            output: output.into(),
+        });
     }
     fn damage_player(&mut self, _world: &mut World, damage: f64, source: [f64; 3]) {
-        self.events.push(MonsterEvent::PlayerDamage { damage, source });
+        self.events
+            .push(MonsterEvent::PlayerDamage { damage, source });
         if self.god_mode {
             return;
         }
@@ -267,22 +339,41 @@ impl MonsterHost for RecordingHost {
         self.player_health = (self.player_health - damage).max(0.0);
         let became_dead = was_alive && self.player_health <= 0.0;
         if was_alive && damage > 0.0 {
-            let file = if became_dead { DEATH_SOUND } else { PAIN_SOUNDS[pain_sound_index(&mut self.rng)] };
+            let file = if became_dead {
+                DEATH_SOUND
+            } else {
+                PAIN_SOUNDS[pain_sound_index(&mut self.rng)]
+            };
             self.player_sounds.push(file);
         }
     }
     fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
-        self.events.push(MonsterEvent::Sound { file: file.into(), volume, monster });
+        self.events.push(MonsterEvent::Sound {
+            file: file.into(),
+            volume,
+            monster,
+        });
     }
     fn spawn_projectile(&mut self, spawn: ProjectileSpawn) {
         if spawn.sprite.is_empty() {
             self.projectile_sprites.retain(|(h, _)| *h != spawn.owner);
-        } else if let Some(e) = self.projectile_sprites.iter_mut().find(|(h, _)| *h == spawn.owner) {
+        } else if let Some(e) = self
+            .projectile_sprites
+            .iter_mut()
+            .find(|(h, _)| *h == spawn.owner)
+        {
             e.1 = spawn.sprite.clone();
         } else {
-            self.projectile_sprites.push((spawn.owner, spawn.sprite.clone()));
+            self.projectile_sprites
+                .push((spawn.owner, spawn.sprite.clone()));
         }
-        self.projectiles.add(spawn.pos, spawn.vel, crate::projectile::owner_key(spawn.owner), spawn.damage as f64, spawn.lifetime);
+        self.projectiles.add(
+            spawn.pos,
+            spawn.vel,
+            crate::projectile::owner_key(spawn.owner),
+            spawn.damage as f64,
+            spawn.lifetime,
+        );
         self.events.push(MonsterEvent::Projectile(spawn));
     }
     fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
@@ -292,10 +383,18 @@ impl MonsterHost for RecordingHost {
         self.clock
     }
     fn door(&self, _world: &World, door: Handle) -> Option<DoorView> {
-        self.doors.iter().find(|(h, _)| *h == door).map(|(_, d)| d.clone())
+        self.doors
+            .iter()
+            .find(|(h, _)| *h == door)
+            .map(|(_, d)| d.clone())
     }
     fn request_monster_open(&mut self, door: Handle, index: usize, from: [f64; 3], hold: f64) {
-        self.events.push(MonsterEvent::DoorOpen { door, index, from, hold });
+        self.events.push(MonsterEvent::DoorOpen {
+            door,
+            index,
+            from,
+            hold,
+        });
     }
     fn player_projectiles(&self) -> Vec<InFlight> {
         self.in_flight.clone()
@@ -319,7 +418,10 @@ pub const PATH_NODE_KIND: &str = "pathnode";
 /// `world_runtime.monster_things`: every monster, in thing order.
 pub fn monster_handles(world: &World) -> Vec<Handle> {
     let t = &world.things;
-    (0..t.len()).filter(|&r| &*t.kind[r] == MONSTER_KIND).map(|r| t.handle(r)).collect()
+    (0..t.len())
+        .filter(|&r| &*t.kind[r] == MONSTER_KIND)
+        .map(|r| t.handle(r))
+        .collect()
 }
 
 /// A monster's properties, if it still exists.

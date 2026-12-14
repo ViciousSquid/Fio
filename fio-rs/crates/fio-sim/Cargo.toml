@@ -14,3 +14,4 @@ fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }
+fio-ai = { path = "../fio-ai" }

@@ -137,6 +137,19 @@ impl WriteLog {
         changed
     }
 
+    /// Record writes a system already made through the world's own write
+    /// paths: `before` is `o`'s record as it was before them. Nothing is
+    /// cloned unless the record changed.
+    pub fn record_direct(&mut self, world: &World, o: ObjectRef, before: &Map, internal: bool) -> bool {
+        match props_of(world, o) {
+            Some(after) if after != before => {
+                self.record_change(o, before, after, internal);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Flush only `o` (the host's `touch`).
     pub fn flush_one(&mut self, world: &mut World, o: ObjectRef) -> bool {
         let Some(i) = self.pending.iter().position(|(p, _, _)| *p == o) else { return false };
