@@ -92,7 +92,7 @@
   "digest": 0
  },
  "maps/Portal_Test.json": {
-  "player_pos": 204,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
