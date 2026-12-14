@@ -154,3 +154,45 @@ without embedding a developer machine's absolute checkout path.
   I/O inputs and `OnRotateStopped`, `.obj` bounds for the `auto` rotate axis
   (falls back to Z), `Prop.reset_collection` at Play start (a
   `collect_collected` authored into the map is treated as un-collected).
+## Start cutscene and Soma (rigid props) — `_SHOWCASE`
+
+**Ported, verified.** `fio-sim/src/cutscene.rs` (`engine/cutscene_runtime.py`: JSON
+and PathNode camera cutscenes, the tick's early return while one runs),
+`fio-physics/src/soma.rs` + `rigid/` (`engine/physics/soma.py`, `rigid.py`: body
+rows, shapes, registration, the settle onto floors at Play start, `_sync`,
+`prepare`'s floating-body wake, `_points`, `world_contacts`), `fio-sim/src/props.rs`,
+`model_bounds.rs`, `assets.rs`. `_SHOWCASE` `player_pos` / `player_angle` /
+`thing_pos` are `same` over the committed 600 ticks and over a private 2400-tick
+trace up to the first monster divergence (tick 1891, not this area).
+`crates/fio-diff/tests/soma_start.rs` compares the bodies after Play start and
+`world_contacts` at 2646 lattice points (686 touching) with Python, bit for bit
+(`diff/python/emit_soma_fixtures.py` -> `diff/fixtures/soma/`). Only the box path
+of `world_contacts` is covered by that fixture: its shaped-column and terrain
+paths are ported but not yet checked against Python.
+
+**Not ported.** `rigid.step` and all under it (body contacts, solver, separation,
+rest, substeps), so `Soma::step` keeps the 30 Hz clock and moves nothing: a body
+that wakes diverges from its first fixed step. No committed trace steps physics
+(the showcase cutscene holds the tick for 1200 ticks; the other seven maps have no
+bodies). Also: `_recover`, the player's push/clearance/crush, holding and throwing
+and the rest of `engine/prop_runtime.py`, gravity volumes and own-gravity bodies,
+tiers' stowing, brushes made `prop_physics`, mesh-collision triangles, curve
+contacts, `sides=True` contacts, scenery-model collision boxes in the grid, `.glb`
+bounds. Cutscene: spawned actors, `fight` and `image` events, packaged cutscenes.
+
+**Stand-ins to replace.** `CutsceneRuntime::fire_player_spawn` delivers only the
+PlayerStart's zero-delay `OnPlayerSpawn` connections that target a LogicCamera.
+Once the session owns an `fio_logic::IoManager`, route LogicCamera inputs to
+`CutsceneRuntime::handle_input` and call `PropPhysics::refresh_flags` after
+Hide/Show (today `Ball.Hide` is not delivered, so the Ball body is not `inactive`
+in Rust; nothing observable yet). `PlaySession::tick` / `advance` (`&World`, the
+fio-app path) run neither the cutscene nor physics; only `step(&mut World)` does.
+
+**Reproducibility of the reference itself.** On the reference machine (AVX-512,
+NumPy 2.5) NumPy's array `exp`, `arcsin`, `arccos`, `arctan2` differ in the last
+bit from libm for 2-9 % of arguments (`sin`/`cos` agree). `rigid.step` damps with
+`np.exp` and a tilted cylinder's rim phase uses `np.arctan2`, so Python's own
+stepped physics depends on the CPU's SIMD level; a bit-exact `step` must pick one
+(emulate NumPy's AVX-512 kernels) and say so. `np.linalg.norm` of one 3-vector
+equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscene's
+`norm3` uses that order.

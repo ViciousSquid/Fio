@@ -41,8 +41,10 @@ pub mod grid;
 pub mod inputs;
 pub mod num;
 pub mod player;
+pub mod rigid;
 pub mod rules;
 pub mod setting;
+pub mod soma;
 pub mod travel;
 
 pub use grid::{Collider, GridOptions, Shape, SpatialGrid};

@@ -437,6 +437,7 @@ dependencies = [
  "fio-format",
  "fio-json",
  "fio-math",
+ "fio-physics",
  "fio-sim",
  "fio-world",
 ]
