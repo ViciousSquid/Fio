@@ -27,7 +27,12 @@ fn permutation_tables_are_numpys() {
     let mut seen = 0;
     for (seed, want) in fx.get("perm").and_then(Value::as_object).unwrap().iter() {
         let noise = PerlinNoise::new(seed.parse::<u32>().unwrap());
-        let want: Vec<u16> = want.as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as u16).collect();
+        let want: Vec<u16> = want
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as u16)
+            .collect();
         assert_eq!(noise.permutation(), &want[..], "seed {seed}");
         seen += 1;
     }
@@ -42,20 +47,39 @@ fn heights_match_python_bit_for_bit() {
         let name = case.get("name").and_then(Value::as_str).unwrap();
         let data = match case.get("map").and_then(Value::as_str) {
             Some(map) => {
-                let doc = fio_json::parse_bytes(&std::fs::read(root().join("..").join(map)).unwrap()).unwrap();
-                doc.get("terrain_data").and_then(Value::as_object).unwrap().clone()
+                let doc =
+                    fio_json::parse_bytes(&std::fs::read(root().join("..").join(map)).unwrap())
+                        .unwrap();
+                doc.get("terrain_data")
+                    .and_then(Value::as_object)
+                    .unwrap()
+                    .clone()
             }
-            None => case.get("terrain_data").and_then(Value::as_object).unwrap().clone(),
+            None => case
+                .get("terrain_data")
+                .and_then(Value::as_object)
+                .unwrap()
+                .clone(),
         };
         let mut terrain = Terrain::from_dict(&data).unwrap_or_else(|| panic!("{name}: not loaded"));
         if let Some(e) = case.get("extent").and_then(Value::as_array) {
             let e: Vec<f64> = e.iter().map(|v| v.as_f64().unwrap()).collect();
             terrain.set_world_extent(e[0], e[1], e[2], e[3]);
         }
-        let bounds: Vec<i64> =
-            case.get("bounds").and_then(Value::as_array).unwrap().iter().map(|v| v.as_f64().unwrap() as i64).collect();
+        let bounds: Vec<i64> = case
+            .get("bounds")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as i64)
+            .collect();
         assert_eq!(
-            [terrain.min_chunk_x, terrain.max_chunk_x, terrain.min_chunk_z, terrain.max_chunk_z],
+            [
+                terrain.min_chunk_x,
+                terrain.max_chunk_x,
+                terrain.min_chunk_z,
+                terrain.max_chunk_z
+            ],
             bounds[..],
             "{name}: bounds"
         );
@@ -71,10 +95,18 @@ fn heights_match_python_bit_for_bit() {
             let (x, z) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
             let got = terrain.height_at_safe(x, z).map(f64::to_bits);
             let want = want.as_f64().map(f64::to_bits);
-            assert_eq!(got, want, "{name}: height at ({x}, {z}): rust {:?}", terrain.height_at_safe(x, z));
+            assert_eq!(
+                got,
+                want,
+                "{name}: height at ({x}, {z}): rust {:?}",
+                terrain.height_at_safe(x, z)
+            );
             points += 1;
         }
         cases += 1;
     }
-    assert!(cases >= 15 && points > 1000, "{cases} cases, {points} points");
+    assert!(
+        cases >= 15 && points > 1000,
+        "{cases} cases, {points} points"
+    );
 }

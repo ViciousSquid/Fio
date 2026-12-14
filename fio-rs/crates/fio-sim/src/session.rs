@@ -313,7 +313,8 @@ impl PlaySession {
         if let Some(streaming) = s.streaming.as_ref() {
             s.grid.sync(world, &Still, &s.solver);
             // `_setup_terrain()`: the terrain filled over the streamed world.
-            if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut()) {
+            if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut())
+            {
                 terrain.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
             }
         }

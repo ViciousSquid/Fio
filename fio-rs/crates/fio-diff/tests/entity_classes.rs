@@ -21,13 +21,21 @@ fn classes_match_the_oracle_for_every_trace_map() {
         // A streamed map: the editor holds only the things resident around
         // the PlayerStart at the first frame.
         let world = fio_sim::streaming::edit_view(&world).unwrap_or(world);
-        assert_eq!(things.len(), world.things.len(), "{map}: things at the first frame");
+        assert_eq!(
+            things.len(),
+            world.things.len(),
+            "{map}: things at the first frame"
+        );
         for (row, thing) in things.iter().enumerate() {
             let want = thing.get("cls").and_then(Value::as_str).unwrap();
             // The one deliberate type-name deviation: Python's plugin class
             // `BigWorldSettings` is this engine's core `BigWorld`
             // (`fio_entities::core_types::streaming_switch_class`).
-            let want = if want == "BigWorldSettings" { "BigWorld" } else { want };
+            let want = if want == "BigWorldSettings" {
+                "BigWorld"
+            } else {
+                want
+            };
             let got = class_of(&registry, &world.things.kind[row], &world.things.props[row]);
             assert_eq!(&*got.name, want, "{map} thing {row}");
             checked += 1;

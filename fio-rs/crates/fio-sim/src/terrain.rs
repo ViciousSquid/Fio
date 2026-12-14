@@ -53,7 +53,9 @@ impl Mt19937 {
         state[0] = seed;
         for i in 1..624 {
             let prev = state[i - 1];
-            state[i] = 1812433253u32.wrapping_mul(prev ^ (prev >> 30)).wrapping_add(i as u32);
+            state[i] = 1812433253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
         }
         Mt19937 { state, index: 624 }
     }
@@ -228,18 +230,25 @@ impl Features {
 
     fn rolling_hills(&self, x: f64, z: f64, scale: f64) -> f64 {
         let hills = self.noise.fbm(x * scale, z * scale, 2, 0.4, 2.0);
-        let big_hills = self.noise.fbm(x * scale * 0.3, z * scale * 0.3, 1, 0.5, 2.0);
+        let big_hills = self
+            .noise
+            .fbm(x * scale * 0.3, z * scale * 0.3, 1, 0.5, 2.0);
         hills * 0.7 + big_hills * 0.3
     }
 
     fn mountains(&self, x: f64, z: f64, scale: f64, sharpness: f64) -> f64 {
-        let mask_value = self.feature_noise.fbm(x * scale * 0.5, z * scale * 0.5, 2, 0.5, 2.0);
+        let mask_value = self
+            .feature_noise
+            .fbm(x * scale * 0.5, z * scale * 0.5, 2, 0.5, 2.0);
         let mask = py_max(0.0, (mask_value - 0.1) * 2.0);
         let mask = mask.powf(1.5);
         let mask = py_min(1.0, mask);
         let ridge = self.noise.ridge(x * scale, z * scale, 3, 0.5, 2.2);
-        let detail = self.noise.fbm(x * scale * 2.0, z * scale * 2.0, 2, 0.4, 2.0);
-        let mountain_height = ridge * 0.8 + detail * 0.2 * (1.0 - sharpness) + ridge * sharpness * 0.2;
+        let detail = self
+            .noise
+            .fbm(x * scale * 2.0, z * scale * 2.0, 2, 0.4, 2.0);
+        let mountain_height =
+            ridge * 0.8 + detail * 0.2 * (1.0 - sharpness) + ridge * sharpness * 0.2;
         mountain_height * mask
     }
 
@@ -252,10 +261,15 @@ impl Features {
 
     fn plateaus(&self, x: f64, z: f64, scale: f64, flatness: f64) -> f64 {
         let mask_value =
-            self.feature_noise.fbm(x * scale * 0.4 + 50.0, z * scale * 0.4 + 50.0, 2, 0.5, 2.0);
+            self.feature_noise
+                .fbm(x * scale * 0.4 + 50.0, z * scale * 0.4 + 50.0, 2, 0.5, 2.0);
         let mask = py_max(0.0, py_min(1.0, (mask_value - 0.2) * 2.5));
         let base = self.noise.fbm(x * scale, z * scale, 1, 0.5, 2.0);
-        let plateau_height = if base > 0.3 { 0.3 + (base - 0.3) * (1.0 - flatness) } else { base };
+        let plateau_height = if base > 0.3 {
+            0.3 + (base - 0.3) * (1.0 - flatness)
+        } else {
+            base
+        };
         plateau_height * mask
     }
 }
@@ -336,36 +350,56 @@ impl Biome {
         };
         Some(match key {
             "grassy_hills" => hills(0.0, 200.0, 0.005, 1.2),
-            "low_poly_valley" => {
-                valleys(mountains(hills(10.0, 250.0, 0.004, 0.8), 0.006, 1.2, 0.2), 0.003, 0.2)
-            }
-            "dark_cliffs" => {
-                plateaus(mountains(hills(0.0, 350.0, 0.008, 0.5), 0.005, 1.8, 0.9), 0.01, 0.5, 0.7)
-            }
-            "desert_canyon" => {
-                valleys(plateaus(hills(20.0, 200.0, 0.002, 0.3), 0.005, 1.5, 0.95), 0.004, 0.4)
-            }
-            "jagged_peaks" => {
-                valleys(mountains(hills(50.0, 500.0, 0.005, 0.2), 0.004, 1.5, 1.0), 0.002, 0.3)
-            }
+            "low_poly_valley" => valleys(
+                mountains(hills(10.0, 250.0, 0.004, 0.8), 0.006, 1.2, 0.2),
+                0.003,
+                0.2,
+            ),
+            "dark_cliffs" => plateaus(
+                mountains(hills(0.0, 350.0, 0.008, 0.5), 0.005, 1.8, 0.9),
+                0.01,
+                0.5,
+                0.7,
+            ),
+            "desert_canyon" => valleys(
+                plateaus(hills(20.0, 200.0, 0.002, 0.3), 0.005, 1.5, 0.95),
+                0.004,
+                0.4,
+            ),
+            "jagged_peaks" => valleys(
+                mountains(hills(50.0, 500.0, 0.005, 0.2), 0.004, 1.5, 1.0),
+                0.002,
+                0.3,
+            ),
             "desert" => hills(0.0, 100.0, 0.008, 0.8),
             "mountains" => mountains(hills(0.0, 500.0, 0.005, 1.0), 0.002, 1.5, 1.0),
             "gentle_meadow" => valleys(hills(0.0, 80.0, 0.003, 0.8), 0.002, 0.15),
-            "rolling_highlands" => {
-                valleys(mountains(hills(20.0, 150.0, 0.004, 0.7), 0.006, 0.5, 0.3), 0.003, 0.25)
-            }
-            "rocky_mountains" => {
-                valleys(mountains(hills(50.0, 300.0, 0.003, 0.4), 0.008, 1.0, 0.6), 0.004, 0.35)
-            }
-            "desert_mesas" => {
-                valleys(plateaus(hills(10.0, 180.0, 0.004, 0.5), 0.005, 0.9, 0.85), 0.003, 0.2)
-            }
-            "alpine_forest" => {
-                valleys(mountains(hills(30.0, 220.0, 0.004, 0.6), 0.007, 0.8, 0.45), 0.003, 0.3)
-            }
-            "coastal_cliffs" => {
-                plateaus(mountains(hills(0.0, 120.0, 0.005, 0.5), 0.01, 0.6, 0.7), 0.008, 0.4, 0.6)
-            }
+            "rolling_highlands" => valleys(
+                mountains(hills(20.0, 150.0, 0.004, 0.7), 0.006, 0.5, 0.3),
+                0.003,
+                0.25,
+            ),
+            "rocky_mountains" => valleys(
+                mountains(hills(50.0, 300.0, 0.003, 0.4), 0.008, 1.0, 0.6),
+                0.004,
+                0.35,
+            ),
+            "desert_mesas" => valleys(
+                plateaus(hills(10.0, 180.0, 0.004, 0.5), 0.005, 0.9, 0.85),
+                0.003,
+                0.2,
+            ),
+            "alpine_forest" => valleys(
+                mountains(hills(30.0, 220.0, 0.004, 0.6), 0.007, 0.8, 0.45),
+                0.003,
+                0.3,
+            ),
+            "coastal_cliffs" => plateaus(
+                mountains(hills(0.0, 120.0, 0.005, 0.5), 0.01, 0.6, 0.7),
+                0.008,
+                0.4,
+                0.6,
+            ),
             _ => return None,
         })
     }
@@ -471,7 +505,10 @@ impl Terrain {
     /// none, or it uses something this port does not reproduce (see the
     /// module docs) and no height is better than a wrong one.
     pub fn from_level(world: &World) -> Option<Terrain> {
-        if world.level_value("additional_terrains").is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+        if world
+            .level_value("additional_terrains")
+            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+        {
             return None;
         }
         let data = world.level_value("terrain_data")?.as_object()?;
@@ -483,7 +520,11 @@ impl Terrain {
         if data.contains_key("heightmap_blob") {
             return None;
         }
-        if data.get("sculpt_tiles").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        if data
+            .get("sculpt_tiles")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+        {
             return None;
         }
         let terrace = data
@@ -496,11 +537,18 @@ impl Terrain {
             return None;
         }
         let seed = finite_number(data.get("seed"), 42.0, 0.0, MAX_SEED);
-        let seed = if seed == seed.trunc() { seed as u32 } else { 42 };
+        let seed = if seed == seed.trunc() {
+            seed as u32
+        } else {
+            42
+        };
         // A biome that is not a string reads as `grassy_hills`; a name that
         // is no preset leaves what a new Terrain starts as
         // (`preset_biome(DEFAULT_BIOME)`).
-        let biome_name = data.get("biome").and_then(Value::as_str).unwrap_or("grassy_hills");
+        let biome_name = data
+            .get("biome")
+            .and_then(Value::as_str)
+            .unwrap_or("grassy_hills");
         let mut biome = Biome::preset(biome_name)
             .or_else(|| Biome::preset("rocky_mountains"))
             .unwrap_or_default();
@@ -508,14 +556,25 @@ impl Terrain {
             biome = Biome::from_dict(custom);
         }
         let chunk_size = finite_number(data.get("chunk_size"), DEFAULT_CHUNK_SIZE, 1.0, 65536.0);
-        let mesh_scale = finite_number(data.get("mesh_scale"), chunk_size / DEFAULT_CHUNK_SIZE, 1e-3, 1e3);
-        let height_rect = data.get("height_rect").and_then(Value::as_array).and_then(|r| {
-            if r.len() != 4 {
-                return None;
-            }
-            let v: Vec<f64> = r.iter().map(|x| finite_number(Some(x), 0.0, -1e9, 1e9)).collect();
-            (v[0] <= v[1] && v[2] <= v[3]).then(|| [v[0], v[1], v[2], v[3]])
-        });
+        let mesh_scale = finite_number(
+            data.get("mesh_scale"),
+            chunk_size / DEFAULT_CHUNK_SIZE,
+            1e-3,
+            1e3,
+        );
+        let height_rect = data
+            .get("height_rect")
+            .and_then(Value::as_array)
+            .and_then(|r| {
+                if r.len() != 4 {
+                    return None;
+                }
+                let v: Vec<f64> = r
+                    .iter()
+                    .map(|x| finite_number(Some(x), 0.0, -1e9, 1e9))
+                    .collect();
+                (v[0] <= v[1] && v[2] <= v[3]).then(|| [v[0], v[1], v[2], v[3]])
+            });
         let mut bounds = [
             chunk_index(data.get("min_chunk_x"), -2),
             chunk_index(data.get("max_chunk_x"), 2),
@@ -527,13 +586,23 @@ impl Terrain {
             bounds = [-2, 2, -2, 2];
         }
         let mut sculpt_offsets = HashMap::new();
-        for entry in data.get("sculpt_offsets").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
-            let Some([gx, gz, val]) = entry.as_array().and_then(|e| <&[Value; 3]>::try_from(e.as_slice()).ok()) else {
+        for entry in data
+            .get("sculpt_offsets")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            let Some([gx, gz, val]) = entry
+                .as_array()
+                .and_then(|e| <&[Value; 3]>::try_from(e.as_slice()).ok())
+            else {
                 continue;
             };
             // `int(gx), int(gz), float(val)`: numbers only (a string would
             // parse in Python; a map never saves one).
-            let (Some(gx), Some(gz), Some(val)) = (number(Some(gx)), number(Some(gz)), number(Some(val))) else {
+            let (Some(gx), Some(gz), Some(val)) =
+                (number(Some(gx)), number(Some(gz)), number(Some(val)))
+            else {
                 continue;
             };
             if !gx.is_finite() || !gz.is_finite() {
@@ -545,8 +614,15 @@ impl Terrain {
             }
         }
         let mut csg_subtractions = Vec::new();
-        for cut in data.get("csg_subtractions").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
-            let Some(values) = cut.as_array() else { continue };
+        for cut in data
+            .get("csg_subtractions")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            let Some(values) = cut.as_array() else {
+                continue;
+            };
             let v: Vec<f64> = values.iter().filter_map(|x| number(Some(x))).collect();
             if values.len() != 6 || v.len() != 6 || !v.iter().all(|x| x.is_finite()) {
                 continue;
@@ -574,7 +650,12 @@ impl Terrain {
             max_chunk_x: bounds[1],
             min_chunk_z: bounds[2],
             max_chunk_z: bounds[3],
-            sculpt_grid_resolution: finite_number(data.get("sculpt_grid_resolution"), 4.0, 0.05, 4096.0),
+            sculpt_grid_resolution: finite_number(
+                data.get("sculpt_grid_resolution"),
+                4.0,
+                0.05,
+                4096.0,
+            ),
             sculpt_offsets,
             csg_subtractions,
             features: Features::new(seed),
@@ -618,7 +699,10 @@ impl Terrain {
     pub fn height_scalar(&self, world_x: f64, world_z: f64) -> f64 {
         let (surface_x, surface_z) = match self.height_rect {
             None => (world_x, world_z),
-            Some(r) => (py_min(py_max(world_x, r[0]), r[1]), py_min(py_max(world_z, r[2]), r[3])),
+            Some(r) => (
+                py_min(py_max(world_x, r[0]), r[1]),
+                py_min(py_max(world_z, r[2]), r[3]),
+            ),
         };
         let x = (surface_x - self.offset_x) / self.mesh_scale;
         let z = (surface_z - self.offset_z) / self.mesh_scale;
@@ -626,14 +710,20 @@ impl Terrain {
         let mut height = self.features.rolling_hills(x, z, b.hills_scale);
         height *= b.hills_intensity;
         if b.mountains_enabled {
-            let m = self.features.mountains(x, z, b.mountains_scale, b.mountains_sharpness);
+            let m = self
+                .features
+                .mountains(x, z, b.mountains_scale, b.mountains_sharpness);
             height += m * b.mountains_intensity;
         }
         if b.valleys_enabled {
-            height += self.features.valleys(x, z, b.valleys_scale, b.valleys_depth);
+            height += self
+                .features
+                .valleys(x, z, b.valleys_scale, b.valleys_depth);
         }
         if b.plateaus_enabled {
-            let p = self.features.plateaus(x, z, b.plateaus_scale, b.plateaus_flatness);
+            let p = self
+                .features
+                .plateaus(x, z, b.plateaus_scale, b.plateaus_flatness);
             height += p * b.plateaus_intensity;
         }
         height = (height + 1.0) * 0.5;
@@ -648,7 +738,13 @@ impl Terrain {
         }
         // `_apply_csg_subtractions_scalar`.
         for c in &self.csg_subtractions {
-            if c[0] <= world_x && world_x <= c[3] && c[2] <= world_z && world_z <= c[5] && c[1] < base && base < c[4] {
+            if c[0] <= world_x
+                && world_x <= c[3]
+                && c[2] <= world_z
+                && world_z <= c[5]
+                && c[1] < base
+                && base < c[4]
+            {
                 base = py_min(base, c[1]);
             }
         }
@@ -665,7 +761,11 @@ impl Terrain {
         let max_world_x = (self.max_chunk_x + 1) as f64 * cs + self.offset_x;
         let min_world_z = self.min_chunk_z as f64 * cs + self.offset_z;
         let max_world_z = (self.max_chunk_z + 1) as f64 * cs + self.offset_z;
-        if world_x < min_world_x || world_x > max_world_x || world_z < min_world_z || world_z > max_world_z {
+        if world_x < min_world_x
+            || world_x > max_world_x
+            || world_z < min_world_z
+            || world_z > max_world_z
+        {
             return None;
         }
         Some(self.height_scalar(world_x, world_z))
@@ -689,7 +789,10 @@ mod tests {
     use super::*;
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
     }
 
     #[test]
@@ -724,18 +827,28 @@ mod tests {
 
     #[test]
     fn sculpt_is_bilinear_between_grid_points_and_cutters_lower_the_surface() {
-        let flat = obj(&[("hills_intensity", 0.0.into()), ("height_scale", 100.0.into())]);
+        let flat = obj(&[
+            ("hills_intensity", 0.0.into()),
+            ("height_scale", 100.0.into()),
+        ]);
         let data = obj(&[
             ("custom_biome", Value::Object(flat)),
             ("sculpt_grid_resolution", 4.0.into()),
             (
                 "sculpt_offsets",
-                Value::Array(vec![Value::Array(vec![Value::Int(1), Value::Int(1), 8.0.into()])]),
+                Value::Array(vec![Value::Array(vec![
+                    Value::Int(1),
+                    Value::Int(1),
+                    8.0.into(),
+                ])]),
             ),
             (
                 "csg_subtractions",
                 Value::Array(vec![Value::Array(
-                    [100.0, 10.0, 100.0, 200.0, 90.0, 200.0].iter().map(|&f| f.into()).collect(),
+                    [100.0, 10.0, 100.0, 200.0, 90.0, 200.0]
+                        .iter()
+                        .map(|&f| f.into())
+                        .collect(),
                 )]),
             ),
         ]);
@@ -755,12 +868,21 @@ mod tests {
     fn a_terrain_this_port_cannot_answer_for_is_not_loaded() {
         for (key, value) in [
             ("heightmap_blob", Value::Str("x".into())),
-            ("sculpt_tiles", Value::Array(vec![Value::Object(Map::new())])),
-            ("appearance", Value::Object(obj(&[("terrace_mode", "blocks".into())]))),
+            (
+                "sculpt_tiles",
+                Value::Array(vec![Value::Object(Map::new())]),
+            ),
+            (
+                "appearance",
+                Value::Object(obj(&[("terrace_mode", "blocks".into())])),
+            ),
         ] {
             assert!(Terrain::from_dict(&obj(&[(key, value)])).is_none(), "{key}");
         }
-        let plain = obj(&[("appearance", Value::Object(obj(&[("terrace_mode", "none".into())])))]);
+        let plain = obj(&[(
+            "appearance",
+            Value::Object(obj(&[("terrace_mode", "none".into())])),
+        )]);
         assert!(Terrain::from_dict(&plain).is_some());
     }
 }

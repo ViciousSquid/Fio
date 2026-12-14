@@ -50,7 +50,11 @@ fn a_map_saved_by_python_loads_streams_and_saves_as_bigworld() {
             .map(String::from)
             .collect()
     };
-    assert_eq!(type_of(&raw), ["bigworldsettings"], "the shipped map is as Python saved it");
+    assert_eq!(
+        type_of(&raw),
+        ["bigworldsettings"],
+        "the shipped map is as Python saved it"
+    );
 
     let world = fio_diff::load_world(&shipped).unwrap();
     let view = fio_sim::streaming::edit_view(&world).expect("the old name switches streaming on");
@@ -65,7 +69,13 @@ fn a_map_saved_by_python_loads_streams_and_saves_as_bigworld() {
         .iter()
         .find(|t| t.get("type").and_then(Value::as_str) == Some("bigworld"))
         .unwrap();
-    assert_eq!(switch.get("properties").and_then(|p| p.get("type")).and_then(Value::as_str), Some("bigworld"));
+    assert_eq!(
+        switch
+            .get("properties")
+            .and_then(|p| p.get("type"))
+            .and_then(Value::as_str),
+        Some("bigworld")
+    );
 
     let dir = std::env::temp_dir().join(format!("fio-streaming-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -74,7 +84,11 @@ fn a_map_saved_by_python_loads_streams_and_saves_as_bigworld() {
     std::fs::write(&path, &text).unwrap();
     let again = fio_diff::load_world(&path).unwrap();
     std::fs::remove_dir_all(&dir).ok();
-    assert_eq!(fio_json::dumps_compact(&again.to_level()), text, "a fixed point");
+    assert_eq!(
+        fio_json::dumps_compact(&again.to_level()),
+        text,
+        "a fixed point"
+    );
     let view = fio_sim::streaming::edit_view(&again).expect("the saved map streams");
     assert_eq!((view.brushes.len(), view.things.len()), (276, 8));
 }

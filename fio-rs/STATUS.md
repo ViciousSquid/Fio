@@ -51,6 +51,30 @@ and `cargo test --workspace --all-targets` all passed. The test run reported
   (idempotent; a map whose pair disagrees is therefore not normalised while
   only edited).
 
+* **Intentional (owner decision): the streaming switch entity is `BigWorld`,
+  not `BigWorldSettings`.** Rust registers it as a core class with type
+  `bigworld`; a record saved by Python (`"type": "BigWorldSettings"`) is
+  migrated on load and saved back as `bigworld`, and a fresh one is
+  auto-named `BigWorld_N`. Fields, defaults, order and every other byte of
+  the record are unchanged. The differential tests normalise this one name
+  and nothing else (`fio-entities/tests/diff_fixtures.rs::rename_streaming_switch`,
+  `tests/corpus.rs`, `fio-diff/tests/entity_classes.rs`).
+* World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
+  camera fit and visual-horizon widening (headless Python keeps the authored
+  radii, which is what the traces exercise), deferred model collision, disk
+  streaming of cells, the cell delta registry and savegames, `sync_world`
+  for objects created during Play, the debug overlay, terrain chunk
+  streaming, and aliasing of duplicate ids. The streaming tick runs after
+  the portal update inside `PlaySession::step`; Python runs it between
+  triggers and portals. No trace distinguishes the two yet.
+* Terrain (`fio-sim/src/terrain.rs`) is the scalar height function only,
+  which is what headless Python collides with (it never builds chunks). The
+  built-chunk heightfield (`TerrainTable.height_at`), heightmap blobs,
+  sculpt tiles, terrace modes and `additional_terrains` are not ported:
+  `Terrain::from_level` returns `None` for such a map and the player gets no
+  terrain at all. The kill height does not take the terrain's height range
+  into account.
+
 ## Portals and curve collision (Portal_Test)
 
 `maps/Portal_Test.json`: `player_pos` / `player_angle` are `same` for all 600
@@ -66,6 +90,32 @@ on two extra traces (`diff/fixtures/portals`, emitted by
 `Portal_1` again, and through at an angle while turning -- position and view
 angle bit-identical on every tick. Curve tessellation is compared bit for
 bit in `fio-physics/tests/curve_mesh.rs` (`diff/fixtures/curves`).
+
+## World streaming and terrain (BigWorld_streaming_test)
+
+Design: `ARCHITECTURE.md`, "World streaming is core; BigWorld is the switch".
+
+`maps/BigWorld_streaming_test.json`, 600 ticks: `player_pos`, `player_angle`,
+`thing_pos`, `counts`, `brush_bounds`, `brush_rot`, `brush_hidden`, `pos`,
+`hidden`, `class_bits`, `sprite_size`, `model_base_matrix`, `render_alpha`,
+`sprite_fixed_yaw` and `model_recipe_id` are `same`. Three things were
+missing: the Edit-mode frame shows only the resident records (276 of 3604
+brushes, 8 of 44 things), Play parks and activates cells, and from tick 11
+the player stands on procedural terrain.
+
+Still different, all outside streaming: `visible` from tick 1 (the player
+spawns on a prop that Python's walk-over pickup collects; pickups are not
+ported), `monsters` 253 / `monster_angle` 254 (monster AI), `player_health`
+371 and `sprite_key_id` 372 (combat), and so `digest` from tick 1.
+
+Further checks: `fio-diff/tests/streaming.rs` holds a 900-tick walk across
+cell borders (`diff/fixtures/streaming/BigWorld_far_walk.json`, emitted
+by `diff/python/emit_portal_transit.py`) to the same columns, and checks the
+legacy-name load / save / fixed point on the shipped map.
+`fio-sim/tests/terrain_fixtures.rs` compares the Perlin permutation tables
+with NumPy's and the height function with Python's bit for bit over 20
+terrain configurations (`diff/fixtures/terrain`, emitted by
+`diff/python/emit_terrain_fixtures.py`).
 
 ## Differential testing
 
@@ -159,7 +209,8 @@ without embedding a developer machine's absolute checkout path.
   Spawner_Test. MonsterTest: `pos`/`monster_angle` from tick 2,
   `sprite_key_id` from tick 234 (monster AI not ported). _SHOWCASE: `pos`,
   `hidden`, `model_base_matrix` from tick 1 (rigid bodies, I/O). BigWorld:
-  tick 0 (editor streaming parks 36 of the 44 things before the first frame).
+  `sprite_key_id` from tick 372 and `visible` from tick 1 (combat, pickups);
+  the Edit-mode frame is the resident-cell view (`streaming::edit_view`).
 * Incremental: a row is re-resolved only when its thing's
   `ThingStore::revision` moves (so every in-place property write must be
   followed by `World::commit_thing`), `pos` alone on a bare move; a column

@@ -38,7 +38,7 @@ fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (
 | `fio-world` | The live world: brush store + entity store as SoA tables, stable ids, change journal, spatial grid, render/entity table publication | `engine/render_table.py`, `engine/entity_table.py`, `engine/change_journal.py`, `engine/spatial*.py`, `editor/things.py` |
 | `fio-physics` | Player movement (Quake-2 rules), brush collision, rigid bodies | `engine/player.py`, `engine/physics/*` |
 | `fio-sim` | Fixed-timestep logic thread: movers, doors, monsters, triggers, portals, session | `engine/logic_*.py`, `engine/mover_table.py`, `engine/monster_*.py` |
-| `fio-plugin` | Plugin host and API | `plugins/api.py`, `plugins/manager.py` |
+| `fio-plugin` | Plugin host and API (not started; world streaming is not a plugin, see below) | `plugins/api.py`, `plugins/manager.py` |
 | `fio-render` | Renderer contract + Classic and HD_High | `engine/renderer/**` |
 | `fio-app` | Editor + player binaries for desktop and Android | `main.py`, `editor/`, `player/` |
 | `fio-diff` | Differential-testing harness against the Python reference | `tools/trace_play.py` |
@@ -69,6 +69,45 @@ Dependency direction is strictly downward in the table above; no cycles.
   backslash-u escape sequences (backslash, `u`, four hex digits) in source
   text: some editing tools decode them. Build such strings at runtime, e.g.
   `"%u00e9".replace('%', "\\")`.
+
+## World streaming is core; BigWorld is the switch
+
+In Python, world streaming is the shipped `bigworld` plugin. In Rust it is
+part of the engine: there is no plugin host for it and no `fio-plugin` seam.
+
+* **The switch.** A map streams when it contains a `BigWorld` entity
+  (type `bigworld`) whose `enabled` field is set; its fields
+  (`plugins/bigworld/config.py::FIELDS`: radii, persistent types, terrain
+  fill, ...) are the configuration. No entity: `Streaming::start` and
+  `edit_view` return `None` and nothing else runs. The class is registered by
+  `Registry::core` (`fio-entities/src/core.rs::streaming_switch_class`), with
+  Python's fields, defaults and order.
+* **The name.** Python calls the entity `BigWorldSettings`. Rust calls it
+  `BigWorld` (owner decision). `Registry::from_dict` migrates a legacy
+  `bigworldsettings` record on load and Rust saves `bigworld`; nothing else
+  about the record changes. Shipped maps keep the old name on disk (the
+  Python oracle reads them), and the differential tests normalise exactly
+  this one name.
+* **Play** (`fio-sim/src/streaming.rs`, after `plugins/bigworld/manager.py`,
+  `session.py`, `tiers.py`). At Play start every non-persistent brush and
+  thing is filed into 512-unit cells and parked (`hidden` / `disabled` plus
+  the `_bw_parked_*` markers), then the cells within the activation radius of
+  the player are activated; objects spanning several cells are reference
+  counted. Afterwards a tick costs one cell comparison until the player
+  crosses a cell border; a crossing costs the cells entering and leaving the
+  radius and the objects in them. Every write goes through the session's
+  `WriteLog` (so Stop restores the authored map) and `World::commit_brush` /
+  `commit_thing` (so the published tables and the collision grid see it).
+* **Edit** (`streaming::edit_view`, after
+  `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`). With
+  `editor_streaming` on, the editor only holds the records resident around
+  the PlayerStart, in file order. `edit_view` builds that world with
+  `World::subset`; `fio-diff` publishes it for the Edit-mode frame.
+* **Terrain** (`fio-sim/src/terrain.rs`, after `engine/terrain.py`). The
+  procedural height function (NumPy-seeded Perlin tables, biome features,
+  sculpt offsets, CSG cutters) answers the player's ground queries through
+  `fio_physics::Terrain`. `terrain_fill` + `terrain_infinite` on the switch
+  widen its bounds as Python's `set_world_extent` does.
 
 ## Verification
 

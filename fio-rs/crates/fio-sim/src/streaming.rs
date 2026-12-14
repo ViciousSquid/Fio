@@ -132,7 +132,10 @@ fn as_bool(v: Option<&Value>, default: bool) -> bool {
     match v {
         None | Some(Value::Null) => default,
         Some(Value::Bool(b)) => *b,
-        Some(v) => matches!(py_str(v).trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(v) => matches!(
+            py_str(v).trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
     }
 }
 
@@ -313,7 +316,13 @@ fn brush_cell_range(rec: &Map, solver: &dyn Solver, cell_size: f64) -> (i64, i64
     let v = |k: &str| rec.get(k).and_then(Value::as_vec3).unwrap_or([0.0; 3]);
     let (pos, size) = (v("pos"), v("size"));
     let (hx, hz) = (size[0] * 0.5, size[2] * 0.5);
-    cell_range(pos[0] - hx, pos[2] - hz, pos[0] + hx, pos[2] + hz, cell_size)
+    cell_range(
+        pos[0] - hx,
+        pos[2] - hz,
+        pos[0] + hx,
+        pos[2] + hz,
+        cell_size,
+    )
 }
 
 fn grow<T: Clone>(v: &mut Vec<T>, slot: usize, fill: T) {
@@ -424,7 +433,13 @@ impl Cells {
 
     /// `_light_coords(pos, radius)`.
     fn light_coords(&self, x: f64, z: f64, radius: f64) -> Vec<Cell> {
-        fio_world::spatial::cells_for_aabb(x - radius, z - radius, x + radius, z + radius, self.cell_size)
+        fio_world::spatial::cells_for_aabb(
+            x - radius,
+            z - radius,
+            x + radius,
+            z + radius,
+            self.cell_size,
+        )
     }
 
     pub fn brush_handle(&self, slot: u32) -> Option<Handle> {
@@ -454,7 +469,12 @@ impl Cells {
         }
     }
 
-    fn ref_up(objects: &[u32], refs: &mut [u32], live: Option<&mut Vec<u32>>, newly: &mut Vec<u32>) {
+    fn ref_up(
+        objects: &[u32],
+        refs: &mut [u32],
+        live: Option<&mut Vec<u32>>,
+        newly: &mut Vec<u32>,
+    ) {
         let mut live = live;
         for &slot in objects {
             let c = &mut refs[slot as usize];
@@ -468,7 +488,12 @@ impl Cells {
         }
     }
 
-    fn ref_down(objects: &[u32], refs: &mut [u32], live: Option<&mut Vec<u32>>, gone: &mut Vec<u32>) {
+    fn ref_down(
+        objects: &[u32],
+        refs: &mut [u32],
+        live: Option<&mut Vec<u32>>,
+        gone: &mut Vec<u32>,
+    ) {
         let mut live = live;
         for &slot in objects {
             let c = &mut refs[slot as usize];
@@ -488,12 +513,19 @@ impl Cells {
 
     /// `activate_cell`: what rose from no reference to one goes to `delta`.
     fn activate_cell(&mut self, coord: Cell, delta: &mut Delta) {
-        let Some(&id) = self.ids.get(&coord) else { return };
+        let Some(&id) = self.ids.get(&coord) else {
+            return;
+        };
         if !self.active.insert(coord) {
             return;
         }
         let id = id as usize;
-        Self::ref_up(&self.cell_brushes[id], &mut self.brush_ref, None, &mut delta.brushes_entering);
+        Self::ref_up(
+            &self.cell_brushes[id],
+            &mut self.brush_ref,
+            None,
+            &mut delta.brushes_entering,
+        );
         Self::ref_up(
             &self.cell_things[id],
             &mut self.thing_ref,
@@ -510,12 +542,19 @@ impl Cells {
 
     /// `deactivate_cell`: what fell to no reference goes to `delta`.
     fn deactivate_cell(&mut self, coord: Cell, delta: &mut Delta) {
-        let Some(&id) = self.ids.get(&coord) else { return };
+        let Some(&id) = self.ids.get(&coord) else {
+            return;
+        };
         if !self.active.remove(&coord) {
             return;
         }
         let id = id as usize;
-        Self::ref_down(&self.cell_brushes[id], &mut self.brush_ref, None, &mut delta.brushes_leaving);
+        Self::ref_down(
+            &self.cell_brushes[id],
+            &mut self.brush_ref,
+            None,
+            &mut delta.brushes_leaving,
+        );
         Self::ref_down(
             &self.cell_things[id],
             &mut self.thing_ref,
@@ -540,14 +579,19 @@ impl Cells {
         }
         self.last_player_cell = Some(player_cell);
         // `_compute_active_with_hysteresis`.
-        let mut new_active = cells_within(&self.ids, px, pz, self.activation_radius, self.cell_size);
+        let mut new_active =
+            cells_within(&self.ids, px, pz, self.activation_radius, self.cell_size);
         for c in cells_within(&self.ids, px, pz, self.deactivation_radius, self.cell_size) {
             if self.active.contains(&c) {
                 new_active.insert(c);
             }
         }
-        delta.entering_cells.extend(new_active.difference(&self.active).copied());
-        delta.leaving_cells.extend(self.active.difference(&new_active).copied());
+        delta
+            .entering_cells
+            .extend(new_active.difference(&self.active).copied());
+        delta
+            .leaving_cells
+            .extend(self.active.difference(&new_active).copied());
         if delta.entering_cells.is_empty() && delta.leaving_cells.is_empty() {
             return;
         }
@@ -602,7 +646,12 @@ impl Cells {
             delta.things_refiled.push(slot);
             if self.active.contains(&new_coord) {
                 let mut newly = Vec::new();
-                Self::ref_up(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut newly);
+                Self::ref_up(
+                    &[slot],
+                    &mut self.thing_ref,
+                    Some(&mut self.active_things),
+                    &mut newly,
+                );
             } else if cell_distance_sq(new_coord.0, new_coord.1, px, pz, cs) <= r2 {
                 self.activate_cell(new_coord, delta);
                 delta.entering_cells.push(new_coord);
@@ -642,7 +691,12 @@ impl Cells {
                 self.cell_lights[id].push(slot);
                 if self.active.contains(&coord) {
                     let mut newly = Vec::new();
-                    Self::ref_up(&[slot], &mut self.light_ref, Some(&mut self.active_lights), &mut newly);
+                    Self::ref_up(
+                        &[slot],
+                        &mut self.light_ref,
+                        Some(&mut self.active_lights),
+                        &mut newly,
+                    );
                 } else if cell_distance_sq(coord.0, coord.1, px, pz, cs) <= r2 {
                     self.activate_cell(coord, delta);
                     delta.entering_cells.push(coord);
@@ -705,7 +759,11 @@ impl Tiers {
 
     /// `set_radii(near_radius, active_radius)`.
     pub fn set_radii(&mut self, near_radius: f64, active_radius: f64) {
-        let active = if active_radius > 0.0 { active_radius } else { 0.0 };
+        let active = if active_radius > 0.0 {
+            active_radius
+        } else {
+            0.0
+        };
         self.active_radius = active;
         let near = if near_radius > 0.0 { near_radius } else { 0.0 };
         self.near_radius = if active < near { active } else { near };
@@ -722,11 +780,19 @@ impl Tiers {
 
     /// `tier_for_distance_sq(d2, previous)`.
     pub fn tier_for_distance_sq(&self, d2: f64, previous: Option<u8>) -> u8 {
-        let near_limit = if previous.is_some_and(|p| p > TIER_NEAR) { self.near2 } else { self.near_out2 };
+        let near_limit = if previous.is_some_and(|p| p > TIER_NEAR) {
+            self.near2
+        } else {
+            self.near_out2
+        };
         if d2 <= near_limit {
             return TIER_NEAR;
         }
-        let act_limit = if previous.is_some_and(|p| p > TIER_ACTIVE) { self.act2 } else { self.act_out2 };
+        let act_limit = if previous.is_some_and(|p| p > TIER_ACTIVE) {
+            self.act2
+        } else {
+            self.act_out2
+        };
         if d2 <= act_limit {
             TIER_ACTIVE
         } else {
@@ -735,7 +801,10 @@ impl Tiers {
     }
 
     pub fn cell_tier(&self, id: u32) -> Option<u8> {
-        self.cell_tier.get(id as usize).copied().filter(|&t| t != NO_TIER)
+        self.cell_tier
+            .get(id as usize)
+            .copied()
+            .filter(|&t| t != NO_TIER)
     }
 
     /// `update(manager, px, pz)`: re-tier the resident cells; the things of
@@ -798,7 +867,9 @@ pub fn resident_rows(world: &World, solver: &dyn Solver) -> Option<(Vec<usize>, 
     let things = (0..world.things.len())
         .filter(|&r| {
             cells.is_thing_active(world.things.handle(r).slot)
-                || world.things.props[r].get("_cutscene_temporary").is_some_and(Value::truthy)
+                || world.things.props[r]
+                    .get("_cutscene_temporary")
+                    .is_some_and(Value::truthy)
         })
         .collect();
     Some((brushes, things))
@@ -840,11 +911,21 @@ impl Streaming {
         if !config.enabled {
             return None;
         }
-        let authored = if config.activation_radius > 0.0 { config.activation_radius } else { 0.0 };
+        let authored = if config.activation_radius > 0.0 {
+            config.activation_radius
+        } else {
+            0.0
+        };
         let mut cells = Cells::new(authored, config.deactivation_radius);
         cells.index_world(world, solver, &PERSISTENT_TYPES);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default() };
+        let mut s = Streaming {
+            config,
+            cells,
+            tiers,
+            delta: Delta::default(),
+            moved: Delta::default(),
+        };
         for r in 0..world.brushes.len() {
             let h = world.brushes.handle(r);
             s.set_brush_active(world, log, h, false);
@@ -912,7 +993,12 @@ impl Streaming {
             lo = (lo.0.min(c.0), lo.1.min(c.1));
             hi = (hi.0.max(c.0), hi.1.max(c.1));
         }
-        Some([lo.0 as f64 * cs, lo.1 as f64 * cs, (hi.0 + 1) as f64 * cs, (hi.1 + 1) as f64 * cs])
+        Some([
+            lo.0 as f64 * cs,
+            lo.1 as f64 * cs,
+            (hi.0 + 1) as f64 * cs,
+            (hi.1 + 1) as f64 * cs,
+        ])
     }
 
     fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
@@ -1048,7 +1134,9 @@ impl Streaming {
 
     /// `_stamp(obj, tier)`.
     fn stamp(&mut self, world: &mut World, log: &mut WriteLog, slot: u32, tier: u8) {
-        let Some(h) = self.cells.thing_handle(slot) else { return };
+        let Some(h) = self.cells.thing_handle(slot) else {
+            return;
+        };
         let tier = Value::Int(i64::from(tier));
         let same = world
             .things
@@ -1112,7 +1200,10 @@ mod tests {
     use fio_geometry::GeoCache;
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
     }
 
     fn v3(p: [f64; 3]) -> Value {
@@ -1120,15 +1211,27 @@ mod tests {
     }
 
     fn brush(id: &str, x: f64, z: f64) -> Map {
-        obj(&[("pos", v3([x, 0.0, z])), ("size", v3([64.0, 64.0, 64.0])), ("id", id.into())])
+        obj(&[
+            ("pos", v3([x, 0.0, z])),
+            ("size", v3([64.0, 64.0, 64.0])),
+            ("id", id.into()),
+        ])
     }
 
     fn thing(kind: &str, name: &str, pos: [f64; 3], extra: &[(&str, Value)]) -> Map {
-        let mut props = obj(&[("type", kind.into()), ("name", name.into()), ("id", name.into())]);
+        let mut props = obj(&[
+            ("type", kind.into()),
+            ("name", name.into()),
+            ("id", name.into()),
+        ]);
         for (k, v) in extra {
             props.insert(*k, v.clone());
         }
-        obj(&[("type", kind.into()), ("pos", v3(pos)), ("properties", Value::Object(props))])
+        obj(&[
+            ("type", kind.into()),
+            ("pos", v3(pos)),
+            ("properties", Value::Object(props)),
+        ])
     }
 
     /// A strip of world along +x: a brush and a monster every 512 units,
@@ -1142,23 +1245,42 @@ mod tests {
             switch_type,
             "Switch",
             [9000.0, 0.0, 0.0],
-            &[("activation_radius", 1024.0.into()), ("deactivation_radius", 1280.0.into())],
+            &[
+                ("activation_radius", 1024.0.into()),
+                ("deactivation_radius", 1280.0.into()),
+            ],
         ));
         w.add_thing_record(&thing("playerstart", "Start", [100.0, 50.0, 0.0], &[]));
-        w.add_thing_record(&thing("light", "Lamp", [300.0, 50.0, 0.0], &[("radius", 100.0.into())]));
+        w.add_thing_record(&thing(
+            "light",
+            "Lamp",
+            [300.0, 50.0, 0.0],
+            &[("radius", 100.0.into())],
+        ));
         for i in 0..12 {
-            w.add_thing_record(&thing("monster", &format!("m{i}"), [300.0 + 512.0 * i as f64, 0.0, 10.0], &[]));
+            w.add_thing_record(&thing(
+                "monster",
+                &format!("m{i}"),
+                [300.0 + 512.0 * i as f64, 0.0, 10.0],
+                &[],
+            ));
         }
         w.add_thing_record(&thing("logic_relay", "Relay", [8000.0, 0.0, 0.0], &[]));
         w
     }
 
     fn hidden_brushes(w: &World) -> Vec<bool> {
-        w.brushes.records.iter().map(|b| b.get("hidden").is_some_and(Value::truthy)).collect()
+        w.brushes
+            .records
+            .iter()
+            .map(|b| b.get("hidden").is_some_and(Value::truthy))
+            .collect()
     }
 
     fn prop<'a>(w: &'a World, name: &str, key: &str) -> Option<&'a Value> {
-        let r = (0..w.things.len()).find(|&r| &*w.things.names[r] == name).unwrap();
+        let r = (0..w.things.len())
+            .find(|&r| &*w.things.names[r] == name)
+            .unwrap();
         w.things.props[r].get(key)
     }
 
@@ -1178,7 +1300,10 @@ mod tests {
         assert!(!c.enabled && c.editor_streaming && c.terrain_fill);
         assert!(!c.terrain_infinite, "str(1.0) is '1.0', which is not a yes");
         assert_eq!(c.activation_radius, 4096.0);
-        assert_eq!(c.deactivation_radius, 4096.0, "never inside the activation radius");
+        assert_eq!(
+            c.deactivation_radius, 4096.0,
+            "never inside the activation radius"
+        );
         assert_eq!(c.sim_near_radius, 1024.0, "not a number: the default");
         assert!(!c.disk_streaming);
     }
@@ -1193,7 +1318,11 @@ mod tests {
         let before = fio_json::dumps_compact(&w.to_level());
         let mut log = WriteLog::default();
         assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).is_none());
-        assert_eq!(fio_json::dumps_compact(&w.to_level()), before, "nothing was touched");
+        assert_eq!(
+            fio_json::dumps_compact(&w.to_level()),
+            before,
+            "nothing was touched"
+        );
         assert!(log.is_empty());
     }
 
@@ -1209,13 +1338,21 @@ mod tests {
 
     #[test]
     fn the_legacy_type_name_switches_streaming_on_too() {
-        for name in ["bigworld", "bigworldsettings", "BigWorld", "big_world_settings"] {
+        for name in [
+            "bigworld",
+            "bigworldsettings",
+            "BigWorld",
+            "big_world_settings",
+        ] {
             let mut w = world(name);
             assert_eq!(switch_row(&w), Some(0), "{name}");
             let mut log = WriteLog::default();
             let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]);
             assert!(s.is_some(), "{name}");
-            assert!(hidden_brushes(&w).iter().any(|&h| h), "{name}: far brushes are parked");
+            assert!(
+                hidden_brushes(&w).iter().any(|&h| h),
+                "{name}: far brushes are parked"
+            );
         }
     }
 
@@ -1236,7 +1373,11 @@ mod tests {
         assert_eq!(prop(&w, "m0", "bw_active"), Some(&Value::Bool(true)));
         assert_eq!(prop(&w, "m5", "hidden"), Some(&Value::Bool(true)));
         assert_eq!(prop(&w, "m5", "disabled"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "m5", SIM_TIER_KEY), Some(&Value::Int(3)), "DORMANT");
+        assert_eq!(
+            prop(&w, "m5", SIM_TIER_KEY),
+            Some(&Value::Int(3)),
+            "DORMANT"
+        );
         assert_eq!(prop(&w, "m5", PARKED_HIDDEN_KEY), Some(&Value::Bool(false)));
         // Globals are never parked, wherever they stand; a light is hidden
         // but not disabled.
@@ -1274,14 +1415,21 @@ mod tests {
     fn a_thing_that_walks_out_of_the_live_region_is_parked_on_the_next_crossing() {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
-        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
-        let m1 = (0..w.things.len()).find(|&r| &*w.things.names[r] == "m1").unwrap();
+        let mut s =
+            Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
+        let m1 = (0..w.things.len())
+            .find(|&r| &*w.things.names[r] == "m1")
+            .unwrap();
         let h = w.things.handle(m1);
         // m1 wanders far off, and m2 into the player's cell.
         w.set_thing_pos(h, fio_math::DVec3::new(4000.0, 0.0, 0.0));
         let m2 = w.things.handle(m1 + 1);
         w.set_thing_pos(m2, fio_math::DVec3::new(200.0, 0.0, 0.0));
-        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)), "not until a crossing");
+        assert_eq!(
+            prop(&w, "m1", "hidden"),
+            Some(&Value::Bool(false)),
+            "not until a crossing"
+        );
         s.tick(&mut w, &mut log, [600.0, 50.0, 0.0]);
         assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(true)));
         assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(3)));
@@ -1297,12 +1445,19 @@ mod tests {
         let names: Vec<&str> = things.iter().map(|&r| &*w.things.names[r]).collect();
         // The switch, the start and globals are always held; the lamp and
         // the monsters of the live cells with them; in file order.
-        assert_eq!(names, ["Switch", "Start", "Lamp", "m0", "m1", "m2", "Relay"]);
+        assert_eq!(
+            names,
+            ["Switch", "Start", "Lamp", "m0", "m1", "m2", "Relay"]
+        );
         let view = edit_view(&w).unwrap();
         assert_eq!((view.brushes.len(), view.things.len()), (3, 7));
         assert_eq!(&*view.things.names[3], "m0");
         // The window is authored records only: nothing is parked in it.
-        assert!(view.brushes.records.iter().all(|b| !b.contains_key("hidden")));
+        assert!(view
+            .brushes
+            .records
+            .iter()
+            .all(|b| !b.contains_key("hidden")));
     }
 
     #[test]
@@ -1312,10 +1467,22 @@ mod tests {
         assert_eq!(t.tier_for_distance_sq(d(1000.0), None), TIER_NEAR);
         // Just past the near radius: NEAR is kept (1.125x on the way out),
         // but a cell coming in from ACTIVE must reach the radius itself.
-        assert_eq!(t.tier_for_distance_sq(d(1100.0), Some(TIER_NEAR)), TIER_NEAR);
-        assert_eq!(t.tier_for_distance_sq(d(1100.0), Some(TIER_ACTIVE)), TIER_ACTIVE);
-        assert_eq!(t.tier_for_distance_sq(d(2100.0), Some(TIER_ACTIVE)), TIER_ACTIVE);
-        assert_eq!(t.tier_for_distance_sq(d(2100.0), Some(TIER_DISTANT)), TIER_DISTANT);
+        assert_eq!(
+            t.tier_for_distance_sq(d(1100.0), Some(TIER_NEAR)),
+            TIER_NEAR
+        );
+        assert_eq!(
+            t.tier_for_distance_sq(d(1100.0), Some(TIER_ACTIVE)),
+            TIER_ACTIVE
+        );
+        assert_eq!(
+            t.tier_for_distance_sq(d(2100.0), Some(TIER_ACTIVE)),
+            TIER_ACTIVE
+        );
+        assert_eq!(
+            t.tier_for_distance_sq(d(2100.0), Some(TIER_DISTANT)),
+            TIER_DISTANT
+        );
         assert_eq!(t.tier_for_distance_sq(d(2400.0), None), TIER_DISTANT);
         let t = Tiers::new(4096.0, 2048.0);
         assert_eq!(t.near_radius, 2048.0, "clamped to the active radius");

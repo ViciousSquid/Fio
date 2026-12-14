@@ -66,7 +66,9 @@ fn normalize_project_paths(value: &mut Value) {
 /// and, with `fresh`, the name a new entity is given from its class name
 /// (`BigWorldSettings_1` -> `BigWorld_1`). Nothing else is touched.
 fn rename_streaming_switch(want: &mut Value, fresh: bool) {
-    let Some(rec) = want.as_object_mut() else { return };
+    let Some(rec) = want.as_object_mut() else {
+        return;
+    };
     if rec.get("type").and_then(Value::as_str) != Some("bigworldsettings") {
         return;
     }
@@ -153,7 +155,11 @@ fn fresh_defaults_match_python() {
         let mut cx = EntityContext::deterministic();
         let mut want = want.clone();
         rename_streaming_switch(&mut want, true);
-        let class = if class == "BigWorldSettings" { "BigWorld" } else { class.as_str() };
+        let class = if class == "BigWorldSettings" {
+            "BigWorld"
+        } else {
+            class.as_str()
+        };
         let mut got = registry
             .construct(class, None, None, &mut cx)
             .unwrap()
