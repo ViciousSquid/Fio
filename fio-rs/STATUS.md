@@ -12,7 +12,7 @@ including parity evidence against the Python reference.
 | `fio-entities` | done (load/save) | 39 tests: 24 core entity classes + shipped plugin classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
-| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Deferred: model-mesh (Prop) triangle collision, Soma bodies as player colliders, portal holes, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
+| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), Soma bodies as player colliders, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
 | `fio-sim` | in progress (Milestone 2A delivered) | 13 tests; owns `PlaySession`, start/stop lifecycle, entity-index initialisation, fixed 60 Hz player tick, frame-rate-independent accumulator, input latch and action-edge consumption, reversible `WriteLog` restoration. Not yet: full gameplay schedule, `IoHost`/`TriggerHost` integration, movers/doors, monster updates, renderer publication or trace parity |
 | `fio-ai` | in progress (agent) | MonsterTable + monster AI, MT19937 parity for `random`/`numpy.random` |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
@@ -38,6 +38,34 @@ and `cargo test --workspace --all-targets` all passed. The test run reported
   character in Python (`[1.0, 2.0, 3.0]`); Rust leaves `pos` alone.
 * Simultaneous trigger enter/exit order is hash-dependent in Python and
   fixed (player, props, monsters, by x) in Rust.
+
+* Portals (`fio-sim/src/portals.rs`): `gravity_frame.carry_view_through` is
+  not ported; the yaw/pitch mapping is used for every pair (exact whenever
+  both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
+  records a transit where it was not). Physics bodies, held objects and
+  projectiles do not transit yet (Soma is not ported; `transit_projectile`
+  exists but nothing calls it), `PortalSight` is not built for the monster
+  AI, and I/O outputs / monster noise / exit push / transit sound are only
+  queued as `PortalEvent`s (nothing drains them yet).
+* `normalize_portal_groups` runs at Play start rather than at map load
+  (idempotent; a map whose pair disagrees is therefore not normalised while
+  only edited).
+
+## Portals and curve collision (Portal_Test)
+
+`maps/Portal_Test.json`: `player_pos` / `player_angle` are `same` for all 600
+ticks. The tick-204 divergence was not a portal transit: the scripted player
+never goes through an aperture; it runs into the collision mesh of a solid
+curve (bevel patch) and Python's model-mesh passes were not ported. Both
+are now: curve meshes in `fio-physics/src/mesh.rs`, the passes in
+`fio-physics/src/player/mesh_passes.rs`, wall holes in
+`fio-physics/src/portal_holes.rs`, the runtime in `fio-sim/src/portals.rs`.
+Transit itself is held against the oracle by `fio-diff/tests/portal_transit.rs`
+on two extra traces (`diff/fixtures/portals`, emitted by
+`diff/python/emit_portal_transit.py`): through `Portal_2`, backwards out of
+`Portal_1` again, and through at an angle while turning -- position and view
+angle bit-identical on every tick. Curve tessellation is compared bit for
+bit in `fio-physics/tests/curve_mesh.rs` (`diff/fixtures/curves`).
 
 ## Differential testing
 

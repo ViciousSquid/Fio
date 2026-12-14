@@ -15,6 +15,7 @@ pub mod input;
 pub mod model_bounds;
 pub mod model_rotate;
 pub mod obj_bounds;
+pub mod portals;
 pub mod props;
 pub mod publish;
 pub mod session;

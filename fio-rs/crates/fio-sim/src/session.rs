@@ -213,6 +213,10 @@ pub struct PlaySession {
     pub props: crate::props::PropPhysics,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
+    /// Solid curves' collision meshes (`build_curve_collision_brushes`).
+    meshes: fio_physics::MeshWorld,
+    /// `LogicPortals`: holes, transit.
+    pub portals: crate::portals::Portals,
 }
 
 impl PlaySession {
@@ -270,7 +274,14 @@ impl PlaySession {
             cutscene: Default::default(),
             props: Default::default(),
             root: root.to_path_buf(),
+            meshes: fio_physics::MeshWorld::default(),
+            portals: crate::portals::Portals::default(),
         };
+        s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
+        // The load-time step of `EditorState` (`normalize_portal_groups`):
+        // idempotent, so running it as Play starts gives the loaded state.
+        crate::portals::normalize_portal_groups(world);
+        s.portals.start(world);
         s.prev_eye_pos = s.eye_now().pos;
         // `logic_session`: the physics world is built (bodies settled onto
         // their floors), then the spawn outputs fire (a start cutscene),
@@ -375,7 +386,22 @@ impl PlaySession {
             gravity: None,
             zero_g: false,
         };
-        self.player.update(TICK_DT, held.to_move(), &scene);
+        self.portals.update_parented(&scene);
+        let holes = self.portals.release_player_from_closed_holes(
+            world,
+            &mut self.player,
+            &scene,
+            Some(&self.meshes),
+        );
+        let extras = fio_physics::Extras {
+            holes,
+            meshes: Some(&self.meshes),
+        };
+        self.player
+            .update_with(TICK_DT, held.to_move(), &scene, &extras);
+        // `portal_runtime.update(delta)`: after triggers and the plugin tick.
+        self.portals
+            .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT);
         self.ticks += 1;
     }
 
@@ -405,6 +431,7 @@ impl PlaySession {
         self.tick_pending_input(world);
         // `physics_world.step(delta, player)`, after the player and props.
         self.props.step(TICK_DT);
+        self.portals.flush(world, &mut self.write_log);
     }
 
     /// Project the world into `frame` as the logic thread does after its

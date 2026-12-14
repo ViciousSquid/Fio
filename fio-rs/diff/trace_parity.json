@@ -92,7 +92,7 @@
   "digest": 123
  },
  "maps/Portal_Test.json": {
-  "player_pos": 204,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -112,7 +112,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 204
+  "digest": "same"
  },
  "maps/Simple_Map_Test_Extended.json": {
   "player_pos": "same",

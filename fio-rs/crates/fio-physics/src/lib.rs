@@ -39,8 +39,10 @@ pub mod classify;
 pub mod constants;
 pub mod grid;
 pub mod inputs;
+pub mod mesh;
 pub mod num;
 pub mod player;
+pub mod portal_holes;
 pub mod rigid;
 pub mod rules;
 pub mod setting;
@@ -49,4 +51,6 @@ pub mod travel;
 
 pub use grid::{Collider, GridOptions, Shape, SpatialGrid};
 pub use inputs::{FlatTerrain, MoverRuntime, RuntimeTable, Still, Terrain};
-pub use player::{Ground, MoveInput, Player, Reach, Scene};
+pub use mesh::{MeshProxy, MeshWorld};
+pub use player::{Extras, Ground, MoveInput, Player, Reach, Scene};
+pub use portal_holes::PortalHole;
