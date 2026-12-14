@@ -12,4 +12,5 @@ fio-world = { path = "../fio-world" }
 fio-logic = { path = "../fio-logic" }
 fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }
+fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }

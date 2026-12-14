@@ -204,12 +204,25 @@ pub struct PlaySession {
     write_log: WriteLog,
     /// Eye before and after the latest tick, for render interpolation.
     prev_eye_pos: [f64; 3],
+    /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
+    /// the tick returns before the player and gameplay.
+    pub cutscene: crate::cutscene::CutsceneRuntime,
+    /// The physics world and its things (`session_runtime.physics_world`).
+    pub props: crate::props::PropPhysics,
+    /// The project folder `assets/` and `cutscenes/` are read from.
+    root: std::path::PathBuf,
 }
 
 impl PlaySession {
     /// Enter Play: file the world's brushes into the grid, spawn at the
     /// start. `None` when the map has no PlayerStart.
     pub fn start(world: &mut World) -> Option<PlaySession> {
+        Self::start_in(world, &crate::assets::default_project_root())
+    }
+
+    /// [`PlaySession::start`] with the project folder given (Python's
+    /// working directory: where `assets/` and `cutscenes/` are).
+    pub fn start_in(world: &mut World, root: &std::path::Path) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
@@ -251,8 +264,22 @@ impl PlaySession {
             pending_actions: VecDeque::new(),
             write_log: WriteLog::default(),
             prev_eye_pos: [0.0; 3],
+            cutscene: Default::default(),
+            props: Default::default(),
+            root: root.to_path_buf(),
         };
         s.prev_eye_pos = s.eye_now().pos;
+        // `logic_session`: the physics world is built (bodies settled onto
+        // their floors), then the spawn outputs fire (a start cutscene),
+        // then `prepare_first_tick`.
+        let mut assets = crate::assets::Assets::new(root);
+        s.props = crate::props::PropPhysics::start(world, &s.grid, &mut s.write_log, &mut assets);
+        {
+            let start = world.things.handle(start.row);
+            let mut cx = crate::cutscene::Cx { world, index: &s.index, log: &mut s.write_log, root: &s.root };
+            s.cutscene.fire_player_spawn(&mut cx, &mut crate::cutscene::NoIo, start);
+        }
+        s.props.prepare();
         world.mode = Mode::Play;
         Some(s)
     }
@@ -344,7 +371,19 @@ impl PlaySession {
     /// written to the latch, then the tick consumes it.
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
         self.input.feed(input);
+        // `_tick_play_mode`: the cinematic camera advances, and while it
+        // plays the tick's input is consumed and nothing else runs.
+        // (`tick` / `advance` take `&World` and do not run these systems.)
+        let mut cx = crate::cutscene::Cx { world, index: &self.index, log: &mut self.write_log, root: &self.root };
+        self.cutscene.update(&mut cx, &mut crate::cutscene::NoIo, TICK_DT);
+        if self.cutscene.active() {
+            self.input.consume_tick();
+            self.ticks += 1;
+            return;
+        }
         self.tick_pending_input(world);
+        // `physics_world.step(delta, player)`, after the player and props.
+        self.props.step(TICK_DT);
     }
 
     /// Project the world into `frame` as the logic thread does after its

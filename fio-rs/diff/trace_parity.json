@@ -161,10 +161,10 @@
   "digest": 0
  },
  "maps/_SHOWCASE.json": {
-  "player_pos": 1,
-  "player_angle": 13,
+  "player_pos": "same",
+  "player_angle": "same",
   "player_health": "same",
-  "thing_pos": 1,
+  "thing_pos": "same",
   "monsters": "same",
   "counts": 0,
   "brush_bounds": 0,

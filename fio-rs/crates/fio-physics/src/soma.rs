@@ -1,0 +1,517 @@
+//! Soma, the physics world: the bodies' rows, their registration, their
+//! placement at Play start and the hand-back of poses to their entities.
+//!
+//! Python reference: `engine/physics/soma.py::Soma` -- `_shape_of`,
+//! `register_body`, `_pack`, `rebuild`, `_floor_tops`,
+//! `_settle_sunk_bodies`, `_sync` / `_placed_small`, `prepare`,
+//! `_wake_floating_near_bodies` (its body-on-body support is ported; its
+//! world-contact probe is not, see below).
+//!
+//! # Layout
+//!
+//! One struct-of-arrays row per body (`Vec` columns, `f64` as NumPy's
+//! `float64`), indexed by registration order exactly as Python's packed
+//! rows are. The world is never copied: floors are asked of the
+//! [`SpatialGrid`]. Scratch buffers for the batched floor query live on the
+//! struct, so placement allocates nothing after the first call, and a
+//! sleeping body costs nothing.
+//!
+//! # Not ported yet
+//!
+//! * `step` / `_fixed_step`: the simulation itself (`rigid.step`), the
+//!   player's push and clearance, holding, events. [`Soma::step`] keeps the
+//!   fixed-step clock (accumulator, catch-up bound, `physics_steps`) but
+//!   moves nothing; a session whose bodies are awake diverges from Python
+//!   from its first fixed step.
+//! * `_wake_floating_near_bodies`' probe of the world under each body
+//!   (`rigid.world_contacts`): every body is taken as held up by the world,
+//!   so none is woken at start.
+//! * `_recover` (parting bodies placed inside each other), gravity
+//!   volumes, simulation tiers' stowing, brushes made `prop_physics`,
+//!   Collision Shape Mesh triangles.
+
+use crate::grid::SpatialGrid;
+use crate::rigid::{self, Quat, BOX, CYLINDER, SPHERE};
+use crate::rules;
+use fio_geometry::kinds::PASS_PROPS;
+
+/// `SYNC_MOVE`, `SYNC_TURN`.
+pub const SYNC_MOVE: f64 = 1e-3;
+pub const SYNC_TURN: f64 = 1e-4;
+/// `engine.spatial.TIER_NEAR`.
+pub const TIER_NEAR: i8 = 0;
+
+/// What a body is registered from: `Soma._shape_of`'s inputs and the
+/// material `register_body` reads from the entity's properties, resolved
+/// once by the caller (no property lookups after this).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BodyDesc {
+    /// The entity's origin (`entity.pos`).
+    pub origin: [f64; 3],
+    /// `properties['rotation']` in degrees (`None`: unturned, as when
+    /// Python's conversion raises or is not finite).
+    pub rotation: Option<[f64; 3]>,
+    /// `_body_local`: the model's own box, scaled, unturned: its centre from
+    /// the origin and its half size.
+    pub local_centre: [f64; 3],
+    pub local_half: [f64; 3],
+    pub rolls: bool,
+    pub topples: bool,
+    /// `_round(props)`: a barrel model, or none.
+    pub round: bool,
+    pub mass: f64,
+    pub bounciness: f64,
+    pub falls: bool,
+    pub coarse: bool,
+    pub angular_damping: f64,
+    /// `drop_angular_velocity`, degrees a second.
+    pub drop_spin: [f64; 3],
+    pub friction: f64,
+    pub linear_damping: f64,
+    pub solid: bool,
+    pub physics_enabled: bool,
+    /// `disabled or hidden`, read when the row is packed.
+    pub inactive: bool,
+    pub tier: i8,
+    /// Collision Shape Mesh with triangles (`body._mesh is not None`).
+    pub meshed: bool,
+}
+
+/// One pose handed back to an entity by [`Soma::sync`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SyncWrite {
+    pub row: usize,
+    /// `entity.pos`, when it moved.
+    pub pos: Option<[f64; 3]>,
+    /// `properties['rotation']`, when it turned.
+    pub turn: Option<[f64; 3]>,
+}
+
+/// The physics world of one play session.
+#[derive(Debug, Default)]
+pub struct Soma {
+    // -- rigid's rows --
+    pub position: Vec<[f64; 3]>,
+    pub orientation: Vec<Quat>,
+    pub velocity: Vec<[f64; 3]>,
+    pub spin: Vec<[f64; 3]>,
+    pub still: Vec<f64>,
+    pub awake: Vec<bool>,
+    pub kind: Vec<u8>,
+    pub half: Vec<[f64; 3]>,
+    pub inv_mass: Vec<f64>,
+    pub inv_moments: Vec<[f64; 3]>,
+    pub restitution: Vec<f64>,
+    pub falls: Vec<bool>,
+    pub coarse: Vec<bool>,
+    pub spin_damping: Vec<f64>,
+    // -- Soma's own --
+    pub drop_spin: Vec<[f64; 3]>,
+    pub offset: Vec<[f64; 3]>,
+    pub origin: Vec<[f64; 3]>,
+    pub mass: Vec<f64>,
+    pub friction: Vec<f64>,
+    pub damping: Vec<f64>,
+    pub solid: Vec<bool>,
+    pub physics_enabled: Vec<bool>,
+    pub topples: Vec<bool>,
+    pub kinematic: Vec<bool>,
+    pub inactive: Vec<bool>,
+    pub tier: Vec<i8>,
+    pub support: Vec<i64>,
+    pub quiet: Vec<bool>,
+    pub meshed: Vec<bool>,
+    synced_pos: Vec<[f64; 3]>,
+    synced_turn: Vec<[f64; 3]>,
+    /// The world's gravity (`-SV_GRAVITY`).
+    pub gravity: f64,
+    accumulator: f64,
+    /// `interpolation_alpha`.
+    pub interpolation_alpha: f64,
+    /// Fixed steps taken since the world was built.
+    pub physics_steps: u64,
+    wake_floating_pending: bool,
+    // Scratch for the batched floor query (reused; no per-call allocation).
+    sx: Vec<f64>,
+    sz: Vec<f64>,
+    sy: Vec<f64>,
+    found: Vec<usize>,
+}
+
+impl Soma {
+    /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
+    pub const FIXED_DT: f64 = 1.0 / 30.0;
+    pub const MAX_CATCHUP_STEPS: u32 = 2;
+
+    pub fn new() -> Soma {
+        Soma {
+            gravity: -rules::SV_GRAVITY,
+            ..Default::default()
+        }
+    }
+
+    /// Bodies registered.
+    pub fn len(&self) -> usize {
+        self.position.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.position.is_empty()
+    }
+
+    /// `_shape_of`: `(kind, half)` of a body's own shape.
+    pub fn shape_of(d: &BodyDesc) -> (u8, [f64; 3]) {
+        let h = d.local_half;
+        let half = [
+            h[0].abs().max(0.5),
+            h[1].abs().max(0.5),
+            h[2].abs().max(0.5),
+        ];
+        if d.rolls {
+            (SPHERE, [half[0].max(half[1]).max(half[2]); 3])
+        } else if d.topples && d.round {
+            let radius = 0.5 * (half[0] + half[2]);
+            (CYLINDER, [radius, half[1], radius])
+        } else {
+            (BOX, half)
+        }
+    }
+
+    /// `register_body` + `_pack` for a new row: returns its index.
+    pub fn register(&mut self, d: &BodyDesc) -> usize {
+        let (kind, half) = Self::shape_of(d);
+        let q = d
+            .rotation
+            .map(rigid::quat_from_rotation)
+            .filter(|q| q.iter().all(|v| v.is_finite()))
+            .unwrap_or(rigid::UNTURNED);
+        let mass = d.mass.max(rules::MIN_MASS);
+        let moments = rigid::inertia(kind, half, mass);
+        let turned = rigid::mat_vec(&rigid::qmat(q), d.local_centre);
+        let centre = [
+            d.origin[0] + turned[0],
+            d.origin[1] + turned[1],
+            d.origin[2] + turned[2],
+        ];
+        let spin = d.drop_spin.map(|v| {
+            let r = v.to_radians();
+            if r.is_finite() {
+                r
+            } else {
+                0.0
+            }
+        });
+        self.position.push(centre);
+        self.orientation.push(q);
+        self.velocity.push([0.0; 3]);
+        self.spin.push(spin);
+        self.still.push(0.0);
+        self.awake.push(false);
+        self.kind.push(kind);
+        self.half.push(half);
+        self.inv_mass.push(1.0 / mass);
+        self.inv_moments
+            .push([1.0 / moments[0], 1.0 / moments[1], 1.0 / moments[2]]);
+        self.restitution.push(if d.bounciness != 0.0 {
+            rules::restitution(d.bounciness, mass)
+        } else {
+            0.0
+        });
+        self.falls.push(d.falls);
+        self.coarse.push(d.coarse);
+        self.spin_damping
+            .push(rigid::ANGULAR_DAMPING.max(d.angular_damping));
+        self.drop_spin.push(spin);
+        self.offset.push(d.local_centre);
+        self.origin.push(d.origin);
+        self.mass.push(mass);
+        self.friction.push(d.friction.min(1.0).max(0.0));
+        self.damping.push(d.linear_damping.max(0.0));
+        self.solid.push(d.solid);
+        self.physics_enabled.push(d.physics_enabled);
+        self.topples.push(d.topples);
+        self.kinematic.push(false);
+        self.inactive.push(d.inactive);
+        self.tier.push(d.tier);
+        self.support.push(-1);
+        self.quiet.push(false);
+        self.meshed.push(d.meshed);
+        self.synced_pos.push([f64::NAN; 3]);
+        self.synced_turn.push([f64::NAN; 3]);
+        self.wake_floating_pending = true;
+        self.position.len() - 1
+    }
+
+    /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`
+    /// changed (the caller hears of it through the thing journal).
+    pub fn set_inactive(&mut self, row: usize, inactive: bool) {
+        self.inactive[row] = inactive;
+    }
+
+    /// `_reach_down` along the world's up.
+    fn reach_down(&self, row: usize) -> f64 {
+        rigid::extent(
+            self.kind[row],
+            self.half[row],
+            &rigid::qmat(self.orientation[row]),
+            [0.0, 1.0, 0.0],
+        )
+    }
+
+    /// `_settle_sunk_bodies()`: lift each body placed sunk into a floor onto
+    /// its surface, and hand the lifted poses back (`_sync`). `writes` is
+    /// appended to.
+    pub fn settle_sunk_bodies(&mut self, grid: &SpatialGrid, writes: &mut Vec<SyncWrite>) {
+        self.found.clear();
+        self.sx.clear();
+        self.sz.clear();
+        self.sy.clear();
+        for i in 0..self.len() {
+            if self.physics_enabled[i] && self.solid[i] && !self.inactive[i] {
+                self.found.push(i);
+                self.sx.push(self.position[i][0]);
+                self.sz.push(self.position[i][2]);
+                self.sy.push(self.position[i][1]);
+            }
+        }
+        if self.found.is_empty() {
+            return;
+        }
+        // `_floor_tops`: the highest floor top at or below each centre.
+        let mut tops = grid.raycast_down_batch(&self.sx, &self.sz, &self.sy, PASS_PROPS);
+        if let Some(heights) = grid.terrain_heights(&self.sx, &self.sz) {
+            for k in 0..tops.len() {
+                let t = if tops[k].is_finite() {
+                    tops[k]
+                } else {
+                    f64::NEG_INFINITY
+                };
+                let h = heights[k];
+                tops[k] = if h.is_finite() && h <= self.sy[k] {
+                    t.max(h)
+                } else {
+                    t
+                };
+            }
+        }
+        let mut lifted = 0;
+        for k in 0..self.found.len() {
+            let i = self.found[k];
+            let floor = if tops[k].is_nan() {
+                f64::NEG_INFINITY
+            } else {
+                tops[k]
+            };
+            let bottom = self.sy[k] - self.reach_down(i);
+            if floor > bottom && floor <= self.sy[k] {
+                self.position[i][1] += floor - bottom;
+                self.found[lifted] = i;
+                lifted += 1;
+            }
+        }
+        self.found.truncate(lifted);
+        let rows = std::mem::take(&mut self.found);
+        self.sync(&rows, |_| (true, true), writes);
+        self.found = rows;
+    }
+
+    /// `_sync(rows_)`: where physics has the bodies, as entity writes. A row
+    /// is written only when it has moved (`SYNC_MOVE`) or turned
+    /// (`SYNC_TURN`) measurably since its last write, or when `intact(row)`
+    /// says the entity's `(pos, rotation)` are no longer what was last
+    /// written here (something else wrote them).
+    pub fn sync(
+        &mut self,
+        rows: &[usize],
+        mut intact: impl FnMut(usize) -> (bool, bool),
+        writes: &mut Vec<SyncWrite>,
+    ) {
+        for &i in rows {
+            // `_placed_small`.
+            let [w, x, y, z] = self.orientation[i];
+            let [px, py, pz] = self.position[i];
+            let [ox, oy, oz] = self.offset[i];
+            let r = rigid::qmat([w, x, y, z]);
+            let origin = [
+                px - (r[0][0] * ox + r[0][1] * oy + r[0][2] * oz),
+                py - (r[1][0] * ox + r[1][1] * oy + r[1][2] * oz),
+                pz - (r[2][0] * ox + r[2][1] * oy + r[2][2] * oz),
+            ];
+            let turned = rigid::rotation_from_quat([w, x, y, z]);
+            self.origin[i] = origin;
+            // NaN (never written) compares as moved.
+            let far = |a: &[f64; 3], b: &[f64; 3], limit: f64| {
+                let d = (a[0] - b[0])
+                    .abs()
+                    .max((a[1] - b[1]).abs())
+                    .max((a[2] - b[2]).abs());
+                let nan = (0..3).any(|k| (a[k] - b[k]).is_nan());
+                nan || !(d <= limit)
+            };
+            let mut moved = far(&origin, &self.synced_pos[i], SYNC_MOVE);
+            let mut turning = far(&turned, &self.synced_turn[i], SYNC_TURN);
+            if !(moved && turning) {
+                let (pos_mine, turn_mine) = intact(i);
+                moved |= !pos_mine;
+                turning |= !turn_mine;
+            }
+            if moved {
+                self.synced_pos[i] = origin;
+            }
+            if turning {
+                self.synced_turn[i] = turned;
+            }
+            if moved || turning {
+                writes.push(SyncWrite {
+                    row: i,
+                    pos: moved.then_some(origin),
+                    turn: turning.then_some(turned),
+                });
+            }
+        }
+    }
+
+    /// Each body's box in the world as it stands (`_world_boxes` for one row).
+    pub fn world_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
+        let r = rigid::qmat(self.orientation[i]);
+        let h = self.half[i];
+        let half = match self.kind[i] {
+            BOX => [
+                r[0][0].abs() * h[0] + r[0][1].abs() * h[1] + r[0][2].abs() * h[2],
+                r[1][0].abs() * h[0] + r[1][1].abs() * h[1] + r[1][2].abs() * h[2],
+                r[2][0].abs() * h[0] + r[2][1].abs() * h[1] + r[2][2].abs() * h[2],
+            ],
+            CYLINDER => {
+                let axis = [r[0][1], r[1][1], r[2][1]];
+                axis.map(|a| a.abs() * h[1] + (1.0 - a * a).max(0.0).sqrt() * h[0])
+            }
+            _ => [h[0]; 3],
+        };
+        let p = self.position[i];
+        (
+            [p[0] - half[0], p[1] - half[1], p[2] - half[2]],
+            [p[0] + half[0], p[1] + half[1], p[2] + half[2]],
+        )
+    }
+
+    /// `prepare()`: the first step's one-off work at Play entry.
+    ///
+    /// Partial: see the module docs (no world probe, no `_recover`).
+    pub fn prepare(&mut self) {
+        self.wake_floating_pending = false;
+    }
+
+    /// `step(delta, player)`: the fixed-step clock. The simulation of the
+    /// steps it counts is not ported (module docs).
+    pub fn step(&mut self, delta: f64) {
+        let delta = if delta > 0.0 { delta } else { 0.0 };
+        let dt = Self::FIXED_DT;
+        self.accumulator += delta;
+        let mut steps = 0;
+        while self.accumulator >= dt - 1e-9 {
+            if steps >= Self::MAX_CATCHUP_STEPS {
+                self.accumulator %= dt;
+                break;
+            }
+            self.physics_steps += 1;
+            self.accumulator -= dt;
+            steps += 1;
+        }
+        if self.accumulator < 0.0 {
+            self.accumulator = 0.0;
+        }
+        self.interpolation_alpha = (self.accumulator / dt).min(1.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn desc(origin: [f64; 3], half: [f64; 3]) -> BodyDesc {
+        BodyDesc {
+            origin,
+            rotation: Some([0.0; 3]),
+            local_centre: [0.0; 3],
+            local_half: half,
+            rolls: false,
+            topples: false,
+            round: false,
+            mass: 20.0,
+            bounciness: 0.0,
+            falls: true,
+            coarse: false,
+            angular_damping: 0.0,
+            drop_spin: [0.0; 3],
+            friction: 0.55,
+            linear_damping: 0.08,
+            solid: true,
+            physics_enabled: true,
+            inactive: false,
+            tier: TIER_NEAR,
+            meshed: false,
+        }
+    }
+
+    /// tests/physics/test_prop_body_shape.py: a ball is a sphere of its
+    /// largest half size, a toppling barrel a cylinder of its mean radius,
+    /// anything else (a toppling chair too) its box; no half under 0.5.
+    #[test]
+    fn shapes_follow_the_props() {
+        let mut d = desc([0.0; 3], [3.0, 5.0, 4.0]);
+        assert_eq!(Soma::shape_of(&d), (BOX, [3.0, 5.0, 4.0]));
+        d.topples = true;
+        assert_eq!(Soma::shape_of(&d), (BOX, [3.0, 5.0, 4.0]));
+        d.round = true;
+        assert_eq!(Soma::shape_of(&d), (CYLINDER, [3.5, 5.0, 3.5]));
+        d.rolls = true;
+        assert_eq!(Soma::shape_of(&d), (SPHERE, [5.0; 3]));
+        assert_eq!(
+            Soma::shape_of(&desc([0.0; 3], [0.1, -2.0, 0.0])),
+            (BOX, [0.5, 2.0, 0.5])
+        );
+    }
+
+    /// `_sync` writes a row once, then only when it moves past SYNC_MOVE or
+    /// something else wrote its entity.
+    #[test]
+    fn sync_writes_only_measurable_moves() {
+        let mut s = Soma::new();
+        let i = s.register(&desc([1.0, 2.0, 3.0], [4.0; 3]));
+        let mut w = Vec::new();
+        s.sync(&[i], |_| (true, true), &mut w);
+        assert_eq!(
+            w,
+            [SyncWrite {
+                row: 0,
+                pos: Some([1.0, 2.0, 3.0]),
+                turn: Some([-0.0, 0.0, 0.0])
+            }]
+        );
+        w.clear();
+        s.position[i][1] += 1e-4;
+        s.sync(&[i], |_| (true, true), &mut w);
+        assert!(w.is_empty());
+        s.sync(&[i], |_| (false, true), &mut w);
+        assert_eq!(w.len(), 1);
+        assert!(w[0].pos.is_some() && w[0].turn.is_none());
+        w.clear();
+        s.position[i][1] += 1.0;
+        s.sync(&[i], |_| (true, true), &mut w);
+        assert_eq!(w[0].pos, Some([1.0, 3.0001, 3.0]));
+    }
+
+    /// The fixed clock: 60 Hz ticks give one 30 Hz step every other tick,
+    /// and a stall is bounded (tests/physics/test_soma_solver.py, the clock).
+    #[test]
+    fn fixed_step_clock() {
+        let mut s = Soma::new();
+        for _ in 0..60 {
+            s.step(1.0 / 60.0);
+        }
+        assert_eq!(s.physics_steps, 30);
+        s.step(10.0);
+        assert_eq!(s.physics_steps, 32);
+        assert!(s.interpolation_alpha < 1.0);
+    }
+}
