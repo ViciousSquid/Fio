@@ -99,13 +99,19 @@ impl Interaction {
         self.lc_radii.clear();
         self.lc_eligible.clear();
         for &e in &index.levelchangers {
-            let Some(h) = index.thing_handle(e) else { continue };
-            let Some(r) = world.things.row(h) else { continue };
+            let Some(h) = index.thing_handle(e) else {
+                continue;
+            };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             let p = &world.things.props[r];
             let c = world.things.pos[r].to_array();
             self.lc_things.push(h);
-            self.lc_centres.push([c[0] as f32, c[1] as f32, c[2] as f32]);
-            self.lc_radii.push(p.get("radius").and_then(py_float).unwrap_or(128.0) as f32);
+            self.lc_centres
+                .push([c[0] as f32, c[1] as f32, c[2] as f32]);
+            self.lc_radii
+                .push(p.get("radius").and_then(py_float).unwrap_or(128.0) as f32);
             let disabled = p.get("disabled").is_some_and(Value::truthy);
             let usable = p.get("usable").map(Value::truthy).unwrap_or(true);
             self.lc_eligible.push(!disabled && usable);
@@ -123,7 +129,11 @@ impl Interaction {
                 continue;
             }
             let c = self.lc_centres[row];
-            let (ox, oy, oz) = (c[0] as f64 - pos[0], c[1] as f64 - pos[1], c[2] as f64 - pos[2]);
+            let (ox, oy, oz) = (
+                c[0] as f64 - pos[0],
+                c[1] as f64 - pos[1],
+                c[2] as f64 - pos[2],
+            );
             let distance_sq = ox * ox + oy * oy + oz * oz;
             let r = self.lc_radii[row] as f64;
             if distance_sq >= r * r {
@@ -156,7 +166,10 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
         let dx = (pos[0] - px).abs();
         let dy = (pos[1] - py).abs();
         let dz = (pos[2] - pz).abs();
-        if dx < size[0] / 2.0 + REACH_DISTANCE && dz < size[2] / 2.0 + REACH_DISTANCE && dy < size[1] / 2.0 + 64.0 {
+        if dx < size[0] / 2.0 + REACH_DISTANCE
+            && dz < size[2] / 2.0 + REACH_DISTANCE
+            && dy < size[1] / 2.0 + 64.0
+        {
             found = Some((row, d.handle));
             break;
         }
@@ -187,7 +200,10 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                 }
                 door_consumed_use = use_key_pressed;
             } else if needs_key {
-                let key_name = rec.and_then(|r| r.get("door_key_name")).map(py_str).unwrap_or_default();
+                let key_name = rec
+                    .and_then(|r| r.get("door_key_name"))
+                    .map(py_str)
+                    .unwrap_or_default();
                 let key = (!key_name.is_empty()).then_some(key_name.as_str());
                 if cx.host.state.collected_keys.contains(&key_name) {
                     cx.host.state.interaction.hint(Hint::Door, "[E] Use", key);
@@ -215,10 +231,20 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     }
     if cx.host.state.interaction.lc_centres.len() != cx.host.index.levelchangers.len() {
         let (world, index) = (&*cx.host.world, &*cx.host.index);
-        cx.host.state.interaction.refresh_levelchangers(world, index);
+        cx.host
+            .state
+            .interaction
+            .refresh_levelchangers(world, index);
     }
     let angle = cx.host.player.angle;
-    let Some(row) = cx.host.state.interaction.facing_levelchanger_row([px, py, pz], angle) else { return };
+    let Some(row) = cx
+        .host
+        .state
+        .interaction
+        .facing_levelchanger_row([px, py, pz], angle)
+    else {
+        return;
+    };
     let thing = cx.host.state.interaction.lc_things[row];
     cx.host.state.interaction.set_message("[E] Complete Level");
     if use_key_pressed {
@@ -236,8 +262,11 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
             }
             None => return,
         };
-        cx.host.state.interaction.level_complete_ui =
-            Some(LevelCompleteUi { change, title: "Complete", button_text: "Continue" });
+        cx.host.state.interaction.level_complete_ui = Some(LevelCompleteUi {
+            change,
+            title: "Complete",
+            button_text: "Continue",
+        });
         cx.fire_thing(thing, "OnUse", None);
     }
 }
@@ -246,4 +275,81 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
 /// table).
 pub fn levelchanger_entity(index: &EntityIndex, row: usize) -> Option<EntityRef> {
     index.levelchangers.get(row).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    //! The hint bookkeeping of `LogicInteraction` and the LevelChanger facing
+    //! test (`tests/logic/test_levelchanger_interaction.py`).
+    use super::*;
+
+    #[test]
+    fn a_hint_shows_while_it_is_asked_for_and_never_again_after_it_lapses() {
+        let mut it = Interaction::default();
+        it.reset_hints();
+        for _ in 0..3 {
+            it.hud_message.clear();
+            it.advance_hints();
+            assert!(it.hint(Hint::Door, "[E] Use", Some("red")));
+            assert_eq!(it.hud_message, "[E] Use");
+            assert_eq!(it.hud_key_name.as_deref(), Some("red"));
+        }
+        // A tick without it: its one showing is over.
+        it.advance_hints();
+        it.advance_hints();
+        assert!(!it.hint(Hint::Door, "[E] Use", None));
+        // Another kind is counted on its own; a new session starts over.
+        assert!(it.hint(Hint::Trigger, "[E] Use", None));
+        it.reset_hints();
+        assert!(it.hint(Hint::Door, "[E] Use", None));
+    }
+
+    fn one(radius: f32, eligible: bool) -> Interaction {
+        let mut it = Interaction::default();
+        it.lc_centres.push([0.0, 0.0, 0.0]);
+        it.lc_radii.push(radius);
+        it.lc_eligible.push(eligible);
+        it
+    }
+
+    #[test]
+    fn the_levelchanger_radius_boundary_is_squared() {
+        use std::f64::consts::PI;
+        let it = one(100.0, true);
+        let angle = PI + PI / 4.0;
+        // 80, 80: 12800 >= 10000, outside. 60, 60: 7200, inside and faced.
+        assert_eq!(it.facing_levelchanger_row([80.0, 0.0, 80.0], angle), None);
+        assert_eq!(
+            it.facing_levelchanger_row([60.0, 0.0, 60.0], angle),
+            Some(0)
+        );
+        // Looking away from it, or at one that is not usable: nothing.
+        assert_eq!(
+            it.facing_levelchanger_row([60.0, 0.0, 60.0], PI / 4.0),
+            None
+        );
+        assert_eq!(
+            one(100.0, false).facing_levelchanger_row([60.0, 0.0, 60.0], angle),
+            None
+        );
+        assert_eq!(
+            Interaction::default().facing_levelchanger_row([0.0; 3], 0.0),
+            None
+        );
+    }
+
+    #[test]
+    fn the_first_eligible_row_wins() {
+        let mut it = one(128.0, false);
+        it.lc_centres.push([0.0, 0.0, 0.0]);
+        it.lc_radii.push(128.0);
+        it.lc_eligible.push(true);
+        it.lc_centres.push([0.0, 0.0, 0.0]);
+        it.lc_radii.push(128.0);
+        it.lc_eligible.push(true);
+        assert_eq!(
+            it.facing_levelchanger_row([0.0, 0.0, 96.0], std::f64::consts::PI),
+            Some(1)
+        );
+    }
 }

@@ -297,6 +297,9 @@ impl World {
     pub fn drain_brushes(&mut self, c: Cursor) -> Drained {
         self.brush_journal.drain(c)
     }
+    pub fn unsubscribe_brushes(&mut self, c: Cursor) {
+        self.brush_journal.unsubscribe(c)
+    }
     pub fn subscribe_things(&mut self, watch: u8) -> Cursor {
         self.thing_journal.subscribe(watch)
     }

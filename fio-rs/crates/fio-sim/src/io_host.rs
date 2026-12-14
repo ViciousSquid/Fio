@@ -41,7 +41,9 @@ use fio_world::{Handle, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::interact::Interaction;
-use crate::movers::{self, MoverCtx, MoverTable, PathNodeView, CLOSED, CLOSING, OPEN, OPENING, STOPPED};
+use crate::movers::{
+    self, MoverCtx, MoverTable, PathNodeView, CLOSED, CLOSING, OPEN, OPENING, STOPPED,
+};
 use crate::writes::WriteLog;
 
 /// A level change the session asked for (`LevelChanger.change_level` /
@@ -132,11 +134,15 @@ impl<'a> Host<'a> {
     /// `table.sync()`: the rows of every brush the journal names re-read
     /// their brush.
     pub fn sync_movers(&mut self) {
-        let Some(cursor) = self.state.brush_cursor else { return };
+        let Some(cursor) = self.state.brush_cursor else {
+            return;
+        };
         match self.world.drain_brushes(cursor) {
             Drained::Rows(rows) => {
                 for (slot, _) in rows {
-                    let Some(r) = self.world.brushes.slot_row(slot) else { continue };
+                    let Some(r) = self.world.brushes.slot_row(slot) else {
+                        continue;
+                    };
                     let h = self.world.brushes.handle(r);
                     self.state.movers.resync(self.world, self.solver, h);
                 }
@@ -169,11 +175,24 @@ impl<'a> Host<'a> {
             None => 0.0,
             Some(v) => py_float(v).map(|s| f64::max(0.0, s)).unwrap_or(0.0),
         };
-        let next = match p.get("next_node") {
+        Some(PathNodeView {
+            thing: h,
+            pos: self.world.things.pos[r].to_array(),
+            speed,
+            wait_time,
+        })
+    }
+
+    fn path_next(&self, node: Handle) -> String {
+        let props = self
+            .world
+            .things
+            .row(node)
+            .map(|r| &self.world.things.props[r]);
+        match props.and_then(|p| p.get("next_node")) {
             Some(v) if v.truthy() => py_str(v).trim().to_string(),
             _ => String::new(),
-        };
-        Some(PathNodeView { thing: h, pos: self.world.things.pos[r].to_array(), speed, wait_time, next })
+        }
     }
 
     fn set_brush(&mut self, h: Handle, key: &str, v: Value) {
@@ -186,7 +205,9 @@ impl<'a> Host<'a> {
     /// Put the player at a PathNode (`trigger_teleport`, the teleport
     /// action): `pos = glm.vec3(node.pos)`, velocity zeroed.
     fn teleport_player(&mut self, node: &str) -> bool {
-        let Some(n) = self.path_node_view(node) else { return false };
+        let Some(n) = self.path_node_view(node) else {
+            return false;
+        };
         self.player.pos.x = n.pos[0] as f32;
         self.player.pos.y = n.pos[1] as f32;
         self.player.pos.z = n.pos[2] as f32;
@@ -208,7 +229,12 @@ impl<'a> IoHost for Host<'a> {
     fn find_group(&self, name: &str, group_id: &str) -> Option<Vec<EntityRef>> {
         let brushes = self.index.brush_list(self.world);
         let things = self.index.thing_list(self.world);
-        GroupScene { visgroups: &self.index.visgroups, brushes: &brushes, things: &things }.resolve(name, group_id)
+        GroupScene {
+            visgroups: &self.index.visgroups,
+            brushes: &brushes,
+            things: &things,
+        }
+        .resolve(name, group_id)
     }
     fn kind(&self, e: EntityRef) -> Option<EntityKind> {
         self.index.kind(self.world, e)
@@ -256,7 +282,12 @@ impl<'a> IoHost for Host<'a> {
     fn queue_console_command(&mut self, command: &str) {
         self.state.console_commands.push(command.to_string());
     }
-    fn count_incoming_connections(&self, target_name: &str, target_id: &str, input_name: &str) -> usize {
+    fn count_incoming_connections(
+        &self,
+        target_name: &str,
+        target_id: &str,
+        input_name: &str,
+    ) -> usize {
         // A LogicGate's expected inputs: rare, so the reverse index is built
         // when asked rather than kept current.
         let brushes: Vec<SceneEntity<'_>> = self
@@ -283,7 +314,11 @@ impl<'a> IoHost for Host<'a> {
                 solid_tool: None,
             })
             .collect();
-        TargetIndex::build(&brushes, &things).count_incoming_connections(target_name, target_id, input_name)
+        TargetIndex::build(&brushes, &things).count_incoming_connections(
+            target_name,
+            target_id,
+            input_name,
+        )
     }
     fn player_inside_trigger(&self, e: EntityRef) -> Option<bool> {
         let h = self.index.brush_handle(e)?;
@@ -297,7 +332,9 @@ impl<'a> IoHost for Host<'a> {
         let target = call.target;
         match (call.entity_type, call.input) {
             ("door", input) => {
-                let Some(h) = self.index.brush_handle(target) else { return Ok(()) };
+                let Some(h) = self.index.brush_handle(target) else {
+                    return Ok(());
+                };
                 let mut cx = Cx { io, host: self };
                 match input {
                     "open" => door_open(&mut cx, h),
@@ -317,7 +354,9 @@ impl<'a> IoHost for Host<'a> {
                 Ok(())
             }
             ("mover", input) => {
-                let Some(h) = self.index.brush_handle(target) else { return Ok(()) };
+                let Some(h) = self.index.brush_handle(target) else {
+                    return Ok(());
+                };
                 self.mover_input(h, input, call.parameter);
                 Ok(())
             }
@@ -394,7 +433,11 @@ pub fn map_path(target: &str) -> Option<String> {
 pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
     let generate = truthy(props, "generate_level") && parameter.trim().is_empty();
     let authored = map_path(&props.get("target_map").map(py_str).unwrap_or_default());
-    let target = if !parameter.trim().is_empty() { map_path(parameter) } else { authored.clone() };
+    let target = if !parameter.trim().is_empty() {
+        map_path(parameter)
+    } else {
+        authored.clone()
+    };
     let mut spawn = String::new();
     if target.is_some() && target == authored {
         if let Some(v) = props.get("destination_spawn").filter(|v| v.truthy()) {
@@ -402,9 +445,17 @@ pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
         }
     }
     if generate {
-        return LevelChange { target_map: None, destination_spawn: String::new(), generate: true };
+        return LevelChange {
+            target_map: None,
+            destination_spawn: String::new(),
+            generate: true,
+        };
     }
-    LevelChange { target_map: target, destination_spawn: spawn, generate: false }
+    LevelChange {
+        target_map: target,
+        destination_spawn: spawn,
+        generate: false,
+    }
 }
 
 impl<'a> Host<'a> {
@@ -522,7 +573,9 @@ fn set_door_state(cx: &mut Cx<'_, '_>, h: Handle, code: u8) {
 }
 
 fn door_open(cx: &mut Cx<'_, '_>, h: Handle) {
-    let Some(code) = door_state_code(cx, h, true) else { return };
+    let Some(code) = door_state_code(cx, h, true) else {
+        return;
+    };
     if code == CLOSED || code == CLOSING || code == STOPPED {
         if let Some(row) = cx.host.state.movers.door_row(h) {
             movers::aim_door_swing(cx, row, None);
@@ -533,7 +586,9 @@ fn door_open(cx: &mut Cx<'_, '_>, h: Handle) {
 }
 
 fn door_close(cx: &mut Cx<'_, '_>, h: Handle) {
-    let Some(code) = door_state_code(cx, h, false) else { return };
+    let Some(code) = door_state_code(cx, h, false) else {
+        return;
+    };
     if code == OPEN || code == OPENING || code == STOPPED {
         set_door_state(cx, h, CLOSING);
         cx.fire_brush(h, "OnClose", None);
@@ -550,7 +605,9 @@ fn door_toggle(cx: &mut Cx<'_, '_>, h: Handle) {
 }
 
 fn door_reverse(cx: &mut Cx<'_, '_>, h: Handle) {
-    let Some(code) = door_state_code(cx, h, false) else { return };
+    let Some(code) = door_state_code(cx, h, false) else {
+        return;
+    };
     match code {
         OPENING => door_close(cx, h),
         CLOSING => door_open(cx, h),
@@ -589,17 +646,29 @@ impl<'a> TriggerHost for Host<'a> {
         self.actors("monster")
     }
     fn trigger_bounds(&self, e: EntityRef) -> [f64; 6] {
-        let Some(h) = self.index.brush_handle(e) else { return [0.0; 6] };
-        let Some(rec) = self.brush_rec(h) else { return [0.0; 6] };
+        let Some(h) = self.index.brush_handle(e) else {
+            return [0.0; 6];
+        };
+        let Some(rec) = self.brush_rec(h) else {
+            return [0.0; 6];
+        };
         let rt = self.state.movers.runtime(h);
         fio_physics::grid::aabb_of(&world_box(rec, self.solver, rt.as_ref()))
     }
     fn use_centre(&self, e: EntityRef) -> [f64; 3] {
-        let Some(h) = self.index.brush_handle(e) else { return [0.0; 3] };
-        let Some(rec) = self.brush_rec(h) else { return [0.0; 3] };
+        let Some(h) = self.index.brush_handle(e) else {
+            return [0.0; 3];
+        };
+        let Some(rec) = self.brush_rec(h) else {
+            return [0.0; 3];
+        };
         if truthy(rec, "is_mover") || truthy(rec, "is_door") || truthy(rec, "is_physics") {
             let b = world_bounds(rec, self.solver, self.state.movers.runtime(h).as_ref());
-            return [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+            return [
+                (b[0] + b[3]) * 0.5,
+                (b[1] + b[4]) * 0.5,
+                (b[2] + b[5]) * 0.5,
+            ];
         }
         match rec.get("pos").and_then(Value::as_array) {
             Some(a) if a.len() >= 3 => [
@@ -612,7 +681,9 @@ impl<'a> TriggerHost for Host<'a> {
     }
     /// `dolly_zoom.heads_its_way(brush, velocity, angle)`.
     fn going_its_way(&self, e: EntityRef) -> bool {
-        let Some(rec) = self.props(e) else { return true };
+        let Some(rec) = self.props(e) else {
+            return true;
+        };
         if !truthy(rec, "dolly_zoom") {
             return true;
         }
@@ -640,10 +711,18 @@ impl<'a> TriggerHost for Host<'a> {
         match (activator.category, activator.entity) {
             (ActorCategory::Player, _) | (_, None) => self.teleport_player(node),
             (_, Some(e)) => {
-                let Some(n) = self.path_node_view(node) else { return false };
-                let Some(h) = self.index.thing_handle(e) else { return false };
+                let Some(n) = self.path_node_view(node) else {
+                    return false;
+                };
+                let Some(h) = self.index.thing_handle(e) else {
+                    return false;
+                };
                 // `activator.pos = [dest.x, dest.y, dest.z]`: through glm.vec3.
-                let dest = DVec3::new(n.pos[0] as f32 as f64, n.pos[1] as f32 as f64, n.pos[2] as f32 as f64);
+                let dest = DVec3::new(
+                    n.pos[0] as f32 as f64,
+                    n.pos[1] as f32 as f64,
+                    n.pos[2] as f32 as f64,
+                );
                 self.writes.set_thing_pos(self.world, h, dest, false);
                 true
             }
@@ -654,7 +733,9 @@ impl<'a> TriggerHost for Host<'a> {
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {
-            self.state.interaction.hint(crate::interact::Hint::Trigger, prompt, None);
+            self.state
+                .interaction
+                .hint(crate::interact::Hint::Trigger, prompt, None);
         } else {
             self.state.interaction.set_message(prompt);
         }
@@ -719,8 +800,16 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
         let (pos, half) = (p.pos, p.half);
         // `float(pos.x - half.x)`: f32 arithmetic.
         out.push((
-            [(pos.x - half.x) as f64, (pos.y - half.y) as f64, (pos.z - half.z) as f64],
-            [(pos.x + half.x) as f64, (pos.y + half.y) as f64, (pos.z + half.z) as f64],
+            [
+                (pos.x - half.x) as f64,
+                (pos.y - half.y) as f64,
+                (pos.z - half.z) as f64,
+            ],
+            [
+                (pos.x + half.x) as f64,
+                (pos.y + half.y) as f64,
+                (pos.z + half.z) as f64,
+            ],
             self.ground(),
         ));
     }
@@ -731,26 +820,99 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
     fn path_node(&self, name: &str) -> Option<PathNodeView> {
         self.host.path_node_view(name)
     }
+    fn path_next(&self, node: Handle) -> String {
+        self.host.path_next(node)
+    }
     fn brush_direction(&self, brush: Handle) -> [f64; 3] {
-        self.host.brush_rec(brush).map(movers::authored_direction).unwrap_or([0.0, 1.0, 0.0])
+        self.host
+            .brush_rec(brush)
+            .map(movers::authored_direction)
+            .unwrap_or([0.0, 1.0, 0.0])
     }
     fn brush_speed(&self, brush: Handle) -> f64 {
-        self.host.brush_rec(brush).and_then(|r| r.get("speed")).and_then(py_float).unwrap_or(64.0)
+        self.host
+            .brush_rec(brush)
+            .and_then(|r| r.get("speed"))
+            .and_then(py_float)
+            .unwrap_or(64.0)
     }
     fn brush_name(&self, brush: Handle) -> String {
-        self.host.brush_rec(brush).and_then(|r| r.get("name")).map(py_str).unwrap_or_default()
+        self.host
+            .brush_rec(brush)
+            .and_then(|r| r.get("name"))
+            .map(py_str)
+            .unwrap_or_default()
     }
     fn world_bounds(&self, brush: Handle) -> [f64; 6] {
         self.host.brush_world_bounds(brush)
     }
     fn clear_start_on(&mut self, brush: Handle) {
         self.host.set_brush(brush, "start_on", Value::Bool(false));
-        self.host.writes.flush_one(self.host.world, ObjectRef::Brush(brush));
+        self.host
+            .writes
+            .flush_one(self.host.world, ObjectRef::Brush(brush));
     }
     fn door_barred(&self, brush: Handle) -> bool {
-        self.host.brush_rec(brush).is_some_and(|r| truthy(r, "door_locked") || truthy(r, "door_needs_key"))
+        self.host
+            .brush_rec(brush)
+            .is_some_and(|r| truthy(r, "door_locked") || truthy(r, "door_needs_key"))
     }
     fn log(&mut self, category: &str, message: &str) {
         IoHost::log(self.host, category, message);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! `LevelChanger.map_path` / `destination` (`editor/things.py`), as
+    //! `tests/logic/test_levelchanger_interaction.py` reads them.
+    use super::*;
+
+    fn props(text: &str) -> Map {
+        match fio_json::parse(text).unwrap() {
+            Value::Object(m) => m,
+            _ => panic!("not an object"),
+        }
+    }
+
+    #[test]
+    fn a_map_name_resolves_under_maps_and_nowhere_else() {
+        assert_eq!(map_path("NextMap").as_deref(), Some("maps/NextMap.json"));
+        assert_eq!(
+            map_path(" maps\\Sub\\A.JSON ").as_deref(),
+            Some("maps/Sub/A.JSON")
+        );
+        assert_eq!(map_path("maps/./a/../b").as_deref(), Some("maps/b.json"));
+        assert_eq!(map_path(""), None);
+        assert_eq!(map_path("../secrets"), None);
+        // normpath("maps//etc/passwd.json") stays inside the folder.
+        assert_eq!(
+            map_path("/etc/passwd").as_deref(),
+            Some("maps/etc/passwd.json")
+        );
+        assert_eq!(map_path("maps/../../x"), None);
+    }
+
+    #[test]
+    fn a_level_change_goes_to_the_authored_map_and_its_spawn() {
+        let p = props(r#"{"target_map":"NextMap","destination_spawn":"Lobby"}"#);
+        let c = level_change(&p, "");
+        assert_eq!(c.target_map.as_deref(), Some("maps/NextMap.json"));
+        assert_eq!(c.destination_spawn, "Lobby");
+        assert!(!c.generate);
+        // A parameter names another map: the authored spawn is not that map's.
+        let c = level_change(&p, "Other");
+        assert_eq!(c.target_map.as_deref(), Some("maps/Other.json"));
+        assert_eq!(c.destination_spawn, "");
+    }
+
+    #[test]
+    fn a_generating_levelchanger_has_no_target_unless_a_parameter_names_one() {
+        let p = props(r#"{"target_map":"NextMap","generate_level":true}"#);
+        let c = level_change(&p, " ");
+        assert!(c.generate && c.target_map.is_none());
+        let c = level_change(&p, "Other");
+        assert!(!c.generate);
+        assert_eq!(c.target_map.as_deref(), Some("maps/Other.json"));
     }
 }

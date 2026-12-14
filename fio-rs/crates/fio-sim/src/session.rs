@@ -204,6 +204,10 @@ pub struct PlaySession {
     write_log: WriteLog,
     /// Eye before and after the latest tick, for render interpolation.
     prev_eye_pos: [f64; 3],
+    /// Movers, doors, Entity I/O, interaction and triggers (`gameplay.rs`).
+    pub gameplay: crate::gameplay::Gameplay,
+    /// The use key as the latest tick consumed it.
+    last_use_key: bool,
 }
 
 impl PlaySession {
@@ -236,6 +240,15 @@ impl PlaySession {
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
+        let mut write_log = WriteLog::default();
+        let gameplay = crate::gameplay::Gameplay::start(
+            world,
+            &mut index,
+            &mut write_log,
+            &mut player,
+            &solver,
+            Some(world.things.handle(start.row)),
+        );
         let mut s = PlaySession {
             player,
             grid,
@@ -249,8 +262,10 @@ impl PlaySession {
             ticks: 0,
             input: InputState::default(),
             pending_actions: VecDeque::new(),
-            write_log: WriteLog::default(),
+            write_log,
             prev_eye_pos: [0.0; 3],
+            gameplay,
+            last_use_key: false,
         };
         s.prev_eye_pos = s.eye_now().pos;
         world.mode = Mode::Play;
@@ -270,6 +285,7 @@ impl PlaySession {
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
+        self.gameplay.stop(world);
         self.write_log.restore(world, policy);
         world.mode = Mode::Edit;
     }
@@ -318,6 +334,7 @@ impl PlaySession {
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
         }
+        self.last_use_key = input.use_key;
         let held = Held::from_keys(input.keys);
         let p = &mut self.player;
         p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
@@ -330,7 +347,7 @@ impl PlaySession {
             grid: Some(&self.grid),
             movers: &self.movers,
             doors: &self.doors,
-            runtime: &Still,
+            runtime: &self.gameplay.state.movers,
             terrain: None,
             solver: &self.solver,
             gravity: None,
@@ -344,7 +361,25 @@ impl PlaySession {
     /// written to the latch, then the tick consumes it.
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
         self.input.feed(input);
+        // `_tick_play_mode`: movers, doors, I/O and timers come before the
+        // player; interaction and triggers after.
+        let (w, i, p) = (&mut self.write_log, &mut self.index, &mut self.player);
+        if !self.gameplay.before_player(world, i, w, p, &self.solver) {
+            // The level-complete screen freezes the player: input is consumed.
+            self.input.consume_tick();
+            return;
+        }
+        self.grid.sync(world, &self.gameplay.state.movers, &self.solver);
         self.tick_pending_input(world);
+        let (w, i, p) = (&mut self.write_log, &mut self.index, &mut self.player);
+        self.gameplay.after_player(world, i, w, p, &self.solver, self.last_use_key);
+    }
+
+    /// Deliver an entity input now (`io_manager._execute_input`): the
+    /// console's and the tests' way in.
+    pub fn fire_input(&mut self, world: &mut World, target: &str, input: &str, parameter: &str) {
+        let (w, i, p) = (&mut self.write_log, &mut self.index, &mut self.player);
+        self.gameplay.input(world, i, w, p, &self.solver, target, input, parameter);
     }
 
     /// Project the world into `frame` as the logic thread does after its
@@ -354,7 +389,7 @@ impl PlaySession {
     /// Publishers are added here as they are ported; a column nobody writes
     /// is simply absent from the frame.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
-        crate::brush_table::publish(world, session.map(|s| &s.solver as _), &Still, frame);
+        crate::brush_table::publish(world, session.map(|s| &s.solver as _), session.map_or(&Still as &dyn fio_physics::MoverRuntime, |s| &s.gameplay.state.movers), frame);
     }
 
     /// `LogicPlayer.player_health`.

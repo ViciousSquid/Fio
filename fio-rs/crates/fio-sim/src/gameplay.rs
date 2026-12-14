@@ -1,0 +1,601 @@
+//! The gameplay half of the Play tick: movers, doors, the Entity I/O
+//! system, timers, light fades, use-key interaction and triggers, run at
+//! the positions `engine/logic_thread.py::_tick_play_mode` has them.
+//!
+//! Python reference: `engine/logic_thread.py::_tick_play_mode` (order),
+//! `engine/logic_session.py::_apply_play_mode_unlocked` (what Play start
+//! initialises: `_init_movers`, `_init_doors`, the trigger state, the I/O
+//! reset, `fire_player_spawn_outputs`, `init_logic_timers`).
+//!
+//! ```text
+//! before the player:  _update_movers, _update_doors, io_manager.update,
+//!                     update_logic_timers, update_light_fades
+//!                     (then the freeze check: level-complete UI)
+//! after the player:   gui_runtime.tick (no screen is ever focused: the GUI
+//!                     runtime is not ported), interaction.handle,
+//!                     trigger_runtime._handle_triggers
+//! ```
+//!
+//! Nothing here allocates on a tick in which nothing happens: the entity
+//! lists the systems walk are resolved at Play start.
+
+use fio_geometry::GeoCache;
+use fio_logic::manager::IoManager;
+use fio_logic::EntityRef;
+use fio_physics::Player;
+use fio_world::journal::ALL;
+use fio_world::{Handle, World};
+
+use crate::index::EntityIndex;
+use crate::io_host::{Cx, GameState, Host};
+use crate::movers::{self, MoverCtx};
+use crate::writes::WriteLog;
+use crate::{interact, TICK_DT};
+
+/// The I/O manager and the gameplay state of one session.
+pub struct Gameplay {
+    pub io: IoManager,
+    pub state: GameState,
+    /// `world_runtime.timer_things`, as of the index's epoch.
+    timer_things: Vec<EntityRef>,
+    index_epoch: u64,
+}
+
+impl std::fmt::Debug for Gameplay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gameplay")
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
+impl Gameplay {
+    /// Play starts: rows for the movers and doors, a fresh I/O manager with
+    /// every handler, the trigger index, the player-spawn outputs, the
+    /// timers armed.
+    pub fn start(
+        world: &mut World,
+        index: &mut EntityIndex,
+        writes: &mut WriteLog,
+        player: &mut Player,
+        solver: &GeoCache,
+        spawn_start: Option<Handle>,
+    ) -> Gameplay {
+        let mut io = IoManager::new();
+        fio_logic::register_all_input_handlers(&mut io);
+        // The log lines cost a format per output and nothing reads them.
+        io.debug_enabled = false;
+        let mut state = GameState::default();
+        state.movers.init(world, solver);
+        state.brush_cursor = Some(world.subscribe_brushes(ALL));
+        state.interaction.reset_hints();
+        state.interaction.refresh_levelchangers(world, index);
+        io.triggers.reset_state();
+        io.triggers.fired_once.clear();
+        io.triggers.hurt_timers.clear();
+        io.triggers.rebuild_trigger_index(index.brush_list(world));
+        let mut g = Gameplay {
+            io,
+            state,
+            timer_things: index.timer_things.clone(),
+            index_epoch: index.epoch,
+        };
+        {
+            let mut host = Host {
+                world,
+                index,
+                writes,
+                player,
+                state: &mut g.state,
+                solver,
+            };
+            // fire_player_spawn_outputs (start-on speakers are sounds: not
+            // ported), then the timers.
+            if let Some(start) = spawn_start {
+                let e = host.thing_ref(start);
+                g.io.fire_output(&mut host, e, "OnPlayerSpawn", None, None);
+            }
+            g.io.init_logic_timers(&mut host, &g.timer_things);
+            host.flush();
+        }
+        g
+    }
+
+    fn refresh_lists(&mut self, world: &World, index: &EntityIndex) {
+        if self.index_epoch != index.epoch {
+            self.index_epoch = index.epoch;
+            self.timer_things.clear();
+            self.timer_things.extend_from_slice(&index.timer_things);
+            self.io
+                .triggers
+                .rebuild_trigger_index(index.brush_list(world));
+        }
+    }
+
+    /// The tick up to the player's input. Returns whether the player (and
+    /// everything after it) runs this tick: `false` while the level-complete
+    /// screen is up.
+    pub fn before_player(
+        &mut self,
+        world: &mut World,
+        index: &mut EntityIndex,
+        writes: &mut WriteLog,
+        player: &mut Player,
+        solver: &GeoCache,
+    ) -> bool {
+        self.refresh_lists(world, index);
+        let Gameplay {
+            io,
+            state,
+            timer_things,
+            ..
+        } = self;
+        let mut host = Host {
+            world,
+            index,
+            writes,
+            player,
+            state,
+            solver,
+        };
+        host.state.player_teleported = false;
+        {
+            let mut cx = Cx {
+                io,
+                host: &mut host,
+            };
+            movers::tick_movers(&mut cx, TICK_DT);
+            movers::tick_doors(&mut cx, TICK_DT);
+        }
+        io.update(&mut host, TICK_DT);
+        io.update_logic_timers(&mut host, timer_things, TICK_DT);
+        io.update_light_fades(&mut host, TICK_DT);
+        host.flush();
+        host.sync_movers();
+        host.state.interaction.level_complete_ui.is_none()
+    }
+
+    /// The tick after the player has moved.
+    pub fn after_player(
+        &mut self,
+        world: &mut World,
+        index: &mut EntityIndex,
+        writes: &mut WriteLog,
+        player: &mut Player,
+        solver: &GeoCache,
+        use_key: bool,
+    ) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host {
+            world,
+            index,
+            writes,
+            player,
+            state,
+            solver,
+        };
+        {
+            let mut cx = Cx {
+                io,
+                host: &mut host,
+            };
+            interact::handle(&mut cx, use_key);
+            // (`sync_table` is the walk's; an input fired by the use key
+            // reaches the rows at the next tick's sync, as in Python.)
+            let _ = cx.has_io();
+        }
+        io.handle_triggers(&mut host, use_key, TICK_DT);
+        host.flush();
+        host.state.collision_dirty = false;
+    }
+
+    /// `io_manager._execute_input(target, input, parameter, ...)`: deliver
+    /// an input now, as the console and the tests do.
+    #[allow(clippy::too_many_arguments)]
+    pub fn input(
+        &mut self,
+        world: &mut World,
+        index: &mut EntityIndex,
+        writes: &mut WriteLog,
+        player: &mut Player,
+        solver: &GeoCache,
+        target: &str,
+        input: &str,
+        parameter: &str,
+    ) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host {
+            world,
+            index,
+            writes,
+            player,
+            state,
+            solver,
+        };
+        io.execute_input(&mut host, target, input, parameter, "", "", None, "", "");
+        host.flush();
+    }
+
+    /// Play stops: the table's cursor is returned and every row is at rest.
+    pub fn stop(&mut self, world: &mut World) {
+        if let Some(c) = self.state.brush_cursor.take() {
+            world.unsubscribe_brushes(c);
+        }
+        self.state.movers.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ported from `tests/logic/test_logic_movers.py`,
+    //! `tests/logic/test_locked_door_hint.py`,
+    //! `tests/logic/test_levelchanger_interaction.py` and the door / trigger
+    //! cases of `tests/logic/test_logic_triggers.py`, driven through the
+    //! whole Play tick.
+    use crate::input::TickInput;
+    use crate::movers::{CLOSED, OPEN, OPENING};
+    use crate::session::PlaySession;
+    use fio_world::World;
+
+    const START: &str = r#"{"type":"playerstart","pos":[0,2,-40],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}}"#;
+    const FLOOR: &str = r#"{"name":"floor","pos":[0,-8,0],"size":[2048,16,2048]}"#;
+
+    fn world(brushes: &[&str], things: &[&str]) -> World {
+        let mut b = vec![FLOOR];
+        b.extend_from_slice(brushes);
+        let mut t = vec![START];
+        t.extend_from_slice(things);
+        let text = format!(
+            r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+            b.join(","),
+            t.join(",")
+        );
+        World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
+    }
+
+    fn gate(extra: &str) -> String {
+        format!(r#"{{"name":"gate","pos":[0,88,0],"size":[128,176,8],"is_door":true{extra}}}"#)
+    }
+
+    fn step(s: &mut PlaySession, w: &mut World, use_key: bool) {
+        s.step(
+            w,
+            &TickInput {
+                use_key,
+                ..TickInput::default()
+            },
+        );
+    }
+
+    #[test]
+    fn the_use_key_opens_a_door_which_closes_again_and_stop_restores_the_map() {
+        let mut w = world(&[&gate(r#","door_speed":256,"open_time":0.5"#)], &[]);
+        let authored = w.to_level();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert_eq!(s.gameplay.state.movers.doors.len(), 1);
+        assert!(s.gameplay.state.movers.live_door_rows().is_empty());
+        step(&mut s, &mut w, false);
+        assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.gameplay.state.movers.doors[0].code, OPENING);
+        assert_eq!(s.gameplay.state.movers.live_door_rows(), &[0]);
+        let generation = fio_physics::MoverRuntime::generation(&s.gameplay.state.movers);
+        let mut seen_open = false;
+        let mut closed_again = false;
+        for _ in 0..2000 {
+            step(&mut s, &mut w, false);
+            let d = &s.gameplay.state.movers.doors[0];
+            if d.code == OPEN {
+                seen_open = true;
+                assert_eq!(d.progress, 1.0);
+                assert!(d.pos[1] > d.original[1]);
+            }
+            if seen_open && d.code == CLOSED {
+                closed_again = true;
+                break;
+            }
+        }
+        assert!(seen_open && closed_again);
+        let d = &s.gameplay.state.movers.doors[0];
+        assert_eq!(d.pos, d.original);
+        // At rest again: the row leaves the live list on the walk after it
+        // shut; the pose stamp moved on, and there is no transform.
+        let h = d.handle;
+        step(&mut s, &mut w, false);
+        assert!(s.gameplay.state.movers.live_door_rows().is_empty());
+        assert_ne!(
+            fio_physics::MoverRuntime::generation(&s.gameplay.state.movers),
+            generation
+        );
+        assert!(fio_physics::MoverRuntime::runtime(&s.gameplay.state.movers, h).is_none());
+        // Play wrote nothing the map keeps.
+        s.stop(&mut w);
+        assert_eq!(w.to_level(), authored);
+    }
+
+    #[test]
+    fn a_locked_door_shows_nothing_and_stays_shut() {
+        for use_key in [false, true] {
+            let mut w = world(&[&gate(r#","door_locked":true"#)], &[]);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            step(&mut s, &mut w, use_key);
+            assert_eq!(s.gameplay.state.interaction.hud_message, "");
+            assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
+        }
+    }
+
+    #[test]
+    fn a_locked_door_that_takes_a_key_says_it_is_locked() {
+        let mut w = world(
+            &[&gate(
+                r#","door_locked":true,"door_needs_key":true,"door_key_name":"red""#,
+            )],
+            &[],
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        assert_eq!(s.gameplay.state.interaction.hud_message, "Locked");
+    }
+
+    #[test]
+    fn a_door_that_needs_a_key_says_so_and_opens_once_the_key_is_held() {
+        let mut w = world(
+            &[&gate(r#","door_needs_key":true,"door_key_name":"red""#)],
+            &[],
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, true);
+        assert_eq!(s.gameplay.state.interaction.hud_message, "Need");
+        assert_eq!(
+            s.gameplay.state.interaction.hud_key_name.as_deref(),
+            Some("red")
+        );
+        assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
+        s.gameplay.state.collected_keys.insert("red".into());
+        step(&mut s, &mut w, true);
+        assert_eq!(s.gameplay.state.movers.doors[0].code, OPENING);
+    }
+
+    #[test]
+    fn a_door_out_of_reach_ignores_the_use_key() {
+        let far = r#"{"name":"gate","pos":[600,88,0],"size":[128,176,8],"is_door":true}"#;
+        let mut w = world(&[far], &[]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, true);
+        assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
+    }
+
+    #[test]
+    fn a_trigger_the_player_stands_in_opens_a_door_through_its_connection() {
+        let far = r#"{"name":"gate","pos":[600,88,0],"size":[128,176,8],"is_door":true}"#;
+        let trigger = r#"{"name":"pad","pos":[0,64,-40],"size":[256,256,256],"is_trigger":true,"trigger_type":"Once","io_connections":[{"output":"OnTrigger","target":"gate","input":"Open","parameter":"","delay":0.0,"fire_once":false}]}"#;
+        let mut w = world(&[far, trigger], &[]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        // A trigger is polled on its interval (a second, by default).
+        for _ in 0..70 {
+            step(&mut s, &mut w, false);
+        }
+        let d = &s.gameplay.state.movers.doors[0];
+        assert_ne!(d.code, CLOSED);
+        assert!(d.progress > 0.0);
+    }
+
+    #[test]
+    fn a_started_mover_runs_and_one_not_started_costs_nothing() {
+        let on = r#"{"name":"lift","pos":[400,40,0],"size":[64,16,64],"is_mover":true,"start_on":true,"speed":60,"distance":120}"#;
+        let off = r#"{"name":"idle","pos":[-400,40,0],"size":[64,16,64],"is_mover":true,"speed":60,"distance":120}"#;
+        let mut w = world(&[on, off], &[]);
+        let authored = w.to_level();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert_eq!(s.gameplay.state.movers.movers.len(), 2);
+        step(&mut s, &mut w, false);
+        step(&mut s, &mut w, false);
+        let t = &s.gameplay.state.movers;
+        assert_eq!(t.active_mover_rows(), &[0]);
+        assert!(t.movers[0].progress > 0.0);
+        assert_ne!(t.movers[0].pos, t.movers[0].original);
+        assert_eq!(t.movers[1].pos, t.movers[1].original);
+        // The brush itself is never written: its place is the runtime's.
+        let h = t.movers[0].handle;
+        let rt = fio_physics::MoverRuntime::runtime(t, h).unwrap();
+        assert_eq!(rt.centre, t.movers[0].pos);
+        assert_eq!(t.position_of(h), Some(t.movers[0].pos));
+        s.stop(&mut w);
+        assert_eq!(w.to_level(), authored);
+    }
+
+    #[test]
+    fn a_levelchanger_faced_within_its_radius_completes_the_level_on_use() {
+        let lc = r#"{"type":"levelchanger","pos":[0,2,-136],"properties":{"name":"First","target_map":"NextMap","radius":128.0,"usable":true,"disabled":false}}"#;
+        let mut w = world(&[], &[lc]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        // Face it whichever way the start looks: turn until the prompt shows.
+        let mut shown = false;
+        for _ in 0..400 {
+            s.step(
+                &mut w,
+                &TickInput {
+                    mouse: (8.0, 0.0),
+                    ..TickInput::default()
+                },
+            );
+            if s.gameplay.state.interaction.hud_message == "[E] Complete Level" {
+                shown = true;
+                break;
+            }
+        }
+        assert!(shown);
+        step(&mut s, &mut w, true);
+        let ui = s
+            .gameplay
+            .state
+            .interaction
+            .level_complete_ui
+            .clone()
+            .unwrap();
+        assert_eq!(ui.change.target_map.as_deref(), Some("maps/NextMap.json"));
+        assert_eq!(ui.change.destination_spawn, "");
+        // The screen freezes the player.
+        let before = s.player.pos;
+        s.step(
+            &mut w,
+            &TickInput {
+                keys: crate::input::Keys::W,
+                ..TickInput::default()
+            },
+        );
+        assert_eq!(s.player.pos, before);
+    }
+
+    // -- tests/logic/test_door_gives_way.py, test_swing_doors.py ------------
+    // (Elevator_Test's Door_F1_W: 128 wide, x -128..0; 8 deep, z 204..212.)
+
+    fn leaf(extra: &str) -> String {
+        format!(
+            r#"{{"name":"leaf","pos":[-64,88,208],"size":[128,176,8],"is_door":true,"door_speed":200,"open_time":1000{extra}}}"#
+        )
+    }
+
+    fn place(s: &mut PlaySession, w: &mut World, x: f32, z: f32, ticks: usize) {
+        s.player.pos.x = x;
+        s.player.pos.y = (s.player.height / 2.0 + 0.5) as f32;
+        s.player.pos.z = z;
+        s.player.velocity.x = 0.0;
+        s.player.velocity.y = 0.0;
+        s.player.velocity.z = 0.0;
+        for _ in 0..ticks {
+            step(s, w, false);
+        }
+    }
+
+    fn code(s: &PlaySession) -> u8 {
+        s.gameplay.state.movers.doors[0].code
+    }
+
+    #[test]
+    fn a_door_closing_on_a_player_in_its_doorway_opens_again() {
+        let mut w = world(
+            &[&leaf(r#","door_direction":"west","door_distance":128"#)],
+            &[],
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        place(&mut s, &mut w, 300.0, 0.0, 5);
+        s.fire_input(&mut w, "leaf", "Open", "");
+        place(&mut s, &mut w, 300.0, 0.0, 120);
+        assert_eq!(code(&s), OPEN);
+        place(&mut s, &mut w, -64.0, 208.0, 20);
+        s.fire_input(&mut w, "leaf", "Close", "");
+        for _ in 0..180 {
+            step(&mut s, &mut w, false);
+            assert!((s.player.pos.x + 64.0).abs() < 0.5 && (s.player.pos.z - 208.0).abs() < 0.5);
+        }
+        assert_eq!(code(&s), OPEN);
+        // Out of the doorway, it closes.
+        place(&mut s, &mut w, 0.0, 300.0, 20);
+        s.fire_input(&mut w, "leaf", "Close", "");
+        place(&mut s, &mut w, 0.0, 300.0, 120);
+        assert_eq!(code(&s), CLOSED);
+    }
+
+    #[test]
+    fn a_door_opening_into_a_player_waits_for_them() {
+        // Sliding south, to z 84..92.
+        let mut w = world(
+            &[&leaf(r#","door_direction":"south","door_distance":120"#)],
+            &[],
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        place(&mut s, &mut w, 0.0, 120.0, 20);
+        s.fire_input(&mut w, "leaf", "Open", "");
+        for _ in 0..120 {
+            step(&mut s, &mut w, false);
+        }
+        assert!((s.player.pos.z - 120.0).abs() < 0.5);
+        assert_eq!(code(&s), crate::movers::STOPPED);
+        place(&mut s, &mut w, 300.0, 0.0, 120);
+        assert_eq!(code(&s), OPEN);
+    }
+
+    #[test]
+    fn a_swinging_door_turns_about_its_hinge_away_from_the_player() {
+        for (stand_z, want_z) in [(300.0f32, 204.0 - 64.0), (120.0, 212.0 + 64.0)] {
+            let mut w = world(&[&leaf(r#","door_mode":"swing","door_hinge":"min""#)], &[]);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            place(&mut s, &mut w, -64.0, stand_z, 10);
+            s.fire_input(&mut w, "leaf", "Open", "");
+            for _ in 0..120 {
+                step(&mut s, &mut w, false);
+            }
+            assert_eq!(code(&s), OPEN);
+            let t = &s.gameplay.state.movers;
+            // A quarter turn about the hinge at x -128: the leaf now runs
+            // along z from there, 8 wide in x.
+            let half = t.door_turned_half(0);
+            assert!((half[0] - 4.0).abs() < 1e-6 && (half[2] - 64.0).abs() < 1e-6);
+            let c = t.doors[0].pos;
+            assert!((c[0] - (-128.0 + 4.0)).abs() < 1e-6, "{c:?}");
+            assert!((c[2] - want_z).abs() < 1e-6, "{c:?}");
+            let rt = fio_physics::MoverRuntime::runtime(t, t.doors[0].handle).unwrap();
+            assert_eq!(rt.axis, [0.0, 1.0, 0.0]);
+            assert_eq!(rt.angle.abs(), 90.0);
+        }
+    }
+
+    #[test]
+    fn a_swinging_door_waits_for_a_player_in_its_sweep() {
+        let mut w = world(
+            &[&leaf(
+                r#","door_mode":"swing","door_hinge":"min","door_swing_side":"positive""#,
+            )],
+            &[],
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        place(&mut s, &mut w, -64.0, 300.0, 10);
+        s.fire_input(&mut w, "leaf", "Open", "");
+        for _ in 0..120 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(code(&s), crate::movers::STOPPED);
+        place(&mut s, &mut w, -64.0, 420.0, 130);
+        assert_eq!(code(&s), OPEN);
+        assert!((s.gameplay.state.movers.doors[0].pos[2] - (212.0 + 64.0)).abs() < 1e-6);
+    }
+
+    // -- tests/logic/test_mover_move_to_path_node.py -------------------------
+
+    #[test]
+    fn move_to_path_node_sends_a_lift_there_and_it_stops() {
+        let lift =
+            r#"{"name":"lift","pos":[400,40,0],"size":[64,16,64],"is_mover":true,"speed":120}"#;
+        let node = |name: &str, y: f64, next: &str| {
+            format!(
+                r#"{{"type":"pathnode","pos":[400,{y},0],"properties":{{"name":"{name}","next_node":"{next}","speed":120,"wait_time":0}}}}"#
+            )
+        };
+        let (a, b) = (
+            node("floor1", 40.0, "floor2"),
+            node("floor2", 160.0, "floor1"),
+        );
+        let mut w = world(&[lift], &[&a, &b]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        s.fire_input(&mut w, "lift", "MoveToPathNode", "floor2");
+        let h = s.gameplay.state.movers.movers[0].handle;
+        assert!(s.gameplay.state.movers.path_state(h).is_some());
+        for _ in 0..200 {
+            step(&mut s, &mut w, false);
+        }
+        let t = &s.gameplay.state.movers;
+        assert_eq!(t.movers[0].pos, [400.0, 160.0, 0.0]);
+        assert!(
+            t.path_state(h).is_none(),
+            "it stops at the node it was sent to"
+        );
+        // An unknown node leaves it where it is.
+        s.fire_input(&mut w, "lift", "MoveToPathNode", "nowhere");
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.gameplay.state.movers.movers[0].pos, [400.0, 160.0, 0.0]);
+    }
+}

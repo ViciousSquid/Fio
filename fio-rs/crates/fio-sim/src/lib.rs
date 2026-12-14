@@ -6,8 +6,12 @@
 //! render-table publication) are integrated in later milestones.
 
 pub mod brush_table;
+pub mod gameplay;
 pub mod index;
 pub mod input;
+pub mod interact;
+pub mod io_host;
+pub mod movers;
 pub mod publish;
 pub mod session;
 pub mod sha256;

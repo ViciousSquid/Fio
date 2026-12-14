@@ -55,6 +55,7 @@
 //!   door tick): readers here derive the turned box from the transform.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 use fio_geometry::brush::Solver;
 use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runtime};
@@ -289,7 +290,8 @@ pub struct DoorRow {
 /// A path follower's state (`mover_path_states[i]`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathState {
-    pub current_node: String,
+    /// Shared: the step takes a copy of the state every tick.
+    pub current_node: Arc<str>,
     pub lerp_t: f64,
     pub origin: [f64; 3],
     pub waiting: bool,
@@ -309,8 +311,6 @@ pub struct PathNodeView {
     pub speed: f64,
     /// `get_wait_time()`.
     pub wait_time: f64,
-    /// `get_next_node_name()`.
-    pub next: String,
 }
 
 /// A door state for a brush that has no row (`_Group.fallback`: a door
@@ -347,6 +347,8 @@ pub trait MoverCtx {
     fn player_pos(&self) -> Option<[f64; 3]>;
     /// `world_runtime.find_path_node_by_name(name)`.
     fn path_node(&self, name: &str) -> Option<PathNodeView>;
+    /// A PathNode's `get_next_node_name()` (read when a mover arrives).
+    fn path_next(&self, node: Handle) -> String;
     /// `_unit_direction(brush.get('direction', [0, 1, 0]))`.
     fn brush_direction(&self, brush: Handle) -> [f64; 3];
     /// `brush.get("speed", 64.0)` read live (a path step).
@@ -380,7 +382,7 @@ pub struct MoverTable {
     paths: HashMap<Handle, PathState>,
     path_serial: u64,
     /// `reached_nodes`: the PathNode each mover last reached.
-    pub reached_nodes: HashMap<Handle, String>,
+    pub reached_nodes: HashMap<Handle, Arc<str>>,
     /// `runtime_entries`.
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
@@ -485,7 +487,7 @@ impl MoverTable {
             self.paths.insert(
                 h,
                 PathState {
-                    current_node: target,
+                    current_node: target.into(),
                     lerp_t: 0.0,
                     origin: m.pos,
                     waiting: false,
@@ -550,9 +552,7 @@ impl MoverTable {
             .or_else(|| rec.get("distance"))
             .and_then(py_float)
             .unwrap_or(128.0);
-        let direction = door_direction(
-            &rec.get("door_direction").map(py_str).unwrap_or_default(),
-        );
+        let direction = door_direction(&rec.get("door_direction").map(py_str).unwrap_or_default());
         if let Some(lip) = rec.get("door_lip") {
             let lip = py_float(lip).unwrap_or(0.0);
             distance = f64::max(1.0, distance - lip);
@@ -621,7 +621,9 @@ impl MoverTable {
         if let Some(&r) = self.door_of.get(&brush) {
             return Some(self.doors[r as usize].pos);
         }
-        self.mover_of.get(&brush).map(|&r| self.movers[r as usize].pos)
+        self.mover_of
+            .get(&brush)
+            .map(|&r| self.movers[r as usize].pos)
     }
 
     /// The brushes whose runtime transform was published since the last
@@ -638,7 +640,8 @@ impl MoverTable {
         // look again, so an unchanged transform is not announced.
         match entry {
             Some(rt) => {
-                if self.runtime.insert(h, rt) == Some(rt) {
+                let old = self.runtime.insert(h, rt);
+                if old == Some(rt) && old.map(|o| o.angle.to_bits()) == Some(rt.angle.to_bits()) {
                     return;
                 }
             }
@@ -661,11 +664,19 @@ impl MoverTable {
         let (h, c, rest) = (m.handle, m.pos, m.original);
         let angle = m.rot_angle;
         let entry = if angle != 0.0 {
-            Some(Runtime { centre: c, axis: m.rot_axis, angle })
+            Some(Runtime {
+                centre: c,
+                axis: m.rot_axis,
+                angle,
+            })
         } else if c == rest {
             None
         } else {
-            Some(Runtime { centre: c, axis: [0.0, 1.0, 0.0], angle: 0.0 })
+            Some(Runtime {
+                centre: c,
+                axis: [0.0, 1.0, 0.0],
+                angle: 0.0,
+            })
         };
         self.set_runtime(h, entry);
     }
@@ -687,8 +698,26 @@ impl MoverTable {
             angle = swing;
             axis = [0.0, 1.0, 0.0];
         }
-        let entry = if angle != 0.0 || c != rest {
-            Some(Runtime { centre: c, axis, angle })
+        // `publish` stores a swinging leaf's `swing_now` in the render
+        // table's angle column as it is, so a leaf that swung back shut on
+        // its negative side reads `-0.0` there: the signed zero is handed on.
+        let shut_negative = self.any_swing
+            && d.swing_max > 0.0
+            && angle == 0.0
+            && d.swing_now == 0.0
+            && d.swing_now.is_sign_negative();
+        let entry = if shut_negative {
+            Some(Runtime {
+                centre: c,
+                axis,
+                angle: d.swing_now,
+            })
+        } else if angle != 0.0 || c != rest {
+            Some(Runtime {
+                centre: c,
+                axis,
+                angle,
+            })
         } else {
             None
         };
@@ -718,7 +747,9 @@ impl MoverTable {
     /// `sync()` for one journalled brush: its rows re-read their brush
     /// parameters and are republished.
     pub fn resync(&mut self, world: &World, solver: &dyn Solver, brush: Handle) {
-        let Some(rec) = world.brushes.record(brush) else { return };
+        let Some(rec) = world.brushes.record(brush) else {
+            return;
+        };
         if let Some(&r) = self.mover_of.get(&brush) {
             let m = &mut self.movers[r as usize];
             resync_mover(m, rec, solver);
@@ -812,7 +843,11 @@ impl MoverTable {
         let (c, sn) = (r.cos(), r.sin());
         let turned = [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
         (
-            [hinge[0] + turned[0], hinge[1] + turned[1], hinge[2] + turned[2]],
+            [
+                hinge[0] + turned[0],
+                hinge[1] + turned[1],
+                hinge[2] + turned[2],
+            ],
             theta,
         )
     }
@@ -841,7 +876,7 @@ impl MoverTable {
         self.paths.insert(
             brush,
             PathState {
-                current_node: node,
+                current_node: node.into(),
                 lerp_t: 0.0,
                 origin,
                 waiting: false,
@@ -958,7 +993,11 @@ fn resync_door(d: &mut DoorRow, rec: &Map, solver: &dyn Solver) {
 /// displacement it has travelled.
 fn rebase(pos: &mut [f64; 3], original: &mut [f64; 3], authored: [f64; 3]) {
     if *original != authored {
-        let travelled = [pos[0] - original[0], pos[1] - original[1], pos[2] - original[2]];
+        let travelled = [
+            pos[0] - original[0],
+            pos[1] - original[1],
+            pos[2] - original[2],
+        ];
         *original = authored;
         for k in 0..3 {
             pos[k] = original[k] + travelled[k];
@@ -978,7 +1017,9 @@ pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
         return;
     }
     // `_ride`: the row the player stands on, decided once for the pass.
-    let ride = cx.ground().and_then(|g| cx.table().mover_of.get(&g).copied());
+    let ride = cx
+        .ground()
+        .and_then(|g| cx.table().mover_of.get(&g).copied());
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().active_movers, cursor) {
         cursor = row + 1;
@@ -1018,7 +1059,11 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>)
         spun = true;
     }
     let distance = m.distance;
-    let step = if distance > 0.0 { (m.speed * delta) / distance } else { 0.0 };
+    let step = if distance > 0.0 {
+        (m.speed * delta) / distance
+    } else {
+        0.0
+    };
     let was_end = m.progress >= 1.0;
     let was_start = m.progress <= 0.0;
     let mut event: Option<&'static str> = None;
@@ -1070,12 +1115,17 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>)
 
 /// `LogicMovers._update_mover_path(idx, brush, delta)`.
 fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
-    let Some(mut state) = cx.table().paths.get(&brush).cloned() else { return };
+    let Some(mut state) = cx.table().paths.get(&brush).cloned() else {
+        return;
+    };
     if state.current_node.is_empty() {
         return;
     }
     let Some(node) = cx.path_node(&state.current_node) else {
-        let message = format!("Mover path: node '{}' not found — stopping", state.current_node);
+        let message = format!(
+            "Mover path: node '{}' not found — stopping",
+            state.current_node
+        );
         cx.log("IO", &message);
         cx.table().stop_path(brush);
         return;
@@ -1095,9 +1145,10 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
         state.wait_remaining -= delta;
         if state.wait_remaining <= 0.0 {
             state.waiting = false;
-            if !node.next.is_empty() {
+            let next = cx.path_next(node.thing);
+            if !next.is_empty() {
                 state.origin = position(cx);
-                state.current_node = node.next;
+                state.current_node = next.into();
                 state.lerp_t = 0.0;
                 write_back(cx, brush, &state);
             } else {
@@ -1116,7 +1167,11 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
 
     let origin = state.origin;
     let target = node.pos;
-    let segment = [target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]];
+    let segment = [
+        target[0] - origin[0],
+        target[1] - origin[1],
+        target[2] - origin[2],
+    ];
     let segment_len = norm3(segment);
     if segment_len < 1.0 {
         state.lerp_t = 1.0;
@@ -1151,9 +1206,9 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
             state.waiting = true;
             state.wait_remaining = node.wait_time;
             write_back(cx, brush, &state);
-        } else if !node.next.is_empty() {
+        } else if let Some(next) = Some(cx.path_next(node.thing)).filter(|n| !n.is_empty()) {
             state.origin = position(cx);
-            state.current_node = node.next;
+            state.current_node = next.into();
             state.lerp_t = 0.0;
             write_back(cx, brush, &state);
         } else {
@@ -1190,7 +1245,9 @@ pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
     if cx.table().live_doors.is_empty() {
         return;
     }
-    let ride = cx.ground().and_then(|g| cx.table().door_of.get(&g).copied());
+    let ride = cx
+        .ground()
+        .and_then(|g| cx.table().door_of.get(&g).copied());
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().live_doors, cursor) {
         cursor = row + 1;
@@ -1217,7 +1274,11 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: Option<u32>) 
         d.dir_valid = true;
     }
     let direction = d.direction;
-    let step = if distance > 0.0 { (d.speed * delta) / distance } else { 0.0 };
+    let step = if distance > 0.0 {
+        (d.speed * delta) / distance
+    } else {
+        0.0
+    };
     let mut event: Option<&'static str> = None;
     match d.code {
         OPENING => {
@@ -1471,7 +1532,9 @@ fn open_for_monsters<C: MoverCtx>(cx: &mut C) {
     let mut held: [u32; 8] = [u32::MAX; 8];
     let mut n_held = 0;
     while let Some((brush, at, hold)) = cx.table().monster_requests.pop_front() {
-        let Some(row) = cx.table().door_row(brush) else { continue };
+        let Some(row) = cx.table().door_row(brush) else {
+            continue;
+        };
         if cx.door_barred(brush) {
             continue;
         }
@@ -1493,7 +1556,12 @@ fn open_for_monsters<C: MoverCtx>(cx: &mut C) {
 
 /// The default [`MoverCtx::world_bounds`]: the brush's derived bounds with
 /// the table's transform.
-pub fn brush_world_bounds(world: &World, solver: &dyn Solver, table: &MoverTable, brush: Handle) -> [f64; 6] {
+pub fn brush_world_bounds(
+    world: &World,
+    solver: &dyn Solver,
+    table: &MoverTable,
+    brush: Handle,
+) -> [f64; 6] {
     match world.brushes.record(brush) {
         Some(rec) => world_bounds(rec, solver, table.runtime(brush).as_ref()),
         None => [0.0; 6],
@@ -1503,4 +1571,183 @@ pub fn brush_world_bounds(world: &World, solver: &dyn Solver, table: &MoverTable
 /// `_unit_direction(brush.get('direction', [0, 1, 0]))`.
 pub fn authored_direction(rec: &Map) -> [f64; 3] {
     unit_direction(vec3_of(rec.get("direction"), [0.0, 1.0, 0.0]))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ported from `tests/logic/test_logic_movers.py` and the settings cases
+    //! of `tests/logic/test_swing_doors.py`.
+    use super::*;
+    use fio_geometry::GeoCache;
+
+    fn table(brushes: &str) -> (World, MoverTable) {
+        let text = format!(r#"{{"version":5,"brushes":[{brushes}],"things":[]}}"#);
+        let world = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+        let mut t = MoverTable::default();
+        t.init(&world, &GeoCache::new());
+        (world, t)
+    }
+
+    fn rec(text: &str) -> Map {
+        match fio_json::parse(text).unwrap() {
+            Value::Object(m) => m,
+            _ => panic!("not an object"),
+        }
+    }
+
+    #[test]
+    fn a_repeating_mover_gets_a_state_and_a_move_once_mover_does_not() {
+        let (_, t) = table(
+            r#"{"name":"lift","is_mover":true,"pos":[0,10,0],"size":[8,8,8]},
+               {"name":"once","is_mover":true,"move_once":true,"pos":[0,0,0],"size":[8,8,8]},
+               {"name":"wall","pos":[50,0,0],"size":[8,8,8]}"#,
+        );
+        assert_eq!(t.movers.len(), 2);
+        assert!(t.movers[0].has_state && t.movers[0].forward);
+        assert_eq!(t.movers[0].progress, 0.0);
+        assert!(!t.movers[1].has_state);
+        assert!(t.doors.is_empty());
+    }
+
+    #[test]
+    fn a_door_takes_its_direction_speed_and_distance_less_its_lip() {
+        let (_, t) = table(
+            r#"{"name":"gate","is_door":true,"pos":[0,0,0],"size":[8,8,8],"door_direction":"east","door_speed":64,"door_distance":128,"door_lip":8},
+               {"is_door":true,"pos":[40,0,0],"size":[8,8,8],"door_direction":"nonsense"}"#,
+        );
+        let d = &t.doors[0];
+        assert_eq!(d.code, CLOSED);
+        assert_eq!(d.speed, 64.0);
+        assert_eq!(d.distance, 120.0);
+        assert_eq!(d.raw_direction, Some([1.0, 0.0, 0.0]));
+        assert_eq!(t.doors[1].raw_direction, Some([0.0, 1.0, 0.0]));
+        assert_eq!(door_direction("down"), [0.0, -1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_moved_row_is_placed_by_its_runtime_and_reset_puts_it_back() {
+        let (world, mut t) = table(
+            r#"{"is_mover":true,"pos":[10,20,30],"size":[8,8,8]},
+               {"is_door":true,"pos":[1,2,3],"size":[8,8,8]}"#,
+        );
+        let (m, d) = (world.brushes.handle(0), world.brushes.handle(1));
+        assert!(t.runtime(m).is_none());
+        let g0 = t.generation();
+        assert!(t.move_to(m, [100.0, 200.0, 300.0]));
+        assert_eq!(t.runtime(m).unwrap().centre, [100.0, 200.0, 300.0]);
+        assert_eq!(t.position_of(m), Some([100.0, 200.0, 300.0]));
+        let g1 = t.generation();
+        assert_ne!(g0, g1);
+        // The same place again is not a new pose.
+        assert!(t.move_to(m, [100.0, 200.0, 300.0]));
+        assert_eq!(t.generation(), g1);
+        assert!(t.restore_placement(d, [50.0, 60.0, 70.0], 0.0));
+        assert_eq!(t.runtime(d).unwrap().centre, [50.0, 60.0, 70.0]);
+        let mut moved = Vec::new();
+        t.take_moved(&mut moved);
+        assert_eq!(moved, vec![m, d]);
+        // A brush with no row is nobody's to move.
+        assert!(!t.move_to(d, [0.0; 3]));
+        t.reset();
+        assert!(t.runtime(m).is_none() && t.runtime(d).is_none());
+        assert!(t.movers.is_empty() && t.doors.is_empty());
+        assert_ne!(t.generation(), g1);
+    }
+
+    #[test]
+    fn a_spinning_mover_hands_over_its_axis_and_angle() {
+        let (world, mut t) = table(r#"{"is_mover":true,"pos":[0,0,0],"size":[8,8,8]}"#);
+        let m = world.brushes.handle(0);
+        t.movers[0].rot_axis = [0.0, 0.0, 1.0];
+        assert!(t.restore_placement(m, [0.0, 0.0, 0.0], 45.0));
+        let rt = t.runtime(m).unwrap();
+        assert_eq!(
+            (rt.centre, rt.axis, rt.angle),
+            ([0.0; 3], [0.0, 0.0, 1.0], 45.0)
+        );
+    }
+
+    #[test]
+    fn door_codes_and_names_agree() {
+        for name in ["closed", "opening", "open", "closing", "stopped"] {
+            assert_eq!(door_state_name(door_code(name)), name);
+        }
+        assert_eq!(door_code("ajar"), OTHER);
+    }
+
+    #[test]
+    fn the_ease_is_pythons() {
+        assert_eq!(eased(0.0), 0.0);
+        assert_eq!(eased(0.25), 0.0625);
+        assert_eq!(eased(0.5), 0.5);
+        assert_eq!(eased(1.0), 1.0);
+        // 1 - pow(-2*0.7 + 2, 3) / 2 with libm's pow (CPython: 0.8919999999999999).
+        assert_eq!(eased(0.7).to_bits(), 0.8919999999999999f64.to_bits());
+    }
+
+    #[test]
+    fn the_norm_is_the_fused_dot() {
+        assert_eq!(norm3([3.0, 4.0, 0.0]), 5.0);
+        assert_eq!(unit_direction([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        assert_eq!(unit_direction([0.0, 0.0, -2.0]), [0.0, 0.0, -1.0]);
+        let d = [0.1, 0.7, -0.3];
+        assert_eq!(
+            norm3(d),
+            d[2].mul_add(d[2], d[1].mul_add(d[1], d[0] * d[0])).sqrt()
+        );
+    }
+
+    #[test]
+    fn swing_settings_read_the_mode_the_clamped_angle_the_hinge_and_the_side() {
+        assert_eq!(swing_settings(&rec(r#"{"is_door":true}"#)), None);
+        assert_eq!(swing_settings(&rec(r#"{"door_mode":"slide"}"#)), None);
+        assert_eq!(
+            swing_settings(&rec(r#"{"door_mode":" Swing "}"#)),
+            Some((90.0, -1.0, 0))
+        );
+        assert_eq!(
+            swing_settings(&rec(
+                r#"{"door_mode":"swing","door_swing_angle":400,"door_hinge":"max","door_swing_side":"Negative"}"#
+            )),
+            Some((180.0, 1.0, -1))
+        );
+        assert_eq!(
+            swing_settings(&rec(
+                r#"{"door_mode":"swing","door_swing_angle":0,"door_swing_side":"positive"}"#
+            )),
+            Some((1.0, -1.0, 1))
+        );
+    }
+
+    #[test]
+    fn the_sorted_row_lists_keep_order_and_resume_after_a_cursor() {
+        let mut l = Vec::new();
+        for r in [5, 1, 3, 3] {
+            insert_sorted(&mut l, r);
+        }
+        assert_eq!(l, [1, 3, 5]);
+        assert_eq!(next_from(&l, 0), Some(1));
+        assert_eq!(next_from(&l, 4), Some(5));
+        assert_eq!(next_from(&l, 6), None);
+        remove_sorted(&mut l, 3);
+        remove_sorted(&mut l, 9);
+        assert_eq!(l, [1, 5]);
+    }
+
+    #[test]
+    fn a_swing_door_shut_from_its_negative_side_keeps_the_signed_zero() {
+        // `publish` writes `swing_now` as it is: -0.0 after swinging back.
+        let (world, mut t) =
+            table(r#"{"is_door":true,"door_mode":"swing","pos":[0,0,0],"size":[64,64,4]}"#);
+        let d = world.brushes.handle(0);
+        t.doors[0].swing_now = -0.0;
+        let at = t.doors[0].original;
+        t.store_door(0, at);
+        let rt = t.runtime(d).unwrap();
+        assert!(rt.angle == 0.0 && rt.angle.is_sign_negative());
+        assert_eq!(rt.centre, at);
+        t.doors[0].swing_now = 0.0;
+        t.store_door(0, at);
+        assert!(t.runtime(d).is_none());
+    }
 }
