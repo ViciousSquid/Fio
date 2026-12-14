@@ -1,0 +1,421 @@
+"""Emit editor-operation fixtures for fio-editor's differential tests.
+
+Drives the real Python editor -- an offscreen ``MainWindow`` (the repository
+``main_window`` fixture) -- through scripted gestures: synthesised mouse
+presses / moves / releases in the 2D views, arrow-key nudges, Delete, clone,
+copy / paste, the 2D "add" context menu, undo and redo. After every step
+the saved level (``EditorState.get_level_data()``) and the selection are
+recorded. ``crates/fio-editor/tests/editor_fixtures.rs`` replays the same
+steps on ``fio_editor::Editor`` and compares both, exactly.
+
+Run from the Python Fio repository root:
+
+    QT_QPA_PLATFORM=offscreen python -m pytest fio-rs/diff/python/test_emit_editor_fixtures.py -q
+
+Writes ``fio-rs/diff/fixtures/editor/<scenario>.json``::
+
+    {"map": "maps/X.json", "steps": [
+        {"op": {...}, "level": {...}, "crc": n, "counts": [brushes, things],
+         "selection": [["brush", 3], ...]}, ...]}
+
+``crc`` is the CRC-32 of the normalised level as compact JSON text
+(``json.dumps(level, separators=(',', ':'))``, which ``fio_json`` writes
+byte for byte). ``level`` itself is kept only for maps under
+:data:`FULL_LEVEL_LIMIT` bytes, so a large map's fixture stays small.
+
+Step 0 is the load itself (``{"op": "load"}``).
+
+Normalisation (applied here, and identically by the Rust test):
+
+* ``uuid.uuid4`` is patched to issue ``00000000-0000-4000-8000-<n:012>``
+  (``fio_entities::naming::SequentialIds``' format). Python gives a drawn
+  brush its id lazily (at the next checkpoint or save), Rust when it is
+  drawn, so the two issue the same ids in a different order: every issued id
+  is renamed ``#k`` by its first appearance in the compact level text.
+* ``created`` (the save timestamp) is dropped.
+* ``_flash_until`` (a 0.5 s highlight timestamp the Python leaves on cloned
+  and pasted brushes) is dropped: it is UI state, and Python only leaks it
+  into a save made within half a second.
+
+Screen rounding: a gesture's world points go through ``world_to_screen`` and
+``toPoint()`` as a mouse event would; the world points the view then sees
+(``screen_to_world`` of that pixel) are what the fixture records, so the
+Rust replay is given exactly what the Python handled.
+"""
+
+import json
+import os
+import re
+import uuid
+import zlib
+
+import pytest
+
+pytest.importorskip("PyQt5")
+
+from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt          # noqa: E402
+from PyQt5.QtGui import QContextMenuEvent, QKeyEvent, QMouseEvent  # noqa: E402
+from PyQt5.QtWidgets import QMenu                              # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
+OUT = os.path.normpath(os.path.join(HERE, '..', 'fixtures', 'editor'))
+
+pytestmark = pytest.mark.qt
+
+#: A level larger than this (compact JSON) is recorded by its CRC only.
+FULL_LEVEL_LIMIT = 1 << 18
+
+ID_PREFIX = '00000000-0000-4000-8000-'
+ID_RE = re.compile(re.escape(ID_PREFIX) + r'\d{12}')
+
+#: Menu label of each placeable class (View2D.contextMenuEvent).
+MENU_LABEL = {
+    'Light': 'Light', 'Effect': 'Effect', 'PlayerStart': 'PlayerStart',
+    'Prop': 'Prop', 'Monster': 'Monster', 'Speaker': 'Speaker',
+    'LogicSpawner': 'Spawner', 'LevelChanger': 'LevelChanger',
+    'ReflectionProbe': 'Reflection Probe', 'Shake': 'Shaker',
+    'LogicRelay': 'LogicRelay', 'LogicTimer': 'LogicTimer',
+    'LogicGate': 'LogicGate', 'LogicCommand': 'LogicCommand',
+    'LogicState': 'State Store', 'LogicCamera': '_Camera',
+    'PathNode': 'PathNode', 'Portal': 'Portal (single)',
+}
+
+# Each scenario: a map and a list of steps. World points are in the view's
+# two axes (top: x, z; front: x, y; side: z, y).
+SCENARIOS = {
+    'draw_and_undo': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-600, -600], 'b': [-470, -530]},
+            {'op': 'draw', 'view': 'front', 'a': [600, 300], 'b': [700, 420]},
+            {'op': 'draw', 'view': 'side', 'a': [-900, 500], 'b': [-860, 640]},
+            {'op': 'draw', 'view': 'top', 'a': [900, 900], 'b': [905, 990]},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'grid', 'size': 64},
+            {'op': 'draw', 'view': 'top', 'a': [1000, 1000], 'b': [1300, 1100]},
+        ],
+    },
+    'drag_nudge': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -544]},
+            {'op': 'tool', 'mode': 'select'},
+            {'op': 'drag', 'view': 'top', 'from': [-550, -580],
+             'path': [[-540, -575], [-500, -560], [-430, -520]]},
+            {'op': 'nudge', 'view': 'top', 'key': 'right', 'shift': False},
+            {'op': 'nudge', 'view': 'front', 'key': 'up', 'shift': True},
+            {'op': 'nudge', 'view': 'side', 'key': 'left', 'shift': False},
+            {'op': 'grid', 'size': 8},
+            {'op': 'nudge', 'view': 'top', 'key': 'down', 'shift': False},
+            {'op': 'undo'},
+            {'op': 'drag', 'view': 'front', 'from': [-470, 0],
+             'path': [[-450, 30], [-401, 77]]},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+        ],
+    },
+    'clone_copy_paste_delete': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 0], ['brush', 2], ['thing', 0]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'clone', 'view': 'side'},
+            {'op': 'select', 'objects': [['brush', 1]]},
+            {'op': 'clone', 'view': 'front'},
+            {'op': 'copy'},
+            {'op': 'paste'},
+            {'op': 'paste'},
+            {'op': 'select', 'objects': [['brush', 3], ['thing', 1], ['brush', 0]]},
+            {'op': 'delete'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+        ],
+    },
+    'place_entities': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'place', 'class': 'Light', 'view': 'top', 'at': [-700, -700]},
+            {'op': 'place', 'class': 'LogicRelay', 'view': 'front', 'at': [-700, 300]},
+            {'op': 'place', 'class': 'PlayerStart', 'view': 'side', 'at': [-700, 400]},
+            {'op': 'place', 'class': 'Monster', 'view': 'top', 'at': [-850, -700]},
+            {'op': 'place', 'class': 'LogicGate', 'view': 'top', 'at': [-1000, -700]},
+            {'op': 'place', 'class': 'LogicState', 'view': 'top', 'at': [-1150, -700]},
+            {'op': 'place', 'class': 'Portal', 'view': 'top', 'at': [-1300, -700]},
+            {'op': 'place', 'class': 'LevelChanger', 'view': 'top', 'at': [-1500, -700]},
+            {'op': 'place', 'class': 'PathNode', 'view': 'front', 'at': [-1650, 20]},
+            {'op': 'place', 'class': 'Light', 'view': 'top', 'at': [-1800, -700]},
+            {'op': 'undo'},
+            {'op': 'place', 'class': 'Speaker', 'view': 'top', 'at': [-1950, -700]},
+            {'op': 'select', 'objects': [['thing', 3]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'select', 'objects': [['thing', 0]]},
+            {'op': 'delete'},
+        ],
+    },
+    'selection_gestures': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'tool', 'mode': 'select'},
+            {'op': 'click', 'view': 'top', 'at': [-320, -272]},
+            {'op': 'click', 'view': 'top', 'at': [140, -240], 'shift': True},
+            {'op': 'click', 'view': 'top', 'at': [-320, -272], 'shift': True},
+            {'op': 'click', 'view': 'top', 'at': [-700, -700]},
+            {'op': 'marquee', 'view': 'top', 'a': [-700, -700], 'b': [-200, -100]},
+            {'op': 'marquee', 'view': 'front', 'a': [-700, -200], 'b': [700, 150], 'alt': True},
+            {'op': 'click', 'view': 'top', 'at': [-320, -272], 'alt': True},
+            {'op': 'click', 'view': 'top', 'at': [-320, -272], 'alt': True},
+            {'op': 'click', 'view': 'side', 'at': [-160, 40]},
+            {'op': 'delete'},
+            {'op': 'marquee', 'view': 'top', 'a': [-900, -900], 'b': [-899, -899]},
+            {'op': 'undo'},
+        ],
+    },
+    'primary_start_sky': {
+        # Deleting the primary PlayerStart promotes another; the sky follows.
+        'map': 'maps/conference_room.json',
+        'ops': [
+            {'op': 'place', 'class': 'PlayerStart', 'view': 'top', 'at': [-2000, -2000]},
+            {'op': 'select', 'objects': [['thing', 0]]},
+            {'op': 'delete'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'select', 'objects': [['thing', 38]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'nudge', 'view': 'top', 'key': 'up', 'shift': False},
+        ],
+    },
+    'place_in_solid': {
+        # Placed inside the floor: pushed clear (editor/placement.py).
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'place', 'class': 'Light', 'view': 'front', 'at': [0, -10]},
+            {'op': 'place', 'class': 'PlayerStart', 'view': 'front', 'at': [64, -16]},
+            {'op': 'place', 'class': 'LogicTimer', 'view': 'side', 'at': [-32, -8]},
+        ],
+    },
+    'office_floor_edit': {
+        # The largest shipped map without world streaming (BigWorld maps edit
+        # a resident window of the world in Python; not modelled yet).
+        'map': 'maps/Office_Floor.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 10], ['brush', 11], ['thing', 5]]},
+            {'op': 'clone', 'view': 'top'},
+            {'op': 'nudge', 'view': 'top', 'key': 'left', 'shift': True},
+            {'op': 'delete'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+        ],
+    },
+}
+
+
+class SequentialUuid:
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self):
+        self.n += 1
+        return uuid.UUID(ID_PREFIX + '%012d' % self.n)
+
+
+def normalise(level):
+    """The level as compared: ids renamed by first appearance, no
+    ``created``, no ``_flash_until``."""
+    level = dict(level)
+    level.pop('created', None)
+    for b in level.get('brushes') or []:
+        b.pop('_flash_until', None)
+    text = json.dumps(level, separators=(',', ':'))
+    names = {}
+
+    def rename(m):
+        return names.setdefault(m.group(0), '#%d' % (len(names) + 1))
+
+    return json.loads(ID_RE.sub(rename, text))
+
+
+def selection(mw):
+    st = mw.state
+    out = []
+    for obj in st.selected_objects:
+        if isinstance(obj, dict):
+            out.append(['brush', next(i for i, b in enumerate(st.brushes) if b is obj)])
+        else:
+            out.append(['thing', next(i for i, t in enumerate(st.things) if t is obj)])
+    return out
+
+
+def view_of(mw, name):
+    return {'top': mw.view_top, 'front': mw.view_front, 'side': mw.view_side}[name]
+
+
+def seen(view, p):
+    """The pixel a world point lands on, and the world point read back."""
+    screen = view.world_to_screen(QPointF(*p)).toPoint()
+    w = view.screen_to_world(QPointF(screen))
+    return screen, [w.x(), w.y()]
+
+
+def modifiers(op):
+    mods = Qt.NoModifier
+    if op.get('shift'):
+        mods |= Qt.ShiftModifier
+    if op.get('alt'):
+        mods |= Qt.AltModifier
+    return mods
+
+
+def mouse(view, kind, screen, buttons=Qt.LeftButton, mods=Qt.NoModifier):
+    if kind == 'press':
+        view.mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, QPointF(screen),
+                                         Qt.LeftButton, Qt.LeftButton, mods))
+    elif kind == 'move':
+        view.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, QPointF(screen),
+                                        Qt.NoButton, buttons, mods))
+    else:
+        view.mouseReleaseEvent(QMouseEvent(QEvent.MouseButtonRelease, QPointF(screen),
+                                           Qt.LeftButton, Qt.NoButton, mods))
+
+
+def find_action(menu, label):
+    for action in menu.actions():
+        if action.menu() is not None:
+            found = find_action(action.menu(), label)
+            if found is not None:
+                return found
+        elif action.text() == label:
+            return action
+    return None
+
+
+def run_op(mw, op, monkeypatch):
+    """Perform one step; returns the op as recorded (world points as seen)."""
+    rec = dict(op)
+    kind = op['op']
+    if kind == 'draw':
+        view = view_of(mw, op['view'])
+        mw.set_tool_mode('brush')
+        sa, wa = seen(view, op['a'])
+        sb, wb = seen(view, op['b'])
+        mouse(view, 'press', sa)
+        mouse(view, 'move', sb)
+        mouse(view, 'release', sb)
+        rec['a'], rec['b'] = wa, wb
+    elif kind == 'tool':
+        mw.set_tool_mode(op['mode'])
+    elif kind == 'click':
+        # Press and release on the same pixel with the Select tool.
+        view = view_of(mw, op['view'])
+        mw.set_tool_mode('select')
+        sa, wa = seen(view, op['at'])
+        mouse(view, 'press', sa, mods=modifiers(op))
+        mouse(view, 'release', sa, mods=modifiers(op))
+        rec['at'] = wa
+    elif kind == 'marquee':
+        view = view_of(mw, op['view'])
+        mw.set_tool_mode('select')
+        sa, wa = seen(view, op['a'])
+        sb, wb = seen(view, op['b'])
+        mouse(view, 'press', sa)
+        mouse(view, 'move', sb)
+        mouse(view, 'release', sb, mods=modifiers(op))
+        rec['a'], rec['b'] = wa, wb
+    elif kind == 'drag':
+        view = view_of(mw, op['view'])
+        mw.set_tool_mode('select')
+        s0, w0 = seen(view, op['from'])
+        mouse(view, 'press', s0)
+        path = []
+        last = s0
+        for p in op['path']:
+            s, w = seen(view, p)
+            mouse(view, 'move', s)
+            path.append(w)
+            last = s
+        mouse(view, 'release', last)
+        rec['from'], rec['path'] = w0, path
+    elif kind == 'nudge':
+        view = view_of(mw, op['view'])
+        key = {'up': Qt.Key_Up, 'down': Qt.Key_Down, 'left': Qt.Key_Left,
+               'right': Qt.Key_Right}[op['key']]
+        mods = Qt.ShiftModifier if op.get('shift') else Qt.NoModifier
+        view.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, mods))
+        view._end_nudge_burst()
+    elif kind == 'select':
+        st = mw.state
+        objs = [st.brushes[i] if k == 'brush' else st.things[i] for k, i in op['objects']]
+        mw.set_selected_objects(objs)
+    elif kind == 'clone':
+        mw.right_tabs.setCurrentWidget(view_of(mw, op['view']))
+        mw.clone_selected_object()
+        mw.finish_clone_placement()
+    elif kind == 'copy':
+        mw.copy_selection()
+    elif kind == 'paste':
+        mw.paste_selection()
+    elif kind == 'delete':
+        mw.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier))
+    elif kind == 'place':
+        view = view_of(mw, op['view'])
+        screen, w = seen(view, op['at'])
+        label = MENU_LABEL[op['class']]
+        chosen = {}
+
+        def exec_(menu, *args, **kwargs):
+            chosen['action'] = find_action(menu, label)
+            return chosen['action']
+
+        monkeypatch.setattr(QMenu, 'exec_', exec_)
+        monkeypatch.setattr(QMenu, 'exec', exec_)
+        view.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, screen,
+                                                view.mapToGlobal(screen)))
+        assert chosen.get('action') is not None, 'no menu entry %r' % label
+        # The click must be on empty space (the "add" menu); recorded snapped
+        # the same way the view snaps it.
+        snapped = view.snap_to_grid(QPointF(*w))
+        rec['at'] = [snapped.x(), snapped.y()]
+    elif kind == 'undo':
+        mw.undo()
+    elif kind == 'redo':
+        mw.redo()
+    elif kind == 'grid':
+        mw.set_grid_size(op['size'])
+    else:
+        raise ValueError(kind)
+    return rec
+
+
+@pytest.mark.parametrize('name', sorted(SCENARIOS))
+def test_emit(name, main_window, monkeypatch):
+    scenario = SCENARIOS[name]
+    monkeypatch.setattr(uuid, 'uuid4', SequentialUuid())
+    mw = main_window
+    mw.load_level_file(os.path.join(REPO, scenario['map']))
+    for view in (mw.view_top, mw.view_front, mw.view_side):
+        view.zoom_factor = 1.0
+        view.pan_offset = QPointF(0.0, 0.0)
+        view.resize(1600, 1200)
+    mw.set_grid_size(16)
+    def step(op):
+        level = normalise(mw.state.get_level_data())
+        text = json.dumps(level, separators=(',', ':'))
+        out = {'op': op, 'crc': zlib.crc32(text.encode('utf-8')),
+               'counts': [len(level.get('brushes') or []), len(level.get('things') or [])],
+               'selection': selection(mw)}
+        if len(text) < FULL_LEVEL_LIMIT:
+            out['level'] = level
+        return out
+
+    steps = [step({'op': 'load'})]
+    for op in scenario['ops']:
+        rec = run_op(mw, op, monkeypatch)
+        steps.append(step(rec))
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name + '.json'), 'w', encoding='utf-8') as f:
+        json.dump({'map': scenario['map'], 'steps': steps}, f, separators=(',', ':'))

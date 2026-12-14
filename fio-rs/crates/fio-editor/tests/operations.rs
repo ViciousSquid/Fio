@@ -1,0 +1,283 @@
+//! Editor operations as `perform -> undo -> verify -> redo -> verify`
+//! (the shape of tests/undo_redo/test_operations.py), plus the history rules
+//! of editor/editor_state.py (checkpoint discipline, redo branch, cap).
+
+use fio_editor::history::UNDO_STEPS;
+use fio_editor::{default_registry, Arrow, Editor, ViewKind};
+use fio_entities::EntityContext;
+use fio_json::Value;
+use fio_world::ObjectRef;
+
+fn editor(doc: &str) -> Editor {
+    let doc = fio_json::parse(doc).unwrap();
+    Editor::load_doc(
+        &doc,
+        default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap()
+}
+
+fn base() -> Editor {
+    editor(
+        r#"{"brushes": [{"id": "wall", "name": "wall", "pos": [0.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0], "textures": {"north": "Dev/512.jpg", "south": "Dev/512.jpg", "east": "Dev/512.jpg", "west": "Dev/512.jpg", "top": "Dev/512.jpg", "down": "Dev/512.jpg"}}],
+            "things": [{"type": "light", "pos": [0, 100, 0], "properties": {"name": "lamp", "intensity": 1.0}}]}"#,
+    )
+}
+
+fn level(ed: &Editor) -> String {
+    fio_json::dumps_compact(&ed.level_data())
+}
+
+#[test]
+fn draw_undo_redo() {
+    let mut ed = base();
+    let before = level(&ed);
+    let h = ed
+        .draw_box(ViewKind::Top, [0.0, 0.0], [128.0, 64.0])
+        .unwrap();
+    assert_eq!(ed.world.brushes.len(), 2);
+    assert_eq!(ed.selection, vec![ObjectRef::Brush(h)]);
+    let rec = ed.world.brushes.record(h).unwrap();
+    assert_eq!(
+        fio_json::dumps_compact(rec.get("pos").unwrap()),
+        "[64.0,0,32.0]"
+    );
+    assert_eq!(
+        fio_json::dumps_compact(rec.get("size").unwrap()),
+        "[128.0,128,64.0]"
+    );
+    let after = level(&ed);
+    assert!(ed.undo());
+    assert_eq!(level(&ed), before);
+    assert!(
+        ed.selection.is_empty(),
+        "undo restores the selection before the draw"
+    );
+    assert!(ed.redo());
+    assert_eq!(level(&ed), after);
+    assert_eq!(
+        ed.selection.len(),
+        1,
+        "redo restores the selection as it was when undone"
+    );
+}
+
+#[test]
+fn too_small_draw_takes_no_step() {
+    let mut ed = base();
+    assert!(ed
+        .draw_box(ViewKind::Front, [0.0, 0.0], [8.0, 64.0])
+        .is_none());
+    assert!(!ed.history.can_undo());
+}
+
+#[test]
+fn drag_is_one_step_and_a_click_is_none() {
+    let mut ed = base();
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    ed.set_selection([wall]);
+    // Click without moving: no step.
+    ed.drag_begin(ViewKind::Top, wall, [3.0, 2.0]);
+    ed.drag_to([3.0, 2.0]);
+    ed.drag_end();
+    assert!(!ed.history.can_undo());
+    // A real drag over several moves is one step.
+    ed.drag_begin(ViewKind::Top, wall, [3.0, 2.0]);
+    for x in [10.0, 20.0, 40.0, 70.0] {
+        ed.drag_to([x, 2.0]);
+    }
+    ed.drag_end();
+    assert_eq!(ed.history.undo_len(), 1);
+    let pos = fio_json::dumps_compact(ed.world.brushes.records[0].get("pos").unwrap());
+    assert_eq!(pos, "[64.0,0.0,0.0]");
+    ed.undo();
+    assert_eq!(
+        fio_json::dumps_compact(ed.world.brushes.records[0].get("pos").unwrap()),
+        "[0.0,0.0,0.0]"
+    );
+}
+
+#[test]
+fn delete_and_entity_undo() {
+    let mut ed = base();
+    let before = level(&ed);
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    ed.set_selection([lamp, wall]);
+    assert_eq!(ed.delete_selection(), 2);
+    assert_eq!(ed.world.brushes.len() + ed.world.things.len(), 0);
+    ed.undo();
+    assert_eq!(level(&ed), before);
+    assert_eq!(ed.selection.len(), 2, "both deleted objects selected again");
+    assert_eq!(ed.world.lookup_id("wall").map(|_| ()), Some(()));
+    ed.redo();
+    assert_eq!(ed.world.brushes.len() + ed.world.things.len(), 0);
+}
+
+#[test]
+fn clone_names_ids_and_offset() {
+    let mut ed = base();
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    ed.set_selection([wall, lamp]);
+    let clones = ed.clone_selection(Some(ViewKind::Front));
+    assert_eq!(clones.len(), 2);
+    let b = ed.world.brushes.records[1].clone();
+    assert_eq!(b.get("name"), Some(&Value::Str("wall (copy)".into())));
+    assert_ne!(b.get("id"), ed.world.brushes.records[0].get("id"));
+    assert_eq!(
+        fio_json::dumps_compact(b.get("pos").unwrap()),
+        "[16.0,16.0,0.0]"
+    );
+    assert_eq!(ed.world.things.names[1].as_ref(), "lamp (copy)");
+    assert_eq!(ed.world.things.pos[1].to_array(), [16.0, 116.0, 0.0]);
+    // A second clone of the originals numbers the copy.
+    ed.set_selection([wall]);
+    ed.clone_selection(None);
+    assert_eq!(
+        ed.world.brushes.records[2].get("name"),
+        Some(&Value::Str("wall (copy 2)".into()))
+    );
+    ed.undo();
+    ed.undo();
+    assert_eq!(ed.world.brushes.len(), 1);
+    assert_eq!(ed.world.things.len(), 1);
+}
+
+#[test]
+fn copy_paste_offsets_x_and_z() {
+    let mut ed = base();
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    ed.set_selection([wall]);
+    ed.copy_selection();
+    let pasted = ed.paste();
+    assert_eq!(pasted.len(), 1);
+    let b = &ed.world.brushes.records[1];
+    assert_eq!(
+        fio_json::dumps_compact(b.get("pos").unwrap()),
+        "[16.0,0.0,16.0]"
+    );
+}
+
+#[test]
+fn nudge_snaps_the_primary_and_keeps_ints() {
+    let mut ed = editor(
+        r#"{"brushes": [{"id": "a", "pos": [3, 0, 0], "size": [16, 16, 16]}, {"id": "b", "pos": [32, 0, 0], "size": [16, 16, 16]}], "things": []}"#,
+    );
+    let a = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let b = ObjectRef::Brush(ed.world.brushes.handle(1));
+    ed.set_selection([a, b]);
+    ed.nudge(ViewKind::Top, Arrow::Right, false);
+    // round((3 + 16) / 16) * 16 - 3 = 13 for both: layout kept, ints stay ints.
+    assert_eq!(
+        fio_json::dumps_compact(ed.world.brushes.records[0].get("pos").unwrap()),
+        "[16,0,0]"
+    );
+    assert_eq!(
+        fio_json::dumps_compact(ed.world.brushes.records[1].get("pos").unwrap()),
+        "[45,0,0]"
+    );
+    ed.nudge(ViewKind::Front, Arrow::Up, true);
+    assert_eq!(
+        fio_json::dumps_compact(ed.world.brushes.records[0].get("pos").unwrap()),
+        "[16,80,0]"
+    );
+    assert_eq!(ed.history.undo_len(), 2);
+}
+
+#[test]
+fn new_step_clears_redo_and_no_change_keeps_it() {
+    let mut ed = base();
+    let wall = ed.world.brushes.handle(0);
+    ed.set_brush_field(wall, "name", Value::Str("w2".into()));
+    ed.undo();
+    assert!(ed.history.can_redo());
+    // Setting the same value changes nothing: no step, redo kept.
+    ed.set_brush_field(wall, "name", Value::Str("wall".into()));
+    assert!(ed.history.can_redo());
+    ed.set_brush_field(wall, "name", Value::Str("w3".into()));
+    assert!(!ed.history.can_redo());
+}
+
+#[test]
+fn history_is_capped() {
+    let mut ed = base();
+    let wall = ed.world.brushes.handle(0);
+    for i in 0..(UNDO_STEPS + 10) {
+        ed.set_brush_field(wall, "name", Value::Str(format!("n{i}")));
+    }
+    let mut n = 0;
+    while ed.undo() {
+        n += 1;
+    }
+    assert_eq!(n, UNDO_STEPS);
+    assert_eq!(
+        ed.world.brushes.records[0].get("name"),
+        Some(&Value::Str("n9".into()))
+    );
+}
+
+#[test]
+fn player_starts_are_settled_in_the_operation() {
+    let mut ed = base();
+    let a = ed
+        .place_entity("PlayerStart", ViewKind::Top, [0.0, 128.0])
+        .unwrap();
+    let b = ed
+        .place_entity("PlayerStart", ViewKind::Top, [64.0, 128.0])
+        .unwrap();
+    let pa = &ed.world.things.props[ed.world.things.row(a).unwrap()];
+    assert_eq!(pa.get("primary"), Some(&Value::Bool(true)));
+    assert_eq!(pa.get("creation_index"), Some(&Value::Int(0)));
+    let pb = &ed.world.things.props[ed.world.things.row(b).unwrap()];
+    assert_eq!(pb.get("primary"), Some(&Value::Bool(false)));
+    assert_eq!(pb.get("creation_index"), Some(&Value::Int(1)));
+    // Deleting the primary promotes the other, in the same step.
+    ed.set_selection([ObjectRef::Thing(a)]);
+    ed.delete_selection();
+    let pb = &ed.world.things.props[ed.world.things.row(b).unwrap()];
+    assert_eq!(pb.get("primary"), Some(&Value::Bool(true)));
+    ed.undo();
+    let pb = &ed.world.things.props[ed.world.things.row(b).unwrap()];
+    assert_eq!(pb.get("primary"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn placed_entity_is_pushed_out_of_a_floor() {
+    let mut ed = editor(
+        r#"{"brushes": [{"id": "floor", "pos": [0.0, 32.0, 0.0], "size": [512.0, 32.0, 512.0]}], "things": []}"#,
+    );
+    let h = ed.place_entity("Light", ViewKind::Top, [0.0, 0.0]).unwrap();
+    let r = ed.world.things.row(h).unwrap();
+    // Light (point marker, half 8) at y=40 inside the slab top 48: pushed up.
+    assert_eq!(ed.world.things.pos[r].to_array(), [0.0, 56.0, 0.0]);
+    assert_eq!(ed.world.things.names[r].as_ref(), "Light_1");
+}
+
+#[test]
+fn save_round_trips_through_the_loader() {
+    let mut ed = base();
+    ed.draw_box(ViewKind::Side, [0.0, 0.0], [32.0, 48.0]);
+    ed.place_entity("LogicRelay", ViewKind::Front, [16.0, 16.0])
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("fio-editor-save-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("m.json");
+    ed.save_as(&path).unwrap();
+    assert!(!ed.is_modified());
+    let re = Editor::open(
+        &path,
+        default_registry(None),
+        EntityContext::deterministic(),
+    )
+    .unwrap();
+    assert_eq!(level(&re), level(&ed), "a saved map is a load fixed point");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.starts_with("{\n    \"version\": 5"),
+        "indent-4 map text"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

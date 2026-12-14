@@ -28,7 +28,10 @@ fn flag(rec: &Map, key: &str) -> bool {
 }
 
 fn vec3_of(rec: &Map, key: &str) -> DVec3 {
-    rec.get(key).and_then(Value::as_vec3).map(DVec3::from_array).unwrap_or(DVec3::ZERO)
+    rec.get(key)
+        .and_then(Value::as_vec3)
+        .map(DVec3::from_array)
+        .unwrap_or(DVec3::ZERO)
 }
 
 fn brush_flags_of(rec: &Map) -> u16 {
@@ -112,7 +115,13 @@ impl BrushStore {
 
     pub(crate) fn push(&mut self, record: Map, journal: &mut Journal) -> Handle {
         let h = self.slots.alloc();
-        self.ids.push(record.get("id").and_then(Value::as_str).unwrap_or("").into());
+        self.ids.push(
+            record
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
+        );
         self.pos.push(vec3_of(&record, "pos"));
         self.size.push(vec3_of(&record, "size"));
         self.flags.push(brush_flags_of(&record));
@@ -140,6 +149,16 @@ impl BrushStore {
         self.records.pop()
     }
 
+    /// Move the last row to `row`, shifting later rows down one (the
+    /// inverse of [`BrushStore::remove_ordered`]; O(n), editor rate).
+    pub(crate) fn move_last_to(&mut self, row: usize) {
+        let mut r = self.len() - 1;
+        while r > row {
+            self.swap_rows(r - 1, r);
+            r -= 1;
+        }
+    }
+
     fn swap_rows(&mut self, a: usize, b: usize) {
         self.slots.swap_rows(a, b);
         self.records.swap(a, b);
@@ -151,8 +170,16 @@ impl BrushStore {
     }
 
     /// Write one authored field and keep the hot columns in step.
-    pub(crate) fn set(&mut self, h: Handle, key: &str, value: Value, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else { return false };
+    pub(crate) fn set(
+        &mut self,
+        h: Handle,
+        key: &str,
+        value: Value,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
         let rec = &mut self.records[r];
         rec.insert(key, value);
         self.refresh_row(r);
@@ -161,7 +188,12 @@ impl BrushStore {
         true
     }
 
-    pub(crate) fn remove_field(&mut self, h: Handle, key: &str, journal: &mut Journal) -> Option<Value> {
+    pub(crate) fn remove_field(
+        &mut self,
+        h: Handle,
+        key: &str,
+        journal: &mut Journal,
+    ) -> Option<Value> {
         let r = self.slots.row(h)?;
         let old = self.records[r].remove(key);
         self.refresh_row(r);
@@ -174,7 +206,9 @@ impl BrushStore {
     /// `&mut records[row]`): re-derive the hot columns, bump the revision and
     /// journal `flags`.
     pub(crate) fn commit(&mut self, h: Handle, flags: u8, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else { return false };
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
         self.refresh_row(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, flags);
@@ -256,13 +290,28 @@ impl ThingStore {
         self.slots.row_of_slot(slot)
     }
 
-    pub(crate) fn push(&mut self, kind: &str, pos: DVec3, props: Map, io: Vec<Value>, shape: Map, journal: &mut Journal) -> Handle {
+    pub(crate) fn push(
+        &mut self,
+        kind: &str,
+        pos: DVec3,
+        props: Map,
+        io: Vec<Value>,
+        shape: Map,
+        journal: &mut Journal,
+    ) -> Handle {
         let h = self.slots.alloc();
         self.shape.push(shape);
         self.kind.push(type_token(kind).into());
         self.pos.push(pos);
-        self.ids.push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
-        self.names.push(props.get("name").and_then(Value::as_str).unwrap_or("").into());
+        self.ids
+            .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
+        self.names.push(
+            props
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .into(),
+        );
         self.flags.push(thing_flags_of(&props));
         self.revision.push(0);
         self.props.push(props);
@@ -271,8 +320,68 @@ impl ThingStore {
         h
     }
 
+    fn swap_rows(&mut self, a: usize, b: usize) {
+        self.slots.swap_rows(a, b);
+        self.shape.swap(a, b);
+        self.kind.swap(a, b);
+        self.pos.swap(a, b);
+        self.props.swap(a, b);
+        self.io.swap(a, b);
+        self.ids.swap(a, b);
+        self.names.swap(a, b);
+        self.flags.swap(a, b);
+        self.revision.swap(a, b);
+    }
+
+    /// Move the last row to `row`, shifting later rows down one.
+    pub(crate) fn move_last_to(&mut self, row: usize) {
+        let mut r = self.len() - 1;
+        while r > row {
+            self.swap_rows(r - 1, r);
+            r -= 1;
+        }
+    }
+
+    /// Remove preserving authored order (O(n), editor-rate operation).
+    /// The caller has already read the record it needs.
+    pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> bool {
+        let Some(row) = self.slots.row(h) else {
+            return false;
+        };
+        for r in row..self.len() - 1 {
+            self.swap_rows(r, r + 1);
+        }
+        if self.slots.free(h).is_none() {
+            return false;
+        }
+        self.shape.pop();
+        self.kind.pop();
+        self.pos.pop();
+        self.props.pop();
+        self.io.pop();
+        self.ids.pop();
+        self.names.pop();
+        self.flags.pop();
+        self.revision.pop();
+        journal.record(h.slot, STATE);
+        true
+    }
+
+    /// Replace the `io_connections` list.
+    pub(crate) fn set_io(&mut self, h: Handle, io: Vec<Value>, journal: &mut Journal) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
+        self.io[r] = io;
+        self.revision[r] = self.revision[r].wrapping_add(1);
+        journal.record(h.slot, STATE);
+        true
+    }
+
     pub(crate) fn set_pos(&mut self, h: Handle, pos: DVec3, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else { return false };
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
         self.pos[r] = pos;
         journal.record(h.slot, MOVED);
         true
@@ -281,7 +390,9 @@ impl ThingStore {
     /// After `props[row]` was mutated in place: re-derive the mirrored
     /// columns, bump the revision and journal `flags`.
     pub(crate) fn commit(&mut self, h: Handle, flags: u8, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else { return false };
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
         let p = &self.props[r];
         self.ids[r] = p.get("id").and_then(Value::as_str).unwrap_or("").into();
         self.names[r] = p.get("name").and_then(Value::as_str).unwrap_or("").into();
@@ -291,8 +402,16 @@ impl ThingStore {
         true
     }
 
-    pub(crate) fn set(&mut self, h: Handle, key: &str, value: Value, journal: &mut Journal) -> bool {
-        let Some(r) = self.slots.row(h) else { return false };
+    pub(crate) fn set(
+        &mut self,
+        h: Handle,
+        key: &str,
+        value: Value,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
         self.props[r].insert(key, value);
         let p = &self.props[r];
         self.ids[r] = p.get("id").and_then(Value::as_str).unwrap_or("").into();

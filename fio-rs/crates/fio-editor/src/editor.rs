@@ -1,0 +1,1608 @@
+//! The editor model: one authoritative [`World`] plus what the Python keeps
+//! beside it in `EditorState` / `MainWindow` (selection, history, grid,
+//! clipboard, naming counters).
+//!
+//! Every edit goes through a transaction ([`Editor::begin`] /
+//! [`Editor::commit`]) and four row primitives (insert, remove, edit a brush
+//! record, edit an entity record), which is what makes undo complete: there
+//! is no other write path to the world from here. Play runs on the same
+//! `World` (`fio_sim::session::PlaySession`); nothing is exported.
+
+use crate::grid::{Grid, ViewKind};
+use crate::history::{Change, History, Kind, SelEntry, Step};
+use crate::placement;
+use crate::pynum::{self, float};
+use fio_entities::{EntityContext, Registry};
+use fio_json::{Map, Value};
+use fio_math::DVec3;
+use fio_world::journal;
+use fio_world::{Handle, ObjectRef, World};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// The six box-face tags in the order a drawn brush lists them.
+pub const FACE_TAGS: [&str; 6] = ["north", "south", "east", "west", "top", "down"];
+/// The texture a drawn brush gets on every face.
+pub const DEFAULT_TEXTURE: &str = "default.png";
+/// `engine.constants.PLAYER_HULL_SIZE` (TILE_SIZE = 50).
+pub const PLAYER_HULL_SIZE: [f64; 3] = [50.0, 100.0, 50.0];
+
+/// The entity classes the 2D view's "add" menu creates, in menu order
+/// (`View2D.contextMenuEvent`). Model props need a file and are separate.
+pub const PLACEABLE: &[&str] = &[
+    "Light",
+    "Effect",
+    "PlayerStart",
+    "Prop",
+    "Monster",
+    "Speaker",
+    "LogicSpawner",
+    "LevelChanger",
+    "ReflectionProbe",
+    "Shake",
+    "LogicRelay",
+    "LogicTimer",
+    "LogicCommand",
+    "LogicGate",
+    "LogicState",
+    "LogicCamera",
+    "PathNode",
+    "Portal",
+];
+
+#[derive(Debug)]
+pub enum EditorError {
+    Io(String),
+    Load(String),
+    Entity(String),
+    Save(String),
+}
+
+impl std::fmt::Display for EditorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EditorError::Io(s)
+            | EditorError::Load(s)
+            | EditorError::Entity(s)
+            | EditorError::Save(s) => f.write_str(s),
+        }
+    }
+}
+impl std::error::Error for EditorError {}
+
+/// An operation in progress.
+#[derive(Debug, Default)]
+struct Txn {
+    label: String,
+    changes: Vec<Change>,
+    sel_before: Vec<SelEntry>,
+    /// Index into `changes` of the open `Edit` per row, while no structural
+    /// change has happened since (consecutive edits of a row merge).
+    open_edits: HashMap<(Kind, usize), usize>,
+    depth: u32,
+}
+
+/// A 2D object drag (`View2D` press on an object, then moves).
+#[derive(Clone, Debug)]
+pub struct Drag {
+    pub view: ViewKind,
+    pub group: Vec<ObjectRef>,
+    pub primary: ObjectRef,
+    pub offset: [f64; 2],
+    pub moved: bool,
+}
+
+/// A clipboard entry (`MainWindow._brush_clipboard`): deep copies.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Clip {
+    Brush(Map),
+    Thing(Map),
+}
+
+/// The arrow keys the 2D views nudge with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+pub struct Editor {
+    pub world: World,
+    pub registry: Registry,
+    pub cx: EntityContext,
+    /// `state.selected_objects`: primary first.
+    pub selection: Vec<ObjectRef>,
+    pub grid: Grid,
+    pub history: History,
+    pub clipboard: Vec<Clip>,
+    /// The file this map was opened from / last saved to.
+    pub path: Option<PathBuf>,
+    txn: Option<Txn>,
+    drag: Option<Drag>,
+    /// A draw or marquee in progress (`gesture.rs`).
+    pub(crate) gesture: Option<crate::gesture::Gesture2D>,
+    saved_serial: u64,
+    /// Bumped on every change to the world made here (undo/redo included),
+    /// so views can tell cheaply that something changed.
+    pub revision: u64,
+}
+
+fn arr3(v: &Value) -> Option<&Vec<Value>> {
+    v.as_array().filter(|a| a.len() >= 3)
+}
+
+impl Editor {
+    /// An editor over a world that went through the load pipeline
+    /// (`fio_world::load::load_map`). Runs the rest of Python's
+    /// `load_from_data`: the naming counters from every name in the level
+    /// (`update_all_counters_from_entities`) and `settle_player_starts`.
+    /// History starts empty.
+    pub fn new(world: World, registry: Registry, cx: EntityContext) -> Self {
+        let mut ed = Editor {
+            world,
+            registry,
+            cx,
+            selection: Vec::new(),
+            grid: Grid::default(),
+            history: History::default(),
+            clipboard: Vec::new(),
+            path: None,
+            txn: None,
+            drag: None,
+            gesture: None,
+            saved_serial: 0,
+            revision: 0,
+        };
+        ed.reset_counters();
+        // Part of loading, not an undoable step.
+        ed.begin("load");
+        ed.settle_player_starts();
+        ed.txn = None;
+        ed
+    }
+
+    /// Load a map document through the full pipeline.
+    pub fn load_doc(
+        doc: &Value,
+        registry: Registry,
+        mut cx: EntityContext,
+        now: impl FnOnce() -> String,
+    ) -> Result<Self, EditorError> {
+        let mut ids = fio_format::ids::OsUuids;
+        let (world, report) = fio_world::load::load_map(doc, &registry, &mut cx, &mut ids, now)
+            .map_err(|e| EditorError::Load(format!("{e:?}")))?;
+        for w in report.warnings.iter().take(5) {
+            eprintln!("map warning: {w}");
+        }
+        Ok(Editor::new(world, registry, cx))
+    }
+
+    /// Open a map file (`.json`).
+    pub fn open(
+        path: impl AsRef<Path>,
+        registry: Registry,
+        cx: EntityContext,
+    ) -> Result<Self, EditorError> {
+        let path = path.as_ref();
+        let bytes =
+            std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
+        let doc = fio_json::parse_bytes(&bytes)
+            .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
+        let mut ed = Editor::load_doc(&doc, registry, cx, now_iso)?;
+        ed.path = Some(path.to_path_buf());
+        Ok(ed)
+    }
+
+    /// A new, empty map (File > New).
+    pub fn new_map(registry: Registry, cx: EntityContext) -> Result<Self, EditorError> {
+        let doc = fio_json::parse(r#"{"brushes": [], "things": []}"#).unwrap();
+        Editor::load_doc(&doc, registry, cx, now_iso)
+    }
+
+    fn reset_counters(&mut self) {
+        let mut names: Vec<Value> = Vec::new();
+        for r in &self.world.brushes.records {
+            if let Some(n) = r.get("name") {
+                names.push(n.clone());
+            }
+        }
+        for p in &self.world.things.props {
+            if let Some(n) = p.get("name") {
+                names.push(n.clone());
+            }
+        }
+        self.registry
+            .update_counters(&mut self.cx.namer, names.iter());
+    }
+
+    // ------------------------------------------------------------------
+    // Saving
+    // ------------------------------------------------------------------
+
+    /// `EditorState.get_level_data()`.
+    pub fn level_data(&self) -> Value {
+        self.world.to_level()
+    }
+
+    /// The map text as `MainWindow._map_texts` writes it (indent 4, or
+    /// compact when `minified`).
+    pub fn map_text(&self, minified: bool) -> Result<(String, Option<Map>), EditorError> {
+        let Value::Object(level) = self.level_data() else {
+            unreachable!()
+        };
+        fio_format::fileio::map_texts(&level, minified).map_err(EditorError::Save)
+    }
+
+    /// Save to `path` (`MainWindow._write_map`): atomic, paint file first.
+    pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), EditorError> {
+        self.commit();
+        let path = path.as_ref();
+        let (text, stamps) = self.map_text(false)?;
+        keep_backup(path, text.as_bytes());
+        fio_format::fileio::commit_map_texts(path, &text, stamps.as_ref())
+            .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
+        self.path = Some(path.to_path_buf());
+        self.saved_serial = self.history.top_serial();
+        Ok(())
+    }
+
+    pub fn save(&mut self) -> Result<(), EditorError> {
+        let path = self
+            .path
+            .clone()
+            .ok_or_else(|| EditorError::Save("no file name".into()))?;
+        self.save_as(path)
+    }
+
+    /// Unsaved changes since the last save or load.
+    pub fn is_modified(&self) -> bool {
+        self.history.top_serial() != self.saved_serial
+    }
+
+    // ------------------------------------------------------------------
+    // Transactions
+    // ------------------------------------------------------------------
+
+    /// Start an operation (`save_state()` at the start of a gesture). Nested
+    /// calls join the open operation.
+    pub fn begin(&mut self, label: &str) {
+        if let Some(t) = self.txn.as_mut() {
+            t.depth += 1;
+            return;
+        }
+        // `MainWindow.save_state` repairs sky ownership before checkpointing:
+        // the repair belongs to the scene the step goes back *to*.
+        self.amend_top(|ed| ed.canonicalize_sky(None));
+        self.txn = Some(Txn {
+            label: label.into(),
+            sel_before: self.selection_entries(),
+            depth: 1,
+            ..Default::default()
+        });
+    }
+
+    /// End an operation: the PlayerStart invariant is settled inside it
+    /// (`update_all_ui`), and a step is pushed if anything changed.
+    pub fn commit(&mut self) {
+        let Some(t) = self.txn.as_mut() else { return };
+        t.depth = t.depth.saturating_sub(1);
+        if t.depth > 0 {
+            return;
+        }
+        t.depth = 1;
+        self.settle_player_starts();
+        let t = self.txn.take().unwrap();
+        if t.changes.is_empty() {
+            return; // discard_last_checkpoint: no empty step, redo kept
+        }
+        let step = Step {
+            label: t.label,
+            changes: t.changes,
+            sel_before: t.sel_before,
+            sel_after: Vec::new(),
+            serial: 0,
+        };
+        self.history.push(step);
+    }
+
+    /// Apply a write Python makes outside any checkpoint (just before one is
+    /// taken, or after an operation, e.g. by the property panel). The change
+    /// is folded into the newest undo step, which reproduces Python's whole-
+    /// scene restore: undoing that step goes back to before it, redoing
+    /// restores the scene as it was. With no step (fresh load) it is
+    /// unrecorded, as in Python. Inside an open operation it is just part of it.
+    pub fn amend_top(&mut self, f: impl FnOnce(&mut Self)) {
+        if self.txn.is_some() {
+            f(self);
+            return;
+        }
+        self.txn = Some(Txn {
+            label: "amend".into(),
+            depth: 1,
+            ..Default::default()
+        });
+        f(self);
+        let t = self.txn.take().unwrap();
+        if let Some(top) = self.history.undo.back_mut() {
+            top.changes.extend(t.changes);
+        }
+    }
+
+    /// Is an operation (a gesture) open?
+    pub fn in_operation(&self) -> bool {
+        self.txn.is_some()
+    }
+
+    fn log(&mut self, c: Change) {
+        self.revision += 1;
+        let t = self
+            .txn
+            .as_mut()
+            .expect("world edits happen inside an operation");
+        match &c {
+            Change::Edit { kind, row, .. } => {
+                if let Some(&i) = t.open_edits.get(&(*kind, *row)) {
+                    if let (
+                        Change::Edit { after, .. },
+                        Change::Edit {
+                            after: new_after, ..
+                        },
+                    ) = (&mut t.changes[i], c)
+                    {
+                        *after = new_after;
+                    }
+                    return;
+                }
+                t.open_edits.insert((*kind, *row), t.changes.len());
+            }
+            _ => t.open_edits.clear(),
+        }
+        t.changes.push(c);
+    }
+
+    // ------------------------------------------------------------------
+    // Row primitives (the only writes to the world)
+    // ------------------------------------------------------------------
+
+    fn brush_flags(before: &Map, after: &Map) -> u8 {
+        let mut f = journal::STATE;
+        if before.get("pos") != after.get("pos") {
+            f |= journal::MOVED;
+        }
+        if ["size", "geometry", "patch"]
+            .iter()
+            .any(|k| before.get(k) != after.get(k))
+        {
+            f |= journal::SHAPE;
+        }
+        if before.get("hidden") != after.get("hidden") {
+            f |= journal::VISIBILITY;
+        }
+        f
+    }
+
+    fn write_brush(&mut self, row: usize, rec: Map) {
+        let h = self.world.brushes.handle(row);
+        let flags = Self::brush_flags(&self.world.brushes.records[row], &rec);
+        if let Some(r) = self.world.brush_record_mut(h) {
+            *r = rec;
+        }
+        self.world.commit_brush(h, flags);
+    }
+
+    /// Edit one brush record in place; logged only if it changed.
+    pub fn edit_brush(&mut self, h: Handle, f: impl FnOnce(&mut Map)) -> bool {
+        let Some(row) = self.world.brushes.row(h) else {
+            return false;
+        };
+        let before = self.world.brushes.records[row].clone();
+        let mut after = before.clone();
+        f(&mut after);
+        if after == before {
+            return false;
+        }
+        self.write_brush(row, after.clone());
+        self.log(Change::Edit {
+            kind: Kind::Brush,
+            row,
+            before,
+            after,
+        });
+        true
+    }
+
+    /// Edit one entity's map record (`type`/`pos`/`properties`/
+    /// `io_connections`) in place; logged only if it changed.
+    pub fn edit_thing(&mut self, h: Handle, f: impl FnOnce(&mut Map)) -> bool {
+        let Some(row) = self.world.things.row(h) else {
+            return false;
+        };
+        let before = self.world.thing_record(row);
+        let mut after = before.clone();
+        f(&mut after);
+        if after == before {
+            return false;
+        }
+        self.world.replace_thing_record(h, &after);
+        self.log(Change::Edit {
+            kind: Kind::Thing,
+            row,
+            before,
+            after,
+        });
+        true
+    }
+
+    fn insert_brush(&mut self, row: usize, rec: Map) -> Handle {
+        let row = row.min(self.world.brushes.len());
+        let h = self.world.insert_brush_at(row, rec.clone());
+        self.log(Change::Insert {
+            kind: Kind::Brush,
+            row,
+            rec,
+        });
+        h
+    }
+
+    fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
+        let row = row.min(self.world.things.len());
+        let h = self.world.insert_thing_record_at(row, &rec);
+        self.log(Change::Insert {
+            kind: Kind::Thing,
+            row,
+            rec,
+        });
+        h
+    }
+
+    fn remove_obj(&mut self, o: ObjectRef) -> bool {
+        match o {
+            ObjectRef::Brush(h) => {
+                let Some(row) = self.world.brushes.row(h) else {
+                    return false;
+                };
+                let rec = self.world.remove_brush(h).unwrap();
+                self.log(Change::Remove {
+                    kind: Kind::Brush,
+                    row,
+                    rec,
+                });
+            }
+            ObjectRef::Thing(h) => {
+                let Some(row) = self.world.things.row(h) else {
+                    return false;
+                };
+                let rec = self.world.remove_thing(h).unwrap();
+                self.log(Change::Remove {
+                    kind: Kind::Thing,
+                    row,
+                    rec,
+                });
+            }
+        }
+        self.selection.retain(|s| *s != o);
+        true
+    }
+
+    fn apply(&mut self, c: &Change, forward: bool) {
+        let (kind, row) = match c {
+            Change::Insert { kind, row, .. }
+            | Change::Remove { kind, row, .. }
+            | Change::Edit { kind, row, .. } => (*kind, *row),
+        };
+        let insert = match c {
+            Change::Insert { rec, .. } if forward => Some(rec),
+            Change::Remove { rec, .. } if !forward => Some(rec),
+            _ => None,
+        };
+        let remove = matches!(c, Change::Insert { .. } if !forward)
+            || matches!(c, Change::Remove { .. } if forward);
+        if let Some(rec) = insert {
+            match kind {
+                Kind::Brush => {
+                    self.world.insert_brush_at(row, rec.clone());
+                }
+                Kind::Thing => {
+                    self.world.insert_thing_record_at(row, rec);
+                }
+            }
+        } else if remove {
+            match kind {
+                Kind::Brush => {
+                    let h = self.world.brushes.handle(row);
+                    self.world.remove_brush(h);
+                }
+                Kind::Thing => {
+                    let h = self.world.things.handle(row);
+                    self.world.remove_thing(h);
+                }
+            }
+        } else if let Change::Edit { before, after, .. } = c {
+            let rec = if forward { after } else { before };
+            match kind {
+                Kind::Brush => self.write_brush(row, rec.clone()),
+                Kind::Thing => {
+                    let h = self.world.things.handle(row);
+                    self.world.replace_thing_record(h, rec);
+                }
+            }
+        }
+        self.revision += 1;
+    }
+
+    /// `undo()`: back to the scene and selection before the last operation.
+    pub fn undo(&mut self) -> bool {
+        self.drag = None;
+        self.commit_all();
+        let Some(mut step) = self.history.undo.pop_back() else {
+            return false;
+        };
+        // The redo entry is the scene as it is now, selection included.
+        step.sel_after = self.selection_entries_raw();
+        for c in step.changes.iter().rev() {
+            self.apply(c, false);
+        }
+        self.selection.clear();
+        self.restore_selection(&step.sel_before);
+        self.history.redo.push(step);
+        true
+    }
+
+    /// `redo()`.
+    pub fn redo(&mut self) -> bool {
+        self.drag = None;
+        self.commit_all();
+        let Some(step) = self.history.redo.pop() else {
+            return false;
+        };
+        for c in step.changes.iter() {
+            self.apply(c, true);
+        }
+        self.restore_selection(&step.sel_after);
+        self.history.undo.push_back(step);
+        true
+    }
+
+    fn commit_all(&mut self) {
+        if let Some(t) = self.txn.as_mut() {
+            t.depth = 1;
+        }
+        self.commit();
+    }
+
+    // ------------------------------------------------------------------
+    // Selection
+    // ------------------------------------------------------------------
+
+    pub fn primary(&self) -> Option<ObjectRef> {
+        self.selection.first().copied()
+    }
+
+    /// Drop handles that no longer name a live object.
+    pub fn prune_selection(&mut self) {
+        let w = &self.world;
+        self.selection.retain(|o| match o {
+            ObjectRef::Brush(h) => w.brushes.row(*h).is_some(),
+            ObjectRef::Thing(h) => w.things.row(*h).is_some(),
+        });
+    }
+
+    /// `set_selected_objects` (takes no undo step).
+    pub fn set_selection(&mut self, objs: impl IntoIterator<Item = ObjectRef>) {
+        self.selection.clear();
+        for o in objs {
+            if !self.selection.contains(&o) {
+                self.selection.push(o);
+            }
+        }
+        self.prune_selection();
+    }
+
+    /// Shift+click: toggle membership.
+    pub fn toggle_selected(&mut self, o: ObjectRef) {
+        if let Some(i) = self.selection.iter().position(|s| *s == o) {
+            self.selection.remove(i);
+        } else {
+            self.selection.push(o);
+        }
+    }
+
+    pub fn is_selected(&self, o: ObjectRef) -> bool {
+        self.selection.contains(&o)
+    }
+
+    fn selection_entries_raw(&self) -> Vec<SelEntry> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for o in &self.selection {
+            if !seen.insert(*o) {
+                continue;
+            }
+            match *o {
+                ObjectRef::Brush(h) => {
+                    if let Some(r) = self.world.brushes.row(h) {
+                        out.push(SelEntry {
+                            kind: Kind::Brush,
+                            row: r,
+                            id: self.world.brushes.ids[r].to_string(),
+                        });
+                    }
+                }
+                ObjectRef::Thing(h) => {
+                    if let Some(r) = self.world.things.row(h) {
+                        out.push(SelEntry {
+                            kind: Kind::Thing,
+                            row: r,
+                            id: self.world.things.ids[r].to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `_selection_identifiers`.
+    pub fn selection_entries(&self) -> Vec<SelEntry> {
+        self.selection_entries_raw()
+    }
+
+    /// `_restore_selection`: by id (the first object holding it), else by row.
+    pub fn restore_selection(&mut self, entries: &[SelEntry]) {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for e in entries {
+            let by_id = if e.id.is_empty() {
+                None
+            } else {
+                match e.kind {
+                    Kind::Brush => self
+                        .world
+                        .brushes
+                        .ids
+                        .iter()
+                        .position(|x| **x == *e.id)
+                        .map(|r| ObjectRef::Brush(self.world.brushes.handle(r))),
+                    Kind::Thing => self
+                        .world
+                        .things
+                        .ids
+                        .iter()
+                        .position(|x| **x == *e.id)
+                        .map(|r| ObjectRef::Thing(self.world.things.handle(r))),
+                }
+            };
+            let found = by_id.or_else(|| match e.kind {
+                Kind::Brush => (e.row < self.world.brushes.len())
+                    .then(|| ObjectRef::Brush(self.world.brushes.handle(e.row))),
+                Kind::Thing => (e.row < self.world.things.len())
+                    .then(|| ObjectRef::Thing(self.world.things.handle(e.row))),
+            });
+            if let Some(o) = found {
+                if seen.insert(o) {
+                    out.push(o);
+                }
+            }
+        }
+        self.selection = out;
+    }
+
+    // ------------------------------------------------------------------
+    // Object queries
+    // ------------------------------------------------------------------
+
+    /// The object's `pos` value as stored (a brush's `pos`, a thing's `pos`).
+    pub fn pos_value(&self, o: ObjectRef) -> Option<Vec<Value>> {
+        match o {
+            ObjectRef::Brush(h) => self
+                .world
+                .brushes
+                .record(h)?
+                .get("pos")
+                .and_then(arr3)
+                .cloned(),
+            ObjectRef::Thing(h) => {
+                let r = self.world.things.row(h)?;
+                let rec = self.world.thing_record(r);
+                rec.get("pos").and_then(arr3).cloned()
+            }
+        }
+    }
+
+    pub fn is_locked(&self, o: ObjectRef) -> bool {
+        match o {
+            ObjectRef::Brush(h) => self
+                .world
+                .brushes
+                .record(h)
+                .and_then(|r| r.get("lock"))
+                .is_some_and(Value::truthy),
+            ObjectRef::Thing(h) => self
+                .world
+                .things
+                .row(h)
+                .and_then(|r| self.world.things.props[r].get("lock"))
+                .is_some_and(Value::truthy),
+        }
+    }
+
+    /// `state.get_all_entity_names()`: brush `name`s then thing names, empty
+    /// names skipped.
+    pub fn all_names(&self) -> HashSet<String> {
+        let mut out = HashSet::new();
+        for r in &self.world.brushes.records {
+            if let Some(Value::Str(n)) = r.get("name") {
+                if !n.is_empty() {
+                    out.insert(n.clone());
+                }
+            }
+        }
+        for n in &self.world.things.names {
+            if !n.is_empty() {
+                out.insert(n.to_string());
+            }
+        }
+        out
+    }
+
+    fn new_id(&mut self) -> String {
+        self.cx.ids.new_id()
+    }
+
+    // ------------------------------------------------------------------
+    // Operations
+    // ------------------------------------------------------------------
+
+    /// Brush tool release (`View2D.mouseReleaseEvent`): a box brush spanning
+    /// the snapped rectangle `a`-`b` in `view`. Too small (either side under
+    /// one grid step): nothing, and no step. The new brush is selected.
+    pub fn draw_box(&mut self, view: ViewKind, a: [f64; 2], b: [f64; 2]) -> Option<Handle> {
+        let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
+        let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
+        let (w, h) = (x1 - x0, y1 - y0);
+        let g = self.grid.size as f64;
+        if !(w >= g && h >= g) {
+            return None;
+        }
+        let (i1, i2) = view.axes();
+        let mut pos = vec![Value::Int(0), Value::Int(0), Value::Int(0)];
+        let mut size = vec![
+            Value::Int(self.grid.size),
+            Value::Int(128),
+            Value::Int(self.grid.size),
+        ];
+        pos[i1] = Value::Float(x0 + w / 2.0);
+        pos[i2] = Value::Float(y0 + h / 2.0);
+        size[i1] = Value::Float(w);
+        size[i2] = Value::Float(h);
+        let mut tex = Map::new();
+        for t in FACE_TAGS {
+            tex.insert(t, Value::Str(DEFAULT_TEXTURE.into()));
+        }
+        let mut rec = Map::new();
+        rec.insert("pos", Value::Array(pos));
+        rec.insert("size", Value::Array(size));
+        rec.insert("textures", Value::Object(tex));
+        // Python gives it an id at the next checkpoint or save; same key order.
+        let id = self.new_id();
+        rec.insert("id", Value::Str(id));
+        self.begin("Draw brush");
+        let row = self.world.brushes.len();
+        let hdl = self.insert_brush(row, rec);
+        self.set_selection([ObjectRef::Brush(hdl)]);
+        self.commit();
+        Some(hdl)
+    }
+
+    /// `_translate_object_2d(obj, d1, d2, i1, i2)`.
+    fn translate_2d(&mut self, o: ObjectRef, d1: &Value, d2: &Value, i1: usize, i2: usize) {
+        match o {
+            ObjectRef::Brush(h) => {
+                self.edit_brush(h, |rec| {
+                    if fio_geometry::brush::brush_has_geometry(rec) {
+                        let mut d = DVec3::ZERO;
+                        d[i1] = float(d1).unwrap_or(0.0);
+                        d[i2] = float(d2).unwrap_or(0.0);
+                        fio_geometry::brush::translate_brush(rec, d);
+                    } else if let Some(Value::Array(p)) = rec.get_mut("pos") {
+                        if p.len() >= 3 {
+                            p[i1] = pynum::add(&p[i1], d1);
+                            p[i2] = pynum::add(&p[i2], d2);
+                        }
+                    }
+                });
+            }
+            ObjectRef::Thing(h) => {
+                self.edit_thing(h, |rec| {
+                    if let Some(p) = rec.get("pos").and_then(arr3) {
+                        let mut f: Vec<Value> = p[..3]
+                            .iter()
+                            .map(|v| Value::Float(float(v).unwrap_or(0.0)))
+                            .collect();
+                        f[i1] = pynum::add(&f[i1], d1);
+                        f[i2] = pynum::add(&f[i2], d2);
+                        rec.insert("pos", Value::Array(f));
+                    }
+                });
+            }
+        }
+    }
+
+    /// `MainWindow._translate_object(obj, delta)`: a world delta.
+    fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
+        match o {
+            ObjectRef::Brush(h) => {
+                self.edit_brush(h, |rec| {
+                    if fio_geometry::brush::brush_has_geometry(rec) {
+                        let d = DVec3::new(
+                            float(&delta[0]).unwrap_or(0.0),
+                            float(&delta[1]).unwrap_or(0.0),
+                            float(&delta[2]).unwrap_or(0.0),
+                        );
+                        fio_geometry::brush::translate_brush(rec, d);
+                    } else if let Some(Value::Array(p)) = rec.get_mut("pos") {
+                        for k in 0..3.min(p.len()) {
+                            p[k] = pynum::add(&p[k], &delta[k]);
+                        }
+                    }
+                });
+            }
+            ObjectRef::Thing(h) => {
+                self.edit_thing(h, |rec| {
+                    if let Some(p) = rec.get("pos").and_then(arr3) {
+                        let f: Vec<Value> = (0..3)
+                            .map(|k| {
+                                pynum::add(&Value::Float(float(&p[k]).unwrap_or(0.0)), &delta[k])
+                            })
+                            .collect();
+                        rec.insert("pos", Value::Array(f));
+                    }
+                });
+            }
+        }
+    }
+
+    /// Movable members of a group: locked objects stay
+    /// (`movable_with_mates`; brush groups are not modelled yet).
+    fn movable(&self, group: &[ObjectRef]) -> Vec<ObjectRef> {
+        group
+            .iter()
+            .copied()
+            .filter(|o| !self.is_locked(*o))
+            .collect()
+    }
+
+    /// Press on an object in a 2D view (no Shift): start a group drag. The
+    /// group is the selection when the object is in it, else the object.
+    /// `world` is the unsnapped cursor position in the view's axes.
+    pub fn drag_begin(&mut self, view: ViewKind, clicked: ObjectRef, world: [f64; 2]) -> bool {
+        if self.is_locked(clicked) {
+            return false;
+        }
+        let group = if self.selection.contains(&clicked) {
+            self.selection.clone()
+        } else {
+            vec![clicked]
+        };
+        let group = self.movable(&group);
+        let (i1, i2) = view.axes();
+        let Some(p) = self.pos_value(clicked) else {
+            return false;
+        };
+        let offset = [
+            float(&p[i1]).unwrap_or(0.0) - world[0],
+            float(&p[i2]).unwrap_or(0.0) - world[1],
+        ];
+        self.drag = Some(Drag {
+            view,
+            group,
+            primary: clicked,
+            offset,
+            moved: false,
+        });
+        true
+    }
+
+    /// Cursor move during a drag: the primary lands on the snapped point,
+    /// every member moves by the same delta. The step is opened at the first
+    /// real move, so a click without a drag leaves no step.
+    pub fn drag_to(&mut self, world: [f64; 2]) {
+        let Some(d) = self.drag.clone() else { return };
+        let (i1, i2) = d.view.axes();
+        let Some(p_ref) = self.pos_value(d.primary) else {
+            return;
+        };
+        let np = self
+            .grid
+            .snap2([world[0] + d.offset[0], world[1] + d.offset[1]]);
+        let d1 = pynum::sub(&Value::Float(np[0]), &p_ref[i1]);
+        let d2 = pynum::sub(&Value::Float(np[1]), &p_ref[i2]);
+        if pynum::nonzero(&d1) || pynum::nonzero(&d2) {
+            if !d.moved {
+                self.begin("Move");
+                self.drag.as_mut().unwrap().moved = true;
+            }
+            for o in &d.group {
+                self.translate_2d(*o, &d1, &d2, i1, i2);
+            }
+        }
+    }
+
+    /// Release: close the drag's step, if it moved.
+    pub fn drag_end(&mut self) {
+        if let Some(d) = self.drag.take() {
+            if d.moved {
+                self.commit();
+            }
+        }
+    }
+
+    pub fn dragging(&self) -> Option<&Drag> {
+        self.drag.as_ref()
+    }
+
+    /// The draw or marquee in progress, for the views to draw.
+    pub fn gesture(&self) -> Option<crate::gesture::Gesture2D> {
+        self.gesture
+    }
+
+    /// Arrow-key nudge in a 2D view (`View2D.keyPressEvent`). The caller
+    /// groups a burst of nudges into one step with [`Editor::begin`] /
+    /// [`Editor::commit`] (Python: a 500 ms idle timer); a lone call is its
+    /// own step.
+    pub fn nudge(&mut self, view: ViewKind, key: Arrow, shift: bool) -> bool {
+        let Some(selected) = self.primary() else {
+            return false;
+        };
+        let base = self.grid.nudge_step();
+        let distance = if shift { base * 5 } else { base };
+        let (dx, dy, dz) = match (view, key) {
+            (ViewKind::Top, Arrow::Left) => (-1, 0, 0),
+            (ViewKind::Top, Arrow::Right) => (1, 0, 0),
+            (ViewKind::Top, Arrow::Up) => (0, 0, -1),
+            (ViewKind::Top, Arrow::Down) => (0, 0, 1),
+            (ViewKind::Front, Arrow::Left) => (-1, 0, 0),
+            (ViewKind::Front, Arrow::Right) => (1, 0, 0),
+            (ViewKind::Front, Arrow::Up) => (0, 1, 0),
+            (ViewKind::Front, Arrow::Down) => (0, -1, 0),
+            (ViewKind::Side, Arrow::Left) => (0, 0, -1),
+            (ViewKind::Side, Arrow::Right) => (0, 0, 1),
+            (ViewKind::Side, Arrow::Up) => (0, 1, 0),
+            (ViewKind::Side, Arrow::Down) => (0, -1, 0),
+        };
+        let raw = [
+            Value::Int(dx * distance),
+            Value::Int(dy * distance),
+            Value::Int(dz * distance),
+        ];
+        let group = self.movable(&self.selection.clone());
+        if group.is_empty() {
+            return false;
+        }
+        let primary = if group.contains(&selected) {
+            selected
+        } else {
+            group[0]
+        };
+        let Some(p_ref) = self.pos_value(primary) else {
+            return false;
+        };
+        let (a1, a2) = view.axes();
+        let (mut d1, mut d2) = (raw[a1].clone(), raw[a2].clone());
+        if self.grid.visible {
+            let g = Value::Int(self.grid.size);
+            let snap = |p: &Value, d: &Value| {
+                pynum::sub(
+                    &pynum::mul(&pynum::round(pynum::div(&pynum::add(p, d), &g)), &g),
+                    p,
+                )
+            };
+            d1 = snap(&p_ref[a1], &d1);
+            d2 = snap(&p_ref[a2], &d2);
+        }
+        self.begin("Nudge");
+        for o in &group {
+            self.translate_2d(*o, &d1, &d2, a1, a2);
+        }
+        self.commit();
+        true
+    }
+
+    /// Delete / Backspace: remove every selected object (no I/O scrub, as in
+    /// Python). Afterwards nothing is selected.
+    pub fn delete_selection(&mut self) -> usize {
+        if self.selection.is_empty() {
+            return 0;
+        }
+        self.begin("Delete");
+        let primary_start = self.primary_start().map(ObjectRef::Thing);
+        let sky = self.sky_image_path();
+        let primary_deleted = primary_start.is_some_and(|p| self.selection.contains(&p));
+        let mut n = 0;
+        for o in self.selection.clone() {
+            if self.remove_obj(o) {
+                n += 1;
+            }
+        }
+        if primary_deleted {
+            self.settle_player_starts();
+            self.canonicalize_sky(Some(sky));
+        }
+        self.selection.clear();
+        self.commit();
+        n
+    }
+
+    /// `MainWindow._copy_name(base, taken)`.
+    pub fn copy_name(base: &str, taken: &mut HashSet<String>) -> String {
+        let mut name = format!("{base} (copy)");
+        let mut counter = 2;
+        while taken.contains(&name) {
+            name = format!("{base} (copy {counter})");
+            counter += 1;
+        }
+        taken.insert(name.clone());
+        name
+    }
+
+    fn singleton_present(&self, ty: &str) -> bool {
+        // Per-map singletons (`singleton_instance`): the streaming switch.
+        let tok = fio_world::store::type_token(ty);
+        if tok != "bigworld" && tok != "bigworldsettings" {
+            return false;
+        }
+        self.world
+            .things
+            .kind
+            .iter()
+            .any(|k| &**k == "bigworld" || &**k == "bigworldsettings")
+    }
+
+    /// Shift+Space clone, placed at once (`clone_selected_object` then
+    /// `finish_clone_placement`): copies offset by one grid step along the
+    /// view's two axes (none outside a 2D view), each with a fresh id and a
+    /// `(copy)` name; the copies become the selection.
+    pub fn clone_selection(&mut self, view: Option<ViewKind>) -> Vec<ObjectRef> {
+        let sources: Vec<ObjectRef> = self
+            .selection
+            .clone()
+            .into_iter()
+            .filter(|o| match o {
+                ObjectRef::Thing(h) => {
+                    let r = self.world.things.row(*h).unwrap();
+                    let ty = self.world.things.props[r]
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    !self.singleton_present(&ty)
+                }
+                _ => true,
+            })
+            .collect();
+        if sources.is_empty() {
+            return vec![];
+        }
+        self.begin("Clone");
+        let mut delta = [Value::Float(0.0), Value::Float(0.0), Value::Float(0.0)];
+        if let Some(v) = view {
+            let (a, b) = v.clone_axes();
+            delta[a] = self.grid.value();
+            delta[b] = self.grid.value();
+        }
+        let mut taken = self.all_names();
+        let mut clones = Vec::new();
+        for src in sources {
+            let new_obj = match src {
+                ObjectRef::Brush(h) => {
+                    let mut rec = self.world.brushes.record(h).unwrap().clone();
+                    rec.insert("id", Value::Str(self.new_id()));
+                    if let Some(Value::Str(n)) = rec.get("name").cloned() {
+                        if !n.is_empty() {
+                            rec.insert("name", Value::Str(Self::copy_name(&n, &mut taken)));
+                        }
+                    }
+                    let row = self.world.brushes.len();
+                    ObjectRef::Brush(self.insert_brush(row, rec))
+                }
+                ObjectRef::Thing(h) => {
+                    let r = self.world.things.row(h).unwrap();
+                    let rec = self.world.thing_record(r);
+                    let Ok(Some(thing)) =
+                        self.registry.from_dict(&Value::Object(rec), &mut self.cx)
+                    else {
+                        continue;
+                    };
+                    let dup = thing.duplicate(taken.iter(), &mut *self.cx.ids);
+                    if let Some(Value::Str(n)) = dup.properties.get("name") {
+                        taken.insert(n.clone());
+                    }
+                    let Value::Object(m) = dup.to_dict() else {
+                        continue;
+                    };
+                    let row = self.world.things.len();
+                    ObjectRef::Thing(self.insert_thing(row, m))
+                }
+            };
+            self.translate_world(new_obj, &delta);
+            clones.push(new_obj);
+        }
+        self.set_selection(clones.clone());
+        self.commit();
+        clones
+    }
+
+    /// Ctrl+C (`copy_selection`).
+    pub fn copy_selection(&mut self) -> usize {
+        self.clipboard.clear();
+        for o in self.selection.clone() {
+            match o {
+                ObjectRef::Brush(h) => self
+                    .clipboard
+                    .push(Clip::Brush(self.world.brushes.record(h).unwrap().clone())),
+                ObjectRef::Thing(h) => {
+                    let r = self.world.things.row(h).unwrap();
+                    self.clipboard.push(Clip::Thing(self.world.thing_record(r)));
+                }
+            }
+        }
+        self.clipboard.len()
+    }
+
+    /// Ctrl+V (`paste_selection`): fresh ids, `(copy)` names, offset by
+    /// `[grid, 0.0, grid]`, I/O connections dropped; the pasted objects
+    /// become the selection.
+    pub fn paste(&mut self) -> Vec<ObjectRef> {
+        let sources: Vec<Clip> = self
+            .clipboard
+            .clone()
+            .into_iter()
+            .filter(|c| match c {
+                Clip::Thing(rec) => {
+                    let ty = rec
+                        .get("properties")
+                        .and_then(|p| p.get("type"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    !self.singleton_present(ty)
+                }
+                _ => true,
+            })
+            .collect();
+        if sources.is_empty() {
+            return vec![];
+        }
+        self.begin("Paste");
+        let g = self.grid.value();
+        let delta = [g.clone(), Value::Float(0.0), g];
+        let mut taken = self.all_names();
+        let mut out = Vec::new();
+        for c in sources {
+            match c {
+                Clip::Brush(mut rec) => {
+                    rec.insert("id", Value::Str(self.new_id()));
+                    let base = match rec.get("name") {
+                        Some(Value::Str(s)) => s.clone(),
+                        Some(_) => String::new(),
+                        None => "Brush".into(),
+                    };
+                    if !base.is_empty() {
+                        rec.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                    }
+                    if fio_geometry::brush::brush_has_geometry(&rec) {
+                        let d =
+                            DVec3::new(float(&delta[0]).unwrap(), 0.0, float(&delta[2]).unwrap());
+                        fio_geometry::brush::translate_brush(&mut rec, d);
+                    } else if let Some(p) = rec.get("pos").and_then(arr3).cloned() {
+                        rec.insert(
+                            "pos",
+                            Value::Array((0..3).map(|k| pynum::add(&p[k], &delta[k])).collect()),
+                        );
+                    }
+                    rec.remove("_io_connections");
+                    rec.remove("io_connections");
+                    let row = self.world.brushes.len();
+                    out.push(ObjectRef::Brush(self.insert_brush(row, rec)));
+                }
+                Clip::Thing(mut rec) => {
+                    let id = self.new_id();
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        p.insert("id", Value::Str(id));
+                        let base = match p.get("name") {
+                            Some(Value::Str(s)) => s.clone(),
+                            Some(other) => fio_entities::pyval::py_str(other),
+                            None => "Entity".into(),
+                        };
+                        p.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                        p.remove("_io_connections");
+                        p.remove("io_connections");
+                    }
+                    if let Some(p) = rec.get("pos").and_then(arr3).cloned() {
+                        rec.insert(
+                            "pos",
+                            Value::Array((0..3).map(|k| pynum::add(&p[k], &delta[k])).collect()),
+                        );
+                    }
+                    rec.insert("io_connections", Value::Array(vec![]));
+                    let row = self.world.things.len();
+                    out.push(ObjectRef::Thing(self.insert_thing(row, rec)));
+                }
+            }
+        }
+        self.set_selection(out.clone());
+        self.commit();
+        out
+    }
+
+    /// Place a new entity of class `class` from a 2D view's "add" menu at the
+    /// snapped click point `at` (in the view's axes): Python's `pos_3d` rules,
+    /// the class tweaks, then `place_thing_clear` along the view's depth.
+    pub fn place_entity(
+        &mut self,
+        class: &str,
+        view: ViewKind,
+        at: [f64; 2],
+    ) -> Result<Handle, EditorError> {
+        let (i1, i2) = view.axes();
+        let mut pos = vec![Value::Int(0), Value::Int(40), Value::Int(0)];
+        pos[i1] = Value::Float(at[0]);
+        pos[i2] = Value::Float(at[1]);
+        if view == ViewKind::Top {
+            pos[1] = Value::Int(40);
+        }
+        let feet_from = |pos: &Vec<Value>| {
+            if view == ViewKind::Top {
+                0.0
+            } else {
+                float(&pos[1]).unwrap_or(0.0)
+            }
+        };
+        if class == "PlayerStart" {
+            let feet = placement::standing_feet(
+                float(&pos[0]).unwrap(),
+                float(&pos[2]).unwrap(),
+                feet_from(&pos),
+                PLAYER_HULL_SIZE[1],
+                &self.world.brushes.records,
+            );
+            pos[1] = Value::Float(feet + PLAYER_HULL_SIZE[1] / 2.0);
+        }
+        let pos_v = Value::Array(pos.clone());
+        let mut thing = self
+            .registry
+            .construct(class, Some(&pos_v), None, &mut self.cx)
+            .map_err(|e| EditorError::Entity(format!("{class}: {e}")))?;
+        match class {
+            "Monster" => {
+                let h = thing
+                    .properties
+                    .get("sprite_height")
+                    .and_then(float)
+                    .unwrap_or(0.0);
+                let centre = feet_from(&pos) + h / 2.0;
+                thing.pos =
+                    Value::Array(vec![pos[0].clone(), Value::Float(centre), pos[2].clone()]);
+            }
+            "LogicGate" => thing.set_property("logic_type", Value::Str("AND".into())),
+            "LogicState" => thing.set_property("initial_data", Value::Object(Map::new())),
+            "LevelChanger" => thing.set_property("target_map", Value::Str(String::new())),
+            "Portal" => thing.set_property("rotation", Value::Array(vec![Value::Float(0.0); 3])),
+            _ => {}
+        }
+        let Value::Object(mut rec) = thing.to_dict() else {
+            return Err(EditorError::Entity("to_dict".into()));
+        };
+        // place_clear_of_solid, before the checkpoint.
+        if let Some(p) = rec.get("pos").and_then(arr3) {
+            let p3 = [
+                float(&p[0]).unwrap_or(0.0),
+                float(&p[1]).unwrap_or(0.0),
+                float(&p[2]).unwrap_or(0.0),
+            ];
+            let props = rec
+                .get("properties")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let half = placement::thing_half_extents(&props);
+            if let Some(moved) = placement::place_clear(
+                p3,
+                half,
+                &self.world.brushes.records,
+                Some(view.depth_axis()),
+            ) {
+                rec.insert("pos", Value::vec3(moved));
+            }
+        }
+        self.begin(&format!("Add {class}"));
+        let row = self.world.things.len();
+        let h = self.insert_thing(row, rec);
+        self.set_selection([ObjectRef::Thing(h)]);
+        self.commit();
+        Ok(h)
+    }
+
+    /// Set one brush field (the inspector), as one step.
+    pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
+        self.begin(&format!("Set {key}"));
+        let changed = self.edit_brush(h, |r| {
+            r.insert(key, value);
+        });
+        self.commit();
+        changed
+    }
+
+    /// Set one entity property (the inspector), as one step.
+    pub fn set_thing_property(&mut self, h: Handle, key: &str, value: Value) -> bool {
+        self.begin(&format!("Set {key}"));
+        let changed = self.edit_thing(h, |rec| {
+            if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                p.insert(key, value);
+            }
+        });
+        self.commit();
+        changed
+    }
+
+    /// Move an entity to an absolute position (the inspector), as one step.
+    pub fn set_thing_pos(&mut self, h: Handle, pos: [f64; 3]) -> bool {
+        self.begin("Move");
+        let changed = self.edit_thing(h, |rec| {
+            rec.insert("pos", Value::vec3(pos));
+        });
+        self.commit();
+        changed
+    }
+
+    /// Rows of the PlayerStarts, in list order (`state.player_starts()`).
+    fn start_rows(&self) -> Vec<usize> {
+        (0..self.world.things.len())
+            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
+            .collect()
+    }
+
+    /// `resolve_player_start()`: the primary start (`pick_start(..., None)`).
+    pub fn primary_start(&self) -> Option<Handle> {
+        let rows = self.start_rows();
+        let props: Vec<&Map> = rows.iter().map(|&r| &self.world.things.props[r]).collect();
+        let key = |i: usize| match props[i].get("creation_index") {
+            Some(Value::Int(c)) => (0, *c, i),
+            _ => (1, 0, i),
+        };
+        let primaries: Vec<usize> = (0..props.len())
+            .filter(|&i| props[i].get("primary") == Some(&Value::Bool(true)))
+            .collect();
+        let pool: Vec<usize> = if primaries.is_empty() {
+            (0..props.len()).collect()
+        } else {
+            primaries
+        };
+        pool.into_iter()
+            .min_by_key(|&i| key(i))
+            .map(|i| self.world.things.handle(rows[i]))
+    }
+
+    /// `sky_image_path_from_map()`: the primary's `sky_image`, else the
+    /// earliest-created start's, else any other start's, stripped.
+    pub fn sky_image_path(&self) -> String {
+        let rows = self.start_rows();
+        let sky = |r: usize| match self.world.things.props[r].get("sky_image") {
+            Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            _ => None,
+        };
+        let primary = self.primary_start().and_then(|h| self.world.things.row(h));
+        if let Some(v) = primary.and_then(sky) {
+            return v;
+        }
+        let key = |r: usize| match self.world.things.props[r].get("creation_index") {
+            Some(Value::Int(c)) => (0, *c, r),
+            _ => (1, 0, r),
+        };
+        let earliest = rows.iter().copied().min_by_key(|&r| key(r));
+        let mut ordered: Vec<usize> = earliest.into_iter().collect();
+        ordered.extend(
+            rows.iter()
+                .copied()
+                .filter(|&r| Some(r) != primary && Some(r) != earliest),
+        );
+        ordered.into_iter().find_map(sky).unwrap_or_default()
+    }
+
+    /// `canonicalize_sky_image_ownership(path)`: one panorama, on the primary
+    /// PlayerStart; every other start loses its `sky_image`.
+    pub fn canonicalize_sky(&mut self, path: Option<String>) {
+        let path = path
+            .unwrap_or_else(|| self.sky_image_path())
+            .trim()
+            .to_string();
+        let primary = self.primary_start();
+        if let Some(h) = primary {
+            self.edit_thing(h, |rec| {
+                if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                    if !path.is_empty() {
+                        if p.get("sky_image") != Some(&Value::Str(path.clone())) {
+                            p.insert("sky_image", Value::Str(path.clone()));
+                        }
+                    } else {
+                        p.remove("sky_image");
+                    }
+                }
+            });
+        }
+        for r in self.start_rows() {
+            let h = self.world.things.handle(r);
+            if Some(h) != primary && self.world.things.props[r].contains_key("sky_image") {
+                self.edit_thing(h, |rec| {
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        p.remove("sky_image");
+                    }
+                });
+            }
+        }
+    }
+
+    /// The property panel shows the primary selection, and building its page
+    /// writes some classes' defaults into the entity (`PropertyEditor`
+    /// `_build_monster_groups`, `_build_pathnode_group`,
+    /// `_build_spawner_group`). Call when the panel (re)shows the primary.
+    pub fn show_in_panel(&mut self) {
+        let Some(ObjectRef::Thing(h)) = self.primary() else {
+            return;
+        };
+        let Some(r) = self.world.things.row(h) else {
+            return;
+        };
+        let kind = self.world.things.kind[r].to_string();
+        let defaults: Vec<(&str, Value)> = match kind.as_str() {
+            "monster" => vec![
+                ("sight", Value::Int(512)),
+                ("triggered", Value::Bool(false)),
+                ("wake_on_sight", Value::Bool(true)),
+                ("can_hear", Value::Bool(false)),
+                ("dead", Value::Bool(false)),
+                ("non_hostile", Value::Bool(false)),
+                ("portal_aware", Value::Bool(false)),
+                ("team", Value::Str(String::new())),
+                ("patrol", Value::Bool(false)),
+                ("patrol_target", Value::Str(String::new())),
+                ("patrol_mode", Value::Str("loop".into())),
+            ],
+            "pathnode" => vec![
+                ("radius", Value::Float(256.0)),
+                ("show_radius", Value::Bool(false)),
+                ("affects_type", Value::Str("both".into())),
+                ("next_node", Value::Str(String::new())),
+                ("wait_time", Value::Float(0.0)),
+                ("speed", Value::Float(1.0)),
+            ],
+            "logicspawner" => vec![("spawn_properties", Value::Object(Map::new()))],
+            _ => return,
+        };
+        if defaults
+            .iter()
+            .all(|(k, _)| self.world.things.props[r].contains_key(k))
+        {
+            return;
+        }
+        self.amend_top(|ed| {
+            ed.edit_thing(h, |rec| {
+                if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                    for (k, v) in defaults {
+                        if !p.contains_key(k) {
+                            p.insert(k, v);
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    /// `settle_player_starts()` inside the open operation: unique
+    /// `creation_index`, exactly one `primary` (`engine/player_starts.py::settle`).
+    fn settle_player_starts(&mut self) {
+        let rows: Vec<usize> = (0..self.world.things.len())
+            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        let mut props: Vec<Map> = rows
+            .iter()
+            .map(|&r| self.world.things.props[r].clone())
+            .collect();
+        let is_index = |v: Option<&Value>| matches!(v, Some(Value::Int(_)));
+        let mut next = props
+            .iter()
+            .filter_map(|p| match p.get("creation_index") {
+                Some(Value::Int(i)) => Some(*i),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(-1)
+            + 1;
+        let mut seen = HashSet::new();
+        for p in props.iter_mut() {
+            let idx = p.get("creation_index");
+            let dup = match idx {
+                Some(Value::Int(i)) => seen.contains(i),
+                _ => false,
+            };
+            if !is_index(idx) || dup {
+                p.insert("creation_index", Value::Int(next));
+                next += 1;
+            }
+            if let Some(Value::Int(i)) = p.get("creation_index") {
+                seen.insert(*i);
+            }
+        }
+        let key = |pos: usize, p: &Map| match p.get("creation_index") {
+            Some(Value::Int(i)) => (0, *i, pos),
+            _ => (1, 0, pos),
+        };
+        let primaries: Vec<usize> = (0..props.len())
+            .filter(|&i| props[i].get("primary") == Some(&Value::Bool(true)))
+            .collect();
+        let pool: Vec<usize> = if primaries.is_empty() {
+            (0..props.len()).collect()
+        } else {
+            primaries
+        };
+        let keep = pool.into_iter().min_by_key(|&i| key(i, &props[i]));
+        for (i, p) in props.iter_mut().enumerate() {
+            let primary = Some(i) == keep;
+            if p.get("primary") != Some(&Value::Bool(primary)) {
+                p.insert("primary", Value::Bool(primary));
+            }
+        }
+        for (k, &r) in rows.iter().enumerate() {
+            if self.world.things.props[r] != props[k] {
+                let h = self.world.things.handle(r);
+                let new = props[k].clone();
+                self.edit_thing(h, |rec| {
+                    rec.insert("properties", Value::Object(new));
+                });
+            }
+        }
+    }
+}
+
+/// `datetime.now().isoformat(timespec='seconds')` (UTC here: no tz database).
+pub fn now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    // Civil from days (Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// `_keep_backup(path, data)`: the previous file goes to `<path>.bak`
+/// unless it already holds exactly `data`.
+fn keep_backup(path: &Path, data: &[u8]) {
+    if let Ok(old) = std::fs::read(path) {
+        if old != data {
+            let mut bak = path.as_os_str().to_owned();
+            bak.push(".bak");
+            let _ = fio_format::fileio::write_bytes_atomic(PathBuf::from(bak), &old);
+        }
+    }
+}

@@ -444,6 +444,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "fio-editor"
+version = "0.1.0"
+dependencies = [
+ "fio-entities",
+ "fio-format",
+ "fio-geometry",
+ "fio-json",
+ "fio-math",
+ "fio-physics",
+ "fio-world",
+]
+
+[[package]]
 name = "fio-entities"
 version = "0.1.0"
 dependencies = [

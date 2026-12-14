@@ -1,0 +1,167 @@
+//! Mouse gestures in the 2D and 3D views, as `View2D.mousePressEvent` /
+//! `mouseMoveEvent` / `mouseReleaseEvent` and the 3D view's click handle them.
+//! The app forwards raw world-space input here; the oracle replay does too.
+
+use crate::editor::Editor;
+use crate::grid::ViewKind;
+use crate::pick;
+use fio_math::DVec3;
+use fio_world::ObjectRef;
+
+/// The base 2D tool (`MainWindow.tool_mode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Brush,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// A 2D gesture in progress (besides an object drag, see `Editor::dragging`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Gesture2D {
+    /// Brush tool on empty space: the snapped corners of the box being drawn.
+    Draw {
+        view: ViewKind,
+        start: [f64; 2],
+        current: [f64; 2],
+    },
+    /// Select tool on empty space: the rubber band (unsnapped).
+    Marquee {
+        view: ViewKind,
+        start: [f64; 2],
+        current: [f64; 2],
+    },
+}
+
+/// What a press started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressed {
+    Nothing,
+    Drag,
+    Draw,
+    Marquee,
+}
+
+/// Entity hit square in a 2D view, in pixels (`get_object_at`'s 12 px).
+pub const THING_PICK_PX: f64 = 12.0;
+/// A marquee smaller than this many pixels both ways is a click.
+pub const MARQUEE_CLICK_PX: f64 = 3.0;
+
+impl Editor {
+    /// Left press in a 2D view at `world` (view axes, unsnapped). `zoom` is
+    /// pixels per world unit (entity hit square and click threshold).
+    pub fn press_2d(
+        &mut self,
+        view: ViewKind,
+        tool: Tool,
+        world: [f64; 2],
+        mods: Mods,
+        zoom: f64,
+    ) -> Pressed {
+        self.gesture = None;
+        let tol = THING_PICK_PX / zoom.max(1e-6);
+        let cands = pick::candidates_2d(&self.world, view, world, tol);
+        let mut clicked = if mods.alt {
+            pick::cycle_pick(&cands, self.primary())
+        } else {
+            cands.first().copied()
+        };
+        // The Brush tool draws: a plain click on a brush is empty space.
+        if tool == Tool::Brush && matches!(clicked, Some(ObjectRef::Brush(_))) && !mods.shift {
+            clicked = None;
+        }
+        match clicked {
+            Some(o) if mods.shift => self.toggle_selected(o),
+            Some(o) if self.is_selected(o) && self.selection.len() > 1 => {} // keep the group
+            other => self.set_selection(other),
+        }
+        match clicked {
+            Some(o) if !mods.shift => {
+                if self.drag_begin(view, o, world) {
+                    Pressed::Drag
+                } else {
+                    Pressed::Nothing
+                }
+            }
+            Some(_) => Pressed::Nothing,
+            None => {
+                if tool == Tool::Brush {
+                    let s = self.grid.snap2(world);
+                    self.gesture = Some(Gesture2D::Draw {
+                        view,
+                        start: s,
+                        current: s,
+                    });
+                    Pressed::Draw
+                } else {
+                    self.gesture = Some(Gesture2D::Marquee {
+                        view,
+                        start: world,
+                        current: world,
+                    });
+                    Pressed::Marquee
+                }
+            }
+        }
+    }
+
+    /// Mouse move with the left button held.
+    pub fn move_2d(&mut self, world: [f64; 2]) {
+        if self.dragging().is_some() {
+            self.drag_to(world);
+            return;
+        }
+        let snapped = self.grid.snap2(world);
+        match self.gesture.as_mut() {
+            Some(Gesture2D::Draw { current, .. }) => *current = snapped,
+            Some(Gesture2D::Marquee { current, .. }) => *current = world,
+            None => {}
+        }
+    }
+
+    /// Left release. Returns whether the scene changed.
+    pub fn release_2d(&mut self, mods: Mods, zoom: f64) -> bool {
+        if self.dragging().is_some() {
+            let before = self.history.undo_len();
+            self.drag_end();
+            return self.history.undo_len() != before;
+        }
+        match self.gesture.take() {
+            Some(Gesture2D::Draw {
+                view,
+                start,
+                current,
+            }) => self.draw_box(view, start, current).is_some(),
+            Some(Gesture2D::Marquee {
+                view,
+                start,
+                current,
+            }) => {
+                let min_world = MARQUEE_CLICK_PX / zoom.max(1e-6);
+                let (w, h) = ((current[0] - start[0]).abs(), (current[1] - start[1]).abs());
+                if w < min_world && h < min_world {
+                    self.set_selection([]);
+                } else {
+                    let hits = pick::objects_in_rect(&self.world, view, start, current, mods.alt);
+                    self.set_selection(hits);
+                }
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// A click in the 3D view (`qt_game_view` click select): the nearest
+    /// object under the ray replaces the selection; a miss changes nothing.
+    pub fn click_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
+        let (o, _) = pick::pick_ray(&self.world, origin, dir)?;
+        self.set_selection([o]);
+        Some(o)
+    }
+}

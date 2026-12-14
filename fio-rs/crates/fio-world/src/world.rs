@@ -39,6 +39,36 @@ pub struct World {
     pub epoch: u64,
 }
 
+/// A raw entity record taken apart into the store's columns: type, pos,
+/// properties, io_connections, and the record's own layout (key order, pos
+/// spelling, extra keys) with `properties`/`io_connections` as placeholders.
+fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
+    let kind = rec.get("type").and_then(Value::as_str).unwrap_or("");
+    let pos = rec
+        .get("pos")
+        .and_then(Value::as_vec3)
+        .map(DVec3::from_array)
+        .unwrap_or(DVec3::ZERO);
+    let props = rec
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let io = rec
+        .get("io_connections")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let shape: Map = rec
+        .iter()
+        .map(|(k, v)| match k.as_str() {
+            "properties" | "io_connections" => (k.clone(), Value::Null),
+            _ => (k.clone(), v.clone()),
+        })
+        .collect();
+    (kind, pos, props, io, shape)
+}
+
 const BRUSHES: &str = "brushes";
 const THINGS: &str = "things";
 
@@ -199,32 +229,7 @@ impl World {
 
     /// Add an entity from its raw map record (`type`/`pos`/`properties`/...).
     pub fn add_thing_record(&mut self, rec: &Map) -> Handle {
-        let kind = rec.get("type").and_then(Value::as_str).unwrap_or("");
-        let pos = rec
-            .get("pos")
-            .and_then(Value::as_vec3)
-            .map(DVec3::from_array)
-            .unwrap_or(DVec3::ZERO);
-        let props = rec
-            .get("properties")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let io = rec
-            .get("io_connections")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        // The record's own layout (key order, pos spelling, extra keys), so a
-        // raw round trip is exact. `properties`/`io_connections` become
-        // placeholders: their live values are the columns.
-        let shape: Map = rec
-            .iter()
-            .map(|(k, v)| match k.as_str() {
-                "properties" | "io_connections" => (k.clone(), Value::Null),
-                _ => (k.clone(), v.clone()),
-            })
-            .collect();
+        let (kind, pos, props, io, shape) = split_thing_record(rec);
         let id: Option<Box<str>> = props.get("id").and_then(Value::as_str).map(Into::into);
         let h = self
             .things
@@ -245,6 +250,91 @@ impl World {
         }
         self.epoch += 1;
         Some(rec)
+    }
+
+    /// Insert a brush at `row` (clamped to the end), keeping the order of
+    /// every other row: the inverse of [`World::remove_brush`].
+    pub fn insert_brush_at(&mut self, row: usize, record: Map) -> Handle {
+        let h = self.add_brush(record);
+        let row = row.min(self.brushes.len() - 1);
+        self.brushes.move_last_to(row);
+        h
+    }
+
+    /// Insert an entity record at `row` (clamped), keeping the order of every
+    /// other row: the inverse of [`World::remove_thing`].
+    pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
+        let h = self.add_thing_record(rec);
+        let row = row.min(self.things.len() - 1);
+        self.things.move_last_to(row);
+        h
+    }
+
+    /// Remove an entity preserving authored order; returns its map record.
+    pub fn remove_thing(&mut self, h: Handle) -> Option<Map> {
+        let row = self.things.row(h)?;
+        let rec = self.thing_record(row);
+        let id = self.things.ids[row].clone();
+        if !self.things.remove_ordered(h, &mut self.thing_journal) {
+            return None;
+        }
+        if !id.is_empty() && self.id_index.get(&id) == Some(&ObjectRef::Thing(h)) {
+            self.id_index.remove(&id);
+            // A duplicate id held by another object takes the index back.
+            if let Some(r) = self.things.ids.iter().position(|x| *x == id) {
+                self.id_index
+                    .insert(id.clone(), ObjectRef::Thing(self.things.handle(r)));
+            } else if let Some(r) = self.brushes.ids.iter().position(|x| *x == id) {
+                self.id_index
+                    .insert(id, ObjectRef::Brush(self.brushes.handle(r)));
+            }
+        }
+        self.epoch += 1;
+        Some(rec)
+    }
+
+    /// Replace an entity's whole record in place (type, pos, properties,
+    /// io_connections), keeping its handle and row: the editor's restore of
+    /// one row.
+    pub fn replace_thing_record(&mut self, h: Handle, rec: &Map) -> bool {
+        let Some(r) = self.things.row(h) else {
+            return false;
+        };
+        let old_id = self.things.ids[r].clone();
+        let (kind, pos, props, io, shape) = split_thing_record(rec);
+        let t = &mut self.things;
+        t.kind[r] = crate::store::type_token(kind).into();
+        t.pos[r] = pos;
+        t.props[r] = props;
+        t.io[r] = io;
+        t.shape[r] = shape;
+        let ok = self
+            .things
+            .commit(h, crate::journal::ALL, &mut self.thing_journal);
+        let new_id = self.things.ids[r].clone();
+        if old_id != new_id {
+            if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Thing(h)) {
+                self.id_index.remove(&old_id);
+            }
+            if !new_id.is_empty() {
+                self.id_index.entry(new_id).or_insert(ObjectRef::Thing(h));
+            }
+        }
+        ok
+    }
+
+    /// Replace a brush's whole record in place, keeping its handle.
+    pub fn replace_brush_record(&mut self, h: Handle, rec: Map) -> bool {
+        let Some(r) = self.brushes.row(h) else {
+            return false;
+        };
+        self.brushes.records[r] = rec;
+        self.commit_brush(h, crate::journal::ALL)
+    }
+
+    /// Replace an entity's `io_connections`.
+    pub fn set_thing_io(&mut self, h: Handle, io: Vec<Value>) -> bool {
+        self.things.set_io(h, io, &mut self.thing_journal)
     }
 
     pub fn lookup_id(&self, id: &str) -> Option<ObjectRef> {
@@ -477,6 +567,38 @@ mod tests {
         assert_eq!(ids, ["b", "c"]);
         assert_eq!(w.brushes.row(c), Some(1));
         assert_eq!(w.lookup_id("a"), None);
+    }
+
+    #[test]
+    fn ordered_insert_and_remove_are_inverses() {
+        let src = r#"{"brushes": [{"id": "a", "pos":[0,0,0]}, {"id": "b", "pos":[1,0,0]}, {"id": "c", "pos":[2,0,0]}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"name": "L1", "id": "t1"}, "io_connections": []}, {"type": "light", "pos": [4, 5, 6], "properties": {"name": "L2", "id": "t2"}, "io_connections": []}]}"#;
+        let v = parse(src).unwrap();
+        let mut w = World::from_level(&v).unwrap();
+        let b = w.brushes.handle(1);
+        let rec = w.remove_brush(b).unwrap();
+        let nb = w.insert_brush_at(1, rec);
+        assert_eq!(w.brushes.row(nb), Some(1));
+        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(nb)));
+        let t = w.things.handle(0);
+        let trec = w.remove_thing(t).unwrap();
+        assert_eq!(w.lookup_id("t1"), None);
+        assert_eq!(w.things.names[0].as_ref(), "L2");
+        let nt = w.insert_thing_record_at(0, &trec);
+        assert_eq!(w.things.row(nt), Some(0));
+        assert_eq!(w.lookup_id("t1"), Some(ObjectRef::Thing(nt)));
+        assert_eq!(w.to_level(), v);
+        // In-place replacement keeps the handle and the row.
+        let t2 = w.things.handle(1);
+        let mut r = w.thing_record(1);
+        r.get_mut("properties")
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("id", Value::Str("t9".into()));
+        assert!(w.replace_thing_record(t2, &r));
+        assert_eq!(w.things.row(t2), Some(1));
+        assert_eq!(w.lookup_id("t9"), Some(ObjectRef::Thing(t2)));
+        assert_eq!(w.lookup_id("t2"), None);
     }
 
     #[test]
