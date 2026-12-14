@@ -1,0 +1,263 @@
+//! A model file's bounds, for collision boxes and physics bodies.
+//!
+//! Python reference: `engine/obj_loader.py` (`obj_vertices`,
+//! `_line_vertices`, `_vertices_of`, `_oriented`, `up_axis_tag`,
+//! `scale_tag`, `detect_up_axis`) and `engine/logic_collision.py`
+//! (`_read_model_bounds`, `compute_model_bounds`, `body_local_box`,
+//! `model_file_path`).
+//!
+//! Precision as Python's: coordinates parse to `f64`, the up-axis and scale
+//! tags apply in `f64`, the vertices are then narrowed to `float32`, the
+//! import-origin offset is found and subtracted in `float32`, and the
+//! bounds are those `float32` values widened.
+//!
+//! One pass over the file's bytes: only the running minimum and maximum are
+//! kept (narrowing, the Z-up swap and a positive scale are all monotonic,
+//! so the bounds of the transformed vertices are the transformed bounds;
+//! a negative scale cannot occur -- `scale_tag` admits `0 < s < 1e6`).
+//! Bounds are cached per model path for the session.
+//!
+//! Not ported: `.glb` models (`None`: the 64-unit placeholder cube, where
+//! Python reads the file), and an OBJ whose `v` record has a coordinate
+//! that does not parse (Python's full loader substitutes zeros).
+
+use std::collections::HashMap;
+
+use crate::assets::Assets;
+
+/// `(min, max)` of a model's vertices.
+pub type Bounds = ([f64; 3], [f64; 3]);
+
+/// `up_axis_tag(comment)`.
+fn up_axis_tag(comment: &str) -> Option<char> {
+    let text: String = comment
+        .trim_start_matches('#')
+        .trim()
+        .to_lowercase()
+        .replace(' ', "");
+    let value = text.strip_prefix("fio:up=")?.chars().next()?;
+    matches!(value, 'y' | 'z').then_some(value)
+}
+
+/// `scale_tag(comment)`: `[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?` at the start.
+fn scale_tag(comment: &str) -> Option<f64> {
+    let text: String = comment
+        .trim_start_matches('#')
+        .trim()
+        .to_lowercase()
+        .replace(' ', "");
+    let rest = text.strip_prefix("fio:scale=")?.as_bytes();
+    let digits = |from: usize| {
+        rest[from..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let int = digits(0);
+    let mut end = int;
+    if rest.get(int) == Some(&b'.') && digits(int + 1) > 0 {
+        end = int + 1 + digits(int + 1);
+    } else if int == 0 {
+        return None;
+    }
+    if matches!(rest.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(rest.get(end + 1), Some(b'+' | b'-')));
+        let exp = digits(end + 1 + sign);
+        if exp > 0 {
+            end += 1 + sign + exp;
+        }
+    }
+    let value: f64 = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
+    (0.0 < value && value < 1e6 && value.is_finite()).then_some(value)
+}
+
+/// `obj_vertices(path)` reduced to its bounds, tags applied (`f64`).
+pub fn obj_vertex_bounds(text: &str) -> Option<Bounds> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let (mut up_tag, mut scale) = (None, None);
+    let mut any = false;
+    for line in text.split(['\n', '\r']) {
+        let body = line.trim_start_matches([' ', '\t']);
+        if body.starts_with('#') {
+            let comment = body.trim();
+            up_tag = up_axis_tag(comment).or(up_tag);
+            scale = scale_tag(comment).or(scale);
+            continue;
+        }
+        let Some(rest) = body.strip_prefix('v') else {
+            continue;
+        };
+        if !rest.starts_with([' ', '\t']) {
+            continue;
+        }
+        let mut it = rest.split([' ', '\t']).filter(|t| !t.is_empty());
+        let (Some(x), Some(y), Some(z)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        let v = [
+            x.parse::<f64>().ok()?,
+            y.parse::<f64>().ok()?,
+            z.parse::<f64>().ok()?,
+        ];
+        any = true;
+        for k in 0..3 {
+            lo[k] = lo[k].min(v[k]);
+            hi[k] = hi[k].max(v[k]);
+        }
+    }
+    if !any {
+        return None;
+    }
+    // `detect_up_axis`.
+    let z_up = match up_tag {
+        Some(tag) => tag == 'z',
+        None => {
+            let (y_min, y_size) = (lo[1], hi[1] - lo[1]);
+            let (z_min, z_size) = (lo[2], hi[2] - lo[2]);
+            z_size > 0.0
+                && y_size > 0.0
+                && z_min.abs() <= 0.01 * z_size
+                && !(y_min.abs() <= 0.01 * y_size)
+                && y_min < -0.01 * y_size
+                && z_size >= 0.5 * y_size
+        }
+    };
+    if z_up {
+        // (x, z, -y)
+        (lo, hi) = ([lo[0], lo[2], -hi[1]], [hi[0], hi[2], -lo[1]]);
+    }
+    if let Some(s) = scale.filter(|s| *s != 1.0) {
+        lo = lo.map(|v| v * s);
+        hi = hi.map(|v| v * s);
+    }
+    Some((lo, hi))
+}
+
+/// `_read_model_bounds` for an OBJ's text: `float32` vertices, the
+/// import-origin offset removed.
+pub fn obj_model_bounds(text: &str) -> Option<Bounds> {
+    let (lo, hi) = obj_vertex_bounds(text)?;
+    let (mut min, mut max) = ([0.0f64; 3], [0.0f64; 3]);
+    for k in 0..3 {
+        let (lo32, hi32) = (lo[k] as f32, hi[k] as f32);
+        let centre = (lo32 + hi32) * 0.5f32;
+        let half = (hi32 - lo32) * 0.5f32;
+        let threshold = (half * 4.0f32).max(2.0f32);
+        let offset = if centre.abs() > threshold {
+            centre
+        } else {
+            0.0f32
+        };
+        min[k] = (lo32 - offset) as f64;
+        max[k] = (hi32 - offset) as f64;
+    }
+    (min.iter().chain(max.iter()).all(|v| v.is_finite())).then_some((min, max))
+}
+
+/// `model_file_path(model_path)`.
+pub fn model_file_path(model_path: &str) -> String {
+    model_path.replace('\\', "/")
+}
+
+/// `body_local_box(bounds, scale)`: `(centre, half)` of a body's own box.
+pub fn body_local_box(bounds: Option<&Bounds>, scale: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let (low, high) = bounds.copied().unwrap_or(([-32.0; 3], [32.0; 3]));
+    let mut centre = [0.0; 3];
+    let mut half = [0.0; 3];
+    for k in 0..3 {
+        centre[k] = (low[k] + high[k]) * 0.5 * scale[k];
+        half[k] = ((high[k] - low[k]) * 0.5 * scale[k]).abs();
+    }
+    (centre, half)
+}
+
+/// `LogicCollision.compute_model_bounds`, cached per path for the session.
+#[derive(Default)]
+pub struct ModelBounds {
+    cache: HashMap<String, Option<Bounds>>,
+}
+
+impl ModelBounds {
+    pub fn get(&mut self, assets: &mut Assets, model_path: &str) -> Option<Bounds> {
+        let path = model_file_path(model_path);
+        if path.is_empty() {
+            return None;
+        }
+        if let Some(found) = self.cache.get(&path) {
+            return *found;
+        }
+        let found = Self::read(assets, &path);
+        self.cache.insert(path, found);
+        found
+    }
+
+    fn read(assets: &mut Assets, path: &str) -> Option<Bounds> {
+        let nested = format!("assets/models/{path}");
+        let full = if assets.exists(&nested) {
+            nested
+        } else {
+            path.to_string()
+        };
+        if !path.to_lowercase().ends_with(".obj") {
+            return None;
+        }
+        let bytes = assets.bytes(&full)?;
+        obj_model_bounds(std::str::from_utf8(&bytes).ok()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// tests/engine/test_obj_loader.py: the tags settle the axis and the
+    /// size; untagged, a model standing on z = 0 and hanging below y = 0 is
+    /// Z-up.
+    #[test]
+    fn tags_and_up_axis() {
+        assert_eq!(up_axis_tag("# fio:up=z"), Some('z'));
+        assert_eq!(up_axis_tag("#  FIO: UP = Y"), Some('y'));
+        assert_eq!(up_axis_tag("# fio:up=x"), None);
+        assert_eq!(scale_tag("# fio:scale=0.5556"), Some(0.5556));
+        assert_eq!(scale_tag("# fio:scale=.5e1x"), Some(5.0));
+        assert_eq!(scale_tag("# fio:scale=0"), None);
+        assert_eq!(scale_tag("# fio:scale=abc"), None);
+        let y_up = "v 0 0 0\nv 1 2 1\n";
+        assert_eq!(obj_vertex_bounds(y_up), Some(([0.0; 3], [1.0, 2.0, 1.0])));
+        let z_up = "v 0 -1 0\nv 1 1 2\n";
+        assert_eq!(
+            obj_vertex_bounds(z_up),
+            Some(([0.0, 0.0, -1.0], [1.0, 2.0, 1.0]))
+        );
+        let tagged = "# fio:up=y\n# fio:scale=2\nv 0 -1 0\nv 1 1 2 0.5\n";
+        assert_eq!(
+            obj_vertex_bounds(tagged),
+            Some(([0.0, -2.0, 0.0], [2.0, 2.0, 4.0]))
+        );
+        assert_eq!(obj_vertex_bounds("vn 0 1 0\nf 1 2 3\n"), None);
+    }
+
+    /// A model modelled far from its origin is brought back to it on the
+    /// axes where its centre is clearly off (`import_origin_offset`).
+    #[test]
+    fn far_off_models_are_recentred() {
+        let b = obj_model_bounds("v 100 0 -1\nv 102 4 1\n").unwrap();
+        assert_eq!(b, ([-1.0, 0.0, -1.0], [1.0, 4.0, 1.0]));
+    }
+
+    /// The oil drum's body, as `debug_soma.py` printed it for _SHOWCASE
+    /// (`half`, `off` before the cylinder's radius is averaged).
+    #[test]
+    fn oil_drum_box_matches_python() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut assets = Assets::new(&root);
+        let mut cache = ModelBounds::default();
+        let Some(bounds) = cache.get(&mut assets, "assets/models/Oil_Drum.obj") else {
+            return;
+        };
+        let (centre, half) = body_local_box(Some(&bounds), [1.0; 3]);
+        assert_eq!(centre[1], 32.59097140039057);
+        assert_eq!(half[1], 32.59097440039068);
+        assert_eq!(0.5 * (half[0] + half[2]), 22.82135581970215);
+    }
+}

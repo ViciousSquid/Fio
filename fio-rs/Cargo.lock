@@ -511,6 +511,7 @@ name = "fio-sim"
 version = "0.1.0"
 dependencies = [
  "fio-entities",
+ "fio-format",
  "fio-geometry",
  "fio-json",
  "fio-logic",

@@ -1,0 +1,1588 @@
+//! The portal runtime (`engine/logic_portals.py::LogicPortals`), with the
+//! frame algebra it stands on (`engine/portal_transform.py`), the linked
+//! groups' shared active state (`editor/portal_links.py`), the authoring
+//! object's readers (`editor/things.py::Portal`: `is_active`, `get_basis`,
+//! `get_width`, `get_height`, `tick_fade`) and mover-carried portals
+//! (`engine/logic_parenting.py::_init_parented_portals`,
+//! `_update_parented_portals`).
+//!
+//! Per tick, in `_tick_play_mode`'s order:
+//!
+//! * before the player's physics, [`Portals::release_player_from_closed_holes`]
+//!   hands out the holes the open pairs cut in their walls
+//!   (`fio_physics::portal_holes`) after letting the player out of a hole
+//!   that has gone (`LogicPlayer._portal_holes`);
+//! * after triggers and the plugin tick, [`Portals::update`] opens or closes
+//!   the `auto_open` groups, advances the fades, and takes the player
+//!   through an aperture its hull's middle crossed front to back, with the
+//!   safe-exit search and the view's yaw/pitch carried through.
+//!
+//! # Layout
+//!
+//! The portals are resolved once (`rebuild_links`) into packed rows: thing
+//! handle, frame (position, basis, half sizes), partner row, active flag,
+//! fade. A row is read again from the world only when the thing's revision
+//! counter moves, and the links are rebuilt only when the world's epoch
+//! does (a thing added or removed). The holes handed to the player's
+//! physics are kept in one reused buffer; a tick in which nothing changed
+//! allocates nothing and reads no property by name.
+//!
+//! # Not ported (other lanes / deferred) -- reported through [`PortalEvent`]
+//!
+//! * physics bodies' transit (`_update_bodies`, `_transit_body`,
+//!   `take_held_through`, `_carry_held_through`, `_push_from_exit`'s body
+//!   impulse): Soma is not ported;
+//! * `PortalSight` for the monster AI ([`Portals::open_pairs`] gives it the
+//!   pairs);
+//! * I/O outputs, monster noise, the exit push of monsters and the transit
+//!   sound are queued as [`PortalEvent`]s for the systems that own them;
+//! * `gravity_frame.carry_view_through` (a pair that turns the view over, a
+//!   gravity frame, gravity volumes): the yaw/pitch mapping is used for
+//!   every pair. A pair whose up axes agree -- every wall portal -- is exact.
+
+use std::collections::HashMap;
+
+use fio_geometry::placement::{self, rotation_matrix};
+use fio_json::Value;
+use fio_math::DVec3;
+use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
+use fio_physics::{Extras, MeshWorld, Player, Scene};
+use fio_world::world::ObjectRef;
+use fio_world::{Handle, World};
+
+use crate::writes::WriteLog;
+
+/// `_PORTAL_PLAYER_EXIT_EPSILON`.
+pub const PLAYER_EXIT_EPSILON: f64 = 0.05;
+/// `_PORTAL_RELEASE_CLEARANCE`.
+pub const RELEASE_CLEARANCE: f64 = 0.5;
+/// `_SAFE_EXIT_CLEARANCE`, `_SAFE_EXIT_STEP`, `_SAFE_EXIT_STEPS`.
+pub const SAFE_EXIT_CLEARANCE: f64 = 1.0;
+pub const SAFE_EXIT_STEP: f64 = 16.0;
+pub const SAFE_EXIT_STEPS: usize = 8;
+/// `_TRANSIT_LOUDNESS`.
+pub const TRANSIT_LOUDNESS: f64 = 0.6;
+/// `_EXIT_PUSH_MONSTER_SPEED`.
+pub const EXIT_PUSH_MONSTER_SPEED: f64 = 200.0;
+/// `_AUTO_OPEN_HYSTERESIS`, `_AUTO_OPEN_DEFAULT_DISTANCE`.
+pub const AUTO_OPEN_HYSTERESIS: f64 = 16.0;
+pub const AUTO_OPEN_DEFAULT_DISTANCE: f64 = 512.0;
+/// `Portal.FADE_DURATION`, `DEFAULT_WIDTH`, `DEFAULT_HEIGHT`.
+pub const FADE_DURATION: f64 = 1.0;
+pub const DEFAULT_WIDTH: f64 = 128.0;
+pub const DEFAULT_HEIGHT: f64 = 256.0;
+/// `Portal.EXIT_CLEARANCE` (projectiles).
+pub const EXIT_CLEARANCE: f64 = 8.0;
+
+type P3 = [f64; 3];
+
+// ---------------------------------------------------------------------------
+// engine/portal_transform.py
+// ---------------------------------------------------------------------------
+
+/// `basis_from_rotation([yaw, pitch, roll] degrees)`: `(right, up, normal)`.
+pub fn basis_from_rotation(rotation: P3) -> Basis {
+    let (yaw, pitch, roll) = (
+        rotation[0].to_radians(),
+        rotation[1].to_radians(),
+        rotation[2].to_radians(),
+    );
+    let (cy, sy) = (yaw.cos(), yaw.sin());
+    let (cp, sp) = (pitch.cos(), pitch.sin());
+    let (cr, sr) = (roll.cos(), roll.sin());
+    [
+        [cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr],
+        [-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr],
+        [sy * cp, -sp, cy * cp],
+    ]
+}
+
+/// `rotation_from_basis(basis)`: the inverse, in degrees.
+pub fn rotation_from_basis(basis: &Basis) -> P3 {
+    let [right, up, normal] = basis;
+    let ny = (-1.0f64).max(normal[1].min(1.0));
+    let pitch = (-ny).asin();
+    let cp = pitch.cos();
+    let (yaw, roll) = if cp > 1e-6 {
+        (normal[0].atan2(normal[2]), right[1].atan2(up[1]))
+    } else {
+        ((-right[2]).atan2(right[0]), 0.0)
+    };
+    [yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees()]
+}
+
+/// `rotate_frame(rotation, vector)`: turned by 3x3 rows (`None`: unturned).
+pub fn rotate_frame(r: Option<&[[f64; 3]; 3]>, v: P3) -> P3 {
+    match r {
+        None => v,
+        Some(r) => [
+            r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2],
+            r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2],
+            r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2],
+        ],
+    }
+}
+
+/// `unrotate_frame(rotation, vector)`: turned back (the transpose).
+pub fn unrotate_frame(r: Option<&[[f64; 3]; 3]>, v: P3) -> P3 {
+    match r {
+        None => v,
+        Some(r) => [
+            r[0][0] * v[0] + r[1][0] * v[1] + r[2][0] * v[2],
+            r[0][1] * v[0] + r[1][1] * v[1] + r[2][1] * v[2],
+            r[0][2] * v[0] + r[1][2] * v[1] + r[2][2] * v[2],
+        ],
+    }
+}
+
+/// `to_local(pos, basis, point)`: `(right, up, out)` from the centre.
+pub fn to_local(pos: P3, basis: &Basis, point: P3) -> P3 {
+    let [r, u, n] = basis;
+    let (dx, dy, dz) = (point[0] - pos[0], point[1] - pos[1], point[2] - pos[2]);
+    [
+        dx * r[0] + dy * r[1] + dz * r[2],
+        dx * u[0] + dy * u[1] + dz * u[2],
+        dx * n[0] + dy * n[1] + dz * n[2],
+    ]
+}
+
+/// `from_local(pos, basis, local)`.
+pub fn from_local(pos: P3, basis: &Basis, local: P3) -> P3 {
+    let [r, u, n] = basis;
+    let [a, b, c] = local;
+    [
+        pos[0] + a * r[0] + b * u[0] + c * n[0],
+        pos[1] + a * r[1] + b * u[1] + c * n[1],
+        pos[2] + a * r[2] + b * u[2] + c * n[2],
+    ]
+}
+
+/// `map_point(src_pos, src_basis, dst_pos, dst_basis, point)`.
+pub fn map_point(src_pos: P3, src: &Basis, dst_pos: P3, dst: &Basis, point: P3) -> P3 {
+    let l = to_local(src_pos, src, point);
+    let (lr, lu, ln) = (-l[0], l[1], -l[2]);
+    let [r2, u2, n2] = dst;
+    [
+        dst_pos[0] + lr * r2[0] + lu * u2[0] + ln * n2[0],
+        dst_pos[1] + lr * r2[1] + lu * u2[1] + ln * n2[1],
+        dst_pos[2] + lr * r2[2] + lu * u2[2] + ln * n2[2],
+    ]
+}
+
+/// `mirror_point(...)`: reflected across the source plane, then mapped.
+pub fn mirror_point(src_pos: P3, src: &Basis, dst_pos: P3, dst: &Basis, point: P3) -> P3 {
+    let n = src[2];
+    let (dx, dy, dz) = (
+        point[0] - src_pos[0],
+        point[1] - src_pos[1],
+        point[2] - src_pos[2],
+    );
+    let d2 = 2.0 * (dx * n[0] + dy * n[1] + dz * n[2]);
+    map_point(
+        src_pos,
+        src,
+        dst_pos,
+        dst,
+        [
+            point[0] - d2 * n[0],
+            point[1] - d2 * n[1],
+            point[2] - d2 * n[2],
+        ],
+    )
+}
+
+/// `map_direction(src_basis, dst_basis, direction)`.
+pub fn map_direction(src: &Basis, dst: &Basis, d: P3) -> P3 {
+    let [r, u, n] = src;
+    let lr = -(d[0] * r[0] + d[1] * r[1] + d[2] * r[2]);
+    let lu = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+    let ln = -(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
+    let [r2, u2, n2] = dst;
+    [
+        lr * r2[0] + lu * u2[0] + ln * n2[0],
+        lr * r2[1] + lu * u2[1] + ln * n2[1],
+        lr * r2[2] + lu * u2[2] + ln * n2[2],
+    ]
+}
+
+/// `corners(pos, basis, width, height)`: the four aperture corners.
+pub fn corners(pos: P3, basis: &Basis, width: f64, height: f64) -> [P3; 4] {
+    let (w2, h2) = (width.max(16.0) * 0.5, height.max(16.0) * 0.5);
+    let [r, u, _] = basis;
+    let at = |sr: f64, su: f64| {
+        [
+            pos[0] + sr * r[0] * w2 + su * u[0] * h2,
+            pos[1] + sr * r[1] * w2 + su * u[1] * h2,
+            pos[2] + sr * r[2] * w2 + su * u[2] * h2,
+        ]
+    };
+    [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)]
+}
+
+/// `contains_point(pos, basis, width, height, point, margin)`.
+pub fn contains_point(
+    pos: P3,
+    basis: &Basis,
+    width: f64,
+    height: f64,
+    point: P3,
+    margin: f64,
+) -> bool {
+    let l = to_local(pos, basis, point);
+    let hw = width.max(16.0) * 0.5 + margin;
+    let hh = height.max(16.0) * 0.5 + margin;
+    let plane_eps = margin.abs().max(1e-6);
+    l[0].abs() <= hw && l[1].abs() <= hh && l[2].abs() <= plane_eps
+}
+
+/// `_reach(axis, half)`.
+fn reach(axis: &P3, half: &P3) -> f64 {
+    axis[0].abs() * half[0] + axis[1].abs() * half[1] + axis[2].abs() * half[2]
+}
+
+// ---------------------------------------------------------------------------
+// editor/things.py::Portal readers
+// ---------------------------------------------------------------------------
+
+/// `Portal.is_active()`: a bool as it is; anything else by its `str()`.
+pub fn is_active(props: &fio_json::Map) -> bool {
+    match props.get("active") {
+        None => true,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Int(i)) => *i != 0,
+        Some(Value::Str(s)) => !matches!(s.to_lowercase().as_str(), "false" | "0" | "no"),
+        Some(_) => true,
+    }
+}
+
+fn size_of(props: &fio_json::Map, key: &str, default: f64) -> f64 {
+    match props.get(key) {
+        None => default.max(16.0),
+        Some(v) => match v.as_f64() {
+            Some(f) => 16.0f64.max(f),
+            None => default,
+        },
+    }
+}
+
+/// `Portal.get_basis()`'s rotation: `rotation`, else `[angle, 0, 0]`; any
+/// component that is not a number makes the whole turn zero.
+fn rotation_of(props: &fio_json::Map) -> P3 {
+    let from = |a: &[Value]| -> Option<P3> {
+        Some([
+            a.first()?.as_f64()?,
+            a.get(1)?.as_f64()?,
+            a.get(2)?.as_f64()?,
+        ])
+    };
+    match props.get("rotation") {
+        Some(Value::Array(a)) => from(a).unwrap_or([0.0; 3]),
+        Some(_) => [0.0; 3],
+        None => [
+            props.get("angle").and_then(Value::as_f64).unwrap_or(0.0),
+            0.0,
+            0.0,
+        ],
+    }
+}
+
+fn auto_open_distance(props: &fio_json::Map) -> f64 {
+    let value = match props.get("auto_open_distance") {
+        None => AUTO_OPEN_DEFAULT_DISTANCE,
+        Some(v) => match v.as_f64() {
+            Some(f) => f,
+            None => return AUTO_OPEN_DEFAULT_DISTANCE,
+        },
+    };
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
+}
+
+// ---------------------------------------------------------------------------
+// editor/portal_links.py
+// ---------------------------------------------------------------------------
+
+fn portal_rows(world: &World) -> Vec<usize> {
+    (0..world.things.len())
+        .filter(|&r| &*world.things.kind[r] == "portal")
+        .collect()
+}
+
+/// `portal_group(portal, things)`: the thing rows of `row`'s portal and
+/// every portal linked to it, directly or through others, in things order.
+pub fn portal_group(world: &World, row: usize) -> Vec<usize> {
+    let t = &world.things;
+    let portals = portal_rows(world);
+    let Some(me) = portals.iter().position(|&r| r == row) else {
+        return vec![row];
+    };
+    let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); portals.len()];
+    for (i, &r) in portals.iter().enumerate() {
+        let target = t.props[r]
+            .get("portal_target")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if target.is_empty() {
+            continue;
+        }
+        for (j, &o) in portals.iter().enumerate() {
+            if j != i && &*t.names[o] == target {
+                neighbours[i].push(j);
+                neighbours[j].push(i);
+            }
+        }
+    }
+    let mut seen = vec![false; portals.len()];
+    seen[me] = true;
+    let mut stack = vec![me];
+    while let Some(i) = stack.pop() {
+        for &o in &neighbours[i] {
+            if !seen[o] {
+                seen[o] = true;
+                stack.push(o);
+            }
+        }
+    }
+    portals
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| seen[*i])
+        .map(|(_, &r)| r)
+        .collect()
+}
+
+fn apply_active(world: &mut World, row: usize, active: bool) {
+    let h = world.things.handle(row);
+    world.set_thing_property(h, "active", Value::Bool(active));
+}
+
+/// `set_group_active(portal, things, active)`: the linked rows this changed
+/// (never `row` itself, which is always written).
+pub fn set_group_active(world: &mut World, row: usize, active: bool) -> Vec<usize> {
+    apply_active(world, row, active);
+    let mut changed = Vec::new();
+    for other in portal_group(world, row) {
+        if other != row && is_active(&world.things.props[other]) != active {
+            apply_active(world, other, active);
+            changed.push(other);
+        }
+    }
+    changed
+}
+
+/// `sync_group_to(portal, things)`.
+pub fn sync_group_to(world: &mut World, row: usize) -> Vec<usize> {
+    let active = is_active(&world.things.props[row]);
+    set_group_active(world, row, active)
+}
+
+/// `normalize_portal_groups(things)`: any inactive portal makes its whole
+/// group inactive (the load-time step of `EditorState`). Returns the rows
+/// changed.
+pub fn normalize_portal_groups(world: &mut World) -> Vec<usize> {
+    let mut changed = Vec::new();
+    let mut done: Vec<usize> = Vec::new();
+    for row in portal_rows(world) {
+        if done.contains(&row) {
+            continue;
+        }
+        let group = portal_group(world, row);
+        done.extend(&group);
+        let any_on = group.iter().any(|&r| is_active(&world.things.props[r]));
+        let any_off = group.iter().any(|&r| !is_active(&world.things.props[r]));
+        if any_on && any_off {
+            for &r in &group {
+                if is_active(&world.things.props[r]) {
+                    apply_active(world, r, false);
+                    changed.push(r);
+                }
+            }
+        }
+    }
+    changed
+}
+
+// ---------------------------------------------------------------------------
+// The runtime
+// ---------------------------------------------------------------------------
+
+/// What a tick of the portal runtime asks of the systems that own it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PortalEvent {
+    /// `io_manager.fire_output(portal, output)`.
+    Output {
+        portal: Handle,
+        output: &'static str,
+    },
+    /// The player went through `from` and came out of `to` (the plugin
+    /// event `portal_transit`).
+    Transit { from: Handle, to: Handle },
+    /// `_alert_monsters`: a noise at `at`, `loudness` of a monster's range.
+    Noise { at: P3, loudness: f64 },
+    /// `_push_from_exit`: monsters in the hull's way at the exit are pushed
+    /// by `push` (the monster code finds them in `lo..hi`).
+    ExitPush {
+        portal: Handle,
+        lo: P3,
+        hi: P3,
+        push: P3,
+    },
+    /// `_play_transit_sound` at both ends.
+    Sound {
+        name: Box<str>,
+        from: Handle,
+        to: Handle,
+    },
+}
+
+/// One portal, resolved.
+#[derive(Clone, Debug)]
+pub struct PortalRow {
+    pub handle: Handle,
+    /// The thing's row and revision this was read at.
+    row: usize,
+    revision: u32,
+    pub pos: P3,
+    rotation: P3,
+    pub basis: Basis,
+    pub width: f64,
+    pub height: f64,
+    pub active: bool,
+    /// The partner's row in [`Portals::rows`].
+    pub target: Option<u32>,
+    /// `_fade_alpha` / `_fade_target`.
+    pub fade_alpha: f64,
+    pub fade_target: f64,
+    /// `(key, hole, plane)` of `_holes[id(portal)]`.
+    hole_key: Option<(P3, P3, f64, f64)>,
+    hole: Option<PortalHole>,
+    plane: (P3, P3),
+    /// `_frames[id(portal)]` for a carried portal: where it stood at the end
+    /// of last tick's update.
+    frame: Option<(P3, Basis)>,
+    /// A world write of `active` is pending ([`Portals::flush`]).
+    dirty_active: bool,
+    dirty_frame: bool,
+    transit_sound: Option<Box<str>>,
+}
+
+/// A portal a mover carries (`_parented_portals` entry).
+#[derive(Clone, Debug)]
+struct Carried {
+    portal: Handle,
+    mover: Handle,
+    local_pos: P3,
+    local_basis: Basis,
+    /// `_written[id(portal)]`'s mover part.
+    last: Option<(P3, Option<(P3, f64)>)>,
+}
+
+#[derive(Clone, Debug)]
+struct AutoOpen {
+    portal: u32,
+    group: Vec<u32>,
+    distance: f64,
+}
+
+/// `LogicPortals`.
+#[derive(Debug, Default)]
+pub struct Portals {
+    pub rows: Vec<PortalRow>,
+    epoch: Option<u64>,
+    prev_player_pos: Option<P3>,
+    /// The holes handed to this tick's physics (reused buffer).
+    holes: Vec<PortalHole>,
+    planes: Vec<(P3, P3)>,
+    /// `_last_holes`.
+    last_holes: Vec<(PortalHole, (P3, P3))>,
+    scratch: Vec<(PortalHole, (P3, P3))>,
+    next_hole_id: u64,
+    carried: Vec<Carried>,
+    auto_open: Vec<AutoOpen>,
+    /// Queued for the owning systems; drained by [`Portals::drain_events`].
+    events: Vec<PortalEvent>,
+    /// A pair that turns the view over was crossed with the yaw/pitch
+    /// mapping (`carry_view_through` is not ported).
+    pub view_roll_skipped: bool,
+}
+
+impl Portals {
+    /// Play start: `rebuild_links()`, `reset_session()` and
+    /// `_init_parented_portals()`.
+    pub fn start(&mut self, world: &World) {
+        *self = Portals::default();
+        self.rebuild_links(world);
+        for r in &mut self.rows {
+            r.fade_alpha = if r.active { 1.0 } else { 0.0 };
+            r.fade_target = r.fade_alpha;
+        }
+        self.init_parented(world);
+    }
+
+    fn read_row(world: &World, row: usize, out: &mut PortalRow) {
+        let t = &world.things;
+        let props = &t.props[row];
+        out.row = row;
+        out.revision = t.revision[row];
+        if !out.dirty_frame {
+            out.pos = t.pos[row].to_array();
+            let rotation = rotation_of(props);
+            if rotation != out.rotation || out.basis == [[0.0; 3]; 3] {
+                out.rotation = rotation;
+                out.basis = basis_from_rotation(rotation);
+            }
+        }
+        out.width = size_of(props, "width", DEFAULT_WIDTH);
+        out.height = size_of(props, "height", DEFAULT_HEIGHT);
+        if !out.dirty_active {
+            let active = is_active(props);
+            if active != out.active {
+                // Enable / Disable (editor/io_handlers.py) drive the fade.
+                out.fade_target = if active { 1.0 } else { 0.0 };
+            }
+            out.active = active;
+        }
+        out.transit_sound = props
+            .get("transit_sound")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(Into::into);
+    }
+
+    /// `rebuild_links()`: resolve `portal_target` names to partner rows.
+    pub fn rebuild_links(&mut self, world: &World) {
+        let t = &world.things;
+        // {name: slot}: the last thing of a name answers for it.
+        let mut name_to_row: HashMap<&str, usize> = HashMap::new();
+        for r in 0..t.len() {
+            if !t.names[r].is_empty() {
+                name_to_row.insert(&t.names[r], r);
+            }
+        }
+        let old = std::mem::take(&mut self.rows);
+        let thing_rows = portal_rows(world);
+        for &row in &thing_rows {
+            let handle = t.handle(row);
+            let mut pr = match old.iter().find(|o| o.handle == handle) {
+                Some(o) => o.clone(),
+                None => {
+                    let active = is_active(&t.props[row]);
+                    PortalRow {
+                        handle,
+                        row,
+                        revision: 0,
+                        pos: [0.0; 3],
+                        rotation: [0.0; 3],
+                        basis: [[0.0; 3]; 3],
+                        width: DEFAULT_WIDTH,
+                        height: DEFAULT_HEIGHT,
+                        active,
+                        target: None,
+                        fade_alpha: if active { 1.0 } else { 0.0 },
+                        fade_target: if active { 1.0 } else { 0.0 },
+                        hole_key: None,
+                        hole: None,
+                        plane: ([0.0; 3], [0.0; 3]),
+                        frame: None,
+                        dirty_active: false,
+                        dirty_frame: false,
+                        transit_sound: None,
+                    }
+                }
+            };
+            pr.frame = None;
+            Self::read_row(world, row, &mut pr);
+            self.rows.push(pr);
+        }
+        for i in 0..self.rows.len() {
+            let row = self.rows[i].row;
+            let target = t.props[row]
+                .get("portal_target")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            self.rows[i].target = name_to_row
+                .get(target)
+                .and_then(|tr| thing_rows.iter().position(|r| r == tr))
+                .map(|p| p as u32);
+        }
+        // A carried portal whose thing has gone is carried no longer.
+        let rows = &self.rows;
+        self.carried
+            .retain(|c| rows.iter().any(|r| r.handle == c.portal));
+        self.auto_open = self.auto_open_groups(world);
+        self.epoch = Some(world.epoch);
+    }
+
+    /// `_auto_open_groups()`.
+    fn auto_open_groups(&self, world: &World) -> Vec<AutoOpen> {
+        let t = &world.things;
+        let asks = |r: &PortalRow| t.props[r.row].get("auto_open").is_some_and(Value::truthy);
+        let mut groups = Vec::new();
+        let mut seen: Vec<usize> = Vec::new();
+        for (i, r) in self.rows.iter().enumerate() {
+            if !asks(r) || seen.contains(&r.row) {
+                continue;
+            }
+            let group = portal_group(world, r.row);
+            seen.extend(&group);
+            let members: Vec<u32> = group
+                .iter()
+                .filter_map(|tr| self.rows.iter().position(|p| p.row == *tr))
+                .map(|p| p as u32)
+                .collect();
+            let mut asking = members
+                .iter()
+                .map(|&m| &self.rows[m as usize])
+                .filter(|p| asks(p));
+            let first = asking.next().map_or(i as u32, |p| {
+                self.rows.iter().position(|q| q.handle == p.handle).unwrap() as u32
+            });
+            let mut distance = auto_open_distance(&t.props[self.rows[first as usize].row]);
+            for p in asking {
+                let d = auto_open_distance(&t.props[p.row]);
+                if d > distance {
+                    distance = d;
+                }
+            }
+            groups.push(AutoOpen {
+                portal: first,
+                group: members,
+                distance,
+            });
+        }
+        groups
+    }
+
+    /// `_init_parented_portals()`: each portal's place and frame in its
+    /// mover's own frame, as both stand when play starts (every mover where
+    /// it was authored, unturned).
+    fn init_parented(&mut self, world: &World) {
+        self.carried.clear();
+        let brushes = &world.brushes;
+        let solver = fio_geometry::GeoCache::new();
+        for r in &self.rows {
+            let parent = world.things.props[r.row]
+                .get("parent_mover")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if parent.is_empty() {
+                continue;
+            }
+            let found = (0..brushes.len()).find(|&b| {
+                let rec = &brushes.records[b];
+                rec.get("is_mover").is_some_and(Value::truthy)
+                    && rec.get("name").and_then(Value::as_str) == Some(parent)
+            });
+            let Some(b) = found else {
+                eprintln!(
+                    "[Portal] Warning: parent_mover '{parent}' not found for portal '{}'",
+                    world.things.names[r.row]
+                );
+                continue;
+            };
+            let centre = placement::authored_box(&brushes.records[b], &solver);
+            let local_pos = [
+                r.pos[0] - centre[0],
+                r.pos[1] - centre[1],
+                r.pos[2] - centre[2],
+            ];
+            self.carried.push(Carried {
+                portal: r.handle,
+                mover: brushes.handle(b),
+                local_pos,
+                local_basis: r.basis,
+                last: None,
+            });
+        }
+    }
+
+    /// `_update_parented_portals()`: carry each parented portal with its
+    /// mover (before the I/O update in the tick). The world's record is
+    /// written by [`Portals::flush`].
+    pub fn update_parented(&mut self, scene: &Scene<'_>) {
+        for c in &mut self.carried {
+            let Some(rec) = scene.world.brushes.record(c.mover) else {
+                continue;
+            };
+            let rt = scene.runtime.runtime(c.mover);
+            let centre = match &rt {
+                Some(r) => r.centre,
+                None => {
+                    let b = placement::authored_box(rec, scene.solver);
+                    [b[0], b[1], b[2]]
+                }
+            };
+            let spin = rt
+                .as_ref()
+                .filter(|r| r.angle != 0.0)
+                .map(|r| (r.axis, r.angle));
+            let mover = (centre, spin);
+            if c.last == Some(mover) {
+                continue;
+            }
+            let turn = spin.and_then(|(axis, angle)| rotation_matrix(axis, angle));
+            let offset = rotate_frame(turn.as_ref(), c.local_pos);
+            let Some(row) = self.rows.iter_mut().find(|r| r.handle == c.portal) else {
+                continue;
+            };
+            row.pos = [
+                centre[0] + offset[0],
+                centre[1] + offset[1],
+                centre[2] + offset[2],
+            ];
+            let basis = [
+                rotate_frame(turn.as_ref(), c.local_basis[0]),
+                rotate_frame(turn.as_ref(), c.local_basis[1]),
+                rotate_frame(turn.as_ref(), c.local_basis[2]),
+            ];
+            let rotation = rotation_from_basis(&basis);
+            if rotation != row.rotation {
+                row.rotation = rotation;
+                row.basis = basis_from_rotation(rotation);
+            }
+            row.dirty_frame = true;
+            c.last = Some(mover);
+        }
+    }
+
+    /// Bring the rows in step with the world: links when a thing was added
+    /// or removed, a row when its thing was written.
+    fn refresh(&mut self, world: &World) {
+        if self.epoch != Some(world.epoch) {
+            self.rebuild_links(world);
+            return;
+        }
+        let revisions = &world.things.revision;
+        for i in 0..self.rows.len() {
+            let row = self.rows[i].row;
+            if revisions[row] != self.rows[i].revision {
+                Self::read_row(world, row, &mut self.rows[i]);
+            }
+        }
+    }
+
+    /// Write what the runtime changed back to the world's records: a group
+    /// opened or closed by `auto_open`, a carried portal's place and turn.
+    pub fn flush(&mut self, world: &mut World, log: &mut WriteLog) {
+        for r in &mut self.rows {
+            if r.dirty_active {
+                r.dirty_active = false;
+                let o = ObjectRef::Thing(r.handle);
+                log.begin(world, o, false);
+                if let Some(p) = world.thing_props_mut(r.handle) {
+                    p.insert("active", Value::Bool(r.active));
+                }
+                log.flush_one(world, o);
+            }
+            if r.dirty_frame {
+                r.dirty_frame = false;
+                log.set_thing_pos(world, r.handle, DVec3::from_array(r.pos), false);
+                let o = ObjectRef::Thing(r.handle);
+                log.begin(world, o, false);
+                if let Some(p) = world.thing_props_mut(r.handle) {
+                    let [yaw, pitch, roll] = r.rotation;
+                    p.insert(
+                        "rotation",
+                        Value::Array(vec![
+                            Value::Float(yaw),
+                            Value::Float(pitch),
+                            Value::Float(roll),
+                        ]),
+                    );
+                    p.insert("angle", Value::Float(yaw));
+                }
+                log.flush_one(world, o);
+            }
+            if let Some(row) = world.things.row(r.handle) {
+                r.revision = world.things.revision[row];
+            }
+        }
+    }
+
+    /// The events queued since the last call, oldest first.
+    pub fn drain_events(&mut self) -> std::vec::Drain<'_, PortalEvent> {
+        self.events.drain(..)
+    }
+
+    /// `note_player_teleported()`.
+    pub fn note_player_teleported(&mut self) {
+        self.prev_player_pos = None;
+    }
+
+    #[inline]
+    fn pair_open(&self, i: usize) -> Option<usize> {
+        let r = &self.rows[i];
+        let t = r.target? as usize;
+        (r.active && self.rows[t].active).then_some(t)
+    }
+
+    /// `_open_pairs()`: `(portal, partner)` rows something can go through.
+    pub fn open_pairs(&self) -> impl Iterator<Item = (&PortalRow, &PortalRow)> + '_ {
+        (0..self.rows.len())
+            .filter_map(|i| self.pair_open(i).map(|t| (&self.rows[i], &self.rows[t])))
+    }
+
+    /// `_open_holes()` into the reused buffers.
+    fn open_holes(&mut self) {
+        self.holes.clear();
+        self.planes.clear();
+        for i in 0..self.rows.len() {
+            if self.pair_open(i).is_none() {
+                continue;
+            }
+            let r = &mut self.rows[i];
+            let key = (r.pos, r.rotation, r.width, r.height);
+            if r.hole_key != Some(key) {
+                r.hole_key = Some(key);
+                r.plane = (r.pos, r.basis[2]);
+                r.hole = hole_box(r.pos, &r.basis, r.width, r.height).map(|(lo, hi)| {
+                    self.next_hole_id += 1;
+                    PortalHole::new(lo, hi, self.next_hole_id)
+                });
+            }
+            if let Some(h) = &r.hole {
+                self.holes.push(h.clone());
+                self.planes.push(r.plane);
+            }
+        }
+    }
+
+    /// `player_holes()`: the holes handed out by the last
+    /// [`Portals::release_player_from_closed_holes`].
+    pub fn player_holes(&self) -> &[PortalHole] {
+        &self.holes
+    }
+
+    /// `_player_half(player)` (no gravity frame).
+    fn player_half(player: &Player) -> P3 {
+        [
+            player.half.x as f64,
+            player.half.y as f64,
+            player.half.z as f64,
+        ]
+    }
+
+    /// `release_player_from_closed_holes()`: the holes open this tick, after
+    /// letting the player out of any hole handed to last tick's physics
+    /// that has gone since and left them inside a wall.
+    pub fn release_player_from_closed_holes<'s>(
+        &'s mut self,
+        world: &World,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) -> &'s [PortalHole] {
+        if self.rows.is_empty() && self.epoch == Some(world.epoch) {
+            return &self.holes;
+        }
+        self.refresh(world);
+        self.open_holes();
+        // last = self._last_holes; self._last_holes = opened
+        std::mem::swap(&mut self.last_holes, &mut self.scratch);
+        self.last_holes.clear();
+        self.last_holes
+            .extend(self.holes.iter().cloned().zip(self.planes.iter().copied()));
+        if self.scratch.is_empty() {
+            return &self.holes;
+        }
+        let half = Self::player_half(player);
+        for k in 0..self.scratch.len() {
+            let (hole, (origin, normal)) = &self.scratch[k];
+            if self.holes.iter().any(|h| h.id == hole.id) {
+                continue;
+            }
+            let c = [
+                player.pos.x as f64,
+                player.pos.y as f64,
+                player.pos.z as f64,
+            ];
+            let lo = [c[0] - half[0], c[1] - half[1], c[2] - half[2]];
+            let hi = [c[0] + half[0], c[1] + half[1], c[2] + half[2]];
+            let ex = Extras {
+                holes: &self.holes,
+                meshes,
+            };
+            if !hole.touches(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
+                || Player::box_fits(scene, &ex, lo, hi)
+            {
+                continue;
+            }
+            let [nx, ny, nz] = *normal;
+            let ahead = (c[0] - origin[0]) * nx + (c[1] - origin[1]) * ny + (c[2] - origin[2]) * nz;
+            let push = reach(normal, &half) + RELEASE_CLEARANCE - ahead;
+            if push > 0.0 {
+                player.pos = fio_math::Vec3::new(
+                    (c[0] + nx * push) as f32,
+                    (c[1] + ny * push) as f32,
+                    (c[2] + nz * push) as f32,
+                );
+                self.prev_player_pos = None;
+            }
+        }
+        &self.holes
+    }
+
+    /// `update(delta)`: auto-open, fades, then the player's transit.
+    pub fn update(
+        &mut self,
+        world: &World,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+        delta: f64,
+    ) {
+        if self.rows.is_empty() && self.epoch == Some(world.epoch) {
+            return;
+        }
+        self.refresh(world);
+        if self.rows.is_empty() {
+            return;
+        }
+        if !self.auto_open.is_empty() {
+            self.update_auto_open([
+                player.pos.x as f64,
+                player.pos.y as f64,
+                player.pos.z as f64,
+            ]);
+        }
+        // Portal.tick_fade(delta)
+        let step = delta / FADE_DURATION.max(0.001);
+        for r in &mut self.rows {
+            if r.fade_alpha == r.fade_target {
+                continue;
+            }
+            r.fade_alpha = if r.fade_target > r.fade_alpha {
+                r.fade_target.min(r.fade_alpha + step)
+            } else {
+                r.fade_target.max(r.fade_alpha - step)
+            };
+        }
+
+        let cur = [
+            player.pos.x as f64,
+            player.pos.y as f64,
+            player.pos.z as f64,
+        ];
+        let prev = self.prev_player_pos.unwrap_or(cur);
+        for i in 0..self.rows.len() {
+            let Some(b) = self.pair_open(i) else { continue };
+            // Front to back across the aperture: moving into it.
+            let Some(hit) = self.crossing(i, prev, cur) else {
+                continue;
+            };
+            self.execute_player_transit(i, b, hit, delta, player, scene, meshes);
+            let from = self.rows[i].handle;
+            self.events.push(PortalEvent::Output {
+                portal: from,
+                output: "OnTeleport",
+            });
+            self.events.push(PortalEvent::Output {
+                portal: from,
+                output: "OnPlayerEnter",
+            });
+            break;
+        }
+        self.prev_player_pos = Some([
+            player.pos.x as f64,
+            player.pos.y as f64,
+            player.pos.z as f64,
+        ]);
+        for c in &self.carried {
+            if let Some(r) = self.rows.iter_mut().find(|r| r.handle == c.portal) {
+                r.frame = Some((r.pos, r.basis));
+            }
+        }
+    }
+
+    /// `_update_auto_open(player_pos)`.
+    fn update_auto_open(&mut self, p: P3) {
+        for k in 0..self.auto_open.len() {
+            let (portal, distance) = (
+                self.auto_open[k].portal as usize,
+                self.auto_open[k].distance,
+            );
+            let active = self.rows[portal].active;
+            let reach = distance + if active { AUTO_OPEN_HYSTERESIS } else { 0.0 };
+            let reach_sq = reach * reach;
+            let near = self.auto_open[k].group.iter().any(|&m| {
+                let o = self.rows[m as usize].pos;
+                let (dx, dy, dz) = (p[0] - o[0], p[1] - o[1], p[2] - o[2]);
+                dx * dx + dy * dy + dz * dz <= reach_sq
+            });
+            if near == active {
+                continue;
+            }
+            // set_group_active(portal, things, near)
+            for j in 0..self.auto_open[k].group.len() {
+                let m = self.auto_open[k].group[j] as usize;
+                if m == portal || self.rows[m].active != near {
+                    let r = &mut self.rows[m];
+                    r.active = near;
+                    r.fade_target = if near { 1.0 } else { 0.0 };
+                    r.dirty_active = true;
+                }
+            }
+            self.events.push(PortalEvent::Output {
+                portal: self.rows[portal].handle,
+                output: if near { "OnEnabled" } else { "OnDisabled" },
+            });
+        }
+    }
+
+    /// `_crossing(portal, prev, cur)`: the crossing as the point in the
+    /// portal's frame `(right, up, 0)`.
+    fn crossing(&self, i: usize, prev: P3, cur: P3) -> Option<P3> {
+        let r = &self.rows[i];
+        let Some((then_pos, then_basis)) = &r.frame else {
+            let hit = segment_crosses_aperture(r, prev, cur)?;
+            return Some(to_local(r.pos, &r.basis, hit));
+        };
+        let lp = to_local(*then_pos, then_basis, prev);
+        let lc = to_local(r.pos, &r.basis, cur);
+        if !(lp[2] >= 0.0 && lc[2] < 0.0) {
+            return None;
+        }
+        let t = lp[2] / (lp[2] - lc[2]);
+        let t = 1.0f64.min(0.0f64.max(t));
+        let right = lp[0] + (lc[0] - lp[0]) * t;
+        let up = lp[1] + (lc[1] - lp[1]) * t;
+        (right.abs() <= r.width * 0.5 && up.abs() <= r.height * 0.5).then_some([right, up, 0.0])
+    }
+
+    /// `_point_velocity(portal, local, delta)`.
+    fn point_velocity(&self, i: usize, local: P3, delta: f64) -> P3 {
+        let r = &self.rows[i];
+        let Some((then_pos, then_basis)) = &r.frame else {
+            return [0.0; 3];
+        };
+        if !(delta > 0.0) || (*then_pos == r.pos && *then_basis == r.basis) {
+            return [0.0; 3];
+        }
+        let a = from_local(*then_pos, then_basis, local);
+        let b = from_local(r.pos, &r.basis, local);
+        [
+            (b[0] - a[0]) / delta,
+            (b[1] - a[1]) / delta,
+            (b[2] - a[2]) / delta,
+        ]
+    }
+
+    /// `_safe_exit(portal, mapped, half, holes, what)`.
+    fn safe_exit(
+        &self,
+        b: usize,
+        mapped: P3,
+        half: &P3,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) -> P3 {
+        let ex = Extras {
+            holes: &self.holes,
+            meshes,
+        };
+        let fits = |c: P3| {
+            Player::box_fits(
+                scene,
+                &ex,
+                [c[0] - half[0], c[1] - half[1], c[2] - half[2]],
+                [c[0] + half[0], c[1] + half[1], c[2] + half[2]],
+            )
+        };
+        if fits(mapped) {
+            return mapped;
+        }
+        let r = &self.rows[b];
+        let local = to_local(r.pos, &r.basis, mapped);
+        let out = reach(&r.basis[2], half) + SAFE_EXIT_CLEARANCE;
+        let spot = |up: f64| from_local(r.pos, &r.basis, [local[0], up, out]);
+        let centre = spot(local[1]);
+        if fits(centre) {
+            return centre;
+        }
+        for k in 1..=SAFE_EXIT_STEPS {
+            let step = k as f64 * SAFE_EXIT_STEP;
+            for up in [local[1] + step, local[1] - step] {
+                let centre = spot(up);
+                if fits(centre) {
+                    return centre;
+                }
+            }
+        }
+        eprintln!("[Portal] WARNING: Player does not fit at the exit of '{:?}'; left where the transit put it ({:.0}, {:.0}, {:.0})", r.handle, mapped[0], mapped[1], mapped[2]);
+        mapped
+    }
+
+    /// `_execute_player_transit(portal_a, portal_b, hit, delta)`.
+    #[allow(clippy::too_many_arguments)]
+    fn execute_player_transit(
+        &mut self,
+        a: usize,
+        b: usize,
+        hit: P3,
+        delta: f64,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) {
+        let (pa, pb) = (&self.rows[a], &self.rows[b]);
+        let p = [
+            player.pos.x as f64,
+            player.pos.y as f64,
+            player.pos.z as f64,
+        ];
+        let t = map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, p);
+        let va = self.point_velocity(a, hit, delta);
+        let vb = self.point_velocity(b, [-hit[0], hit[1], 0.0], delta);
+        let v = map_direction(
+            &pa.basis,
+            &pb.basis,
+            [
+                player.velocity.x as f64 - va[0],
+                player.velocity.y as f64 - va[1],
+                player.velocity.z as f64 - va[2],
+            ],
+        );
+        let v = [v[0] + vb[0], v[1] + vb[1], v[2] + vb[2]];
+        let bn = pb.basis[2];
+        let mut mapped = [
+            t[0] + bn[0] * PLAYER_EXIT_EPSILON,
+            t[1] + bn[1] * PLAYER_EXIT_EPSILON,
+            t[2] + bn[2] * PLAYER_EXIT_EPSILON,
+        ];
+        let half = Self::player_half(player);
+
+        self.open_holes();
+        mapped = self.safe_exit(b, mapped, &half, scene, meshes);
+        // The hull may be left in one of these holes: kept for the next
+        // release, as if handed to physics.
+        for k in 0..self.holes.len() {
+            if !self
+                .last_holes
+                .iter()
+                .any(|(h, _)| h.id == self.holes[k].id)
+            {
+                self.last_holes
+                    .push((self.holes[k].clone(), self.planes[k]));
+            }
+        }
+        player.pos = fio_math::Vec3::new(mapped[0] as f32, mapped[1] as f32, mapped[2] as f32);
+        player.velocity = fio_math::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
+
+        // _map_player_view
+        let (pa, pb) = (&self.rows[a], &self.rows[b]);
+        if map_direction(&pa.basis, &pb.basis, [0.0, 1.0, 0.0])[1] < 0.9999 {
+            self.view_roll_skipped = true;
+        }
+        let (angle, pitch) = (player.angle, player.pitch);
+        let f = [
+            angle.sin() * pitch.cos(),
+            pitch.sin(),
+            angle.cos() * pitch.cos(),
+        ];
+        let m = map_direction(&pa.basis, &pb.basis, f);
+        player.angle = m[0].atan2(m[2]);
+        player.pitch = (-1.0f64).max(1.0f64.min(m[1])).asin();
+
+        let (from, to) = (pa.handle, pb.handle);
+        self.events.push(PortalEvent::Transit { from, to });
+        // _push_from_exit (monsters), _alert_monsters, _play_transit_sound
+        let lo = [
+            mapped[0] - half[0],
+            mapped[1] - half[1],
+            mapped[2] - half[2],
+        ];
+        let hi = [
+            mapped[0] + half[0],
+            mapped[1] + half[1],
+            mapped[2] + half[2],
+        ];
+        let push = [
+            bn[0] * EXIT_PUSH_MONSTER_SPEED,
+            bn[1] * EXIT_PUSH_MONSTER_SPEED,
+            bn[2] * EXIT_PUSH_MONSTER_SPEED,
+        ];
+        self.events.push(PortalEvent::ExitPush {
+            portal: to,
+            lo,
+            hi,
+            push,
+        });
+        self.events.push(PortalEvent::Noise {
+            at: pa.pos,
+            loudness: TRANSIT_LOUDNESS,
+        });
+        self.events.push(PortalEvent::Noise {
+            at: mapped,
+            loudness: TRANSIT_LOUDNESS,
+        });
+        if let Some(name) = pa
+            .transit_sound
+            .clone()
+            .or_else(|| pb.transit_sound.clone())
+        {
+            self.events.push(PortalEvent::Sound { name, from, to });
+        }
+    }
+
+    /// `transit_projectile_through_portals`: where a projectile that moved
+    /// `prev -> cur` with velocity `vel` comes out, if it crossed an open
+    /// aperture.
+    pub fn transit_projectile(&self, prev: P3, cur: P3, vel: P3) -> Option<(P3, P3)> {
+        for i in 0..self.rows.len() {
+            let Some(b) = self.pair_open(i) else { continue };
+            let (pa, pb) = (&self.rows[i], &self.rows[b]);
+            if segment_crosses_aperture(pa, prev, cur).is_none() {
+                continue;
+            }
+            let np = map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, cur);
+            let direction = map_direction(&pa.basis, &pb.basis, vel);
+            let bn = pb.basis[2];
+            return Some((
+                [
+                    np[0] + bn[0] * EXIT_CLEARANCE,
+                    np[1] + bn[1] * EXIT_CLEARANCE,
+                    np[2] + bn[2] * EXIT_CLEARANCE,
+                ],
+                direction,
+            ));
+        }
+        None
+    }
+}
+
+/// `_segment_crosses_aperture(portal, prev, cur)`: the crossing point if
+/// `prev -> cur` crosses front to back inside the aperture.
+fn segment_crosses_aperture(r: &PortalRow, prev: P3, cur: P3) -> Option<P3> {
+    let [nx, ny, nz] = r.basis[2];
+    let [ox, oy, oz] = r.pos;
+    let s_prev = (prev[0] - ox) * nx + (prev[1] - oy) * ny + (prev[2] - oz) * nz;
+    let s_cur = (cur[0] - ox) * nx + (cur[1] - oy) * ny + (cur[2] - oz) * nz;
+    if !(s_prev >= 0.0 && s_cur < 0.0) {
+        return None;
+    }
+    let denom = s_prev - s_cur;
+    let t = if denom > 1e-9 { s_prev / denom } else { 0.0 };
+    let t = 1.0f64.min(0.0f64.max(t));
+    let hit = [
+        prev[0] + (cur[0] - prev[0]) * t,
+        prev[1] + (cur[1] - prev[1]) * t,
+        prev[2] + (cur[2] - prev[2]) * t,
+    ];
+    contains_point(r.pos, &r.basis, r.width, r.height, hit, 0.0).then_some(hit)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Ports of `tests/engine/test_portal_transform.py` and the group cases
+    //! of `tests/editor/test_portal_links.py`, with the runtime's own
+    //! crossing, auto-open and fade checks. The player's transit itself is
+    //! held against the Python oracle tick by tick in
+    //! `fio-diff/tests/portal_transit.rs`.
+    use super::*;
+
+    fn close(a: P3, b: P3, tol: f64) -> bool {
+        (0..3).all(|k| (a[k] - b[k]).abs() <= tol)
+    }
+
+    fn dot(a: P3, b: P3) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+
+    fn portal(
+        name: &str,
+        target: &str,
+        pos: P3,
+        yaw: f64,
+        extra: &[(&str, Value)],
+    ) -> fio_json::Map {
+        let mut props = fio_json::Map::new();
+        props.insert("type", Value::Str("portal".into()));
+        props.insert("name", Value::Str(name.into()));
+        props.insert("portal_target", Value::Str(target.into()));
+        props.insert(
+            "rotation",
+            Value::Array(vec![
+                Value::Float(yaw),
+                Value::Float(0.0),
+                Value::Float(0.0),
+            ]),
+        );
+        for (k, v) in extra {
+            props.insert(*k, v.clone());
+        }
+        let mut rec = fio_json::Map::new();
+        rec.insert("type", Value::Str("portal".into()));
+        rec.insert(
+            "pos",
+            Value::Array(pos.iter().map(|&f| Value::Float(f)).collect()),
+        );
+        rec.insert("properties", Value::Object(props));
+        rec
+    }
+
+    fn world_of(portals: &[fio_json::Map]) -> World {
+        let mut w = World::new();
+        for p in portals {
+            w.add_thing_record(p);
+        }
+        w
+    }
+
+    fn off() -> (&'static str, Value) {
+        ("active", Value::Bool(false))
+    }
+
+    #[test]
+    fn basis_is_orthonormal_for_tilted_portals() {
+        let b = basis_from_rotation([37.0, -23.0, 11.0]);
+        for i in 0..3 {
+            for j in 0..3 {
+                let want = if i == j { 1.0 } else { 0.0 };
+                assert!((dot(b[i], b[j]) - want).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn rotation_from_basis_inverts_basis_from_rotation() {
+        let r = [37.0, -23.0, 11.0];
+        assert!(close(rotation_from_basis(&basis_from_rotation(r)), r, 1e-9));
+    }
+
+    #[test]
+    fn point_and_direction_mapping_use_one_shared_transform() {
+        let (a_pos, b_pos) = ([10.0, 20.0, 30.0], [-80.0, 12.0, 140.0]);
+        let a = basis_from_rotation([30.0, 15.0, 5.0]);
+        let b = basis_from_rotation([-70.0, -10.0, 20.0]);
+        let (p, d) = ([25.0, 60.0, -12.0], [0.3, -0.4, 0.5]);
+        let mapped = map_point(a_pos, &a, b_pos, &b, p);
+        assert!(close(map_point(b_pos, &b, a_pos, &a, mapped), p, 1e-9));
+        let md = map_direction(&a, &b, d);
+        assert!(close(map_direction(&b, &a, md), d, 1e-9));
+    }
+
+    #[test]
+    fn aperture_corners_and_contains_share_the_same_frame() {
+        let pos = [4.0, 8.0, 12.0];
+        let basis = basis_from_rotation([90.0, 0.0, 0.0]);
+        let quad = corners(pos, &basis, 128.0, 256.0);
+        assert!(quad
+            .iter()
+            .all(|&p| contains_point(pos, &basis, 128.0, 256.0, p, 0.0)));
+        assert!(contains_point(pos, &basis, 128.0, 256.0, pos, 0.0));
+        assert!(!contains_point(
+            pos,
+            &basis,
+            128.0,
+            256.0,
+            [pos[0] + 1000.0, pos[1], pos[2]],
+            0.0
+        ));
+    }
+
+    #[test]
+    fn mirror_point_shows_the_viewer_straight_back_through_the_portal() {
+        let (a_pos, b_pos) = ([1072.0, 224.0, -800.0], [480.0, 224.0, -448.0]);
+        let a = basis_from_rotation([180.0, 0.0, 0.0]);
+        let b = basis_from_rotation([270.0, 0.0, 0.0]);
+        let eye = [1000.0, 154.0, -1100.0];
+        let cam = map_point(a_pos, &a, b_pos, &b, eye);
+        let mirrored = mirror_point(a_pos, &a, b_pos, &b, eye);
+        let dist = dot(
+            [eye[0] - a_pos[0], eye[1] - a_pos[1], eye[2] - a_pos[2]],
+            a[2],
+        );
+        assert!(dist > 0.0);
+        let rel = |p: P3| [p[0] - b_pos[0], p[1] - b_pos[1], p[2] - b_pos[2]];
+        assert!((dot(rel(mirrored), b[2]) - dist).abs() < 1e-9);
+        assert!((dot(rel(cam), b[2]) + dist).abs() < 1e-9);
+        let ahead = map_direction(&a, &b, [-a[2][0], -a[2][1], -a[2][2]]);
+        let want = [
+            ahead[0] * 2.0 * dist,
+            ahead[1] * 2.0 * dist,
+            ahead[2] * 2.0 * dist,
+        ];
+        assert!(close(
+            [
+                mirrored[0] - cam[0],
+                mirrored[1] - cam[1],
+                mirrored[2] - cam[2]
+            ],
+            want,
+            1e-9
+        ));
+    }
+
+    #[test]
+    fn a_mutual_pair_and_a_one_way_link_are_each_one_group() {
+        let w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [0.0; 3], 0.0, &[]),
+        ]);
+        assert_eq!(portal_group(&w, 0), vec![0, 1]);
+        let w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "", [0.0; 3], 0.0, &[]),
+        ]);
+        assert_eq!(portal_group(&w, 1), vec![0, 1]);
+    }
+
+    #[test]
+    fn links_chain_into_one_group_and_an_unlinked_portal_is_alone() {
+        let w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "C", [0.0; 3], 0.0, &[]),
+            portal("C", "", [0.0; 3], 0.0, &[]),
+            portal("D", "", [0.0; 3], 0.0, &[]),
+        ]);
+        assert_eq!(portal_group(&w, 2), vec![0, 1, 2]);
+        assert_eq!(portal_group(&w, 3), vec![3]);
+    }
+
+    #[test]
+    fn setting_one_portal_sets_its_whole_group() {
+        let mut w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [0.0; 3], 0.0, &[]),
+            portal("C", "", [0.0; 3], 0.0, &[]),
+        ]);
+        assert_eq!(set_group_active(&mut w, 0, false), vec![1]);
+        assert!(!is_active(&w.things.props[0]) && !is_active(&w.things.props[1]));
+        assert!(is_active(&w.things.props[2]));
+    }
+
+    #[test]
+    fn a_group_that_disagrees_is_made_inactive() {
+        let mut w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [0.0; 3], 0.0, &[off()]),
+            portal("C", "", [0.0; 3], 0.0, &[]),
+        ]);
+        assert_eq!(normalize_portal_groups(&mut w), vec![0]);
+        assert!(!is_active(&w.things.props[0]) && !is_active(&w.things.props[1]));
+        assert!(is_active(&w.things.props[2]));
+        assert!(normalize_portal_groups(&mut w).is_empty(), "idempotent");
+    }
+
+    #[test]
+    fn active_reads_strings_as_python_does() {
+        let mut p = fio_json::Map::new();
+        assert!(is_active(&p));
+        for (text, want) in [
+            ("False", false),
+            ("0", false),
+            ("no", false),
+            ("true", true),
+            ("yes", true),
+        ] {
+            p.insert("active", Value::Str(text.into()));
+            assert_eq!(is_active(&p), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn links_resolve_once_and_only_open_pairs_cut_holes() {
+        let w = world_of(&[
+            portal("A", "B", [0.0, 100.0, 0.0], 0.0, &[]),
+            portal("B", "A", [500.0, 100.0, 0.0], 90.0, &[]),
+            portal("C", "Nobody", [900.0, 100.0, 0.0], 0.0, &[]),
+        ]);
+        let mut p = Portals::default();
+        p.start(&w);
+        assert_eq!(
+            p.rows.iter().map(|r| r.target).collect::<Vec<_>>(),
+            vec![Some(1), Some(0), None]
+        );
+        assert_eq!(p.open_pairs().count(), 2);
+        p.open_holes();
+        assert_eq!(p.holes.len(), 2);
+        let ids: Vec<u64> = p.holes.iter().map(|h| h.id).collect();
+        p.open_holes();
+        assert_eq!(
+            p.holes.iter().map(|h| h.id).collect::<Vec<_>>(),
+            ids,
+            "a hole that has not moved is the same hole"
+        );
+    }
+
+    #[test]
+    fn a_crossing_is_front_to_back_inside_the_aperture() {
+        let w = world_of(&[
+            portal("A", "B", [0.0, 100.0, 0.0], 0.0, &[]),
+            portal("B", "A", [500.0, 100.0, 0.0], 90.0, &[]),
+        ]);
+        let mut p = Portals::default();
+        p.start(&w);
+        // A faces +z: in front is z > 0.
+        assert!(p
+            .crossing(0, [10.0, 100.0, 5.0], [10.0, 100.0, -5.0])
+            .is_some());
+        assert!(
+            p.crossing(0, [10.0, 100.0, -5.0], [10.0, 100.0, 5.0])
+                .is_none(),
+            "back to front"
+        );
+        assert!(
+            p.crossing(0, [80.0, 100.0, 5.0], [80.0, 100.0, -5.0])
+                .is_none(),
+            "beside the aperture"
+        );
+        let out = p
+            .transit_projectile([0.0, 100.0, 5.0], [0.0, 100.0, -5.0], [0.0, 0.0, -100.0])
+            .unwrap();
+        // Out of B (facing +x), clear of its plane, flying along its normal.
+        assert!(
+            close(out.0, [500.0 + 5.0 + EXIT_CLEARANCE, 100.0, 0.0], 1e-9),
+            "{:?}",
+            out.0
+        );
+        assert!(close(out.1, [100.0, 0.0, 0.0], 1e-9), "{:?}", out.1);
+    }
+
+    #[test]
+    fn auto_open_follows_the_player_with_hysteresis_and_fades() {
+        let auto = [
+            ("auto_open", Value::Bool(true)),
+            ("auto_open_distance", Value::Float(100.0)),
+            off(),
+        ];
+        let w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &auto),
+            portal("B", "A", [1000.0, 0.0, 0.0], 0.0, &[off()]),
+        ]);
+        let mut p = Portals::default();
+        p.start(&w);
+        assert_eq!(p.auto_open.len(), 1);
+        p.update_auto_open([150.0, 0.0, 0.0]);
+        assert!(!p.rows[0].active);
+        p.update_auto_open([90.0, 0.0, 0.0]);
+        assert!(
+            p.rows[0].active && p.rows[1].active,
+            "the whole group opens"
+        );
+        assert_eq!(p.rows[0].fade_target, 1.0);
+        p.update_auto_open([110.0, 0.0, 0.0]);
+        assert!(p.rows[0].active, "inside the hysteresis band it stays open");
+        p.update_auto_open([120.0, 0.0, 0.0]);
+        assert!(!p.rows[0].active && !p.rows[1].active);
+        let events: Vec<PortalEvent> = p.drain_events().collect();
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            events[0],
+            PortalEvent::Output {
+                output: "OnEnabled",
+                ..
+            }
+        ));
+        assert!(matches!(
+            events[1],
+            PortalEvent::Output {
+                output: "OnDisabled",
+                ..
+            }
+        ));
+    }
+}

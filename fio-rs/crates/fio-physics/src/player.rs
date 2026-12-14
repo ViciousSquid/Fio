@@ -14,10 +14,19 @@
 //! `pos`, `velocity` and `half` are `Vec3` (`f32`), component arithmetic is
 //! `f64` rounded on store ([`st`]), whole-vector arithmetic is `f32`.
 //!
-//! Not ported (deferred, see `STATUS.md`): model-mesh (Prop) triangle
-//! collision and its sweep/step/support passes, physics-body colliders
-//! (Soma's `player_colliders`), portal holes, gravity frames
-//! (`engine.gravity_frame`), and the editor-preview `overridden` movers.
+//! Triangle-mesh proxies (a solid curve's collision mesh) are collided with
+//! through [`Extras::meshes`]: the sweep/step/support passes are in
+//! `player/mesh_passes.rs`. Portal holes ([`Extras::holes`]) are cut out of
+//! every gather (`crate::portal_holes`).
+//!
+//! Not ported (deferred, see `STATUS.md`): Prop model meshes as proxies
+//! (carried/turning `is_mover` meshes), physics-body colliders (Soma's
+//! `player_colliders`), gravity frames (`engine.gravity_frame`), and the
+//! editor-preview `overridden` movers.
+
+mod mesh_passes;
+mod portal_fit;
+pub use portal_fit::SAFE_EXIT_SKIN;
 
 use fio_geometry::brush::Solver;
 use fio_math::{Mat4, Vec3};
@@ -27,6 +36,8 @@ use crate::classify;
 use crate::constants::*;
 use crate::grid::{collider_from_record, Collider, Shape, SpatialGrid};
 use crate::inputs::{MoverRuntime, Terrain};
+use crate::mesh::{MeshProxy, MeshWorld};
+use crate::portal_holes::{self, PortalHole};
 use crate::num::{glm_length, glm_normalize, py_floordiv, py_hypot, rd, st, v3, vdiv, vmul};
 use crate::rules::{py_max, py_min, SV_GRAVITY};
 
@@ -70,6 +81,16 @@ pub struct Scene<'a> {
     pub gravity: Option<f64>,
     /// Floating in a zero-gravity volume.
     pub zero_g: bool,
+}
+
+/// What a tick's `update` takes beyond the [`Scene`]: `portal_holes=` and
+/// the mesh proxies Python files in the grid beside the brushes.
+#[derive(Clone, Copy, Default)]
+pub struct Extras<'a> {
+    /// The holes the open portals cut in their walls this tick.
+    pub holes: &'a [PortalHole],
+    /// The session's triangle-mesh proxies (solid curves).
+    pub meshes: Option<&'a MeshWorld>,
 }
 
 /// `_Reach`: what the tick's mover broad phase covers.
@@ -291,7 +312,7 @@ impl Player {
         !(rd(hi.x) > b[0] && rd(lo.x) < b[3] && rd(hi.y) > b[1] && rd(lo.y) < b[4] && rd(hi.z) > b[2] && rd(lo.z) < b[5])
     }
 
-    fn check_duck(&mut self, crouch: bool, g: &Gathered) {
+    fn check_duck(&mut self, crouch: bool, g: &Gathered, models: &[&MeshProxy]) {
         if crouch && self.on_ground {
             if !self.ducked {
                 let eye = rd(self.pos.y) + self.camera_height;
@@ -308,7 +329,7 @@ impl Player {
         let half = v3(self.width / 2.0, self.stand_height / 2.0, self.depth / 2.0);
         let centre = Vec3::new(self.pos.x, st(rd(self.pos.y) + lift), self.pos.z);
         let (lo, hi) = (centre - half, centre + half);
-        if g.aabb.iter().chain(g.mesh.iter()).all(|c| Self::has_headroom(c, lo, hi)) {
+        if g.aabb.iter().chain(g.mesh.iter()).all(|c| Self::has_headroom(c, lo, hi)) && models.iter().all(|m| mesh_passes::mesh_headroom(m, lo, hi)) {
             let eye = rd(self.pos.y) + self.camera_height;
             self.pos.y = st(rd(self.pos.y) + lift);
             self.set_ducked(false);
@@ -343,7 +364,7 @@ impl Player {
     }
 
     /// `_gather(colliders, moving)`.
-    fn gather(colliders: &[Collider], moving: &[Collider]) -> Gathered {
+    fn gather(colliders: &[Collider], moving: &[Collider], scene: &Scene<'_>, ex: &Extras<'_>) -> Gathered {
         let mut g = Gathered::default();
         let mut held: Vec<Handle> = Vec::new();
         for c in colliders.iter().chain(moving) {
@@ -361,6 +382,11 @@ impl Player {
             } else {
                 g.aabb.push(c.clone());
             }
+        }
+        if !ex.holes.is_empty() {
+            let (aabb, mesh) = portal_holes::carve_gathered(std::mem::take(&mut g.aabb), std::mem::take(&mut g.mesh), ex.holes, |c| scene.world.brushes.record(c.handle));
+            g.aabb = aabb;
+            g.mesh = mesh;
         }
         g
     }
@@ -415,6 +441,11 @@ impl Player {
     /// `update(delta, move_input, jump, crouch, brushes, movers, doors,
     /// terrain, spatial_grid, sprint, gravity, zero_g=...)`.
     pub fn update(&mut self, delta: f64, input: MoveInput, scene: &Scene<'_>) {
+        self.update_with(delta, input, scene, &Extras::default());
+    }
+
+    /// [`Player::update`] with `portal_holes=` and the mesh proxies.
+    pub fn update_with(&mut self, delta: f64, input: MoveInput, scene: &Scene<'_>, ex: &Extras<'_>) {
         self.settle_view(delta);
         self.leave_void();
         let gravity = scene.gravity.unwrap_or(-SV_GRAVITY);
@@ -422,6 +453,7 @@ impl Player {
         self.mesh_support_snap_distance = py_max(0.25, gravity.abs() * delta * delta + 1e-3);
 
         // --- colliders -----------------------------------------------------
+        let mut model_ids: Vec<u32> = Vec::new();
         let colliders: Vec<Collider> = match scene.grid {
             Some(grid) => {
                 let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT);
@@ -433,9 +465,15 @@ impl Player {
                 let pad = v3(pad_x, pad_y, pad_z);
                 let lo = self.pos - self.half - pad;
                 let hi = self.pos + self.half + pad;
+                if let Some(w) = ex.meshes {
+                    w.potential(lo, hi, &mut model_ids);
+                }
                 grid.get_potential_colliders(lo, hi).into_iter().map(|r| grid.collider(r)).collect()
             }
             None => {
+                if let Some(w) = ex.meshes {
+                    model_ids.extend(0..w.proxies.len() as u32);
+                }
                 let store = &scene.world.brushes;
                 (0..store.len())
                     .map(|r| {
@@ -447,6 +485,10 @@ impl Player {
                     .collect()
             }
         };
+        let models: Vec<&MeshProxy> = match ex.meshes {
+            Some(w) => model_ids.iter().map(|&i| &w.proxies[i as usize]).collect(),
+            None => Vec::new(),
+        };
         let moving_handles = Self::canonical(scene.movers, scene.doors);
         let full_moving: Vec<Collider> = moving_handles.iter().filter_map(|&h| Self::collider_of(scene, h)).collect();
         let mut cover: Option<Reach> = None;
@@ -455,16 +497,16 @@ impl Player {
                 Some((reach, near)) => {
                     cover = Some(reach);
                     let near_c: Vec<Collider> = full_moving.iter().filter(|c| near.contains(&c.handle)).cloned().collect();
-                    Self::gather(&colliders, &near_c)
+                    Self::gather(&colliders, &near_c, scene, ex)
                 }
-                None => Self::gather(&colliders, &full_moving),
+                None => Self::gather(&colliders, &full_moving, scene, ex),
             }
         } else {
-            Self::gather(&colliders, &full_moving)
+            Self::gather(&colliders, &full_moving, scene, ex)
         };
         let full = |cover: &mut Option<Reach>, g: &mut Gathered| {
             *cover = None;
-            *g = Self::gather(&colliders, &full_moving);
+            *g = Self::gather(&colliders, &full_moving, scene, ex);
         };
 
         // --- water ---------------------------------------------------------
@@ -534,7 +576,7 @@ impl Player {
                 full(&mut cover, &mut g);
             }
         }
-        self.check_duck(input.crouch, &g);
+        self.check_duck(input.crouch, &g, &models);
 
         if scene.zero_g && !swimming {
             self.apply_zero_g_physics(delta, input, right_vec);
@@ -622,9 +664,9 @@ impl Player {
         }
 
         let terrain = scene.terrain;
-        if self.resolve_mesh_capsule(&g.mesh, cover.as_ref(), &g.aabb, terrain, sweep_start) {
+        if self.resolve_mesh_capsule(&g.mesh, &models, cover.as_ref(), &g.aabb, terrain, sweep_start) {
             full(&mut cover, &mut g);
-            self.resolve_mesh_capsule(&g.mesh, None, &g.aabb, terrain, sweep_start);
+            self.resolve_mesh_capsule(&g.mesh, &models, None, &g.aabb, terrain, sweep_start);
         }
 
         if let Some(t) = terrain.filter(|t| t.is_solid()) {
@@ -1001,11 +1043,13 @@ impl Player {
     }
 
     /// `_resolve_mesh_capsule(mesh_brushes, ..., cover, sweep_start,
-    /// aabb_brushes, terrain)` for convex shapes: push the capsule out of
-    /// the deepest overlap, a few times, then publish ground state. `true`
-    /// when a push left the cover (entry state restored).
-    fn resolve_mesh_capsule(&mut self, mesh: &[Collider], cover: Option<&Reach>, aabb: &[Collider], terrain: Option<&dyn Terrain>, _sweep_start: Vec3) -> bool {
-        if mesh.is_empty() {
+    /// aabb_brushes, terrain)`: sweep the tick's displacement against the
+    /// mesh proxies, push the capsule out of the deepest convex overlap a
+    /// few times, settle all three constraint kinds together, then publish
+    /// ground state. `true` when a push left the cover (entry state
+    /// restored): the caller retries on every mover.
+    fn resolve_mesh_capsule(&mut self, mesh: &[Collider], models: &[&MeshProxy], cover: Option<&Reach>, aabb: &[Collider], terrain: Option<&dyn Terrain>, sweep_start: Vec3) -> bool {
+        if mesh.is_empty() && models.is_empty() {
             return false;
         }
         let (offsets, radius) = self.capsule();
@@ -1022,16 +1066,76 @@ impl Player {
             };
             shapes.push(ShapeEntry { handle: c.handle, shape: sh, turned });
         }
-        let entry_pos = self.pos;
-        let entry_velocity = self.velocity;
-        let entry_on_ground = self.on_ground;
-        let entry_ground = self.ground_object;
+        let entry = (self.pos, self.velocity, self.on_ground, self.ground_object);
+        let restore = |p: &mut Player| {
+            p.pos = entry.0;
+            p.velocity = entry.1;
+            p.on_ground = entry.2;
+            p.ground_object = entry.3;
+        };
+        let start = cover.map(|_| entry.0);
+        let mut sweep_start = [rd(sweep_start.x), rd(sweep_start.y), rd(sweep_start.z)];
 
-        if shapes.is_empty() {
-            self.apply_final_ground_state(&mut shapes, aabb, &offsets, radius, terrain);
-            return false;
+        // Sweep the frame displacement before discrete depenetration.
+        if !models.is_empty() {
+            let step_rise = self.try_step_up_model_meshes(models, aabb, sweep_start);
+            if step_rise != 0.0 {
+                sweep_start[1] += step_rise;
+            }
+            self.sweep_model_triangle_meshes(models, &offsets, radius, sweep_start);
+            if let Some(cv) = cover {
+                if !cv.holds(rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)) {
+                    restore(self);
+                    return true;
+                }
+            }
         }
 
+        if !shapes.is_empty() && self.convex_relax(&mut shapes, &offsets, radius, cover) {
+            restore(self);
+            return true;
+        }
+
+        // finish_model_constraints()
+        if !models.is_empty() {
+            for _ in 0..8 {
+                let before = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
+                if self.resolve_model_triangle_meshes(models, &offsets, radius, cover, start)
+                    || (!shapes.is_empty() && self.convex_relax(&mut shapes, &offsets, radius, cover))
+                    || (!aabb.is_empty() && self.push_out_of_boxes(aabb, cover))
+                {
+                    restore(self);
+                    return true;
+                }
+                let after = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
+                let moved = (0.0 + (after[0] - before[0]) * (after[0] - before[0])) + (after[1] - before[1]) * (after[1] - before[1]) + (after[2] - before[2]) * (after[2] - before[2]);
+                if moved <= 1e-8 {
+                    break;
+                }
+            }
+            let unresolved = self.model_mesh_max_penetration(models, &offsets, radius) > 1e-4 || self.convex_max_penetration(&mut shapes, &offsets, radius) > 1e-4 || {
+                let (lo, hi) = (self.pos - self.half, self.pos + self.half);
+                aabb.iter().any(|c| !Self::has_headroom(c, lo, hi))
+            };
+            if unresolved {
+                // rollback_unresolved(): never publish a penetrated endpoint.
+                self.pos = v3(sweep_start[0], sweep_start[1], sweep_start[2]);
+                self.on_ground = false;
+                self.ground_object = None;
+                self.apply_final_ground_state(models, &mut shapes, aabb, &offsets, radius, terrain);
+                return false;
+            }
+        }
+        self.apply_final_ground_state(models, &mut shapes, aabb, &offsets, radius, terrain);
+        false
+    }
+
+    /// The convex relaxation of `_resolve_mesh_capsule` (also its
+    /// `_resolve_models=False` re-entry): up to four pushes out of the
+    /// deepest overlap, then the contact state applied to velocity and
+    /// ground flags. `true` when a push left the cover; the caller restores
+    /// its entry state.
+    fn convex_relax(&mut self, shapes: &mut [ShapeEntry<'_>], offsets: &[[f64; 3]; 3], radius: f64, cover: Option<&Reach>) -> bool {
         let mut ground_normal: Option<[f64; 3]> = None;
         let mut ground_brush: Option<Handle> = None;
         let mut wall_normal: Option<[f64; 3]> = None;
@@ -1043,10 +1147,6 @@ impl Player {
         for _ in 0..4 {
             if let Some(cv) = cover {
                 if !cv.holds(rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)) {
-                    self.pos = entry_pos;
-                    self.velocity = entry_velocity;
-                    self.on_ground = entry_on_ground;
-                    self.ground_object = entry_ground;
                     return true;
                 }
             }
@@ -1077,7 +1177,7 @@ impl Player {
                         }
                     }
                 }
-                let turned = Self::turned_offsets(&mut shapes[i], &offsets);
+                let turned = Self::turned_offsets(&mut shapes[i], offsets);
                 for o in &turned {
                     let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
                     let mut best_sd = -1e30;
@@ -1138,7 +1238,6 @@ impl Player {
                 self.velocity.z = st(rd(self.velocity.z) - w[2] * vn);
             }
         }
-        self.apply_final_ground_state(&mut shapes, aabb, &offsets, radius, terrain);
         false
     }
 
@@ -1192,12 +1291,17 @@ impl Player {
 
     /// `_apply_final_ground_state`: grounded only while velocity is not
     /// leaving the support, measured along its normal.
-    fn apply_final_ground_state(&mut self, shapes: &mut [ShapeEntry<'_>], aabb: &[Collider], offsets: &[[f64; 3]; 3], radius: f64, terrain: Option<&dyn Terrain>) {
+    fn apply_final_ground_state(&mut self, models: &[&MeshProxy], shapes: &mut [ShapeEntry<'_>], aabb: &[Collider], offsets: &[[f64; 3]; 3], radius: f64, terrain: Option<&dyn Terrain>) {
         self.on_ground = false;
         self.ground_object = None;
         let mut support: Option<(Ground, [f64; 3])> = None;
-        if let Some(h) = self.find_aabb_support(aabb) {
-            support = Some((Ground::Brush(h), [0.0, 1.0, 0.0]));
+        if let Some((h, n)) = self.find_model_mesh_support(models, shapes, aabb, offsets, radius) {
+            support = Some((Ground::Brush(h), n));
+        }
+        if support.is_none() {
+            if let Some(h) = self.find_aabb_support(aabb) {
+                support = Some((Ground::Brush(h), [0.0, 1.0, 0.0]));
+            }
         }
         if support.is_none() {
             if let Some((h, n)) = self.find_convex_support(shapes, offsets, radius) {

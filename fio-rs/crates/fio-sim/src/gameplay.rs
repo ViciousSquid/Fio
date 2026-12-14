@@ -8,12 +8,15 @@
 //! reset, `fire_player_spawn_outputs`, `init_logic_timers`).
 //!
 //! ```text
-//! before the player:  _update_movers, _update_doors, io_manager.update,
-//!                     update_logic_timers, update_light_fades
-//!                     (then the freeze check: level-complete UI)
+//! head (`head`):     _update_movers, _update_doors
+//!                     (the session: Rotate animations, parented portals)
+//! then (`timers`):    io_manager.update, update_logic_timers,
+//!                     update_light_fades
+//!                     (the session: the cinematic, the freeze checks)
 //! after the player:   gui_runtime.tick (no screen is ever focused: the GUI
-//!                     runtime is not ported), interaction.handle,
-//!                     trigger_runtime._handle_triggers
+//!                     runtime is not ported), `interact`
+//!                     (the session: props, the physics step)
+//!                     `triggers`: trigger_runtime._handle_triggers
 //! ```
 //!
 //! Nothing here allocates on a tick in which nothing happens: the entity
@@ -22,14 +25,12 @@
 use fio_geometry::GeoCache;
 use fio_logic::manager::IoManager;
 use fio_logic::EntityRef;
-use fio_physics::Player;
 use fio_world::journal::ALL;
 use fio_world::{Handle, World};
 
 use crate::index::EntityIndex;
-use crate::io_host::{Cx, GameState, Host};
+use crate::io_host::{Cx, GameState, Host, Parts};
 use crate::movers::{self, MoverCtx};
-use crate::writes::WriteLog;
 use crate::{interact, TICK_DT};
 
 /// The I/O manager and the gameplay state of one session.
@@ -51,16 +52,9 @@ impl std::fmt::Debug for Gameplay {
 
 impl Gameplay {
     /// Play starts: rows for the movers and doors, a fresh I/O manager with
-    /// every handler, the trigger index, the player-spawn outputs, the
-    /// timers armed.
-    pub fn start(
-        world: &mut World,
-        index: &mut EntityIndex,
-        writes: &mut WriteLog,
-        player: &mut Player,
-        solver: &GeoCache,
-        spawn_start: Option<Handle>,
-    ) -> Gameplay {
+    /// every handler, the trigger index. (`spawn` follows, once the session
+    /// has built its physics world.)
+    pub fn start(world: &mut World, index: &EntityIndex, solver: &GeoCache) -> Gameplay {
         let mut io = IoManager::new();
         fio_logic::register_all_input_handlers(&mut io);
         // The log lines cost a format per output and nothing reads them.
@@ -74,31 +68,30 @@ impl Gameplay {
         io.triggers.fired_once.clear();
         io.triggers.hurt_timers.clear();
         io.triggers.rebuild_trigger_index(index.brush_list(world));
-        let mut g = Gameplay {
+        Gameplay {
             io,
             state,
             timer_things: index.timer_things.clone(),
             index_epoch: index.epoch,
-        };
-        {
-            let mut host = Host {
-                world,
-                index,
-                writes,
-                player,
-                state: &mut g.state,
-                solver,
-            };
-            // fire_player_spawn_outputs (start-on speakers are sounds: not
-            // ported), then the timers.
-            if let Some(start) = spawn_start {
-                let e = host.thing_ref(start);
-                g.io.fire_output(&mut host, e, "OnPlayerSpawn", None, None);
-            }
-            g.io.init_logic_timers(&mut host, &g.timer_things);
-            host.flush();
         }
-        g
+    }
+
+    /// `fire_player_spawn_outputs` (the spawn start's `OnPlayerSpawn`;
+    /// start-on speakers are sounds: not ported), then `init_logic_timers`.
+    pub fn spawn(&mut self, parts: Parts<'_>, spawn_start: Option<Handle>) {
+        let Gameplay {
+            io,
+            state,
+            timer_things,
+            ..
+        } = self;
+        let mut host = Host::new(parts, state);
+        if let Some(start) = spawn_start {
+            let e = host.thing_ref(start);
+            io.fire_output(&mut host, e, "OnPlayerSpawn", None, None);
+        }
+        io.init_logic_timers(&mut host, timer_things);
+        host.flush();
     }
 
     fn refresh_lists(&mut self, world: &World, index: &EntityIndex) {
@@ -112,41 +105,30 @@ impl Gameplay {
         }
     }
 
-    /// The tick up to the player's input. Returns whether the player (and
-    /// everything after it) runs this tick: `false` while the level-complete
-    /// screen is up.
-    pub fn before_player(
-        &mut self,
-        world: &mut World,
-        index: &mut EntityIndex,
-        writes: &mut WriteLog,
-        player: &mut Player,
-        solver: &GeoCache,
-    ) -> bool {
-        self.refresh_lists(world, index);
+    /// The head of the tick: `_update_movers`, `_update_doors`.
+    pub fn head(&mut self, parts: Parts<'_>) {
+        self.refresh_lists(parts.world, parts.index);
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        host.state.player_teleported = false;
+        let mut cx = Cx {
+            io,
+            host: &mut host,
+        };
+        movers::tick_movers(&mut cx, TICK_DT);
+        movers::tick_doors(&mut cx, TICK_DT);
+    }
+
+    /// `io_manager.update`, `update_logic_timers`, `update_light_fades`.
+    /// Returns whether the level-complete screen leaves the player free.
+    pub fn timers(&mut self, parts: Parts<'_>) -> bool {
         let Gameplay {
             io,
             state,
             timer_things,
             ..
         } = self;
-        let mut host = Host {
-            world,
-            index,
-            writes,
-            player,
-            state,
-            solver,
-        };
-        host.state.player_teleported = false;
-        {
-            let mut cx = Cx {
-                io,
-                host: &mut host,
-            };
-            movers::tick_movers(&mut cx, TICK_DT);
-            movers::tick_doors(&mut cx, TICK_DT);
-        }
+        let mut host = Host::new(parts, state);
         io.update(&mut host, TICK_DT);
         io.update_logic_timers(&mut host, timer_things, TICK_DT);
         io.update_light_fades(&mut host, TICK_DT);
@@ -155,35 +137,25 @@ impl Gameplay {
         host.state.interaction.level_complete_ui.is_none()
     }
 
-    /// The tick after the player has moved.
-    pub fn after_player(
-        &mut self,
-        world: &mut World,
-        index: &mut EntityIndex,
-        writes: &mut WriteLog,
-        player: &mut Player,
-        solver: &GeoCache,
-        use_key: bool,
-    ) {
+    /// `interaction_runtime.handle(use_key)`, after the player has moved.
+    pub fn interact(&mut self, parts: Parts<'_>, use_key: bool) {
         let Gameplay { io, state, .. } = self;
-        let mut host = Host {
-            world,
-            index,
-            writes,
-            player,
-            state,
-            solver,
+        let mut host = Host::new(parts, state);
+        let mut cx = Cx {
+            io,
+            host: &mut host,
         };
-        {
-            let mut cx = Cx {
-                io,
-                host: &mut host,
-            };
-            interact::handle(&mut cx, use_key);
-            // (`sync_table` is the walk's; an input fired by the use key
-            // reaches the rows at the next tick's sync, as in Python.)
-            let _ = cx.has_io();
-        }
+        interact::handle(&mut cx, use_key);
+        // (`sync_table` is the walk's; an input fired by the use key
+        // reaches the rows at the next tick's sync, as in Python.)
+        let _ = cx.has_io();
+        host.flush();
+    }
+
+    /// `trigger_runtime._handle_triggers(use_key, delta)`.
+    pub fn triggers(&mut self, parts: Parts<'_>, use_key: bool) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
         io.handle_triggers(&mut host, use_key, TICK_DT);
         host.flush();
         host.state.collision_dirty = false;
@@ -191,27 +163,9 @@ impl Gameplay {
 
     /// `io_manager._execute_input(target, input, parameter, ...)`: deliver
     /// an input now, as the console and the tests do.
-    #[allow(clippy::too_many_arguments)]
-    pub fn input(
-        &mut self,
-        world: &mut World,
-        index: &mut EntityIndex,
-        writes: &mut WriteLog,
-        player: &mut Player,
-        solver: &GeoCache,
-        target: &str,
-        input: &str,
-        parameter: &str,
-    ) {
+    pub fn input(&mut self, parts: Parts<'_>, target: &str, input: &str, parameter: &str) {
         let Gameplay { io, state, .. } = self;
-        let mut host = Host {
-            world,
-            index,
-            writes,
-            player,
-            state,
-            solver,
-        };
+        let mut host = Host::new(parts, state);
         io.execute_input(&mut host, target, input, parameter, "", "", None, "", "");
         host.flush();
     }

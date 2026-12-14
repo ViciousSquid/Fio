@@ -23,10 +23,13 @@
 //! [`GameState::unported_inputs`]; they do nothing.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use fio_geometry::placement::{authored_box, world_bounds, world_box};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
+
+use crate::cutscene::{self, CutsceneIo, CutsceneRuntime};
 use fio_json::{Map, Value};
 use fio_logic::groups::GroupScene;
 use fio_logic::index::{SceneEntity, TargetIndex};
@@ -94,6 +97,92 @@ pub struct Host<'a> {
     pub player: &'a mut Player,
     pub state: &'a mut GameState,
     pub solver: &'a GeoCache,
+    /// The cinematic camera: LogicCamera inputs go to it.
+    pub cutscene: &'a mut CutsceneRuntime,
+    /// The project folder (`cutscenes/`).
+    pub root: &'a Path,
+}
+
+/// The session's own fields a [`Host`] borrows (everything but the
+/// gameplay state, which `Gameplay` adds).
+pub struct Parts<'a> {
+    pub world: &'a mut World,
+    pub index: &'a mut EntityIndex,
+    pub writes: &'a mut WriteLog,
+    pub player: &'a mut Player,
+    pub solver: &'a GeoCache,
+    pub cutscene: &'a mut CutsceneRuntime,
+    pub root: &'a Path,
+}
+
+/// The cinematic's way into the I/O system (`logic.io_manager`): its
+/// outputs (`OnFinished`, `OnReachNode`) and a cutscene file's `io` events
+/// are dispatched by the session's manager, synchronously.
+pub struct CutsceneBridge<'b> {
+    pub io: &'b mut IoManager,
+    pub player: &'b mut Player,
+    pub state: &'b mut GameState,
+    pub solver: &'b GeoCache,
+}
+
+impl CutsceneIo for CutsceneBridge<'_> {
+    fn fire_output(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut cutscene::Cx<'_>,
+        source: Handle,
+        output: &str,
+        parameter: Option<&Value>,
+    ) {
+        let mut host = Host {
+            world: &mut *cx.world,
+            index: &mut *cx.index,
+            writes: &mut *cx.log,
+            player: &mut *self.player,
+            state: &mut *self.state,
+            solver: self.solver,
+            cutscene,
+            root: cx.root,
+        };
+        let e = host.thing_ref(source);
+        let value = parameter.map(py_str);
+        self.io
+            .fire_output(&mut host, e, output, value.as_deref(), None);
+        host.flush();
+    }
+    fn execute_input(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut cutscene::Cx<'_>,
+        target_name: &str,
+        input: &str,
+        parameter: Option<&Value>,
+        target_id: &str,
+    ) {
+        let mut host = Host {
+            world: &mut *cx.world,
+            index: &mut *cx.index,
+            writes: &mut *cx.log,
+            player: &mut *self.player,
+            state: &mut *self.state,
+            solver: self.solver,
+            cutscene,
+            root: cx.root,
+        };
+        let value = parameter.map(py_str).unwrap_or_default();
+        self.io.execute_input(
+            &mut host,
+            target_name,
+            input,
+            &value,
+            "Cutscene",
+            target_id,
+            None,
+            "",
+            "",
+        );
+        host.flush();
+    }
 }
 
 fn truthy(m: &Map, k: &str) -> bool {
@@ -101,6 +190,18 @@ fn truthy(m: &Map, k: &str) -> bool {
 }
 
 impl<'a> Host<'a> {
+    pub fn new(parts: Parts<'a>, state: &'a mut GameState) -> Host<'a> {
+        Host {
+            world: parts.world,
+            index: parts.index,
+            writes: parts.writes,
+            player: parts.player,
+            state,
+            solver: parts.solver,
+            cutscene: parts.cutscene,
+            root: parts.root,
+        }
+    }
     pub fn brush_ref(&mut self, h: Handle) -> EntityRef {
         self.index.brush(h)
     }
@@ -380,6 +481,30 @@ impl<'a> IoHost for Host<'a> {
                     if change.generate || change.target_map.is_some() {
                         self.state.level_change = Some(change);
                     }
+                }
+                Ok(())
+            }
+            ("logic_camera", input) => {
+                let Some(h) = self.index.thing_handle(target) else {
+                    return Ok(());
+                };
+                let mut cx = cutscene::Cx {
+                    world: &mut *self.world,
+                    index: &mut *self.index,
+                    log: &mut *self.writes,
+                    root: self.root,
+                };
+                let mut bridge = CutsceneBridge {
+                    io,
+                    player: &mut *self.player,
+                    state: &mut *self.state,
+                    solver: self.solver,
+                };
+                if !self
+                    .cutscene
+                    .handle_input(&mut cx, &mut bridge, h, input, call.parameter)
+                {
+                    self.state.unported_inputs += 1;
                 }
                 Ok(())
             }
