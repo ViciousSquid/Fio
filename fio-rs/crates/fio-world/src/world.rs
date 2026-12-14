@@ -63,15 +63,26 @@ impl World {
         for (k, v) in doc.iter() {
             match k.as_str() {
                 BRUSHES => {
-                    let list = if v.is_null() { &[][..] } else { v.as_array().ok_or(LoadError::BadList(BRUSHES))?.as_slice() };
+                    let list = if v.is_null() {
+                        &[][..]
+                    } else {
+                        v.as_array().ok_or(LoadError::BadList(BRUSHES))?.as_slice()
+                    };
                     for (i, b) in list.iter().enumerate() {
-                        let rec = b.as_object().ok_or(LoadError::BadRecord(BRUSHES, i))?.clone();
+                        let rec = b
+                            .as_object()
+                            .ok_or(LoadError::BadRecord(BRUSHES, i))?
+                            .clone();
                         w.add_brush(rec);
                     }
                     w.level_extra.insert(BRUSHES, Value::Null);
                 }
                 THINGS => {
-                    let list = if v.is_null() { &[][..] } else { v.as_array().ok_or(LoadError::BadList(THINGS))?.as_slice() };
+                    let list = if v.is_null() {
+                        &[][..]
+                    } else {
+                        v.as_array().ok_or(LoadError::BadList(THINGS))?.as_slice()
+                    };
                     for (i, t) in list.iter().enumerate() {
                         let rec = t.as_object().ok_or(LoadError::BadRecord(THINGS, i))?;
                         w.add_thing_record(rec);
@@ -131,12 +142,23 @@ impl World {
     }
 
     fn brushes_value(&self) -> Value {
-        Value::Array(self.brushes.records.iter().cloned().map(Value::Object).collect())
+        Value::Array(
+            self.brushes
+                .records
+                .iter()
+                .cloned()
+                .map(Value::Object)
+                .collect(),
+        )
     }
 
     fn things_value(&self) -> Value {
         let s = &self.things;
-        Value::Array((0..s.len()).map(|r| Value::Object(self.thing_record(r))).collect())
+        Value::Array(
+            (0..s.len())
+                .map(|r| Value::Object(self.thing_record(r)))
+                .collect(),
+        )
     }
 
     /// One entity as its map record. Raw form: `type`, `pos`, `properties`,
@@ -148,7 +170,10 @@ impl World {
         let pos = s.pos[row];
         if let Some(Value::Array(p)) = rec.get_mut("pos") {
             // Keep the authored int/float spelling when the value is unchanged.
-            let same = p.len() == 3 && p.iter().zip(pos.to_array()).all(|(a, b)| a.as_f64() == Some(b));
+            let same = p.len() == 3
+                && p.iter()
+                    .zip(pos.to_array())
+                    .all(|(a, b)| a.as_f64() == Some(b));
             if !same {
                 *p = pos.to_array().iter().map(|x| Value::Float(*x)).collect();
             }
@@ -175,9 +200,21 @@ impl World {
     /// Add an entity from its raw map record (`type`/`pos`/`properties`/...).
     pub fn add_thing_record(&mut self, rec: &Map) -> Handle {
         let kind = rec.get("type").and_then(Value::as_str).unwrap_or("");
-        let pos = rec.get("pos").and_then(Value::as_vec3).map(DVec3::from_array).unwrap_or(DVec3::ZERO);
-        let props = rec.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
-        let io = rec.get("io_connections").and_then(Value::as_array).cloned().unwrap_or_default();
+        let pos = rec
+            .get("pos")
+            .and_then(Value::as_vec3)
+            .map(DVec3::from_array)
+            .unwrap_or(DVec3::ZERO);
+        let props = rec
+            .get("properties")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let io = rec
+            .get("io_connections")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         // The record's own layout (key order, pos spelling, extra keys), so a
         // raw round trip is exact. `properties`/`io_connections` become
         // placeholders: their live values are the columns.
@@ -189,7 +226,9 @@ impl World {
             })
             .collect();
         let id: Option<Box<str>> = props.get("id").and_then(Value::as_str).map(Into::into);
-        let h = self.things.push(kind, pos, props, io, shape, &mut self.thing_journal);
+        let h = self
+            .things
+            .push(kind, pos, props, io, shape, &mut self.thing_journal);
         if let Some(id) = id {
             self.id_index.entry(id).or_insert(ObjectRef::Thing(h));
         }
@@ -214,8 +253,20 @@ impl World {
 
     /// Set a brush field (the one write path for brushes).
     pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
-        let old_id = if key == "id" { self.brushes.record(h).and_then(|r| r.get("id")).and_then(Value::as_str).map(String::from) } else { None };
-        let new_id = if key == "id" { value.as_str().map(String::from) } else { None };
+        let old_id = if key == "id" {
+            self.brushes
+                .record(h)
+                .and_then(|r| r.get("id"))
+                .and_then(Value::as_str)
+                .map(String::from)
+        } else {
+            None
+        };
+        let new_id = if key == "id" {
+            value.as_str().map(String::from)
+        } else {
+            None
+        };
         let ok = self.brushes.set(h, key, value, &mut self.brush_journal);
         if ok && key == "id" {
             if let Some(o) = old_id {
@@ -258,7 +309,9 @@ impl World {
     /// Re-derive a brush's columns after an in-place mutation of its record
     /// and journal `flags` (see [`crate::journal`]).
     pub fn commit_brush(&mut self, h: Handle, flags: u8) -> bool {
-        let Some(r) = self.brushes.row(h) else { return false };
+        let Some(r) = self.brushes.row(h) else {
+            return false;
+        };
         let old_id = self.brushes.ids[r].clone();
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
         let new_id = self.brushes.ids[r].clone();
@@ -283,7 +336,9 @@ impl World {
     /// Re-derive a thing's mirrored columns after an in-place mutation of its
     /// properties and journal `flags`.
     pub fn commit_thing(&mut self, h: Handle, flags: u8) -> bool {
-        let Some(r) = self.things.row(h) else { return false };
+        let Some(r) = self.things.row(h) else {
+            return false;
+        };
         let old_id = self.things.ids[r].clone();
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
         let new_id = self.things.ids[r].clone();
@@ -338,8 +393,14 @@ mod tests {
         assert_eq!(w.brushes.len(), 1);
         assert_eq!(w.things.len(), 2);
         assert_eq!(w.to_level(), v);
-        assert_eq!(w.lookup_id("b1"), Some(ObjectRef::Brush(w.brushes.handle(0))));
-        assert_eq!(w.lookup_id("t1"), Some(ObjectRef::Thing(w.things.handle(0))));
+        assert_eq!(
+            w.lookup_id("b1"),
+            Some(ObjectRef::Brush(w.brushes.handle(0)))
+        );
+        assert_eq!(
+            w.lookup_id("t1"),
+            Some(ObjectRef::Thing(w.things.handle(0)))
+        );
     }
 
     #[test]
@@ -385,7 +446,10 @@ mod tests {
         let c = w.subscribe_things(crate::journal::ALL);
         let h = w.things.handle(0);
         let _ = w.drain_things(c);
-        assert_eq!(w.remove_thing_property(h, "is_shooting"), Some(Value::Bool(true)));
+        assert_eq!(
+            w.remove_thing_property(h, "is_shooting"),
+            Some(Value::Bool(true))
+        );
         assert!(!w.things.props[0].contains_key("is_shooting"));
         match w.drain_things(c) {
             Drained::Rows(rows) => assert_eq!(rows.len(), 1),
@@ -418,7 +482,9 @@ mod tests {
     #[test]
     fn shipped_maps_raw_round_trip() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
         let mut n = 0;
         for e in entries.flatten() {
             let p = e.path();

@@ -100,7 +100,12 @@ fn placed(home: [f64; 3], runtime: Option<&Runtime>) -> ([f64; 3], [f32; 4]) {
                 }
                 // A swinging leaf shut on its negative side: the mover
                 // table's publication writes the angle's signed zero.
-                None => [0.0, 0.0, 0.0, if r.angle == 0.0 { r.angle as f32 } else { 0.0 }],
+                None => [
+                    0.0,
+                    0.0,
+                    0.0,
+                    if r.angle == 0.0 { r.angle as f32 } else { 0.0 },
+                ],
             };
             (r.centre, rot)
         }

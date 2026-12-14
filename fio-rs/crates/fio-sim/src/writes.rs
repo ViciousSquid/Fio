@@ -121,7 +121,9 @@ impl WriteLog {
         let pending = std::mem::take(&mut self.pending);
         let mut changed = Vec::new();
         for (o, before, internal) in pending {
-            let Some(after) = props_of(world, o) else { continue };
+            let Some(after) = props_of(world, o) else {
+                continue;
+            };
             if *after == before {
                 continue;
             }
@@ -140,7 +142,13 @@ impl WriteLog {
     /// Record writes a system already made through the world's own write
     /// paths: `before` is `o`'s record as it was before them. Nothing is
     /// cloned unless the record changed.
-    pub fn record_direct(&mut self, world: &World, o: ObjectRef, before: &Map, internal: bool) -> bool {
+    pub fn record_direct(
+        &mut self,
+        world: &World,
+        o: ObjectRef,
+        before: &Map,
+        internal: bool,
+    ) -> bool {
         match props_of(world, o) {
             Some(after) if after != before => {
                 self.record_change(o, before, after, internal);
@@ -152,9 +160,13 @@ impl WriteLog {
 
     /// Flush only `o` (the host's `touch`).
     pub fn flush_one(&mut self, world: &mut World, o: ObjectRef) -> bool {
-        let Some(i) = self.pending.iter().position(|(p, _, _)| *p == o) else { return false };
+        let Some(i) = self.pending.iter().position(|(p, _, _)| *p == o) else {
+            return false;
+        };
         let (o, before, internal) = self.pending.remove(i);
-        let Some(after) = props_of(world, o) else { return false };
+        let Some(after) = props_of(world, o) else {
+            return false;
+        };
         if *after == before {
             return false;
         }
@@ -169,7 +181,10 @@ impl WriteLog {
     }
 
     fn record_change(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) {
-        let entry = self.objects.entry(o).or_insert_with(|| ObjectWrites { before: before.clone(), keys: Vec::new() });
+        let entry = self.objects.entry(o).or_insert_with(|| ObjectWrites {
+            before: before.clone(),
+            keys: Vec::new(),
+        });
         if !self.order.contains(&o) {
             self.order.push(o);
         }
@@ -189,7 +204,14 @@ impl WriteLog {
                     w.last = a.cloned();
                     w.internal &= internal;
                 }
-                None => entry.keys.push((k.clone(), KeyWrite { original: b.cloned(), last: a.cloned(), internal })),
+                None => entry.keys.push((
+                    k.clone(),
+                    KeyWrite {
+                        original: b.cloned(),
+                        last: a.cloned(),
+                        internal,
+                    },
+                )),
             }
         }
     }
@@ -207,7 +229,14 @@ impl WriteLog {
                 w.internal &= internal;
             }
             None => {
-                self.positions.insert(h, PosWrite { original: old, last: pos, internal });
+                self.positions.insert(
+                    h,
+                    PosWrite {
+                        original: old,
+                        last: pos,
+                        internal,
+                    },
+                );
                 self.pos_order.push(h);
             }
         }
@@ -219,8 +248,12 @@ impl WriteLog {
     pub fn restore(&mut self, world: &mut World, policy: StopPolicy) {
         self.pending.clear();
         for o in std::mem::take(&mut self.order) {
-            let Some(writes) = self.objects.remove(&o) else { continue };
-            let Some(now) = props_of(world, o).cloned() else { continue };
+            let Some(writes) = self.objects.remove(&o) else {
+                continue;
+            };
+            let Some(now) = props_of(world, o).cloned() else {
+                continue;
+            };
             let restore_key = |k: &str| -> Option<&KeyWrite> {
                 let (_, w) = writes.keys.iter().find(|(n, _)| n == k)?;
                 let take = w.internal || policy == StopPolicy::RestoreAuthored;
@@ -278,9 +311,13 @@ impl WriteLog {
         }
         self.objects.clear();
         for h in std::mem::take(&mut self.pos_order) {
-            let Some(w) = self.positions.remove(&h) else { continue };
+            let Some(w) = self.positions.remove(&h) else {
+                continue;
+            };
             let take = w.internal || policy == StopPolicy::RestoreAuthored;
-            let Some(r) = world.things.row(h) else { continue };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             if take && world.things.pos[r] == w.last {
                 world.set_thing_pos(h, w.original);
             }

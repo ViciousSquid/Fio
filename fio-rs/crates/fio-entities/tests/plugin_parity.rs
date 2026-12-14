@@ -11,7 +11,7 @@
 
 use fio_entities::plugins::register_shipped_plugins;
 use fio_entities::{EntityContext, EntityEnv, Registry};
-use fio_json::{parse_bytes, parse, Value};
+use fio_json::{parse, parse_bytes, Value};
 use std::path::PathBuf;
 
 fn repo() -> PathBuf {
@@ -42,7 +42,11 @@ fn bigworld_fields() -> Vec<(&'static str, Value)> {
 }
 
 fn keys(v: &Value) -> Vec<String> {
-    v.as_object().unwrap().iter().map(|(k, _)| k.clone()).collect()
+    v.as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 /// A saved BigWorldSettings that predates `editor_streaming` and
@@ -62,20 +66,39 @@ const OLD_RECORD: &str = r#"{"type": "bigworldsettings", "pos": [0, 32, 0],
 fn resolved_bigworld_keeps_int_pos_and_appends_missing_defaults() {
     let r = with_plugins(EntityEnv::default());
     let rec = parse(OLD_RECORD).unwrap();
-    let t = r.from_dict(&rec, &mut EntityContext::deterministic()).unwrap().unwrap();
+    let t = r
+        .from_dict(&rec, &mut EntityContext::deterministic())
+        .unwrap()
+        .unwrap();
     // Python's plugin class `BigWorldSettings` is this engine's core
     // `BigWorld`; a record saved under the old type is migrated on load
     // and saved as `bigworld` (the one deliberate type-name deviation).
     assert_eq!(t.class_name(), "BigWorld");
     let out = t.to_dict();
     assert_eq!(out.get("type"), Some(&Value::from("bigworld")));
-    assert_eq!(out.get("properties").unwrap().get("type"), Some(&Value::from("bigworld")));
+    assert_eq!(
+        out.get("properties").unwrap().get("type"),
+        Some(&Value::from("bigworld"))
+    );
     // Everything else about the record is as it was: same keys, in order.
     let authored = keys(rec.get("properties").unwrap());
-    assert_eq!(&keys(out.get("properties").unwrap())[..authored.len()], &authored[..]);
-    assert_eq!(out.get("properties").unwrap().get("name"), Some(&Value::from("BigWorldSettings_1")));
+    assert_eq!(
+        &keys(out.get("properties").unwrap())[..authored.len()],
+        &authored[..]
+    );
+    assert_eq!(
+        out.get("properties").unwrap().get("name"),
+        Some(&Value::from("BigWorldSettings_1"))
+    );
     // Resolved Thing: pos as authored, ints stay ints.
-    assert_eq!(out.get("pos"), Some(&Value::Array(vec![Value::Int(0), Value::Int(32), Value::Int(0)])));
+    assert_eq!(
+        out.get("pos"),
+        Some(&Value::Array(vec![
+            Value::Int(0),
+            Value::Int(32),
+            Value::Int(0)
+        ]))
+    );
     let props = out.get("properties").unwrap();
     // Authored values win over defaults (setdefault, not assignment).
     assert_eq!(props.get("show_cell_debug"), Some(&Value::Bool(true)));
@@ -94,17 +117,29 @@ fn the_streaming_switch_is_core_and_a_saved_bigworld_reloads_to_a_fixed_point() 
     // UnresolvedThing without the plugin).
     let r = Registry::core(EntityEnv::default());
     let rec = parse(OLD_RECORD).unwrap();
-    let t = r.from_dict(&rec, &mut EntityContext::deterministic()).unwrap().unwrap();
+    let t = r
+        .from_dict(&rec, &mut EntityContext::deterministic())
+        .unwrap()
+        .unwrap();
     assert_eq!(t.class_name(), "BigWorld");
     let saved = t.to_dict();
     assert_eq!(saved.get("type"), Some(&Value::from("bigworld")));
     // The saved form loads as the same class and saves byte-identically.
-    let again = r.from_dict(&saved, &mut EntityContext::deterministic()).unwrap().unwrap();
+    let again = r
+        .from_dict(&saved, &mut EntityContext::deterministic())
+        .unwrap()
+        .unwrap();
     assert_eq!(again.class_name(), "BigWorld");
-    assert_eq!(fio_json::dumps_compact(&again.to_dict()), fio_json::dumps_compact(&saved));
+    assert_eq!(
+        fio_json::dumps_compact(&again.to_dict()),
+        fio_json::dumps_compact(&saved)
+    );
     // It is placed from the same palette category as Python's plugin class.
     assert!(r.entity_types().iter().any(|n| n == "BigWorld"));
-    assert!(r.categories().iter().any(|(cat, n)| cat == "Big World" && n == &["BigWorld".to_string()]));
+    assert!(r
+        .categories()
+        .iter()
+        .any(|(cat, n)| cat == "Big World" && n == &["BigWorld".to_string()]));
 }
 
 #[test]
@@ -117,8 +152,16 @@ fn shipped_bigworld_map_record_resolves_with_plugins() {
         .find(|t| t.get("type").and_then(Value::as_str) == Some("bigworldsettings"))
         .expect("map carries a BigWorldSettings");
     let r = with_plugins(EntityEnv::from_project_root(&repo()));
-    let out = r.from_dict(rec, &mut EntityContext::deterministic()).unwrap().unwrap().to_dict();
-    assert_eq!(out.get("pos"), rec.get("pos"), "resolved Things keep authored pos verbatim");
+    let out = r
+        .from_dict(rec, &mut EntityContext::deterministic())
+        .unwrap()
+        .unwrap()
+        .to_dict();
+    assert_eq!(
+        out.get("pos"),
+        rec.get("pos"),
+        "resolved Things keep authored pos verbatim"
+    );
     let props = out.get("properties").unwrap();
     for (key, _) in bigworld_fields() {
         assert!(props.get(key).is_some(), "missing BigWorld field {key}");
@@ -128,21 +171,36 @@ fn shipped_bigworld_map_record_resolves_with_plugins() {
 #[test]
 fn fresh_bigworld_settings_seed_config_fields_in_order() {
     let r = with_plugins(EntityEnv::default());
-    let t = r.construct("BigWorld", None, None, &mut EntityContext::deterministic()).unwrap();
+    let t = r
+        .construct("BigWorld", None, None, &mut EntityContext::deterministic())
+        .unwrap();
     let out = t.to_dict();
     assert_eq!(out.get("type"), Some(&Value::from("bigworld")));
-    assert_eq!(out.get("pos"), Some(&Value::Array(vec![Value::Int(0), Value::Int(0), Value::Int(0)])));
+    assert_eq!(
+        out.get("pos"),
+        Some(&Value::Array(vec![
+            Value::Int(0),
+            Value::Int(0),
+            Value::Int(0)
+        ]))
+    );
     let props = out.get("properties").unwrap();
     let k = keys(props);
     let fields = bigworld_fields();
     let start = k.iter().position(|x| x == "enabled").unwrap();
-    let got: Vec<&str> = k[start..start + fields.len()].iter().map(String::as_str).collect();
+    let got: Vec<&str> = k[start..start + fields.len()]
+        .iter()
+        .map(String::as_str)
+        .collect();
     let want: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
     assert_eq!(got, want);
     for (key, v) in &fields {
         assert_eq!(props.get(key), Some(v), "{key}");
     }
-    assert_eq!(&k[start + fields.len()..], ["render_mode", "sprite_path", "sprite_size"]);
+    assert_eq!(
+        &k[start + fields.len()..],
+        ["render_mode", "sprite_path", "sprite_size"]
+    );
 }
 
 #[test]
@@ -157,9 +215,17 @@ fn deathmatch_flag_sprite_is_absolute_under_project_root() {
     let mut cx = EntityContext::deterministic();
     let red = r.construct("DeathmatchFlag", None, None, &mut cx).unwrap();
     let want = dir.join("deathmatch").join("sprites").join("red_flag.png");
-    assert_eq!(red.properties.get("sprite_path"), Some(&Value::Str(want.to_string_lossy().into_owned())));
+    assert_eq!(
+        red.properties.get("sprite_path"),
+        Some(&Value::Str(want.to_string_lossy().into_owned()))
+    );
     let blue = parse(r#"{"team": "blue"}"#).unwrap();
-    let blue = r.construct("DeathmatchFlag", None, blue.as_object().cloned(), &mut cx).unwrap();
+    let blue = r
+        .construct("DeathmatchFlag", None, blue.as_object().cloned(), &mut cx)
+        .unwrap();
     let want = dir.join("deathmatch").join("sprites").join("blue_flag.png");
-    assert_eq!(blue.properties.get("sprite_path"), Some(&Value::Str(want.to_string_lossy().into_owned())));
+    assert_eq!(
+        blue.properties.get("sprite_path"),
+        Some(&Value::Str(want.to_string_lossy().into_owned()))
+    );
 }

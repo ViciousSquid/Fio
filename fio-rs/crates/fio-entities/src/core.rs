@@ -3,8 +3,8 @@
 
 use crate::class::{Ctor, EntityClass};
 use crate::pyval::py_str;
-use fio_logic::values::{load_state_map, load_store};
 use fio_json::{Map, Value};
+use fio_logic::values::{load_state_map, load_store};
 
 pub const UNRESOLVED: &str = "UnresolvedThing";
 /// `UnresolvedThing.map_type`: a token no map can contain.
@@ -27,16 +27,66 @@ pub fn monster_sprite_size(t: &str) -> (i64, i64) {
 /// `ENTITY_TYPES` keys in Python's order (Effect registers at the end of
 /// things.py, Prop and prop_physics when engine.prop_entity loads).
 pub const ENTITY_TYPES: [&str; 21] = [
-    "PlayerStart", "Light", "LightVolume", "Speaker", "ReflectionProbe", "Decal", "Monster", "LogicRelay",
-    "LogicGate", "LogicTimer", "LogicCommand", "LevelChanger", "PathNode", "LogicCamera", "LogicSpawner", "Shake",
-    "Portal", "LogicState", "Effect", "Prop", "prop_physics",
+    "PlayerStart",
+    "Light",
+    "LightVolume",
+    "Speaker",
+    "ReflectionProbe",
+    "Decal",
+    "Monster",
+    "LogicRelay",
+    "LogicGate",
+    "LogicTimer",
+    "LogicCommand",
+    "LevelChanger",
+    "PathNode",
+    "LogicCamera",
+    "LogicSpawner",
+    "Shake",
+    "Portal",
+    "LogicState",
+    "Effect",
+    "Prop",
+    "prop_physics",
 ];
 
 /// `ENTITY_CATEGORIES`.
 pub const ENTITY_CATEGORIES: [(&str, &[&str]); 4] = [
-    ("Gameplay", &["PlayerStart", "Monster", "Prop", "prop_physics", "LevelChanger"]),
-    ("Environment", &["Light", "LightVolume", "Effect", "Speaker", "ReflectionProbe", "Portal", "Decal", "Shake"]),
-    ("Logic", &["LogicRelay", "LogicGate", "LogicTimer", "LogicCommand", "LogicCamera", "LogicSpawner", "LogicState"]),
+    (
+        "Gameplay",
+        &[
+            "PlayerStart",
+            "Monster",
+            "Prop",
+            "prop_physics",
+            "LevelChanger",
+        ],
+    ),
+    (
+        "Environment",
+        &[
+            "Light",
+            "LightVolume",
+            "Effect",
+            "Speaker",
+            "ReflectionProbe",
+            "Portal",
+            "Decal",
+            "Shake",
+        ],
+    ),
+    (
+        "Logic",
+        &[
+            "LogicRelay",
+            "LogicGate",
+            "LogicTimer",
+            "LogicCommand",
+            "LogicCamera",
+            "LogicSpawner",
+            "LogicState",
+        ],
+    ),
     ("AI", &["PathNode"]),
 ];
 
@@ -94,13 +144,17 @@ pub fn streaming_switch_class() -> EntityClass {
         ("terrain_stream", b(false)),
         ("disk_streaming", b(false)),
         ("render_mode", s("billboard")),
-        ("sprite_path", s("plugins/bigworld/assets/bigworldsettings.png")),
+        (
+            "sprite_path",
+            s("plugins/bigworld/assets/bigworldsettings.png"),
+        ),
         ("sprite_size", fv(&[64.0, 64.0])),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
     .collect();
-    let mut c = EntityClass::declarative(STREAMING_SWITCH, "Thing", None, defaults).placeable(Some(STREAMING_CATEGORY));
+    let mut c = EntityClass::declarative(STREAMING_SWITCH, "Thing", None, defaults)
+        .placeable(Some(STREAMING_CATEGORY));
     // setdefault("type", TYPE): a no-op after Thing's own default.
     c.declared = {
         let mut d = Map::new();
@@ -139,7 +193,8 @@ pub(crate) fn core_classes() -> Vec<EntityClass> {
         EntityClass::new("LogicState", t, logic_state_init).map_type("logicstate"),
         EntityClass::new("Effect", t, crate::effect::effect_init),
         EntityClass::new("Prop", t, crate::prop::prop_init),
-        EntityClass::new("prop_physics", "Prop", crate::prop::prop_physics_init).map_type("propphysics"),
+        EntityClass::new("prop_physics", "Prop", crate::prop::prop_physics_init)
+            .map_type("propphysics"),
     ];
     for c in v.iter_mut() {
         match c.name.as_str() {
@@ -186,7 +241,11 @@ fn player_start_init(c: &mut Ctor<'_>) {
 /// `UnresolvedThing.__init__(record, pos, properties)`.
 fn unresolved_init(c: &mut Ctor<'_>) {
     let record = c.unresolved_record.take().unwrap_or_default();
-    let mut props = record.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut props = record
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     for (k, v) in std::mem::take(&mut c.props).into_entries() {
         props.insert(k, v);
     }
@@ -204,7 +263,12 @@ fn unresolved_init(c: &mut Ctor<'_>) {
         other => other, // a list; a scalar is refused by the caller
     };
     c.super_init();
-    let ty = record.get("type").filter(|v| v.truthy()).cloned().or_else(|| c.get("type").cloned()).unwrap_or(Value::Null);
+    let ty = record
+        .get("type")
+        .filter(|v| v.truthy())
+        .cloned()
+        .or_else(|| c.get("type").cloned())
+        .unwrap_or(Value::Null);
     c.set("type", ty);
     c.unresolved_record = Some(record);
 }

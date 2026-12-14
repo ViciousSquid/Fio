@@ -31,7 +31,11 @@ pub fn normalize(n: DVec3) -> DVec3 {
 /// `_cross` (the explicit form NumPy's `np.cross` also computes).
 #[inline]
 pub fn cross(a: DVec3, b: DVec3) -> DVec3 {
-    DVec3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    DVec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
 }
 
 /// Sequential dot product `a0*b0 + a1*b1 + a2*b2`.
@@ -112,7 +116,12 @@ pub fn base_winding(n: DVec3, d: f64) -> Vec<DVec3> {
     let mut right = cross(n, up);
     up *= BOGUS;
     right *= BOGUS;
-    vec![org - right - up, org + right - up, org + right + up, org - right + up]
+    vec![
+        org - right - up,
+        org + right - up,
+        org + right + up,
+        org - right + up,
+    ]
 }
 
 /// `_clip_winding`: Sutherland-Hodgman, keeping `dot(n, p) <= d`.
@@ -182,7 +191,11 @@ pub struct RawFace {
 
 /// `compute_windings(planes, eps)`: unique corners and the outward rings of
 /// every plane that contributes a surface (others are omitted).
-pub fn compute_windings_nd(normals: &[DVec3], offsets: &[f64], eps: f64) -> (Vec<DVec3>, Vec<RawFace>) {
+pub fn compute_windings_nd(
+    normals: &[DVec3],
+    offsets: &[f64],
+    eps: f64,
+) -> (Vec<DVec3>, Vec<RawFace>) {
     let count = normals.len();
     if count == 0 {
         return (Vec::new(), Vec::new());
@@ -235,7 +248,11 @@ pub fn compute_windings_nd(normals: &[DVec3], offsets: &[f64], eps: f64) -> (Vec
         if dedup.len() < 3 {
             continue;
         }
-        faces.push(RawFace { plane, normal: n, indices: dedup });
+        faces.push(RawFace {
+            plane,
+            normal: n,
+            indices: dedup,
+        });
     }
     (verts, faces)
 }
@@ -277,10 +294,19 @@ mod blas_dot_tests {
     /// `V @ n` for a two-row `V`, and `V[0] @ n`, which differ in the last bit.
     #[test]
     fn dot_forms_match_numpy() {
-        let rows = [DVec3::new(0.1, 0.7, -0.3), DVec3::new(123.456, -7.25, 0.001)];
+        let rows = [
+            DVec3::new(0.1, 0.7, -0.3),
+            DVec3::new(123.456, -7.25, 0.001),
+        ];
         let n = DVec3::new(0.3, 0.9, 0.11);
-        assert_eq!(dot_gemv_row(rows[0], n, 2), f64::from_bits(0x3FE4_1062_4DD2_F1AA));
-        assert_eq!(dot_gemv_row(rows[1], n, 2), f64::from_bits(0x403E_830C_88A4_7ED0));
+        assert_eq!(
+            dot_gemv_row(rows[0], n, 2),
+            f64::from_bits(0x3FE4_1062_4DD2_F1AA)
+        );
+        assert_eq!(
+            dot_gemv_row(rows[1], n, 2),
+            f64::from_bits(0x403E_830C_88A4_7ED0)
+        );
         assert_eq!(dot_ddot(rows[0], n), f64::from_bits(0x3FE4_1062_4DD2_F1A9));
         assert_eq!(dot_gemv_row(rows[0], n, 1), dot_ddot(rows[0], n));
     }

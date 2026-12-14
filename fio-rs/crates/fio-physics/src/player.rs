@@ -37,8 +37,8 @@ use crate::constants::*;
 use crate::grid::{collider_from_record, Collider, Shape, SpatialGrid};
 use crate::inputs::{MoverRuntime, Terrain};
 use crate::mesh::{MeshProxy, MeshWorld};
-use crate::portal_holes::{self, PortalHole};
 use crate::num::{glm_length, glm_normalize, py_floordiv, py_hypot, rd, st, v3, vdiv, vmul};
+use crate::portal_holes::{self, PortalHole};
 use crate::rules::{py_max, py_min, SV_GRAVITY};
 
 /// What the player stands on.
@@ -62,7 +62,10 @@ pub struct MoveInput {
 
 impl MoveInput {
     pub fn forward() -> Self {
-        MoveInput { z: 1.0, ..Default::default() }
+        MoveInput {
+            z: 1.0,
+            ..Default::default()
+        }
     }
 }
 
@@ -113,7 +116,13 @@ impl Reach {
 
 /// `_reach_pads(width, height, depth, step, room)`: `(pad, pad_turned,
 /// allowed)`.
-pub fn reach_pads(width: f64, height: f64, depth: f64, step: f64, room: f64) -> ([f64; 3], [f64; 3], f64) {
+pub fn reach_pads(
+    width: f64,
+    height: f64,
+    depth: f64,
+    step: f64,
+    room: f64,
+) -> ([f64; 3], [f64; 3], f64) {
     let (hx, hy, hz) = (width * 0.5, height * 0.5, depth * 0.5);
     let radius = py_min(hx, hz);
     let pad = [hx + radius + room, hy + radius + room, hz + radius + room];
@@ -302,14 +311,23 @@ impl Player {
     /// `get_view_matrix()` (world frame).
     pub fn view_matrix(&self) -> Mat4 {
         let cam = self.pos + v3(0.0, self.view_height(), 0.0);
-        let dir = v3(self.angle.sin() * self.pitch.cos(), self.pitch.sin(), self.angle.cos() * self.pitch.cos());
+        let dir = v3(
+            self.angle.sin() * self.pitch.cos(),
+            self.pitch.sin(),
+            self.angle.cos() * self.pitch.cos(),
+        );
         Mat4::look_at(cam, cam + dir, Vec3::new(0.0, 1.0, 0.0))
     }
 
     #[inline]
     fn has_headroom(c: &Collider, lo: Vec3, hi: Vec3) -> bool {
         let b = c.headroom_box();
-        !(rd(hi.x) > b[0] && rd(lo.x) < b[3] && rd(hi.y) > b[1] && rd(lo.y) < b[4] && rd(hi.z) > b[2] && rd(lo.z) < b[5])
+        !(rd(hi.x) > b[0]
+            && rd(lo.x) < b[3]
+            && rd(hi.y) > b[1]
+            && rd(lo.y) < b[4]
+            && rd(hi.z) > b[2]
+            && rd(lo.z) < b[5])
     }
 
     fn check_duck(&mut self, crouch: bool, g: &Gathered, models: &[&MeshProxy]) {
@@ -329,7 +347,12 @@ impl Player {
         let half = v3(self.width / 2.0, self.stand_height / 2.0, self.depth / 2.0);
         let centre = Vec3::new(self.pos.x, st(rd(self.pos.y) + lift), self.pos.z);
         let (lo, hi) = (centre - half, centre + half);
-        if g.aabb.iter().chain(g.mesh.iter()).all(|c| Self::has_headroom(c, lo, hi)) && models.iter().all(|m| mesh_passes::mesh_headroom(m, lo, hi)) {
+        if g.aabb
+            .iter()
+            .chain(g.mesh.iter())
+            .all(|c| Self::has_headroom(c, lo, hi))
+            && models.iter().all(|m| mesh_passes::mesh_headroom(m, lo, hi))
+        {
             let eye = rd(self.pos.y) + self.camera_height;
             self.pos.y = st(rd(self.pos.y) + lift);
             self.set_ducked(false);
@@ -360,11 +383,22 @@ impl Player {
         }
         let rec = scene.world.brushes.record(h)?;
         let rt = scene.runtime.runtime(h);
-        Some(collider_from_record(h, rec, scene.solver, rt.as_ref(), classify::record_passes(rec)))
+        Some(collider_from_record(
+            h,
+            rec,
+            scene.solver,
+            rt.as_ref(),
+            classify::record_passes(rec),
+        ))
     }
 
     /// `_gather(colliders, moving)`.
-    fn gather(colliders: &[Collider], moving: &[Collider], scene: &Scene<'_>, ex: &Extras<'_>) -> Gathered {
+    fn gather(
+        colliders: &[Collider],
+        moving: &[Collider],
+        scene: &Scene<'_>,
+        ex: &Extras<'_>,
+    ) -> Gathered {
         let mut g = Gathered::default();
         let mut held: Vec<Handle> = Vec::new();
         for c in colliders.iter().chain(moving) {
@@ -384,7 +418,12 @@ impl Player {
             }
         }
         if !ex.holes.is_empty() {
-            let (aabb, mesh) = portal_holes::carve_gathered(std::mem::take(&mut g.aabb), std::mem::take(&mut g.mesh), ex.holes, |c| scene.world.brushes.record(c.handle));
+            let (aabb, mesh) = portal_holes::carve_gathered(
+                std::mem::take(&mut g.aabb),
+                std::mem::take(&mut g.mesh),
+                ex.holes,
+                |c| scene.world.brushes.record(c.handle),
+            );
             g.aabb = aabb;
             g.mesh = mesh;
         }
@@ -394,29 +433,59 @@ impl Player {
     /// `_near_movers`: the movers near enough for a pass to reach, and the
     /// cover; `None` cover means every mover.
     fn near_movers(&self, grid: &SpatialGrid, moving: &[Handle]) -> Option<(Reach, Vec<Handle>)> {
-        let (pad, pad_turned, allowed) = reach_pads(self.width, self.stand_height, self.depth, self.step_height, MOVER_ROOM);
-        let reach = py_max(pad.iter().copied().fold(f64::NEG_INFINITY, py_max), pad_turned[0]);
+        let (pad, pad_turned, allowed) = reach_pads(
+            self.width,
+            self.stand_height,
+            self.depth,
+            self.step_height,
+            MOVER_ROOM,
+        );
+        let reach = py_max(
+            pad.iter().copied().fold(f64::NEG_INFINITY, py_max),
+            pad_turned[0],
+        );
         let (x, y, z) = (rd(self.pos.x), rd(self.pos.y), rd(self.pos.z));
         let cs = grid.cell_size;
-        let span = [py_floordiv(x - reach, cs), py_floordiv(x + reach, cs), py_floordiv(z - reach, cs), py_floordiv(z + reach, cs)];
+        let span = [
+            py_floordiv(x - reach, cs),
+            py_floordiv(x + reach, cs),
+            py_floordiv(z - reach, cs),
+            py_floordiv(z + reach, cs),
+        ];
         if span.iter().any(|v| !v.is_finite()) {
             return None;
         }
-        let (x0, x1, z0, z1) = (span[0] as i64, span[1] as i64, span[2] as i64, span[3] as i64);
+        let (x0, x1, z0, z1) = (
+            span[0] as i64,
+            span[1] as i64,
+            span[2] as i64,
+            span[3] as i64,
+        );
         let by_cell = grid.movers_by_cell();
         let mut near_set: Vec<Handle> = Vec::new();
         let place = |h: Handle| moving.iter().position(|m| *m == h);
         for cx in x0..=x1 {
             for cz in z0..=z1 {
-                let Some(rows) = by_cell.get(&(cx, cz)) else { continue };
+                let Some(rows) = by_cell.get(&(cx, cz)) else {
+                    continue;
+                };
                 for &row in rows {
                     let h = grid.handle(row);
                     if place(h).is_none() || near_set.contains(&h) {
                         continue;
                     }
-                    let Some((filed, turns)) = grid.mover_filed(row) else { continue };
+                    let Some((filed, turns)) = grid.mover_filed(row) else {
+                        continue;
+                    };
                     let p = if turns { pad_turned } else { pad };
-                    let b = [filed[0] - p[0], filed[1] - p[1], filed[2] - p[2], filed[3] + p[0], filed[4] + p[1], filed[5] + p[2]];
+                    let b = [
+                        filed[0] - p[0],
+                        filed[1] - p[1],
+                        filed[2] - p[2],
+                        filed[3] + p[0],
+                        filed[4] + p[1],
+                        filed[5] + p[2],
+                    ];
                     if b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5] {
                         near_set.push(h);
                     }
@@ -429,7 +498,11 @@ impl Player {
                 near_set.push(h);
             }
         }
-        let near: Vec<Handle> = moving.iter().copied().filter(|h| near_set.contains(h)).collect();
+        let near: Vec<Handle> = moving
+            .iter()
+            .copied()
+            .filter(|h| near_set.contains(h))
+            .collect();
         let room = allowed - 1e-6 * py_max(py_max(x.abs(), y.abs()), z.abs());
         Some((Reach { x, y, z, room }, near))
     }
@@ -445,7 +518,13 @@ impl Player {
     }
 
     /// [`Player::update`] with `portal_holes=` and the mesh proxies.
-    pub fn update_with(&mut self, delta: f64, input: MoveInput, scene: &Scene<'_>, ex: &Extras<'_>) {
+    pub fn update_with(
+        &mut self,
+        delta: f64,
+        input: MoveInput,
+        scene: &Scene<'_>,
+        ex: &Extras<'_>,
+    ) {
         self.settle_view(delta);
         self.leave_void();
         let gravity = scene.gravity.unwrap_or(-SV_GRAVITY);
@@ -458,17 +537,25 @@ impl Player {
             Some(grid) => {
                 let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT);
                 let horizontal_accel = py_max(PM_ACCELERATE, PM_AIRACCELERATE) * max_wish_speed;
-                let pad_x = rd(self.velocity.x).abs() * delta + horizontal_accel * delta * delta + 32.0;
-                let pad_z = rd(self.velocity.z).abs() * delta + horizontal_accel * delta * delta + 32.0;
+                let pad_x =
+                    rd(self.velocity.x).abs() * delta + horizontal_accel * delta * delta + 32.0;
+                let pad_z =
+                    rd(self.velocity.z).abs() * delta + horizontal_accel * delta * delta + 32.0;
                 let max_vertical_impulse = py_max(JUMP_STRENGTH, WATERJUMP_MAX_BOOST);
-                let pad_y = (rd(self.velocity.y).abs() + max_vertical_impulse + gravity.abs() * delta) * delta + 32.0;
+                let pad_y =
+                    (rd(self.velocity.y).abs() + max_vertical_impulse + gravity.abs() * delta)
+                        * delta
+                        + 32.0;
                 let pad = v3(pad_x, pad_y, pad_z);
                 let lo = self.pos - self.half - pad;
                 let hi = self.pos + self.half + pad;
                 if let Some(w) = ex.meshes {
                     w.potential(lo, hi, &mut model_ids);
                 }
-                grid.get_potential_colliders(lo, hi).into_iter().map(|r| grid.collider(r)).collect()
+                grid.get_potential_colliders(lo, hi)
+                    .into_iter()
+                    .map(|r| grid.collider(r))
+                    .collect()
             }
             None => {
                 if let Some(w) = ex.meshes {
@@ -480,7 +567,13 @@ impl Player {
                         let h = store.handle(r);
                         let rec = &store.records[r];
                         let rt = scene.runtime.runtime(h);
-                        collider_from_record(h, rec, scene.solver, rt.as_ref(), classify::record_passes(rec))
+                        collider_from_record(
+                            h,
+                            rec,
+                            scene.solver,
+                            rt.as_ref(),
+                            classify::record_passes(rec),
+                        )
                     })
                     .collect()
             }
@@ -490,20 +583,28 @@ impl Player {
             None => Vec::new(),
         };
         let moving_handles = Self::canonical(scene.movers, scene.doors);
-        let full_moving: Vec<Collider> = moving_handles.iter().filter_map(|&h| Self::collider_of(scene, h)).collect();
+        let full_moving: Vec<Collider> = moving_handles
+            .iter()
+            .filter_map(|&h| Self::collider_of(scene, h))
+            .collect();
         let mut cover: Option<Reach> = None;
-        let mut g = if let (Some(grid), true) = (scene.grid, moving_handles.len() >= MOVER_NEAR_FROM) {
-            match self.near_movers(grid, &moving_handles) {
-                Some((reach, near)) => {
-                    cover = Some(reach);
-                    let near_c: Vec<Collider> = full_moving.iter().filter(|c| near.contains(&c.handle)).cloned().collect();
-                    Self::gather(&colliders, &near_c, scene, ex)
+        let mut g =
+            if let (Some(grid), true) = (scene.grid, moving_handles.len() >= MOVER_NEAR_FROM) {
+                match self.near_movers(grid, &moving_handles) {
+                    Some((reach, near)) => {
+                        cover = Some(reach);
+                        let near_c: Vec<Collider> = full_moving
+                            .iter()
+                            .filter(|c| near.contains(&c.handle))
+                            .cloned()
+                            .collect();
+                        Self::gather(&colliders, &near_c, scene, ex)
+                    }
+                    None => Self::gather(&colliders, &full_moving, scene, ex),
                 }
-                None => Self::gather(&colliders, &full_moving, scene, ex),
-            }
-        } else {
-            Self::gather(&colliders, &full_moving, scene, ex)
-        };
+            } else {
+                Self::gather(&colliders, &full_moving, scene, ex)
+            };
         let full = |cover: &mut Option<Reach>, g: &mut Gathered| {
             *cover = None;
             *g = Self::gather(&colliders, &full_moving, scene, ex);
@@ -511,7 +612,15 @@ impl Player {
 
         // --- water ---------------------------------------------------------
         let water: Vec<WaterView> = match scene.grid {
-            Some(grid) => grid.water().iter().map(|w| WaterView { bounds: w.bounds, hidden: w.hidden, tint: w.tint.clone() }).collect(),
+            Some(grid) => grid
+                .water()
+                .iter()
+                .map(|w| WaterView {
+                    bounds: w.bounds,
+                    hidden: w.hidden,
+                    tint: w.tint.clone(),
+                })
+                .collect(),
             None => {
                 let store = &scene.world.brushes;
                 (0..store.len())
@@ -520,11 +629,22 @@ impl Player {
                         let rec = &store.records[r];
                         let h = store.handle(r);
                         let rt = scene.runtime.runtime(h);
-                        let rt = if fio_geometry::placement::is_dynamic(rec) { rt } else { None };
+                        let rt = if fio_geometry::placement::is_dynamic(rec) {
+                            rt
+                        } else {
+                            None
+                        };
                         WaterView {
-                            bounds: fio_geometry::placement::world_bounds(rec, scene.solver, rt.as_ref()),
+                            bounds: fio_geometry::placement::world_bounds(
+                                rec,
+                                scene.solver,
+                                rt.as_ref(),
+                            ),
                             hidden: rec.get("hidden").is_some_and(fio_json::Value::truthy),
-                            tint: rec.get("water_tint").and_then(fio_json::Value::as_array).map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect()),
+                            tint: rec
+                                .get("water_tint")
+                                .and_then(fio_json::Value::as_array)
+                                .map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect()),
                         }
                     })
                     .collect()
@@ -554,14 +674,29 @@ impl Player {
         let wish = vmul(forward_vec, fmove * (self.pitch / 3.0).cos()) + vmul(right_vec, smove);
         let wish_len = glm_length(wish);
         let mut wish_speed = rd(wish_len);
-        let wish_dir = if wish_speed > 0.0 { vdiv(wish, wish_speed) } else { Vec3::ZERO };
-        wish_speed = py_min(wish_speed, if self.ducked { PM_DUCKSPEED } else { PM_MAXSPEED });
+        let wish_dir = if wish_speed > 0.0 {
+            vdiv(wish, wish_speed)
+        } else {
+            Vec3::ZERO
+        };
+        wish_speed = py_min(
+            wish_speed,
+            if self.ducked {
+                PM_DUCKSPEED
+            } else {
+                PM_MAXSPEED
+            },
+        );
 
         let swimming = self.swimming && self.physics_enabled;
 
         if !self.physics_enabled {
             self.jump_held = input.jump;
-            let mut target_speed = if input.crouch { py_min(wish_speed, PM_DUCKSPEED) } else { wish_speed };
+            let mut target_speed = if input.crouch {
+                py_min(wish_speed, PM_DUCKSPEED)
+            } else {
+                wish_speed
+            };
             if self.in_water {
                 target_speed *= WATER_WADE_SPEED_MULT;
             }
@@ -572,7 +707,13 @@ impl Player {
         }
 
         if let Some(c) = cover {
-            if self.ducked && !c.holds(rd(self.pos.x), rd(self.pos.y) + self.duck_drop(), rd(self.pos.z)) {
+            if self.ducked
+                && !c.holds(
+                    rd(self.pos.x),
+                    rd(self.pos.y) + self.duck_drop(),
+                    rd(self.pos.z),
+                )
+            {
                 full(&mut cover, &mut g);
             }
         }
@@ -625,13 +766,21 @@ impl Player {
         let sweep_start = self.pos;
 
         if let Some(c) = cover {
-            if !c.holds(rd(self.pos.x) + rd(self.velocity.x) * delta, rd(self.pos.y), rd(self.pos.z)) {
+            if !c.holds(
+                rd(self.pos.x) + rd(self.velocity.x) * delta,
+                rd(self.pos.y),
+                rd(self.pos.z),
+            ) {
                 full(&mut cover, &mut g);
             }
         }
         self.move_with_collision(delta, &g.aabb, Axis::X);
         if let Some(c) = cover {
-            if !c.holds(rd(self.pos.x), rd(self.pos.y), rd(self.pos.z) + rd(self.velocity.z) * delta) {
+            if !c.holds(
+                rd(self.pos.x),
+                rd(self.pos.y),
+                rd(self.pos.z) + rd(self.velocity.z) * delta,
+            ) {
                 full(&mut cover, &mut g);
             }
         }
@@ -664,7 +813,14 @@ impl Player {
         }
 
         let terrain = scene.terrain;
-        if self.resolve_mesh_capsule(&g.mesh, &models, cover.as_ref(), &g.aabb, terrain, sweep_start) {
+        if self.resolve_mesh_capsule(
+            &g.mesh,
+            &models,
+            cover.as_ref(),
+            &g.aabb,
+            terrain,
+            sweep_start,
+        ) {
             full(&mut cover, &mut g);
             self.resolve_mesh_capsule(&g.mesh, &models, None, &g.aabb, terrain, sweep_start);
         }
@@ -683,7 +839,11 @@ impl Player {
 
         if self.on_ground && !was_on_ground && fall_speed < PM_LAND_SPEED {
             self.landing = true;
-            self.pm_time = if fall_speed < PM_HARD_LAND_SPEED { PM_HARD_LAND_TIME } else { PM_LAND_TIME };
+            self.pm_time = if fall_speed < PM_HARD_LAND_SPEED {
+                PM_HARD_LAND_TIME
+            } else {
+                PM_LAND_TIME
+            };
         }
 
         self.leave_void();
@@ -792,7 +952,11 @@ impl Player {
 
     fn apply_swim_physics(&mut self, delta: f64, input: MoveInput, right_vec: Vec3) {
         let cos_p = self.pitch.cos();
-        let swim_fwd = v3(self.angle.sin() * cos_p, self.pitch.sin(), self.angle.cos() * cos_p);
+        let swim_fwd = v3(
+            self.angle.sin() * cos_p,
+            self.pitch.sin(),
+            self.angle.cos() * cos_p,
+        );
         let mut wish = vmul(swim_fwd, rd(input.z)) + vmul(right_vec, rd(input.x));
         if rd(glm_length(wish)) > 0.1 {
             wish = glm_normalize(wish);
@@ -825,7 +989,11 @@ impl Player {
 
     fn apply_zero_g_physics(&mut self, delta: f64, input: MoveInput, right_vec: Vec3) {
         let cos_p = self.pitch.cos();
-        let fwd = v3(self.angle.sin() * cos_p, self.pitch.sin(), self.angle.cos() * cos_p);
+        let fwd = v3(
+            self.angle.sin() * cos_p,
+            self.pitch.sin(),
+            self.angle.cos() * cos_p,
+        );
         let mut wish = vmul(fwd, rd(input.z)) + vmul(right_vec, rd(input.x));
         if input.jump {
             wish.y = st(rd(wish.y) + 1.0);
@@ -837,7 +1005,11 @@ impl Player {
         if length > 1.0 {
             wish = vdiv(wish, length);
         }
-        let thrust = if self.on_ground { ZERO_G_PUSH } else { ZERO_G_THRUST };
+        let thrust = if self.on_ground {
+            ZERO_G_PUSH
+        } else {
+            ZERO_G_THRUST
+        };
         self.velocity += vmul(wish, thrust * delta);
         let speed = rd(glm_length(self.velocity));
         if speed > ZERO_G_MAX_SPEED {
@@ -867,7 +1039,11 @@ impl Player {
                     continue;
                 }
                 let (top, bottom) = (b[4], b[1]);
-                if bottom > feet_y + 8.0 || top <= feet_y + 4.0 || top > feet_y + WATERJUMP_MAX_CLIMB || top > surface_y + WATERJUMP_EDGE_ABOVE_SURFACE {
+                if bottom > feet_y + 8.0
+                    || top <= feet_y + 4.0
+                    || top > feet_y + WATERJUMP_MAX_CLIMB
+                    || top > surface_y + WATERJUMP_EDGE_ABOVE_SURFACE
+                {
                     continue;
                 }
                 if ledge_top.map_or(true, |l| top > l) {
@@ -877,13 +1053,21 @@ impl Player {
             let Some(ledge_top) = ledge_top else { continue };
             let blocked = aabb.iter().any(|c| {
                 let b = &c.bounds;
-                b[0] <= px && px <= b[3] && b[2] <= pz && pz <= b[5] && b[4] > ledge_top + 4.0 && b[1] < ledge_top + self.height
+                b[0] <= px
+                    && px <= b[3]
+                    && b[2] <= pz
+                    && pz <= b[5]
+                    && b[4] > ledge_top + 4.0
+                    && b[1] < ledge_top + self.height
             });
             if blocked {
                 continue;
             }
             let rise = (ledge_top - feet_y) + 12.0;
-            self.velocity.y = st(py_min((2.0 * self.gravity.abs() * rise).sqrt(), WATERJUMP_MAX_BOOST));
+            self.velocity.y = st(py_min(
+                (2.0 * self.gravity.abs() * rise).sqrt(),
+                WATERJUMP_MAX_BOOST,
+            ));
             self.waterjump_timer = 0.6;
             self.waterjump_cooldown = 0.7;
             return;
@@ -937,7 +1121,9 @@ impl Player {
                 step_top = Some(top);
             }
         }
-        let Some(step_top) = step_top else { return false };
+        let Some(step_top) = step_top else {
+            return false;
+        };
         let lifted_y = step_top + rd(half.y) + 0.001;
         let l_lo = Vec3::new(lo.x, st(lifted_y - rd(half.y)), lo.z);
         let l_hi = Vec3::new(hi.x, st(lifted_y + rd(half.y)), hi.z);
@@ -950,20 +1136,34 @@ impl Player {
 
     /// `_resolve_collision(brushes, axis, delta, cover=cover)`: push out of
     /// each overlapping box on one axis; `true` when a push left the cover.
-    fn resolve_collision(&mut self, aabb: &[Collider], axis: Axis, _delta: f64, cover: Option<&Reach>) -> bool {
+    fn resolve_collision(
+        &mut self,
+        aabb: &[Collider],
+        axis: Axis,
+        _delta: f64,
+        cover: Option<&Reach>,
+    ) -> bool {
         for c in aabb {
             let half = self.half;
             let (lo, hi) = (self.pos - half, self.pos + half);
             let b = &c.aabb;
-            let (lx, ly, lz, hx, hy, hz) = (rd(lo.x), rd(lo.y), rd(lo.z), rd(hi.x), rd(hi.y), rd(hi.z));
+            let (lx, ly, lz, hx, hy, hz) =
+                (rd(lo.x), rd(lo.y), rd(lo.z), rd(hi.x), rd(hi.y), rd(hi.z));
             match axis {
                 Axis::X | Axis::Z => {
-                    if !(lx < b[3] && hx > b[0] && ly < b[4] && hy > b[1] && lz < b[5] && hz > b[2]) {
+                    if !(lx < b[3] && hx > b[0] && ly < b[4] && hy > b[1] && lz < b[5] && hz > b[2])
+                    {
                         continue;
                     }
                 }
                 Axis::Y => {
-                    if hx <= b[0] || lx >= b[3] || hz <= b[2] || lz >= b[5] || hy < b[1] || ly > b[4] {
+                    if hx <= b[0]
+                        || lx >= b[3]
+                        || hz <= b[2]
+                        || lz >= b[5]
+                        || hy < b[1]
+                        || ly > b[4]
+                    {
                         continue;
                     }
                 }
@@ -971,12 +1171,20 @@ impl Player {
             match axis {
                 Axis::X => {
                     let (d1, d2) = (hx - b[0], b[3] - lx);
-                    self.pos.x = if d1 < d2 { st(rd(self.pos.x) - (d1 + 0.001)) } else { st(rd(self.pos.x) + (d2 + 0.001)) };
+                    self.pos.x = if d1 < d2 {
+                        st(rd(self.pos.x) - (d1 + 0.001))
+                    } else {
+                        st(rd(self.pos.x) + (d2 + 0.001))
+                    };
                     self.velocity.x = 0.0;
                 }
                 Axis::Z => {
                     let (d1, d2) = (hz - b[2], b[5] - lz);
-                    self.pos.z = if d1 < d2 { st(rd(self.pos.z) - (d1 + 0.001)) } else { st(rd(self.pos.z) + (d2 + 0.001)) };
+                    self.pos.z = if d1 < d2 {
+                        st(rd(self.pos.z) - (d1 + 0.001))
+                    } else {
+                        st(rd(self.pos.z) + (d2 + 0.001))
+                    };
                     self.velocity.z = 0.0;
                 }
                 Axis::Y => {
@@ -1033,9 +1241,11 @@ impl Player {
             return t;
         }
         let t = match &entry.shape.frame {
-            Some(f) if f.r.is_some() => {
-                [f.dir_to_shape(offsets[0][0], offsets[0][1], offsets[0][2]), f.dir_to_shape(offsets[1][0], offsets[1][1], offsets[1][2]), f.dir_to_shape(offsets[2][0], offsets[2][1], offsets[2][2])]
-            }
+            Some(f) if f.r.is_some() => [
+                f.dir_to_shape(offsets[0][0], offsets[0][1], offsets[0][2]),
+                f.dir_to_shape(offsets[1][0], offsets[1][1], offsets[1][2]),
+                f.dir_to_shape(offsets[2][0], offsets[2][1], offsets[2][2]),
+            ],
             _ => *offsets,
         };
         entry.turned = Some(t);
@@ -1048,14 +1258,24 @@ impl Player {
     /// few times, settle all three constraint kinds together, then publish
     /// ground state. `true` when a push left the cover (entry state
     /// restored): the caller retries on every mover.
-    fn resolve_mesh_capsule(&mut self, mesh: &[Collider], models: &[&MeshProxy], cover: Option<&Reach>, aabb: &[Collider], terrain: Option<&dyn Terrain>, sweep_start: Vec3) -> bool {
+    fn resolve_mesh_capsule(
+        &mut self,
+        mesh: &[Collider],
+        models: &[&MeshProxy],
+        cover: Option<&Reach>,
+        aabb: &[Collider],
+        terrain: Option<&dyn Terrain>,
+        sweep_start: Vec3,
+    ) -> bool {
         if mesh.is_empty() && models.is_empty() {
             return false;
         }
         let (offsets, radius) = self.capsule();
         let mut shapes: Vec<ShapeEntry<'_>> = Vec::new();
         for c in mesh {
-            let Some(sh) = c.shape.as_deref() else { continue };
+            let Some(sh) = c.shape.as_deref() else {
+                continue;
+            };
             if sh.planes.is_empty() {
                 continue;
             }
@@ -1064,7 +1284,11 @@ impl Player {
                 Some(f) if f.r.is_none() => Some(offsets),
                 _ => None,
             };
-            shapes.push(ShapeEntry { handle: c.handle, shape: sh, turned });
+            shapes.push(ShapeEntry {
+                handle: c.handle,
+                shape: sh,
+                turned,
+            });
         }
         let entry = (self.pos, self.velocity, self.on_ground, self.ground_object);
         let restore = |p: &mut Player| {
@@ -1101,22 +1325,27 @@ impl Player {
             for _ in 0..8 {
                 let before = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
                 if self.resolve_model_triangle_meshes(models, &offsets, radius, cover, start)
-                    || (!shapes.is_empty() && self.convex_relax(&mut shapes, &offsets, radius, cover))
+                    || (!shapes.is_empty()
+                        && self.convex_relax(&mut shapes, &offsets, radius, cover))
                     || (!aabb.is_empty() && self.push_out_of_boxes(aabb, cover))
                 {
                     restore(self);
                     return true;
                 }
                 let after = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
-                let moved = (0.0 + (after[0] - before[0]) * (after[0] - before[0])) + (after[1] - before[1]) * (after[1] - before[1]) + (after[2] - before[2]) * (after[2] - before[2]);
+                let moved = (0.0 + (after[0] - before[0]) * (after[0] - before[0]))
+                    + (after[1] - before[1]) * (after[1] - before[1])
+                    + (after[2] - before[2]) * (after[2] - before[2]);
                 if moved <= 1e-8 {
                     break;
                 }
             }
-            let unresolved = self.model_mesh_max_penetration(models, &offsets, radius) > 1e-4 || self.convex_max_penetration(&mut shapes, &offsets, radius) > 1e-4 || {
-                let (lo, hi) = (self.pos - self.half, self.pos + self.half);
-                aabb.iter().any(|c| !Self::has_headroom(c, lo, hi))
-            };
+            let unresolved = self.model_mesh_max_penetration(models, &offsets, radius) > 1e-4
+                || self.convex_max_penetration(&mut shapes, &offsets, radius) > 1e-4
+                || {
+                    let (lo, hi) = (self.pos - self.half, self.pos + self.half);
+                    aabb.iter().any(|c| !Self::has_headroom(c, lo, hi))
+                };
             if unresolved {
                 // rollback_unresolved(): never publish a penetrated endpoint.
                 self.pos = v3(sweep_start[0], sweep_start[1], sweep_start[2]);
@@ -1135,7 +1364,13 @@ impl Player {
     /// deepest overlap, then the contact state applied to velocity and
     /// ground flags. `true` when a push left the cover; the caller restores
     /// its entry state.
-    fn convex_relax(&mut self, shapes: &mut [ShapeEntry<'_>], offsets: &[[f64; 3]; 3], radius: f64, cover: Option<&Reach>) -> bool {
+    fn convex_relax(
+        &mut self,
+        shapes: &mut [ShapeEntry<'_>],
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+        cover: Option<&Reach>,
+    ) -> bool {
         let mut ground_normal: Option<[f64; 3]> = None;
         let mut ground_brush: Option<Handle> = None;
         let mut wall_normal: Option<[f64; 3]> = None;
@@ -1170,8 +1405,18 @@ impl Player {
                             }
                         }
                         Some(f) => {
-                            let (ex, ey, ez) = if f.r.is_none() { (hx + radius, hy + radius, hz + radius) } else { (reach + radius, reach + radius, reach + radius) };
-                            if px < mn[0] - ex || px > mx[0] + ex || py < mn[1] - ey || py > mx[1] + ey || pz < mn[2] - ez || pz > mx[2] + ez {
+                            let (ex, ey, ez) = if f.r.is_none() {
+                                (hx + radius, hy + radius, hz + radius)
+                            } else {
+                                (reach + radius, reach + radius, reach + radius)
+                            };
+                            if px < mn[0] - ex
+                                || px > mx[0] + ex
+                                || py < mn[1] - ey
+                                || py > mx[1] + ey
+                                || pz < mn[2] - ez
+                                || pz > mx[2] + ez
+                            {
                                 continue;
                             }
                         }
@@ -1194,7 +1439,9 @@ impl Player {
                             best_n = Some([p[0], p[1], p[2]]);
                         }
                     }
-                    let Some(mut n) = best_n.filter(|_| !separated) else { continue };
+                    let Some(mut n) = best_n.filter(|_| !separated) else {
+                        continue;
+                    };
                     let pen = radius - best_sd;
                     if pen > deepest {
                         if let Some(f) = sh.frame.as_ref().filter(|f| f.r.is_some()) {
@@ -1250,14 +1497,23 @@ impl Player {
             if (feet_y - b[4]).abs() > 0.25 {
                 continue;
             }
-            if px + rd(half.x) > b[0] && px - rd(half.x) < b[3] && pz + rd(half.z) > b[2] && pz - rd(half.z) < b[5] {
+            if px + rd(half.x) > b[0]
+                && px - rd(half.x) < b[3]
+                && pz + rd(half.z) > b[2]
+                && pz - rd(half.z) < b[5]
+            {
                 return Some(c.handle);
             }
         }
         None
     }
 
-    fn find_convex_support(&self, shapes: &mut [ShapeEntry<'_>], offsets: &[[f64; 3]; 3], radius: f64) -> Option<(Handle, [f64; 3])> {
+    fn find_convex_support(
+        &self,
+        shapes: &mut [ShapeEntry<'_>],
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+    ) -> Option<(Handle, [f64; 3])> {
         for i in 0..shapes.len() {
             let sh = shapes[i].shape;
             if sh.planes.is_empty() {
@@ -1282,7 +1538,10 @@ impl Player {
                     normal_y = n[1];
                 }
             }
-            if (best_sd - radius).abs() <= 0.25 && best_sd <= radius + 0.25 && normal_y >= PM_GROUND_NORMAL {
+            if (best_sd - radius).abs() <= 0.25
+                && best_sd <= radius + 0.25
+                && normal_y >= PM_GROUND_NORMAL
+            {
                 return normal.map(|n| (shapes[i].handle, n));
             }
         }
@@ -1291,7 +1550,15 @@ impl Player {
 
     /// `_apply_final_ground_state`: grounded only while velocity is not
     /// leaving the support, measured along its normal.
-    fn apply_final_ground_state(&mut self, models: &[&MeshProxy], shapes: &mut [ShapeEntry<'_>], aabb: &[Collider], offsets: &[[f64; 3]; 3], radius: f64, terrain: Option<&dyn Terrain>) {
+    fn apply_final_ground_state(
+        &mut self,
+        models: &[&MeshProxy],
+        shapes: &mut [ShapeEntry<'_>],
+        aabb: &[Collider],
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+        terrain: Option<&dyn Terrain>,
+    ) {
         self.on_ground = false;
         self.ground_object = None;
         let mut support: Option<(Ground, [f64; 3])> = None;
@@ -1314,7 +1581,12 @@ impl Player {
                 if let Some(h) = t.height_at(x, z) {
                     if ((rd(self.pos.y) - rd(self.half.y)) - h).abs() <= 0.25 {
                         let step = 1.0;
-                        let n = match (t.height_at(x - step, z), t.height_at(x + step, z), t.height_at(x, z - step), t.height_at(x, z + step)) {
+                        let n = match (
+                            t.height_at(x - step, z),
+                            t.height_at(x + step, z),
+                            t.height_at(x, z - step),
+                            t.height_at(x, z + step),
+                        ) {
                             (Some(l), Some(r), Some(b), Some(f)) => {
                                 let nx = (l - r) / (2.0 * step);
                                 let nz = (b - f) / (2.0 * step);
@@ -1329,7 +1601,8 @@ impl Player {
             }
         }
         let Some((ground, n)) = support else { return };
-        let normal_speed = rd(self.velocity.x) * n[0] + rd(self.velocity.y) * n[1] + rd(self.velocity.z) * n[2];
+        let normal_speed =
+            rd(self.velocity.x) * n[0] + rd(self.velocity.y) * n[1] + rd(self.velocity.z) * n[2];
         if normal_speed > 1e-3 {
             return;
         }

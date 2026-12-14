@@ -7,6 +7,7 @@ on:
       - "maps/**"
       - "assets/**"
       - "plugins/**"
+      - "cutscenes/**"
       - ".github/workflows/rust-workspace.yml"
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - "maps/**"
       - "assets/**"
       - "plugins/**"
+      - "cutscenes/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
 
@@ -38,6 +40,7 @@ jobs:
             maps
             assets
             plugins
+            cutscenes
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust

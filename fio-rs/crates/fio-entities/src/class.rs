@@ -164,7 +164,11 @@ pub struct EntityContext {
 
 impl EntityContext {
     pub fn new(ids: Box<dyn IdGen>) -> Self {
-        Self { namer: Namer::new(), ids, stores: StoreRegistry::new() }
+        Self {
+            namer: Namer::new(),
+            ids,
+            stores: StoreRegistry::new(),
+        }
     }
     /// Deterministic ids (see [`SequentialIds`]).
     pub fn deterministic() -> Self {
@@ -174,7 +178,10 @@ impl EntityContext {
 
 impl fmt::Debug for EntityContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EntityContext").field("namer", &self.namer).field("stores", &self.stores).finish()
+        f.debug_struct("EntityContext")
+            .field("namer", &self.namer)
+            .field("stores", &self.stores)
+            .finish()
     }
 }
 
@@ -268,7 +275,10 @@ pub fn heal_legacy_strings(defaults: &Map, props: &Map) -> (Map, Vec<(String, Va
     for (k, v) in props.iter() {
         let mut v = v.clone();
         if let Value::Str(s) = &v {
-            if defaults.get(k).is_some_and(|d| !matches!(d, Value::Null | Value::Str(_))) {
+            if defaults
+                .get(k)
+                .is_some_and(|d| !matches!(d, Value::Null | Value::Str(_)))
+            {
                 match heal_string(s) {
                     Healed::Unchanged => {}
                     Healed::Value(x) => v = x,
@@ -288,7 +298,11 @@ pub fn heal_legacy_strings(defaults: &Map, props: &Map) -> (Map, Vec<(String, Va
 /// anything else must index as three floats. `None` is `[0, 0, 0]`.
 pub fn normalise_pos(pos: Option<&Value>) -> Result<Value, ThingError> {
     match pos {
-        None | Some(Value::Null) => Ok(Value::Array(vec![Value::Int(0), Value::Int(0), Value::Int(0)])),
+        None | Some(Value::Null) => Ok(Value::Array(vec![
+            Value::Int(0),
+            Value::Int(0),
+            Value::Int(0),
+        ])),
         Some(Value::Array(_)) => Ok(pos.unwrap().clone()),
         Some(Value::Str(s)) => {
             let chars: Vec<char> = s.chars().take(3).collect();
@@ -298,7 +312,8 @@ pub fn normalise_pos(pos: Option<&Value>) -> Result<Value, ThingError> {
             let mut out = Vec::new();
             for c in chars {
                 out.push(Value::Float(
-                    py_float_from_str(&c.to_string()).ok_or_else(|| ThingError::BadPos(pos.unwrap().clone()))?,
+                    py_float_from_str(&c.to_string())
+                        .ok_or_else(|| ThingError::BadPos(pos.unwrap().clone()))?,
                 ));
             }
             Ok(Value::Array(out))
@@ -360,7 +375,10 @@ impl Registry {
         for c in crate::core_types::core_classes() {
             r.register(c).expect("core class registers");
         }
-        r.entity_types = crate::core_types::ENTITY_TYPES.iter().map(|s| s.to_string()).collect();
+        r.entity_types = crate::core_types::ENTITY_TYPES
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         r.categories = crate::core_types::ENTITY_CATEGORIES
             .iter()
             .map(|(c, names)| (c.to_string(), names.iter().map(|s| s.to_string()).collect()))
@@ -368,7 +386,8 @@ impl Registry {
         // World streaming's switch entity: core here (Python registers it
         // from a plugin, after the core classes -- the same place in
         // `ENTITY_TYPES` and `ENTITY_CATEGORIES`).
-        r.register(crate::core_types::streaming_switch_class()).expect("BigWorld registers");
+        r.register(crate::core_types::streaming_switch_class())
+            .expect("BigWorld registers");
         r
     }
 
@@ -382,7 +401,10 @@ impl Registry {
         let parent = match &class.parent {
             None if self.classes.is_empty() => None,
             None => return Err(ThingError::Register("only the root has no parent".into())),
-            Some(p) => Some(self.get(p).ok_or_else(|| ThingError::Register(format!("unknown parent {p}")))?),
+            Some(p) => Some(
+                self.get(p)
+                    .ok_or_else(|| ThingError::Register(format!("unknown parent {p}")))?,
+            ),
         };
         let token = class
             .map_type
@@ -398,13 +420,31 @@ impl Registry {
                 None
             })
             .unwrap_or_else(|| class.name.to_lowercase());
-        let provisional = Arc::new(ClassInfo { class: class.clone(), parent: parent.clone(), token: token.clone(), defaults: Map::new() });
+        let provisional = Arc::new(ClassInfo {
+            class: class.clone(),
+            parent: parent.clone(),
+            token: token.clone(),
+            defaults: Map::new(),
+        });
         let mut probe_cx = EntityContext::deterministic();
         let mut probe_props = Map::new();
         probe_props.insert("name", "\0probe".into());
         probe_props.insert("id", "\0probe".into());
-        let probe = self.run_init(&provisional, Value::Array(vec![0.0.into(), 0.0.into(), 0.0.into()]), probe_props, Vec::new(), None, false, &mut probe_cx);
-        let info = Arc::new(ClassInfo { class: class.clone(), parent, token, defaults: probe.props });
+        let probe = self.run_init(
+            &provisional,
+            Value::Array(vec![0.0.into(), 0.0.into(), 0.0.into()]),
+            probe_props,
+            Vec::new(),
+            None,
+            false,
+            &mut probe_cx,
+        );
+        let info = Arc::new(ClassInfo {
+            class: class.clone(),
+            parent,
+            token,
+            defaults: probe.props,
+        });
 
         let idx = self.classes.len();
         self.classes.push(info.clone());
@@ -420,7 +460,9 @@ impl Registry {
                         names.push(class.name.clone());
                     }
                 }
-                None => self.categories.push((cat.clone(), vec![class.name.clone()])),
+                None => self
+                    .categories
+                    .push((cat.clone(), vec![class.name.clone()])),
             }
         }
         self.rebuild_match_order();
@@ -462,7 +504,11 @@ impl Registry {
 
     /// The class `from_dict` resolves `token` to (already normalised).
     pub fn resolve_token(&self, token: &str) -> Option<Arc<ClassInfo>> {
-        self.match_order.iter().map(|&i| &self.classes[i]).find(|c| c.token == token).cloned()
+        self.match_order
+            .iter()
+            .map(|&i| &self.classes[i])
+            .find(|c| c.token == token)
+            .cloned()
     }
 
     /// `_class_defaults(cls)`.
@@ -472,8 +518,15 @@ impl Registry {
 
     /// `update_all_counters_from_entities`: names are every brush's and
     /// thing's `name`.
-    pub fn update_counters<'a>(&self, namer: &mut Namer, names: impl IntoIterator<Item = &'a Value>) {
-        namer.update_from_names(names, self.classes.iter().skip(1).map(|c| c.class.name.as_str()));
+    pub fn update_counters<'a>(
+        &self,
+        namer: &mut Namer,
+        names: impl IntoIterator<Item = &'a Value>,
+    ) {
+        namer.update_from_names(
+            names,
+            self.classes.iter().skip(1).map(|c| c.class.name.as_str()),
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -504,7 +557,15 @@ impl Registry {
     }
 
     fn finish(ctor: Ctor<'_>) -> (Thing, Option<Value>) {
-        let Ctor { class, pos, mut props, unresolved_record, runtime_data, tuples, .. } = ctor;
+        let Ctor {
+            class,
+            pos,
+            mut props,
+            unresolved_record,
+            runtime_data,
+            tuples,
+            ..
+        } = ctor;
         let raw_io = props.remove("_io_connections");
         (
             Thing {
@@ -533,7 +594,9 @@ impl Registry {
         let mut adopted = false;
         if let Some(adopt) = class.class.adopt {
             if let Some(other) = adopt(&props) {
-                class = self.get(other).ok_or_else(|| ThingError::UnknownClass(other.into()))?;
+                class = self
+                    .get(other)
+                    .ok_or_else(|| ThingError::UnknownClass(other.into()))?;
                 adopted = true;
             }
         }
@@ -542,20 +605,45 @@ impl Registry {
     }
 
     /// `cls(pos=pos, properties=properties)` for the class named `name`.
-    pub fn construct(&self, name: &str, pos: Option<&Value>, properties: Option<Map>, cx: &mut EntityContext) -> Result<Thing, ThingError> {
-        let class = self.get(name).ok_or_else(|| ThingError::UnknownClass(name.into()))?;
+    pub fn construct(
+        &self,
+        name: &str,
+        pos: Option<&Value>,
+        properties: Option<Map>,
+        cx: &mut EntityContext,
+    ) -> Result<Thing, ThingError> {
+        let class = self
+            .get(name)
+            .ok_or_else(|| ThingError::UnknownClass(name.into()))?;
         let pos = normalise_pos(pos)?;
         if class.class.name == crate::core_types::UNRESOLVED {
             return self.unresolved(&Map::new(), properties.unwrap_or_default(), Some(pos), cx);
         }
-        let (thing, raw_io) = self.build(&class, pos, properties.unwrap_or_default(), Vec::new(), cx)?;
+        let (thing, raw_io) =
+            self.build(&class, pos, properties.unwrap_or_default(), Vec::new(), cx)?;
         check_raw_io(raw_io)?;
         Ok(thing)
     }
 
-    fn unresolved(&self, record: &Map, props: Map, pos: Option<Value>, cx: &mut EntityContext) -> Result<Thing, ThingError> {
-        let class = self.get(crate::core_types::UNRESOLVED).ok_or_else(|| ThingError::UnknownClass(crate::core_types::UNRESOLVED.into()))?;
-        let ctor = self.run_init(&class, pos.unwrap_or(Value::Null), props, Vec::new(), Some(record.clone()), false, cx);
+    fn unresolved(
+        &self,
+        record: &Map,
+        props: Map,
+        pos: Option<Value>,
+        cx: &mut EntityContext,
+    ) -> Result<Thing, ThingError> {
+        let class = self
+            .get(crate::core_types::UNRESOLVED)
+            .ok_or_else(|| ThingError::UnknownClass(crate::core_types::UNRESOLVED.into()))?;
+        let ctor = self.run_init(
+            &class,
+            pos.unwrap_or(Value::Null),
+            props,
+            Vec::new(),
+            Some(record.clone()),
+            false,
+            cx,
+        );
         let (thing, _raw) = Self::finish(ctor);
         match &thing.pos {
             Value::Array(items) if items.iter().all(|v| py_float(v).is_some()) => Ok(thing),
@@ -566,7 +654,11 @@ impl Registry {
     /// `Thing.from_dict(data)`: `Ok(None)` for a record with no type (skipped,
     /// not preserved); an [`UnresolvedThing`](crate::core_types::UNRESOLVED) for a
     /// type no registered class has.
-    pub fn from_dict(&self, data: &Value, cx: &mut EntityContext) -> Result<Option<Thing>, ThingError> {
+    pub fn from_dict(
+        &self,
+        data: &Value,
+        cx: &mut EntityContext,
+    ) -> Result<Option<Thing>, ThingError> {
         let m = data.as_object().ok_or(ThingError::NotAnObject)?;
         let Some(thing_type) = m.get("type").filter(|t| t.truthy()) else {
             return Ok(None);
@@ -574,7 +666,11 @@ impl Registry {
         let Value::Str(ty) = thing_type else {
             return Err(ThingError::TypeNotString(thing_type.clone()));
         };
-        let mut props = m.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut props = m
+            .get("properties")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         let mut token = ty.replace('_', "").to_lowercase();
         let legacy_model = token == "model";
         if legacy_model {
@@ -589,7 +685,13 @@ impl Registry {
                 *t = crate::core_types::STREAMING_SWITCH_TOKEN.into();
             }
         }
-        let matched = self.resolve_token(&token).or_else(|| if ty == "thing" { Some(self.classes[0].clone()) } else { None });
+        let matched = self.resolve_token(&token).or_else(|| {
+            if ty == "thing" {
+                Some(self.classes[0].clone())
+            } else {
+                None
+            }
+        });
         let Some(class) = matched else {
             return self.unresolved(m, Map::new(), None, cx).map(Some);
         };
@@ -602,7 +704,9 @@ impl Registry {
                 thing.io_connections = items
                     .iter()
                     .enumerate()
-                    .map(|(i, d)| OutputConnection::from_value(d).map_err(|e| ThingError::BadConnection(i, e)))
+                    .map(|(i, d)| {
+                        OutputConnection::from_value(d).map_err(|e| ThingError::BadConnection(i, e))
+                    })
                     .collect::<Result<_, _>>()?;
             }
             Some(other) => return Err(ThingError::BadIoList(other.clone())),

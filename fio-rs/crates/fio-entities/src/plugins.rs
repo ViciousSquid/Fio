@@ -45,7 +45,11 @@ fn deathmatch_flag_init(c: &mut Ctor<'_>) {
     c.super_init();
     c.set("type", s("deathmatchflag"));
     c.setdefault("team", s("red"));
-    let file = if c.get("team").and_then(Value::as_str) == Some("blue") { "blue_flag.png" } else { "red_flag.png" };
+    let file = if c.get("team").and_then(Value::as_str) == Some("blue") {
+        "blue_flag.png"
+    } else {
+        "red_flag.png"
+    };
     // str(Path(__file__).parent / 'sprites' / filename): native separators.
     let sprite = std::path::Path::new(&c.env.plugin_dir)
         .join("deathmatch")
@@ -87,8 +91,13 @@ pub fn deathmatch_classes() -> Vec<EntityClass> {
             ]),
         )
         .placeable(cat),
-        EntityClass::declarative("DeathmatchSpawn", "Thing", Some("deathmatchspawn"), m(vec![("angle", f(0.0)), ("team", s("any"))]))
-            .placeable(cat),
+        EntityClass::declarative(
+            "DeathmatchSpawn",
+            "Thing",
+            Some("deathmatchspawn"),
+            m(vec![("angle", f(0.0)), ("team", s("any"))]),
+        )
+        .placeable(cat),
         EntityClass::declarative(
             "DeathmatchNode",
             "Thing",
@@ -129,7 +138,12 @@ pub fn tidy_classes() -> Vec<EntityClass> {
             "TidyGoal",
             "Thing",
             Some("tidygoal"),
-            m(vec![("target", s("all")), ("category", s("any")), ("show_hud", b(true)), ("disabled", b(false))]),
+            m(vec![
+                ("target", s("all")),
+                ("category", s("any")),
+                ("show_hud", b(true)),
+                ("disabled", b(false)),
+            ]),
         )
         .placeable(cat),
     ]

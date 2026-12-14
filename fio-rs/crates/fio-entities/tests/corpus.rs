@@ -13,12 +13,19 @@ fn root() -> PathBuf {
 }
 
 fn maps() -> Vec<(String, Value)> {
-    let Ok(rd) = std::fs::read_dir(root().join("maps")) else { return vec![] };
+    let Ok(rd) = std::fs::read_dir(root().join("maps")) else {
+        return vec![];
+    };
     let mut out: Vec<(String, Value)> = rd
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
-        .map(|p| (p.file_name().unwrap().to_string_lossy().to_string(), parse_bytes(&std::fs::read(&p).unwrap()).unwrap()))
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().to_string(),
+                parse_bytes(&std::fs::read(&p).unwrap()).unwrap(),
+            )
+        })
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -34,8 +41,17 @@ fn shipped_maps_with_plugins_resolve_everything() {
     let mut plugin_things = 0;
     for (name, map) in &maps {
         let mut cx = EntityContext::deterministic();
-        for (i, rec) in map.get("things").and_then(Value::as_array).cloned().unwrap_or_default().iter().enumerate() {
-            let Some(t) = registry.from_dict(rec, &mut cx).unwrap() else { continue };
+        for (i, rec) in map
+            .get("things")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+        {
+            let Some(t) = registry.from_dict(rec, &mut cx).unwrap() else {
+                continue;
+            };
             assert_ne!(t.class_name(), "UnresolvedThing", "{name}[{i}]");
             // The streaming switch: Python's plugin class `BigWorldSettings`,
             // this engine's core `BigWorld` (the one deliberate type-name
@@ -45,9 +61,22 @@ fn shipped_maps_with_plugins_resolve_everything() {
             if t.class_name() == "BigWorld" {
                 plugin_things += 1;
                 let out = t.to_dict();
-                assert_eq!(out.get("type").and_then(Value::as_str), Some("bigworld"), "{name}[{i}]");
-                assert_eq!(props(&out).and_then(|p| p.get("type")).and_then(Value::as_str), Some("bigworld"));
-                let again = registry.from_dict(&out, &mut cx).unwrap().unwrap().to_dict();
+                assert_eq!(
+                    out.get("type").and_then(Value::as_str),
+                    Some("bigworld"),
+                    "{name}[{i}]"
+                );
+                assert_eq!(
+                    props(&out)
+                        .and_then(|p| p.get("type"))
+                        .and_then(Value::as_str),
+                    Some("bigworld")
+                );
+                let again = registry
+                    .from_dict(&out, &mut cx)
+                    .unwrap()
+                    .unwrap()
+                    .to_dict();
                 assert_eq!(dumps_compact(&again), dumps_compact(&out));
             }
         }
@@ -71,11 +100,17 @@ fn shipped_map_things_round_trip() {
     let mut by_class: std::collections::BTreeMap<String, usize> = Default::default();
     for (name, map) in &maps {
         let mut cx = EntityContext::deterministic();
-        let records = map.get("things").and_then(Value::as_array).cloned().unwrap_or_default();
+        let records = map
+            .get("things")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         for (i, rec) in records.iter().enumerate() {
             let at = format!("{name} things[{i}]");
             total += 1;
-            let thing = registry.from_dict(rec, &mut cx).unwrap_or_else(|e| panic!("{at}: {e}"));
+            let thing = registry
+                .from_dict(rec, &mut cx)
+                .unwrap_or_else(|e| panic!("{at}: {e}"));
             let has_type = rec.get("type").is_some_and(Value::truthy);
             let Some(thing) = thing else {
                 assert!(!has_type, "{at}: a typed record was dropped");
@@ -97,9 +132,20 @@ fn shipped_map_things_round_trip() {
                 eprintln!("{at}: unresolved type {:?}", rec.get("type"));
                 let mut expect = rec.as_object().unwrap().clone();
                 if let Some(Value::Array(p)) = rec.get("pos") {
-                    expect.insert("pos", Value::Array(p.iter().map(|v| Value::Float(v.as_f64().unwrap())).collect()));
+                    expect.insert(
+                        "pos",
+                        Value::Array(
+                            p.iter()
+                                .map(|v| Value::Float(v.as_f64().unwrap()))
+                                .collect(),
+                        ),
+                    );
                 }
-                assert_eq!(dumps_compact(&out), dumps_compact(&Value::Object(expect)), "{at}: unresolved record not verbatim");
+                assert_eq!(
+                    dumps_compact(&out),
+                    dumps_compact(&Value::Object(expect)),
+                    "{at}: unresolved record not verbatim"
+                );
             } else {
                 // The type token is the record's unless the class rewrote it
                 // (legacy model -> prop, a Prop with physics -> prop_physics,
@@ -119,7 +165,12 @@ fn shipped_map_things_round_trip() {
                 }
                 // A first save carries every property the class declares.
                 let p = props(&out).unwrap();
-                for k in thing.class.defaults.keys().filter(|k| *k != "_io_connections") {
+                for k in thing
+                    .class
+                    .defaults
+                    .keys()
+                    .filter(|k| *k != "_io_connections")
+                {
                     assert!(p.contains_key(k), "{at}: default {k} missing after save");
                 }
                 // And loses nothing authored, except what normalisation drops.
@@ -134,16 +185,34 @@ fn shipped_map_things_round_trip() {
                     }
                 }
                 // The I/O list survives (normalised).
-                let nin = rec.get("io_connections").and_then(Value::as_array).map_or(0, Vec::len);
-                assert_eq!(out.get("io_connections").and_then(Value::as_array).unwrap().len(), nin, "{at}: connections");
+                let nin = rec
+                    .get("io_connections")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                assert_eq!(
+                    out.get("io_connections")
+                        .and_then(Value::as_array)
+                        .unwrap()
+                        .len(),
+                    nin,
+                    "{at}: connections"
+                );
                 if dumps_compact(&out) != dumps_compact(rec) {
                     first_save_changed += 1;
                 }
             }
 
             // Load the saved record and save again: a fixed point.
-            let again = registry.from_dict(&out, &mut cx).unwrap().unwrap().to_dict();
-            assert_eq!(dumps_compact(&again), dumps_compact(&out), "{at}: second save differs");
+            let again = registry
+                .from_dict(&out, &mut cx)
+                .unwrap()
+                .unwrap()
+                .to_dict();
+            assert_eq!(
+                dumps_compact(&again),
+                dumps_compact(&out),
+                "{at}: second save differs"
+            );
         }
     }
     eprintln!(
