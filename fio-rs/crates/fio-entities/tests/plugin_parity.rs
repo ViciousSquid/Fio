@@ -63,8 +63,17 @@ fn resolved_bigworld_keeps_int_pos_and_appends_missing_defaults() {
     let r = with_plugins(EntityEnv::default());
     let rec = parse(OLD_RECORD).unwrap();
     let t = r.from_dict(&rec, &mut EntityContext::deterministic()).unwrap().unwrap();
-    assert_eq!(t.class_name(), "BigWorldSettings");
+    // Python's plugin class `BigWorldSettings` is this engine's core
+    // `BigWorld`; a record saved under the old type is migrated on load
+    // and saved as `bigworld` (the one deliberate type-name deviation).
+    assert_eq!(t.class_name(), "BigWorld");
     let out = t.to_dict();
+    assert_eq!(out.get("type"), Some(&Value::from("bigworld")));
+    assert_eq!(out.get("properties").unwrap().get("type"), Some(&Value::from("bigworld")));
+    // Everything else about the record is as it was: same keys, in order.
+    let authored = keys(rec.get("properties").unwrap());
+    assert_eq!(&keys(out.get("properties").unwrap())[..authored.len()], &authored[..]);
+    assert_eq!(out.get("properties").unwrap().get("name"), Some(&Value::from("BigWorldSettings_1")));
     // Resolved Thing: pos as authored, ints stay ints.
     assert_eq!(out.get("pos"), Some(&Value::Array(vec![Value::Int(0), Value::Int(32), Value::Int(0)])));
     let props = out.get("properties").unwrap();
@@ -79,19 +88,23 @@ fn resolved_bigworld_keeps_int_pos_and_appends_missing_defaults() {
 }
 
 #[test]
-fn unregistered_bigworld_is_unresolved_verbatim_with_float_pos() {
-    // The editor without the plugin: the record survives untouched except
-    // that pos is written as floats, and no defaults are seeded.
+fn the_streaming_switch_is_core_and_a_saved_bigworld_reloads_to_a_fixed_point() {
+    // No plugin registered: streaming is a core system, so its switch
+    // entity resolves in the core registry (in Python the record is an
+    // UnresolvedThing without the plugin).
     let r = Registry::core(EntityEnv::default());
     let rec = parse(OLD_RECORD).unwrap();
     let t = r.from_dict(&rec, &mut EntityContext::deterministic()).unwrap().unwrap();
-    assert_eq!(t.class_name(), "UnresolvedThing");
-    let out = t.to_dict();
-    assert_eq!(out.get("pos"), Some(&Value::Array(vec![Value::Float(0.0), Value::Float(32.0), Value::Float(0.0)])));
-    let props = out.get("properties").unwrap();
-    assert_eq!(props.get("editor_streaming"), None);
-    assert_eq!(props.get("terrain_stream"), None);
-    assert_eq!(props, rec.get("properties").unwrap());
+    assert_eq!(t.class_name(), "BigWorld");
+    let saved = t.to_dict();
+    assert_eq!(saved.get("type"), Some(&Value::from("bigworld")));
+    // The saved form loads as the same class and saves byte-identically.
+    let again = r.from_dict(&saved, &mut EntityContext::deterministic()).unwrap().unwrap();
+    assert_eq!(again.class_name(), "BigWorld");
+    assert_eq!(fio_json::dumps_compact(&again.to_dict()), fio_json::dumps_compact(&saved));
+    // It is placed from the same palette category as Python's plugin class.
+    assert!(r.entity_types().iter().any(|n| n == "BigWorld"));
+    assert!(r.categories().iter().any(|(cat, n)| cat == "Big World" && n == &["BigWorld".to_string()]));
 }
 
 #[test]
@@ -115,8 +128,9 @@ fn shipped_bigworld_map_record_resolves_with_plugins() {
 #[test]
 fn fresh_bigworld_settings_seed_config_fields_in_order() {
     let r = with_plugins(EntityEnv::default());
-    let t = r.construct("BigWorldSettings", None, None, &mut EntityContext::deterministic()).unwrap();
+    let t = r.construct("BigWorld", None, None, &mut EntityContext::deterministic()).unwrap();
     let out = t.to_dict();
+    assert_eq!(out.get("type"), Some(&Value::from("bigworld")));
     assert_eq!(out.get("pos"), Some(&Value::Array(vec![Value::Int(0), Value::Int(0), Value::Int(0)])));
     let props = out.get("properties").unwrap();
     let k = keys(props);

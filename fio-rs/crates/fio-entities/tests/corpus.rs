@@ -37,9 +37,16 @@ fn shipped_maps_with_plugins_resolve_everything() {
         for (i, rec) in map.get("things").and_then(Value::as_array).cloned().unwrap_or_default().iter().enumerate() {
             let Some(t) = registry.from_dict(rec, &mut cx).unwrap() else { continue };
             assert_ne!(t.class_name(), "UnresolvedThing", "{name}[{i}]");
-            if t.class_name() == "BigWorldSettings" {
+            // The streaming switch: Python's plugin class `BigWorldSettings`,
+            // this engine's core `BigWorld` (the one deliberate type-name
+            // deviation, see `core_types::streaming_switch_class`). A record
+            // saved under the old name loads, is saved as `bigworld`, and
+            // that reloads to a fixed point.
+            if t.class_name() == "BigWorld" {
                 plugin_things += 1;
                 let out = t.to_dict();
+                assert_eq!(out.get("type").and_then(Value::as_str), Some("bigworld"), "{name}[{i}]");
+                assert_eq!(props(&out).and_then(|p| p.get("type")).and_then(Value::as_str), Some("bigworld"));
                 let again = registry.from_dict(&out, &mut cx).unwrap().unwrap().to_dict();
                 assert_eq!(dumps_compact(&again), dumps_compact(&out));
             }
@@ -102,7 +109,12 @@ fn shipped_map_things_round_trip() {
                 if tin != tout {
                     retyped += 1;
                     let norm = |s: &str| s.replace('_', "").to_lowercase();
-                    let ok = norm(tin) == norm(tout) || (norm(tin) == "model" && tout == "prop") || (norm(tin) == "prop" && tout == "prop_physics");
+                    // `bigworldsettings` -> `bigworld`: the streaming switch's
+                    // one deliberate rename.
+                    let ok = norm(tin) == norm(tout)
+                        || (norm(tin) == "model" && tout == "prop")
+                        || (norm(tin) == "prop" && tout == "prop_physics")
+                        || (norm(tin) == "bigworldsettings" && tout == "bigworld");
                     assert!(ok, "{at}: type {tin} saved as {tout}");
                 }
                 // A first save carries every property the class declares.

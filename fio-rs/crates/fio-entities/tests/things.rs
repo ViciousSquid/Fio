@@ -554,8 +554,8 @@ fn plugin_classes_register_and_resolve() {
     assert_eq!(flag.properties.get("carry_enabled"), Some(&Value::Bool(false)));
     let s = r.construct("DeathmatchSettings", None, j(r#"{"game_type": "fctf"}"#).as_object().cloned(), &mut c).unwrap();
     assert_eq!(s.properties.get("game_type"), Some(&Value::from("ctf")));
-    let bw = r.construct("BigWorldSettings", None, None, &mut c).unwrap();
-    assert_eq!(bw.type_token(), Some("bigworldsettings"));
+    let bw = r.construct("BigWorld", None, None, &mut c).unwrap();
+    assert_eq!(bw.type_token(), Some("bigworld"));
     assert_eq!(bw.properties.get("deactivation_radius"), Some(&Value::Float(2304.0)));
     assert!(r.categories().iter().any(|(cat, n)| cat == "Deathmatch" && n.len() == 5));
     assert!(r.entity_types().iter().any(|n| n == "TidyGoal"));
