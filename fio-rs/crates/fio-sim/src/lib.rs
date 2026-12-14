@@ -5,9 +5,19 @@
 //! Gameplay systems (I/O dispatch, movers, triggers, monster updates and
 //! render-table publication) are integrated in later milestones.
 
+pub mod assets;
+pub mod brush_table;
+pub mod cutscene;
+pub mod entity_rows;
+pub mod entity_table;
 pub mod index;
 pub mod input;
+pub mod model_bounds;
+pub mod model_rotate;
+pub mod obj_bounds;
 pub mod monsters;
+pub mod portals;
+pub mod props;
 pub mod publish;
 pub mod session;
 pub mod sha256;

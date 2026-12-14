@@ -14,7 +14,8 @@ use fio_world::Handle;
 
 use crate::ai::{props, Cx};
 use crate::constants::{
-    monster_opens_doors, DOOR_HOLD_SECONDS, DOOR_REACH, DOOR_TRAIL_ARRIVE, DOOR_TRAIL_CLEAR, DOOR_TRAIL_MAX, DOOR_WAIT_SECONDS, MONSTER_WALL_MARGIN,
+    monster_opens_doors, DOOR_HOLD_SECONDS, DOOR_REACH, DOOR_TRAIL_ARRIVE, DOOR_TRAIL_CLEAR,
+    DOOR_TRAIL_MAX, DOOR_WAIT_SECONDS, MONSTER_WALL_MARGIN,
 };
 use crate::host::{DoorView, DOOR_CLOSED, DOOR_CLOSING, DOOR_OPEN};
 use crate::state::{DoorRecord, DoorWait, MonsterState, Phase};
@@ -37,7 +38,13 @@ pub struct Doorway {
 impl Doorway {
     pub fn new(centre: [f64; 3], half: [f64; 3]) -> Self {
         let (thin, long) = if half[0] >= half[2] { (2, 0) } else { (0, 2) };
-        Doorway { centre, half, thin, long, walkable: half[1] > half[thin] }
+        Doorway {
+            centre,
+            half,
+            thin,
+            long,
+            walkable: half[1] > half[thin],
+        }
     }
 
     pub fn overlaps_y(&self, y: f64) -> bool {
@@ -48,7 +55,10 @@ impl Doorway {
     /// `(t_in, t_out)` along the walk over which the box is in the doorway.
     pub fn span(&self, x: f64, z: f64, dx: f64, dz: f64, margin: f64) -> Option<(f64, f64)> {
         let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
-        for (p, d, c, h) in [(x, dx, self.centre[0], self.half[0]), (z, dz, self.centre[2], self.half[2])] {
+        for (p, d, c, h) in [
+            (x, dx, self.centre[0], self.half[0]),
+            (z, dz, self.centre[2], self.half[2]),
+        ] {
             let (lo, hi) = (c - h - margin + TOUCH, c + h + margin - TOUCH);
             if -1e-9 < d && d < 1e-9 {
                 if p <= lo || p >= hi {
@@ -88,14 +98,16 @@ impl Doorway {
     }
 
     pub fn within(&self, point: [f64; 3]) -> bool {
-        (point[self.long] - self.centre[self.long]).abs() <= self.half[self.long] && self.overlaps_y(point[1])
+        (point[self.long] - self.centre[self.long]).abs() <= self.half[self.long]
+            && self.overlaps_y(point[1])
     }
 
     pub fn beside(&self, side: i32, along: f64, y: f64) -> [f64; 3] {
         let mut point = [0.0, y, 0.0];
         let (lc, lh) = (self.centre[self.long], self.half[self.long]);
         point[self.long] = along.max(lc - lh).min(lc + lh);
-        point[self.thin] = self.centre[self.thin] + side as f64 * (self.half[self.thin] + MONSTER_WALL_MARGIN + DOOR_TRAIL_CLEAR);
+        point[self.thin] = self.centre[self.thin]
+            + side as f64 * (self.half[self.thin] + MONSTER_WALL_MARGIN + DOOR_TRAIL_CLEAR);
         point
     }
 }
@@ -119,24 +131,47 @@ impl Doors {
 
     /// `before_step(...)`: true when the monster waits at a door this tick.
     #[allow(clippy::too_many_arguments)]
-    pub fn before_step(&mut self, cx: &mut Cx, monster: Handle, st: &mut MonsterState, here: Vec3, direction: Vec3, limit: f64, delta: f64) -> bool {
+    pub fn before_step(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        st: &mut MonsterState,
+        here: Vec3,
+        direction: Vec3,
+        limit: f64,
+        delta: f64,
+    ) -> bool {
         let margin = MONSTER_WALL_MARGIN;
         let reach = DOOR_REACH.min(limit);
-        let (x, z, dx, dz) = (here.x as f64, here.z as f64, direction.x as f64, direction.z as f64);
+        let (x, z, dx, dz) = (
+            here.x as f64,
+            here.z as f64,
+            direction.x as f64,
+            direction.z as f64,
+        );
         let (ax, az) = (x + dx * reach, z + dz * reach);
         self.queries += 1;
-        self.near = cx.grid.doors_near(x.min(ax) - margin, z.min(az) - margin, x.max(ax) + margin, z.max(az) + margin);
+        self.near = cx.grid.doors_near(
+            x.min(ax) - margin,
+            z.min(az) - margin,
+            x.max(ax) + margin,
+            z.max(az) + margin,
+        );
         self.candidates += self.near.len() as u64;
         self.near_for = Some(monster);
         let from = [here.x as f64, here.y as f64, here.z as f64];
         let mut blocking: Option<(f64, String)> = None;
         for &brush in &self.near {
-            let Some(view) = cx.host.door(cx.world, brush) else { continue };
+            let Some(view) = cx.host.door(cx.world, brush) else {
+                continue;
+            };
             let way = Doorway::new(view.original, view.half);
             if !way.walkable || view.locked || view.needs_key {
                 continue; // a wall to it
             }
-            let Some(span) = way.span(x, z, dx, dz, margin) else { continue };
+            let Some(span) = way.span(x, z, dx, dz, margin) else {
+                continue;
+            };
             if span.0 > reach || span.1 < 0.0 {
                 continue;
             }
@@ -150,7 +185,8 @@ impl Doors {
             if view.code == DOOR_OPEN {
                 if view.open_timer < 0.5 * DOOR_HOLD_SECONDS {
                     self.requests += 1;
-                    cx.host.request_monster_open(brush, view.index, from, DOOR_HOLD_SECONDS);
+                    cx.host
+                        .request_monster_open(brush, view.index, from, DOOR_HOLD_SECONDS);
                 }
                 continue;
             }
@@ -167,7 +203,11 @@ impl Doors {
             return false;
         };
         if st.door_wait.as_ref().is_none_or(|w| w.door != key) {
-            st.door_wait = Some(DoorWait { door: key, waited: 0.0, refused: false });
+            st.door_wait = Some(DoorWait {
+                door: key,
+                waited: 0.0,
+                refused: false,
+            });
         }
         let wait = st.door_wait.as_mut().expect("door wait");
         if wait.refused {
@@ -182,7 +222,14 @@ impl Doors {
     }
 
     /// `after_step(monster, st, before, after)`.
-    pub fn after_step(&mut self, cx: &mut Cx, monster: Handle, st: &mut MonsterState, before: Vec3, after: Vec3) {
+    pub fn after_step(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        st: &mut MonsterState,
+        before: Vec3,
+        after: Vec3,
+    ) {
         let mine = self.near_for == Some(monster);
         self.near_for = None;
         if !mine || self.near.is_empty() {
@@ -196,7 +243,9 @@ impl Doors {
         let b = [before.x as f64, before.y as f64, before.z as f64];
         let a = [after.x as f64, after.y as f64, after.z as f64];
         for &brush in &near {
-            let Some(view) = cx.host.door(cx.world, brush) else { continue };
+            let Some(view) = cx.host.door(cx.world, brush) else {
+                continue;
+            };
             let way = Doorway::new(view.original, view.half);
             let came_from = way.side(b);
             if way.walkable && came_from != way.side(a) && way.within(a) {
@@ -253,8 +302,13 @@ pub fn way_back(st: &mut MonsterState, here: Vec3) -> Option<(Vec3, String)> {
                 continue;
             }
             let p = if stage == "past" { top.past } else { top.back };
-            if fio_physics::num::py_hypot(p[0] - here.x as f64, p[2] - here.z as f64) > DOOR_TRAIL_ARRIVE {
-                return Some((Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32), format!("{} {} {}", top.door, depth, stage)));
+            if fio_physics::num::py_hypot(p[0] - here.x as f64, p[2] - here.z as f64)
+                > DOOR_TRAIL_ARRIVE
+            {
+                return Some((
+                    Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
+                    format!("{} {} {}", top.door, depth, stage),
+                ));
             }
             if stage == "past" {
                 top.through = true;
@@ -299,7 +353,13 @@ mod tests {
     #[test]
     fn way_back_walks_past_then_back() {
         let mut st = MonsterState::new();
-        st.door_trail.push(DoorRecord { door: "d".into(), side: -1, back: [0.0, 0.0, -136.0], past: [0.0, 0.0, 136.0], through: false });
+        st.door_trail.push(DoorRecord {
+            door: "d".into(),
+            side: -1,
+            back: [0.0, 0.0, -136.0],
+            past: [0.0, 0.0, 136.0],
+            through: false,
+        });
         let (goal, leg) = way_back(&mut st, Vec3::new(0.0, 0.0, 400.0)).unwrap();
         assert_eq!((goal.z, leg.as_str()), (136.0, "d 1 past"));
         let (goal, leg) = way_back(&mut st, Vec3::new(0.0, 0.0, 130.0)).unwrap();

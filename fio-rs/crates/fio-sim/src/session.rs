@@ -206,12 +206,31 @@ pub struct PlaySession {
     prev_eye_pos: [f64; 3],
     /// Monster AI and the player's health (`crate::monsters`).
     pub monsters: crate::monsters::Monsters,
+    /// The Rotate animations of the session's model Props.
+    pub rotations: crate::model_rotate::Rotations,
+    /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
+    /// the tick returns before the player and gameplay.
+    pub cutscene: crate::cutscene::CutsceneRuntime,
+    /// The physics world and its things (`session_runtime.physics_world`).
+    pub props: crate::props::PropPhysics,
+    /// The project folder `assets/` and `cutscenes/` are read from.
+    root: std::path::PathBuf,
+    /// Solid curves' collision meshes (`build_curve_collision_brushes`).
+    meshes: fio_physics::MeshWorld,
+    /// `LogicPortals`: holes, transit.
+    pub portals: crate::portals::Portals,
 }
 
 impl PlaySession {
     /// Enter Play: file the world's brushes into the grid, spawn at the
     /// start. `None` when the map has no PlayerStart.
     pub fn start(world: &mut World) -> Option<PlaySession> {
+        Self::start_in(world, &crate::assets::default_project_root())
+    }
+
+    /// [`PlaySession::start`] with the project folder given (Python's
+    /// working directory: where `assets/` and `cutscenes/` are).
+    pub fn start_in(world: &mut World, root: &std::path::Path) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
@@ -256,8 +275,36 @@ impl PlaySession {
             write_log,
             prev_eye_pos: [0.0; 3],
             monsters,
+            rotations: crate::model_rotate::Rotations::start(world),
+            cutscene: Default::default(),
+            props: Default::default(),
+            root: root.to_path_buf(),
+            meshes: fio_physics::MeshWorld::default(),
+            portals: crate::portals::Portals::default(),
         };
+        s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
+        // The load-time step of `EditorState` (`normalize_portal_groups`):
+        // idempotent, so running it as Play starts gives the loaded state.
+        crate::portals::normalize_portal_groups(world);
+        s.portals.start(world);
         s.prev_eye_pos = s.eye_now().pos;
+        // `logic_session`: the physics world is built (bodies settled onto
+        // their floors), then the spawn outputs fire (a start cutscene),
+        // then `prepare_first_tick`.
+        let mut assets = crate::assets::Assets::new(root);
+        s.props = crate::props::PropPhysics::start(world, &s.grid, &mut s.write_log, &mut assets);
+        {
+            let start = world.things.handle(start.row);
+            let mut cx = crate::cutscene::Cx {
+                world,
+                index: &s.index,
+                log: &mut s.write_log,
+                root: &s.root,
+            };
+            s.cutscene
+                .fire_player_spawn(&mut cx, &mut crate::cutscene::NoIo, start);
+        }
+        s.props.prepare(&s.grid);
         world.mode = Mode::Play;
         Some(s)
     }
@@ -330,6 +377,9 @@ impl PlaySession {
         p.kill_height = self.kill_height;
         p.respawn_point = Some(self.start.pos);
         self.prev_eye_pos = self.eye_now().pos;
+        // `_tick_play_mode`: `prop_runtime.update_rotations(delta)`, with the
+        // movers at the head of the tick, before the player moves.
+        self.rotations.update(world, TICK_DT);
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -341,7 +391,22 @@ impl PlaySession {
             gravity: None,
             zero_g: false,
         };
-        self.player.update(TICK_DT, held.to_move(), &scene);
+        self.portals.update_parented(&scene);
+        let holes = self.portals.release_player_from_closed_holes(
+            world,
+            &mut self.player,
+            &scene,
+            Some(&self.meshes),
+        );
+        let extras = fio_physics::Extras {
+            holes,
+            meshes: Some(&self.meshes),
+        };
+        self.player
+            .update_with(TICK_DT, held.to_move(), &scene, &extras);
+        // `portal_runtime.update(delta)`: after triggers and the plugin tick.
+        self.portals
+            .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT);
         self.ticks += 1;
     }
 
@@ -349,13 +414,40 @@ impl PlaySession {
     /// written to the latch, then the tick consumes it.
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
         self.input.feed(input);
-        self.tick_pending_input(world);
-        // `FioTestSession.step`: the monster AI every other tick, after the
-        // logic tick, with two ticks' worth of time.
-        if (self.ticks - 1) % 2 == 0 {
-            let now = self.ticks as f64 * TICK_DT;
-            self.monsters.step(world, &self.grid, &self.index, &self.player, &mut self.write_log, 2.0 * TICK_DT, now);
+        // `_tick_play_mode`: the cinematic camera advances, and while it
+        // plays the tick's input is consumed and nothing else runs.
+        // (`tick` / `advance` take `&World` and do not run these systems.)
+        let mut cx = crate::cutscene::Cx {
+            world,
+            index: &self.index,
+            log: &mut self.write_log,
+            root: &self.root,
+        };
+        self.cutscene
+            .update(&mut cx, &mut crate::cutscene::NoIo, TICK_DT);
+        if self.cutscene.active() {
+            // The head of the tick (movers, Rotate animations) has already
+            // run in Python by the time the cinematic returns.
+            self.rotations.update(world, TICK_DT);
+            self.input.consume_tick();
+            self.ticks += 1;
+            return;
         }
+        self.tick_pending_input(world);
+        // `physics_world.step(delta, player)`, after the player and props.
+        self.props.step(TICK_DT);
+        self.portals.flush(world, &mut self.write_log);
+    }
+
+    /// `FioTestSession.step`'s tail: after the logic tick and its frame
+    /// projection, the monster AI runs every other tick with two ticks'
+    /// worth of time. Call it after [`PlaySession::publish`].
+    pub fn step_monster_ai(&mut self, world: &mut World) {
+        if self.ticks == 0 || (self.ticks - 1) % 2 != 0 {
+            return;
+        }
+        let now = self.ticks as f64 * TICK_DT;
+        self.monsters.step(world, &self.grid, &self.index, &self.player, &mut self.write_log, 2.0 * TICK_DT, now);
     }
 
     /// Project the world into `frame` as the logic thread does after its
@@ -365,7 +457,8 @@ impl PlaySession {
     /// Publishers are added here as they are ported; a column nobody writes
     /// is simply absent from the frame.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
-        let _ = (world, session, frame);
+        crate::brush_table::publish(world, session.map(|s| &s.solver as _), &Still, frame);
+        crate::entity_table::publish(world, session, frame);
     }
 
     /// `LogicPlayer.player_health`.

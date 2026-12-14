@@ -47,7 +47,12 @@ pub struct Frame {
     pub brush_count: usize,
     /// `EntityTable.count`: published entity rows.
     pub entity_count: usize,
+    /// The persistent entity table the entity columns are published from.
+    pub entity_table: crate::entity_table::EntityTable,
     columns: Vec<(&'static str, Vec<u8>)>,
+    /// What the brush publisher remembers between frames (which rows the
+    /// brush columns hold), so it rewrites only the rows that changed.
+    pub brush_table: crate::brush_table::BrushTable,
 }
 
 impl Frame {
@@ -57,6 +62,19 @@ impl Frame {
             Some(slot) => slot.1 = bytes,
             None => self.columns.push((name, bytes)),
         }
+    }
+
+    /// A column's buffer for in-place rewriting (created empty when absent),
+    /// so an incremental publisher patches rows without reallocating.
+    pub fn column_mut(&mut self, name: &'static str) -> &mut Vec<u8> {
+        let i = match self.columns.iter().position(|(n, _)| *n == name) {
+            Some(i) => i,
+            None => {
+                self.columns.push((name, Vec::new()));
+                self.columns.len() - 1
+            }
+        };
+        &mut self.columns[i].1
     }
 
     /// A column's bytes, if a publisher wrote it.

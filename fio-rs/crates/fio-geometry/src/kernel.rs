@@ -40,6 +40,29 @@ pub fn dot(a: DVec3, b: DVec3) -> f64 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
+/// `a @ b` for two 1-D float64 arrays of length 3, as NumPy computes it
+/// through OpenBLAS `ddot` on an FMA machine: the scalar tail loop
+/// `dot += x[i] * y[i]`, contracted to one fused multiply-add per term.
+/// Measured against the oracle's NumPy (scipy-openblas 0.3.34, x86-64 with
+/// FMA; `diff/python/blas_dot_model.py`): exact on every sample.
+#[inline]
+pub fn dot_ddot(a: DVec3, b: DVec3) -> f64 {
+    a.z.mul_add(b.z, a.y.mul_add(b.y, a.x * b.x))
+}
+
+/// One row of `rows @ n` for an `(m, 3)` float64 matrix and a 3-vector, as
+/// NumPy computes it through OpenBLAS `dgemv` (transposed kernel, three-row
+/// tail): `a0*x0 + a1*x1 + a2*x2` contracted as
+/// `fma(a2, x2, fma(a0, x0, a1*x1))` when `m >= 2`; a one-row matrix goes
+/// through the `ddot` form. Measured as [`dot_ddot`].
+#[inline]
+pub fn dot_gemv_row(row: DVec3, n: DVec3, m: usize) -> f64 {
+    if m < 2 {
+        return dot_ddot(row, n);
+    }
+    row.z.mul_add(n.z, row.x.mul_add(n.x, row.y * n.y))
+}
+
 /// Newell's polygon normal (unit), `(0, 1, 0)` for a degenerate loop.
 pub fn poly_normal(verts: &[DVec3]) -> DVec3 {
     let mut n = [0.0f64; 3];
@@ -52,7 +75,7 @@ pub fn poly_normal(verts: &[DVec3]) -> DVec3 {
         n[2] += (a.x - b.x) * (a.y + b.y);
     }
     let n = DVec3::from_array(n);
-    let length = dot(n, n).sqrt();
+    let length = dot_ddot(n, n).sqrt();
     if length < 1e-12 {
         return DVec3::new(0.0, 1.0, 0.0);
     }
@@ -82,9 +105,9 @@ pub fn base_winding(n: DVec3, d: f64) -> Vec<DVec3> {
     }
     let mut up = DVec3::ZERO;
     up[axis] = 1.0;
-    let k = dot(up, n);
+    let k = dot_ddot(up, n);
     up = up - n * k;
-    let len = dot(up, up).sqrt();
+    let len = dot_ddot(up, up).sqrt();
     up = up / len;
     let mut right = cross(n, up);
     up *= BOGUS;
@@ -109,7 +132,7 @@ pub fn clip_winding(verts: &[DVec3], n: DVec3, d: f64, eps: f64, out: &mut Vec<D
         &mut heap[..]
     };
     for (i, v) in verts.iter().enumerate() {
-        dists[i] = dot(*v, n) - d;
+        dists[i] = dot_gemv_row(*v, n, m) - d;
     }
     for i in 0..m {
         let da = dists[i];
@@ -185,7 +208,7 @@ pub fn compute_windings_nd(normals: &[DVec3], offsets: &[f64], eps: f64) -> (Vec
         if w.len() < 3 {
             continue;
         }
-        if dot(poly_normal(&w), n_i) < 0.0 {
+        if dot_ddot(poly_normal(&w), n_i) < 0.0 {
             w.reverse();
         }
         raw.push((i as u32, n_i, w.len()));
@@ -244,4 +267,21 @@ pub fn mat_vec(r: &[[f64; 3]; 3], v: DVec3) -> DVec3 {
         r[1][0] * v.x + r[1][1] * v.y + r[1][2] * v.z,
         r[2][0] * v.x + r[2][1] * v.y + r[2][2] * v.z,
     )
+}
+
+#[cfg(test)]
+mod blas_dot_tests {
+    use super::*;
+
+    /// Values NumPy gives on the oracle machine (`diff/python/blas_dot_model.py`):
+    /// `V @ n` for a two-row `V`, and `V[0] @ n`, which differ in the last bit.
+    #[test]
+    fn dot_forms_match_numpy() {
+        let rows = [DVec3::new(0.1, 0.7, -0.3), DVec3::new(123.456, -7.25, 0.001)];
+        let n = DVec3::new(0.3, 0.9, 0.11);
+        assert_eq!(dot_gemv_row(rows[0], n, 2), f64::from_bits(0x3FE4_1062_4DD2_F1AA));
+        assert_eq!(dot_gemv_row(rows[1], n, 2), f64::from_bits(0x403E_830C_88A4_7ED0));
+        assert_eq!(dot_ddot(rows[0], n), f64::from_bits(0x3FE4_1062_4DD2_F1A9));
+        assert_eq!(dot_gemv_row(rows[0], n, 1), dot_ddot(rows[0], n));
+    }
 }

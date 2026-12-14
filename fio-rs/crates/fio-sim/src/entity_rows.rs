@@ -1,0 +1,1044 @@
+//! Per-row resolvers of the entity table: what one thing's row holds.
+//!
+//! Python reference: `engine/entity_table.py` — `_entity_class_bits`,
+//! `sprite_candidates`, `_monster_sprite_candidates` / `_sprite_recipe`,
+//! `sprite_size`, `_model_recipe`, `_model_tint`, `_model_transform_columns`,
+//! `_decal_light` (the offset only), with `engine/entity_models.py`
+//! (`model_path`, `model_rotation`, `model_scale`), `engine/pickup_look.py`
+//! (`icon_of`, `WEAPON_ICONS`), `engine/monster_facing.py`
+//! (`rotation_filename`) and `editor/things.py::LightVolume.get_source_offset`.
+//!
+//! Everything here is a pure function of a thing's class and properties;
+//! [`crate::entity_table`] decides *when* a row is resolved and interns the
+//! recipes. Precision follows Python: property arithmetic is `f64`, the
+//! model matrix is PyGLM `mat4` (`f32`, GLM's operation order).
+
+use fio_entities::class::{ClassInfo, Registry};
+use fio_geometry::py::{py_float, py_float_str, py_str};
+use fio_json::{Map, Value};
+
+// -- classification bits (`ENT_*`) ----------------------------------------
+
+pub const ENT_SKIP: u16 = 1 << 0;
+pub const ENT_ALWAYS_SPRITE: u16 = 1 << 1;
+pub const ENT_HAS_MODEL: u16 = 1 << 2;
+pub const ENT_MODE_MODEL: u16 = 1 << 3;
+pub const ENT_MODE_BILLBOARD: u16 = 1 << 4;
+pub const ENT_HAS_SPRITE: u16 = 1 << 5;
+pub const ENT_EDITOR_MODEL: u16 = 1 << 6;
+pub const ENT_ENTITY_SPRITE: u16 = 1 << 7;
+pub const ENT_PROP: u16 = 1 << 8;
+pub const ENT_LIGHT: u16 = 1 << 9;
+pub const ENT_MONSTER: u16 = 1 << 10;
+pub const ENT_PORTAL: u16 = 1 << 11;
+pub const ENT_PATH_NODE: u16 = 1 << 12;
+pub const ENT_EFFECT: u16 = 1 << 13;
+pub const ENT_PROBE: u16 = 1 << 14;
+
+/// `SPRITE_NONE`.
+pub const SPRITE_NONE: i32 = -1;
+
+// -- class facts ------------------------------------------------------------
+
+/// `isinstance` answers the resolvers ask, one bit each.
+pub mod isa {
+    pub const PATH_NODE: u16 = 1 << 0;
+    pub const PORTAL: u16 = 1 << 1;
+    pub const MONSTER: u16 = 1 << 2;
+    pub const LOGIC_GATE: u16 = 1 << 3;
+    pub const LOGIC_RELAY: u16 = 1 << 4;
+    pub const LOGIC_TIMER: u16 = 1 << 5;
+    pub const LEVEL_CHANGER: u16 = 1 << 6;
+    pub const PROP: u16 = 1 << 7;
+    pub const LIGHT: u16 = 1 << 8;
+    pub const LIGHT_VOLUME: u16 = 1 << 9;
+    pub const PROBE: u16 = 1 << 10;
+    pub const EFFECT: u16 = 1 << 11;
+    pub const LOGIC_SPAWNER: u16 = 1 << 12;
+    pub const LOGIC_CAMERA: u16 = 1 << 13;
+    /// Has a class-level `editor_model_path` (PlayerStart and subclasses).
+    pub const EDITOR_MODEL: u16 = 1 << 14;
+}
+
+/// What the resolvers need of a Python class, derived once per class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClassFacts {
+    /// `type(thing).__name__`.
+    pub name: Box<str>,
+    pub isa: u16,
+    /// The class's `editor_sprite_path`, if it (or a base) declares one.
+    pub editor_sprite_path: Option<Box<str>>,
+}
+
+/// The key `editor_model_path` interns under. Python's is the absolute path
+/// of `assets/editor/playerstart.obj` in the checkout; only its identity
+/// reaches the published columns, and [`ModelRecipe::editor`] keeps it
+/// distinct from any authored `model_path`.
+pub const EDITOR_MODEL_PATH: &str = "assets/editor/playerstart.obj";
+
+impl ClassFacts {
+    /// The facts of a registered class.
+    pub fn of(info: &ClassInfo) -> Self {
+        let mut bits = 0;
+        for (class, bit) in [
+            ("PathNode", isa::PATH_NODE),
+            ("Portal", isa::PORTAL),
+            ("Monster", isa::MONSTER),
+            ("LogicGate", isa::LOGIC_GATE),
+            ("LogicRelay", isa::LOGIC_RELAY),
+            ("LogicTimer", isa::LOGIC_TIMER),
+            ("LevelChanger", isa::LEVEL_CHANGER),
+            ("Prop", isa::PROP),
+            ("Light", isa::LIGHT),
+            ("LightVolume", isa::LIGHT_VOLUME),
+            ("ReflectionProbe", isa::PROBE),
+            ("Effect", isa::EFFECT),
+            ("LogicSpawner", isa::LOGIC_SPAWNER),
+            ("LogicCamera", isa::LOGIC_CAMERA),
+            ("PlayerStart", isa::EDITOR_MODEL),
+        ] {
+            if info.is_a(class) {
+                bits |= bit;
+            }
+        }
+        // `editor_sprite_path` class attributes: ReflectionProbe
+        // (editor/things.py) and the deathmatch NavigationNode
+        // (plugins/deathmatch/entities.py; an absolute path in Python, of
+        // which only the identity is published).
+        let editor_sprite_path = if info.is_a("ReflectionProbe") {
+            Some("assets/sprites/reflection_probe.png".into())
+        } else if info.is_a("NavigationNode") {
+            Some("plugins/deathmatch/sprites/navigation_node.png".into())
+        } else {
+            None
+        };
+        ClassFacts {
+            name: info.name().into(),
+            isa: bits,
+            editor_sprite_path,
+        }
+    }
+
+    /// `UnresolvedThing`: a Thing of no particular class.
+    pub fn unresolved() -> Self {
+        ClassFacts {
+            name: "UnresolvedThing".into(),
+            isa: 0,
+            editor_sprite_path: None,
+        }
+    }
+
+    #[inline]
+    pub fn is(&self, bit: u16) -> bool {
+        self.isa & bit != 0
+    }
+}
+
+/// The class Python instantiates for a stored thing: the registry's class
+/// for the type token, a physics-wanting plain `Prop` adopted as
+/// `prop_physics` (`Prop.__new__`), `UnresolvedThing` for an unknown token.
+pub fn class_of(registry: &Registry, kind: &str, props: &Map) -> ClassFacts {
+    match registry.resolve_token(kind) {
+        Some(info) => {
+            if info.name() == "Prop" && fio_entities::prop::wants_physics_prop(props) {
+                if let Some(physics) = registry.get("prop_physics") {
+                    return ClassFacts::of(&physics);
+                }
+            }
+            ClassFacts::of(&info)
+        }
+        None => ClassFacts::unresolved(),
+    }
+}
+
+// -- Python value helpers -----------------------------------------------------
+
+#[inline]
+fn truthy(v: Option<&Value>) -> bool {
+    v.is_some_and(Value::truthy)
+}
+
+/// `float(value)` or `None` where Python raises.
+#[inline]
+fn float_of(v: Option<&Value>) -> Option<f64> {
+    v.and_then(py_float)
+}
+
+/// `_float_property(props.get(key, default), default)`.
+#[inline]
+pub fn float_property(props: &Map, key: &str, default: f64) -> f64 {
+    match props.get(key) {
+        None => default,
+        Some(v) => py_float(v).unwrap_or(default),
+    }
+}
+
+/// Python's `max(a, b)` for floats: `b` only when `b > a`.
+#[inline]
+fn py_max(a: f64, b: f64) -> f64 {
+    if b > a {
+        b
+    } else {
+        a
+    }
+}
+
+/// Python's `min(a, b)` for floats: `b` only when `b < a`.
+#[inline]
+fn py_min(a: f64, b: f64) -> f64 {
+    if b < a {
+        b
+    } else {
+        a
+    }
+}
+
+/// `str(props.get(key, default)).lower()`.
+fn lower_str(props: &Map, key: &str, default: &str) -> String {
+    match props.get(key) {
+        None => default.to_lowercase(),
+        Some(v) => py_str(v).to_lowercase(),
+    }
+}
+
+/// `(float(v[0]), float(v[1]), float(v[2]))`, `None` where Python raises
+/// `TypeError`, `ValueError` or `IndexError`. A string indexes by character.
+fn index_floats<const N: usize>(v: Option<&Value>) -> Option<[f64; N]> {
+    let mut out = [0.0; N];
+    match v? {
+        Value::Array(items) => {
+            for (slot, item) in out.iter_mut().zip(items.iter()) {
+                *slot = py_float(item)?;
+            }
+            (items.len() >= N).then_some(out)
+        }
+        Value::Str(s) => {
+            let mut chars = s.chars();
+            let mut buf = [0u8; 4];
+            for slot in out.iter_mut() {
+                *slot = py_float_str(chars.next()?.encode_utf8(&mut buf))?;
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// `os.path.basename` / `os.path.dirname` (posix).
+fn split_path(p: &str) -> (&str, &str) {
+    match p.rfind('/') {
+        None => (p, ""),
+        Some(i) => {
+            let head = &p[..i + 1];
+            let trimmed = head.trim_end_matches('/');
+            (&p[i + 1..], if trimmed.is_empty() { head } else { trimmed })
+        }
+    }
+}
+
+/// `_split_asset_path(path)`: `(filename, subfolder)`.
+fn split_asset_path(path: &str) -> (String, String) {
+    let rel = path.replace('\\', "/");
+    let rel = rel.strip_prefix("assets/").unwrap_or(&rel);
+    let (name, dir) = split_path(rel);
+    (name.to_string(), dir.to_string())
+}
+
+// -- class bits ---------------------------------------------------------------
+
+/// `decal_table.is_emissive(props)` for a record whose `type` is `decal`.
+pub fn is_emissive_decal(props: &Map) -> bool {
+    if !matches!(props.get("type"), Some(Value::Str(s)) if s == "decal") {
+        return false;
+    }
+    match props.get("emissive") {
+        None => false,
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `_entity_class_bits(thing)`.
+pub fn class_bits(class: &ClassFacts, props: &Map) -> u16 {
+    if class.is(isa::PATH_NODE) {
+        return ENT_SKIP | ENT_PATH_NODE;
+    }
+    if class.is(isa::PORTAL) {
+        return ENT_ALWAYS_SPRITE | ENT_PORTAL;
+    }
+    let mut bits = 0;
+    if class.is(isa::MONSTER) {
+        bits |= ENT_MONSTER | ENT_ALWAYS_SPRITE;
+    }
+    let editor = class.is(isa::EDITOR_MODEL);
+    if editor || truthy(props.get("model_path")) {
+        bits |= ENT_HAS_MODEL;
+    }
+    if editor {
+        bits |= ENT_EDITOR_MODEL;
+    }
+    if truthy(props.get("sprite_path")) {
+        bits |= ENT_HAS_SPRITE;
+    }
+    if editor {
+        bits |= ENT_MODE_MODEL;
+    } else {
+        match props.get("render_mode") {
+            None => bits |= ENT_MODE_MODEL,
+            Some(v) => match py_str(v).to_lowercase().as_str() {
+                "model" => bits |= ENT_MODE_MODEL,
+                "billboard" => bits |= ENT_MODE_BILLBOARD,
+                _ => {}
+            },
+        }
+    }
+    if class.is(isa::MONSTER
+        | isa::LOGIC_GATE
+        | isa::LOGIC_RELAY
+        | isa::LOGIC_TIMER
+        | isa::LEVEL_CHANGER)
+    {
+        bits |= ENT_ENTITY_SPRITE;
+    }
+    if class.is(isa::PROP) {
+        bits |= ENT_PROP;
+    }
+    if class.is(isa::LIGHT | isa::LIGHT_VOLUME) || is_emissive_decal(props) {
+        bits |= ENT_LIGHT;
+    }
+    if class.is(isa::PROBE) {
+        bits |= ENT_PROBE;
+    }
+    if class.is(isa::EFFECT) {
+        bits |= ENT_EFFECT;
+    }
+    bits
+}
+
+// -- sprites ------------------------------------------------------------------
+
+/// One candidate: `(cache_key, filename, subfolder, cache)`.
+pub type Candidate = (String, String, String, bool);
+/// An interned sprite recipe: the ordered candidate tuple.
+pub type SpriteRecipe = Vec<Candidate>;
+
+/// Which monster frame a recipe is for; `Live` reads `dead` / `is_shooting`
+/// from the properties, the others are `dict(props, ...)` overrides
+/// (`EntityTable._intern_fight_frames`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonsterState {
+    Live,
+    Shooting,
+    Dead,
+}
+
+/// `rotation_filename(filename, rotation)`.
+fn rotation_filename(filename: &str, rotation: u8) -> String {
+    // os.path.splitext: the last dot of the last component, unless leading.
+    let base_start = filename.rfind('/').map_or(0, |i| i + 1);
+    let base = &filename[base_start..];
+    let dot = base
+        .rfind('.')
+        .filter(|&i| base[..i].chars().any(|c| c != '.'))
+        .map(|i| base_start + i);
+    let (stem, ext) = match dot {
+        Some(i) => (&filename[..i], &filename[i..]),
+        None => (filename, ""),
+    };
+    let bytes = stem.as_bytes();
+    let stem = if bytes.len() >= 2
+        && bytes[bytes.len() - 2] == b'_'
+        && (b'1'..=b'8').contains(&bytes[bytes.len() - 1])
+    {
+        &stem[..stem.len() - 2]
+    } else {
+        stem
+    };
+    format!("{stem}_{rotation}{ext}")
+}
+
+/// `_monster_sprite_candidates(props, rotation)` with `_sprite_recipe`.
+pub fn monster_sprite_candidates(
+    props: &Map,
+    state: MonsterState,
+    rotation: Option<u8>,
+) -> SpriteRecipe {
+    let (dead, shooting) = match state {
+        MonsterState::Live => (truthy(props.get("dead")), truthy(props.get("is_shooting"))),
+        MonsterState::Shooting => (false, true),
+        MonsterState::Dead => (true, truthy(props.get("is_shooting"))),
+    };
+    let (custom_key, sprite_type) = if dead {
+        ("custom_dead", "dead")
+    } else if shooting {
+        ("custom_shoot", "shoot")
+    } else {
+        ("custom_idle", "idle")
+    };
+    let custom = props.get(custom_key);
+    let custom_text = custom.map(py_str).unwrap_or_default();
+    let mtype = props
+        .get("monster_type")
+        .map(py_str)
+        .unwrap_or_else(|| "human".into());
+    let variant = props.get("variant");
+    let variant_text = variant.map(py_str).unwrap_or_else(|| "<None>".into());
+    let mut key = format!("msprite_{mtype}_{variant_text}_{sprite_type}_{custom_text}");
+
+    let mut candidates: SpriteRecipe = Vec::new();
+    if let Some(Value::Str(custom)) = custom.filter(|v| v.truthy()) {
+        let clean = custom.replacen("assets/", "", 1);
+        let (name, dir) = split_path(&clean);
+        candidates.push((key.clone(), name.to_string(), dir.to_string(), true));
+    }
+    let filename = format!("{sprite_type}.png");
+    let base_folder = format!("sprites/monsters/{mtype}");
+    let has_variant = match variant {
+        None => true, // the default '<None>' is truthy, then excluded below
+        Some(v) => v.truthy(),
+    } && variant_text != "<None>";
+    if has_variant {
+        let variant_folder = format!("{base_folder}/{variant_text}");
+        candidates.push((key.clone(), filename.clone(), variant_folder.clone(), true));
+        candidates.push((key.clone(), filename.clone(), base_folder.clone(), true));
+        if sprite_type != "idle" {
+            candidates.push((key.clone(), "idle.png".into(), variant_folder, true));
+            candidates.push((key.clone(), "idle.png".into(), base_folder, true));
+        }
+    } else {
+        candidates.push((key.clone(), filename, base_folder.clone(), true));
+        if sprite_type != "idle" {
+            candidates.push((key.clone(), "idle.png".into(), base_folder, true));
+        }
+    }
+    match rotation {
+        Some(rotation) if sprite_type != "dead" => {
+            key.push_str(&format!("_rotation_{rotation}"));
+            let mut out: SpriteRecipe = Vec::with_capacity(candidates.len() * 2);
+            for (_, name, folder, cache) in &candidates {
+                out.push((
+                    key.clone(),
+                    rotation_filename(name, rotation),
+                    folder.clone(),
+                    *cache,
+                ));
+            }
+            for (_, name, folder, cache) in candidates {
+                out.push((key.clone(), name, folder, cache));
+            }
+            out
+        }
+        _ => candidates,
+    }
+}
+
+/// `_prop_sprite_recipe(path)`'s one candidate.
+fn prop_sprite_candidate(path: &str) -> Candidate {
+    let key = format!("propsprite__{}", path.replace('/', "__").replace('.', "_"));
+    let (filename, subfolder) = split_asset_path(path);
+    (key, filename, subfolder, true)
+}
+
+/// `sprite_candidates(thing)`; `None` for a row the sprite pass draws
+/// nothing for.
+pub fn sprite_candidates(class: &ClassFacts, props: &Map) -> Option<SpriteRecipe> {
+    if class.is(isa::EDITOR_MODEL) || class.is(isa::PORTAL) {
+        return None;
+    }
+    if class.is(isa::MONSTER) {
+        return Some(monster_sprite_candidates(props, MonsterState::Live, None));
+    }
+    let fixed = |key: &str, file: &str| {
+        (
+            key.to_string(),
+            file.to_string(),
+            "sprites".to_string(),
+            true,
+        )
+    };
+    let mut out: SpriteRecipe = Vec::with_capacity(2);
+    if class.is(isa::LOGIC_GATE) {
+        let ltype = lower_str(props, "logic_type", "and");
+        out.push((
+            format!("logic_{ltype}"),
+            format!("logic_{ltype}.png"),
+            "sprites".into(),
+            true,
+        ));
+    } else if class.is(isa::PROP) {
+        if lower_str(props, "render_mode", "model") == "billboard" {
+            // `str(thing.get_sprite_path() or '')`
+            if let Some(path) = props.get("sprite_path").filter(|v| v.truthy()) {
+                out.push(prop_sprite_candidate(&py_str(path)));
+            }
+        }
+    } else if class.is(isa::LEVEL_CHANGER) {
+        return Some(vec![fixed("LevelChanger", "levelchanger.png")]);
+    } else if class.is(isa::LOGIC_RELAY) {
+        return Some(vec![fixed("LogicRelay", "logic_relay.png")]);
+    } else if class.is(isa::LOGIC_TIMER) {
+        return Some(vec![fixed("LogicTimer", "logic_timer.png")]);
+    }
+
+    if class.is(isa::LOGIC_SPAWNER) {
+        out.push(fixed("LogicSpawner", "logic_spawner.png"));
+    } else if class.is(isa::LOGIC_CAMERA) {
+        out.push(fixed("LogicCamera", "logic_camera.png"));
+    } else if let Some(path) = props.get("sprite_path").filter(|v| v.truthy()) {
+        let (filename, subfolder) = split_asset_path(&py_str(path));
+        out.push((class.name.to_string(), filename, subfolder, true));
+    } else if let Some(path) = &class.editor_sprite_path {
+        let (filename, subfolder) = split_asset_path(path);
+        out.push((class.name.to_string(), filename, subfolder, true));
+    } else {
+        out.push((class.name.to_string(), String::new(), String::new(), false));
+    }
+    Some(out)
+}
+
+/// `pickup_look.WEAPON_ICONS`: `(item_id, flat_sprite, neon_sprite)`.
+pub const WEAPON_ICONS: [(&str, &str, &str); 5] = [
+    (
+        "gun1",
+        "assets/sprites/gun1.png",
+        "assets/sprites/gun1_neon.png",
+    ),
+    (
+        "gun2",
+        "assets/sprites/gun2.png",
+        "assets/sprites/gun2_neon.png",
+    ),
+    (
+        "gun3",
+        "assets/sprites/gun3.png",
+        "assets/sprites/gun3_neon.png",
+    ),
+    (
+        "custom1",
+        "assets/sprites/custom1.png",
+        "assets/sprites/custom1_neon.png",
+    ),
+    (
+        "custom2",
+        "assets/sprites/custom2.png",
+        "assets/sprites/custom2_neon.png",
+    ),
+];
+
+/// `_prop_sprite_recipe(icon.neon_sprite)` for one weapon icon.
+pub fn neon_recipe(icon: usize) -> SpriteRecipe {
+    vec![prop_sprite_candidate(WEAPON_ICONS[icon].2)]
+}
+
+/// `pickup_look.icon_of(properties)`: the weapon icon index, if any.
+pub fn icon_of(props: &Map) -> Option<usize> {
+    if !truthy(props.get("collect_enabled")) {
+        return None;
+    }
+    if lower_str(props, "render_mode", "") != "billboard"
+        || lower_str(props, "collect_type", "") != "item"
+    {
+        return None;
+    }
+    let item = props.get("collect_item")?.as_str()?;
+    let index = WEAPON_ICONS.iter().position(|icon| icon.0 == item)?;
+    let sprite = match props.get("sprite_path").filter(|v| v.truthy()) {
+        Some(v) => py_str(v).replace('\\', "/"),
+        None => String::new(),
+    };
+    (WEAPON_ICONS[index].1 == sprite).then_some(index)
+}
+
+/// `sprite_size(thing)`, then an Effect's `(width, height)` over it
+/// (`_resolve_row`), as the `float32` pair stored.
+pub fn sprite_size(class: &ClassFacts, bits: u16, props: &Map) -> [f32; 2] {
+    if bits & ENT_EFFECT != 0 {
+        let effect_type = match props.get("effect_type") {
+            None => "FIRE".to_string(),
+            Some(v) => py_str(v).trim().to_uppercase(),
+        };
+        let effect_float = |key: &str, default: f64| match props.get(key) {
+            None => default,
+            Some(v) => py_float(v).unwrap_or(default),
+        };
+        let width = py_max(0.01, effect_float("width", 32.0));
+        let height = py_max(
+            0.01,
+            effect_float("height", if effect_type == "ORB" { 32.0 } else { 46.0 }),
+        );
+        return [width as f32, height as f32];
+    }
+    if class.is(isa::MONSTER) {
+        return [
+            float_property(props, "sprite_width", 128.0) as f32,
+            float_property(props, "sprite_height", 128.0) as f32,
+        ];
+    }
+    if class.is(isa::LIGHT) {
+        return [16.0, 16.0];
+    }
+    if truthy(props.get("sprite_path")) {
+        return match props.get("sprite_size") {
+            None => [32.0, 32.0],
+            size => match index_floats::<2>(size) {
+                Some([w, h]) => [w as f32, h as f32],
+                None => [32.0, 32.0],
+            },
+        };
+    }
+    [32.0, 32.0]
+}
+
+// -- models -------------------------------------------------------------------
+
+/// An interned model recipe: `(model_path, manual_texture, colour, tint)`.
+/// Floats are held as bits with `-0.0` folded into `0.0`, so equality is the
+/// Python tuple's.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ModelRecipe {
+    pub path: String,
+    /// The class's private `editor_model_path` rather than an authored one.
+    pub editor: bool,
+    pub texture: Option<String>,
+    pub colour: Option<[u64; 3]>,
+    pub tint: Option<[u64; 3]>,
+}
+
+fn key_bits(v: [f64; 3]) -> [u64; 3] {
+    v.map(|c| if c == 0.0 { 0 } else { c.to_bits() })
+}
+
+/// `_model_tint(props)`.
+fn model_tint(props: &Map) -> Option<[f64; 3]> {
+    let mut rgb = index_floats::<3>(props.get("tint"))?;
+    if rgb.iter().any(|&c| c > 1.0) {
+        rgb = rgb.map(|c| c / 255.0);
+    }
+    let rgb = rgb.map(|c| py_min(1.0, py_max(0.0, c)));
+    (rgb != [1.0, 1.0, 1.0]).then_some(rgb)
+}
+
+/// `_model_recipe(thing)`.
+pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
+    if class.is(isa::EDITOR_MODEL) {
+        return Some(ModelRecipe {
+            path: EDITOR_MODEL_PATH.into(),
+            editor: true,
+            texture: None,
+            colour: None,
+            tint: None,
+        });
+    }
+    let path = py_str(props.get("model_path").filter(|v| v.truthy())?);
+    let tint = model_tint(props).map(key_bits);
+    let Some(texture) = props.get("texture").filter(|v| v.truthy()) else {
+        return Some(ModelRecipe {
+            path,
+            editor: false,
+            texture: None,
+            colour: None,
+            tint,
+        });
+    };
+    let colour = match props.get("color") {
+        None => [0.8, 0.8, 0.8],
+        v => index_floats::<3>(v).unwrap_or([0.8, 0.8, 0.8]),
+    };
+    Some(ModelRecipe {
+        path,
+        editor: false,
+        texture: Some(py_str(texture)),
+        colour: Some(key_bits(colour)),
+        tint,
+    })
+}
+
+/// A PyGLM `mat4`: four `vec4` columns of `float32`.
+type Mat4 = [[f32; 4]; 4];
+
+const IDENTITY: Mat4 = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
+/// `glm::rotate(m, angle, axis)` (GLM `matrix_transform.inl`), in `float`.
+fn glm_rotate(m: &Mat4, angle: f32, v: [f32; 3]) -> Mat4 {
+    let c = angle.cos();
+    let s = angle.sin();
+    let inv = 1.0f32 / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let axis = [v[0] * inv, v[1] * inv, v[2] * inv];
+    let k = 1.0f32 - c;
+    let temp = [k * axis[0], k * axis[1], k * axis[2]];
+    let rot = [
+        [
+            c + temp[0] * axis[0],
+            temp[0] * axis[1] + s * axis[2],
+            temp[0] * axis[2] - s * axis[1],
+        ],
+        [
+            temp[1] * axis[0] - s * axis[2],
+            c + temp[1] * axis[1],
+            temp[1] * axis[2] + s * axis[0],
+        ],
+        [
+            temp[2] * axis[0] + s * axis[1],
+            temp[2] * axis[1] - s * axis[0],
+            c + temp[2] * axis[2],
+        ],
+    ];
+    let mut out = *m;
+    for (col, r) in rot.iter().enumerate() {
+        for row in 0..4 {
+            out[col][row] = m[0][row] * r[0] + m[1][row] * r[1] + m[2][row] * r[2];
+        }
+    }
+    out
+}
+
+/// `glm::scale(m, v)`.
+fn glm_scale(m: &Mat4, v: [f32; 3]) -> Mat4 {
+    let mut out = *m;
+    for col in 0..3 {
+        for row in 0..4 {
+            out[col][row] = m[col][row] * v[col];
+        }
+    }
+    out
+}
+
+/// Runtime model state that is not a property (`Prop._rotate_angle`,
+/// `Prop._rotate_axis`): the Rotate animation's turn, degrees, about one of
+/// the model's own axes (`engine/model_rotate.py::axis_vector`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ModelTurn {
+    pub angle: f64,
+    pub axis: u8,
+}
+
+/// `model_base_matrix` of a row with a model: `_model_transform_columns`
+/// flattened column-major, its fourth row `(0, 0, 0, 1)`.
+pub fn model_matrix(class: &ClassFacts, props: &Map, turn: ModelTurn) -> [f32; 16] {
+    let mat = model_mat4(class, props, turn).unwrap_or(IDENTITY);
+    let mut out = [0.0f32; 16];
+    for col in 0..4 {
+        out[col * 4] = mat[col][0];
+        out[col * 4 + 1] = mat[col][1];
+        out[col * 4 + 2] = mat[col][2];
+    }
+    out[15] = 1.0;
+    out
+}
+
+/// The `try` block of `_model_transform_columns`; `None` where it raises.
+fn model_mat4(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Option<Mat4> {
+    let (rot, scale): ([f64; 3], [f64; 3]) = if class.is(isa::EDITOR_MODEL) {
+        // entity_models.model_rotation / model_scale for an editor model.
+        let heading = 90.0 + float_of(props.get("angle").or(Some(&Value::Float(0.0))))?;
+        let yaw = heading.to_radians_py();
+        let fit = 1.0 / (yaw.cos().abs() + yaw.sin().abs());
+        ([0.0, heading, 0.0], [fit, 1.0, fit])
+    } else {
+        let scale = match props.get("scale") {
+            None => [1.0; 3],
+            Some(Value::Int(i)) => [*i as f64; 3],
+            Some(Value::Float(f)) => [*f; 3],
+            Some(Value::Bool(b)) => [f64::from(u8::from(*b)); 3],
+            // `glm.vec3(*scale_vec)`: three numbers.
+            Some(Value::Array(items)) if items.len() == 3 => {
+                let mut out = [0.0; 3];
+                for (slot, item) in out.iter_mut().zip(items) {
+                    *slot = fio_geometry::py::num(item)?;
+                }
+                out
+            }
+            Some(_) => return None,
+        };
+        let rot = match props.get("rotation") {
+            None => [0.0; 3],
+            rot => index_floats::<3>(rot)?,
+        };
+        (rot, scale)
+    };
+    let mut mat = glm_rotate(&IDENTITY, rot[1].to_radians_py() as f32, [0.0, 1.0, 0.0]);
+    mat = glm_rotate(&mat, rot[0].to_radians_py() as f32, [1.0, 0.0, 0.0]);
+    mat = glm_rotate(&mat, rot[2].to_radians_py() as f32, [0.0, 0.0, 1.0]);
+    if turn.angle != 0.0 {
+        let mut axis = [0.0f32; 3];
+        axis[usize::from(turn.axis.min(2))] = 1.0;
+        mat = glm_rotate(&mat, turn.angle.to_radians_py() as f32, axis);
+    }
+    Some(glm_scale(&mat, scale.map(|v| v as f32)))
+}
+
+/// `glm.radians(x)` / `math.radians(x)` on a Python float: `x * (pi / 180)`.
+trait RadiansPy {
+    fn to_radians_py(self) -> f64;
+}
+
+impl RadiansPy for f64 {
+    #[inline]
+    fn to_radians_py(self) -> f64 {
+        self * (std::f64::consts::PI / 180.0)
+    }
+}
+
+// -- light offsets ------------------------------------------------------------
+
+/// `DECAL_LIGHT_STANDOFF`.
+const DECAL_LIGHT_STANDOFF: f64 = 1.0;
+
+/// Where a row's light stands relative to its entity (`light_offset`), for
+/// the rows that have one: a LightVolume's `source_offset`, an emissive
+/// decal's standoff from its face. `None` for every other row.
+pub fn light_offset(class: &ClassFacts, bits: u16, props: &Map) -> Option<[f64; 3]> {
+    if class.is(isa::LIGHT_VOLUME) && bits & ENT_LIGHT != 0 {
+        // LightVolume._vec3(props.get('source_offset'), (0, 0, 0))
+        let offset = match props.get("source_offset") {
+            Some(Value::Array(items)) if items.len() >= 3 => {
+                let mut out = [0.0; 3];
+                let mut ok = true;
+                for (i, item) in items.iter().enumerate() {
+                    // every element is converted before the slice
+                    match py_float(item) {
+                        Some(v) if i < 3 => out[i] = v,
+                        Some(_) => {}
+                        None => ok = false,
+                    }
+                }
+                if ok && out.iter().all(|v| v.is_finite()) {
+                    out
+                } else {
+                    [0.0; 3]
+                }
+            }
+            _ => [0.0; 3],
+        };
+        return Some(offset);
+    }
+    if bits & (ENT_LIGHT | ENT_EFFECT) == ENT_LIGHT && is_emissive_decal(props) {
+        let light_float = |key: &str, default: f64| float_property(props, key, default);
+        let intensity = py_max(0.0, light_float("emissive_intensity", 1.0));
+        let radius = py_max(0.01, light_float("emissive_radius", 256.0));
+        let yaw = light_float("yaw", 0.0).to_radians_py();
+        let pitch = light_float("pitch", -90.0).to_radians_py();
+        let throw = [
+            pitch.cos() * yaw.cos(),
+            pitch.sin(),
+            -pitch.cos() * yaw.sin(),
+        ];
+        let offset = throw.map(|axis| -DECAL_LIGHT_STANDOFF * axis);
+        if offset.iter().all(|v| v.is_finite()) && intensity.is_finite() && radius.is_finite() {
+            return Some(offset);
+        }
+        return Some([0.0; 3]);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn obj(pairs: &[(&str, Value)]) -> Map {
+        let mut m = Map::new();
+        for (k, v) in pairs {
+            m.insert(*k, v.clone());
+        }
+        m
+    }
+
+    fn s(text: &str) -> Value {
+        Value::Str(text.into())
+    }
+
+    fn class(name: &str, bits: u16) -> ClassFacts {
+        ClassFacts {
+            name: name.into(),
+            isa: bits,
+            editor_sprite_path: None,
+        }
+    }
+
+    #[test]
+    fn asset_paths_split_like_os_path() {
+        assert_eq!(
+            split_asset_path("assets/sprites/bluekey.png"),
+            ("bluekey.png".into(), "sprites".into())
+        );
+        assert_eq!(
+            split_asset_path("plugins/bigworld/assets/x.png"),
+            ("x.png".into(), "plugins/bigworld/assets".into())
+        );
+        assert_eq!(split_asset_path("x.png"), ("x.png".into(), String::new()));
+        assert_eq!(split_path("/x.png"), ("x.png", "/"));
+    }
+
+    #[test]
+    fn rotation_filename_replaces_a_view_suffix() {
+        assert_eq!(rotation_filename("idle.png", 3), "idle_3.png");
+        assert_eq!(rotation_filename("idle_7.png", 3), "idle_3.png");
+        assert_eq!(rotation_filename("idle", 8), "idle_8");
+    }
+
+    /// The recipes of `_sprite_recipe`, as the oracle's intern tables list
+    /// them for `_SHOWCASE.json`'s variant monsters.
+    #[test]
+    fn monster_recipes_follow_variant_and_rotation() {
+        let props = obj(&[("monster_type", s("flying")), ("variant", s("variant1"))]);
+        let idle = monster_sprite_candidates(&props, MonsterState::Live, None);
+        assert_eq!(
+            idle,
+            vec![
+                (
+                    "msprite_flying_variant1_idle_".into(),
+                    "idle.png".into(),
+                    "sprites/monsters/flying/variant1".into(),
+                    true
+                ),
+                (
+                    "msprite_flying_variant1_idle_".into(),
+                    "idle.png".into(),
+                    "sprites/monsters/flying".into(),
+                    true
+                ),
+            ]
+        );
+        let shoot = monster_sprite_candidates(&props, MonsterState::Shooting, Some(2));
+        assert_eq!(shoot.len(), 8);
+        assert_eq!(shoot[0].0, "msprite_flying_variant1_shoot__rotation_2");
+        assert_eq!(shoot[0].1, "shoot_2.png");
+        assert_eq!(shoot[2].1, "idle_2.png");
+        assert_eq!(shoot[4].1, "shoot.png");
+        let dead = monster_sprite_candidates(&props, MonsterState::Dead, Some(2));
+        assert_eq!(dead.len(), 4);
+        assert_eq!(dead[0].0, "msprite_flying_variant1_dead_");
+        let plain = monster_sprite_candidates(&Map::new(), MonsterState::Live, Some(1));
+        assert_eq!(
+            plain,
+            vec![
+                (
+                    "msprite_human_<None>_idle__rotation_1".into(),
+                    "idle_1.png".into(),
+                    "sprites/monsters/human".into(),
+                    true
+                ),
+                (
+                    "msprite_human_<None>_idle__rotation_1".into(),
+                    "idle.png".into(),
+                    "sprites/monsters/human".into(),
+                    true
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn billboard_prop_has_its_sprite_then_the_class_sprite() {
+        let prop = class("prop_physics", isa::PROP);
+        let props = obj(&[
+            ("render_mode", s("billboard")),
+            ("sprite_path", s("assets/sprites/bluekey.png")),
+        ]);
+        assert_eq!(
+            sprite_candidates(&prop, &props).unwrap(),
+            vec![
+                (
+                    "propsprite__assets__sprites__bluekey_png".into(),
+                    "bluekey.png".into(),
+                    "sprites".into(),
+                    true
+                ),
+                (
+                    "prop_physics".into(),
+                    "bluekey.png".into(),
+                    "sprites".into(),
+                    true
+                ),
+            ]
+        );
+        assert_eq!(
+            class_bits(&prop, &props),
+            ENT_HAS_SPRITE | ENT_MODE_BILLBOARD | ENT_PROP
+        );
+        let light = class("Light", isa::LIGHT);
+        assert_eq!(
+            sprite_candidates(&light, &Map::new()).unwrap(),
+            vec![("Light".into(), String::new(), String::new(), false)]
+        );
+        assert_eq!(class_bits(&light, &Map::new()), ENT_MODE_MODEL | ENT_LIGHT);
+        assert!(sprite_candidates(&class("PlayerStart", isa::EDITOR_MODEL), &Map::new()).is_none());
+    }
+
+    #[test]
+    fn weapon_icon_needs_the_shipped_sprite() {
+        let mut props = obj(&[
+            ("collect_enabled", Value::Bool(true)),
+            ("render_mode", s("billboard")),
+            ("collect_type", s("item")),
+            ("collect_item", s("gun2")),
+            ("sprite_path", s("assets/sprites/gun2.png")),
+        ]);
+        assert_eq!(icon_of(&props), Some(1));
+        props.insert("sprite_path", s("assets/sprites/mine.png"));
+        assert_eq!(icon_of(&props), None);
+    }
+
+    /// Key_Test's PlayerStart (angle 270) as the oracle publishes it.
+    #[test]
+    fn editor_model_matrix_matches_pyglm() {
+        let start = class("PlayerStart", isa::EDITOR_MODEL);
+        let props = obj(&[("angle", Value::Float(270.0))]);
+        let m = model_matrix(&start, &props, ModelTurn::default());
+        let expect: [f32; 16] = [
+            1.0,
+            0.0,
+            -1.7484555314695172e-07,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            1.7484555314695172e-07,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ];
+        assert_eq!(m.map(f32::to_bits), expect.map(f32::to_bits));
+    }
+
+    #[test]
+    fn tint_reads_0_255_and_drops_white() {
+        let tinted = obj(&[(
+            "tint",
+            Value::Array(vec![Value::Int(255), Value::Int(0), Value::Int(0)]),
+        )]);
+        assert_eq!(model_tint(&tinted), Some([1.0, 0.0, 0.0]));
+        let white = obj(&[(
+            "tint",
+            Value::Array(vec![Value::Int(1), Value::Int(1), Value::Int(1)]),
+        )]);
+        assert_eq!(model_tint(&white), None);
+        assert_eq!(model_tint(&Map::new()), None);
+    }
+
+    #[test]
+    fn emissive_decal_light_stands_off_its_face() {
+        let decal = class("Decal", 0);
+        let props = obj(&[("type", s("decal")), ("emissive", Value::Bool(true))]);
+        let bits = class_bits(&decal, &props);
+        assert_eq!(bits & ENT_LIGHT, ENT_LIGHT);
+        // pitch -90: thrown straight down, so the light stands 1 above.
+        let offset = light_offset(&decal, bits, &props).unwrap();
+        assert_eq!(offset[1], 1.0);
+        assert!(light_offset(&class("Light", isa::LIGHT), ENT_LIGHT, &Map::new()).is_none());
+    }
+}

@@ -1,0 +1,1312 @@
+//! Cutscene playback: the cinematic camera that freezes the player.
+//!
+//! Python reference: `engine/cutscene_runtime.py::CutsceneRuntime` (JSON
+//! cutscenes: `_load_cutscene_file`, `_start_json_cutscene`,
+//! `_cutscene_sample`, `_update_json_cutscene`, `_finish_json_cutscene`,
+//! `_fire_cinematic_io_events`, `_update_cinematic_camera`) and the
+//! LogicCamera input handlers of `editor/io_handlers.py` (`camera_start`,
+//! `camera_stop`, `camera_pause`, `camera_resume`, `camera_set_speed`,
+//! `camera_look_at`).
+//!
+//! While [`CutsceneRuntime::active`] holds, `_tick_play_mode` consumes the
+//! tick's mouse / use / shot / weapon input and returns before the player,
+//! props, physics, triggers and combat run: the player neither falls nor
+//! turns. The camera itself only feeds the view (render publication); it
+//! never writes the player.
+//!
+//! # Layout
+//!
+//! A cutscene's tracks are parsed **once**, at start, into typed keyframes
+//! ([`Key`]) sorted by time; a tick samples them without allocating or
+//! touching JSON. Actors are thing handles resolved at start.
+//!
+//! # Not ported (documented deviations)
+//!
+//! * actors a cutscene *spawns* (`"spawn": true` with a `definition`): the
+//!   entity is not created, its track is ignored (as Python does for an
+//!   actor that is not present);
+//! * `fight` events (they hand monsters to the AI: the monster lane's
+//!   `_aggro_target` is a Python object id) — they still count toward the
+//!   duration;
+//! * `image` events' on-screen list (GUI only) — duration is counted, the
+//!   assets rule (`filter_image_events`) is not applied, so an image event
+//!   Python would have refused at load still lengthens the cutscene here;
+//! * a played package's cutscenes (`logic.package`).
+
+use std::f64::consts::PI;
+use std::path::{Path, PathBuf};
+
+use fio_json::{Map, Value};
+use fio_logic::pystr::py_float_of;
+use fio_math::DVec3;
+use fio_world::journal::{STATE, VISIBILITY};
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::index::EntityIndex;
+use crate::writes::WriteLog;
+
+/// What the cutscene asks of the session's I/O system. Calls are
+/// synchronous, as in Python: an input or output may stop or replace the
+/// running cutscene through the `cutscene` it is handed.
+pub trait CutsceneIo {
+    /// `io_manager.fire_output(source, output, parameter)`.
+    fn fire_output(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut Cx<'_>,
+        source: Handle,
+        output: &str,
+        parameter: Option<&Value>,
+    );
+    /// `io_manager._execute_input(target_name, input, parameter, "Cutscene", target_id=...)`.
+    fn execute_input(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut Cx<'_>,
+        target_name: &str,
+        input: &str,
+        parameter: Option<&Value>,
+        target_id: &str,
+    );
+}
+
+/// An I/O sink that drops everything (a session without an I/O manager:
+/// Python's `if self.logic.io_manager:` false branch).
+pub struct NoIo;
+
+impl CutsceneIo for NoIo {
+    fn fire_output(
+        &mut self,
+        _: &mut CutsceneRuntime,
+        _: &mut Cx<'_>,
+        _: Handle,
+        _: &str,
+        _: Option<&Value>,
+    ) {
+    }
+    fn execute_input(
+        &mut self,
+        _: &mut CutsceneRuntime,
+        _: &mut Cx<'_>,
+        _: &str,
+        _: &str,
+        _: Option<&Value>,
+        _: &str,
+    ) {
+    }
+}
+
+/// The world as the cutscene touches it.
+pub struct Cx<'a> {
+    pub world: &'a mut World,
+    pub index: &'a EntityIndex,
+    pub log: &'a mut WriteLog,
+    /// The project folder (`logic.root_dir`): `cutscenes/` lives under it.
+    pub root: &'a Path,
+}
+
+/// `CutsceneRuntime._cutscene_number`.
+pub fn number(value: Option<&Value>, default: f64) -> f64 {
+    match value.and_then(py_float_of) {
+        Some(v) if v.is_finite() => v,
+        _ => default,
+    }
+}
+
+/// `CutsceneRuntime._cutscene_vec3` without its default: `None` where
+/// Python falls back.
+pub fn vec3(value: Option<&Value>) -> Option<[f64; 3]> {
+    let a = value?.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    let r = [
+        py_float_of(&a[0])?,
+        py_float_of(&a[1])?,
+        py_float_of(&a[2])?,
+    ];
+    r.iter().all(|v| v.is_finite()).then_some(r)
+}
+
+/// Python's float `%` (the result takes the divisor's sign).
+fn py_mod(x: f64, y: f64) -> f64 {
+    let r = x % y;
+    if r != 0.0 && (r < 0.0) != (y < 0.0) {
+        r + y
+    } else {
+        r
+    }
+}
+
+/// `_cutscene_lerp_angle`.
+pub fn lerp_angle(a: f64, b: f64, t: f64) -> f64 {
+    let delta = py_mod(b - a + PI, 2.0 * PI) - PI;
+    a + delta * t
+}
+
+/// `np.linalg.norm` of a 3-vector: NumPy's 1-D path is `sqrt(dot(x, x))`
+/// through BLAS, whose kernel accumulates with fused multiply-adds
+/// (measured against the reference machine's OpenBLAS: this order matches
+/// 20000/20000 random vectors, the plain sum 89%).
+pub fn norm3(v: [f64; 3]) -> f64 {
+    v[2].mul_add(v[2], v[1].mul_add(v[1], v[0] * v[0])).sqrt()
+}
+
+/// One keyframe of a camera or actor track, parsed once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub time: f64,
+    /// `None`: missing or malformed (Python's default applies).
+    pub pos: Option<[f64; 3]>,
+    pub yaw: f64,
+    pub pitch: f64,
+    pub fov: f64,
+    pub teleport: bool,
+    /// `look_at.actor` when `look_at` is a dict.
+    pub look_at: Option<String>,
+}
+
+impl Key {
+    fn parse(row: &Map, radians: bool) -> Key {
+        let angle = |k: &str| {
+            let v = number(row.get(k), 0.0);
+            if radians {
+                v.to_radians()
+            } else {
+                v
+            }
+        };
+        Key {
+            time: number(row.get("time"), 0.0),
+            pos: vec3(row.get("pos")),
+            yaw: angle("yaw"),
+            pitch: angle("pitch"),
+            fov: number(row.get("fov"), 90.0),
+            teleport: row.get("teleport").is_some_and(Value::truthy),
+            look_at: row
+                .get("look_at")
+                .and_then(Value::as_object)
+                .map(|m| match m.get("actor") {
+                    Some(v) if v.truthy() => fio_logic::pystr::py_str(v),
+                    _ => String::new(),
+                }),
+        }
+    }
+}
+
+/// A sampled track position (`_cutscene_sample`'s result).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample<'a> {
+    pub pos: Option<[f64; 3]>,
+    pub yaw: f64,
+    pub pitch: f64,
+    pub fov: f64,
+    pub look_at: Option<&'a str>,
+    /// Before an actor's first keyframe (`"_before"`).
+    pub before: bool,
+}
+
+impl<'a> Sample<'a> {
+    fn raw(k: &'a Key) -> Self {
+        Sample {
+            pos: k.pos,
+            yaw: k.yaw,
+            pitch: k.pitch,
+            fov: k.fov,
+            look_at: k.look_at.as_deref(),
+            before: false,
+        }
+    }
+}
+
+/// `_cutscene_sample(rows, elapsed, initial_pos, initial_yaw)`: linear
+/// interpolation between the two bracketing keyframes (the last equal-time
+/// left frame, the first equal-time right frame), cuts at teleports.
+pub fn sample<'a>(
+    rows: &'a [Key],
+    elapsed: f64,
+    initial: Option<([f64; 3], f64)>,
+) -> Option<Sample<'a>> {
+    let mut left: Option<&Key> = None;
+    let mut right: Option<&Key> = None;
+    for row in rows {
+        let when = row.time;
+        if elapsed <= when {
+            if right.is_none_or(|r| when < r.time) {
+                right = Some(row);
+            }
+        } else if left.is_none_or(|l| when >= l.time) {
+            left = Some(row);
+        }
+    }
+    let Some(right) = right else {
+        return left.map(Sample::raw);
+    };
+    let Some(left) = left else {
+        if let (true, Some((pos, yaw))) = (elapsed < right.time, initial) {
+            return Some(Sample {
+                pos: Some(pos),
+                yaw,
+                pitch: 0.0,
+                fov: 90.0,
+                look_at: None,
+                before: true,
+            });
+        }
+        return Some(Sample::raw(right));
+    };
+    let span = right.time - left.time;
+    let t = if span <= 1e-9 {
+        1.0
+    } else {
+        ((elapsed - left.time) / span).min(1.0).max(0.0)
+    };
+    let lp = left.pos.unwrap_or([0.0; 3]);
+    let rp = right.pos.unwrap_or(lp);
+    if right.teleport {
+        let k = if elapsed < right.time {
+            (left, lp)
+        } else {
+            (right, rp)
+        };
+        return Some(Sample {
+            pos: Some(k.1),
+            yaw: k.0.yaw,
+            pitch: k.0.pitch,
+            fov: k.0.fov,
+            look_at: k.0.look_at.as_deref(),
+            before: false,
+        });
+    }
+    Some(Sample {
+        pos: Some([
+            lp[0] + (rp[0] - lp[0]) * t,
+            lp[1] + (rp[1] - lp[1]) * t,
+            lp[2] + (rp[2] - lp[2]) * t,
+        ]),
+        yaw: lerp_angle(left.yaw, right.yaw, t),
+        pitch: left.pitch + (right.pitch - left.pitch) * t,
+        fov: left.fov + (right.fov - left.fov) * t,
+        look_at: left.look_at.as_deref(),
+        before: false,
+    })
+}
+
+/// A timed I/O event, either authored schema.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IoEvent {
+    pub time: f64,
+    pub parameter: Option<Value>,
+    pub target_id: String,
+    pub target_name: String,
+    pub input: String,
+    pub source_id: String,
+    pub source_name: String,
+    pub output: String,
+}
+
+fn text(m: &Map, k: &str) -> String {
+    match m.get(k) {
+        Some(v) if v.truthy() => fio_logic::pystr::py_str(v),
+        _ => String::new(),
+    }
+}
+
+impl IoEvent {
+    fn parse(e: &Map) -> IoEvent {
+        IoEvent {
+            // `float(event.get('time', 0.0))` at fire time.
+            time: e.get("time").and_then(py_float_of).unwrap_or(0.0),
+            parameter: e.get("parameter").cloned(),
+            target_id: text(e, "target_id"),
+            target_name: text(e, "target_name"),
+            input: text(e, "input").trim().to_string(),
+            source_id: text(e, "source_id"),
+            source_name: text(e, "source_name"),
+            output: text(e, "output").trim().to_string(),
+        }
+    }
+}
+
+/// An actor's state before the cutscene took it.
+#[derive(Clone, Debug)]
+struct Actor {
+    id: String,
+    thing: Handle,
+    pos: [f64; 3],
+    yaw: f64,
+    /// `Some(value)` when the actor had a `disabled` key.
+    disabled: Option<Value>,
+    track: Vec<Key>,
+}
+
+/// A JSON cutscene's tracks.
+#[derive(Clone, Debug, Default)]
+pub struct JsonCutscene {
+    pub file: String,
+    pub camera: Vec<Key>,
+    actors: Vec<Actor>,
+    restore_actors: bool,
+    pub duration: f64,
+    /// `(time, line, text)`, text already stripped and cut to 50 chars.
+    messages: Vec<(f64, String, String)>,
+    next_message: usize,
+}
+
+/// A legacy PathNode camera run (`camera_start` without a cutscene file).
+#[derive(Clone, Debug)]
+pub struct PathCutscene {
+    pub current_node: String,
+    pub lerp_t: f64,
+    pub origin: [f64; 3],
+    pub speed: f64,
+    pub look_ahead: bool,
+    pub lookat_target: Option<ObjectRef>,
+    pub lookat_return_remaining: Option<f64>,
+    look_initialized: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Track {
+    Json(JsonCutscene),
+    Path(PathCutscene),
+}
+
+/// `CutsceneRuntime.state`.
+#[derive(Clone, Debug)]
+pub struct CutsceneState {
+    /// Identity of this run (`self.state is not cs`).
+    serial: u64,
+    pub paused: bool,
+    /// The LogicCamera playing.
+    pub entity: Handle,
+    pub track: Track,
+    pub elapsed: f64,
+    pub cam_pos: Option<[f64; 3]>,
+    pub cam_angle: Option<f64>,
+    pub cam_pitch: Option<f64>,
+    pub fov: Option<f64>,
+    io_events: Vec<IoEvent>,
+    next_io_event: usize,
+}
+
+/// Owns the cutscene state machine; the session stays the orchestrator.
+#[derive(Debug, Default)]
+pub struct CutsceneRuntime {
+    pub state: Option<CutsceneState>,
+    serial: u64,
+    /// Queued HUD messages `(line, text)` for the presentation layer.
+    messages: Vec<(String, String)>,
+}
+
+fn thing_props(world: &World, h: Handle) -> Option<&Map> {
+    world.things.row(h).map(|r| &world.things.props[r])
+}
+
+fn is_monster(world: &World, h: Handle) -> bool {
+    world
+        .things
+        .row(h)
+        .is_some_and(|r| &*world.things.kind[r] == "monster")
+}
+
+/// `_cutscene_yaw(entity)`: a Monster's `angle`, else `properties['yaw']`.
+fn actor_yaw(world: &World, h: Handle) -> f64 {
+    let key = if is_monster(world, h) { "angle" } else { "yaw" };
+    thing_props(world, h)
+        .and_then(|p| p.get(key))
+        .and_then(py_float_of)
+        .unwrap_or(0.0)
+}
+
+fn set_prop(cx: &mut Cx<'_>, h: Handle, key: &str, value: Option<Value>, flags: u8) {
+    let o = ObjectRef::Thing(h);
+    cx.log.begin(cx.world, o, true);
+    if let Some(p) = cx.world.thing_props_mut(h) {
+        match value {
+            Some(v) => {
+                p.insert(key, v);
+            }
+            None => {
+                p.remove(key);
+            }
+        }
+    }
+    if cx.log.flush_one(cx.world, o) && flags != 0 {
+        cx.world.commit_thing(h, flags);
+    }
+}
+
+fn set_actor_yaw(cx: &mut Cx<'_>, h: Handle, yaw: f64) {
+    let key = if is_monster(cx.world, h) {
+        "angle"
+    } else {
+        "yaw"
+    };
+    set_prop(cx, h, key, Some(Value::Float(yaw)), 0);
+}
+
+fn find_thing(index: &EntityIndex, id: &str) -> Option<Handle> {
+    index.find_by_id(id).and_then(|e| index.thing_handle(e))
+}
+
+fn entity_pos(cx: &Cx<'_>, o: ObjectRef) -> Option<[f64; 3]> {
+    match o {
+        ObjectRef::Thing(h) => cx
+            .world
+            .things
+            .row(h)
+            .map(|r| cx.world.things.pos[r].to_array()),
+        ObjectRef::Brush(h) => cx
+            .world
+            .brushes
+            .row(h)
+            .map(|r| cx.world.brushes.pos[r].to_array()),
+    }
+}
+
+/// `_cutscene_file_path`: the authored path inside `<root>/cutscenes/`, or
+/// `None` (outside it, or not a file).
+pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
+    let raw = filename.trim().replace('\\', "/");
+    if raw.is_empty() {
+        return None;
+    }
+    let root = std::fs::canonicalize(root).ok()?;
+    let dir =
+        std::fs::canonicalize(root.join("cutscenes")).unwrap_or_else(|_| root.join("cutscenes"));
+    let candidate = std::fs::canonicalize(root.join(&raw)).ok()?;
+    (candidate.starts_with(&dir) && candidate.is_file()).then_some(candidate)
+}
+
+/// `_load_cutscene_file`: the document, when it is a dict with a `camera`
+/// list.
+pub fn load_cutscene_file(root: &Path, filename: &str) -> Option<Map> {
+    let path = cutscene_file_path(root, filename)?;
+    let bytes = std::fs::read(path).ok()?;
+    match fio_json::parse_bytes(&bytes).ok()? {
+        Value::Object(m) if m.get("camera").is_some_and(|c| c.as_array().is_some()) => Some(m),
+        _ => None,
+    }
+}
+
+fn sorted_keys(rows: Option<&Value>, radians: bool) -> Vec<Key> {
+    let mut keys: Vec<Key> = rows
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_object)
+                .map(|m| Key::parse(m, radians))
+                .collect()
+        })
+        .unwrap_or_default();
+    // Python's list.sort is stable, as is this.
+    keys.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    keys
+}
+
+impl CutsceneRuntime {
+    /// `bool(cutscene_runtime.state)`: player input and gameplay are frozen.
+    pub fn active(&self) -> bool {
+        self.state.is_some()
+    }
+
+    /// `consume_cinematic_messages()`.
+    pub fn consume_messages(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.messages)
+    }
+
+    fn is_current(&self, serial: u64) -> bool {
+        self.state.as_ref().is_some_and(|s| s.serial == serial)
+    }
+
+    /// The LogicCamera inputs (`register_input_handler('logic_camera', ...)`),
+    /// by lower-case input name. Returns whether the input is one of them.
+    pub fn handle_input(
+        &mut self,
+        cx: &mut Cx<'_>,
+        io: &mut dyn CutsceneIo,
+        entity: Handle,
+        input_lower: &str,
+        param: &str,
+    ) -> bool {
+        match input_lower {
+            "start" => self.camera_start(cx, io, entity),
+            "stop" => self.camera_stop(cx),
+            "pause" => {
+                if let Some(s) = self.state.as_mut() {
+                    s.paused = true;
+                }
+            }
+            "resume" => {
+                if let Some(s) = self.state.as_mut() {
+                    s.paused = false;
+                }
+            }
+            "setspeed" => {
+                // `max(1.0, _finite(param))`; a JSON cutscene's state takes
+                // the key too, unused.
+                if let Some(CutsceneState {
+                    track: Track::Path(p),
+                    ..
+                }) = self.state.as_mut()
+                {
+                    if let Some(v) =
+                        fio_logic::pystr::py_float_parse(param).filter(|v| v.is_finite())
+                    {
+                        p.speed = v.max(1.0);
+                    }
+                }
+            }
+            "lookat" => self.camera_look_at(cx, entity, param),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `camera_stop`.
+    pub fn camera_stop(&mut self, cx: &mut Cx<'_>) {
+        if matches!(
+            self.state,
+            Some(CutsceneState {
+                track: Track::Json(_),
+                ..
+            })
+        ) {
+            self.finish_json(cx, &mut NoIo, false);
+        } else {
+            self.state = None;
+        }
+    }
+
+    /// `camera_look_at`.
+    fn camera_look_at(&mut self, cx: &mut Cx<'_>, entity: Handle, param: &str) {
+        let Some(cs) = self.state.as_mut().filter(|s| s.entity == entity) else {
+            return;
+        };
+        let target_ref = param.trim();
+        if target_ref.is_empty() {
+            return;
+        }
+        let Some(target) = cx
+            .index
+            .find_by_id(target_ref)
+            .or_else(|| cx.index.find_by_name(target_ref))
+            .and_then(|e| cx.index.object(e))
+        else {
+            return;
+        };
+        if entity_pos(cx, target).is_none() {
+            return;
+        }
+        let return_time =
+            match thing_props(cx.world, entity).and_then(|p| p.get("lookat_return_time")) {
+                None => 5.0,
+                Some(v) => py_float_of(v).map_or(5.0, |f| f.max(0.0)),
+            };
+        if let Track::Path(p) = &mut cs.track {
+            p.lookat_target = Some(target);
+            p.lookat_return_remaining = (return_time != 0.0).then_some(return_time);
+        }
+    }
+
+    /// `camera_start(entity, param, logic)`.
+    pub fn camera_start(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, entity: Handle) {
+        if matches!(
+            self.state,
+            Some(CutsceneState {
+                track: Track::Json(_),
+                ..
+            })
+        ) {
+            self.finish_json(cx, io, false);
+        }
+        let Some(props) = thing_props(cx.world, entity) else {
+            return;
+        };
+        let file = text(props, "cutscene_file").trim().to_string();
+        if !file.is_empty() {
+            let Some(data) = load_cutscene_file(cx.root, &file) else {
+                return;
+            };
+            self.start_json(cx, io, entity, &file, &data);
+        } else {
+            let target = props
+                .get("path_target")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let Some(node) = cx.index.find_path_node(cx.world, &target) else {
+                return;
+            };
+            let origin = cx
+                .world
+                .things
+                .row(node)
+                .map(|r| cx.world.things.pos[r].to_array())
+                .unwrap_or([0.0; 3]);
+            let speed = props.get("speed").and_then(py_float_of).unwrap_or(200.0);
+            let fov = props
+                .get("fov_override")
+                .and_then(py_float_of)
+                .unwrap_or(0.0);
+            let look_ahead = props.get("look_ahead").is_none_or(Value::truthy);
+            let mut io_events: Vec<IoEvent> = props
+                .get("cutscene_io_events")
+                .and_then(Value::as_array)
+                .map(|a| a.as_slice())
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|e| e.get("type").and_then(Value::as_str) == Some("io"))
+                .filter_map(|e| {
+                    let time = py_float_of(e.get("time").unwrap_or(&Value::Float(0.0)))?.max(0.0);
+                    let mut ev = IoEvent::parse(e);
+                    ev.time = time;
+                    let direct = (!ev.target_id.is_empty() || !ev.target_name.is_empty())
+                        && !ev.input.is_empty();
+                    let legacy = (!ev.source_id.is_empty() || !ev.source_name.is_empty())
+                        && !ev.output.is_empty();
+                    if direct {
+                        ev.source_id.clear();
+                        ev.source_name.clear();
+                        ev.output.clear();
+                    } else if legacy {
+                        ev.target_id.clear();
+                        ev.target_name.clear();
+                        ev.input.clear();
+                    }
+                    (direct || legacy).then_some(ev)
+                })
+                .collect();
+            io_events.sort_by(|a, b| {
+                a.time
+                    .partial_cmp(&b.time)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            self.serial += 1;
+            self.state = Some(CutsceneState {
+                serial: self.serial,
+                paused: false,
+                entity,
+                track: Track::Path(PathCutscene {
+                    current_node: target,
+                    lerp_t: 0.0,
+                    origin,
+                    speed,
+                    look_ahead,
+                    lookat_target: None,
+                    lookat_return_remaining: None,
+                    look_initialized: false,
+                }),
+                elapsed: 0.0,
+                cam_pos: None,
+                cam_angle: None,
+                cam_pitch: None,
+                fov: (fov > 0.0).then_some(fov),
+                io_events,
+                next_io_event: 0,
+            });
+        }
+        io.fire_output(self, cx, entity, "OnStart", None);
+        self.fire_io_events(cx, io);
+    }
+
+    /// `_start_json_cutscene(entity, filename, data)`.
+    pub fn start_json(
+        &mut self,
+        cx: &mut Cx<'_>,
+        io: &mut dyn CutsceneIo,
+        entity: Handle,
+        filename: &str,
+        data: &Map,
+    ) {
+        match self.state {
+            Some(CutsceneState {
+                track: Track::Json(_),
+                ..
+            }) => self.finish_json(cx, io, false),
+            _ => self.state = None,
+        }
+        let tracks = data.get("actor_tracks").and_then(Value::as_object);
+        let mut actors: Vec<Actor> = Vec::new();
+        for row in data
+            .get("actors")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            let Some(row) = row.as_object() else { continue };
+            let aid = text(row, "id");
+            if aid.is_empty() {
+                continue;
+            }
+            // An actor that is not in the world is ignored (spawning one is
+            // not ported: see the module docs).
+            let Some(thing) = find_thing(cx.index, &aid) else {
+                continue;
+            };
+            let r = cx.world.things.row(thing).expect("indexed thing");
+            let snapshot = Actor {
+                thing,
+                pos: cx.world.things.pos[r].to_array(),
+                yaw: actor_yaw(cx.world, thing),
+                disabled: cx.world.things.props[r].get("disabled").cloned(),
+                track: tracks
+                    .and_then(|t| t.get(&aid))
+                    .filter(|rows| rows.as_array().is_some())
+                    .map(|rows| sorted_keys(Some(rows), false))
+                    .unwrap_or_default(),
+                id: aid,
+            };
+            set_prop(cx, thing, "_cutscene_runtime", Some(Value::Bool(true)), 0);
+            set_prop(
+                cx,
+                thing,
+                "disabled",
+                Some(Value::Bool(true)),
+                STATE | VISIBILITY,
+            );
+            // A dict: a repeated id replaces the earlier entry in place.
+            match actors.iter_mut().find(|a| a.id == snapshot.id) {
+                Some(slot) => *slot = snapshot,
+                None => actors.push(snapshot),
+            }
+        }
+        let camera = sorted_keys(data.get("camera"), true);
+        let mut events: Vec<&Map> = data
+            .get("events")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_object).collect())
+            .unwrap_or_default();
+        let when = |e: &Map| number(e.get("time"), 0.0);
+        events.sort_by(|a, b| {
+            when(a)
+                .partial_cmp(&when(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let mut duration = 0.0f64;
+        for k in &camera {
+            duration = duration.max(k.time);
+        }
+        // Python walks every authored track, an absent actor's included.
+        for rows in tracks
+            .map(|t| t.values().collect::<Vec<_>>())
+            .unwrap_or_default()
+        {
+            for k in sorted_keys(Some(rows), false) {
+                duration = duration.max(k.time);
+            }
+        }
+        let kind = |e: &Map| {
+            e.get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        for e in &events {
+            duration = duration.max(when(e));
+            if matches!(kind(e).as_str(), "fight" | "image") {
+                duration = duration.max(when(e) + number(e.get("duration"), 0.0).max(0.0));
+            }
+        }
+        if !camera.is_empty() && duration <= 0.0 {
+            duration = 1e-6;
+        }
+        let settings = data.get("settings").and_then(Value::as_object);
+        let restore_actors = match settings.and_then(|s| s.get("restore_actors")) {
+            Some(v) => v.truthy(),
+            None => thing_props(cx.world, entity)
+                .and_then(|p| p.get("cutscene_restore_actors"))
+                .is_none_or(Value::truthy),
+        };
+        let first = camera.first().cloned();
+        self.serial += 1;
+        self.state = Some(CutsceneState {
+            serial: self.serial,
+            paused: false,
+            entity,
+            elapsed: 0.0,
+            cam_pos: first.as_ref().map(|k| k.pos.unwrap_or([0.0; 3])),
+            cam_angle: first.as_ref().map(|k| k.yaw),
+            cam_pitch: first.as_ref().map(|k| k.pitch),
+            fov: first.as_ref().map(|k| k.fov.min(179.0).max(1.0)),
+            io_events: events
+                .iter()
+                .filter(|e| kind(e) == "io")
+                .map(|e| IoEvent::parse(e))
+                .collect(),
+            next_io_event: 0,
+            track: Track::Json(JsonCutscene {
+                file: filename.to_string(),
+                camera,
+                actors,
+                restore_actors,
+                duration,
+                messages: events
+                    .iter()
+                    .filter(|e| kind(e) == "message")
+                    .map(|e| {
+                        let body: String = text(e, "text").trim().chars().take(50).collect();
+                        let line = match e.get("line") {
+                            Some(v) if v.truthy() => fio_logic::pystr::py_str(v),
+                            _ => "message".to_string(),
+                        }
+                        .trim()
+                        .to_lowercase();
+                        let line = if matches!(line.as_str(), "message" | "message2" | "message3") {
+                            line
+                        } else {
+                            "message".into()
+                        };
+                        (
+                            e.get("time").and_then(py_float_of).unwrap_or(0.0),
+                            line,
+                            body,
+                        )
+                    })
+                    .collect(),
+                next_message: 0,
+            }),
+        });
+    }
+
+    /// `_finish_json_cutscene(cs, fire_finished)`.
+    fn finish_json(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, fire_finished: bool) {
+        let Some(cs) = self.state.take() else { return };
+        if let Track::Json(json) = &cs.track {
+            for a in &json.actors {
+                if cx.world.things.row(a.thing).is_none() {
+                    continue;
+                }
+                if json.restore_actors {
+                    cx.log
+                        .set_thing_pos(cx.world, a.thing, DVec3::from_array(a.pos), true);
+                    set_actor_yaw(cx, a.thing, a.yaw);
+                }
+                set_prop(
+                    cx,
+                    a.thing,
+                    "disabled",
+                    a.disabled.clone(),
+                    STATE | VISIBILITY,
+                );
+                set_prop(cx, a.thing, "_cutscene_runtime", None, 0);
+            }
+        }
+        if fire_finished {
+            io.fire_output(self, cx, cs.entity, "OnFinished", None);
+        }
+    }
+
+    /// `_fire_cinematic_io_events()`: `false` when an event stopped or
+    /// replaced this cutscene.
+    fn fire_io_events(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo) -> bool {
+        let Some(serial) = self.state.as_ref().map(|s| s.serial) else {
+            return false;
+        };
+        loop {
+            let cs = self.state.as_mut().expect("current");
+            let Some(event) = cs
+                .io_events
+                .get(cs.next_io_event)
+                .filter(|e| e.time <= cs.elapsed + 1e-9)
+                .cloned()
+            else {
+                return true;
+            };
+            cs.next_io_event += 1;
+            if !event.target_name.is_empty()
+                || !event.target_id.is_empty()
+                || !event.input.is_empty()
+            {
+                let mut name = event.target_name.clone();
+                if name.is_empty() && !event.target_id.is_empty() {
+                    name = find_thing(cx.index, &event.target_id)
+                        .and_then(|h| thing_props(cx.world, h))
+                        .map(|p| text(p, "name"))
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| event.target_id.clone());
+                }
+                if !name.is_empty() && !event.input.is_empty() {
+                    io.execute_input(
+                        self,
+                        cx,
+                        &name,
+                        &event.input,
+                        event.parameter.as_ref(),
+                        &event.target_id,
+                    );
+                }
+            } else {
+                let source = (!event.source_id.is_empty())
+                    .then(|| cx.index.find_by_id(&event.source_id))
+                    .flatten()
+                    .or_else(|| cx.index.find_by_name(&event.source_name))
+                    .and_then(|e| cx.index.thing_handle(e));
+                if let (Some(source), false) = (source, event.output.is_empty()) {
+                    io.fire_output(self, cx, source, &event.output, event.parameter.as_ref());
+                }
+            }
+            if !self.is_current(serial) {
+                return false;
+            }
+        }
+    }
+
+    /// `_update_cinematic_camera(delta)`: one tick of the running cutscene.
+    pub fn update(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, delta: f64) {
+        let Some(cs) = self.state.as_mut().filter(|s| !s.paused) else {
+            return;
+        };
+        cs.elapsed += delta.max(0.0);
+        match cs.track {
+            Track::Json(_) => self.update_json(cx, io),
+            Track::Path(_) => self.update_path(cx, io, delta),
+        }
+    }
+
+    /// `_update_json_cutscene`.
+    fn update_json(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo) {
+        let cs = self.state.as_mut().expect("running");
+        let elapsed = cs.elapsed;
+        let Track::Json(json) = &mut cs.track else {
+            return;
+        };
+        if let Some(frame) = sample(&json.camera, elapsed, None) {
+            let pos = frame.pos.unwrap_or([0.0; 3]);
+            cs.cam_pos = Some(pos);
+            cs.cam_angle = Some(frame.yaw);
+            cs.cam_pitch = Some(frame.pitch);
+            cs.fov = Some(frame.fov.min(179.0).max(1.0));
+            if let Some(target_id) = frame.look_at {
+                let target = json
+                    .actors
+                    .iter()
+                    .find(|a| a.id == target_id)
+                    .map(|a| a.thing)
+                    .or_else(|| find_thing(cx.index, target_id));
+                if let Some(t) = target
+                    .and_then(|h| cx.world.things.row(h))
+                    .map(|r| cx.world.things.pos[r])
+                {
+                    let diff = [t.x - pos[0], t.y - pos[1], t.z - pos[2]];
+                    let dist = norm3(diff);
+                    if dist > 0.01 {
+                        cs.cam_angle = Some(diff[0].atan2(diff[2]));
+                        cs.cam_pitch = Some((diff[1] / dist).clamp(-1.0, 1.0).asin());
+                    }
+                }
+            }
+        }
+        for k in 0..json.actors.len() {
+            let a = &json.actors[k];
+            let thing = a.thing;
+            let Some(frame) = sample(&a.track, elapsed, Some((a.pos, a.yaw))).filter(|f| !f.before)
+            else {
+                continue;
+            };
+            let yaw = frame.yaw;
+            if let Some(pos) = frame.pos {
+                cx.log
+                    .set_thing_pos(cx.world, thing, DVec3::from_array(pos), true);
+            }
+            set_actor_yaw(cx, thing, yaw);
+        }
+        while let Some((_, line, body)) = json
+            .messages
+            .get(json.next_message)
+            .filter(|m| m.0 <= elapsed + 1e-9)
+        {
+            if !body.is_empty() {
+                self.messages.push((line.clone(), body.clone()));
+            }
+            json.next_message += 1;
+        }
+        let duration = json.duration;
+        if !self.fire_io_events(cx, io) {
+            return;
+        }
+        if elapsed >= duration {
+            self.finish_json(cx, io, true);
+        }
+    }
+
+    /// `_update_cinematic_camera`'s legacy PathNode branch.
+    fn update_path(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, delta: f64) {
+        if !self.fire_io_events(cx, io) {
+            return;
+        }
+        let cs = self.state.as_mut().expect("running");
+        let (serial, entity) = (cs.serial, cs.entity);
+        let Track::Path(p) = &mut cs.track else {
+            return;
+        };
+        let node_pos = |cx: &Cx<'_>, h: Handle| {
+            cx.world
+                .things
+                .row(h)
+                .map(|r| cx.world.things.pos[r].to_array())
+        };
+        let next_of = |cx: &Cx<'_>, h: Handle| {
+            thing_props(cx.world, h)
+                .map(|p| text(p, "next_node").trim().to_string())
+                .unwrap_or_default()
+        };
+        let Some(node) = cx.index.find_path_node(cx.world, &p.current_node) else {
+            self.state = None;
+            io.fire_output(self, cx, entity, "OnFinished", None);
+            return;
+        };
+        let target = node_pos(cx, node).unwrap_or([0.0; 3]);
+        let origin = p.origin;
+        let seg = [
+            target[0] - origin[0],
+            target[1] - origin[1],
+            target[2] - origin[2],
+        ];
+        let seg_len = norm3(seg);
+        if seg_len < 1.0 {
+            p.lerp_t = 1.0;
+        } else {
+            p.lerp_t += (p.speed * delta) / seg_len;
+        }
+        let t = p.lerp_t.min(1.0);
+        let current = [
+            origin[0] + seg[0] * t,
+            origin[1] + seg[1] * t,
+            origin[2] + seg[2] * t,
+        ];
+        cs.cam_pos = Some(current);
+        let next_name = next_of(cx, node);
+        let path_look = if p.look_ahead {
+            if next_name.is_empty() {
+                target
+            } else {
+                cx.index
+                    .find_path_node(cx.world, &next_name)
+                    .and_then(|h| node_pos(cx, h))
+                    .unwrap_or(target)
+            }
+        } else {
+            target
+        };
+        let mut look = path_look;
+        if let Some(focus) = p.lookat_target {
+            match entity_pos(cx, focus) {
+                Some(pos) => look = pos,
+                None => {
+                    p.lookat_target = None;
+                    p.lookat_return_remaining = None;
+                }
+            }
+        }
+        if p.lookat_target.is_some() {
+            if let Some(remaining) = p.lookat_return_remaining {
+                let remaining = remaining - delta.max(0.0);
+                if remaining <= 0.0 {
+                    p.lookat_target = None;
+                    p.lookat_return_remaining = None;
+                    look = path_look;
+                } else {
+                    p.lookat_return_remaining = Some(remaining);
+                }
+            }
+        }
+        let diff = [
+            look[0] - current[0],
+            look[1] - current[1],
+            look[2] - current[2],
+        ];
+        let dist = norm3(diff);
+        if dist > 0.01 {
+            let desired_angle = diff[0].atan2(diff[2]);
+            let desired_pitch = (diff[1] / dist).clamp(-1.0, 1.0).asin();
+            if !p.look_initialized {
+                cs.cam_angle = Some(desired_angle);
+                cs.cam_pitch = Some(desired_pitch);
+                p.look_initialized = true;
+            } else {
+                let alpha = 1.0 - (-8.0 * delta.max(0.0)).exp();
+                let angle = cs.cam_angle.unwrap_or(desired_angle);
+                let step = py_mod(desired_angle - angle + PI, 2.0 * PI) - PI;
+                cs.cam_angle = Some(angle + step * alpha);
+                let pitch = cs.cam_pitch.unwrap_or(desired_pitch);
+                cs.cam_pitch = Some(pitch + (desired_pitch - pitch) * alpha);
+            }
+        }
+        if p.lerp_t >= 1.0 {
+            io.fire_output(self, cx, node, "OnCameraArrived", None);
+            io.fire_output(self, cx, entity, "OnReachNode", None);
+            if !self.is_current(serial) {
+                return;
+            }
+            let cs = self.state.as_mut().expect("current");
+            let Track::Path(p) = &mut cs.track else {
+                return;
+            };
+            if !next_name.is_empty() {
+                p.origin = target;
+                p.current_node = next_name;
+                p.lerp_t = 0.0;
+            } else {
+                self.state = None;
+                io.fire_output(self, cx, entity, "OnFinished", None);
+            }
+        }
+    }
+
+    /// `fire_player_spawn_outputs` as far as the cinematic is concerned: the
+    /// spawn start's zero-delay `OnPlayerSpawn` connections that address a
+    /// LogicCamera input are delivered now.
+    ///
+    /// A stand-in until the session owns an `fio_logic::IoManager`: that
+    /// manager's host should route `logic_camera` inputs to
+    /// [`CutsceneRuntime::handle_input`] and this function goes away. Other
+    /// targets (and delayed connections) are left to that wiring.
+    pub fn fire_player_spawn(&mut self, cx: &mut Cx<'_>, io: &mut dyn CutsceneIo, start: Handle) {
+        let Some(source) = cx.index.lookup(ObjectRef::Thing(start)) else {
+            return;
+        };
+        if thing_props(cx.world, start)
+            .and_then(|p| p.get("io_enabled"))
+            .is_some_and(|v| !v.truthy())
+        {
+            return;
+        }
+        for i in 0..cx.index.connections(source).len() {
+            let conn = &cx.index.connections(source)[i];
+            if conn.output_name.to_lowercase() != "onplayerspawn" || conn.delay > 0.0 {
+                continue;
+            }
+            let target = cx
+                .index
+                .find_by_id(&conn.target_id)
+                .or_else(|| cx.index.find_by_name(&conn.target_name))
+                .and_then(|e| cx.index.thing_handle(e));
+            let Some(target) = target else { continue };
+            let is_camera = cx
+                .world
+                .things
+                .row(target)
+                .is_some_and(|r| &*cx.world.things.kind[r] == "logiccamera");
+            let enabled = thing_props(cx.world, target).is_some_and(|p| {
+                p.get("io_enabled").is_none_or(Value::truthy)
+                    && !p.get("disabled").is_some_and(Value::truthy)
+            });
+            if is_camera && enabled {
+                let (input, param) = (conn.input_name.to_lowercase(), conn.parameter.clone());
+                self.handle_input(cx, io, target, &input, &param);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(time: f64, x: f64, yaw: f64) -> Key {
+        Key {
+            time,
+            pos: Some([x, 0.0, 0.0]),
+            yaw,
+            pitch: 0.0,
+            fov: 90.0,
+            teleport: false,
+            look_at: None,
+        }
+    }
+
+    /// tests/engine/test_cutscene_runtime.py: sampling between keyframes is
+    /// linear, clamps at the ends and cuts at a teleport.
+    #[test]
+    fn sample_interpolates_clamps_and_teleports() {
+        let rows = [key(0.0, 0.0, 0.0), key(2.0, 10.0, 1.0)];
+        let s = sample(&rows, 1.0, None).unwrap();
+        assert_eq!((s.pos, s.yaw), (Some([5.0, 0.0, 0.0]), 0.5));
+        assert_eq!(
+            sample(&rows, 5.0, None).unwrap().pos,
+            Some([10.0, 0.0, 0.0])
+        );
+        // At or before the first key with no left frame: the right frame.
+        assert_eq!(sample(&rows, 0.0, None).unwrap().pos, Some([0.0, 0.0, 0.0]));
+        // An actor before its first key holds its initial pose.
+        let late = [key(1.0, 4.0, 0.0)];
+        let s = sample(&late, 0.5, Some(([7.0, 8.0, 9.0], 0.25))).unwrap();
+        assert!(s.before && s.pos == Some([7.0, 8.0, 9.0]) && s.yaw == 0.25);
+        let mut cut = [key(0.0, 0.0, 0.0), key(2.0, 10.0, 1.0)];
+        cut[1].teleport = true;
+        assert_eq!(sample(&cut, 1.9, None).unwrap().pos, Some([0.0, 0.0, 0.0]));
+        assert_eq!(sample(&cut, 2.0, None).unwrap().pos, Some([10.0, 0.0, 0.0]));
+        assert!(sample(&[], 1.0, None).is_none());
+    }
+
+    #[test]
+    fn lerp_angle_takes_the_short_way() {
+        let a = lerp_angle(3.0, -3.0, 0.5);
+        assert!((a - PI).abs() < 0.2, "{a}");
+        assert_eq!(py_mod(-1.0, 3.0), 2.0);
+        assert_eq!(py_mod(4.0, 3.0), 1.0);
+    }
+
+    #[test]
+    fn number_and_vec3_fall_back_like_python() {
+        assert_eq!(number(Some(&Value::Str("2.5".into())), 0.0), 2.5);
+        assert_eq!(number(Some(&Value::Str("x".into())), 7.0), 7.0);
+        assert_eq!(number(Some(&Value::Float(f64::NAN)), 7.0), 7.0);
+        assert_eq!(number(None, 90.0), 90.0);
+        assert!(vec3(Some(&Value::Array(vec![Value::Int(1), Value::Int(2)]))).is_none());
+        assert_eq!(
+            vec3(Some(&Value::vec3([1.0, 2.0, 3.0]))),
+            Some([1.0, 2.0, 3.0])
+        );
+    }
+
+    /// The shipped showcase cutscene: 20 seconds, 1200 ticks of 1/60.
+    #[test]
+    fn showcase_cutscene_runs_twenty_seconds() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let Some(data) = load_cutscene_file(&root, "cutscenes/showcase.json") else {
+            return;
+        };
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[],"things":[{"type":"logic_camera","pos":[0,0,0],"properties":{"name":"cam","id":"c"}}]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut index = EntityIndex::default();
+        index.rebuild(&world);
+        let mut log = WriteLog::default();
+        let cam = world.things.handle(0);
+        let mut rt = CutsceneRuntime::default();
+        let mut cx = Cx {
+            world: &mut world,
+            index: &index,
+            log: &mut log,
+            root: &root,
+        };
+        rt.start_json(&mut cx, &mut NoIo, cam, "cutscenes/showcase.json", &data);
+        let mut ticks = 0;
+        while rt.active() {
+            rt.update(&mut cx, &mut NoIo, 1.0 / 60.0);
+            ticks += 1;
+            assert!(ticks < 5000);
+        }
+        // Python: sum of 1200 deltas of 1/60 first reaches >= 20.0 here.
+        let mut e = 0.0f64;
+        let mut want = 0;
+        while e < 20.0 {
+            e += 1.0 / 60.0;
+            want += 1;
+        }
+        assert_eq!(ticks, want);
+        assert_eq!(rt.consume_messages().len(), 3);
+        // Outside cutscenes/ is refused.
+        assert!(load_cutscene_file(&root, "maps/_SHOWCASE.json").is_none());
+    }
+}

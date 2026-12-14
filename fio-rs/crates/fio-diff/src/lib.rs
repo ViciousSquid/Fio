@@ -280,6 +280,13 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
 
         // -- publish, and fold the frame as trace_play._digest does --
         PlaySession::publish(&world, session.as_ref(), &mut published);
+        // `tests/helpers/session.py::step`: the frame is projected inside
+        // the logic tick, then the monster AI runs (every other tick).
+        if t >= 1 {
+            if let Some(s) = session.as_mut() {
+                s.step_monster_ai(&mut world);
+            }
+        }
         if let Some(s) = session.as_ref() {
             let p = &s.player;
             for v in [

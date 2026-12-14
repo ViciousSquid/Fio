@@ -15,7 +15,10 @@ use fio_json::{Map, Value};
 use fio_math::Vec3;
 use fio_world::{Handle, World};
 
-use crate::ai::{flatten_to_ground, glen, ground_vector, pos32, pos64, props, record_home, set_pos_v, set_render_flag, v3, Cx, MonsterAi};
+use crate::ai::{
+    flatten_to_ground, glen, ground_vector, pos32, pos64, props, record_home, set_pos_v,
+    set_render_flag, v3, Cx, MonsterAi,
+};
 use crate::constants::*;
 use crate::doors;
 use crate::facing::{face_direction, set_angle};
@@ -51,7 +54,11 @@ pub fn icon_of(st: &MonsterState, p: &Map) -> i64 {
         return ALERT_ICON_NONE;
     }
     if st.certain() {
-        return if st.seen_icon.unwrap_or(0.0) > 0.0 { ALERT_ICON_SEEN } else { ALERT_ICON_NONE };
+        return if st.seen_icon.unwrap_or(0.0) > 0.0 {
+            ALERT_ICON_SEEN
+        } else {
+            ALERT_ICON_NONE
+        };
     }
     match &st.investigation {
         None => ALERT_ICON_NONE,
@@ -101,7 +108,9 @@ pub(crate) fn show(world: &mut World, monster: Handle, st: &mut MonsterState) ->
 fn body_name(world: &World, body: Handle) -> String {
     match props(world, body).get("id") {
         Some(Value::Str(s)) if !s.is_empty() => s.clone(),
-        Some(v @ (Value::Int(_) | Value::Float(_))) if v.truthy() => crate::props::py_int(v).map_or_else(|| format!("{v:?}"), |i| i.to_string()),
+        Some(v @ (Value::Int(_) | Value::Float(_))) if v.truthy() => {
+            crate::props::py_int(v).map_or_else(|| format!("{v:?}"), |i| i.to_string())
+        }
         _ => format!("#{}", crate::projectile::owner_key(body)),
     }
 }
@@ -137,7 +146,15 @@ impl MonsterAi {
 
     /// `perceived(monster, kind, pos, event, state, shouter, body)`: the only
     /// place an investigation starts. True when the monster reacted.
-    pub(crate) fn perceived(&mut self, cx: &mut Cx, monster: Handle, kind: Kind, pos: Option<[f64; 3]>, event_time: Option<f64>, body: Option<Handle>) -> bool {
+    pub(crate) fn perceived(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        kind: Kind,
+        pos: Option<[f64; 3]>,
+        event_time: Option<f64>,
+        body: Option<Handle>,
+    ) -> bool {
         let p = props(cx.world, monster);
         if truthy(p, "dead") || truthy(p, "hidden") {
             return false;
@@ -163,7 +180,8 @@ impl MonsterAi {
                 return false;
             }
             if kind == Kind::Hurt {
-                cx.world.set_thing_property(monster, "awake", Value::Bool(true));
+                cx.world
+                    .set_thing_property(monster, "awake", Value::Bool(true));
             }
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, kind, at, Phase::Alert);
@@ -186,7 +204,11 @@ impl MonsterAi {
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, Kind::Lost, at, Phase::Investigate);
         }
-        show(cx.world, monster, self.states.get_mut(&monster).expect("state"));
+        show(
+            cx.world,
+            monster,
+            self.states.get_mut(&monster).expect("state"),
+        );
         if kind == Kind::Seen {
             self.shout(cx, monster);
         }
@@ -194,7 +216,14 @@ impl MonsterAi {
     }
 
     /// `_start(monster, st, kind, pos, phase)`.
-    fn start_investigation(&mut self, cx: &mut Cx, monster: Handle, kind: Kind, pos: [f64; 3], phase: Phase) {
+    fn start_investigation(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        kind: Kind,
+        pos: [f64; 3],
+        phase: Phase,
+    ) {
         let p = props(cx.world, monster);
         let st = self.states.get_mut(&monster).expect("state");
         let patrol = match &st.investigation {
@@ -223,11 +252,21 @@ impl MonsterAi {
     }
 
     /// `sight_changed(monster, gained, aggro_monster)`.
-    pub(crate) fn sight_changed_alert(&mut self, cx: &mut Cx, monster: Handle, gained: bool, aggro: Option<Handle>) {
+    pub(crate) fn sight_changed_alert(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        gained: bool,
+        aggro: Option<Handle>,
+    ) {
         let st = self.state_for(cx.world, monster);
         st.in_sight = gained;
         if gained {
-            st.chasing = Some(if aggro.is_none() { Chasing::Player } else { Chasing::Monster });
+            st.chasing = Some(if aggro.is_none() {
+                Chasing::Player
+            } else {
+                Chasing::Monster
+            });
             if aggro.is_none() {
                 self.perceived(cx, monster, Kind::Seen, None, None, None);
             } else {
@@ -280,7 +319,14 @@ impl MonsterAi {
         for (_, i) in within {
             let event = &events[i];
             if self.reaches(cx, event.time, event.pos, monster) {
-                self.perceived(cx, monster, Kind::Heard, Some(event.pos), Some(event.time), None);
+                self.perceived(
+                    cx,
+                    monster,
+                    Kind::Heard,
+                    Some(event.pos),
+                    Some(event.time),
+                    None,
+                );
                 return Some(event.time);
             }
         }
@@ -308,7 +354,10 @@ impl MonsterAi {
     fn line_of_sound(&mut self, cx: &Cx, source: [f64; 3], listener: Handle) -> bool {
         self.alerts.sound_line_tests += 1;
         let at = pos64(cx.world, listener);
-        cx.grid.has_line_of_sound(v3(source[0], source[1] + SOUND_RISE, source[2]), v3(at[0], at[1], at[2]))
+        cx.grid.has_line_of_sound(
+            v3(source[0], source[1] + SOUND_RISE, source[2]),
+            v3(at[0], at[1], at[2]),
+        )
     }
 
     // -- who is about -----------------------------------------------------------
@@ -331,7 +380,9 @@ impl MonsterAi {
         } else {
             for &m in &self.tick_monsters {
                 let p = pos64(cx.world, m);
-                let dist_sq = (p[0] - cx_) * (p[0] - cx_) + (p[1] - cy) * (p[1] - cy) + (p[2] - cz) * (p[2] - cz);
+                let dist_sq = (p[0] - cx_) * (p[0] - cx_)
+                    + (p[1] - cy) * (p[1] - cy)
+                    + (p[2] - cz) * (p[2] - cz);
                 if dist_sq <= r_sq {
                     near.push((m, dist_sq));
                 }
@@ -339,7 +390,11 @@ impl MonsterAi {
         }
         near.retain(|&(m, _)| {
             let p = props(cx.world, m);
-            !(Some(m) == exclude || !truthy(p, "awake") || truthy(p, "dead") || truthy(p, "hidden") || truthy(p, "disabled"))
+            !(Some(m) == exclude
+                || !truthy(p, "awake")
+                || truthy(p, "dead")
+                || truthy(p, "hidden")
+                || truthy(p, "disabled"))
         });
     }
 
@@ -368,7 +423,11 @@ impl MonsterAi {
             }
             if !cx.player.notarget {
                 let lp = pos64(cx.world, listener);
-                if (lp[0] - pp[0]) * (lp[0] - pp[0]) + (lp[1] - pp[1]) * (lp[1] - pp[1]) + (lp[2] - pp[2]) * (lp[2] - pp[2]) <= MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE {
+                if (lp[0] - pp[0]) * (lp[0] - pp[0])
+                    + (lp[1] - pp[1]) * (lp[1] - pp[1])
+                    + (lp[2] - pp[2]) * (lp[2] - pp[2])
+                    <= MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE
+                {
                     continue;
                 }
             }
@@ -400,7 +459,10 @@ impl MonsterAi {
             if self.states.get(&witness).is_some_and(|s| s.certain()) {
                 continue;
             }
-            if cx.grid.has_line_of_sight(eye_of(cx.world, witness), target, true) {
+            if cx
+                .grid
+                .has_line_of_sight(eye_of(cx.world, witness), target, true)
+            {
                 self.perceived(cx, witness, Kind::Death, Some(spot), None, Some(monster));
             }
         }
@@ -433,7 +495,9 @@ impl MonsterAi {
     fn shot_near(&mut self, cx: &mut Cx, monster: Handle, origin: [f64; 3]) -> bool {
         let tick = self.alerts.tick;
         let st = self.state_for(cx.world, monster);
-        if st.investigation.as_ref().is_some_and(|i| i.phase == Phase::Alert && (i.kind == Kind::Shot || i.tick == Some(tick))) {
+        if st.investigation.as_ref().is_some_and(|i| {
+            i.phase == Phase::Alert && (i.kind == Kind::Shot || i.tick == Some(tick))
+        }) {
             return false; // facing the last shot, or this one's hurt
         }
         self.perceived(cx, monster, Kind::Shot, Some(origin), None, None)
@@ -452,7 +516,11 @@ impl MonsterAi {
             let speed = (vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]).sqrt();
             let start = if speed > 1e-6 {
                 let d = shot.distance as f64;
-                [pos[0] - vel[0] / speed * d, pos[1] - vel[1] / speed * d, pos[2] - vel[2] / speed * d]
+                [
+                    pos[0] - vel[0] / speed * d,
+                    pos[1] - vel[1] / speed * d,
+                    pos[2] - vel[2] / speed * d,
+                ]
             } else {
                 pos
             };
@@ -499,7 +567,9 @@ impl MonsterAi {
         }
         let states = &mut self.states;
         a.active.retain(|&monster| {
-            let Some(st) = states.get_mut(&monster) else { return false };
+            let Some(st) = states.get_mut(&monster) else {
+                return false;
+            };
             let mut changed = false;
             if st.seen_icon_on() {
                 let left = st.seen_icon.unwrap_or(0.0) - delta;
@@ -538,7 +608,9 @@ impl MonsterAi {
             }
         }
         for &m in &self.tick_monsters {
-            let Some(st) = self.states.get_mut(&m) else { continue };
+            let Some(st) = self.states.get_mut(&m) else {
+                continue;
+            };
             if !(st.investigation.is_some() || st.alert_on() || st.in_sight) {
                 continue;
             }
@@ -578,14 +650,29 @@ impl MonsterAi {
 
     /// `search(monster, st, mtype, delta, player_pos, can_walk)`: the
     /// out-of-sight tick. True when the investigation took the tick.
-    pub(crate) fn alerts_search(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64, can_walk: bool) -> bool {
+    pub(crate) fn alerts_search(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+        can_walk: bool,
+    ) -> bool {
         let st = self.state_for(cx.world, monster);
-        if st.investigation.as_ref().is_none_or(|i| i.phase != Phase::Hunt) {
+        if st
+            .investigation
+            .as_ref()
+            .is_none_or(|i| i.phase != Phase::Hunt)
+        {
             self.hear(cx, monster);
         }
         if !self.alerts.bodies.is_empty() {
             let st = self.states.get_mut(&monster).expect("state");
-            if st.investigation.as_ref().is_none_or(|i| matches!(i.phase, Phase::Investigate | Phase::Look | Phase::Return)) {
+            if st
+                .investigation
+                .as_ref()
+                .is_none_or(|i| matches!(i.phase, Phase::Investigate | Phase::Look | Phase::Return))
+            {
                 st.body_t += delta;
                 if st.body_t >= BODY_CHECK_SECONDS {
                     st.body_t = 0.0;
@@ -595,7 +682,9 @@ impl MonsterAi {
         }
         let tick = self.alerts.tick;
         let st = self.states.get_mut(&monster).expect("state");
-        let Some(inv) = st.investigation.as_mut() else { return false };
+        let Some(inv) = st.investigation.as_mut() else {
+            return false;
+        };
         let mut phase = inv.phase;
         if phase == Phase::Return {
             return self.return_home(cx, monster, flying, delta, can_walk);
@@ -622,19 +711,36 @@ impl MonsterAi {
             }
         }
         if phase == Phase::Investigate {
-            let t = self.states[&monster].investigation.as_ref().expect("investigation").target;
+            let t = self.states[&monster]
+                .investigation
+                .as_ref()
+                .expect("investigation")
+                .target;
             let target = v3(t[0], t[1], t[2]);
             let here = pos32(cx.world, monster);
             let mut dist = distance(target, here, flying);
             if dist as f64 <= INVESTIGATE_ARRIVE_DISTANCE {
                 self.start_look(cx, monster);
             } else {
-                let moved = if can_walk { self.walk(cx, monster, target, here, flying, delta) } else { Some(false) };
+                let moved = if can_walk {
+                    self.walk(cx, monster, target, here, flying, delta)
+                } else {
+                    Some(false)
+                };
                 if moved == Some(true) {
                     dist = distance(target, pos32(cx.world, monster), flying);
                 }
-                let inv = self.states.get_mut(&monster).expect("state").investigation.as_mut().expect("investigation");
-                if inv.best.is_none_or(|best| (dist as f64) < best - INVESTIGATE_PROGRESS) {
+                let inv = self
+                    .states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .investigation
+                    .as_mut()
+                    .expect("investigation");
+                if inv
+                    .best
+                    .is_none_or(|best| (dist as f64) < best - INVESTIGATE_PROGRESS)
+                {
                     inv.best = Some(dist as f64);
                     inv.stuck = 0.0;
                 } else if moved.is_some() {
@@ -646,7 +752,13 @@ impl MonsterAi {
                 }
             }
         } else if phase == Phase::Look {
-            let inv = self.states.get_mut(&monster).expect("state").investigation.as_mut().expect("investigation");
+            let inv = self
+                .states
+                .get_mut(&monster)
+                .expect("state")
+                .investigation
+                .as_mut()
+                .expect("investigation");
             inv.look += delta;
             let (look, look_from) = (inv.look, inv.look_from);
             let per = LOOK_AROUND_TURN_SECONDS + LOOK_AROUND_PAUSE_SECONDS;
@@ -657,11 +769,18 @@ impl MonsterAi {
             }
             let turn = py_floordiv(look, per).trunc();
             let part = 1.0f64.min((look - turn * per) / LOOK_AROUND_TURN_SECONDS);
-            set_angle(cx.world, monster, look_from + (360.0 / LOOK_AROUND_TURNS as f64) * (turn + part));
+            set_angle(
+                cx.world,
+                monster,
+                look_from + (360.0 / LOOK_AROUND_TURNS as f64) * (turn + part),
+            );
         }
         // Glancing along its facing as it goes: the player in view is spotted.
         if self.sees_player(cx, monster, true) {
-            let patrol = self.states[&monster].investigation.as_ref().is_some_and(|i| i.patrol);
+            let patrol = self.states[&monster]
+                .investigation
+                .as_ref()
+                .is_some_and(|i| i.patrol);
             self.perceived(cx, monster, Kind::Seen, None, None, None);
             let mut hunt = Investigation::bare(Kind::Seen, Phase::Hunt, patrol);
             hunt.seen_at = Some(cx.player.pos64());
@@ -689,7 +808,10 @@ impl MonsterAi {
         let st = self.states.get_mut(&monster).expect("state");
         st.alertness = Some(ALERTED_SECONDS);
         self.alerts.activate(monster);
-        let (kind, patrol) = st.investigation.as_ref().map_or((Kind::Heard, false), |i| (i.kind, i.patrol));
+        let (kind, patrol) = st
+            .investigation
+            .as_ref()
+            .map_or((Kind::Heard, false), |i| (i.kind, i.patrol));
         if st.home.is_none() || (patrol && st.door_trail.is_empty()) {
             st.investigation = None;
             show(cx.world, monster, st);
@@ -701,10 +823,21 @@ impl MonsterAi {
     }
 
     /// `_return_home(monster, st, inv, mtype, delta, can_walk)`.
-    fn return_home(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64, can_walk: bool) -> bool {
+    fn return_home(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+        can_walk: bool,
+    ) -> bool {
         let here = pos32(cx.world, monster);
         let st = self.states.get_mut(&monster).expect("state");
-        let back = if st.door_trail.is_empty() { None } else { doors::way_back(st, here) };
+        let back = if st.door_trail.is_empty() {
+            None
+        } else {
+            doors::way_back(st, here)
+        };
         let via_door = back.is_some();
         let patrol = st.investigation.as_ref().is_some_and(|i| i.patrol);
         let (goal, leg) = match back {
@@ -733,13 +866,20 @@ impl MonsterAi {
             show(cx.world, monster, st);
             return true;
         }
-        let moved = if can_walk { self.walk(cx, monster, goal, here, flying, delta) } else { Some(false) };
+        let moved = if can_walk {
+            self.walk(cx, monster, goal, here, flying, delta)
+        } else {
+            Some(false)
+        };
         if moved == Some(true) {
             dist = distance(goal, pos32(cx.world, monster), flying);
         }
         let st = self.states.get_mut(&monster).expect("state");
         let inv = st.investigation.as_mut().expect("investigation");
-        if inv.best.is_none_or(|best| (dist as f64) < best - INVESTIGATE_PROGRESS) {
+        if inv
+            .best
+            .is_none_or(|best| (dist as f64) < best - INVESTIGATE_PROGRESS)
+        {
             inv.best = Some(dist as f64);
             inv.stuck = 0.0;
         } else if moved.is_some() {
@@ -759,20 +899,38 @@ impl MonsterAi {
     }
 
     /// `_hunt(monster, st, inv, mtype, delta, player_pos, can_walk)`.
-    fn hunt(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64, can_walk: bool) -> bool {
+    fn hunt(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+        can_walk: bool,
+    ) -> bool {
         let player = cx.player.pos64();
         if !self.sees_player(cx, monster, false) {
             let (seen_at, patrol) = {
-                let inv = self.states[&monster].investigation.as_ref().expect("investigation");
+                let inv = self.states[&monster]
+                    .investigation
+                    .as_ref()
+                    .expect("investigation");
                 (inv.seen_at.unwrap_or(player), inv.patrol)
             };
             self.perceived(cx, monster, Kind::Lost, Some(seen_at), None, None);
-            if let Some(inv) = self.states.get_mut(&monster).and_then(|s| s.investigation.as_mut()) {
+            if let Some(inv) = self
+                .states
+                .get_mut(&monster)
+                .and_then(|s| s.investigation.as_mut())
+            {
                 inv.patrol = patrol;
             }
             return true;
         }
-        if let Some(inv) = self.states.get_mut(&monster).and_then(|s| s.investigation.as_mut()) {
+        if let Some(inv) = self
+            .states
+            .get_mut(&monster)
+            .and_then(|s| s.investigation.as_mut())
+        {
             inv.seen_at = Some(player);
         }
         if can_walk {
@@ -798,7 +956,9 @@ impl MonsterAi {
             if !seen.is_empty() && seen.contains(&body_name(cx.world, body)) {
                 continue;
             }
-            if (p[0] - hx) * (p[0] - hx) + (p[1] - hy) * (p[1] - hy) + (p[2] - hz) * (p[2] - hz) > r_sq {
+            if (p[0] - hx) * (p[0] - hx) + (p[1] - hy) * (p[1] - hy) + (p[2] - hz) * (p[2] - hz)
+                > r_sq
+            {
                 continue;
             }
             let eye = *eye.get_or_insert_with(|| eye_of(cx.world, monster));
@@ -818,7 +978,15 @@ impl MonsterAi {
 
     /// `_walk(monster, target, here, mtype, delta, st)`: `Some(true)` if it
     /// moved, `Some(false)` if not, `None` if it waits at a door.
-    fn walk(&mut self, cx: &mut Cx, monster: Handle, target: Vec3, here: Vec3, flying: bool, delta: f64) -> Option<bool> {
+    fn walk(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        target: Vec3,
+        here: Vec3,
+        flying: bool,
+        delta: f64,
+    ) -> Option<bool> {
         let mut direction = target - here;
         let length = glen(direction);
         if length as f64 <= 0.001 {
@@ -835,11 +1003,18 @@ impl MonsterAi {
         let door_work = self.doors.wanted(cx, monster);
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");
-            if self.doors.before_step(cx, monster, st, here, direction, length as f64, delta) {
+            if self
+                .doors
+                .before_step(cx, monster, st, here, direction, length as f64, delta)
+            {
                 return None; // waiting, facing the door
             }
         }
-        let mut moved = self.try_step(cx, here, direction * (MONSTER_MOVE_SPEED as f32) * (delta as f32))?;
+        let mut moved = self.try_step(
+            cx,
+            here,
+            direction * (MONSTER_MOVE_SPEED as f32) * (delta as f32),
+        )?;
         if flying && moved.y < here.y {
             moved = self.floor_clamp(cx, monster, moved); // never into the floor
         }
@@ -867,7 +1042,8 @@ impl MonsterAi {
             let flat = fio_physics::num::py_hypot(dx, dz);
             if flat > 1e-6 {
                 let a = radians(get_f64_or(p, "angle", 0.0));
-                if (a.sin() * dx + a.cos() * dz) / flat < radians(INVESTIGATE_LOOK_HALF_ANGLE).cos() {
+                if (a.sin() * dx + a.cos() * dz) / flat < radians(INVESTIGATE_LOOK_HALF_ANGLE).cos()
+                {
                     return false;
                 }
             }
@@ -912,16 +1088,25 @@ mod tests {
     fn icon_reads_out_the_state() {
         let p = Map::new();
         let mut st = MonsterState::new();
-        assert_eq!((icon_of(&st, &p), awareness_of(&st)), (ALERT_ICON_NONE, AWARENESS_CALM));
+        assert_eq!(
+            (icon_of(&st, &p), awareness_of(&st)),
+            (ALERT_ICON_NONE, AWARENESS_CALM)
+        );
         st.investigation = Some(Investigation::bare(Kind::Heard, Phase::Alert, false));
-        assert_eq!((icon_of(&st, &p), awareness_of(&st)), (ALERT_ICON_HEARD, AWARENESS_SUSPICIOUS));
+        assert_eq!(
+            (icon_of(&st, &p), awareness_of(&st)),
+            (ALERT_ICON_HEARD, AWARENESS_SUSPICIOUS)
+        );
         st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Look, false));
         assert_eq!(icon_of(&st, &p), ALERT_ICON_LOST);
         st.investigation = Some(Investigation::bare(Kind::Body, Phase::Investigate, false));
         assert_eq!(icon_of(&st, &p), ALERT_ICON_INVESTIGATING);
         st.in_sight = true;
         st.seen_icon = Some(1.0);
-        assert_eq!((icon_of(&st, &p), awareness_of(&st)), (ALERT_ICON_SEEN, AWARENESS_CERTAIN));
+        assert_eq!(
+            (icon_of(&st, &p), awareness_of(&st)),
+            (ALERT_ICON_SEEN, AWARENESS_CERTAIN)
+        );
         st.seen_icon = None;
         assert_eq!(icon_of(&st, &p), ALERT_ICON_NONE);
     }

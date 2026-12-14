@@ -86,7 +86,11 @@ fn patrol_mode(p: &Map) -> PatrolMode {
 }
 
 fn detour_cell(m_pos: Vec3) -> (i64, i64, i64) {
-    (floor_i(m_pos.x as f64 / DETOUR_MEMO_CELL), floor_i(m_pos.y as f64 / DETOUR_MEMO_CELL), floor_i(m_pos.z as f64 / DETOUR_MEMO_CELL))
+    (
+        floor_i(m_pos.x as f64 / DETOUR_MEMO_CELL),
+        floor_i(m_pos.y as f64 / DETOUR_MEMO_CELL),
+        floor_i(m_pos.z as f64 / DETOUR_MEMO_CELL),
+    )
 }
 
 impl MonsterAi {
@@ -99,12 +103,22 @@ impl MonsterAi {
     /// `to_node, dist_to_node` from `m_pos` to `node`.
     fn toward(cx: &Cx, node: Handle, m_pos: Vec3, flying: bool) -> (Vec3, f32) {
         let n_pos = pos32(cx.world, node);
-        let to_node = if flying { n_pos - m_pos } else { ground_vector(n_pos, m_pos) };
+        let to_node = if flying {
+            n_pos - m_pos
+        } else {
+            ground_vector(n_pos, m_pos)
+        };
         (to_node, glen(to_node))
     }
 
     /// `_update_monster_patrol(monster, state, mtype, delta)`.
-    pub(crate) fn update_monster_patrol(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64) {
+    pub(crate) fn update_monster_patrol(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+    ) {
         self.state_for(cx.world, monster);
         let p = props(cx.world, monster);
         if !truthy(p, "patrol") {
@@ -160,7 +174,11 @@ impl MonsterAi {
             st.patrol_chain_idx as usize
         };
         let Some(mut node) = self.chain_node(cx, monster, idx) else {
-            self.states.get_mut(&monster).expect("state").patrol_chain.clear();
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_chain
+                .clear();
             return;
         };
 
@@ -222,11 +240,15 @@ impl MonsterAi {
 
         // ---- Left a node? ----
         if self.states[&monster].patrol_at_target {
-            let prev = self.chain_node(cx, monster, self.states[&monster].patrol_chain_idx as usize);
+            let prev =
+                self.chain_node(cx, monster, self.states[&monster].patrol_chain_idx as usize);
             if let Some(prev) = prev {
                 cx.host.fire_output(cx.world, prev, "OnMonsterLeft");
             }
-            self.states.get_mut(&monster).expect("state").patrol_at_target = false;
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_at_target = false;
         }
         {
             let st = self.states.get_mut(&monster).expect("state");
@@ -238,9 +260,16 @@ impl MonsterAi {
         // ---- Detour handling ----
         let mut speed_mult = None;
         if !self.states[&monster].detour_node.is_empty() {
-            let detour = cx.host.find_path_node(cx.world, &self.states[&monster].detour_node);
+            let detour = cx
+                .host
+                .find_path_node(cx.world, &self.states[&monster].detour_node);
             match detour.filter(|d| !truthy(props(cx.world, *d), "disabled")) {
-                None => self.states.get_mut(&monster).expect("state").detour_node.clear(),
+                None => self
+                    .states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .detour_node
+                    .clear(),
                 Some(d) => {
                     let (d_vec, d_dist) = Self::toward(cx, d, m_pos, flying);
                     let dp = props(cx.world, d);
@@ -279,13 +308,29 @@ impl MonsterAi {
         let door_work = self.doors.wanted(cx, monster);
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");
-            if self.doors.before_step(cx, monster, st, m_pos, direction, dist_to_node as f64, delta) {
+            if self.doors.before_step(
+                cx,
+                monster,
+                st,
+                m_pos,
+                direction,
+                dist_to_node as f64,
+                delta,
+            ) {
                 st.patrol_blocked_count = 0;
                 return;
             }
         }
         let rec = self.states[&monster].sidestep;
-        let stepped = self.stuck_step(cx, rec, m_pos, direction, &[MONSTER_MOVE_SPEED, speed_mult, delta], flying, dist_to_node as f64);
+        let stepped = self.stuck_step(
+            cx,
+            rec,
+            m_pos,
+            direction,
+            &[MONSTER_MOVE_SPEED, speed_mult, delta],
+            flying,
+            dist_to_node as f64,
+        );
         self.states.get_mut(&monster).expect("state").sidestep = stepped.rec;
         if let Some(mut moved) = stepped.moved {
             if flying && moved.y < m_pos.y {
@@ -298,7 +343,10 @@ impl MonsterAi {
             }
         }
         if stepped.free {
-            self.states.get_mut(&monster).expect("state").patrol_blocked_count = 0;
+            self.states
+                .get_mut(&monster)
+                .expect("state")
+                .patrol_blocked_count = 0;
             return;
         }
         let blocked_count = {
@@ -306,7 +354,10 @@ impl MonsterAi {
             st.patrol_blocked_count += 1;
             st.patrol_blocked_count
         };
-        if blocked_count >= MONSTER_STUCK_THRESHOLD && self.states[&monster].detour_node.is_empty() && self.detour_search_due(monster, m_pos, idx, blocked_count) {
+        if blocked_count >= MONSTER_STUCK_THRESHOLD
+            && self.states[&monster].detour_node.is_empty()
+            && self.detour_search_due(monster, m_pos, idx, blocked_count)
+        {
             let detour = self.find_nearby_detour_node(cx, monster, m_pos, idx, flying);
             let st = self.states.get_mut(&monster).expect("state");
             match detour {
@@ -318,7 +369,11 @@ impl MonsterAi {
                 }
                 None => {
                     // Nothing found from here: don't ask again every tick.
-                    st.detour_miss = Some((st.patrol_chain[idx].clone(), detour_cell(m_pos), blocked_count));
+                    st.detour_miss = Some((
+                        st.patrol_chain[idx].clone(),
+                        detour_cell(m_pos),
+                        blocked_count,
+                    ));
                 }
             }
         }
@@ -338,7 +393,11 @@ impl MonsterAi {
         match self.chain_node(cx, monster, idx as usize) {
             Some(n) => Some((idx as usize, n)),
             None => {
-                self.states.get_mut(&monster).expect("state").patrol_chain.clear();
+                self.states
+                    .get_mut(&monster)
+                    .expect("state")
+                    .patrol_chain
+                    .clear();
                 None
             }
         }
@@ -405,7 +464,9 @@ impl MonsterAi {
         let mut chain: Vec<String> = Vec::new();
         let mut current = start_name.to_string();
         while !current.is_empty() && !chain.contains(&current) {
-            let Some(node) = cx.host.find_path_node(cx.world, &current) else { break };
+            let Some(node) = cx.host.find_path_node(cx.world, &current) else {
+                break;
+            };
             let np = props(cx.world, node);
             if !node_accepts(np, flying) {
                 break;
@@ -418,9 +479,17 @@ impl MonsterAi {
     }
 
     /// `_detour_search_due(state, m_pos, node_name, blocked_count)`.
-    fn detour_search_due(&self, monster: Handle, m_pos: Vec3, idx: usize, blocked_count: i64) -> bool {
+    fn detour_search_due(
+        &self,
+        monster: Handle,
+        m_pos: Vec3,
+        idx: usize,
+        blocked_count: i64,
+    ) -> bool {
         let st = &self.states[&monster];
-        let Some((miss_node, miss_cell, miss_count)) = &st.detour_miss else { return true };
+        let Some((miss_node, miss_cell, miss_count)) = &st.detour_miss else {
+            return true;
+        };
         if *miss_node != st.patrol_chain[idx] || blocked_count < *miss_count {
             return true; // another node, or a new spell
         }
@@ -431,19 +500,34 @@ impl MonsterAi {
     }
 
     /// `_find_nearby_detour_node(m_pos, blocked_node_name, mtype)`.
-    fn find_nearby_detour_node(&mut self, cx: &Cx, monster: Handle, m_pos: Vec3, idx: usize, flying: bool) -> Option<Handle> {
+    fn find_nearby_detour_node(
+        &mut self,
+        cx: &Cx,
+        monster: Handle,
+        m_pos: Vec3,
+        idx: usize,
+        flying: bool,
+    ) -> Option<Handle> {
         // `_path_nodes()`: cached per thing count.
         let count = cx.world.things.len();
         if self.path_nodes.as_ref().is_none_or(|c| c.0 != count) {
             self.path_node_scans += 1;
             let t = &cx.world.things;
-            self.path_nodes = Some((count, (0..count).filter(|&r| &*t.kind[r] == PATH_NODE_KIND).map(|r| t.handle(r)).collect()));
+            self.path_nodes = Some((
+                count,
+                (0..count)
+                    .filter(|&r| &*t.kind[r] == PATH_NODE_KIND)
+                    .map(|r| t.handle(r))
+                    .collect(),
+            ));
         }
         let blocked = &self.states[&monster].patrol_chain[idx];
         let mut best = None;
         let mut best_dist = MONSTER_DETOUR_RANGE + 1.0;
         for &h in &self.path_nodes.as_ref().expect("cache").1 {
-            let Some(r) = cx.world.things.row(h) else { continue };
+            let Some(r) = cx.world.things.row(h) else {
+                continue;
+            };
             let np = &cx.world.things.props[r];
             let name = get_str(np, "name");
             if name.is_empty() || name == blocked {
@@ -453,7 +537,11 @@ impl MonsterAi {
                 continue;
             }
             let n_pos = pos32(cx.world, h);
-            let diff = if flying { n_pos - m_pos } else { ground_vector(n_pos, m_pos) };
+            let diff = if flying {
+                n_pos - m_pos
+            } else {
+                ground_vector(n_pos, m_pos)
+            };
             let dist = glen(diff);
             if dist as f64 > MONSTER_DETOUR_RANGE || (dist as f64) < 1.0 {
                 continue;

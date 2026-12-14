@@ -23,7 +23,10 @@
 //! but not flown (`LogicCombat._update_monster_projectiles`).
 
 use fio_ai::constants::DEFAULT_GRAVITY;
-use fio_ai::host::{monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND, PATH_NODE_KIND};
+use fio_ai::host::{
+    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND,
+    PATH_NODE_KIND,
+};
 use fio_ai::projectile::{owner_key, ProjectileStore};
 use fio_ai::rng::{pain_sound_index, PyRandom};
 use fio_ai::{Cx, MonsterAi};
@@ -108,13 +111,23 @@ impl MonsterHost for Host<'_> {
         self.combat.apply_player_damage(damage);
     }
     fn spawn_projectile(&mut self, spawn: ProjectileSpawn) {
-        self.combat.projectiles.add(spawn.pos, spawn.vel, owner_key(spawn.owner), spawn.damage as f64, spawn.lifetime);
+        self.combat.projectiles.add(
+            spawn.pos,
+            spawn.vel,
+            owner_key(spawn.owner),
+            spawn.damage as f64,
+            spawn.lifetime,
+        );
     }
     fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
         self.combat.noise.recent(max_age, self.now)
     }
     fn has_noise(&self, max_age: f64) -> bool {
-        self.combat.noise.events.iter().any(|e| (self.now - e.time) < max_age)
+        self.combat
+            .noise
+            .events
+            .iter()
+            .any(|e| (self.now - e.time) < max_age)
     }
     fn now(&self) -> f64 {
         self.now
@@ -155,7 +168,9 @@ impl Monsters {
     pub fn start(world: &mut World, log: &mut WriteLog) -> Self {
         let handles = monster_handles(world);
         for &h in &handles {
-            let Some(r) = world.things.row(h) else { continue };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             let before = world.things.props[r].clone();
             for key in ["is_shooting", "alert_icon", "_vel_y", "dead"] {
                 if before.contains_key(key) {
@@ -167,7 +182,14 @@ impl Monsters {
             world.set_thing_property(h, "awake", Value::Bool(!(triggered || wake_sight)));
             log.record_direct(world, ObjectRef::Thing(h), &before, false);
         }
-        let mut m = Monsters { ai: MonsterAi::new(), combat: Combat::new(), handles, thing_count: 0, shadow: Vec::new(), shadow_pos: Vec::new() };
+        let mut m = Monsters {
+            ai: MonsterAi::new(),
+            combat: Combat::new(),
+            handles,
+            thing_count: 0,
+            shadow: Vec::new(),
+            shadow_pos: Vec::new(),
+        };
         m.reshadow(world);
         m
     }
@@ -183,15 +205,22 @@ impl Monsters {
         self.shadow_pos.clear();
         for &h in &self.handles {
             let r = world.things.row(h);
-            self.shadow.push(r.map(|r| world.things.props[r].clone()).unwrap_or_default());
-            self.shadow_pos.push(r.map_or(DVec3::new(0.0, 0.0, 0.0), |r| world.things.pos[r]));
+            self.shadow
+                .push(r.map(|r| world.things.props[r].clone()).unwrap_or_default());
+            self.shadow_pos
+                .push(r.map_or(DVec3::new(0.0, 0.0, 0.0), |r| world.things.pos[r]));
         }
     }
 
     /// Re-read the monster list when things came or went.
     fn refresh(&mut self, world: &World) {
         let t = &world.things;
-        if t.len() == self.thing_count && self.handles.iter().all(|&h| t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND)) {
+        if t.len() == self.thing_count
+            && self
+                .handles
+                .iter()
+                .all(|&h| t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND))
+        {
             return;
         }
         self.handles = monster_handles(world);
@@ -200,14 +229,38 @@ impl Monsters {
 
     /// One `MonsterAI.update(delta)` and its writes into the log. `now` is
     /// the session clock (`time.perf_counter()` in seconds).
-    pub fn step(&mut self, world: &mut World, grid: &SpatialGrid, index: &EntityIndex, player: &Player, log: &mut WriteLog, delta: f64, now: f64) {
+    pub fn step(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        index: &EntityIndex,
+        player: &Player,
+        log: &mut WriteLog,
+        delta: f64,
+        now: f64,
+    ) {
         self.refresh(world);
         if self.handles.is_empty() {
             return;
         }
-        let view = PlayerView { pos: player.pos, camera_height: player.camera_height, notarget: false, dead: self.combat.dead };
-        let mut host = Host { combat: &mut self.combat, index, now };
-        let mut cx = Cx { world, grid, host: &mut host, player: view, gravity: DEFAULT_GRAVITY };
+        let view = PlayerView {
+            pos: player.pos,
+            camera_height: player.camera_height,
+            notarget: false,
+            dead: self.combat.dead,
+        };
+        let mut host = Host {
+            combat: &mut self.combat,
+            index,
+            now,
+        };
+        let mut cx = Cx {
+            world,
+            grid,
+            host: &mut host,
+            player: view,
+            gravity: DEFAULT_GRAVITY,
+        };
         self.ai.update(&mut cx, delta, &self.handles);
         self.log_writes(world, log);
     }
@@ -215,7 +268,9 @@ impl Monsters {
     /// Record what the AI changed since the last step.
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
         for (i, &h) in self.handles.iter().enumerate() {
-            let Some(r) = world.things.row(h) else { continue };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             if world.things.props[r] != self.shadow[i] {
                 log.record_direct(world, ObjectRef::Thing(h), &self.shadow[i], false);
                 sync_map(&mut self.shadow[i], &world.things.props[r]);

@@ -12,9 +12,9 @@ including parity evidence against the Python reference.
 | `fio-entities` | done (load/save) | 39 tests: 24 core entity classes + shipped plugin classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
-| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Deferred: model-mesh (Prop) triangle collision, Soma bodies as player colliders, portal holes, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
+| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), Soma bodies as player colliders, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
 | `fio-sim` | in progress (Milestone 2A delivered) | 13 tests; owns `PlaySession`, start/stop lifecycle, entity-index initialisation, fixed 60 Hz player tick, frame-rate-independent accumulator, input latch and action-edge consumption, reversible `WriteLog` restoration. Not yet: full gameplay schedule, `IoHost`/`TriggerHost` integration, movers/doors, monster updates, renderer publication or trace parity |
-| `fio-ai` | in progress (agent) | MonsterTable + monster AI, MT19937 parity for `random`/`numpy.random` |
+| `fio-ai` | in progress | MonsterTable, `MonsterAi` (`ai.rs`: dense pass, chase, per-monster path, attack, infighting, knockback), perception (`alert.rs`), patrol (`patrol.rs`), doors (`doors.rs`), MT19937 parity for `random`/`numpy.random`. See "Monsters and combat" below |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
 | `fio-plugin` | planned (wave 3) | |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
@@ -38,6 +38,34 @@ and `cargo test --workspace --all-targets` all passed. The test run reported
   character in Python (`[1.0, 2.0, 3.0]`); Rust leaves `pos` alone.
 * Simultaneous trigger enter/exit order is hash-dependent in Python and
   fixed (player, props, monsters, by x) in Rust.
+
+* Portals (`fio-sim/src/portals.rs`): `gravity_frame.carry_view_through` is
+  not ported; the yaw/pitch mapping is used for every pair (exact whenever
+  both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
+  records a transit where it was not). Physics bodies, held objects and
+  projectiles do not transit yet (Soma is not ported; `transit_projectile`
+  exists but nothing calls it), `PortalSight` is not built for the monster
+  AI, and I/O outputs / monster noise / exit push / transit sound are only
+  queued as `PortalEvent`s (nothing drains them yet).
+* `normalize_portal_groups` runs at Play start rather than at map load
+  (idempotent; a map whose pair disagrees is therefore not normalised while
+  only edited).
+
+## Portals and curve collision (Portal_Test)
+
+`maps/Portal_Test.json`: `player_pos` / `player_angle` are `same` for all 600
+ticks. The tick-204 divergence was not a portal transit: the scripted player
+never goes through an aperture; it runs into the collision mesh of a solid
+curve (bevel patch) and Python's model-mesh passes were not ported. Both
+are now: curve meshes in `fio-physics/src/mesh.rs`, the passes in
+`fio-physics/src/player/mesh_passes.rs`, wall holes in
+`fio-physics/src/portal_holes.rs`, the runtime in `fio-sim/src/portals.rs`.
+Transit itself is held against the oracle by `fio-diff/tests/portal_transit.rs`
+on two extra traces (`diff/fixtures/portals`, emitted by
+`diff/python/emit_portal_transit.py`): through `Portal_2`, backwards out of
+`Portal_1` again, and through at an angle while turning -- position and view
+angle bit-identical on every tick. Curve tessellation is compared bit for
+bit in `fio-physics/tests/curve_mesh.rs` (`diff/fixtures/curves`).
 
 ## Differential testing
 
@@ -108,3 +136,133 @@ without embedding a developer machine's absolute checkout path.
 * Results: `Simple_Map_Test.json`: 9 brushes (8 drawn), 3 things, 192 vertices, 288 indices; readback 6 unique colours, 89.5% of pixels differ from the corner pixel. `Office_1970s.json`: 9406 brushes (9185 drawn), 220440 vertices, 330660 indices; 32 colours, 54.6%.
 * `cargo check --workspace --all-targets` and `cargo test --workspace` pass.
 * Not verified: appearance (no screenshot inspected, only pixel statistics), winding/orientation visually, interactive input (WASD/mouse not exercised), eye height relative to PlayerStart. Background is still a placeholder dark colour, not a real Classic value. No textures, patches, entities or map lighting.
+
+## Brush render table (`fio-sim/src/brush_table.rs`)
+
+* Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.
+* `fio-geometry/src/kernel.rs` now reproduces NumPy's BLAS dot products in `compute_windings` (`dot_ddot`, `dot_gemv_row`: fused multiply-adds, as OpenBLAS computes `a @ b` and `verts @ n` on an FMA x86-64). **The oracle itself is machine-dependent here**: the forms are checked by `diff/python/blas_dot_model.py` and hold for the NumPy/OpenBLAS build the fixtures were generated with; other `@` sites in the port still use the plain sequential `dot`.
+* Open: `PlaySession::publish` passes `&Still` as the runtime source until the mover/door table implements `MoverRuntime` (maps with an auto-started mover diverge in `brush_bounds` from tick 1-2; Office_Floor from the first door at tick 123). BigWorld: Python's editor holds only the records resident around the PlayerStart (`plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`, 276 of 3604 brushes, file order) before Play, and in Play parks the rest through `hidden`; neither is ported, so that map differs from frame 0 (bounds/rot of all 3604 rows do match at tick 1).
+## Entity-table publication (`fio-sim::entity_table`)
+
+* `fio-sim/src/entity_table.rs` + `entity_rows.rs`: the `EntityTable` columns
+  `tools/trace_play.py` digests (`pos`, `hidden`, `class_bits`,
+  `sprite_key_id`, `sprite_size`, `monster_angle`, `model_base_matrix`,
+  `render_alpha`, `sprite_fixed_yaw`, `model_recipe_id`), the visible slots
+  and `Frame::entity_count`, published from `PlaySession::publish` in Edit
+  and in Play. The table lives in the `Frame` (Python: the `RenderState`'s
+  persistent table). `model_rotate.rs` ports the Rotate animation
+  (`engine/model_rotate.py::RotateMotion`, `PropSession.update_rotations`),
+  stepped in the tick; `model_bounds.rs` reads a `.glb`'s vertex bounds (loose
+  or from `assets/*.fiopak`) for its `auto` axis.
+* Trace parity (600 ticks): every entity column and `visible` are `same` on
+  Key_Test, Office_Floor, Portal_Test, Simple_Map_Test_Extended and
+  Spawner_Test. MonsterTest: `pos`/`monster_angle` from tick 2,
+  `sprite_key_id` from tick 234 (monster AI not ported). _SHOWCASE: `pos`,
+  `hidden`, `model_base_matrix` from tick 1 (rigid bodies, I/O). BigWorld:
+  tick 0 (editor streaming parks 36 of the 44 things before the first frame).
+* Incremental: a row is re-resolved only when its thing's
+  `ThingStore::revision` moves (so every in-place property write must be
+  followed by `World::commit_thing`), `pos` alone on a bare move; a column
+  is handed to the `Frame` only when a byte of it changed.
+* Interning: sprite and model recipe ids are per table, assigned in resolve
+  order. Python has two tables (double buffering) per editor window; both
+  hold identical intern tables on all eight trace maps and nothing is carried
+  between maps, so one table is modelled.
+* **Order the harness must keep when the monster AI lands:** Python projects
+  the frame inside `_step_frame`, *before* `FioTestSession.step` runs the
+  every-other-tick `monster_ai.update`, and `_publish_frame` only swaps
+  buffers. The table of tick *t* therefore shows monsters as the AI left
+  them at tick *t - 1* (the oracle's `thing_pos` moves at tick 1, its `pos`
+  column at tick 2): `PlaySession::publish` must run after the tick and
+  before the AI step.
+* Not ported (runtime state of other systems; the columns hold their at-rest
+  values): `Prop._respawn_fade_alpha` (`render_alpha`), `_carry_sprite_yaw`
+  and a monster's `_sprite_up` (`sprite_fixed_yaw`), Soma's blended body
+  poses over `pos`/`model_base_matrix` (`overlay_body_positions`), the Rotate
+  I/O inputs and `OnRotateStopped`, `.obj` bounds for the `auto` rotate axis
+  (falls back to Z), `Prop.reset_collection` at Play start (a
+  `collect_collected` authored into the map is treated as un-collected).
+## Start cutscene and Soma (rigid props) — `_SHOWCASE`
+
+**Ported, verified.** `fio-sim/src/cutscene.rs` (`engine/cutscene_runtime.py`: JSON
+and PathNode camera cutscenes, the tick's early return while one runs),
+`fio-physics/src/soma.rs` + `rigid/` (`engine/physics/soma.py`, `rigid.py`: body
+rows, shapes, registration, the settle onto floors at Play start, `_sync`,
+`prepare`'s floating-body wake, `_points`, `world_contacts`), `fio-sim/src/props.rs`,
+`model_bounds.rs`, `assets.rs`. `_SHOWCASE` `player_pos` / `player_angle` /
+`thing_pos` are `same` over the committed 600 ticks and over a private 2400-tick
+trace up to the first monster divergence (tick 1891, not this area).
+`crates/fio-diff/tests/soma_start.rs` compares the bodies after Play start and
+`world_contacts` at 2646 lattice points (686 touching) with Python, bit for bit
+(`diff/python/emit_soma_fixtures.py` -> `diff/fixtures/soma/`). Only the box path
+of `world_contacts` is covered by that fixture: its shaped-column and terrain
+paths are ported but not yet checked against Python.
+
+**Not ported.** `rigid.step` and all under it (body contacts, solver, separation,
+rest, substeps), so `Soma::step` keeps the 30 Hz clock and moves nothing: a body
+that wakes diverges from its first fixed step. No committed trace steps physics
+(the showcase cutscene holds the tick for 1200 ticks; the other seven maps have no
+bodies). Also: `_recover`, the player's push/clearance/crush, holding and throwing
+and the rest of `engine/prop_runtime.py`, gravity volumes and own-gravity bodies,
+tiers' stowing, brushes made `prop_physics`, mesh-collision triangles, curve
+contacts, `sides=True` contacts, scenery-model collision boxes in the grid, `.glb`
+bounds. Cutscene: spawned actors, `fight` and `image` events, packaged cutscenes.
+
+**Stand-ins to replace.** `CutsceneRuntime::fire_player_spawn` delivers only the
+PlayerStart's zero-delay `OnPlayerSpawn` connections that target a LogicCamera.
+Once the session owns an `fio_logic::IoManager`, route LogicCamera inputs to
+`CutsceneRuntime::handle_input` and call `PropPhysics::refresh_flags` after
+Hide/Show (today `Ball.Hide` is not delivered, so the Ball body is not `inactive`
+in Rust; nothing observable yet). `PlaySession::tick` / `advance` (`&World`, the
+fio-app path) run neither the cutscene nor physics; only `step(&mut World)` does.
+
+**Reproducibility of the reference itself.** On the reference machine (AVX-512,
+NumPy 2.5) NumPy's array `exp`, `arcsin`, `arccos`, `arctan2` differ in the last
+bit from libm for 2-9 % of arguments (`sin`/`cos` agree). `rigid.step` damps with
+`np.exp` and a tilted cylinder's rim phase uses `np.arctan2`, so Python's own
+stepped physics depends on the CPU's SIMD level; a bit-exact `step` must pick one
+(emulate NumPy's AVX-512 kernels) and say so. `np.linalg.norm` of one 3-vector
+equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscene's
+`norm3` uses that order.
+
+## Monsters and combat (fio-ai + fio-sim/monsters.rs)
+
+* `PlaySession::step_monster_ai` runs `MonsterAi::update(2/60)` every other
+  tick, after the frame is published (as `tests/helpers/session.py::step`).
+  Play start does `reset_all_monsters`; `player_health()` is the real value
+  (`_apply_player_damage`: armour, buddha, one `random.choice` per pain cry).
+* Observed parity on MonsterTest: `player_health` same for 600 ticks;
+  `thing_pos` / entity `pos` exact to tick 240, `monsters` / `monster_angle`
+  to tick 270, `sprite_key_id` same. **The divergence at tick 241 is the
+  mover**: the monster walks onto `Mover01`, which in Python has risen (its
+  box is live in the grid, `raycast_down` returns its top) and in Rust still
+  sits at its authored place because movers do not move yet. Nothing in the
+  monster code is known to differ there; it cannot be confirmed past that
+  tick until movers land.
+* BigWorld's monster columns depend on the BigWorld plugin (parking, tiers)
+  and are unchanged by this work.
+* Not ported / stubbed (a session without them takes exactly the ported
+  paths): portal sight and transit for monsters, gravity volumes, BigWorld
+  tiers and overhead rectangle, `monster_physics` (rigid bodies meeting
+  monsters), the F7 debug view and `debug_log` lines. In `fio-sim` the host
+  drops monster/PathNode I/O outputs and sounds, answers no door table
+  (`MonsterHost::door` -> `None`: a door is a wall), never lets a barrel
+  take a shot, and stores but does not fly a flyer's projectile
+  (`_update_monster_projectiles`, player shooting, noise events are not
+  ported). `PathNode` lookups use the session name index.
+* Only the paths MonsterTest exercises are verified against the oracle
+  (patrol, sight gain, dense chase with stuck/sidestep, LOS, hitscan
+  damage). Investigations, infighting/crossfire, flyers, knockback, dead
+  fall and the `notarget` per-monster path are ported from the source but
+  have no oracle trace yet.
+* Python bug kept visible: a patrol whose detour node vanished reads an
+  unbound `speed_mult` (raises); Rust uses the patrol node's speed.
+* `random` is seeded with the trace harness's 1234 in
+  `fio_sim::monsters::Combat::rng`; other consumers of Python's `random`
+  must share that generator to keep draw order.
+* Performance: per-monster work is allocation-free for idle monsters
+  (shadow-compare write logging, scratch columns for batch queries, handles
+  instead of names); still allocating per AI tick: about 25 small column
+  `Vec`s in `update_dense`/`chase`, the grid batch queries' result `Vec`s,
+  and one `Vec` inside `WriteLog::record_change` per changed monster.
+  Nearest-enemy search is O(n^2) over living team monsters, as in Python.
