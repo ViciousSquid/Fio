@@ -27,6 +27,8 @@ pub const ANGULAR_DAMPING: f64 = 0.6;
 /// `(w, x, y, z)`.
 pub type Quat = [f64; 4];
 /// Row-major rotation matrix.
+pub mod world;
+
 pub type Mat3 = [[f64; 3]; 3];
 
 pub const UNTURNED: Quat = [1.0, 0.0, 0.0, 0.0];

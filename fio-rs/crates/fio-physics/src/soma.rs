@@ -4,8 +4,7 @@
 //! Python reference: `engine/physics/soma.py::Soma` -- `_shape_of`,
 //! `register_body`, `_pack`, `rebuild`, `_floor_tops`,
 //! `_settle_sunk_bodies`, `_sync` / `_placed_small`, `prepare`,
-//! `_wake_floating_near_bodies` (its body-on-body support is ported; its
-//! world-contact probe is not, see below).
+//! `_wake_floating_near_bodies` (under the world's gravity).
 //!
 //! # Layout
 //!
@@ -23,9 +22,6 @@
 //!   fixed-step clock (accumulator, catch-up bound, `physics_steps`) but
 //!   moves nothing; a session whose bodies are awake diverges from Python
 //!   from its first fixed step.
-//! * `_wake_floating_near_bodies`' probe of the world under each body
-//!   (`rigid.world_contacts`): every body is taken as held up by the world,
-//!   so none is woken at start.
 //! * `_recover` (parting bodies placed inside each other), gravity
 //!   volumes, simulation tiers' stowing, brushes made `prop_physics`,
 //!   Collision Shape Mesh triangles.
@@ -136,6 +132,12 @@ pub struct Soma {
     sz: Vec<f64>,
     sy: Vec<f64>,
     found: Vec<usize>,
+    // Scratch for the floating probe.
+    points: Vec<[f64; 3]>,
+    owner: Vec<usize>,
+    local: Vec<[f64; 3]>,
+    held: Vec<bool>,
+    contacts: rigid::world::WorldContacts,
 }
 
 impl Soma {
@@ -394,11 +396,92 @@ impl Soma {
         )
     }
 
-    /// `prepare()`: the first step's one-off work at Play entry.
+    /// `prepare()`: the first step's one-off work at Play entry: wake the
+    /// near bodies placed in the air.
     ///
-    /// Partial: see the module docs (no world probe, no `_recover`).
-    pub fn prepare(&mut self) {
-        self.wake_floating_pending = false;
+    /// Partial: `_recover` (parting bodies placed inside each other) is not
+    /// ported (module docs).
+    pub fn prepare(&mut self, grid: &SpatialGrid) {
+        if self.is_empty() {
+            return;
+        }
+        if self.wake_floating_pending {
+            self.wake_floating_pending = false;
+            self.wake_floating_near_bodies(grid);
+        }
+    }
+
+    /// `_wake_floating_near_bodies()`: wake every near body with nothing
+    /// under it -- neither the world within two units of its contact points
+    /// nor another body's box. Under the world's gravity (a body with its
+    /// own is not ported).
+    fn wake_floating_near_bodies(&mut self, grid: &SpatialGrid) {
+        let n = self.len();
+        self.found.clear();
+        self.found.extend((0..n).filter(|&i| {
+            self.physics_enabled[i]
+                && self.solid[i]
+                && !self.kinematic[i]
+                && !self.awake[i]
+                && !self.inactive[i]
+                && self.tier[i] == TIER_NEAR
+        }));
+        if self.found.is_empty() {
+            return;
+        }
+        self.points.clear();
+        self.owner.clear();
+        self.local.clear();
+        for &i in &self.found {
+            let rotation = rigid::qmat(self.orientation[i]);
+            self.local.clear();
+            rigid::world::points(
+                self.kind[i],
+                self.half[i],
+                &rotation,
+                [0.0, 1.0, 0.0],
+                &mut self.local,
+            );
+            let p = self.position[i];
+            for l in &self.local {
+                let w = rigid::mat_vec(&rotation, *l);
+                self.points
+                    .push([p[0] + w[0], p[1] + w[1] - 2.0, p[2] + w[2]]);
+                self.owner.push(i);
+            }
+        }
+        rigid::world::world_contacts(grid, &self.points, &self.points, None, &mut self.contacts);
+        self.held.clear();
+        self.held.resize(n, false);
+        for (k, &i) in self.owner.iter().enumerate() {
+            if self.contacts.depth[k] > 0.0 && self.contacts.normal[k][1] > 0.3 {
+                self.held[i] = true;
+            }
+        }
+        for f in 0..self.found.len() {
+            let i = self.found[f];
+            if self.held[i] {
+                continue;
+            }
+            // Standing on another body is held up too.
+            let (mut below, above) = self.world_box(i);
+            let lo_y = below[1];
+            below[1] -= 2.0;
+            let beneath = (0..n).find(|&o| {
+                if !(self.solid[o] && !self.inactive[o] && self.physics_enabled[o]) || o == i {
+                    return false;
+                }
+                let (lo, hi) = self.world_box(o);
+                (0..3).all(|k| lo[k] <= above[k] && hi[k] >= below[k]) && hi[1] <= lo_y + 2.0
+            });
+            match beneath {
+                Some(o) => self.support[i] = o as i64,
+                None => {
+                    self.awake[i] = true;
+                    self.quiet[i] = false;
+                }
+            }
+        }
     }
 
     /// `step(delta, player)`: the fixed-step clock. The simulation of the

@@ -225,8 +225,8 @@ impl PropPhysics {
     }
 
     /// `prepare_first_tick`'s physics part.
-    pub fn prepare(&mut self) {
-        self.soma.prepare();
+    pub fn prepare(&mut self, grid: &SpatialGrid) {
+        self.soma.prepare(grid);
     }
 
     /// The tick's `physics_world.step(delta, player)`.

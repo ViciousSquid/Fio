@@ -12,3 +12,6 @@ fio-world = { path = "../fio-world" }
 fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-sim = { path = "../fio-sim" }
+
+[dev-dependencies]
+fio-physics = { path = "../fio-physics" }

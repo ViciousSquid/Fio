@@ -279,7 +279,7 @@ impl PlaySession {
             let mut cx = crate::cutscene::Cx { world, index: &s.index, log: &mut s.write_log, root: &s.root };
             s.cutscene.fire_player_spawn(&mut cx, &mut crate::cutscene::NoIo, start);
         }
-        s.props.prepare();
+        s.props.prepare(&s.grid);
         world.mode = Mode::Play;
         Some(s)
     }
