@@ -86,6 +86,9 @@ pub struct GameState {
     /// The player was moved by a teleport this tick
     /// (`portal_runtime.note_player_teleported`).
     pub player_teleported: bool,
+    /// An input wrote a thing since the physics world last looked
+    /// (`_refresh_flags`: a hidden or disabled body sleeps).
+    pub things_touched: bool,
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -369,6 +372,9 @@ impl<'a> IoHost for Host<'a> {
     }
     fn touch(&mut self, e: EntityRef) {
         if let Some(o) = self.index.object(e) {
+            if matches!(o, ObjectRef::Thing(_)) {
+                self.state.things_touched = true;
+            }
             self.writes.flush_one(self.world, o);
         }
     }

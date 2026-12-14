@@ -209,13 +209,12 @@ tiers' stowing, brushes made `prop_physics`, mesh-collision triangles, curve
 contacts, `sides=True` contacts, scenery-model collision boxes in the grid, `.glb`
 bounds. Cutscene: spawned actors, `fight` and `image` events, packaged cutscenes.
 
-**Stand-ins to replace.** `CutsceneRuntime::fire_player_spawn` delivers only the
-PlayerStart's zero-delay `OnPlayerSpawn` connections that target a LogicCamera.
-Once the session owns an `fio_logic::IoManager`, route LogicCamera inputs to
-`CutsceneRuntime::handle_input` and call `PropPhysics::refresh_flags` after
-Hide/Show (today `Ball.Hide` is not delivered, so the Ball body is not `inactive`
-in Rust; nothing observable yet). `PlaySession::tick` / `advance` (`&World`, the
-fio-app path) run neither the cutscene nor physics; only `step(&mut World)` does.
+**Stand-ins replaced.** The session owns an `fio_logic::IoManager` (`gameplay.rs`): PlayerStart's
+`OnPlayerSpawn` outputs go through it, LogicCamera inputs reach `CutsceneRuntime::handle_input`
+via `io_host::Host`, the cinematic's own outputs and `io` events go back through
+`io_host::CutsceneBridge`, and `PropPhysics::refresh_flags` runs after an input wrote a thing
+(`Ball.Hide` at spawn). `PlaySession::tick` / `advance` (`&World`, the fio-app path) run neither
+the gameplay schedule, the cutscene nor physics; only `step(&mut World)` does.
 
 **Reproducibility of the reference itself.** On the reference machine (AVX-512,
 NumPy 2.5) NumPy's array `exp`, `arcsin`, `arccos`, `arctan2` differ in the last

@@ -324,6 +324,9 @@ impl PlaySession {
             };
             s.gameplay.spawn(parts, Some(start));
         }
+        if std::mem::take(&mut s.gameplay.state.things_touched) {
+            s.props.refresh_flags(world);
+        }
         s.props.prepare(&s.grid);
         world.mode = Mode::Play;
         Some(s)
@@ -495,6 +498,9 @@ impl PlaySession {
         self.gameplay
             .interact(parts!(self, world), self.last_use_key);
         // `physics_world.step(delta, player)`, after the player and props.
+        if std::mem::take(&mut self.gameplay.state.things_touched) {
+            self.props.refresh_flags(world);
+        }
         self.props.step(TICK_DT);
         self.gameplay
             .triggers(parts!(self, world), self.last_use_key);
