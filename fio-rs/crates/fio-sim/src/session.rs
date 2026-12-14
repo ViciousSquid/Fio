@@ -219,6 +219,8 @@ pub struct PlaySession {
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
     pub streaming: Option<crate::streaming::Streaming>,
+    /// The map's terrain as collision sees it (`world_runtime.terrain`).
+    pub terrain: Option<crate::terrain::Terrain>,
 }
 
 impl PlaySession {
@@ -279,6 +281,7 @@ impl PlaySession {
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
+            terrain: crate::terrain::Terrain::from_level(world),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
@@ -307,8 +310,12 @@ impl PlaySession {
         let at = s.player.pos;
         let at = [at.x as f64, at.y as f64, at.z as f64];
         s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
-        if s.streaming.is_some() {
+        if let Some(streaming) = s.streaming.as_ref() {
             s.grid.sync(world, &Still, &s.solver);
+            // `_setup_terrain()`: the terrain filled over the streamed world.
+            if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut()) {
+                terrain.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
+            }
         }
         s.props.prepare(&s.grid);
         world.mode = Mode::Play;
@@ -392,7 +399,7 @@ impl PlaySession {
             movers: &self.movers,
             doors: &self.doors,
             runtime: &Still,
-            terrain: None,
+            terrain: self.terrain.as_ref().map(|t| t as _),
             solver: &self.solver,
             gravity: None,
             zero_g: false,

@@ -43,8 +43,9 @@
 //!   `_drain_builds`), disk streaming (`streaming.py`), the cell delta
 //!   registry / savegames (`persistence.py`, `commit_cell`), `sync_world`
 //!   for things spawned during Play, and the debug overlay.
-//! * Terrain fill and terrain streaming (`_setup_terrain`): [`Config`]
-//!   carries the fields for the terrain system to read.
+//! * Terrain chunk streaming (`terrain_stream`, `terrain_stream_radius`):
+//!   chunks are a renderer's; `terrain_fill` re-bounds the terrain
+//!   ([`Streaming::terrain_extent`]), which is what collision sees.
 //! * Two things sharing one `id` are one object to Python's index and two
 //!   here (objects are identified by store slot).
 
@@ -80,6 +81,9 @@ pub const PERSISTENT_TYPES: [&str; 7] = [
 
 /// `tiers.TIER_HYSTERESIS`.
 pub const TIER_HYSTERESIS: f64 = 0.125;
+
+/// `BigWorldSession.INFINITE_HALF_EXTENT`.
+pub const INFINITE_HALF_EXTENT: f64 = 1.0e7;
 
 const NONE: u32 = u32::MAX;
 const NO_TIER: u8 = u8::MAX;
@@ -886,6 +890,29 @@ impl Streaming {
         s.delta = delta;
         s.retier(world, log, player[0], player[2]);
         Some(s)
+    }
+
+    /// `_setup_terrain()` / `_world_extent()`: the world rectangle
+    /// `(min_x, min_z, max_x, max_z)` the map's terrain is to cover, when
+    /// `terrain_fill` asks for one: endless with `terrain_infinite`, else
+    /// the box of every cell anything is filed in.
+    pub fn terrain_extent(&self) -> Option<[f64; 4]> {
+        if !self.config.terrain_fill {
+            return None;
+        }
+        if self.config.terrain_infinite {
+            let h = INFINITE_HALF_EXTENT;
+            return Some([-h, -h, h, h]);
+        }
+        let cs = self.cells.cell_size;
+        let mut it = self.cells.coords.iter();
+        let first = *it.next()?;
+        let (mut lo, mut hi) = (first, first);
+        for c in it {
+            lo = (lo.0.min(c.0), lo.1.min(c.1));
+            hi = (hi.0.max(c.0), hi.1.max(c.1));
+        }
+        Some([lo.0 as f64 * cs, lo.1 as f64 * cs, (hi.0 + 1) as f64 * cs, (hi.1 + 1) as f64 * cs])
     }
 
     fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
