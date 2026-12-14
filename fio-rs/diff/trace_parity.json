@@ -2,9 +2,9 @@
  "maps/BigWorld_streaming_test.json": {
   "player_pos": "same",
   "player_angle": "same",
-  "player_health": 371,
+  "player_health": "same",
   "thing_pos": "same",
-  "monsters": 253,
+  "monsters": "same",
   "counts": "same",
   "brush_bounds": "same",
   "brush_rot": "same",
@@ -12,15 +12,15 @@
   "pos": "same",
   "hidden": "same",
   "class_bits": "same",
-  "sprite_key_id": 372,
+  "sprite_key_id": "same",
   "sprite_size": "same",
-  "monster_angle": 254,
+  "monster_angle": "same",
   "model_base_matrix": "same",
   "render_alpha": "same",
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
-  "visible": 1,
-  "digest": 1
+  "visible": "same",
+  "digest": "same"
  },
  "maps/Key_Test.json": {
   "player_pos": "same",

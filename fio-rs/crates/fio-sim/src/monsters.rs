@@ -21,8 +21,9 @@
 //! I/O manager, synchronously; doors are read from, and asked through, the
 //! session's door table (`crate::movers`).
 //!
-//! Not wired yet (each belongs to another system): explosive barrels never take a shot, and a flyer's projectile is stored
-//! but not flown (`LogicCombat._update_monster_projectiles`).
+//! The player's shots and the flight of projectiles are `crate::combat`,
+//! which reaches the AI's hooks through [`Monsters::with_ai`]. Not wired
+//! (explosions are not ported): explosive barrels never take a shot.
 
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
@@ -71,6 +72,9 @@ pub struct Combat {
     pub projectiles: ProjectileStore,
     /// Pain cries queued (index into `PAIN_SOUNDS`), newest last.
     pub last_pain: Option<usize>,
+    /// `LogicCombat.projectile_damage_owner`: the monster whose projectile
+    /// is being applied now.
+    pub projectile_owner: Option<Handle>,
 }
 
 impl Combat {
@@ -85,6 +89,7 @@ impl Combat {
             noise: NoiseLog::default(),
             projectiles: ProjectileStore::default(),
             last_pain: None,
+            projectile_owner: None,
         }
     }
 
@@ -192,6 +197,20 @@ impl MonsterHost for Host<'_> {
     }
     fn now(&self) -> f64 {
         self.now
+    }
+    fn projectile_damage_owner(&self) -> Option<Handle> {
+        self.combat.projectile_owner
+    }
+    fn player_projectiles(&self) -> Vec<fio_ai::host::InFlight> {
+        let p = &self.combat.projectiles;
+        (0..p.len())
+            .filter(|&i| p.owner_id[i] == fio_ai::projectile::PLAYER_PROJECTILE_OWNER)
+            .map(|i| fio_ai::host::InFlight {
+                pos: p.pos[i],
+                vel: p.vel[i],
+                distance: p.distance[i],
+            })
+            .collect()
     }
     fn player_health(&self) -> f64 {
         self.combat.health
@@ -337,6 +356,56 @@ impl Monsters {
         };
         self.ai.update(&mut cx, delta, &self.handles);
         self.log_writes(world, log);
+    }
+
+    /// Run `f` with the AI and the context one step would give it (the
+    /// player's shots call the AI's hooks between steps), then log what it
+    /// wrote.
+    pub fn with_ai<R>(
+        &mut self,
+        parts: Parts<'_>,
+        gameplay: &mut Gameplay,
+        grid: &SpatialGrid,
+        now: f64,
+        f: impl FnOnce(&mut MonsterAi, &mut Cx<'_>) -> R,
+    ) -> R {
+        let Parts {
+            world,
+            index,
+            writes: log,
+            player,
+            solver,
+            cutscene,
+            root,
+        } = parts;
+        self.refresh(world);
+        let view = PlayerView {
+            pos: player.pos,
+            camera_height: player.camera_height,
+            notarget: false,
+            dead: self.combat.dead,
+        };
+        let mut host = Host {
+            combat: &mut self.combat,
+            index,
+            now,
+            gameplay,
+            log: &mut *log,
+            player,
+            solver,
+            cutscene,
+            root,
+        };
+        let mut cx = Cx {
+            world,
+            grid,
+            host: &mut host,
+            player: view,
+            gravity: DEFAULT_GRAVITY,
+        };
+        let out = f(&mut self.ai, &mut cx);
+        self.log_writes(world, log);
+        out
     }
 
     /// Record what the AI changed since the last step.

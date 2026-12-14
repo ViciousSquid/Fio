@@ -1010,11 +1010,15 @@ impl MonsterAi {
                 return None; // waiting, facing the door
             }
         }
-        let mut moved = self.try_step(
+        // Blocked is `False` (the investigation counts it as stuck); only a
+        // wait at a door is `None`.
+        let Some(mut moved) = self.try_step(
             cx,
             here,
             direction * (MONSTER_MOVE_SPEED as f32) * (delta as f32),
-        )?;
+        ) else {
+            return Some(false);
+        };
         if flying && moved.y < here.y {
             moved = self.floor_clamp(cx, monster, moved); // never into the floor
         }

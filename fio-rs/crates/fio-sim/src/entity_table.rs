@@ -229,6 +229,8 @@ pub struct EntityTable {
     turns: Vec<ModelTurn>,
     /// Whether any row is drawn turned (so leaving Play can put them back).
     any_turned: bool,
+    /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
+    prop_states: Vec<fio_world::Handle>,
     any_collected: bool,
     /// `EntityTable._light_offsets`.
     light_offsets: bool,
@@ -275,6 +277,7 @@ impl Clone for EntityTable {
             sprite_inputs: self.sprite_inputs.clone(),
             turns: self.turns.clone(),
             any_turned: self.any_turned,
+            prop_states: self.prop_states.clone(),
             any_collected: self.any_collected,
             light_offsets: self.light_offsets,
             sprites: self.sprites.clone(),
@@ -686,6 +689,29 @@ impl EntityTable {
                 self.any_turned = false;
             }
             _ => {}
+        }
+        // A Prop's respawn fade and its yaw in the hands (`_render_alpha`,
+        // `_carry_sprite_yaw`: runtime state too).
+        let states = session.map_or(&[][..], |s| s.pickups.render_states());
+        if !states.is_empty() || !self.prop_states.is_empty() {
+            for i in 0..self.prop_states.len() {
+                let handle = self.prop_states[i];
+                if states.iter().any(|s| s.handle == handle) {
+                    continue;
+                }
+                if let Some(row) = things.row(handle) {
+                    self.put(RENDER_ALPHA, row, 1.0f32.to_le_bytes());
+                    self.put(SPRITE_FIXED_YAW, row, (-10000.0f32).to_le_bytes());
+                }
+            }
+            self.prop_states.clear();
+            for state in states {
+                if let Some(row) = things.row(state.handle) {
+                    self.put(RENDER_ALPHA, row, state.alpha.to_le_bytes());
+                    self.put(SPRITE_FIXED_YAW, row, state.fixed_yaw.to_le_bytes());
+                }
+                self.prop_states.push(state.handle);
+            }
         }
         if self.dirty & (1 << VISIBLE) != 0 {
             // `etable.all_slots`, or `things_without_collected` in Play.

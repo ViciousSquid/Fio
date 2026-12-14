@@ -198,6 +198,8 @@ pub struct PlaySession {
     index: EntityIndex,
     accumulator: f64,
     pub ticks: u64,
+    /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
+    pub clock: f64,
     input: InputState,
     /// One-shot inputs consumed by a tick and awaiting the gameplay systems.
     pending_actions: VecDeque<TickInput>,
@@ -208,8 +210,16 @@ pub struct PlaySession {
     pub gameplay: crate::gameplay::Gameplay,
     /// The use key as the latest tick consumed it.
     last_use_key: bool,
+    /// The fire button and the weapon slot keys as the latest tick consumed
+    /// them.
+    last_shot: bool,
+    last_slots: Vec<u8>,
     /// Monster AI and the player's health (`crate::monsters`).
     pub monsters: crate::monsters::Monsters,
+    /// Collectible and carried Props (`crate::pickups`).
+    pub pickups: crate::pickups::Pickups,
+    /// The player's weapons (`crate::combat`).
+    pub arms: crate::combat::Arms,
     /// The Rotate animations of the session's model Props.
     pub rotations: crate::model_rotate::Rotations,
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
@@ -228,6 +238,19 @@ pub struct PlaySession {
     /// The map's terrain as collision sees it (`world_runtime.terrain`).
     pub terrain: Option<crate::terrain::Terrain>,
 }
+
+/// Where the session clock starts. The oracle's sessions pin
+/// `time.perf_counter` to a base that differs per run (`perf_counter() +
+/// 1000`) and add a sixtieth of a second to it per tick, in floating point;
+/// cooldowns, noise ages and mark fades are differences of that sum. An age
+/// of exactly a whole number of ticks (a 1 s cooldown at tick +60, a 3 s
+/// noise at +180) therefore compares either way depending on the base's
+/// binade: a sixtieth rounds down in most (the boundary is "not yet") and
+/// up in [2048, 4096), [32768, 65536) and every fourth one after. This
+/// clock is one such run exactly -- base 1024, the same repeated addition
+/// -- so every comparison is the one a Python session started within 17
+/// minutes of boot makes (or between 52 minutes and 8.8 hours after it).
+pub const CLOCK_START: f64 = 1024.0;
 
 /// The session's fields the gameplay systems borrow for one phase.
 macro_rules! parts {
@@ -282,6 +305,9 @@ impl PlaySession {
         index.reset_connections();
         let mut write_log = WriteLog::default();
         let gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
+        // `logic_session`: collection is reset, the weapons, then the monsters.
+        let pickups = crate::pickups::Pickups::start(world, &mut write_log);
+        let arms = crate::combat::Arms::start(world, start.row);
         let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
             player,
@@ -294,13 +320,18 @@ impl PlaySession {
             index,
             accumulator: 0.0,
             ticks: 0,
+            clock: CLOCK_START,
             input: InputState::default(),
             pending_actions: VecDeque::new(),
             write_log,
             prev_eye_pos: [0.0; 3],
             gameplay,
             last_use_key: false,
+            last_shot: false,
+            last_slots: Vec::new(),
             monsters,
+            pickups,
+            arms,
             rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
             props: Default::default(),
@@ -436,6 +467,9 @@ impl PlaySession {
             self.pending_actions.push_back(input.clone());
         }
         self.last_use_key = input.use_key;
+        self.last_shot = input.shoot;
+        self.last_slots.clear();
+        self.last_slots.extend_from_slice(&input.weapon_slots);
         let held = Held::from_keys(input.keys);
         let p = &mut self.player;
         p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
@@ -473,6 +507,7 @@ impl PlaySession {
         self.player
             .update_with(TICK_DT, held.to_move(), &scene, &extras);
         self.ticks += 1;
+        self.clock += TICK_DT;
     }
 
     /// One fixed tick fed as `FioTestSession.step` feeds it: the input is
@@ -509,10 +544,12 @@ impl PlaySession {
             };
             self.cutscene.update(&mut cx, &mut io, TICK_DT);
         }
-        // The cinematic, then the level-complete screen, freeze the player.
-        if self.cutscene.active() || !free {
+        // The cinematic, then the player's death, then the level-complete
+        // screen, freeze the player.
+        if self.cutscene.active() || self.monsters.combat.dead || !free {
             self.input.consume_tick();
             self.ticks += 1;
+            self.clock += TICK_DT;
             return;
         }
         self.grid
@@ -520,6 +557,19 @@ impl PlaySession {
         self.player_phase(world, false);
         self.gameplay
             .interact(parts!(self, world), self.last_use_key);
+        // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
+        {
+            let mut cx = crate::pickups::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                combat: &mut self.monsters.combat,
+                arms: &mut self.arms,
+                grid: &self.grid,
+                kill_height: self.kill_height,
+                bodies: &self.props.things,
+            };
+            self.pickups.tick(&mut cx, TICK_DT, self.last_use_key);
+        }
         // `physics_world.step(delta, player)`, after the player and props.
         if std::mem::take(&mut self.gameplay.state.things_touched) {
             self.props.refresh_flags(world);
@@ -543,6 +593,34 @@ impl PlaySession {
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         self.portals_phase(world);
         self.portals.flush(world, &mut self.write_log);
+        // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
+        self.arms.advance_switch(TICK_DT);
+        self.arms
+            .advance_gui_lower(TICK_DT, self.pickups.held.is_some());
+        for i in 0..self.last_slots.len() {
+            self.arms.select_slot(self.last_slots[i]);
+        }
+        let now = self.clock;
+        let mut cx = crate::combat::Cx {
+            parts: parts!(self, world),
+            gameplay: &mut self.gameplay,
+            monsters: &mut self.monsters,
+            grid: &self.grid,
+            meshes: &self.meshes,
+            now,
+        };
+        // (`prop_runtime.throw()` throws a held *body*; this port holds
+        // none -- see `crate::pickups` -- so the button is always a shot,
+        // which a lowered weapon then refuses.)
+        if self.last_shot {
+            self.arms.handle_shooting(&mut cx);
+        }
+        self.arms.update_bullet_marks(now);
+        cx.monsters
+            .combat
+            .noise
+            .prune(crate::combat::NOISE_KEPT_SECONDS, now);
+        self.arms.update_projectiles(&mut cx, TICK_DT);
     }
 
     /// Deliver an entity input now (`io_manager._execute_input`): the
@@ -559,7 +637,7 @@ impl PlaySession {
         if self.ticks == 0 || (self.ticks - 1) % 2 != 0 {
             return;
         }
-        let now = self.ticks as f64 * TICK_DT;
+        let now = self.clock;
         let parts = crate::io_host::Parts {
             world,
             index: &mut self.index,

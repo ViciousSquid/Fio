@@ -1,0 +1,1589 @@
+//! The player's combat: weapons in hand, switching, shooting, bullet marks,
+//! player noise and the flight of projectiles.
+//!
+//! Python reference: `engine/logic_combat.py::LogicCombat` --
+//! `reset_weapons`, `award_starting_weapon`, `give_weapon`, `select_slot`,
+//! `_take`, `advance_switch`, `advance_gui_lower`, `shown_weapon`,
+//! `shot_ready`, `_handle_shooting`, `_aim`, `_scatter`, `_fire_rays`,
+//! `_trace_brushes` (`CollisionRows.ray_hits`, `intersect_ray_aabb`,
+//! `_ray_mesh`), `_hitscan_monster_snapshot`, `_trace_monsters`, `_wound`,
+//! `_damage_monster`, `_update_bullet_marks`, `_emit_noise_event`,
+//! `prune_noise_events`, `launch_projectile`,
+//! `_update_monster_projectiles_scalar`, `_sweep_projectile` -- in the order
+//! `engine/logic_thread.py::_tick_play_mode` runs them after the portals.
+//!
+//! ## Precision
+//!
+//! The aim is PyGLM (`f32`): the eye, the unit direction, the scatter
+//! cone, the hit point `origin + dir * dist`. The slab test against the
+//! brushes runs in `f64` on `f32`-rounded box corners (`lo32` / `hi32`);
+//! the monster spheres are tested with `f32` offsets and dot products and
+//! an `f64` quadratic, as `_trace_monsters` does. Projectiles are `f32`
+//! columns stepped in `f32` (NumPy 2 keeps `float32 * python float` in
+//! `float32`), their travel and lifetime summed in `f64` and stored `f32`.
+//!
+//! ## The clock
+//!
+//! `time.perf_counter()` is the session clock
+//! (`crate::session::CLOCK_START` plus a sixtieth per tick, summed as the
+//! oracle's pinned clock is), the one the monster AI's host answers with.
+//! The oracle's base differs per run, and an age that is *exactly* a whole
+//! number of ticks at a threshold (the shotgun's 1 s cooldown at tick +60,
+//! a 3 s noise at +180) falls on either side of it depending on that
+//! base's binade: Python does not reproduce itself there. The session
+//! clock is the run with base 1024 -- the boundary is "not yet", as in
+//! most binades -- so a trace emitted with `perf_counter() + 1000` in
+//! [2048, 4096) or [32768, 65536) (uptime of 17 to 52 minutes, or of 8.8
+//! to 18 hours) differs from this port at such a boundary and nowhere
+//! else.
+//!
+//! ## Not ported
+//!
+//! * Explosions (`engine/explosions.py`): explosive Props are never traced
+//!   (`explosions.trace`, `damage_prop`, `_jolt`), and an armed projectile
+//!   (the rocket) flies and hits but sets off no blast
+//!   ([`Arms::unported_blasts`]) and carries no light.
+//! * Blood decals (`_spawn_blood`: render only), sounds, the
+//!   `player_shoot` / `noise` plugin events, the overhead camera's planar
+//!   aim, the gravity-frame aim.
+//! * Model collision proxies (`build_model_collision_brushes`) are not in
+//!   the Rust collision world: a shot passes through a solid model Prop.
+//! * Projectiles through portals (`transit_projectile_through_portals`),
+//!   and the dense (100+) projectile path, which the scalar one stands for.
+
+use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
+use fio_ai::host::MONSTER_KIND;
+use fio_ai::projectile::{owner_handle, PLAYER_PROJECTILE_OWNER};
+use fio_ai::props::{py_int, radians};
+use fio_geometry::kinds::{self, PASS_SHOTS};
+use fio_geometry::placement::world_box;
+use fio_geometry::GeoCache;
+use fio_json::{Map, Value};
+use fio_math::Vec3;
+use fio_physics::classify::is_solid_world_brush;
+use fio_physics::grid::aabb_of;
+use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
+use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
+use fio_world::{Handle, World};
+
+use crate::gameplay::Gameplay;
+use crate::io_host::Parts;
+use crate::items::{ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
+use crate::monsters::Monsters;
+
+/// `SWITCH_TIME`, `SWITCH_LOWER_SHARE`, `SWITCH_LOWER_EASE`,
+/// `SWITCH_RAISE_EASE`.
+pub const SWITCH_TIME: f64 = 0.4;
+pub const SWITCH_LOWER_SHARE: f64 = 0.44;
+pub const SWITCH_LOWER_EASE: f64 = 2.0;
+pub const SWITCH_RAISE_EASE: f64 = 2.0;
+/// `BULLET_FADE_TIME`, `MAX_BULLET_MARKS`.
+pub const BULLET_FADE_TIME: f64 = 20.0;
+pub const MAX_BULLET_MARKS: usize = 128;
+/// `WOUND_STEPS`, `WOUND_PER_HIT`, `BLOOD_HEAVY_DAMAGE`.
+pub const WOUND_STEPS: i64 = 15;
+pub const WOUND_PER_HIT: [(i64, i64); 4] = [(0, 0), (2, 5), (3, 8), (5, 15)];
+pub const BLOOD_HEAVY_DAMAGE: i64 = 50;
+/// `PROJECTILE_MONSTER_RADIUS`, `PROJECTILE_PLAYER_RADIUS`,
+/// `PROJECTILE_SWEEP_STEP`, `PROJECTILE_SWEEP_BITE`.
+pub const PROJECTILE_MONSTER_RADIUS: f64 = 64.0;
+pub const PROJECTILE_PLAYER_RADIUS: f64 = 32.0;
+pub const PROJECTILE_SWEEP_STEP: f64 = 16.0;
+pub const PROJECTILE_SWEEP_BITE: f64 = 0.5;
+/// How long a player noise is kept (`prune_noise_events(3.0)`).
+pub const NOISE_KEPT_SECONDS: f64 = 3.0;
+
+/// `LogicCombat._switch`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Lower,
+    Raise,
+}
+
+/// One bullet mark (`bullet_marks` entry).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    /// Where the ray struck: a PyGLM vector.
+    pub pos: Vec3,
+    pub time: f64,
+}
+
+/// The player's weapons (`LogicCombat`'s own state).
+#[derive(Debug)]
+pub struct Arms {
+    /// `items`: the session's compiled registry.
+    pub items: ItemRegistry,
+    /// `active_weapon`: a slot of [`ITEM_IDS`].
+    pub active: Option<usize>,
+    /// `weapons`: the slots the player has.
+    pub weapons: [bool; 5],
+    /// `player_ammo`.
+    pub ammo: i64,
+    /// `_last_player_shot_time`.
+    pub last_shot: f64,
+    /// `_switch`.
+    pub switch: Option<Phase>,
+    /// `hud_weapon`.
+    pub hud_weapon: Option<usize>,
+    /// `weapon_offset`.
+    pub weapon_offset: f64,
+    /// `gui_lower`.
+    pub gui_lower: f64,
+    /// `weapon_switch_serial`.
+    pub weapon_switch_serial: u64,
+    /// `bullet_marks`, oldest first.
+    pub marks: Vec<Mark>,
+    /// `bullet_marks_version`.
+    pub marks_version: u64,
+    /// `muzzle_flash_active`.
+    pub muzzle_flash_active: bool,
+    /// `gore_level`.
+    pub gore_level: usize,
+    /// Shots that went off this session.
+    pub shots: u64,
+    /// `projectile_sweeps`.
+    pub projectile_sweeps: u64,
+    /// The blast `(damage, radius, force)` of each armed row of the
+    /// projectile store, by row (shorter than the store: plain rows).
+    blasts: Vec<Option<[f32; 3]>>,
+    /// Armed projectiles that stopped (their blast is not ported).
+    pub unported_blasts: u64,
+    // -- scratch --
+    monsters: Vec<Handle>,
+    centres: Vec<[f32; 3]>,
+    radii: Vec<f64>,
+    hits: Vec<(f64, usize)>,
+    landed: Vec<[f64; 3]>,
+    killed: Vec<Handle>,
+    survivors: Vec<usize>,
+}
+
+impl Default for Arms {
+    fn default() -> Self {
+        Arms {
+            items: ItemRegistry::default(),
+            active: None,
+            weapons: [false; 5],
+            ammo: 0,
+            last_shot: f64::NEG_INFINITY,
+            switch: None,
+            hud_weapon: None,
+            weapon_offset: 0.0,
+            gui_lower: 0.0,
+            weapon_switch_serial: 0,
+            marks: Vec::new(),
+            marks_version: 0,
+            muzzle_flash_active: false,
+            gore_level: 1,
+            shots: 0,
+            projectile_sweeps: 0,
+            blasts: Vec::new(),
+            unported_blasts: 0,
+            monsters: Vec::new(),
+            centres: Vec::new(),
+            radii: Vec::new(),
+            hits: Vec::new(),
+            landed: Vec::new(),
+            killed: Vec::new(),
+            survivors: Vec::new(),
+        }
+    }
+}
+
+/// What a shot may touch.
+pub struct Cx<'a> {
+    pub parts: Parts<'a>,
+    pub gameplay: &'a mut Gameplay,
+    pub monsters: &'a mut Monsters,
+    pub grid: &'a SpatialGrid,
+    /// The solid curves' mesh proxies.
+    pub meshes: &'a MeshWorld,
+    /// `time.perf_counter()`.
+    pub now: f64,
+}
+
+impl Arms {
+    /// Play start: the registry compiled from the world's definitions, the
+    /// player unarmed (`reset_weapons`) or with the weapon the spawn awards
+    /// (`award_starting_weapon(spawn_start)`).
+    pub fn start(world: &World, start_row: usize) -> Arms {
+        let mut arms = Arms {
+            items: ItemRegistry::from_level(world.level_value("items")),
+            ..Default::default()
+        };
+        arms.award_starting_weapon(world.things.props.get(start_row));
+        arms
+    }
+
+    /// `award_starting_weapon(start)`.
+    pub fn award_starting_weapon(&mut self, start: Option<&Map>) {
+        let Some(props) = start else { return };
+        let value = match props.get("starting_weapon") {
+            Some(v) if v.truthy() => fio_logic::pystr::py_str(v),
+            _ => return,
+        };
+        let value = value.trim().to_lowercase();
+        if !matches!(value.as_str(), "gun1" | "gun2" | "gun3") {
+            return;
+        }
+        if let Some(item) = self.items.resolve(&value) {
+            if item.weapon.is_some() {
+                let slot = item.slot;
+                self.give_weapon(slot, false);
+            }
+        }
+    }
+
+    /// `active_weapon` as an item id.
+    pub fn active_id(&self) -> Option<&'static str> {
+        self.active.map(|slot| ITEM_IDS[slot])
+    }
+
+    /// `give_weapon(item, switch)`: ammunition is granted the first time.
+    pub fn give_weapon(&mut self, slot: usize, switch: bool) {
+        let Some(weapon) = self.items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else {
+            return;
+        };
+        if !self.weapons[slot] {
+            self.weapons[slot] = true;
+            if weapon.ammo != 0 {
+                self.ammo = self.ammo.max(weapon.ammo);
+            }
+        }
+        if switch {
+            self.take(slot);
+        } else {
+            self.active = Some(slot);
+        }
+    }
+
+    /// `select_slot(slot)` (1-5).
+    pub fn select_slot(&mut self, slot: u8) {
+        if (1..=ITEM_IDS.len() as u8).contains(&slot) {
+            let slot = slot as usize - 1;
+            if self.weapons[slot] {
+                self.take(slot);
+                self.weapon_switch_serial += 1;
+            }
+        }
+    }
+
+    /// `_take(item_id)`.
+    fn take(&mut self, slot: usize) {
+        let previous = self.active;
+        self.active = Some(slot);
+        match self.switch {
+            None => {
+                if previous == Some(slot) {
+                    return; // already in hand: no switch
+                }
+                self.hud_weapon = previous;
+                if previous.is_none() {
+                    // Nothing to put away.
+                    self.hud_weapon = Some(slot);
+                    self.weapon_offset = 1.0;
+                    self.switch = Some(Phase::Raise);
+                } else {
+                    self.weapon_offset = 0.0;
+                    self.switch = Some(Phase::Lower);
+                }
+            }
+            Some(Phase::Lower) => {
+                if self.hud_weapon == Some(slot) {
+                    self.switch = Some(Phase::Raise); // changed its mind
+                }
+            }
+            Some(Phase::Raise) => {
+                if self.hud_weapon != Some(slot) {
+                    self.switch = Some(Phase::Lower); // down again
+                }
+            }
+        }
+    }
+
+    /// `switching`.
+    pub fn switching(&self) -> bool {
+        self.switch.is_some()
+    }
+
+    /// `shown_weapon()`: the slot the HUD draws and how far down it is.
+    pub fn shown_weapon(&self) -> (Option<usize>, f64) {
+        let lower = self.gui_lower;
+        let screen = if lower != 0.0 {
+            lower * lower * (3.0 - 2.0 * lower)
+        } else {
+            0.0
+        };
+        match self.switch {
+            None => (self.active, screen),
+            Some(_) => (self.hud_weapon, self.weapon_offset.max(screen)),
+        }
+    }
+
+    /// `advance_switch(delta)`.
+    pub fn advance_switch(&mut self, mut delta: f64) {
+        let Some(phase) = self.switch else { return };
+        let lower = SWITCH_TIME * SWITCH_LOWER_SHARE;
+        let raise_time = SWITCH_TIME - lower;
+        let mut offset = self.weapon_offset;
+        if phase == Phase::Lower {
+            let t = offset.powf(1.0 / SWITCH_LOWER_EASE) * lower + delta;
+            if t < lower {
+                self.weapon_offset = (t / lower).powf(SWITCH_LOWER_EASE);
+                return;
+            }
+            delta = t - lower;
+            offset = 1.0;
+            self.hud_weapon = self.active;
+            self.switch = Some(Phase::Raise);
+        }
+        let t = (1.0 - offset.powf(1.0 / SWITCH_RAISE_EASE)) * raise_time + delta;
+        if t >= raise_time {
+            self.weapon_offset = 0.0;
+            self.switch = None;
+            self.hud_weapon = None;
+            return;
+        }
+        self.weapon_offset = (1.0 - t / raise_time).powf(SWITCH_RAISE_EASE);
+    }
+
+    /// `advance_gui_lower(delta, screen_focused)`.
+    pub fn advance_gui_lower(&mut self, delta: f64, screen_focused: bool) {
+        let lower = self.gui_lower;
+        if screen_focused {
+            if lower < 1.0 {
+                self.gui_lower = (lower + delta / (SWITCH_TIME * SWITCH_LOWER_SHARE)).min(1.0);
+            }
+        } else if lower > 0.0 {
+            self.gui_lower = (lower - delta / (SWITCH_TIME * (1.0 - SWITCH_LOWER_SHARE))).max(0.0);
+        }
+    }
+
+    /// `held_weapon()`.
+    pub fn held_weapon(&self) -> Option<&WeaponSpec> {
+        self.items.by_slot(self.active?)?.weapon.as_ref()
+    }
+
+    /// `shot_ready(now)`.
+    pub fn shot_ready(&self, now: f64) -> bool {
+        self.held_weapon().is_some_and(|w| {
+            w.fires()
+                && self.switch.is_none()
+                && self.gui_lower == 0.0
+                && now - self.last_shot >= w.cooldown
+                && self.ammo >= w.ammo_per_shot
+        })
+    }
+
+    /// `_handle_shooting()`: fire the weapon in hand, as its definition
+    /// says. Returns whether a shot went off.
+    pub fn handle_shooting(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(weapon) = self.held_weapon().filter(|w| w.fires()) else {
+            return false;
+        };
+        let now = cx.now;
+        if !self.shot_ready(now) {
+            return false;
+        }
+        let weapon = weapon.clone();
+        self.ammo -= weapon.ammo_per_shot;
+        self.last_shot = now;
+        self.muzzle_flash_active = true;
+        self.shots += 1;
+        let (origin, dir) = aim(cx.parts.player);
+        let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
+        if weapon.mode == Mode::Projectile {
+            self.launch_projectile(cx, &weapon, origin, dir, PLAYER_PROJECTILE_OWNER);
+            cx.monsters
+                .combat
+                .noise
+                .emit(origin64, "gunfire", weapon.noise, now);
+            return true;
+        }
+        let any_miss = self.fire_rays(cx, &weapon, origin, dir);
+        // Monsters hear a shot that hit nothing; one that hits is the fight.
+        if any_miss && weapon.noise > 0.0 {
+            cx.monsters
+                .combat
+                .noise
+                .emit(origin64, "gunfire", weapon.noise, now);
+        }
+        true
+    }
+
+    /// `launch_projectile(weapon, origin, direction, owner_id)`.
+    pub fn launch_projectile(
+        &mut self,
+        cx: &mut Cx<'_>,
+        weapon: &WeaponSpec,
+        origin: Vec3,
+        direction: Vec3,
+        owner_id: i64,
+    ) -> usize {
+        let speed = weapon.projectile_speed;
+        let pos = [origin.x as f64, origin.y as f64, origin.z as f64];
+        let vel = [
+            direction.x as f64 * speed,
+            direction.y as f64 * speed,
+            direction.z as f64 * speed,
+        ];
+        let store = &mut cx.monsters.combat.projectiles;
+        let row = store.add(
+            pos,
+            vel,
+            owner_id,
+            weapon.damage as f64,
+            weapon.range.min(MONSTER_PROJECTILE_MAX_DIST) / speed,
+        );
+        if weapon.splash_radius > 0.0 || weapon.light_radius > 0.0 {
+            self.blasts.resize(row, None);
+            self.blasts.push(Some([
+                weapon.splash_damage as f32,
+                weapon.splash_radius as f32,
+                weapon.splash_force as f32,
+            ]));
+        }
+        row
+    }
+
+    /// `_fire_rays(weapon, ray_origin, directions)`; returns whether any
+    /// ray missed every monster.
+    fn fire_rays(&mut self, cx: &mut Cx<'_>, weapon: &WeaponSpec, origin: Vec3, dir: Vec3) -> bool {
+        let reach = weapon.range;
+        let pellets = weapon.pellets.max(1) as usize;
+        // Every ray traces against one instant of the world: the brushes
+        // first, then one snapshot of the monsters.
+        let mut rays: Vec<(Vec3, f64, Option<Vec3>)> = Vec::with_capacity(pellets);
+        {
+            let world = &*cx.parts.world;
+            let movers = &cx.gameplay.state.movers;
+            for pellet in 0..pellets {
+                let d = scatter(dir, weapon.spread, pellet);
+                let (dist, point) =
+                    trace_brushes(world, cx.parts.solver, movers, cx.meshes, origin, d, reach);
+                rays.push((d, dist, point));
+            }
+        }
+        // `_hitscan_monster_snapshot()`: the shootable monsters, in things
+        // order, with their hit spheres.
+        self.monsters.clear();
+        self.centres.clear();
+        self.radii.clear();
+        {
+            let t = &cx.parts.world.things;
+            for r in 0..t.len() {
+                if &*t.kind[r] != MONSTER_KIND {
+                    continue;
+                }
+                let p = &t.props[r];
+                if truthy(p, "dead") || truthy(p, "hidden") {
+                    continue;
+                }
+                let (centre, radius) = hit_sphere(t.pos[r].to_array(), p);
+                self.monsters.push(t.handle(r));
+                self.centres
+                    .push([centre[0] as f32, centre[1] as f32, centre[2] as f32]);
+                self.radii.push(radius);
+            }
+        }
+        let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
+        let player_at = {
+            let p = cx.parts.player.pos;
+            [p.x as f64, p.y as f64, p.z as f64]
+        };
+        let hitscan = weapon.mode == Mode::Hitscan;
+        let gore = self.gore_level;
+        let now = cx.now;
+        let mut any_miss = false;
+        self.killed.clear();
+        self.landed.clear();
+        let Arms {
+            monsters,
+            centres,
+            radii,
+            hits,
+            landed,
+            killed,
+            marks,
+            marks_version,
+            ..
+        } = self;
+        let parts = Parts {
+            world: &mut *cx.parts.world,
+            index: &mut *cx.parts.index,
+            writes: &mut *cx.parts.writes,
+            player: &mut *cx.parts.player,
+            solver: cx.parts.solver,
+            cutscene: &mut *cx.parts.cutscene,
+            root: cx.parts.root,
+        };
+        cx.monsters
+            .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
+                for &(d, wall, point) in &rays {
+                    trace_monsters(origin, d, reach, wall, centres, radii, hits);
+                    let target = hits
+                        .iter()
+                        .map(|&(_, row)| monsters[row])
+                        .find(|m| !killed.contains(m));
+                    if let Some(target) = target {
+                        if gore != 0 {
+                            wound(ax.world, weapon, target, gore);
+                        }
+                        if hitscan {
+                            if let Some(r) = ax.world.things.row(target) {
+                                landed.push(ax.world.things.pos[r].to_array());
+                            }
+                        }
+                        // `_damage_monster(weapon, target)`.
+                        let health = ax
+                            .world
+                            .things
+                            .row(target)
+                            .and_then(|r| ax.world.things.props[r].get("health"))
+                            .map_or(Some(100), py_int)
+                            .unwrap_or(100);
+                        let new_health = health - weapon.damage;
+                        ax.world
+                            .set_thing_property(target, "health", Value::Int(new_health));
+                        ax.host.fire_output(ax.world, target, "OnDamaged");
+                        if new_health > 0 {
+                            // Shot from out of its sight: it goes to look.
+                            ai.hurt(ax, target, Some(player_at));
+                        } else {
+                            ax.world
+                                .set_thing_property(target, "dead", Value::Bool(true));
+                            ax.world.remove_thing_property(target, "is_shooting");
+                            ai.died(ax, target);
+                            ax.host.fire_output(ax.world, target, "OnDeath");
+                            killed.push(target);
+                        }
+                        continue;
+                    }
+                    any_miss = true;
+                    // A melee strike leaves no mark on the wall it meets.
+                    if let (Some(point), true) = (point, hitscan) {
+                        landed.push([point.x as f64, point.y as f64, point.z as f64]);
+                        marks.push(Mark {
+                            pos: point,
+                            time: now,
+                        });
+                        *marks_version += 1;
+                        if marks.len() > MAX_BULLET_MARKS {
+                            let extra = marks.len() - MAX_BULLET_MARKS;
+                            marks.drain(..extra);
+                        }
+                    }
+                }
+                if !landed.is_empty() {
+                    // Monsters near where the bullets struck go to look
+                    // where they came from.
+                    ai.shot_landed(ax, origin64, landed);
+                }
+            });
+        any_miss
+    }
+
+    /// `_update_bullet_marks()`.
+    pub fn update_bullet_marks(&mut self, now: f64) {
+        let Some(oldest) = self.marks.first() else {
+            return;
+        };
+        // Oldest first: nothing has expired while the oldest has not.
+        if (now - oldest.time) < BULLET_FADE_TIME {
+            return;
+        }
+        self.marks.retain(|m| (now - m.time) < BULLET_FADE_TIME);
+        self.marks_version += 1;
+    }
+
+    /// `_update_monster_projectiles(delta)` (the scalar path).
+    pub fn update_projectiles(&mut self, cx: &mut Cx<'_>, delta: f64) {
+        let count = cx.monsters.combat.projectiles.len();
+        if count == 0 {
+            self.blasts.clear();
+            return;
+        }
+        let player = cx.parts.player.pos;
+        let player_at = [player.x as f64, player.y as f64, player.z as f64];
+        let player_can_be_hit = !cx.monsters.combat.god_mode && !cx.monsters.combat.dead;
+        let player_radius_sq = PROJECTILE_PLAYER_RADIUS * PROJECTILE_PLAYER_RADIUS;
+        let radius_sq = PROJECTILE_MONSTER_RADIUS * PROJECTILE_MONSTER_RADIUS;
+        let sweep_sq = if delta > 0.0 {
+            (PROJECTILE_SWEEP_STEP / delta) * (PROJECTILE_SWEEP_STEP / delta)
+        } else {
+            f64::INFINITY
+        };
+        let delta32 = delta as f32;
+        self.survivors.clear();
+        for i in 0..count {
+            let (prev, fast, owner_id, damage);
+            {
+                let store = &mut cx.monsters.combat.projectiles;
+                let vel = store.vel[i];
+                let v = [vel[0] as f64, vel[1] as f64, vel[2] as f64];
+                fast = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > sweep_sq;
+                let pos = &mut store.pos[i];
+                prev = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
+                pos[0] += vel[0] * delta32;
+                pos[1] += vel[1] * delta32;
+                pos[2] += vel[2] * delta32;
+                owner_id = store.owner_id[i];
+                damage = store.damage[i] as f64;
+            }
+            if fast {
+                self.sweep_projectile(cx, i, prev, delta, player_at, player_can_be_hit);
+            }
+            let (at, stopped);
+            {
+                let store = &mut cx.monsters.combat.projectiles;
+                let vel = store.vel[i];
+                let v = [vel[0] as f64, vel[1] as f64, vel[2] as f64];
+                let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                let distance = store.distance[i] as f64 + speed * delta;
+                let lifetime = store.lifetime[i] as f64 - delta;
+                store.distance[i] = distance as f32;
+                store.lifetime[i] = lifetime as f32;
+                stopped = distance >= MONSTER_PROJECTILE_MAX_DIST || lifetime <= 0.0;
+                let pos = store.pos[i];
+                at = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
+            }
+            if stopped {
+                continue;
+            }
+            if player_can_be_hit && owner_id != PLAYER_PROJECTILE_OWNER {
+                let d = [
+                    at[0] - player_at[0],
+                    at[1] - player_at[1],
+                    at[2] - player_at[2],
+                ];
+                if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq {
+                    cx.monsters.combat.apply_player_damage(damage);
+                    continue;
+                }
+            }
+            // The first live monster, in things order, the point is
+            // inside: not the owner, not the owner's team.
+            let owner = owner_handle(owner_id);
+            let hit = {
+                let t = &cx.parts.world.things;
+                let owner_team = owner
+                    .and_then(|o| t.row(o))
+                    .and_then(|r| fio_ai::props::team(&t.props[r]));
+                cx.monsters.handles().iter().copied().find(|&m| {
+                    if Some(m) == owner {
+                        return false;
+                    }
+                    let Some(r) = t.row(m) else { return false };
+                    let p = &t.props[r];
+                    if truthy(p, "dead") || truthy(p, "hidden") {
+                        return false;
+                    }
+                    if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
+                        if a == b {
+                            return false;
+                        }
+                    }
+                    let c = t.pos[r];
+                    let d = [at[0] - c.x, at[1] - c.y, at[2] - c.z];
+                    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < radius_sq
+                })
+            };
+            if let Some(victim) = hit {
+                // `_projectile_damage(victim, damage, owner_id)`.
+                cx.monsters.combat.projectile_owner = owner;
+                let parts = Parts {
+                    world: &mut *cx.parts.world,
+                    index: &mut *cx.parts.index,
+                    writes: &mut *cx.parts.writes,
+                    player: &mut *cx.parts.player,
+                    solver: cx.parts.solver,
+                    cutscene: &mut *cx.parts.cutscene,
+                    root: cx.parts.root,
+                };
+                cx.monsters
+                    .with_ai(parts, cx.gameplay, cx.grid, cx.now, |ai, ax| {
+                        ai.apply_monster_damage(ax, victim, damage as i64, None, None);
+                    });
+                cx.monsters.combat.projectile_owner = None;
+                continue;
+            }
+            let hit_wall = {
+                let world = &*cx.parts.world;
+                let movers = &cx.gameplay.state.movers;
+                let solver = cx.parts.solver;
+                (0..world.brushes.len()).any(|r| {
+                    let rec = &world.brushes.records[r];
+                    if !stops_shots(rec) {
+                        return false;
+                    }
+                    let b = crate::movers::brush_world_bounds(
+                        world,
+                        solver,
+                        movers,
+                        world.brushes.handle(r),
+                    );
+                    b[0] <= at[0]
+                        && at[0] <= b[3]
+                        && b[1] <= at[1]
+                        && at[1] <= b[4]
+                        && b[2] <= at[2]
+                        && at[2] <= b[5]
+                }) || cx.meshes.proxies.iter().any(|p| {
+                    let (lo, hi) = mesh_bounds64(p.bounds);
+                    (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
+                })
+            };
+            if hit_wall {
+                continue;
+            }
+            self.survivors.push(i);
+        }
+        // `_spend_armed`: the blasts of the armed rows that stopped.
+        if !self.blasts.is_empty() {
+            let mut kept: Vec<Option<[f32; 3]>> = Vec::with_capacity(self.survivors.len());
+            let mut next = 0;
+            for i in 0..count.min(self.blasts.len()) {
+                if self.survivors.get(next) == Some(&i) {
+                    kept.push(self.blasts[i]);
+                    next += 1;
+                } else if self.blasts[i].is_some() {
+                    self.unported_blasts += 1;
+                }
+            }
+            while kept.last() == Some(&None) {
+                kept.pop();
+            }
+            self.blasts = kept;
+        }
+        let store = &mut cx.monsters.combat.projectiles;
+        if self.survivors.is_empty() {
+            store.clear();
+        } else if self.survivors.len() != count {
+            store.compact(&self.survivors);
+        }
+    }
+
+    /// `_sweep_projectile(projectiles, i, prev, delta, ...)`: stop row `i`
+    /// at the first thing its path from `prev` meets this tick.
+    fn sweep_projectile(
+        &mut self,
+        cx: &mut Cx<'_>,
+        i: usize,
+        prev: [f64; 3],
+        delta: f64,
+        player_at: [f64; 3],
+        player_can_be_hit: bool,
+    ) -> bool {
+        let store = &cx.monsters.combat.projectiles;
+        let pos = store.pos[i];
+        let vel = store.vel[i];
+        let [sx, sy, sz] = prev;
+        let (ex, ey, ez) = (pos[0] as f64, pos[1] as f64, pos[2] as f64);
+        let (dx, dy, dz) = (ex - sx, ey - sy, ez - sz);
+        let length = (dx * dx + dy * dy + dz * dz).sqrt();
+        if !(PROJECTILE_SWEEP_STEP < length && length < f64::INFINITY) {
+            return false;
+        }
+        // A portal moved it: the straight path is not the one it took.
+        let tol = 1.0 + 1.0e-4 * length;
+        if (dx - vel[0] as f64 * delta).abs() > tol
+            || (dy - vel[1] as f64 * delta).abs() > tol
+            || (dz - vel[2] as f64 * delta).abs() > tol
+        {
+            return false;
+        }
+        let u = [dx / length, dy / length, dz / length];
+        self.projectile_sweeps += 1;
+        let mut best = length;
+        {
+            let world = &*cx.parts.world;
+            let movers = &cx.gameplay.state.movers;
+            for r in 0..world.brushes.len() {
+                let rec = &world.brushes.records[r];
+                if !stops_shots(rec) {
+                    continue;
+                }
+                let b = crate::movers::brush_world_bounds(
+                    world,
+                    cx.parts.solver,
+                    movers,
+                    world.brushes.handle(r),
+                );
+                if let Some(dist) = intersect_ray_aabb(prev, u, &b, best) {
+                    if dist < best {
+                        best = dist;
+                    }
+                }
+            }
+            for p in &cx.meshes.proxies {
+                let (lo, hi) = mesh_bounds64(p.bounds);
+                let b = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+                if let Some(dist) = intersect_ray_aabb(prev, u, &b, best) {
+                    if dist < best {
+                        best = dist;
+                    }
+                }
+            }
+        }
+        let owner_id = store.owner_id[i];
+        if owner_id != PLAYER_PROJECTILE_OWNER && player_can_be_hit {
+            if let Some(t) = ray_sphere(prev, u, player_at, PROJECTILE_PLAYER_RADIUS) {
+                if t < best {
+                    best = t;
+                }
+            }
+        }
+        let owner = owner_handle(owner_id);
+        let t = &cx.parts.world.things;
+        let owner_team = owner
+            .and_then(|o| t.row(o))
+            .and_then(|r| fio_ai::props::team(&t.props[r]));
+        let radius = PROJECTILE_MONSTER_RADIUS;
+        let (lo_x, hi_x) = (sx.min(ex) - radius, sx.max(ex) + radius);
+        let (lo_z, hi_z) = (sz.min(ez) - radius, sz.max(ez) + radius);
+        for &m in cx.monsters.handles() {
+            if Some(m) == owner {
+                continue;
+            }
+            let Some(r) = t.row(m) else { continue };
+            let c = t.pos[r];
+            if !(lo_x <= c.x && c.x <= hi_x && lo_z <= c.z && c.z <= hi_z) {
+                continue;
+            }
+            let p = &t.props[r];
+            if truthy(p, "dead") || truthy(p, "hidden") {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
+                if a == b {
+                    continue;
+                }
+            }
+            if let Some(hit) = ray_sphere(prev, u, [c.x, c.y, c.z], radius) {
+                if hit < best {
+                    best = hit;
+                }
+            }
+        }
+        if best >= length {
+            return false;
+        }
+        let at = (best + PROJECTILE_SWEEP_BITE).min(length);
+        let store = &mut cx.monsters.combat.projectiles;
+        store.pos[i] = [
+            (sx + u[0] * at) as f32,
+            (sy + u[1] * at) as f32,
+            (sz + u[2] * at) as f32,
+        ];
+        true
+    }
+}
+
+fn truthy(p: &Map, key: &str) -> bool {
+    p.get(key).is_some_and(Value::truthy)
+}
+
+/// A mesh proxy's `world_bounds`: `_mesh_box`'s centre -/+ half.
+fn mesh_bounds64(bounds: ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
+    let (lo, hi) = bounds;
+    let mut out = ([0.0; 3], [0.0; 3]);
+    for k in 0..3 {
+        let (c, h) = ((lo[k] + hi[k]) * 0.5, (hi[k] - lo[k]) * 0.5);
+        out.0[k] = c - h;
+        out.1[k] = c + h;
+    }
+    out
+}
+
+/// `_aim()`: the ray a shot leaves along, from the eye, along the view.
+pub fn aim(player: &fio_physics::Player) -> (Vec3, Vec3) {
+    let (yaw, pitch) = (player.angle, player.pitch);
+    let dir = v3(
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    );
+    let origin = v3(
+        player.pos.x as f64,
+        player.pos.y as f64 + player.view_height(),
+        player.pos.z as f64,
+    );
+    (origin, glm_normalize(dir))
+}
+
+/// `glm.cross(a, b)` in `f32`.
+fn glm_cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(
+        a.y * b.z - b.y * a.z,
+        a.z * b.x - b.z * a.x,
+        a.x * b.y - b.x * a.y,
+    )
+}
+
+/// `_scatter(direction, spread, pellet)`: a fixed sunflower pattern across
+/// the cone; unchanged at spread 0.
+pub fn scatter(direction: Vec3, spread: f64, pellet: usize) -> Vec3 {
+    if spread <= 0.0 {
+        return direction;
+    }
+    let golden = 2.399963229728653;
+    let radius = radians(spread) * ((pellet as f64 + 0.5) / 8.0).sqrt();
+    let angle = pellet as f64 * golden;
+    let mut right = glm_cross(direction, Vec3::new(0.0, 1.0, 0.0));
+    if (glm_length(right) as f64) < 1e-6 {
+        right = Vec3::new(1.0, 0.0, 0.0);
+    }
+    let right = glm_normalize(right);
+    let up = glm_normalize(glm_cross(right, direction));
+    let a = vmul(right, angle.cos() * radius);
+    let b = vmul(up, angle.sin() * radius);
+    let offset = Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
+    glm_normalize(Vec3::new(
+        direction.x + offset.x,
+        direction.y + offset.y,
+        direction.z + offset.z,
+    ))
+}
+
+/// `_blocks_hitscan(brush)`.
+pub fn blocks_hitscan(rec: &Map) -> bool {
+    !(truthy(rec, "is_trigger")
+        || truthy(rec, "hidden")
+        || truthy(rec, "is_gravity_volume")
+        || matches!(rec.get("patch"), Some(Value::Object(_)))
+        || kinds::is_water_brush(rec)
+        || truthy(rec, "is_fog")
+        || truthy(rec, "_passes_through")
+        || kinds::passes_mask(rec) & PASS_SHOTS != 0)
+}
+
+/// `_stops_shots(brush)`: a solid world brush that is not a clip brush.
+pub fn stops_shots(rec: &Map) -> bool {
+    is_solid_world_brush(rec) && kinds::passes_mask(rec) & PASS_SHOTS == 0
+}
+
+/// `intersect_ray_aabb(origin, direction, box_min, box_max, max_dist)`:
+/// the slab test in `f64`; the entry distance of a hit.
+pub fn intersect_ray_aabb(
+    origin: [f64; 3],
+    direction: [f64; 3],
+    b: &[f64; 6],
+    max_dist: f64,
+) -> Option<f64> {
+    let mut t_min: f64 = 0.0;
+    let mut t_max = max_dist;
+    for i in 0..3 {
+        let (lo, hi) = (b[i], b[i + 3]);
+        if direction[i].abs() < 1e-6 {
+            if origin[i] < lo || origin[i] > hi {
+                return None;
+            }
+        } else {
+            let inv_d = 1.0 / direction[i];
+            let t1 = (lo - origin[i]) * inv_d;
+            let t2 = (hi - origin[i]) * inv_d;
+            let (t_near, t_far) = if t2 < t1 { (t2, t1) } else { (t1, t2) };
+            if t_near > t_min {
+                t_min = t_near;
+            }
+            if t_far < t_max {
+                t_max = t_far;
+            }
+            if t_min > t_max {
+                return None;
+            }
+        }
+    }
+    Some(t_min)
+}
+
+/// `_ray_mesh(brush, ray_origin, ray_dir, reach)`: distance along the ray
+/// to a mesh proxy's nearest triangle (either side), or infinity:
+/// Moller-Trumbore in `f64`.
+pub fn ray_mesh(
+    triangles: &[fio_physics::mesh::Tri],
+    origin: [f64; 3],
+    dir: [f64; 3],
+    reach: f64,
+) -> f64 {
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let mut best = f64::INFINITY;
+    for (v, _) in triangles {
+        let e1 = sub(v[1], v[0]);
+        let e2 = sub(v[2], v[0]);
+        let p = cross(dir, e2);
+        let det = dot(e1, p);
+        if !(det.abs() > 1e-12) {
+            continue;
+        }
+        let inv = 1.0 / det;
+        let t_vec = sub(origin, v[0]);
+        let u = dot(t_vec, p) * inv;
+        let q = cross(t_vec, e1);
+        let w = dot(q, dir) * inv;
+        let t = dot(e2, q) * inv;
+        if u >= 0.0 && w >= 0.0 && u + w <= 1.0 && t >= 0.0 && t <= reach && t < best {
+            best = t;
+        }
+    }
+    best
+}
+
+/// `_trace_brushes(rows, ray_origin, ray_dir, reach)`: `(distance, point)`
+/// of the nearest blocking brush, or `(inf, None)`. The world's brushes in
+/// order, then the curves' mesh proxies; the first at the least distance
+/// wins.
+pub fn trace_brushes(
+    world: &World,
+    solver: &GeoCache,
+    movers: &dyn MoverRuntime,
+    meshes: &MeshWorld,
+    origin: Vec3,
+    dir: Vec3,
+    reach: f64,
+) -> (f64, Option<Vec3>) {
+    let o = [origin.x as f64, origin.y as f64, origin.z as f64];
+    let d = [dir.x as f64, dir.y as f64, dir.z as f64];
+    let mut closest = f64::INFINITY;
+    let store = &world.brushes;
+    for r in 0..store.len() {
+        let rec = &store.records[r];
+        if !blocks_hitscan(rec) {
+            continue;
+        }
+        // The brush's derived bounds, corners rounded as `lo32` / `hi32`.
+        let runtime = movers.runtime(store.handle(r));
+        let b = aabb_of(&world_box(rec, solver, runtime.as_ref()));
+        if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
+            if dist < closest {
+                closest = dist;
+            }
+        }
+    }
+    for proxy in &meshes.proxies {
+        let (lo, hi) = proxy.bounds;
+        let centre_half = [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+            (hi[0] - lo[0]) * 0.5,
+            (hi[1] - lo[1]) * 0.5,
+            (hi[2] - lo[2]) * 0.5,
+        ];
+        let b = aabb_of(&centre_half);
+        if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
+            if dist < closest {
+                // A curve's mesh: its box is only where it may be.
+                let dist = ray_mesh(&proxy.triangles, o, d, reach);
+                if dist < closest {
+                    closest = dist;
+                }
+            }
+        }
+    }
+    if closest == f64::INFINITY {
+        return (closest, None);
+    }
+    // `ray_origin + ray_dir * dist` (PyGLM: the distance becomes `f32`).
+    let step = vmul(dir, closest + 0.0);
+    (
+        closest + 0.0,
+        Some(Vec3::new(
+            origin.x + step.x,
+            origin.y + step.y,
+            origin.z + step.z,
+        )),
+    )
+}
+
+/// `hit_sphere(pos, props)`: the sphere player shots and melee test for a
+/// monster at `pos` (the centre of its billboard).
+pub fn hit_sphere(pos: [f64; 3], props: &Map) -> ([f64; 3], f64) {
+    let get = |key: &str, default: f64| match props.get(key) {
+        None => default,
+        Some(v) => fio_ai::props::py_float(v).unwrap_or(default),
+    };
+    let sprite_width = get("sprite_width", 64.0);
+    let sprite_height = get("sprite_height", 128.0);
+    let feet_y = pos[1] - sprite_height * 0.5;
+    (
+        [pos[0], feet_y + sprite_height * 0.45, pos[2]],
+        (sprite_width * 0.75).max(sprite_height * 0.4).max(48.0),
+    )
+}
+
+/// `_trace_monsters` for one ray: the monster rows it meets before its
+/// wall, nearest first (ties to the first in things order), into `out` as
+/// `(t, row)`.
+pub fn trace_monsters(
+    origin: Vec3,
+    dir: Vec3,
+    reach: f64,
+    wall: f64,
+    centres: &[[f32; 3]],
+    radii: &[f64],
+    out: &mut Vec<(f64, usize)>,
+) {
+    out.clear();
+    let a = ((dir.x * dir.x + dir.y * dir.y) + dir.z * dir.z) as f64;
+    for (row, (c, &radius)) in centres.iter().zip(radii).enumerate() {
+        let oc = [origin.x - c[0], origin.y - c[1], origin.z - c[2]];
+        let b = 2.0 * (((oc[0] * dir.x + oc[1] * dir.y) + oc[2] * dir.z) as f64);
+        let c = ((oc[0] * oc[0] + oc[1] * oc[1]) + oc[2] * oc[2]) as f64 - radius * radius;
+        let disc = b * b - 4.0 * a * c;
+        let real = disc >= 0.0;
+        let root = if real { disc } else { 0.0 }.sqrt();
+        let mut t = (-b - root) / (2.0 * a);
+        // A point-blank shot can start inside the sphere: the hit is here.
+        let far_t = (-b + root) / (2.0 * a);
+        if c <= 0.0 && far_t >= 0.0 {
+            t = 0.0;
+        }
+        if real && 0.0 <= t && t <= reach && t < wall {
+            out.push((t, row));
+        }
+    }
+    out.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap().then(x.1.cmp(&y.1)));
+}
+
+/// `_wound(weapon, monster)`: more blood on its sprite per hit.
+fn wound(world: &mut World, weapon: &WeaponSpec, monster: Handle, gore: usize) {
+    let (light, heavy) = WOUND_PER_HIT[gore.min(WOUND_PER_HIT.len() - 1)];
+    let is_heavy = weapon.pellets > 1 || weapon.damage >= BLOOD_HEAVY_DAMAGE;
+    let before = world
+        .things
+        .row(monster)
+        .and_then(|r| world.things.props[r].get("_wounds"))
+        .and_then(py_int)
+        .unwrap_or(0);
+    let after = WOUND_STEPS.min(before + if is_heavy { heavy } else { light });
+    if after != before {
+        world.set_thing_property(monster, "_wounds", Value::Int(after));
+    }
+}
+
+/// `_ray_sphere(...)`: distance along the unit ray to where it enters the
+/// sphere (0 when it starts inside), or `None`.
+pub fn ray_sphere(start: [f64; 3], u: [f64; 3], centre: [f64; 3], radius: f64) -> Option<f64> {
+    let o = [
+        start[0] - centre[0],
+        start[1] - centre[1],
+        start[2] - centre[2],
+    ];
+    let b = o[0] * u[0] + o[1] * u[1] + o[2] * u[2];
+    let c = o[0] * o[0] + o[1] * o[1] + o[2] * o[2] - radius * radius;
+    if c <= 0.0 {
+        return Some(0.0);
+    }
+    if b >= 0.0 {
+        return None;
+    }
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    Some(-b - disc.sqrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::TickInput;
+    use crate::session::{PlaySession, TICK_DT};
+
+    fn armed(slot: usize) -> Arms {
+        let mut a = Arms::default();
+        a.give_weapon(slot, false);
+        a
+    }
+
+    /// tests/engine/test_rocket_launcher.py::test_a_switch_lowers_the_old_weapon_then_raises_the_new_one,
+    /// test_no_shot_goes_off_while_weapons_are_switched: the first weapon comes up from
+    /// out of sight; a switch lowers the one in hand, then raises the new
+    /// one, in `SWITCH_TIME` seconds; no shot goes off meanwhile.
+    #[test]
+    fn switch_lowers_then_raises() {
+        let mut a = Arms::default();
+        a.give_weapon(0, true);
+        assert_eq!((a.switch, a.weapon_offset), (Some(Phase::Raise), 1.0));
+        assert_eq!(a.shown_weapon(), (Some(0), 1.0));
+        assert!(!a.shot_ready(10.0));
+        // The first tick of the raise: the oracle's weapon_offset on
+        // BigWorld_streaming_test at tick 1.
+        a.advance_switch(TICK_DT);
+        assert_eq!(a.weapon_offset, 0.8567265447845805);
+        for _ in 0..12 {
+            a.advance_switch(TICK_DT);
+        }
+        assert_eq!(a.weapon_offset, 0.0010717828798186156);
+        a.advance_switch(TICK_DT);
+        assert_eq!((a.switch, a.hud_weapon, a.weapon_offset), (None, None, 0.0));
+        assert!(a.shot_ready(10.0));
+
+        a.give_weapon(1, true);
+        assert_eq!(a.active, Some(1));
+        assert_eq!((a.switch, a.hud_weapon), (Some(Phase::Lower), Some(0)));
+        let mut ticks = 0;
+        let mut raised = false;
+        while a.switching() {
+            a.advance_switch(TICK_DT);
+            raised |= a.switch == Some(Phase::Raise);
+            if raised && a.switching() {
+                assert_eq!(a.hud_weapon, Some(1));
+            }
+            ticks += 1;
+        }
+        assert!((23..=25).contains(&ticks), "{ticks} ticks for 0.4 s");
+    }
+
+    /// tests/engine/test_rocket_launcher.py::test_choosing_again_mid_switch_retargets_it,
+    /// test_choosing_the_weapon_in_hand_switches_nothing, and
+    /// tests/engine/test_item_runtime.py::test_slot_keys_switch_only_to_weapons_the_player_has. The weapon going
+    /// down chosen again comes back up from where it is; another chosen
+    /// while one comes up sends it back down.
+    #[test]
+    fn switch_retargets_from_where_it_is() {
+        let mut a = armed(0);
+        a.give_weapon(1, false);
+        a.active = Some(0);
+        a.select_slot(2);
+        for _ in 0..5 {
+            a.advance_switch(TICK_DT);
+        }
+        let offset = a.weapon_offset;
+        assert!(offset > 0.0 && offset < 1.0);
+        a.select_slot(1); // the one going down: back up
+        assert_eq!((a.switch, a.active), (Some(Phase::Raise), Some(0)));
+        a.advance_switch(TICK_DT);
+        assert!(a.weapon_offset < offset);
+        a.select_slot(2); // down again, from where it is
+        assert_eq!(a.switch, Some(Phase::Lower));
+        assert_eq!(a.weapon_switch_serial, 3);
+        // A slot the player does not have does nothing.
+        a.select_slot(3);
+        assert_eq!(a.weapon_switch_serial, 3);
+        // In hand and at rest: no switch.
+        let mut b = armed(0);
+        b.select_slot(1);
+        assert_eq!((b.switch, b.weapon_switch_serial), (None, 1));
+    }
+
+    /// tests/engine/test_item_runtime.py::test_a_second_shotgun_pickup_adds_no_ammo,
+    /// test_a_weapon_with_no_ammo_does_not_fire,
+    /// test_default_custom_items_are_held_but_never_fire: ammunition is granted the first
+    /// time a weapon is picked up; a cooldown and an empty pool hold fire.
+    #[test]
+    fn ammo_and_cooldown() {
+        let mut a = armed(1);
+        assert_eq!(a.ammo, 8);
+        a.ammo = 3;
+        a.give_weapon(1, false);
+        assert_eq!(a.ammo, 3, "picking it up again grants nothing");
+        assert!(a.shot_ready(100.0));
+        a.last_shot = 100.0;
+        assert!(!a.shot_ready(100.5));
+        assert!(a.shot_ready(101.0));
+        a.ammo = 0;
+        assert!(!a.shot_ready(200.0));
+        // The pistol never runs out.
+        let p = armed(0);
+        assert_eq!(p.ammo, 0);
+        assert!(p.shot_ready(0.0));
+        // A display-only item never fires.
+        assert!(!armed(3).shot_ready(0.0));
+    }
+
+    /// tests/engine/test_weapon_lowers_for_screens.py::test_the_weapon_lowers_for_a_focused_screen_and_comes_back_up: lowered over
+    /// the down time of a switch, raised over the up time; no shot while
+    /// lowered.
+    #[test]
+    fn gui_lower_goes_down_and_up() {
+        let mut a = armed(0);
+        a.advance_gui_lower(TICK_DT, true);
+        assert_eq!(a.gui_lower, TICK_DT / (0.4 * 0.44));
+        assert!(!a.shot_ready(5.0));
+        for _ in 0..20 {
+            a.advance_gui_lower(TICK_DT, true);
+        }
+        assert_eq!(a.gui_lower, 1.0);
+        assert_eq!(a.shown_weapon(), (Some(0), 1.0));
+        for _ in 0..20 {
+            a.advance_gui_lower(TICK_DT, false);
+        }
+        assert_eq!(a.gui_lower, 0.0);
+        assert!(a.shot_ready(5.0));
+    }
+
+    /// `_scatter` (no Python test of its own): unchanged at spread
+    /// 0, a unit vector inside the cone otherwise, the same every shot.
+    #[test]
+    fn scatter_is_a_fixed_cone() {
+        let d = glm_normalize(Vec3::new(0.3, 0.1, -0.9));
+        assert_eq!(scatter(d, 0.0, 3), d);
+        for pellet in 0..8 {
+            let s = scatter(d, 4.0, pellet);
+            assert!((glm_length(s) - 1.0).abs() < 1e-6);
+            let cos = s.x * d.x + s.y * d.y + s.z * d.z;
+            assert!(cos > (4.0f32).to_radians().cos() - 1e-4, "pellet {pellet}");
+            assert_eq!(s, scatter(d, 4.0, pellet));
+        }
+        // Straight up: the cone's frame falls back to +x.
+        let up = scatter(Vec3::new(0.0, 1.0, 0.0), 4.0, 1);
+        assert!(up.y > 0.99);
+    }
+
+    /// `intersect_ray_aabb` (no Python test of its own).
+    #[test]
+    fn slab_test() {
+        let b = [-1.0, -1.0, 4.0, 1.0, 1.0, 6.0];
+        assert_eq!(
+            intersect_ray_aabb([0.0; 3], [0.0, 0.0, 1.0], &b, 100.0),
+            Some(4.0)
+        );
+        assert_eq!(intersect_ray_aabb([0.0; 3], [0.0, 0.0, 1.0], &b, 3.0), None);
+        assert_eq!(
+            intersect_ray_aabb([2.0, 0.0, 0.0], [0.0, 0.0, 1.0], &b, 100.0),
+            None
+        );
+        // Starting inside: distance 0.
+        assert_eq!(
+            intersect_ray_aabb([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], &b, 100.0),
+            Some(0.0)
+        );
+    }
+
+    /// tests/engine/test_monster_hit_volume.py::test_the_hit_sphere_sits_on_the_drawn_sprite
+    /// (`hit_sphere`, `_trace_monsters`):
+    /// the sphere sits just under the middle of the sprite; nearest first,
+    /// a wall in front hides a monster, point blank counts.
+    #[test]
+    fn monster_spheres() {
+        let mut p = Map::new();
+        p.insert("sprite_width", Value::Float(128.0));
+        p.insert("sprite_height", Value::Float(192.0));
+        let (centre, radius) = hit_sphere([0.0, 96.0, 0.0], &p);
+        assert_eq!(centre, [0.0, 86.4, 0.0]);
+        assert_eq!(radius, 96.0);
+        assert_eq!(hit_sphere([0.0; 3], &Map::new()).1, 51.2);
+
+        let centres = [[0.0f32, 0.0, 300.0], [0.0, 0.0, 100.0], [500.0, 0.0, 0.0]];
+        let radii = [50.0, 50.0, 50.0];
+        let mut out = Vec::new();
+        let o = Vec3::new(0.0, 0.0, 0.0);
+        let d = Vec3::new(0.0, 0.0, 1.0);
+        trace_monsters(o, d, 1000.0, f64::INFINITY, &centres, &radii, &mut out);
+        assert_eq!(out, [(50.0, 1), (250.0, 0)]);
+        trace_monsters(o, d, 1000.0, 200.0, &centres, &radii, &mut out);
+        assert_eq!(out, [(50.0, 1)]);
+        trace_monsters(o, d, 40.0, f64::INFINITY, &centres, &radii, &mut out);
+        assert!(out.is_empty());
+        let inside = Vec3::new(0.0, 0.0, 90.0);
+        trace_monsters(inside, d, 1000.0, f64::INFINITY, &centres, &radii, &mut out);
+        assert_eq!(out[0], (0.0, 1));
+    }
+
+    #[test]
+    fn ray_sphere_and_mesh() {
+        assert_eq!(
+            ray_sphere([0.0; 3], [0.0, 0.0, 1.0], [0.0, 0.0, 10.0], 2.0),
+            Some(8.0)
+        );
+        assert_eq!(
+            ray_sphere([0.0; 3], [0.0, 0.0, -1.0], [0.0, 0.0, 10.0], 2.0),
+            None
+        );
+        assert_eq!(
+            ray_sphere([0.0, 0.0, 9.0], [1.0, 0.0, 0.0], [0.0, 0.0, 10.0], 2.0),
+            Some(0.0)
+        );
+        let tri: fio_physics::mesh::Tri = (
+            [[-1.0, -1.0, 5.0], [1.0, -1.0, 5.0], [0.0, 1.0, 5.0]],
+            [0.0, 0.0, -1.0],
+        );
+        assert_eq!(ray_mesh(&[tri], [0.0; 3], [0.0, 0.0, 1.0], 100.0), 5.0);
+        assert_eq!(
+            ray_mesh(&[tri], [0.0; 3], [0.0, 0.0, 1.0], 4.0),
+            f64::INFINITY
+        );
+        assert_eq!(
+            ray_mesh(&[tri], [3.0, 0.0, 0.0], [0.0, 0.0, 1.0], 100.0),
+            f64::INFINITY
+        );
+    }
+
+    fn arena(things: &str, start_extra: &str) -> World {
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[4096,16,4096],"id":"floor"}},{{"pos":[0,128,-1000],"size":[4096,512,16],"id":"wall"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"PlayerStart","primary":true,"creation_index":0,"angle":90{start_extra}}}}},{things}]}}"#
+        ))
+        .unwrap();
+        World::from_level(&doc).unwrap()
+    }
+
+    fn shoot(s: &mut PlaySession, w: &mut World) {
+        s.step(
+            w,
+            &TickInput {
+                shoot: true,
+                ..Default::default()
+            },
+        );
+    }
+
+    /// tests/engine/test_item_runtime.py::test_play_starts_unarmed_with_the_maps_registry,
+    /// test_hitscan_marks_the_wall_it_misses_onto, and
+    /// tests/engine/test_starting_weapon.py::test_each_gun_is_awarded_in_hand_with_its_ammunition: unarmed, the
+    /// fire button does nothing; with the pistol a shot at a wall leaves a
+    /// mark where the ray struck and a noise at the eye, kept 3 seconds.
+    #[test]
+    fn a_shot_at_a_wall_marks_it_and_is_heard() {
+        let mut w = arena(r#"{"type":"light","pos":[0,200,0],"properties":{}}"#, "");
+        let mut s = PlaySession::start(&mut w).unwrap();
+        shoot(&mut s, &mut w);
+        assert_eq!((s.arms.shots, s.arms.marks.len()), (0, 0));
+        s.stop(&mut w);
+
+        let mut w = arena(
+            r#"{"type":"light","pos":[0,200,0],"properties":{}}"#,
+            r#","starting_weapon":"gun1""#,
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert_eq!(s.arms.active_id(), Some("gun1"));
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        shoot(&mut s, &mut w);
+        assert_eq!(s.arms.shots, 1);
+        let mark = s.arms.marks[0];
+        // The start faces -z: the wall's near face is at z = -992.
+        assert_eq!(mark.pos.z, -992.0);
+        assert!((mark.pos.x - s.player.pos.x).abs() < 1e-6);
+        let noise = &s.monsters.combat.noise.events;
+        assert_eq!(noise.len(), 1);
+        assert_eq!(noise[0].source, "gunfire");
+        assert_eq!(noise[0].pos[1], s.eye_now().pos[1] as f32 as f64);
+        // Kept 3 seconds: on the session clock (see the module's note) 180
+        // ticks is a hair under that, so it goes on the 181st.
+        for _ in 0..180 {
+            s.step(&mut w, &TickInput::default());
+        }
+        assert_eq!(s.monsters.combat.noise.events.len(), 1);
+        s.step(&mut w, &TickInput::default());
+        assert!(s.monsters.combat.noise.events.is_empty());
+        // The mark fades after 20 seconds, likewise on the 1201st tick.
+        for _ in 0..(20 * 60 - 181) {
+            s.step(&mut w, &TickInput::default());
+        }
+        assert_eq!(s.arms.marks.len(), 1);
+        s.step(&mut w, &TickInput::default());
+        assert!(s.arms.marks.is_empty());
+        s.stop(&mut w);
+    }
+
+    const MONSTER: &str = r#"{"type":"monster","pos":[0,96,-400],"properties":{"name":"M","health":60,"sprite_width":128,"sprite_height":192,"wake_on_sight":false,"triggered":true}}"#;
+
+    /// tests/engine/test_monster_hit_volume.py::test_a_pistol_shot_at_the_body_hurts_bleeds_and_kills,
+    /// tests/engine/test_hitscan_snapshot.py::test_a_monster_dead_before_the_shot_is_not_in_the_snapshot: each pistol
+    /// shot takes 25 health and wounds the sprite; the third kills, the
+    /// body is passed over by later shots (which mark the wall behind), and
+    /// a shot that hits makes no noise.
+    #[test]
+    fn shots_hurt_then_kill_a_monster() {
+        let mut w = arena(MONSTER, r#","starting_weapon":"gun1""#);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        let health = |w: &World| w.things.props[1].get("health").and_then(Value::as_i64);
+        shoot(&mut s, &mut w);
+        assert_eq!(health(&w), Some(35));
+        assert_eq!(
+            w.things.props[1].get("_wounds").and_then(Value::as_i64),
+            Some(2)
+        );
+        assert!(s.arms.marks.is_empty());
+        assert!(s.monsters.combat.noise.events.is_empty());
+        shoot(&mut s, &mut w);
+        shoot(&mut s, &mut w);
+        assert_eq!(health(&w), Some(-15));
+        assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
+        shoot(&mut s, &mut w);
+        assert_eq!(health(&w), Some(-15));
+        assert_eq!(s.arms.marks.len(), 1);
+        assert_eq!(s.monsters.combat.noise.events.len(), 1);
+        s.stop(&mut w);
+        assert_eq!(health(&w), Some(60), "Stop puts the monster back");
+    }
+
+    /// tests/engine/test_item_runtime.py::test_the_shotgun_gives_eight_shells_spends_one_and_cools_down: one shot spends one
+    /// shell, and the cooldown holds the next for a second.
+    #[test]
+    fn the_shotgun_spends_ammo_and_cools_down() {
+        let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        shoot(&mut s, &mut w);
+        assert_eq!((s.arms.shots, s.arms.ammo), (1, 7));
+        assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
+        assert_eq!(
+            w.things.props[1].get("_wounds").and_then(Value::as_i64),
+            Some(5)
+        );
+        // One second: on the session clock the 60th tick after is a hair
+        // short of it (see the module's note), the 61st is past it.
+        for _ in 0..60 {
+            shoot(&mut s, &mut w);
+        }
+        assert_eq!(s.arms.shots, 1);
+        shoot(&mut s, &mut w);
+        assert_eq!((s.arms.shots, s.arms.ammo), (2, 6));
+        s.stop(&mut w);
+    }
+
+    /// tests/engine/test_rocket_launcher.py::test_firing_launches_one_rocket_at_950_units_a_second,
+    /// tests/engine/test_projectile_sweep.py::test_a_shot_at_the_default_speed_is_never_swept: a rocket flies from the eye at 950
+    /// units a second, is swept (15.8 a tick is under the step: not), and
+    /// stops in the wall; the shot is heard at once.
+    #[test]
+    fn a_rocket_flies_to_the_wall() {
+        let mut w = arena(
+            r#"{"type":"light","pos":[0,200,0],"properties":{}}"#,
+            r#","starting_weapon":"gun3""#,
+        );
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        shoot(&mut s, &mut w);
+        assert_eq!(s.arms.ammo, 9);
+        let store = &s.monsters.combat.projectiles;
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.owner_id[0], PLAYER_PROJECTILE_OWNER);
+        assert_eq!(store.vel[0][2], -950.0);
+        // Launched and stepped once in the same tick.
+        assert_eq!(
+            store.pos[0][2],
+            s.player.pos.z + -950.0f32 * (TICK_DT as f32)
+        );
+        assert_eq!(s.monsters.combat.noise.events.len(), 1);
+        let mut ticks = 0;
+        while !s.monsters.combat.projectiles.is_empty() {
+            s.step(&mut w, &TickInput::default());
+            ticks += 1;
+            assert!(ticks < 200);
+        }
+        // 992 units at 15.83 a tick.
+        assert_eq!(ticks, 62);
+        assert_eq!(s.arms.unported_blasts, 1);
+        s.stop(&mut w);
+    }
+}

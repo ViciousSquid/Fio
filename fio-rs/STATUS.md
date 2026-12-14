@@ -103,10 +103,8 @@ missing: the Edit-mode frame shows only the resident records (276 of 3604
 brushes, 8 of 44 things), Play parks and activates cells, and from tick 11
 the player stands on procedural terrain.
 
-Still different, all outside streaming: `visible` from tick 1 (the player
-spawns on a prop that Python's walk-over pickup collects; pickups are not
-ported), `monsters` 253 / `monster_angle` 254 (monster AI), `player_health`
-371 and `sprite_key_id` 372 (combat), and so `digest` from tick 1.
+Since the pickups and combat work (below) every component is `same` for the
+600 ticks, `digest` included: all eight trace maps are at full parity.
 
 Further checks: `fio-diff/tests/streaming.rs` holds a 900-tick walk across
 cell borders (`diff/fixtures/streaming/BigWorld_far_walk.json`, emitted
@@ -327,3 +325,81 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
   and one `Vec` inside `WriteLog::record_change` per changed monster.
   Nearest-enemy search is O(n^2) over living team monsters, as in Python.
 * After the monsters merge: the AI's host reads doors from `MoverTable` (`MonsterHost::door`, `request_monster_open`) and fires monster / PathNode outputs synchronously through the session's `IoManager` (`Gameplay::fire_thing_output`). All seven non-BigWorld trace maps are `same` in every component, digest included.
+
+## Pickups and the player's combat (`fio-sim/src/{items,pickups,combat}.rs`)
+
+* `items.rs` is `engine/items.py` (the five slots, shipped definitions, the
+  map's `items` redefining the custom slots, `compile_definition`'s checks).
+  `pickups.rs` is `PropSession.tick` and what it calls: walk-over and
+  use-activated collection (health, ammo, keys, items: weapons and custom
+  pickups incl. armour), "Collected <name>" on the HUD, `OnCollected`,
+  `reset_collection` at Play start, respawn timers and the two-second fade
+  (`render_alpha`), carrying a non-physics Prop (follow, turn with the
+  player, drop hint, drop, fall to the floor, `OnRest`/`OnCarried`/
+  `OnDropped`) and the locked sprite yaw (`sprite_fixed_yaw`). `combat.rs`
+  is `LogicCombat`: weapon state and the lower/raise switch, slot keys,
+  `starting_weapon`, `shot_ready`, hitscan and melee (`_fire_rays`: brushes
+  and curve meshes, then one snapshot of the monsters' hit spheres),
+  wounds, damage / death with `alerts.hurt` / `died` / `shot_landed`,
+  bullet marks and their 20 s fade, the gunfire noise monsters hear and its
+  3 s pruning, projectile launch and flight (`_update_monster_projectiles`
+  scalar path with the sweep; flyers' shots now fly and hit).
+* Tick order is `_tick_play_mode`'s: `prop_runtime.tick` right after
+  `interaction_runtime.handle`; after the portals `advance_switch`,
+  `advance_gui_lower`, slot keys, the shot, marks, noise pruning,
+  projectiles. A dead player freezes the tick as the cinematic does.
+* Parity: `BigWorld_streaming_test` is fully `same` (it was `visible` /
+  `digest` from tick 1 and `monsters` from 521). The other seven stay
+  `same`; the oracle collects nothing and fires nothing on them, so none of
+  that was a coincidence. `fio-diff/tests/combat.rs` replays
+  `diff/fixtures/combat/MonsterTest_armed.json`
+  (`diff/python/emit_combat_fixtures.py`: MonsterTest with a starting
+  pistol, a shotgun pickup, a respawning custom armour pickup and a
+  200-health monster; the script aims at the monster, fires every 14 ticks
+  and presses slot keys): every trace component and the digest are `same`
+  for 600 ticks, and so is the per-tick combat state the fixture carries
+  (weapon, switch phase and offset, ammo, armour, marks, noises,
+  collected Props, HUD line, the monster's health / wounds / death -- two
+  shotgun hits, then the kill at tick 322).
+* The tick-521 monster difference on BigWorld was in `fio-ai`
+  (`alert.rs::walk`): a blocked step returned `None` ("waiting at a door")
+  where Python returns `False`, so a blocked investigation never counted as
+  stuck and never looked around. One-line fix there.
+* **The session clock** (`session::CLOCK_START`). Python's pinned clock is
+  `perf_counter() + 1000` plus 1/60 per tick, summed in floating point. An
+  age of exactly N ticks against a threshold of N/60 s (shotgun cooldown at
+  +60, noise heard at +120, noise pruned at +180) compares either way
+  depending on the binade of that base: 1/60 rounds down on the grid of
+  [1024, 2048), [4096, 32768), ... and up on [2048, 4096), [32768, 65536),
+  ... -- observed in this work as the same script pruning a noise at 180
+  ticks in one oracle run and 181 in a later one, and the shotgun firing 60
+  or 72 ticks after its last shot. The Rust clock is now that same sum from
+  base 1024 (it was `ticks * TICK_DT`, which matches no Python run), so it
+  is bit-identical to any oracle run in a round-down binade and differs
+  from a round-up run only at such exact boundaries. Verified both ways: a
+  12-tick fire cadence (boundary hit at +60) emitted at base ~4389 replays
+  fully `same`. The committed combat fixture uses a 14-tick cadence, which
+  never lands on a boundary, so it re-emits identically on any machine. The
+  eight committed traces are `same` under both clocks.
+* Not ported (each a named gap, none reached by a committed trace):
+  carrying / throwing a **physics body** (`Soma.hold`, `let_go`,
+  `set_kinematic` do not exist in the Soma port: such a Prop is not picked
+  up, `Pickups::unported_holds` counts the attempts); carrying through a
+  portal (`_hands_through_portal`); a dropped Prop inside a gravity volume
+  (`_fall_along`); explosions (`engine/explosions.py`: explosive Props never
+  take a shot, a rocket flies and stops but sets off no blast and carries no
+  light -- `Arms::unported_blasts`); projectiles through portals; blood
+  decals and sounds (render / audio only); model collision proxies in the
+  hitscan world (`build_model_collision_brushes`: a shot passes through a
+  solid model Prop); the `sprite_wound` column (it folds `id(thing)`, not
+  in the traced columns); a GUI screen taking the click or the use key.
+  A projectile's damage reaches `apply_monster_damage` as an integer
+  (Python keeps the float). `Prop._carry_before_collect` cannot be restored
+  (the loader drops it).
+* Performance: Props are filed in 512-unit cells (CPython's set iteration
+  order reproduced so the same Prop wins a tie); a tick with nothing in
+  reach reads one bucket and allocates nothing. Weapon state is plain
+  fields; a shot allocates one small ray list; the monster snapshot,
+  hits and landed points reuse scratch columns. Projectile flight is
+  O(projectiles x brushes) as Python's scalar path is.
+

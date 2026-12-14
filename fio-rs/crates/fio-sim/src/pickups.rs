@@ -1,0 +1,1572 @@
+//! The Prop domain's per-tick gameplay: collecting, respawning, carrying
+//! and dropping.
+//!
+//! Python reference: `engine/prop_runtime.py::PropSession` (`start`,
+//! `rebuild`, `adopt_things`, `release_things`, `tick`, `_collect_walk_over`,
+//! `_collect_in_view`, `_collect`, `_give_*`, `_update_respawns`,
+//! `_update_respawn_fades`, `_carry_in_view`, `_carry`, `_put_down`,
+//! `_update_falling`, `_turn_with_player`), `engine/prop_entity.py::
+//! Prop.reset_collection` and the Play-start block of
+//! `engine/logic_session.py` that calls them.
+//!
+//! ## Layout
+//!
+//! The session's Props are the `prop` / `propphysics` things, in thing
+//! order. They are filed by point into 512-unit cells ([`PropCells`]); a
+//! query visits the cells in the order Python's does -- `cells_within`
+//! returns a `set` of `(cx, cz)` tuples, and CPython's iteration order of
+//! that set is reproduced by [`py_set_order`] (tuple hash + the set's open
+//! addressing), so when two Props in different cells are in reach in the
+//! same tick, the one Python collects first is collected first here.
+//! Timers, fades and falls are small insertion-ordered lists (Python
+//! dicts). A tick with nothing in reach reads one cell bucket and allocates
+//! nothing.
+//!
+//! Collecting writes `collect_collected` through the session's write log,
+//! which bumps the thing's revision: the entity table re-resolves the row
+//! and leaves it out of the visible slots (`things_without_collected`).
+//! The respawn fade (`Prop._respawn_fade_alpha`) and a carried billboard's
+//! locked facing (`_carry_sprite_yaw`) are runtime state the table reads
+//! through [`Pickups::render_states`].
+//!
+//! ## Not ported
+//!
+//! * A carried **body** (`_holds`: a prop_physics with a Soma body and
+//!   physics on) is held by `Soma.hold` / thrown by `let_go`; the Soma lane
+//!   has neither, so such a Prop is not picked up (counted in
+//!   [`Pickups::unported_holds`]). `physics.set_kinematic` on collection and
+//!   respawn is likewise a no-op (only matters for a collectible that is
+//!   also a simulated model).
+//! * `_hands_through_portal` (carrying through a portal) and `_fall_along`
+//!   (a dropped Prop inside a gravity volume).
+//! * `Prop._carry_before_collect`: a Prop authored already collected has
+//!   `carry_enabled` forced off when it is loaded, and Python puts the
+//!   authored value back at Play start; the loaded record no longer has it,
+//!   so it stays off.
+//! * The `prop_collected` plugin event, `drop_interceptor`, `freeze`.
+
+use std::collections::HashMap;
+
+use fio_ai::constants::DEFAULT_GRAVITY;
+use fio_ai::props::{degrees, py_float, py_int};
+use fio_json::{Map, Value};
+use fio_math::DVec3;
+use fio_physics::rules::{HEAVY_MASS, STANDARD_MASS};
+use fio_physics::SpatialGrid;
+use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::combat::Arms;
+use crate::gameplay::Gameplay;
+use crate::interact::Hint;
+use crate::io_host::Parts;
+use crate::items::{Effect, Item};
+use crate::monsters::Combat;
+use crate::writes::WriteLog;
+
+/// `PropSession.DEFAULT_CARRY_REACH`.
+pub const DEFAULT_CARRY_REACH: f64 = 110.0;
+/// `DEFAULT_COLLECT_USE_REACH`.
+pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;
+/// `DEFAULT_COLLECT_WALK_REACH`.
+pub const DEFAULT_COLLECT_WALK_REACH: f64 = 32.0;
+/// `DROP_TERMINAL_VELOCITY`.
+pub const DROP_TERMINAL_VELOCITY: f64 = 2400.0;
+/// `RESPAWN_FADE_DURATION`.
+pub const RESPAWN_FADE_DURATION: f64 = 2.0;
+/// `REST_STILL`.
+pub const REST_STILL: f64 = 1e-3;
+/// `LogicPlayer.player_max_health` / `player_max_armor`.
+pub const PLAYER_MAX_HEALTH: f64 = 100.0;
+pub const PLAYER_MAX_ARMOR: f64 = 100.0;
+/// `SPRITE_CAMERA_FACING`: a free billboard's `sprite_fixed_yaw`.
+pub const SPRITE_CAMERA_FACING: f32 = -10000.0;
+
+/// The type tokens of `PROP_TYPES`.
+pub const PROP_KIND: &str = "prop";
+pub const PROP_PHYSICS_KIND: &str = "propphysics";
+
+fn is_prop_kind(kind: &str) -> bool {
+    kind == PROP_KIND || kind == PROP_PHYSICS_KIND
+}
+
+fn truthy(p: &Map, key: &str) -> bool {
+    p.get(key).is_some_and(Value::truthy)
+}
+
+// ---------------------------------------------------------------------------
+// CPython set order
+// ---------------------------------------------------------------------------
+
+/// `hash(int)` for an `i64` cell coordinate.
+fn py_hash_int(v: i64) -> u64 {
+    const M: i128 = (1 << 61) - 1;
+    let m = (v as i128).unsigned_abs() % (M as u128);
+    let h = if v < 0 { -(m as i128) } else { m as i128 };
+    (if h == -1 { -2 } else { h }) as i64 as u64
+}
+
+/// `hash((cx, cz))` (CPython 3.8+: xxHash-style `tuplehash`).
+pub fn py_hash_cell(c: Cell) -> u64 {
+    const P1: u64 = 11400714785074694791;
+    const P2: u64 = 14029467366897019727;
+    const P5: u64 = 2870177450012600261;
+    let mut acc = P5;
+    for lane in [py_hash_int(c.0), py_hash_int(c.1)] {
+        acc = acc.wrapping_add(lane.wrapping_mul(P2));
+        acc = acc.rotate_left(31);
+        acc = acc.wrapping_mul(P1);
+    }
+    acc = acc.wrapping_add(2 ^ (P5 ^ 3527539));
+    if acc == u64::MAX {
+        1546275796
+    } else {
+        acc
+    }
+}
+
+/// The order CPython iterates a `set` built by adding `cells` (distinct)
+/// one at a time (`setobject.c`: `set_add_entry`, `set_table_resize`,
+/// `set_insert_clean`; `LINEAR_PROBES` 9, `PERTURB_SHIFT` 5). `out` is
+/// reused.
+pub fn py_set_order(cells: &[Cell], table: &mut Vec<Option<(u64, Cell)>>, out: &mut Vec<Cell>) {
+    const LINEAR_PROBES: usize = 9;
+    fn place(table: &mut [Option<(u64, Cell)>], hash: u64, cell: Cell) {
+        let mask = table.len() - 1;
+        let mut perturb = hash;
+        let mut i = hash as usize & mask;
+        loop {
+            let probes = if i + LINEAR_PROBES <= mask {
+                LINEAR_PROBES
+            } else {
+                0
+            };
+            for j in i..=i + probes {
+                if table[j].is_none() {
+                    table[j] = Some((hash, cell));
+                    return;
+                }
+            }
+            perturb >>= 5;
+            i = (i
+                .wrapping_mul(5)
+                .wrapping_add(1)
+                .wrapping_add(perturb as usize))
+                & mask;
+        }
+    }
+    out.clear();
+    if cells.len() <= 1 {
+        out.extend_from_slice(cells);
+        return;
+    }
+    table.clear();
+    table.resize(8, None);
+    let mut used = 0usize;
+    for &cell in cells {
+        place(table, py_hash_cell(cell), cell);
+        used += 1;
+        let mask = table.len() - 1;
+        if used * 5 >= mask * 3 {
+            // `set_table_resize(so, used > 50000 ? used * 2 : used * 4)`.
+            let min_used = if used > 50000 { used * 2 } else { used * 4 };
+            let mut size = 8;
+            while size <= min_used {
+                size <<= 1;
+            }
+            let old = std::mem::replace(table, vec![None; size]);
+            for (hash, cell) in old.into_iter().flatten() {
+                place(table, hash, cell);
+            }
+        }
+    }
+    out.extend(table.iter().flatten().map(|e| e.1));
+}
+
+// ---------------------------------------------------------------------------
+// The Prop cell index
+// ---------------------------------------------------------------------------
+
+/// `PropSession._cells` (`CellIndex` filed by point) with `_filed`: the
+/// cells in the order Python's `dict` holds them (creation order; a cell
+/// emptied is dropped and re-created at the end).
+#[derive(Debug, Default)]
+pub struct PropCells {
+    order: Vec<Cell>,
+    buckets: HashMap<Cell, Vec<Handle>>,
+    filed: HashMap<Handle, Cell>,
+    scratch: Vec<Cell>,
+    table: Vec<Option<(u64, Cell)>>,
+    visit: Vec<Cell>,
+}
+
+impl PropCells {
+    fn clear(&mut self) {
+        self.order.clear();
+        self.buckets.clear();
+        self.filed.clear();
+    }
+
+    fn insert(&mut self, h: Handle, coord: Cell) {
+        match self.buckets.get_mut(&coord) {
+            Some(bucket) => bucket.push(h),
+            None => {
+                self.buckets.insert(coord, vec![h]);
+                self.order.push(coord);
+            }
+        }
+    }
+
+    fn remove(&mut self, h: Handle, coord: Cell) {
+        let Some(bucket) = self.buckets.get_mut(&coord) else {
+            return;
+        };
+        if let Some(i) = bucket.iter().position(|e| *e == h) {
+            bucket.remove(i);
+            if bucket.is_empty() {
+                self.buckets.remove(&coord);
+                self.order.retain(|c| *c != coord);
+            }
+        }
+    }
+
+    /// `_file(prop)`.
+    pub fn file(&mut self, h: Handle, x: f64, z: f64) {
+        let coord = cell_of_point(x, z, CELL_SIZE);
+        self.insert(h, coord);
+        self.filed.insert(h, coord);
+    }
+
+    /// `_unfile(prop)`.
+    pub fn unfile(&mut self, h: Handle) {
+        if let Some(coord) = self.filed.remove(&h) {
+            self.remove(h, coord);
+        }
+    }
+
+    /// `moved(prop)`.
+    pub fn moved(&mut self, h: Handle, x: f64, z: f64) {
+        let Some(&previous) = self.filed.get(&h) else {
+            return;
+        };
+        let coord = cell_of_point(x, z, CELL_SIZE);
+        if coord == previous {
+            return;
+        }
+        self.remove(h, previous);
+        self.insert(h, coord);
+        self.filed.insert(h, coord);
+    }
+
+    /// `props_within(x, z, radius)` into `found`: the Props of every
+    /// occupied cell the circle reaches, cells in Python's set order.
+    pub fn within(&mut self, x: f64, z: f64, radius: f64, found: &mut Vec<Handle>) {
+        found.clear();
+        if self.order.is_empty() || !(radius >= 0.0) || !x.is_finite() || !z.is_finite() {
+            return;
+        }
+        self.scratch.clear();
+        if radius == f64::INFINITY {
+            self.scratch.extend_from_slice(&self.order);
+        } else {
+            let r2 = radius * radius;
+            let span = radius / CELL_SIZE + 1.0;
+            if 2.0 * span + 3.0 > (self.order.len() as f64).sqrt() {
+                for &c in &self.order {
+                    if cell_distance_sq(c.0, c.1, x, z, CELL_SIZE) <= r2 {
+                        self.scratch.push(c);
+                    }
+                }
+            } else {
+                let reach = (radius / CELL_SIZE).ceil() as i64 + 1;
+                let (bx, bz) = cell_of_point(x, z, CELL_SIZE);
+                for dx in -reach..=reach {
+                    for dz in -reach..=reach {
+                        let c = (bx + dx, bz + dz);
+                        if self.buckets.contains_key(&c)
+                            && cell_distance_sq(c.0, c.1, x, z, CELL_SIZE) <= r2
+                        {
+                            self.scratch.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        py_set_order(&self.scratch, &mut self.table, &mut self.visit);
+        for c in &self.visit {
+            found.extend_from_slice(&self.buckets[c]);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The session
+// ---------------------------------------------------------------------------
+
+/// A dropped non-physics Prop on its way to the floor (`_falling[id]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fall {
+    velocity: f64,
+    rested: bool,
+}
+
+/// A carried model's turn (`Prop._carry_turn`): the player's yaw at pickup
+/// and the rotation it had.
+#[derive(Clone, Debug, PartialEq)]
+struct CarryTurn {
+    yaw0: f64,
+    rotation0: Vec<Value>,
+}
+
+/// What the entity table draws of a Prop's runtime state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderState {
+    pub handle: Handle,
+    /// `_render_alpha(thing)`: `_respawn_fade_alpha` clamped to 0..1.
+    pub alpha: f32,
+    /// `_carry_sprite_yaw(thing)`, or [`SPRITE_CAMERA_FACING`].
+    pub fixed_yaw: f32,
+}
+
+/// Everything a Prop tick may touch besides the Prop domain itself.
+pub struct Cx<'a> {
+    pub parts: Parts<'a>,
+    pub gameplay: &'a mut Gameplay,
+    /// The player's health and armour.
+    pub combat: &'a mut Combat,
+    /// The player's weapons and ammunition.
+    pub arms: &'a mut Arms,
+    pub grid: &'a SpatialGrid,
+    /// `LogicPlayer.kill_height()`.
+    pub kill_height: f64,
+    /// The things that are Soma bodies (`physics.get_body(prop)`).
+    pub bodies: &'a [Handle],
+}
+
+impl Cx<'_> {
+    fn props(&self, h: Handle) -> Option<&Map> {
+        let r = self.parts.world.things.row(h)?;
+        Some(&self.parts.world.things.props[r])
+    }
+
+    fn pos(&self, h: Handle) -> Option<[f64; 3]> {
+        let r = self.parts.world.things.row(h)?;
+        Some(self.parts.world.things.pos[r].to_array())
+    }
+
+    /// `io_manager.fire_output(prop, output)`.
+    fn fire(&mut self, h: Handle, output: &str) {
+        let parts = Parts {
+            world: &mut *self.parts.world,
+            index: &mut *self.parts.index,
+            writes: &mut *self.parts.writes,
+            player: &mut *self.parts.player,
+            solver: self.parts.solver,
+            cutscene: &mut *self.parts.cutscene,
+            root: self.parts.root,
+        };
+        self.gameplay.fire_thing_output(parts, h, output);
+    }
+
+    /// `prop.properties[key] = value`, logged and journalled.
+    fn set(&mut self, h: Handle, key: &str, value: Value) {
+        set_property(self.parts.world, self.parts.writes, h, key, value);
+    }
+}
+
+/// A runtime write to a thing's property, through the write log.
+pub(crate) fn set_property(
+    world: &mut World,
+    log: &mut WriteLog,
+    h: Handle,
+    key: &str,
+    value: Value,
+) {
+    let o = ObjectRef::Thing(h);
+    log.begin(world, o, false);
+    if let Some(props) = world.thing_props_mut(h) {
+        props.insert(key, value);
+    }
+    log.flush_one(world, o);
+}
+
+/// `PropSession`: the session's Props and their interaction state.
+#[derive(Debug, Default)]
+pub struct Pickups {
+    /// `props`: every Prop, in thing order.
+    props: Vec<Handle>,
+    /// The thing count `props` was read at.
+    thing_count: usize,
+    cells: PropCells,
+    /// `_max_reach`.
+    max_reach: f64,
+    /// `held`.
+    pub held: Option<Handle>,
+    /// `collected_ids`, in collection order.
+    collected: Vec<Handle>,
+    /// `respawn_timers`: Prop -> seconds remaining, in dict order.
+    respawn_timers: Vec<(Handle, f64)>,
+    /// `respawn_fades`: Prop -> seconds remaining, in dict order.
+    respawn_fades: Vec<(Handle, f64)>,
+    /// `_falling`, in dict order.
+    falling: Vec<(Handle, Fall)>,
+    /// `Prop._respawn_fade_alpha` where it is not 1, and `_carry_sprite_yaw`
+    /// where it is set.
+    render: Vec<RenderState>,
+    /// Bumped whenever `render` changes.
+    pub render_version: u64,
+    carry_turn: Option<CarryTurn>,
+    /// `_reported_items`.
+    reported: Vec<Handle>,
+    /// `print` lines of `_report_unknown_item`.
+    pub reports: Vec<String>,
+    /// Pickups of a body that `Soma.hold` would have taken (not ported).
+    pub unported_holds: u64,
+    found: Vec<Handle>,
+}
+
+impl Pickups {
+    /// Play start: every Prop un-collected (`reset_collection`), then
+    /// `PropSession.start()`.
+    pub fn start(world: &mut World, log: &mut WriteLog) -> Pickups {
+        for r in 0..world.things.len() {
+            // Scenery (a plain Prop) is never collected.
+            if &*world.things.kind[r] != PROP_PHYSICS_KIND {
+                continue;
+            }
+            let collected = world.things.props[r].get("collect_collected");
+            if collected != Some(&Value::Bool(false)) {
+                let h = world.things.handle(r);
+                set_property(world, log, h, "collect_collected", Value::Bool(false));
+            }
+        }
+        let mut p = Pickups {
+            max_reach: DEFAULT_CARRY_REACH,
+            ..Default::default()
+        };
+        p.rebuild(world);
+        p
+    }
+
+    /// `rebuild(things)` from scratch.
+    fn rebuild(&mut self, world: &World) {
+        let t = &world.things;
+        self.thing_count = t.len();
+        self.props.clear();
+        self.cells.clear();
+        self.max_reach = DEFAULT_CARRY_REACH;
+        for r in 0..t.len() {
+            if is_prop_kind(&t.kind[r]) {
+                let h = t.handle(r);
+                self.props.push(h);
+                self.cells.file(h, t.pos[r].x, t.pos[r].z);
+                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
+            }
+        }
+    }
+
+    /// `adopt_things` / `release_things`: follow the thing list when things
+    /// came or went (a spawner, a projectile's light).
+    fn refresh(&mut self, world: &World) {
+        let t = &world.things;
+        if t.len() == self.thing_count && self.props.iter().all(|&h| t.row(h).is_some()) {
+            return;
+        }
+        self.thing_count = t.len();
+        let before = std::mem::take(&mut self.props);
+        let mut shrink = false;
+        for &h in &before {
+            if t.row(h).is_none() {
+                self.cells.unfile(h);
+                self.collected.retain(|c| *c != h);
+                if self.held == Some(h) {
+                    self.held = None;
+                }
+                shrink = true; // its reach is unknown now: recalculate
+            }
+        }
+        for r in 0..t.len() {
+            if !is_prop_kind(&t.kind[r]) {
+                continue;
+            }
+            let h = t.handle(r);
+            self.props.push(h);
+            if !before.contains(&h) {
+                self.cells.file(h, t.pos[r].x, t.pos[r].z);
+                if truthy(&t.props[r], "collect_collected") && !self.collected.contains(&h) {
+                    self.collected.push(h);
+                }
+                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
+            }
+        }
+        if shrink {
+            self.max_reach = DEFAULT_CARRY_REACH;
+            for &h in &self.props {
+                if let Some(r) = t.row(h) {
+                    self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
+                }
+            }
+        }
+    }
+
+    /// The session's Props, in thing order.
+    pub fn props(&self) -> &[Handle] {
+        &self.props
+    }
+
+    /// `collected_ids`.
+    pub fn collected(&self) -> &[Handle] {
+        &self.collected
+    }
+
+    /// `props_within(x, z, radius)` (the explosion system asks too).
+    pub fn props_within(&mut self, x: f64, z: f64, radius: f64, found: &mut Vec<Handle>) {
+        self.cells.within(x, z, radius, found);
+    }
+
+    /// The Props drawn other than at rest (fading in, or carried).
+    pub fn render_states(&self) -> &[RenderState] {
+        &self.render
+    }
+
+    fn render_slot(&mut self, h: Handle) -> &mut RenderState {
+        let i = match self.render.iter().position(|s| s.handle == h) {
+            Some(i) => i,
+            None => {
+                self.render.push(RenderState {
+                    handle: h,
+                    alpha: 1.0,
+                    fixed_yaw: SPRITE_CAMERA_FACING,
+                });
+                self.render.len() - 1
+            }
+        };
+        &mut self.render[i]
+    }
+
+    fn set_alpha(&mut self, h: Handle, alpha: f64) {
+        let alpha = alpha.clamp(0.0, 1.0) as f32;
+        let slot = self.render_slot(h);
+        if slot.alpha != alpha {
+            slot.alpha = alpha;
+            self.render_version += 1;
+        }
+        self.prune_render();
+    }
+
+    fn set_fixed_yaw(&mut self, h: Handle, yaw: Option<f64>) {
+        let yaw = yaw.map_or(SPRITE_CAMERA_FACING, |y| y as f32);
+        let slot = self.render_slot(h);
+        if slot.fixed_yaw != yaw {
+            slot.fixed_yaw = yaw;
+            self.render_version += 1;
+        }
+        self.prune_render();
+    }
+
+    fn prune_render(&mut self) {
+        self.render
+            .retain(|s| s.alpha != 1.0 || s.fixed_yaw != SPRITE_CAMERA_FACING);
+    }
+
+    // -- the tick -----------------------------------------------------------
+
+    /// `tick(delta, use_pressed)`.
+    pub fn tick(&mut self, cx: &mut Cx<'_>, delta: f64, use_pressed: bool) {
+        self.refresh(cx.parts.world);
+        self.update_respawns(cx, delta);
+        self.update_respawn_fades(cx, delta);
+        self.update_falling(cx, delta);
+
+        let player = &*cx.parts.player;
+        let pos = [
+            player.pos.x as f64,
+            player.pos.y as f64,
+            player.pos.z as f64,
+        ];
+        let eye = [pos[0], pos[1] + player.view_height(), pos[2]];
+        let (angle, pitch) = (player.angle, player.pitch);
+        let forward = [
+            angle.sin() * pitch.cos(),
+            pitch.sin(),
+            angle.cos() * pitch.cos(),
+        ];
+
+        if self.held.is_some() {
+            self.carry(cx, eye, forward, use_pressed);
+            return;
+        }
+        // Walk-over collection is passive: before any use-driven decision.
+        if self.collect_walk_over(cx, pos) {
+            return;
+        }
+        if use_pressed {
+            // A use-activated collectible wins over carrying the same Prop.
+            if self.collect_in_view(cx, eye, forward) {
+                return;
+            }
+            self.carry_in_view(cx, eye, forward);
+        }
+    }
+
+    /// `_collect_walk_over()`.
+    fn collect_walk_over(&mut self, cx: &mut Cx<'_>, at: [f64; 3]) -> bool {
+        let mut found = std::mem::take(&mut self.found);
+        self.cells
+            .within(at[0], at[2], DEFAULT_COLLECT_WALK_REACH, &mut found);
+        let mut done = false;
+        for &h in &found {
+            let Some(p) = cx.props(h) else { continue };
+            if !collectable(p) || activation_by_use(p, cx.arms) {
+                continue;
+            }
+            let Some(q) = cx.pos(h) else { continue };
+            let d = [q[0] - at[0], q[1] - at[1], q[2] - at[2]];
+            if length(d) <= DEFAULT_COLLECT_WALK_REACH && self.collect(cx, h) {
+                done = true;
+                break;
+            }
+        }
+        self.found = found;
+        done
+    }
+
+    /// `_collect_in_view(eye, forward)`.
+    fn collect_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) -> bool {
+        let mut found = std::mem::take(&mut self.found);
+        self.cells
+            .within(eye[0], eye[2], DEFAULT_COLLECT_USE_REACH, &mut found);
+        let mut best: Option<(Handle, f64)> = None;
+        for &h in &found {
+            let Some(p) = cx.props(h) else { continue };
+            if !collectable(p) || !activation_by_use(p, cx.arms) {
+                continue;
+            }
+            let Some(q) = cx.pos(h) else { continue };
+            let d = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
+            let distance = length(d);
+            if distance < 0.001 || distance > DEFAULT_COLLECT_USE_REACH {
+                continue;
+            }
+            if dot(forward, [d[0] / distance, d[1] / distance, d[2] / distance]) <= 0.8 {
+                continue;
+            }
+            if best.map_or(true, |b| distance < b.1) {
+                best = Some((h, distance));
+            }
+        }
+        self.found = found;
+        let Some((best, _)) = best else { return false };
+        let label = {
+            let p = cx.props(best).expect("candidate");
+            if p.get("collect_type").and_then(Value::as_str) == Some("item") {
+                match item_of(p, cx.arms) {
+                    Some(item) => item.name.clone(),
+                    None => "Item".to_string(),
+                }
+            } else {
+                let kind = match p.get("collect_type") {
+                    None => "health".to_string(),
+                    Some(v) => fio_logic::pystr::py_str(v),
+                };
+                py_title(&kind.replace('_', " "))
+            }
+        };
+        let it = &mut cx.gameplay.state.interaction;
+        it.hud_message.clear();
+        it.hud_message.push_str("[E] Collect ");
+        it.hud_message.push_str(&label);
+        self.collect(cx, best)
+    }
+
+    /// `_collect(prop)`: false (and nothing happens) if it gives nothing.
+    fn collect(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+        let Some(p) = cx.props(h) else { return false };
+        let kind = match p.get("collect_type") {
+            None => Some("health"),
+            Some(v) => v.as_str(),
+        };
+        let value = match p.get("collect_value") {
+            None => 25,
+            Some(v) => py_int(v).unwrap_or(25),
+        };
+        // A pickup item's definition says whether it comes back.
+        let mut item_respawn: Option<(bool, f64)> = None;
+        match kind {
+            Some("health") => give_health(cx.combat, value as f64),
+            Some("key") => {
+                let name = match p.get("collect_key_name") {
+                    Some(v) if v.truthy() => Some(fio_logic::pystr::py_str(v)),
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    give_key(cx.gameplay, &name);
+                }
+            }
+            Some("ammo") => give_ammo(cx.arms, value),
+            Some("item") => {
+                let item = item_of(p, cx.arms).cloned();
+                let given = match &item {
+                    Some(item) => give_item(cx, item),
+                    None => false,
+                };
+                let Some(item) = item.filter(|_| given) else {
+                    // An unknown item, or one whose definition does not
+                    // compile, gives nothing.
+                    self.report_unknown_item(cx, h);
+                    return false;
+                };
+                let it = &mut cx.gameplay.state.interaction;
+                it.hud_message.clear();
+                it.hud_message.push_str("Collected ");
+                it.hud_message.push_str(&item.name);
+                if let Some(pickup) = &item.pickup {
+                    item_respawn = Some((pickup.respawns, pickup.respawn_time));
+                }
+            }
+            _ => {}
+        }
+
+        cx.set(h, "collect_collected", Value::Bool(true));
+        if !self.collected.contains(&h) {
+            self.collected.push(h);
+        }
+        cx.fire(h, "OnCollected");
+
+        let (respawns, respawn_time) = match item_respawn {
+            Some(r) => r,
+            None => match cx.props(h) {
+                Some(p) => (
+                    truthy(p, "collect_respawns"),
+                    match p.get("collect_respawn_time") {
+                        None => 20.0,
+                        Some(v) => py_float(v).unwrap_or(20.0),
+                    },
+                ),
+                None => (false, 20.0),
+            },
+        };
+        if respawns {
+            let remaining = if respawn_time > 0.0 {
+                respawn_time
+            } else {
+                0.0
+            };
+            match self.respawn_timers.iter_mut().find(|t| t.0 == h) {
+                Some(t) => t.1 = remaining,
+                None => self.respawn_timers.push((h, remaining)),
+            }
+        }
+        true
+    }
+
+    /// `_report_unknown_item(prop)`: once per Prop.
+    fn report_unknown_item(&mut self, cx: &Cx<'_>, h: Handle) {
+        if self.reported.contains(&h) {
+            return;
+        }
+        self.reported.push(h);
+        let Some(p) = cx.props(h) else { return };
+        let id = p.get("collect_item");
+        let error = id
+            .and_then(Value::as_str)
+            .and_then(crate::items::slot_of)
+            .and_then(|slot| cx.arms.items.errors[slot].as_deref());
+        let reason = match error {
+            Some(e) => format!("its definition is invalid: {e}"),
+            None => "there is no such item".to_string(),
+        };
+        let name = match p.get("name") {
+            Some(v) => fio_logic::pystr::py_str(v),
+            None => "Prop".to_string(),
+        };
+        let id = match id {
+            Some(Value::Str(s)) => format!("'{s}'"),
+            Some(v) => fio_logic::pystr::py_str(v),
+            None => "None".to_string(),
+        };
+        self.reports
+            .push(format!("[Props] {name} gives item {id}, but {reason}"));
+    }
+
+    /// `respawn_prop(prop)`: force a collected Prop back (the `Respawn`
+    /// input, a plugin).
+    pub fn respawn_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+        if !self.props.contains(&h) {
+            return false;
+        }
+        self.respawn_timers.retain(|t| t.0 != h);
+        cx.set(h, "collect_collected", Value::Bool(false));
+        self.start_respawn_fade(h);
+        self.collected.retain(|c| *c != h);
+        if self.held == Some(h) {
+            self.held = None;
+        }
+        cx.fire(h, "OnRespawn");
+        true
+    }
+
+    /// `_update_respawns(delta)`.
+    fn update_respawns(&mut self, cx: &mut Cx<'_>, delta: f64) {
+        if self.respawn_timers.is_empty() {
+            return;
+        }
+        let mut any = false;
+        for t in &mut self.respawn_timers {
+            t.1 -= delta;
+            any |= t.1 <= 0.0;
+        }
+        if !any {
+            return;
+        }
+        let finished: Vec<Handle> = self
+            .respawn_timers
+            .iter()
+            .filter(|t| t.1 <= 0.0)
+            .map(|t| t.0)
+            .collect();
+        for h in finished {
+            self.respawn_timers.retain(|t| t.0 != h);
+            if !self.props.contains(&h) || cx.props(h).is_none() {
+                continue;
+            }
+            cx.set(h, "collect_collected", Value::Bool(false));
+            self.collected.retain(|c| *c != h);
+            self.start_respawn_fade(h);
+            cx.fire(h, "OnRespawn");
+        }
+    }
+
+    /// `_start_respawn_fade(prop)`: fully transparent, for a 2-second fade.
+    fn start_respawn_fade(&mut self, h: Handle) {
+        self.set_alpha(h, 0.0);
+        match self.respawn_fades.iter_mut().find(|f| f.0 == h) {
+            Some(f) => f.1 = RESPAWN_FADE_DURATION,
+            None => self.respawn_fades.push((h, RESPAWN_FADE_DURATION)),
+        }
+    }
+
+    /// `_update_respawn_fades(delta)`.
+    fn update_respawn_fades(&mut self, cx: &Cx<'_>, delta: f64) {
+        if self.respawn_fades.is_empty() {
+            return;
+        }
+        let step = if delta > 0.0 { delta } else { 0.0 };
+        let mut i = 0;
+        while i < self.respawn_fades.len() {
+            let h = self.respawn_fades[i].0;
+            if cx.props(h).is_none() {
+                self.respawn_fades.remove(i);
+                continue;
+            }
+            self.respawn_fades[i].1 -= step;
+            let left = self.respawn_fades[i].1;
+            let remaining = if left > 0.0 { left } else { 0.0 };
+            if remaining <= 0.0 {
+                self.set_alpha(h, 1.0);
+                self.respawn_fades.remove(i);
+            } else {
+                self.set_alpha(h, 1.0 - remaining / RESPAWN_FADE_DURATION);
+                i += 1;
+            }
+        }
+    }
+
+    // -- carrying -------------------------------------------------------------
+
+    /// `_holds(prop)`: carried as a body in the hands.
+    fn holds(cx: &Cx<'_>, h: Handle, p: &Map) -> bool {
+        truthy(p, "physics_enabled") && cx.bodies.contains(&h)
+    }
+
+    /// `_carry_in_view(eye, forward)`.
+    fn carry_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) {
+        let mut found = std::mem::take(&mut self.found);
+        self.cells
+            .within(eye[0], eye[2], self.max_reach, &mut found);
+        let mut best: Option<(Handle, f64)> = None;
+        for &h in &found {
+            let Some(p) = cx.props(h) else { continue };
+            if truthy(p, "disabled") || !truthy(p, "carry_enabled") {
+                continue;
+            }
+            if truthy(p, "collect_collected") || too_heavy(p) {
+                continue;
+            }
+            let Some(q) = cx.pos(h) else { continue };
+            let d = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
+            let distance = length(d);
+            let reach = match p.get("carry_reach") {
+                None => DEFAULT_CARRY_REACH,
+                Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
+            };
+            if distance < 0.001 || distance > reach {
+                continue;
+            }
+            if dot(forward, [d[0] / distance, d[1] / distance, d[2] / distance]) < 0.86 {
+                continue;
+            }
+            if best.map_or(true, |b| distance < b.1) {
+                best = Some((h, distance));
+            }
+        }
+        self.found = found;
+        let Some((best, _)) = best else { return };
+        let p = cx.props(best).expect("candidate");
+        if Self::holds(cx, best, p) {
+            // `Soma.hold`: not ported.
+            self.unported_holds += 1;
+            return;
+        }
+        let yaw = cx.parts.player.angle;
+        self.carry_turn = is_model(p).then(|| CarryTurn {
+            yaw0: yaw,
+            rotation0: match p.get("rotation") {
+                Some(Value::Array(a)) if !a.is_empty() => a.clone(),
+                _ => vec![Value::Float(0.0); 3],
+            },
+        });
+        self.held = Some(best);
+        // The billboard's facing is locked at pickup.
+        self.set_fixed_yaw(best, Some(yaw));
+        self.falling.retain(|f| f.0 != best);
+        cx.fire(best, "OnCarried");
+    }
+
+    /// `_carry(eye, forward, use_pressed)` for a Prop carried in place.
+    fn carry(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3], use_pressed: bool) {
+        let Some(h) = self.held else { return };
+        let Some(p) = cx.props(h) else {
+            self.held = None;
+            return;
+        };
+        let offset = match p.get("carry_offset").and_then(Value::as_array) {
+            Some(a) if a.len() >= 3 => [
+                py_float(&a[0]).unwrap_or(0.0),
+                py_float(&a[1]).unwrap_or(0.0),
+                py_float(&a[2]).unwrap_or(0.0),
+            ],
+            _ => [0.0, -6.0, 0.0],
+        };
+        let distance = match p.get("carry_distance") {
+            None => 55.0,
+            Some(v) => py_float(v).unwrap_or(55.0),
+        };
+        let hands = [
+            eye[0] + forward[0] * distance + offset[0],
+            eye[1] + forward[1] * distance + offset[1],
+            eye[2] + forward[2] * distance + offset[2],
+        ];
+        cx.parts
+            .writes
+            .set_thing_pos(cx.parts.world, h, DVec3::from_array(hands), false);
+        self.cells.moved(h, hands[0], hands[2]);
+        self.turn_with_player(cx, h);
+
+        let drop_requested = cx.props(h).is_some_and(|p| truthy(p, "_drop_requested"));
+        if !(use_pressed || drop_requested) {
+            cx.gameplay
+                .state
+                .interaction
+                .hint(Hint::Drop, "[E] Drop", None);
+            return;
+        }
+        self.put_down(cx, h);
+    }
+
+    /// `_turn_with_player(prop)`.
+    fn turn_with_player(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        let Some(turn) = &self.carry_turn else { return };
+        let delta = degrees(cx.parts.player.angle - turn.yaw0 + 0.0);
+        let mut rotation = turn.rotation0.clone();
+        while rotation.len() < 3 {
+            rotation.push(Value::Float(0.0));
+        }
+        let Some(yaw) = py_float(&turn.rotation0[1.min(turn.rotation0.len() - 1)]) else {
+            return;
+        };
+        rotation[1] = Value::Float(yaw + delta);
+        let rotation = Value::Array(rotation);
+        if cx.props(h).and_then(|p| p.get("rotation")) != Some(&rotation) {
+            cx.set(h, "rotation", rotation);
+        }
+    }
+
+    /// `drop_held()`.
+    pub fn drop_held(&mut self, cx: &mut Cx<'_>) {
+        if let Some(h) = self.held {
+            self.put_down(cx, h);
+        }
+    }
+
+    /// `_put_down(prop)`: it falls from where it is.
+    fn put_down(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        self.held = None;
+        let velocity = cx
+            .props(h)
+            .and_then(|p| p.get("drop_velocity"))
+            .map_or(Some(0.0), py_float)
+            .unwrap_or(0.0);
+        let fall = Fall {
+            velocity,
+            rested: false,
+        };
+        match self.falling.iter_mut().find(|f| f.0 == h) {
+            Some(f) => f.1 = fall,
+            None => self.falling.push((h, fall)),
+        }
+        self.set_fixed_yaw(h, None);
+        self.carry_turn = None;
+        cx.fire(h, "OnDropped");
+    }
+
+    /// `_update_falling(delta)`: released non-physics Props fall to the
+    /// floor.
+    fn update_falling(&mut self, cx: &mut Cx<'_>, delta: f64) {
+        if self.falling.is_empty() {
+            return;
+        }
+        let drop_gravity = -DEFAULT_GRAVITY; // `-world_gravity(physics)`
+        let kill_y = cx.kill_height;
+        let mut i = 0;
+        while i < self.falling.len() {
+            let (h, state) = self.falling[i];
+            let (Some(at), Some(p)) = (cx.pos(h), cx.props(h)) else {
+                self.falling.remove(i);
+                continue;
+            };
+            let velocity = DROP_TERMINAL_VELOCITY.min(state.velocity + drop_gravity * delta);
+            let old_y = at[1];
+            let new_y = old_y - velocity * delta;
+            let half_height = drop_half(p);
+            let start_y = (old_y + half_height).max(new_y + half_height);
+            let mut floor_y = cx.grid.raycast_down(at[0], at[2], start_y, 0);
+            if let Some(ground) = cx.grid.terrain_heights(&[at[0]], &[at[2]]) {
+                let g = ground[0];
+                if !g.is_nan() && floor_y.map_or(true, |f| g > f) {
+                    floor_y = Some(g);
+                }
+            }
+            if let Some(floor) = floor_y.filter(|f| new_y <= f + half_height) {
+                let y = floor + half_height;
+                self.move_to(cx, h, [at[0], y, at[2]]);
+                self.falling.remove(i);
+                let rested = state.rested && (y - old_y).abs() <= REST_STILL;
+                if !rested {
+                    cx.fire(h, "OnRest");
+                }
+                continue;
+            }
+            if !new_y.is_finite() || new_y < kill_y {
+                // Out of the world: retired where it left it.
+                if new_y.is_finite() {
+                    self.move_to(cx, h, [at[0], kill_y, at[2]]);
+                }
+                self.falling.remove(i);
+                continue;
+            }
+            self.move_to(cx, h, [at[0], new_y, at[2]]);
+            self.falling[i].1 = Fall {
+                velocity,
+                rested: false,
+            };
+            i += 1;
+        }
+    }
+
+    fn move_to(&mut self, cx: &mut Cx<'_>, h: Handle, pos: [f64; 3]) {
+        cx.parts
+            .writes
+            .set_thing_pos(cx.parts.world, h, DVec3::from_array(pos), false);
+        self.cells.moved(h, pos[0], pos[2]);
+    }
+}
+
+/// `_length(v)`: `math.sqrt(sum(x * x for x in v))`.
+fn length(v: [f64; 3]) -> f64 {
+    (0.0 + v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// `_dot(a, b)`: `sum(x * y for x, y in zip(a, b))`.
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    0.0 + a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `str.title()` for the collect types (ASCII).
+fn py_title(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_word = false;
+    for c in text.chars() {
+        if c.is_alphabetic() {
+            if in_word {
+                out.extend(c.to_lowercase());
+            } else {
+                out.extend(c.to_uppercase());
+            }
+            in_word = true;
+        } else {
+            out.push(c);
+            in_word = false;
+        }
+    }
+    out
+}
+
+/// `_interaction_reach(prop)`.
+fn interaction_reach(p: &Map) -> f64 {
+    let mut reach: f64 = 0.0;
+    if truthy(p, "carry_enabled") {
+        reach = reach.max(match p.get("carry_reach") {
+            None => DEFAULT_CARRY_REACH,
+            Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
+        });
+    }
+    if truthy(p, "collect_enabled") {
+        let by_use = p.get("collect_activation").and_then(Value::as_str) == Some("use");
+        reach = reach.max(if by_use {
+            DEFAULT_COLLECT_USE_REACH
+        } else {
+            DEFAULT_COLLECT_WALK_REACH
+        });
+    }
+    reach
+}
+
+/// `_collectable(prop)`.
+fn collectable(p: &Map) -> bool {
+    truthy(p, "collect_enabled") && !truthy(p, "collect_collected") && !truthy(p, "disabled")
+}
+
+/// `_item(prop)`: the compiled item an `item` pickup gives.
+fn item_of<'a>(p: &Map, arms: &'a Arms) -> Option<&'a Item> {
+    arms.items.resolve(p.get("collect_item")?.as_str()?)
+}
+
+/// `_activation(prop) == 'use'`: an item says for itself (a pickup item by
+/// its definition, a weapon by walking over it); health, ammo and keys use
+/// the Prop's own setting.
+fn activation_by_use(p: &Map, arms: &Arms) -> bool {
+    if p.get("collect_type").and_then(Value::as_str) == Some("item") {
+        return item_of(p, arms)
+            .and_then(|item| item.pickup.as_ref())
+            .is_some_and(|pickup| pickup.by_use);
+    }
+    p.get("collect_activation").and_then(Value::as_str) == Some("use")
+}
+
+/// `_too_heavy(properties)`.
+fn too_heavy(p: &Map) -> bool {
+    match p.get("mass") {
+        None => STANDARD_MASS >= HEAVY_MASS,
+        Some(v) => py_float(v).is_some_and(|m| m >= HEAVY_MASS),
+    }
+}
+
+/// `_is_model(prop)`.
+fn is_model(p: &Map) -> bool {
+    p.get("render_mode").and_then(Value::as_str) == Some("model") && truthy(p, "model_path")
+}
+
+/// `_drop_half(prop)`.
+fn drop_half(p: &Map) -> f64 {
+    match p.get("sprite_size") {
+        None => 16.0,
+        Some(Value::Array(a)) if a.len() >= 2 => match py_float(&a[1]) {
+            Some(h) => (h * 0.5).max(1.0),
+            None => 16.0,
+        },
+        Some(_) => 16.0,
+    }
+}
+
+/// `_give_health(amount)`.
+fn give_health(combat: &mut Combat, amount: f64) {
+    combat.health = PLAYER_MAX_HEALTH.min(combat.health + amount);
+}
+
+/// `_give_ammo(amount)`.
+fn give_ammo(arms: &mut Arms, amount: i64) {
+    arms.ammo = arms.ammo.max(0) + amount.max(0);
+}
+
+/// `_give_key(key_name)`.
+fn give_key(gameplay: &mut Gameplay, name: &str) {
+    if !name.is_empty() {
+        gameplay.state.collected_keys.insert(name.to_string());
+        gameplay.state.interaction.hud_key_name = Some(name.to_string());
+    }
+}
+
+/// `_give_item(item)`: false when there is nothing to give.
+fn give_item(cx: &mut Cx<'_>, item: &Item) -> bool {
+    if item.weapon.is_some() {
+        cx.arms.give_weapon(item.slot, true);
+        return true;
+    }
+    let Some(pickup) = &item.pickup else {
+        return true;
+    };
+    match pickup.effect {
+        Effect::Health => give_health(cx.combat, pickup.amount as f64),
+        Effect::Ammo => give_ammo(cx.arms, pickup.amount),
+        Effect::Armor => {
+            // `LogicPlayer.give_armor(amount)`.
+            cx.combat.armor = PLAYER_MAX_ARMOR.min(cx.combat.armor + pickup.amount.max(0) as f64);
+        }
+        Effect::Key => give_key(cx.gameplay, &pickup.key_name),
+        Effect::Weapon => {
+            let weapon = cx
+                .arms
+                .items
+                .resolve(&pickup.item_id)
+                .filter(|w| w.weapon.is_some())
+                .map(|w| w.slot);
+            match weapon {
+                Some(slot) => cx.arms.give_weapon(slot, true),
+                None => return false,
+            }
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::TickInput;
+    use crate::session::PlaySession;
+
+    /// Generated with CPython 3.13: `hash((cx, cz)) & (2**64 - 1)`.
+    #[test]
+    fn cell_hash_is_cpythons_tuple_hash() {
+        for (cell, want) in [
+            ((0, 0), 0x8a9e_a735_17b2_b067_u64),
+            ((0, -1), 0x7436_8f52_cafd_ac3c),
+            ((-1, 0), 0x23be_1065_7299_3a50),
+            ((3, -7), 0xfbc0_4fa1_a954_9d55),
+            ((-1, -1), 0x0d55_f883_25e4_3625),
+            ((1 << 40, 5), 0x4da0_6539_b304_8836),
+        ] {
+            assert_eq!(py_hash_cell(cell), want, "{cell:?}");
+        }
+    }
+
+    /// Generated with CPython 3.13: `s = set(); [s.add(c) for c in cells];
+    /// list(s)` (through one and two table resizes).
+    #[test]
+    fn set_order_matches_cpython() {
+        let cases: [(&[Cell], &[Cell]); 7] = [
+            (&[(3, -2), (5, -1)], &[(5, -1), (3, -2)]),
+            (&[(6, 5), (5, 4), (2, -6)], &[(5, 4), (2, -6), (6, 5)]),
+            (
+                &[(1, 6), (-3, 4), (-6, -4), (-5, -1)],
+                &[(1, 6), (-3, 4), (-5, -1), (-6, -4)],
+            ),
+            (
+                &[(1, -3), (0, 2), (-5, 3), (-3, -6), (5, -3)],
+                &[(-3, -6), (-5, 3), (5, -3), (0, 2), (1, -3)],
+            ),
+            (
+                &[(0, -2), (-4, 6), (0, -4), (6, 6), (-5, -4), (3, 3)],
+                &[(0, -4), (-5, -4), (-4, 6), (3, 3), (6, 6), (0, -2)],
+            ),
+            (
+                &[
+                    (1, -4),
+                    (-4, -6),
+                    (-6, -3),
+                    (6, -3),
+                    (-4, -4),
+                    (-2, -1),
+                    (-3, 2),
+                    (4, 4),
+                    (-3, -4),
+                ],
+                &[
+                    (4, 4),
+                    (1, -4),
+                    (-2, -1),
+                    (-4, -6),
+                    (-6, -3),
+                    (6, -3),
+                    (-4, -4),
+                    (-3, -4),
+                    (-3, 2),
+                ],
+            ),
+            (
+                &[
+                    (5, -3),
+                    (0, -2),
+                    (-6, -1),
+                    (0, -4),
+                    (-4, -2),
+                    (-5, -1),
+                    (-2, 3),
+                    (3, -6),
+                    (3, 4),
+                    (5, -1),
+                    (-5, -2),
+                    (-1, -2),
+                    (1, 5),
+                    (-1, -4),
+                ],
+                &[
+                    (-4, -2),
+                    (-5, -2),
+                    (3, 4),
+                    (-1, -2),
+                    (1, 5),
+                    (-6, -1),
+                    (5, -1),
+                    (3, -6),
+                    (5, -3),
+                    (0, -4),
+                    (-2, 3),
+                    (-1, -4),
+                    (0, -2),
+                    (-5, -1),
+                ],
+            ),
+        ];
+        let (mut table, mut out) = (Vec::new(), Vec::new());
+        for (cells, want) in cases {
+            py_set_order(cells, &mut table, &mut out);
+            assert_eq!(out, want, "{cells:?}");
+        }
+    }
+
+    fn world_of(things: &str) -> World {
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[2048,16,2048],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"PlayerStart","primary":true,"creation_index":0,"angle":90}}}},{things}]}}"#
+        ))
+        .unwrap();
+        World::from_level(&doc).unwrap()
+    }
+
+    fn pickup(pos: &str, rest: &str) -> String {
+        format!(
+            r#"{{"type":"prop_physics","pos":{pos},"properties":{{"name":"P","render_mode":"billboard","collect_enabled":true,"collect_activation":"walk_over",{rest}}}}}"#
+        )
+    }
+
+    fn step(s: &mut PlaySession, w: &mut World, use_key: bool) {
+        s.step(
+            w,
+            &TickInput {
+                use_key,
+                ..Default::default()
+            },
+        );
+    }
+
+    /// tests/engine/test_item_runtime.py::test_a_health_pickup_heals: a health
+    /// pickup under the player is collected on the first tick, caps at the
+    /// maximum, and leaves the visible Props.
+    #[test]
+    fn walk_over_health_is_collected_and_capped() {
+        let mut w = world_of(&pickup(
+            "[0,48,8]",
+            r#""collect_type":"health","collect_value":25"#,
+        ));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.monsters.combat.health = 90.0;
+        step(&mut s, &mut w, false);
+        assert_eq!(s.player_health(), 100.0);
+        let h = w.things.handle(1);
+        assert_eq!(s.pickups.collected(), [h]);
+        assert_eq!(
+            w.things.props[1].get("collect_collected"),
+            Some(&Value::Bool(true))
+        );
+        // Collected once.
+        s.monsters.combat.health = 50.0;
+        step(&mut s, &mut w, false);
+        assert_eq!(s.player_health(), 50.0);
+        s.stop(&mut w);
+        assert_ne!(
+            w.things.props[1].get("collect_collected"),
+            Some(&Value::Bool(true))
+        );
+    }
+
+    /// tests/engine/test_prop_collection.py (after it): out of reach, disabled, or already
+    /// collected Props are left alone; a Prop authored collected is
+    /// un-collected at Play start (`reset_collection`).
+    #[test]
+    fn reach_disabled_and_reset_collection() {
+        let far = pickup("[0,48,40]", r#""collect_type":"ammo","collect_value":5"#);
+        let off = pickup(
+            "[0,48,4]",
+            r#""collect_type":"ammo","collect_value":7,"disabled":true"#,
+        );
+        let was = pickup(
+            "[0,48,-4]",
+            r#""collect_type":"ammo","collect_value":3,"collect_collected":true"#,
+        );
+        let mut w = world_of(&format!("{far},{off},{was}"));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        assert_eq!(s.arms.ammo, 3, "only the un-collected one in reach");
+        assert_eq!(s.pickups.collected(), [w.things.handle(3)]);
+        s.stop(&mut w);
+    }
+
+    /// tests/engine/test_prop_collection.py::test_collect_prop_equips_explicit_weapon,
+    /// test_first_gun2_collection_gives_eight_ammo: a key goes to the
+    /// player's keys and the HUD; a weapon item is taken in hand with its
+    /// ammunition and "Collected <name>" shows for that tick only.
+    #[test]
+    fn keys_and_weapon_items() {
+        let key = pickup(
+            "[0,48,4]",
+            r#""collect_type":"key","collect_key_name":"red_key""#,
+        );
+        let mut w = world_of(&key);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        assert!(s.gameplay.state.collected_keys.contains("red_key"));
+        assert_eq!(
+            s.gameplay.state.interaction.hud_key_name.as_deref(),
+            Some("red_key")
+        );
+        s.stop(&mut w);
+
+        let gun = pickup("[0,48,4]", r#""collect_type":"item","collect_item":"gun2""#);
+        let mut w = world_of(&gun);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        assert_eq!(
+            s.gameplay.state.interaction.hud_message,
+            "Collected Shotgun"
+        );
+        assert_eq!(s.arms.active_id(), Some("gun2"));
+        assert_eq!(s.arms.ammo, 8);
+        assert!(s.arms.switching());
+        step(&mut s, &mut w, false);
+        assert_eq!(s.gameplay.state.interaction.hud_message, "");
+        s.stop(&mut w);
+    }
+
+    /// tests/engine/test_item_runtime.py::test_an_unknown_item_id_is_never_collected:
+    /// an item that does not resolve
+    /// gives nothing, stays where it is, and is reported once.
+    #[test]
+    fn unknown_items_are_not_collected() {
+        let bad = pickup("[0,48,4]", r#""collect_type":"item","collect_item":"gun9""#);
+        let mut w = world_of(&bad);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, false);
+        step(&mut s, &mut w, false);
+        assert!(s.pickups.collected().is_empty());
+        assert_eq!(
+            s.pickups.reports,
+            ["[Props] P gives item 'gun9', but there is no such item"]
+        );
+        s.stop(&mut w);
+    }
+
+    /// tests/engine/test_item_runtime.py::test_a_use_activated_pickup_is_collected_by_using_it
+    /// (and `..._is_not_collected_by_walking_over_it`): a use-activated
+    /// pickup needs the use key and to be looked at.
+    #[test]
+    fn use_activated_pickups_need_the_key_and_the_view() {
+        // The start faces authored angle 90: game angle pi, forward -z.
+        let ahead = r#"{"type":"prop_physics","pos":[0,88,-60],"properties":{"name":"A","render_mode":"billboard","collect_enabled":true,"collect_activation":"use","collect_type":"ammo","collect_value":4}}"#;
+        let behind = r#"{"type":"prop_physics","pos":[0,88,60],"properties":{"name":"B","render_mode":"billboard","collect_enabled":true,"collect_activation":"use","collect_type":"ammo","collect_value":9}}"#;
+        let mut w = world_of(&format!("{ahead},{behind}"));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, false); // settle on the floor
+        }
+        assert_eq!(s.arms.ammo, 0);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.arms.ammo, 4);
+        assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Collect Ammo");
+        step(&mut s, &mut w, true);
+        assert_eq!(s.arms.ammo, 4, "the one behind is not in view");
+        s.stop(&mut w);
+    }
+
+    /// tests/test_prop_runtime.py::test_respawn_fades_in_over_two_seconds,
+    /// tests/engine/test_item_runtime.py::test_a_respawning_pickup_comes_back_as_its_definition_says: a respawning pickup
+    /// comes back after its time, fully transparent, and fades in over two
+    /// seconds; then it can be collected again.
+    #[test]
+    fn respawn_and_fade() {
+        let p = pickup(
+            "[0,48,4]",
+            r#""collect_type":"ammo","collect_value":2,"collect_respawns":true,"collect_respawn_time":0.5"#,
+        );
+        let mut w = world_of(&p);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        // Hold the player in place: no input, standing on the floor.
+        step(&mut s, &mut w, false);
+        assert_eq!(s.arms.ammo, 2);
+        let h = w.things.handle(1);
+        // 0.5 s is 30 ticks, but thirty sixtieths subtracted one by one
+        // leave a little: the timer runs out on the 31st tick after.
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+            assert_eq!(s.pickups.collected(), [h]);
+        }
+        step(&mut s, &mut w, false);
+        // Back -- and at once collected again (the player stands on it),
+        // while its fade runs on.
+        assert_eq!(s.arms.ammo, 4);
+        let state = s.pickups.render_states()[0];
+        assert_eq!(state.handle, h);
+        assert_eq!(state.alpha, (1.0 - (2.0 - 1.0 / 60.0) / 2.0) as f32);
+        for _ in 0..118 {
+            step(&mut s, &mut w, false);
+        }
+        assert!(!s.pickups.render_states().is_empty());
+        // (the second respawn restarts the fade well before this)
+        s.stop(&mut w);
+    }
+
+    /// tests/test_prop_runtime.py::test_non_physics_prop_still_falls_to_ground_on_drop,
+    /// test_holding_shows_only_e_drop_and_only_for_the_first_hold: a carry-enabled billboard
+    /// is picked up with use, follows the hands, shows the drop hint once,
+    /// and falls to the floor when put down.
+    #[test]
+    fn carry_follow_and_drop() {
+        let crate_ = r#"{"type":"prop_physics","pos":[0,88,-60],"properties":{"name":"C","render_mode":"billboard","sprite_size":[32,32],"carry_enabled":true}}"#;
+        let mut w = world_of(crate_);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        let h = w.things.handle(1);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, Some(h));
+        assert_eq!(
+            s.pickups.render_states()[0].fixed_yaw,
+            s.player.angle as f32
+        );
+        step(&mut s, &mut w, false);
+        assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Drop");
+        let eye = s.eye_now();
+        let at = w.things.pos[1].to_array();
+        // carry_distance 55 along the view, carry_offset (0, -6, 0).
+        assert!((at[2] - (eye.pos[2] - 55.0)).abs() < 1e-9);
+        assert!((at[1] - (eye.pos[1] - 6.0)).abs() < 1e-9);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, None);
+        assert!(s.pickups.render_states().is_empty());
+        for _ in 0..120 {
+            step(&mut s, &mut w, false);
+        }
+        // Resting on the floor (top at y = 0), half its sprite above it.
+        assert_eq!(w.things.pos[1].y, 16.0);
+        s.stop(&mut w);
+    }
+
+    #[test]
+    fn title_and_reach() {
+        assert_eq!(py_title("blue key"), "Blue Key");
+        assert_eq!(py_title("HEALTH"), "Health");
+        let w = world_of(&pickup("[0,0,0]", r#""collect_activation":"use""#));
+        assert_eq!(interaction_reach(&w.things.props[1]), 80.0);
+    }
+}

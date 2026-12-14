@@ -158,7 +158,12 @@ pub fn input_of(frame: &Value) -> TickInput {
         mouse: m.map(|m| (num(&m[0]), num(&m[1]))).unwrap_or((0.0, 0.0)),
         use_key: i.get("use").is_some_and(Value::truthy),
         shoot: i.get("shoot").is_some_and(Value::truthy),
-        weapon_slots: Vec::new(),
+        // Weapon slot keys (the combat fixtures only).
+        weapon_slots: i
+            .get("slots")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(|v| num(v) as u8).collect())
+            .unwrap_or_default(),
     }
 }
 
