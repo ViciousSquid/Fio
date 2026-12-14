@@ -47,6 +47,8 @@ pub struct Frame {
     pub brush_count: usize,
     /// `EntityTable.count`: published entity rows.
     pub entity_count: usize,
+    /// The persistent entity table the entity columns are published from.
+    pub entity_table: crate::entity_table::EntityTable,
     columns: Vec<(&'static str, Vec<u8>)>,
 }
 

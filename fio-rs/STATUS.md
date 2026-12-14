@@ -108,3 +108,44 @@ without embedding a developer machine's absolute checkout path.
 * Results: `Simple_Map_Test.json`: 9 brushes (8 drawn), 3 things, 192 vertices, 288 indices; readback 6 unique colours, 89.5% of pixels differ from the corner pixel. `Office_1970s.json`: 9406 brushes (9185 drawn), 220440 vertices, 330660 indices; 32 colours, 54.6%.
 * `cargo check --workspace --all-targets` and `cargo test --workspace` pass.
 * Not verified: appearance (no screenshot inspected, only pixel statistics), winding/orientation visually, interactive input (WASD/mouse not exercised), eye height relative to PlayerStart. Background is still a placeholder dark colour, not a real Classic value. No textures, patches, entities or map lighting.
+
+## Entity-table publication (`fio-sim::entity_table`)
+
+* `fio-sim/src/entity_table.rs` + `entity_rows.rs`: the `EntityTable` columns
+  `tools/trace_play.py` digests (`pos`, `hidden`, `class_bits`,
+  `sprite_key_id`, `sprite_size`, `monster_angle`, `model_base_matrix`,
+  `render_alpha`, `sprite_fixed_yaw`, `model_recipe_id`), the visible slots
+  and `Frame::entity_count`, published from `PlaySession::publish` in Edit
+  and in Play. The table lives in the `Frame` (Python: the `RenderState`'s
+  persistent table). `model_rotate.rs` ports the Rotate animation
+  (`engine/model_rotate.py::RotateMotion`, `PropSession.update_rotations`),
+  stepped in the tick; `model_bounds.rs` reads a `.glb`'s vertex bounds (loose
+  or from `assets/*.fiopak`) for its `auto` axis.
+* Trace parity (600 ticks): every entity column and `visible` are `same` on
+  Key_Test, Office_Floor, Portal_Test, Simple_Map_Test_Extended and
+  Spawner_Test. MonsterTest: `pos`/`monster_angle` from tick 2,
+  `sprite_key_id` from tick 234 (monster AI not ported). _SHOWCASE: `pos`,
+  `hidden`, `model_base_matrix` from tick 1 (rigid bodies, I/O). BigWorld:
+  tick 0 (editor streaming parks 36 of the 44 things before the first frame).
+* Incremental: a row is re-resolved only when its thing's
+  `ThingStore::revision` moves (so every in-place property write must be
+  followed by `World::commit_thing`), `pos` alone on a bare move; a column
+  is handed to the `Frame` only when a byte of it changed.
+* Interning: sprite and model recipe ids are per table, assigned in resolve
+  order. Python has two tables (double buffering) per editor window; both
+  hold identical intern tables on all eight trace maps and nothing is carried
+  between maps, so one table is modelled.
+* **Order the harness must keep when the monster AI lands:** Python projects
+  the frame inside `_step_frame`, *before* `FioTestSession.step` runs the
+  every-other-tick `monster_ai.update`, and `_publish_frame` only swaps
+  buffers. The table of tick *t* therefore shows monsters as the AI left
+  them at tick *t - 1* (the oracle's `thing_pos` moves at tick 1, its `pos`
+  column at tick 2): `PlaySession::publish` must run after the tick and
+  before the AI step.
+* Not ported (runtime state of other systems; the columns hold their at-rest
+  values): `Prop._respawn_fade_alpha` (`render_alpha`), `_carry_sprite_yaw`
+  and a monster's `_sprite_up` (`sprite_fixed_yaw`), Soma's blended body
+  poses over `pos`/`model_base_matrix` (`overlay_body_positions`), the Rotate
+  I/O inputs and `OnRotateStopped`, `.obj` bounds for the `auto` rotate axis
+  (falls back to Z), `Prop.reset_collection` at Play start (a
+  `collect_collected` authored into the map is treated as un-collected).

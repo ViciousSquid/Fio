@@ -204,6 +204,8 @@ pub struct PlaySession {
     write_log: WriteLog,
     /// Eye before and after the latest tick, for render interpolation.
     prev_eye_pos: [f64; 3],
+    /// The Rotate animations of the session's model Props.
+    pub rotations: crate::model_rotate::Rotations,
 }
 
 impl PlaySession {
@@ -251,6 +253,7 @@ impl PlaySession {
             pending_actions: VecDeque::new(),
             write_log: WriteLog::default(),
             prev_eye_pos: [0.0; 3],
+            rotations: crate::model_rotate::Rotations::start(world),
         };
         s.prev_eye_pos = s.eye_now().pos;
         world.mode = Mode::Play;
@@ -325,6 +328,9 @@ impl PlaySession {
         p.kill_height = self.kill_height;
         p.respawn_point = Some(self.start.pos);
         self.prev_eye_pos = self.eye_now().pos;
+        // `_tick_play_mode`: `prop_runtime.update_rotations(delta)`, with the
+        // movers at the head of the tick, before the player moves.
+        self.rotations.update(world, TICK_DT);
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -354,7 +360,7 @@ impl PlaySession {
     /// Publishers are added here as they are ported; a column nobody writes
     /// is simply absent from the frame.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
-        let _ = (world, session, frame);
+        crate::entity_table::publish(world, session, frame);
     }
 
     /// `LogicPlayer.player_health`.
