@@ -1,0 +1,14 @@
+[package]
+name = "fio-diff"
+description = "Differential harness: replays the Python reference's per-tick Play traces (diff/python/emit_trace_fixtures.py, an itemised tools/trace_play.py) through fio-sim and reports the first divergence per component."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+fio-math = { workspace = true }
+fio-world = { path = "../fio-world" }
+fio-entities = { path = "../fio-entities" }
+fio-format = { path = "../fio-format" }
+fio-sim = { path = "../fio-sim" }

@@ -1,0 +1,450 @@
+//! Trace parity against the Python reference.
+//!
+//! `diff/python/emit_trace_fixtures.py` runs `tools/trace_play.py`'s session
+//! (the real editor, Play, 600 fixed ticks of scripted input) and writes,
+//! per map, every value that tool folds into its SHA-256, itemised per tick.
+//! [`replay`] runs the same script through `fio-sim` and reports, per
+//! component, the first tick at which Rust and Python disagree.
+//!
+//! A component is one of [`COMPONENTS`]. `Verdict::Same` means every frame
+//! of the trace agreed exactly (floats bit for bit); `Verdict::Differs(t)`
+//! names the first frame that did not (frame 0 is the map as loaded, before
+//! Play). The overall goal of the port is every component `Same` on every
+//! map, at which point the running digest is `tools/trace_play.py`'s.
+//!
+//! `diff/trace_parity.json` is the ratchet: the verdicts the tree is known
+//! to reach. `tests/trace.rs` fails when a component regresses below it and
+//! tells you to raise it when one improves.
+
+use std::path::{Path, PathBuf};
+
+use fio_entities::{EntityContext, EntityEnv, Registry};
+use fio_format::ids::OsUuids;
+use fio_json::Value;
+use fio_sim::input::{Keys, TickInput};
+use fio_sim::publish::{Frame, BRUSH_COLUMNS, ENTITY_COLUMNS};
+use fio_sim::sha256::Sha256;
+use fio_sim::PlaySession;
+use fio_world::World;
+
+/// The components compared, in report order: simulation state, then the
+/// published table columns (`fio_sim::publish`), then the running digest
+/// (`tools/trace_play.py`'s own output; `Same` only when everything is).
+pub const COMPONENTS: [&str; 21] = [
+    "player_pos",
+    "player_angle",
+    "player_health",
+    "thing_pos",
+    "monsters",
+    "counts",
+    "brush_bounds",
+    "brush_rot",
+    "brush_hidden",
+    "pos",
+    "hidden",
+    "class_bits",
+    "sprite_key_id",
+    "sprite_size",
+    "monster_angle",
+    "model_base_matrix",
+    "render_alpha",
+    "sprite_fixed_yaw",
+    "model_recipe_id",
+    "visible",
+    "digest",
+];
+
+/// Outcome for one component of one map.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Agreed on every frame.
+    Same,
+    /// First frame (tick number; 0 = as loaded) that disagreed, and how.
+    Differs(u64, String),
+}
+
+impl Verdict {
+    /// Frames that agreed before the first divergence (`None` = all).
+    pub fn first_bad(&self) -> Option<u64> {
+        match self {
+            Verdict::Same => None,
+            Verdict::Differs(t, _) => Some(*t),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub map: String,
+    pub ticks: u64,
+    pub components: Vec<(&'static str, Verdict)>,
+}
+
+impl Report {
+    pub fn get(&self, name: &str) -> &Verdict {
+        &self
+            .components
+            .iter()
+            .find(|(n, _)| *n == name)
+            .expect("component")
+            .1
+    }
+}
+
+/// `fio-rs/` (the workspace root), from this crate's manifest.
+pub fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Every trace fixture present, sorted by file name.
+pub fn fixtures() -> Vec<PathBuf> {
+    let dir = workspace_root().join("diff/fixtures/trace");
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// Load a map as the editor does: core classes plus the shipped plugins.
+pub fn load_world(path: &Path) -> Result<World, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
+    let mut reg = Registry::core(EntityEnv::default());
+    fio_entities::plugins::register_shipped_plugins(&mut reg).map_err(|e| format!("{e:?}"))?;
+    let mut cx = EntityContext::deterministic();
+    let mut ids = OsUuids;
+    let (world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || {
+        "1970-01-01T00:00:00".into()
+    })
+    .map_err(|e| format!("load_map: {e:?}"))?;
+    Ok(world)
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+fn same(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits() || (a == b)
+}
+
+/// A fixture frame's scripted input.
+pub fn input_of(frame: &Value) -> TickInput {
+    let Some(i) = frame.get("in") else {
+        return TickInput::default();
+    };
+    let mut keys = Keys::NONE;
+    for c in i.get("keys").and_then(Value::as_str).unwrap_or("").chars() {
+        keys = keys
+            | match c {
+                'W' => Keys::W,
+                'S' => Keys::S,
+                'A' => Keys::A,
+                'D' => Keys::D,
+                ' ' => Keys::SPACE,
+                'C' => Keys::C,
+                '^' => Keys::SHIFT,
+                _ => Keys::NONE,
+            };
+    }
+    let m = i.get("mouse").and_then(Value::as_array);
+    TickInput {
+        keys,
+        mouse: m.map(|m| (num(&m[0]), num(&m[1]))).unwrap_or((0.0, 0.0)),
+        use_key: i.get("use").is_some_and(Value::truthy),
+        shoot: i.get("shoot").is_some_and(Value::truthy),
+        weapon_slots: Vec::new(),
+    }
+}
+
+struct Track {
+    verdicts: Vec<(&'static str, Verdict)>,
+}
+
+impl Track {
+    fn new() -> Self {
+        Track {
+            verdicts: COMPONENTS.iter().map(|n| (*n, Verdict::Same)).collect(),
+        }
+    }
+    fn fail(&mut self, name: &str, tick: u64, why: impl FnOnce() -> String) {
+        let slot = &mut self
+            .verdicts
+            .iter_mut()
+            .find(|(n, _)| *n == name)
+            .expect("component")
+            .1;
+        if *slot == Verdict::Same {
+            *slot = Verdict::Differs(tick, why());
+        }
+    }
+}
+
+/// Replay one fixture through `fio-sim` and compare every frame.
+pub fn replay(fixture: &Value) -> Result<Report, String> {
+    let map = fixture
+        .get("map")
+        .and_then(Value::as_str)
+        .ok_or("fixture has no map")?
+        .to_string();
+    let frames = fixture
+        .get("frames")
+        .and_then(Value::as_array)
+        .ok_or("fixture has no frames")?;
+    let ticks = fixture.get("ticks").and_then(Value::as_f64).unwrap_or(0.0) as u64;
+    let mut world = load_world(&workspace_root().join("..").join(&map))?;
+    let mut track = Track::new();
+
+    // The reference state, rebuilt from the deltas.
+    let mut want_player: Option<[f64; 5]> = None;
+    let mut want_things: Vec<Option<[f64; 3]>> = Vec::new();
+    let mut want_monsters: Vec<Option<(f64, [bool; 4])>> = Vec::new();
+    let mut want_count = [0usize; 3];
+    let mut want_hash: Vec<(String, String)> = Vec::new();
+    let mut published = Frame::default();
+    let mut digest = Sha256::new();
+
+    let mut session: Option<PlaySession> = None;
+    for frame in frames {
+        let t = num(frame.get("t").ok_or("frame has no t")?) as u64;
+        if t == 1 {
+            session = PlaySession::start(&mut world);
+            if session.is_none() && fixture.get("play").is_some_and(Value::truthy) {
+                track.fail("player_pos", 1, || "Rust did not start Play".into());
+            }
+        }
+        if t >= 1 {
+            if let Some(s) = session.as_mut() {
+                s.step(&mut world, &input_of(frame));
+            }
+        }
+        // -- fold this frame's deltas into the reference state --
+        if let Some(p) = frame.get("player") {
+            want_player = p
+                .as_array()
+                .map(|a| [num(&a[0]), num(&a[1]), num(&a[2]), num(&a[3]), num(&a[4])]);
+        }
+        if let Some(c) = frame.get("count") {
+            for (k, name) in ["things", "brushes", "entities"].iter().enumerate() {
+                if let Some(v) = c.get(name) {
+                    want_count[k] = num(v) as usize;
+                }
+            }
+        }
+        want_things.resize(want_count[0].max(want_things.len()), None);
+        want_monsters.resize(want_count[0].max(want_monsters.len()), None);
+        for rec in frame
+            .get("things")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            let a = rec.as_array().ok_or("bad thing record")?;
+            let i = num(&a[0]) as usize;
+            if i >= want_things.len() {
+                want_things.resize(i + 1, None);
+            }
+            want_things[i] = Some([num(&a[1]), num(&a[2]), num(&a[3])]);
+        }
+        for rec in frame
+            .get("monsters")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            let a = rec.as_array().ok_or("bad monster record")?;
+            let i = num(&a[0]) as usize;
+            if i >= want_monsters.len() {
+                want_monsters.resize(i + 1, None);
+            }
+            want_monsters[i] = Some((
+                num(&a[1]),
+                [a[2].truthy(), a[3].truthy(), a[4].truthy(), a[5].truthy()],
+            ));
+        }
+
+        if let Some(h) = frame.get("hash").and_then(Value::as_object) {
+            for (k, v) in h.iter() {
+                let v = v.as_str().unwrap_or("").to_string();
+                match want_hash.iter_mut().find(|(n, _)| n == k) {
+                    Some(slot) => slot.1 = v,
+                    None => want_hash.push((k.to_string(), v)),
+                }
+            }
+        }
+
+        // -- publish, and fold the frame as trace_play._digest does --
+        PlaySession::publish(&world, session.as_ref(), &mut published);
+        if let Some(s) = session.as_ref() {
+            let p = &s.player;
+            for v in [
+                p.pos.x as f64,
+                p.pos.y as f64,
+                p.pos.z as f64,
+                p.angle,
+                s.player_health(),
+            ] {
+                digest.update(&v.to_le_bytes());
+            }
+        }
+        for i in 0..world.things.len() {
+            let g = world.things.pos[i];
+            for v in [g.x, g.y, g.z] {
+                digest.update(&v.to_le_bytes());
+            }
+            if &*world.things.kind[i] == "monster" {
+                let props = &world.things.props[i];
+                digest.update(
+                    &props
+                        .get("angle")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                        .to_le_bytes(),
+                );
+                for k in ["dead", "awake", "is_shooting", "hidden"] {
+                    digest.update(&[props.get(k).is_some_and(Value::truthy) as u8]);
+                }
+            }
+        }
+        if published.brush_count > 0 {
+            for name in BRUSH_COLUMNS {
+                digest.update(published.get(name).unwrap_or(&[]));
+            }
+        }
+        if published.entity_count > 0 {
+            for name in ENTITY_COLUMNS {
+                digest.update(published.get(name).unwrap_or(&[]));
+            }
+        }
+
+        // -- compare --
+        for (k, name) in [(1, "brushes"), (2, "entities")] {
+            let got = if k == 1 {
+                published.brush_count
+            } else {
+                published.entity_count
+            };
+            if got != want_count[k] {
+                track.fail("counts", t, || {
+                    format!("{name}: rust {got} python {}", want_count[k])
+                });
+            }
+        }
+        for (name, want) in &want_hash {
+            let Some(component) = COMPONENTS.iter().find(|c| **c == name.as_str()) else {
+                continue;
+            };
+            match published.get(name) {
+                None => track.fail(component, t, || "not published by rust".into()),
+                Some(bytes) => {
+                    let got = &fio_sim::sha256::sha256_hex(bytes)[..16];
+                    if got != want {
+                        track.fail(component, t, || {
+                            format!("{} bytes, sha rust {got} python {want}", bytes.len())
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(want) = frame.get("digest").and_then(Value::as_str) {
+            let got = &digest.clone().hexdigest()[..16];
+            if got != want {
+                track.fail("digest", t, || format!("rust {got} python {want}"));
+            }
+        }
+        if let (Some(w), Some(s)) = (want_player, session.as_ref()) {
+            let p = &s.player;
+            let got = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
+            if (0..3).any(|k| !same(got[k], w[k])) {
+                track.fail("player_pos", t, || {
+                    format!("rust {got:?} python {:?}", &w[..3])
+                });
+            }
+            if !same(p.angle, w[3]) {
+                track.fail("player_angle", t, || {
+                    format!("rust {} python {}", p.angle, w[3])
+                });
+            }
+            let health = s.player_health();
+            if !same(health, w[4]) {
+                track.fail("player_health", t, || {
+                    format!("rust {health} python {}", w[4])
+                });
+            }
+        }
+        if world.things.len() != want_count[0] {
+            track.fail("counts", t, || {
+                format!(
+                    "things: rust {} python {}",
+                    world.things.len(),
+                    want_count[0]
+                )
+            });
+        }
+        for (i, w) in want_things.iter().enumerate().take(want_count[0]) {
+            let Some(w) = w else { continue };
+            let Some(g) = world.things.pos.get(i) else {
+                track.fail("thing_pos", t, || format!("thing {i} missing in rust"));
+                break;
+            };
+            let got = [g.x, g.y, g.z];
+            if (0..3).any(|k| !same(got[k], w[k])) {
+                let kind = world.things.kind[i].to_string();
+                track.fail("thing_pos", t, || {
+                    format!("thing {i} ({kind}): rust {got:?} python {w:?}")
+                });
+                break;
+            }
+        }
+        for (i, w) in want_monsters.iter().enumerate().take(want_count[0]) {
+            let Some((angle, flags)) = w else { continue };
+            let Some(props) = world.things.props.get(i) else {
+                track.fail("monsters", t, || format!("monster {i} missing in rust"));
+                break;
+            };
+            let got_angle = props.get("angle").and_then(Value::as_f64).unwrap_or(0.0);
+            let got = ["dead", "awake", "is_shooting", "hidden"]
+                .map(|k| props.get(k).is_some_and(Value::truthy));
+            if !same(got_angle, *angle) || got != *flags {
+                track.fail("monsters", t, || {
+                    format!("monster {i}: rust angle {got_angle} {got:?} python angle {angle} {flags:?} (dead, awake, is_shooting, hidden)")
+                });
+                break;
+            }
+        }
+    }
+    if let Some(s) = session {
+        s.stop(&mut world);
+    }
+    Ok(Report {
+        map,
+        ticks,
+        components: track.verdicts,
+    })
+}
+
+/// Replay a fixture file.
+pub fn replay_file(path: &Path) -> Result<Report, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
+    replay(&doc)
+}
+
+/// One line per component: `same` or the first divergent tick.
+pub fn render(report: &Report) -> String {
+    let mut out = format!("{} ({} ticks)\n", report.map, report.ticks);
+    for (name, v) in &report.components {
+        match v {
+            Verdict::Same => out.push_str(&format!("  {name:<14} same\n")),
+            Verdict::Differs(t, why) => {
+                out.push_str(&format!("  {name:<14} differs at tick {t}: {why}\n"))
+            }
+        }
+    }
+    out
+}

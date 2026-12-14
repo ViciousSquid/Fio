@@ -409,7 +409,6 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
- "fio-physics",
  "fio-world",
 ]
 
@@ -428,6 +427,18 @@ dependencies = [
  "pollster",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "fio-diff"
+version = "0.1.0"
+dependencies = [
+ "fio-entities",
+ "fio-format",
+ "fio-json",
+ "fio-math",
+ "fio-sim",
+ "fio-world",
 ]
 
 [[package]]
@@ -492,7 +503,6 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
- "fio-world",
 ]
 
 [[package]]

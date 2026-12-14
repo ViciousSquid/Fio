@@ -7,6 +7,7 @@
 
 pub mod index;
 pub mod input;
+pub mod publish;
 pub mod session;
 pub mod sha256;
 pub mod writes;

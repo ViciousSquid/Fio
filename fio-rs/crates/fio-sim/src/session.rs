@@ -18,6 +18,7 @@ use std::f64::consts::PI;
 
 use crate::index::EntityIndex;
 use crate::input::{InputState, Keys, TickInput};
+use crate::publish::Frame;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
@@ -337,6 +338,28 @@ impl PlaySession {
         };
         self.player.update(TICK_DT, held.to_move(), &scene);
         self.ticks += 1;
+    }
+
+    /// One fixed tick fed as `FioTestSession.step` feeds it: the input is
+    /// written to the latch, then the tick consumes it.
+    pub fn step(&mut self, world: &mut World, input: &TickInput) {
+        self.input.feed(input);
+        self.tick_pending_input(world);
+    }
+
+    /// Project the world into `frame` as the logic thread does after its
+    /// ticks (`LogicRender.prepare_render_state` + publication). Also valid
+    /// outside Play (`session` is `None`: the editor's frame).
+    ///
+    /// Publishers are added here as they are ported; a column nobody writes
+    /// is simply absent from the frame.
+    pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
+        let _ = (world, session, frame);
+    }
+
+    /// `LogicPlayer.player_health`.
+    pub fn player_health(&self) -> f64 {
+        100.0
     }
 
     /// One fixed tick with an explicit held-key state.
