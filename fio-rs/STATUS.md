@@ -114,3 +114,43 @@ without embedding a developer machine's absolute checkout path.
 * Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.
 * `fio-geometry/src/kernel.rs` now reproduces NumPy's BLAS dot products in `compute_windings` (`dot_ddot`, `dot_gemv_row`: fused multiply-adds, as OpenBLAS computes `a @ b` and `verts @ n` on an FMA x86-64). **The oracle itself is machine-dependent here**: the forms are checked by `diff/python/blas_dot_model.py` and hold for the NumPy/OpenBLAS build the fixtures were generated with; other `@` sites in the port still use the plain sequential `dot`.
 * Open: `PlaySession::publish` passes `&Still` as the runtime source until the mover/door table implements `MoverRuntime` (maps with an auto-started mover diverge in `brush_bounds` from tick 1-2; Office_Floor from the first door at tick 123). BigWorld: Python's editor holds only the records resident around the PlayerStart (`plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`, 276 of 3604 brushes, file order) before Play, and in Play parks the rest through `hidden`; neither is ported, so that map differs from frame 0 (bounds/rot of all 3604 rows do match at tick 1).
+## Entity-table publication (`fio-sim::entity_table`)
+
+* `fio-sim/src/entity_table.rs` + `entity_rows.rs`: the `EntityTable` columns
+  `tools/trace_play.py` digests (`pos`, `hidden`, `class_bits`,
+  `sprite_key_id`, `sprite_size`, `monster_angle`, `model_base_matrix`,
+  `render_alpha`, `sprite_fixed_yaw`, `model_recipe_id`), the visible slots
+  and `Frame::entity_count`, published from `PlaySession::publish` in Edit
+  and in Play. The table lives in the `Frame` (Python: the `RenderState`'s
+  persistent table). `model_rotate.rs` ports the Rotate animation
+  (`engine/model_rotate.py::RotateMotion`, `PropSession.update_rotations`),
+  stepped in the tick; `model_bounds.rs` reads a `.glb`'s vertex bounds (loose
+  or from `assets/*.fiopak`) for its `auto` axis.
+* Trace parity (600 ticks): every entity column and `visible` are `same` on
+  Key_Test, Office_Floor, Portal_Test, Simple_Map_Test_Extended and
+  Spawner_Test. MonsterTest: `pos`/`monster_angle` from tick 2,
+  `sprite_key_id` from tick 234 (monster AI not ported). _SHOWCASE: `pos`,
+  `hidden`, `model_base_matrix` from tick 1 (rigid bodies, I/O). BigWorld:
+  tick 0 (editor streaming parks 36 of the 44 things before the first frame).
+* Incremental: a row is re-resolved only when its thing's
+  `ThingStore::revision` moves (so every in-place property write must be
+  followed by `World::commit_thing`), `pos` alone on a bare move; a column
+  is handed to the `Frame` only when a byte of it changed.
+* Interning: sprite and model recipe ids are per table, assigned in resolve
+  order. Python has two tables (double buffering) per editor window; both
+  hold identical intern tables on all eight trace maps and nothing is carried
+  between maps, so one table is modelled.
+* **Order the harness must keep when the monster AI lands:** Python projects
+  the frame inside `_step_frame`, *before* `FioTestSession.step` runs the
+  every-other-tick `monster_ai.update`, and `_publish_frame` only swaps
+  buffers. The table of tick *t* therefore shows monsters as the AI left
+  them at tick *t - 1* (the oracle's `thing_pos` moves at tick 1, its `pos`
+  column at tick 2): `PlaySession::publish` must run after the tick and
+  before the AI step.
+* Not ported (runtime state of other systems; the columns hold their at-rest
+  values): `Prop._respawn_fade_alpha` (`render_alpha`), `_carry_sprite_yaw`
+  and a monster's `_sprite_up` (`sprite_fixed_yaw`), Soma's blended body
+  poses over `pos`/`model_base_matrix` (`overlay_body_positions`), the Rotate
+  I/O inputs and `OnRotateStopped`, `.obj` bounds for the `auto` rotate axis
+  (falls back to Z), `Prop.reset_collection` at Play start (a
+  `collect_collected` authored into the map is treated as un-collected).
