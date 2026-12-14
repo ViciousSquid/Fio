@@ -37,9 +37,8 @@ pub const MAX_SEED: f64 = 4294967295.0 - 2000.0;
 const MAX_SCULPT_CELL: i64 = 1 << 46;
 /// `_MAX_CHUNK_INDEX`.
 const MAX_CHUNK_INDEX: f64 = (1u64 << 20) as f64;
-/// `Terrain.MAX_BOUNDED_CHUNKS` is only a guard against absurd saved
-/// bounds; the saved bounds are otherwise used as they are.
-const MAX_BOUNDED_CHUNKS: i64 = 1 << 20;
+/// `Terrain.MAX_BOUNDED_CHUNKS`: saved bounds spanning more are ignored.
+const MAX_BOUNDED_CHUNKS: i64 = 16384;
 
 /// NumPy's legacy generator (`RandomState`): MT19937 seeded by
 /// `init_genrand`.
@@ -498,11 +497,13 @@ impl Terrain {
         }
         let seed = finite_number(data.get("seed"), 42.0, 0.0, MAX_SEED);
         let seed = if seed == seed.trunc() { seed as u32 } else { 42 };
-        let mut biome = match data.get("biome").and_then(Value::as_str).and_then(Biome::preset) {
-            Some(b) => b,
-            // `preset_biome(DEFAULT_BIOME)`, what a new Terrain starts as.
-            None => Biome::preset("rocky_mountains").unwrap_or_default(),
-        };
+        // A biome that is not a string reads as `grassy_hills`; a name that
+        // is no preset leaves what a new Terrain starts as
+        // (`preset_biome(DEFAULT_BIOME)`).
+        let biome_name = data.get("biome").and_then(Value::as_str).unwrap_or("grassy_hills");
+        let mut biome = Biome::preset(biome_name)
+            .or_else(|| Biome::preset("rocky_mountains"))
+            .unwrap_or_default();
         if let Some(custom) = data.get("custom_biome").and_then(Value::as_object) {
             biome = Biome::from_dict(custom);
         }
@@ -678,5 +679,88 @@ impl fio_physics::Terrain for Terrain {
 
     fn height_at(&self, x: f64, z: f64) -> Option<f64> {
         self.height_at_safe(x, z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The values are held against Python bit for bit in
+    //! `tests/terrain_fixtures.rs`; these are the port's own invariants.
+    use super::*;
+
+    fn obj(pairs: &[(&str, Value)]) -> Map {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+    }
+
+    #[test]
+    fn the_permutation_is_a_permutation_and_noise_is_zero_on_the_lattice() {
+        let n = PerlinNoise::new(42);
+        let mut seen = [false; 256];
+        for &p in n.permutation() {
+            seen[p as usize] = true;
+        }
+        assert!(seen.iter().all(|&s| s));
+        assert_eq!(n.noise2d(3.0, -7.0), 0.0);
+        assert_eq!(n.noise2d(-300.0, 511.0), 0.0);
+        let v = n.noise2d(0.37, 12.81);
+        assert!(v.abs() <= 2.0 && v != 0.0);
+        assert_eq!(n.fbm(0.37, 12.81, 1, 0.5, 2.0), v);
+    }
+
+    #[test]
+    fn outside_the_bounds_or_switched_off_there_is_no_height() {
+        let mut t = Terrain::from_dict(&Map::new()).unwrap();
+        // -2..=2 chunks of 256: -512..=768, both edges inclusive.
+        assert!(t.height_at_safe(-512.0, 768.0).is_some());
+        assert!(t.height_at_safe(-512.1, 0.0).is_none());
+        assert!(t.height_at_safe(0.0, 768.1).is_none());
+        t.set_world_extent(-1.0e7, -1.0e7, 1.0e7, 1.0e7);
+        assert_eq!((t.min_chunk_x, t.max_chunk_x), (-39063, 39062));
+        assert!(t.height_at_safe(-512.1, 9.0e6).is_some());
+        t.enabled = false;
+        assert!(t.height_at_safe(0.0, 0.0).is_none());
+        assert!(!fio_physics::Terrain::is_solid(&t));
+    }
+
+    #[test]
+    fn sculpt_is_bilinear_between_grid_points_and_cutters_lower_the_surface() {
+        let flat = obj(&[("hills_intensity", 0.0.into()), ("height_scale", 100.0.into())]);
+        let data = obj(&[
+            ("custom_biome", Value::Object(flat)),
+            ("sculpt_grid_resolution", 4.0.into()),
+            (
+                "sculpt_offsets",
+                Value::Array(vec![Value::Array(vec![Value::Int(1), Value::Int(1), 8.0.into()])]),
+            ),
+            (
+                "csg_subtractions",
+                Value::Array(vec![Value::Array(
+                    [100.0, 10.0, 100.0, 200.0, 90.0, 200.0].iter().map(|&f| f.into()).collect(),
+                )]),
+            ),
+        ]);
+        let t = Terrain::from_dict(&data).unwrap();
+        // No hills: the surface is base + 0.5 * scale = 50 everywhere.
+        assert_eq!(t.height_scalar(-40.0, -40.0), 50.0);
+        assert_eq!(t.height_scalar(4.0, 4.0), 58.0);
+        assert_eq!(t.height_scalar(2.0, 4.0), 54.0);
+        assert_eq!(t.height_scalar(2.0, 2.0), 52.0);
+        // Inside the cutter's footprint, with the surface between its
+        // faces: down to its bottom.
+        assert_eq!(t.height_scalar(150.0, 150.0), 10.0);
+        assert_eq!(t.height_scalar(201.0, 150.0), 50.0);
+    }
+
+    #[test]
+    fn a_terrain_this_port_cannot_answer_for_is_not_loaded() {
+        for (key, value) in [
+            ("heightmap_blob", Value::Str("x".into())),
+            ("sculpt_tiles", Value::Array(vec![Value::Object(Map::new())])),
+            ("appearance", Value::Object(obj(&[("terrace_mode", "blocks".into())]))),
+        ] {
+            assert!(Terrain::from_dict(&obj(&[(key, value)])).is_none(), "{key}");
+        }
+        let plain = obj(&[("appearance", Value::Object(obj(&[("terrace_mode", "none".into())])))]);
+        assert!(Terrain::from_dict(&plain).is_some());
     }
 }

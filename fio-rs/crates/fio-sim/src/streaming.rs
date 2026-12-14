@@ -1099,3 +1099,243 @@ impl Streaming {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The cell index and parking, after `plugins/bigworld/tests`
+    //! (`test_manager.py`, `test_runtime.py`, `test_tiers.py`,
+    //! `test_editor_streaming.py`) in what they assert about residency.
+    //! The whole system is held against the oracle tick by tick in
+    //! `fio-diff` (`tests/trace.rs`, `tests/streaming.rs`).
+    use super::*;
+    use crate::writes::StopPolicy;
+    use fio_geometry::GeoCache;
+
+    fn obj(pairs: &[(&str, Value)]) -> Map {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+    }
+
+    fn v3(p: [f64; 3]) -> Value {
+        Value::Array(p.iter().map(|&f| Value::Float(f)).collect())
+    }
+
+    fn brush(id: &str, x: f64, z: f64) -> Map {
+        obj(&[("pos", v3([x, 0.0, z])), ("size", v3([64.0, 64.0, 64.0])), ("id", id.into())])
+    }
+
+    fn thing(kind: &str, name: &str, pos: [f64; 3], extra: &[(&str, Value)]) -> Map {
+        let mut props = obj(&[("type", kind.into()), ("name", name.into()), ("id", name.into())]);
+        for (k, v) in extra {
+            props.insert(*k, v.clone());
+        }
+        obj(&[("type", kind.into()), ("pos", v3(pos)), ("properties", Value::Object(props))])
+    }
+
+    /// A strip of world along +x: a brush and a monster every 512 units,
+    /// a light near the start, the switch entity (radii 1024 / 1280).
+    fn world(switch_type: &str) -> World {
+        let mut w = World::new();
+        for i in 0..12 {
+            w.add_brush(brush(&format!("b{i}"), 256.0 + 512.0 * i as f64, 0.0));
+        }
+        w.add_thing_record(&thing(
+            switch_type,
+            "Switch",
+            [9000.0, 0.0, 0.0],
+            &[("activation_radius", 1024.0.into()), ("deactivation_radius", 1280.0.into())],
+        ));
+        w.add_thing_record(&thing("playerstart", "Start", [100.0, 50.0, 0.0], &[]));
+        w.add_thing_record(&thing("light", "Lamp", [300.0, 50.0, 0.0], &[("radius", 100.0.into())]));
+        for i in 0..12 {
+            w.add_thing_record(&thing("monster", &format!("m{i}"), [300.0 + 512.0 * i as f64, 0.0, 10.0], &[]));
+        }
+        w.add_thing_record(&thing("logic_relay", "Relay", [8000.0, 0.0, 0.0], &[]));
+        w
+    }
+
+    fn hidden_brushes(w: &World) -> Vec<bool> {
+        w.brushes.records.iter().map(|b| b.get("hidden").is_some_and(Value::truthy)).collect()
+    }
+
+    fn prop<'a>(w: &'a World, name: &str, key: &str) -> Option<&'a Value> {
+        let r = (0..w.things.len()).find(|&r| &*w.things.names[r] == name).unwrap();
+        w.things.props[r].get(key)
+    }
+
+    #[test]
+    fn config_reads_each_field_with_its_own_default() {
+        assert_eq!(Config::from_props(&Map::new()), Config::default());
+        let c = Config::from_props(&obj(&[
+            ("enabled", "no".into()),
+            ("editor_streaming", "ON".into()),
+            ("terrain_fill", Value::Int(1)),
+            ("terrain_infinite", Value::Float(1.0)),
+            ("activation_radius", "4096".into()),
+            ("deactivation_radius", Value::Int(1000)),
+            ("sim_near_radius", "far".into()),
+            ("disk_streaming", Value::Null),
+        ]));
+        assert!(!c.enabled && c.editor_streaming && c.terrain_fill);
+        assert!(!c.terrain_infinite, "str(1.0) is '1.0', which is not a yes");
+        assert_eq!(c.activation_radius, 4096.0);
+        assert_eq!(c.deactivation_radius, 4096.0, "never inside the activation radius");
+        assert_eq!(c.sim_near_radius, 1024.0, "not a number: the default");
+        assert!(!c.disk_streaming);
+    }
+
+    #[test]
+    fn no_switch_entity_means_no_streaming() {
+        let mut w = World::new();
+        w.add_brush(brush("b", 0.0, 0.0));
+        w.add_thing_record(&thing("playerstart", "Start", [0.0; 3], &[]));
+        assert!(Config::of(&w).is_none());
+        assert!(edit_view(&w).is_none());
+        let before = fio_json::dumps_compact(&w.to_level());
+        let mut log = WriteLog::default();
+        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).is_none());
+        assert_eq!(fio_json::dumps_compact(&w.to_level()), before, "nothing was touched");
+        assert!(log.is_empty());
+    }
+
+    #[test]
+    fn a_switch_that_is_not_enabled_streams_nothing() {
+        let mut w = world("bigworld");
+        let h = w.things.handle(0);
+        w.set_thing_property(h, "enabled", Value::Bool(false));
+        assert!(edit_view(&w).is_none());
+        let mut log = WriteLog::default();
+        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).is_none());
+    }
+
+    #[test]
+    fn the_legacy_type_name_switches_streaming_on_too() {
+        for name in ["bigworld", "bigworldsettings", "BigWorld", "big_world_settings"] {
+            let mut w = world(name);
+            assert_eq!(switch_row(&w), Some(0), "{name}");
+            let mut log = WriteLog::default();
+            let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]);
+            assert!(s.is_some(), "{name}");
+            assert!(hidden_brushes(&w).iter().any(|&h| h), "{name}: far brushes are parked");
+        }
+    }
+
+    #[test]
+    fn play_parks_what_is_far_and_brings_in_what_the_player_nears() {
+        let mut w = world("bigworld");
+        let authored = fio_json::dumps_compact(&w.to_level());
+        let mut log = WriteLog::default();
+        let solver = GeoCache::new();
+        let mut s = Streaming::start(&mut w, &mut log, &solver, [100.0, 50.0, 0.0]).unwrap();
+        // Cells whose nearest edge is within 1024 of x=100: columns 0..=2
+        // (cell 2 starts at 1024: 924 away; cell 3 at 1536: 1436 away).
+        let h = hidden_brushes(&w);
+        assert_eq!(&h[..4], [false, false, false, true]);
+        assert!(h[4..].iter().all(|&x| x));
+        assert_eq!(prop(&w, "m0", "hidden"), Some(&Value::Bool(false)));
+        assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(0)), "NEAR");
+        assert_eq!(prop(&w, "m0", "bw_active"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "m5", "hidden"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "m5", "disabled"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "m5", SIM_TIER_KEY), Some(&Value::Int(3)), "DORMANT");
+        assert_eq!(prop(&w, "m5", PARKED_HIDDEN_KEY), Some(&Value::Bool(false)));
+        // Globals are never parked, wherever they stand; a light is hidden
+        // but not disabled.
+        assert_eq!(prop(&w, "Relay", "hidden"), None);
+        assert_eq!(prop(&w, "Relay", SIM_TIER_KEY), Some(&Value::Int(0)));
+        assert_eq!(prop(&w, "Lamp", "hidden"), Some(&Value::Bool(false)));
+        // The switch entity and the start are ordinary things in Play.
+        assert_eq!(prop(&w, "Switch", "hidden"), Some(&Value::Bool(true)));
+
+        // Within the cell: nothing is recomputed.
+        assert!(!s.tick(&mut w, &mut log, [400.0, 50.0, 0.0]));
+        // Into cell 1 (x = 600): cell 3 (starts 1536, 936 away) comes in.
+        assert!(s.tick(&mut w, &mut log, [600.0, 50.0, 0.0]));
+        assert_eq!(&hidden_brushes(&w)[..5], [false, false, false, false, true]);
+        assert_eq!(prop(&w, "m3", "hidden"), Some(&Value::Bool(false)));
+        assert_eq!(prop(&w, "m3", PARKED_HIDDEN_KEY), None);
+        // Back into cell 0 at x = 500: cell 3 is 1036 away, past the
+        // activation radius but inside the deactivation radius: kept.
+        s.tick(&mut w, &mut log, [500.0, 50.0, 0.0]);
+        assert!(!hidden_brushes(&w)[3], "hysteresis keeps the cell");
+        // Far along: the start's cells are dropped, the far end is live.
+        assert!(s.tick(&mut w, &mut log, [5000.0, 50.0, 0.0]));
+        let h = hidden_brushes(&w);
+        assert!(h[0] && h[1] && !h[9] && !h[10]);
+        assert_eq!(prop(&w, "m0", "disabled"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "Lamp", "hidden"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "Lamp", "disabled"), None);
+
+        // Stop: every record is as authored again.
+        log.restore(&mut w, StopPolicy::RestoreAuthored);
+        assert_eq!(fio_json::dumps_compact(&w.to_level()), authored);
+    }
+
+    #[test]
+    fn a_thing_that_walks_out_of_the_live_region_is_parked_on_the_next_crossing() {
+        let mut w = world("bigworld");
+        let mut log = WriteLog::default();
+        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
+        let m1 = (0..w.things.len()).find(|&r| &*w.things.names[r] == "m1").unwrap();
+        let h = w.things.handle(m1);
+        // m1 wanders far off, and m2 into the player's cell.
+        w.set_thing_pos(h, fio_math::DVec3::new(4000.0, 0.0, 0.0));
+        let m2 = w.things.handle(m1 + 1);
+        w.set_thing_pos(m2, fio_math::DVec3::new(200.0, 0.0, 0.0));
+        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)), "not until a crossing");
+        s.tick(&mut w, &mut log, [600.0, 50.0, 0.0]);
+        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(true)));
+        assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(3)));
+        assert_eq!(prop(&w, "m2", "hidden"), Some(&Value::Bool(false)));
+        assert_eq!(prop(&w, "m2", SIM_TIER_KEY), Some(&Value::Int(0)));
+    }
+
+    #[test]
+    fn the_editor_holds_only_what_is_resident_around_the_start_in_file_order() {
+        let w = world("bigworldsettings");
+        let (brushes, things) = resident_rows(&w, &GeoCache::new()).unwrap();
+        assert_eq!(brushes, [0, 1, 2]);
+        let names: Vec<&str> = things.iter().map(|&r| &*w.things.names[r]).collect();
+        // The switch, the start and globals are always held; the lamp and
+        // the monsters of the live cells with them; in file order.
+        assert_eq!(names, ["Switch", "Start", "Lamp", "m0", "m1", "m2", "Relay"]);
+        let view = edit_view(&w).unwrap();
+        assert_eq!((view.brushes.len(), view.things.len()), (3, 7));
+        assert_eq!(&*view.things.names[3], "m0");
+        // The window is authored records only: nothing is parked in it.
+        assert!(view.brushes.records.iter().all(|b| !b.contains_key("hidden")));
+    }
+
+    #[test]
+    fn tiers_have_hysteresis_on_the_way_out() {
+        let t = Tiers::new(1024.0, 2048.0);
+        let d = |x: f64| x * x;
+        assert_eq!(t.tier_for_distance_sq(d(1000.0), None), TIER_NEAR);
+        // Just past the near radius: NEAR is kept (1.125x on the way out),
+        // but a cell coming in from ACTIVE must reach the radius itself.
+        assert_eq!(t.tier_for_distance_sq(d(1100.0), Some(TIER_NEAR)), TIER_NEAR);
+        assert_eq!(t.tier_for_distance_sq(d(1100.0), Some(TIER_ACTIVE)), TIER_ACTIVE);
+        assert_eq!(t.tier_for_distance_sq(d(2100.0), Some(TIER_ACTIVE)), TIER_ACTIVE);
+        assert_eq!(t.tier_for_distance_sq(d(2100.0), Some(TIER_DISTANT)), TIER_DISTANT);
+        assert_eq!(t.tier_for_distance_sq(d(2400.0), None), TIER_DISTANT);
+        let t = Tiers::new(4096.0, 2048.0);
+        assert_eq!(t.near_radius, 2048.0, "clamped to the active radius");
+    }
+
+    #[test]
+    fn terrain_fill_asks_for_the_world_or_for_ever() {
+        let mut w = world("bigworld");
+        let h = w.things.handle(0);
+        let mut log = WriteLog::default();
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        assert_eq!(s.terrain_extent(), None);
+        log.restore(&mut w, StopPolicy::RestoreAuthored);
+        w.set_thing_property(h, "terrain_fill", Value::Bool(true));
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        // Cells 0..=17 in x (the switch at 9000), -1..=0 in z (the lamp's reach).
+        assert_eq!(s.terrain_extent(), Some([0.0, -512.0, 9216.0, 512.0]));
+        log.restore(&mut w, StopPolicy::RestoreAuthored);
+        w.set_thing_property(h, "terrain_infinite", Value::Bool(true));
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        assert_eq!(s.terrain_extent(), Some([-1.0e7, -1.0e7, 1.0e7, 1.0e7]));
+    }
+}
