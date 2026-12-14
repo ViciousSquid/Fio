@@ -944,7 +944,7 @@ mod tests {
         let placed = frame.get("model_base_matrix").unwrap().to_vec();
         let mut session = PlaySession::start(&mut w).unwrap();
         assert_eq!(session.rotations.items().len(), 1);
-        session.tick(&w, Default::default());
+        session.tick(&mut w, Default::default());
         let mut table = std::mem::take(&mut frame.entity_table);
         table.dirty = 0;
         table.begin_frame(&w, Some(&session));

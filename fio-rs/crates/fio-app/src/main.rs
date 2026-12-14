@@ -213,7 +213,7 @@ impl ApplicationHandler for App {
                         } else {
                             elapsed
                         };
-                        s.advance(&self.world, dt, held);
+                        s.advance(&mut self.world, dt, held);
                         camera_from_eye(&s.render_eye())
                     }
                     None => {
@@ -317,7 +317,7 @@ fn main() {
         };
         let mut worst = 0.0f64;
         for i in 0..n {
-            s.tick(&world, held);
+            s.tick(&mut world, held);
             worst = worst.max(s.penetration());
             if (i + 1) % 60 == 0 || i + 1 == n {
                 report(&s, "tick");

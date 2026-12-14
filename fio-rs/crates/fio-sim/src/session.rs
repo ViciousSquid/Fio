@@ -392,12 +392,6 @@ impl PlaySession {
         self.pending_actions.drain(..).collect()
     }
 
-    /// Consume exactly one tick of the current input latch, then run physics.
-    fn tick_pending_input(&mut self, world: &World) {
-        self.player_phase(world, true);
-        self.portals_phase(world);
-    }
-
     /// `portal_runtime.update(delta)`.
     fn portals_phase(&mut self, world: &World) {
         let scene = Scene {
@@ -466,6 +460,13 @@ impl PlaySession {
     /// written to the latch, then the tick consumes it.
     pub fn step(&mut self, world: &mut World, input: &TickInput) {
         self.input.feed(input);
+        self.run_tick(world);
+    }
+
+    /// One logic tick on the input currently latched: the whole gameplay
+    /// schedule of `_tick_play_mode`. Every entry point (`step`, `tick`,
+    /// `advance`) runs exactly this.
+    fn run_tick(&mut self, world: &mut World) {
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
         self.gameplay.head(parts!(self, world));
@@ -474,7 +475,6 @@ impl PlaySession {
         let free = self.gameplay.timers(parts!(self, world));
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
-        // (`tick` / `advance` take `&World` and do not run these systems.)
         {
             let mut cx = crate::cutscene::Cx {
                 world,
@@ -569,16 +569,17 @@ impl PlaySession {
     }
 
     /// One fixed tick with an explicit held-key state.
-    pub fn tick(&mut self, world: &World, held: Held) {
+    pub fn tick(&mut self, world: &mut World, held: Held) {
         self.input.set_keys(held.to_keys());
-        self.tick_pending_input(world);
+        self.run_tick(world);
+        self.step_monster_ai(world);
     }
 
     /// Advance by `elapsed` real seconds at a fixed 60 Hz; returns the
     /// number of ticks run. Frame rate never changes the trajectory: the
     /// same total time gives the same ticks. One-shot inputs are consumed by
     /// the first tick that runs, never replayed by catch-up ticks.
-    pub fn advance(&mut self, world: &World, elapsed: f64, held: Held) -> u32 {
+    pub fn advance(&mut self, world: &mut World, elapsed: f64, held: Held) -> u32 {
         self.input.set_keys(held.to_keys());
         self.accumulator += elapsed.max(0.0);
         let mut n = 0;
@@ -588,7 +589,8 @@ impl PlaySession {
                 break;
             }
             self.accumulator -= TICK_DT;
-            self.tick_pending_input(world);
+            self.run_tick(world);
+            self.step_monster_ai(world);
             n += 1;
         }
         n
@@ -763,10 +765,10 @@ mod tests {
         };
 
         for _ in 0..180 {
-            a.advance(&world_a, TICK_DT * 2.0, held);
+            a.advance(&mut world_a, TICK_DT * 2.0, held);
         }
         for _ in 0..360 {
-            b.advance(&world_b, TICK_DT, held);
+            b.advance(&mut world_b, TICK_DT, held);
         }
 
         assert_eq!(a.ticks, 360);
@@ -785,14 +787,14 @@ mod tests {
         let mut session = PlaySession::start(&mut world).unwrap();
         assert_eq!(
             session.advance(
-                &world,
+                &mut world,
                 TICK_DT * (MAX_TICKS_PER_FRAME as f64 + 2.0),
                 Held::default()
             ),
             MAX_TICKS_PER_FRAME
         );
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64);
-        assert_eq!(session.advance(&world, TICK_DT, Held::default()), 1);
+        assert_eq!(session.advance(&mut world, TICK_DT, Held::default()), 1);
         assert_eq!(session.ticks, MAX_TICKS_PER_FRAME as u64 + 1);
         session.stop(&mut world);
     }
@@ -807,7 +809,7 @@ mod tests {
         session.queue_use_key();
         session.queue_shot();
         session.queue_weapon_slot(2);
-        session.tick(&world, Held::default());
+        session.tick(&mut world, Held::default());
         assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
         assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
         let actions = session.drain_actions();
@@ -815,7 +817,7 @@ mod tests {
         assert!(actions[0].use_key && actions[0].shoot);
         assert_eq!(actions[0].weapon_slots, [2]);
 
-        session.tick(&world, Held::default());
+        session.tick(&mut world, Held::default());
         assert!((session.player.angle - (angle - 0.02)).abs() < 1e-12);
         assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
         assert!(session.drain_actions().is_empty());
