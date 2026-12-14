@@ -223,6 +223,10 @@ pub struct PlaySession {
     meshes: fio_physics::MeshWorld,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
+    /// World streaming, when the map has a `BigWorld` entity.
+    pub streaming: Option<crate::streaming::Streaming>,
+    /// The map's terrain as collision sees it (`world_runtime.terrain`).
+    pub terrain: Option<crate::terrain::Terrain>,
 }
 
 /// The session's fields the gameplay systems borrow for one phase.
@@ -303,6 +307,8 @@ impl PlaySession {
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
+            streaming: None,
+            terrain: crate::terrain::Terrain::from_level(world),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
@@ -330,6 +336,19 @@ impl PlaySession {
         }
         if std::mem::take(&mut s.gameplay.state.things_touched) {
             s.props.refresh_flags(world);
+        }
+        // `dispatch_play_start`: streaming parks the world and brings in
+        // the cells round the player, before `prepare_first_tick`.
+        let at = s.player.pos;
+        let at = [at.x as f64, at.y as f64, at.z as f64];
+        s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
+        if let Some(streaming) = s.streaming.as_ref() {
+            s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
+            // `_setup_terrain()`: the terrain filled over the streamed world.
+            if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut())
+            {
+                terrain.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
+            }
         }
         s.props.prepare(&s.grid);
         world.mode = Mode::Play;
@@ -435,7 +454,7 @@ impl PlaySession {
             movers: &self.movers,
             doors: &self.doors,
             runtime: &self.gameplay.state.movers,
-            terrain: None,
+            terrain: self.terrain.as_ref().map(|t| t as _),
             solver: &self.solver,
             gravity: None,
             zero_g: false,
@@ -511,6 +530,15 @@ impl PlaySession {
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
             self.monsters.combat.apply_player_damage(damage as f64);
+        }
+        // The streaming tick (`plugins.tick`: after triggers, before the portals).
+        if let Some(streaming) = self.streaming.as_mut() {
+            let at = self.player.pos;
+            let at = [at.x as f64, at.y as f64, at.z as f64];
+            if streaming.tick(world, &mut self.write_log, at) {
+                self.grid
+                    .sync(world, &self.gameplay.state.movers, &self.solver);
+            }
         }
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         self.portals_phase(world);

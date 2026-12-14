@@ -1,9 +1,13 @@
-//! The entity classes of the plugins shipped with Fio (`plugins/bigworld`,
-//! `plugins/deathmatch`, `plugins/tidy`), registered the way their
+//! The entity classes of the plugins shipped with Fio
+//! (`plugins/deathmatch`, `plugins/tidy`), registered the way their
 //! `register(api)` does (`api.register_entity(cls)` under the plugin's
 //! `category`). They are not in [`Registry::core`]: a map naming one of their
 //! types loads as an UnresolvedThing unless the plugin is registered, exactly
 //! as in the editor without the plugin.
+//!
+//! `plugins/bigworld` is not here: world streaming is a core system of this
+//! engine and its switch entity, `BigWorld`, a core class
+//! ([`crate::core_types::streaming_switch_class`]).
 
 use crate::class::{Ctor, EntityClass, Registry, ThingError};
 use crate::core_types::{b, f, fv, i, s};
@@ -11,38 +15,6 @@ use fio_json::{Map, Value};
 
 fn m(pairs: Vec<(&str, Value)>) -> Map {
     pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
-}
-
-/// `plugins/bigworld`: BigWorldSettings (category "Big World").
-pub fn bigworld_classes() -> Vec<EntityClass> {
-    let defaults = m(vec![
-        // plugins.bigworld.config.FIELDS
-        ("enabled", b(true)),
-        ("editor_streaming", b(true)),
-        ("activation_radius", f(2048.0)),
-        ("deactivation_radius", f(2304.0)),
-        ("sim_near_radius", f(1024.0)),
-        ("show_cell_debug", b(false)),
-        ("terrain_fill", b(false)),
-        ("terrain_infinite", b(false)),
-        ("terrain_stream_radius", f(0.0)),
-        ("terrain_stream", b(false)),
-        ("disk_streaming", b(false)),
-        ("render_mode", s("billboard")),
-        ("sprite_path", s("plugins/bigworld/assets/bigworldsettings.png")),
-        ("sprite_size", fv(&[64.0, 64.0])),
-    ]);
-    let mut c = EntityClass::declarative("BigWorldSettings", "Thing", None, defaults).placeable(Some("Big World"));
-    // setdefault("type", TYPE): a no-op after Thing's own default.
-    c.declared = {
-        let mut d = Map::new();
-        d.insert("type", s("bigworldsettings"));
-        for (k, v) in c.declared.iter() {
-            d.insert(k.clone(), v.clone());
-        }
-        d
-    };
-    vec![c]
 }
 
 fn deathmatch_settings_init(c: &mut Ctor<'_>) {
@@ -163,9 +135,9 @@ pub fn tidy_classes() -> Vec<EntityClass> {
     ]
 }
 
-/// Register every shipped plugin's classes (bigworld, deathmatch, tidy).
+/// Register every shipped plugin's classes (deathmatch, tidy).
 pub fn register_shipped_plugins(r: &mut Registry) -> Result<(), ThingError> {
-    for c in bigworld_classes().into_iter().chain(deathmatch_classes()).chain(tidy_classes()) {
+    for c in deathmatch_classes().into_iter().chain(tidy_classes()) {
         r.register(c)?;
     }
     Ok(())

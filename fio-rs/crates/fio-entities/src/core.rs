@@ -59,6 +59,60 @@ pub(crate) fn iv(xs: &[i64]) -> Value {
     Value::Array(xs.iter().map(|x| i(*x)).collect())
 }
 
+/// The entity that switches world streaming on for a map, and the type
+/// Python saves it under (its plugin class `BigWorldSettings`).
+pub const STREAMING_SWITCH: &str = "BigWorld";
+pub const STREAMING_SWITCH_TOKEN: &str = "bigworld";
+pub const LEGACY_STREAMING_SWITCH_TOKEN: &str = "bigworldsettings";
+/// The palette category it is placed from (the plugin's `category`).
+pub const STREAMING_CATEGORY: &str = "Big World";
+
+/// `BigWorld`: the map's streaming switch and configuration.
+///
+/// Python ships this as a plugin class, `plugins/bigworld/entities.py::
+/// BigWorldSettings` (fields: `plugins/bigworld/config.py::FIELDS`, in
+/// order, then the sprite). Here streaming is a core system, so the class
+/// is core, and it is named for what it is. **This is the one deliberate
+/// difference from Python's serialised form**: a record saved as
+/// `"type": "bigworldsettings"` loads as this class and its type is
+/// migrated to `"bigworld"` ([`Registry::from_dict`]); it is saved as
+/// `"bigworld"`. Fields, defaults and their order are Python's.
+///
+/// [`Registry::from_dict`]: crate::class::Registry::from_dict
+pub fn streaming_switch_class() -> EntityClass {
+    let defaults: Map = [
+        // plugins.bigworld.config.FIELDS
+        ("enabled", b(true)),
+        ("editor_streaming", b(true)),
+        ("activation_radius", f(2048.0)),
+        ("deactivation_radius", f(2304.0)),
+        ("sim_near_radius", f(1024.0)),
+        ("show_cell_debug", b(false)),
+        ("terrain_fill", b(false)),
+        ("terrain_infinite", b(false)),
+        ("terrain_stream_radius", f(0.0)),
+        ("terrain_stream", b(false)),
+        ("disk_streaming", b(false)),
+        ("render_mode", s("billboard")),
+        ("sprite_path", s("plugins/bigworld/assets/bigworldsettings.png")),
+        ("sprite_size", fv(&[64.0, 64.0])),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    let mut c = EntityClass::declarative(STREAMING_SWITCH, "Thing", None, defaults).placeable(Some(STREAMING_CATEGORY));
+    // setdefault("type", TYPE): a no-op after Thing's own default.
+    c.declared = {
+        let mut d = Map::new();
+        d.insert("type", s(STREAMING_SWITCH_TOKEN));
+        for (k, v) in c.declared.iter() {
+            d.insert(k.clone(), v.clone());
+        }
+        d
+    };
+    c
+}
+
 /// Every core class in `find_subclasses(Thing)` order.
 pub(crate) fn core_classes() -> Vec<EntityClass> {
     let t = "Thing";

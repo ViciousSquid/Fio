@@ -58,6 +58,35 @@ fn normalize_project_paths(value: &mut Value) {
     }
 }
 
+/// The one deliberate difference from Python's serialised form: its plugin
+/// class `BigWorldSettings` (type `bigworldsettings`) is this engine's core
+/// `BigWorld` (type `bigworld`) -- see
+/// `fio_entities::core_types::streaming_switch_class`. Python's expected
+/// record is renamed to match: the record's and the properties' `type`,
+/// and, with `fresh`, the name a new entity is given from its class name
+/// (`BigWorldSettings_1` -> `BigWorld_1`). Nothing else is touched.
+fn rename_streaming_switch(want: &mut Value, fresh: bool) {
+    let Some(rec) = want.as_object_mut() else {
+        return;
+    };
+    if rec.get("type").and_then(Value::as_str) != Some("bigworldsettings") {
+        return;
+    }
+    rec.insert("type", "bigworld".into());
+    if let Some(props) = rec.get_mut("properties").and_then(Value::as_object_mut) {
+        if props.get("type").and_then(Value::as_str) == Some("bigworldsettings") {
+            props.insert("type", "bigworld".into());
+        }
+        if fresh {
+            if let Some(Value::Str(name)) = props.get_mut("name") {
+                if let Some(n) = name.strip_prefix("BigWorldSettings_") {
+                    *name = format!("BigWorld_{n}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn map_round_trips_match_python() {
     let dir = fixtures().join("maps");
@@ -90,6 +119,7 @@ fn map_round_trips_match_python() {
                 Ok(None) => Value::Null,
                 Err(err) => Value::Str(format!("error: {err}")),
             };
+            rename_streaming_switch(&mut want, false);
             normalize_project_paths(&mut want);
             normalize_project_paths(&mut got);
             compared += 1;
@@ -124,6 +154,12 @@ fn fresh_defaults_match_python() {
     for (class, want) in fixture.as_object().unwrap().iter() {
         let mut cx = EntityContext::deterministic();
         let mut want = want.clone();
+        rename_streaming_switch(&mut want, true);
+        let class = if class == "BigWorldSettings" {
+            "BigWorld"
+        } else {
+            class.as_str()
+        };
         let mut got = registry
             .construct(class, None, None, &mut cx)
             .unwrap()

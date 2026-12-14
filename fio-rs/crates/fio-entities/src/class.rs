@@ -365,6 +365,10 @@ impl Registry {
             .iter()
             .map(|(c, names)| (c.to_string(), names.iter().map(|s| s.to_string()).collect()))
             .collect();
+        // World streaming's switch entity: core here (Python registers it
+        // from a plugin, after the core classes -- the same place in
+        // `ENTITY_TYPES` and `ENTITY_CATEGORIES`).
+        r.register(crate::core_types::streaming_switch_class()).expect("BigWorld registers");
         r
     }
 
@@ -576,6 +580,14 @@ impl Registry {
         if legacy_model {
             props = legacy_model_properties(&props);
             token = "prop".into();
+        }
+        // A streaming switch saved by Python (`BigWorldSettings`) is this
+        // engine's `BigWorld`: the record's type is migrated, in place.
+        if token == crate::core_types::LEGACY_STREAMING_SWITCH_TOKEN {
+            token = crate::core_types::STREAMING_SWITCH_TOKEN.into();
+            if let Some(t) = props.get_mut("type") {
+                *t = crate::core_types::STREAMING_SWITCH_TOKEN.into();
+            }
         }
         let matched = self.resolve_token(&token).or_else(|| if ty == "thing" { Some(self.classes[0].clone()) } else { None });
         let Some(class) = matched else {

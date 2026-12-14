@@ -28,3 +28,5 @@ pub mod sha256;
 pub mod writes;
 
 pub use session::{Eye, Held, PlaySession, Start, TICK_DT, TICK_HZ};
+pub mod streaming;
+pub mod terrain;
