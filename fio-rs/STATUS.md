@@ -908,6 +908,30 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   keys skipped, one undo step. Test:
   `a_logic_states_table_writes_back_as_python_does`; checked under Xvfb
   (Add Key, value edit, Remove Selected).
+- **Prop**: Python's dedicated Prop page in place of flat rows (as
+  Python, no primary rows). General: Representation (Model / Sprite;
+  Model with no mesh takes the whole Oil Barrel preset, Sprite restores
+  its sprite, a collectible's own, at 32 x 32), Presets (Oil Barrel, Ball,
+  or the model's file name) with Browse... over `assets/models` (*.obj,
+  *.glb; a model's settings come with it, `model_settings`), the Oil
+  Barrel's Variant, Scale and Rotation as three bare boxes (typing one
+  changes only that element on the rest of a selection, as
+  `update_object_prop(component=)`), Tint, Sprite Path ("...") and Sprite
+  Size, and the I/O note. A Collision tab (Off / AABB / Mesh / Simplified,
+  one undo step) for a plain Prop, and an Animation tab while it shows a
+  model: Rotate, Mode, Axis, Speed, Swing arc or Turn angle, Ease,
+  Rotating at start, greyed until Rotate is ticked, with the physics
+  warning. `update_object_prop`'s rules come with it: a Prop's physics is
+  not a setting, a plain Prop takes no physics setting (the Ball on a
+  plain Prop is its look only), a prop_physics always collides as
+  Simplified and its mass goes with its scale (`rescale_mass`). Tests:
+  `a_props_representation_collision_and_model_follow_python`,
+  `models_bring_their_settings_as_python_lists_them`,
+  `a_physics_props_mass_goes_with_its_volume`; checked under Xvfb on
+  DevTest (tabs, Rotate and Mode, Sprite then one Ctrl+Z). Not yet: GUI
+  Screen (no `gui_models`), the Collision tab's Show, status line and
+  Edit / Save / Discard (`collision_edit`), the Rotate Preview, and a
+  prop_physics' own groups below.
 - **One "Properties".** An entity's first tab is titled General, not
   Python's "Properties", so the dock's name never shows twice (by
   decision; a brush's first tab was already General).
@@ -918,8 +942,8 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   button, the I/O tab; Brush 0's General tab, Trigger on (Trigger and I/O
   tabs appear), Ctrl+Z.
 - **Not yet ported.**
-  - Python's dedicated groups still to come: the Prop representation,
-    collection and physics groups; the monster's sight preview
+  - Python's dedicated groups still to come: the prop_physics Interaction,
+    Collection, Explosive and Physics groups; the monster's sight preview
     and Customise Sprites, the path node's radius toggle button and the
     Shake's Test.
   - The I/O connection editor; Mover and Door preview buttons; the door's
@@ -935,7 +959,10 @@ A port of Python's Debug Console (`editor/debug_console.py`) and its
 commands (`editor/console_commands.py`), slice 1.
 
 - **Where it is.** The Properties dock has Python's two tabs, "Properties" and
-  "Debug Console" (selected tab orange). The console has "Filter:" with
+  "Debug Console" (selected tab orange), standing vertically down the dock's
+  left edge and reading bottom to top (`qt::vertical_tab_bar`; by decision,
+  approved: Python's run across the top). Every tab is sized for its bold
+  title, so none moves when another is chosen. The console has "Filter:" with
   "All" and the 14 categories, Clear (the message count in its tooltip), the
   log, and the command line ("Enter Command (or type help)").
   - The log uses Python's background (#1a1a1a) and the Fio Mono font, now

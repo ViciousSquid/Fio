@@ -51,12 +51,18 @@ pub(crate) struct FormState {
     pub kv_row: Option<usize>,
     /// "Refresh Live Values" asked for the page again.
     pub refresh: bool,
+    /// Sections folded shut, by title.
+    pub collapsed: std::collections::HashSet<&'static str>,
+    /// One component of a list was typed (`update_object_prop(component=)`):
+    /// the rest of the selection takes just that element.
+    pub component: Option<(&'static str, usize)>,
 }
 
 /// One drawable row, or a group, after `When` / `Enabled` are resolved.
 enum Item<'a> {
     Row(&'a Field, bool),
     Group(&'a Field, bool),
+    Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
     Wide(bool),
 }
@@ -72,6 +78,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Enabled { cond, fields } => flatten(fields, b, enabled && cond.holds(b), out),
             Field::Rows(fields) => flatten(fields, b, enabled, out),
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
+            Field::Section { .. } => out.push(Item::Section(f, enabled)),
             Field::KeyValue => out.push(Item::Wide(enabled)),
             _ => out.push(Item::Row(f, enabled)),
         }
@@ -111,11 +118,31 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                     });
                 });
             }
+            Item::Section(Field::Section { title, fields }, enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                let mut rows = Vec::new();
+                flatten(fields, &snapshot, enabled, &mut rows);
+                let open = !st.collapsed.contains(title);
+                ui.add_space(4.0);
+                if crate::props_ui::disclosure(ui, &format!("{title} ({})", rows.len()), open).clicked() {
+                    if open {
+                        st.collapsed.insert(title);
+                    } else {
+                        st.collapsed.remove(title);
+                    }
+                }
+                if open {
+                    let inner_salt = format!("{salt}/{title}");
+                    ui.indent(("section", title), |ui| {
+                        ui.add_enabled_ui(enabled, |ui| refused.extend(draw(ui, &inner_salt, fields, b, st)));
+                    });
+                }
+            }
             Item::Wide(enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
             }
-            Item::Group(..) => {}
+            Item::Group(..) | Item::Section(..) => {}
         }
     }
     flush(ui, &mut run, b, st, &mut refused, &mut n);
@@ -946,7 +973,157 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             ui.add_enabled(enabled, egui::Label::new(text));
             ui.label("");
         }
-        Field::Group { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
+        Field::Hint(text) | Field::Warn(text) => {
+            ui.label("");
+            let (colour, italic) =
+                if matches!(f, Field::Hint(_)) { (egui::Color32::from_rgb(0x88, 0xaa, 0xff), true) } else { (egui::Color32::from_rgb(0xff, 0xac, 0x1c), false) };
+            let mut t = egui::RichText::new(text).color(colour);
+            if italic {
+                t = t.italics();
+            }
+            ui.scope(|ui| {
+                ui.set_max_width(wide);
+                ui.add_enabled(enabled, egui::Label::new(t).wrap());
+            });
+        }
+        Field::Representation => {
+            label_cell(ui, "Representation", enabled);
+            let mut idx = forms::is_billboard(b) as usize;
+            let t = "Model renders the Prop as its 3D model. Sprite renders it as a camera-facing 2D sprite.";
+            if combo_tip(ui, "representation", 120.0, &mut idx, &["Model", "Sprite"], enabled, t) && idx != forms::is_billboard(b) as usize {
+                forms::set_representation(b, idx == 0);
+            }
+        }
+        Field::ModelPreset => {
+            label_cell(ui, "Presets", enabled);
+            let current = forms::text_of(b, "model_path", "");
+            let (names, at) = forms::model_presets(&current);
+            let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+            let mut idx = at;
+            let shown = if current.is_empty() { fio_entities::prop::DEFAULT_MODEL_PATH.to_string() } else { current.clone() };
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 96.0).clamp(140.0, 260.0);
+                if combo_tip(ui, "model-preset", w, &mut idx, &labels, enabled, &shown) && idx < fio_entities::prop::MODEL_PRESETS.len() {
+                    forms::choose_model(b, fio_entities::prop::MODEL_PRESETS[idx].1);
+                }
+                let browse = ui.add_enabled(enabled, egui::Button::new("Browse...")).on_hover_text("Load another model (.obj or .glb)");
+                if browse.clicked() || !st.assets.contains_key("model_path") {
+                    st.assets.insert("model_path", forms::asset_files(&st.root, "assets/models", &["obj", "glb"]));
+                }
+                let mut chosen = None;
+                let files = &st.assets["model_path"];
+                egui::Popup::menu(&browse).id(ui.make_persistent_id("model-browse")).show(|ui| {
+                    if files.is_empty() {
+                        ui.label("No models under assets/models");
+                    }
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for f in files {
+                            if ui.selectable_label(*f == current, f.strip_prefix("assets/models/").unwrap_or(f)).clicked() {
+                                chosen = Some(f.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                if let Some(path) = chosen {
+                    forms::choose_model(b, &path);
+                }
+            });
+        }
+        Field::BarrelVariant => {
+            use fio_entities::prop::{oil_barrel_variant, OIL_BARREL_VARIANTS};
+            label_cell(ui, "Variant", enabled);
+            let current = oil_barrel_variant(&forms::text_of(b, "model_path", "")).unwrap_or("None");
+            let mut idx = OIL_BARREL_VARIANTS.iter().position(|(n, _)| *n == current).unwrap_or(0);
+            let labels: Vec<&str> = OIL_BARREL_VARIANTS.iter().map(|(n, _)| *n).collect();
+            let t = "Which Oil Barrel: the standard drum, or the grey one.";
+            if combo_tip(ui, "barrel-variant", 120.0, &mut idx, &labels, enabled, t) && labels[idx] != current {
+                put(st.thing, b, "model_path", Value::Str(OIL_BARREL_VARIANTS[idx].1.into()), refused);
+            }
+        }
+        Field::Vector { key, label } => {
+            label_cell(ui, label, enabled);
+            let own = match b.get(key) {
+                Some(Value::Array(a)) if a.len() == 3 => a.clone(),
+                _ => vec![Value::Int(0); 3],
+            };
+            let mut done = None;
+            ui.horizontal(|ui| {
+                for (i, v) in own.iter().enumerate() {
+                    if text_field(ui, st, format!("{key}#{i}"), || py_str(v), 50.0, "", enabled, "").is_some() {
+                        done = Some(i);
+                    }
+                }
+            });
+            if let Some(i) = done {
+                let typed = st.bufs.get(&format!("{key}#{i}")).and_then(|t| t.trim().parse::<f64>().ok());
+                if let Some(x) = typed.filter(|x| Value::Float(*x) != own[i]) {
+                    let mut out = own;
+                    out[i] = Value::Float(x);
+                    put(st.thing, b, key, Value::Array(out), refused);
+                    st.component = Some((key, i));
+                }
+            }
+        }
+        Field::SpriteSize => {
+            label_cell(ui, "Sprite Size", enabled);
+            let size = forms::sprite_size(b);
+            ui.horizontal(|ui| {
+                for (i, v) in size.iter().enumerate() {
+                    let mut x = v.clamp(1.0, 4096.0);
+                    if ui.add_enabled(enabled, egui::DragValue::new(&mut x).range(1.0..=4096.0).speed(0.25).fixed_decimals(1)).changed() {
+                        forms::set_sprite_size(b, i, (x * 10.0).round() / 10.0);
+                    }
+                }
+            });
+        }
+        Field::File { key, label, dir, exts } => {
+            label_cell(ui, label, enabled);
+            let current = forms::text_of(b, key, "");
+            ui.horizontal(|ui| {
+                let mut shown = current.as_str();
+                let w = (ui.available_width() - 44.0).max(120.0);
+                ui.add_enabled(enabled, egui::TextEdit::singleline(&mut shown).desired_width(w));
+                let browse = ui.add_enabled(enabled, egui::Button::new("...").min_size(vec2(30.0, 0.0)));
+                if browse.clicked() || !st.assets.contains_key(key) {
+                    st.assets.insert(key, forms::asset_files(&st.root, dir, exts));
+                }
+                let files = &st.assets[key];
+                let mut chosen = None;
+                egui::Popup::menu(&browse).id(ui.make_persistent_id(("file", key))).show(|ui| {
+                    if files.is_empty() {
+                        ui.label(format!("No pictures under {dir}"));
+                    }
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for f in files {
+                            if ui.selectable_label(*f == current, f.as_str()).clicked() {
+                                chosen = Some(f.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                if let Some(v) = chosen {
+                    put(st.thing, b, key, Value::Str(v), refused);
+                }
+            });
+        }
+        Field::PropCollision => {
+            label_cell(ui, "Collision", enabled);
+            let current = forms::prop_collision_label(b);
+            let labels: Vec<&str> = forms::PROP_COLLISION_CHOICES.iter().map(|(l, _)| *l).collect();
+            let mut idx = labels.iter().position(|l| *l == current).unwrap_or(0);
+            let t = "Off: nothing collides with it; the player walks through.\n\
+                     AABB: it collides as a box around its model. Cheap.\n\
+                     Mesh: it collides as its model's actual shape. Costs more, in proportion to the model's triangles.\n\
+                     Simplified: it collides as a few convex pieces fitted to its model -- its collision file's, else generated. \
+                     Cheap and close; the default for new models (settings.ini simplified_collision).\n\
+                     A Prop shown as a sprite has no model, so does not collide.";
+            if combo_tip(ui, "prop-collision", 130.0, &mut idx, &labels, enabled, t) && labels[idx] != current {
+                forms::set_prop_collision(b, labels[idx]);
+            }
+        }
+        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
     }
 }
 

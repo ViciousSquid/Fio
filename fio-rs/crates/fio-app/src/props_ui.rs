@@ -65,6 +65,9 @@ pub(crate) struct Page {
     other: Vec<Row>,
     other_open: bool,
     io: Vec<String>,
+    /// An entity's own tabs after General (a Prop's Collision, Animation),
+    /// with their fields.
+    thing_tabs: Vec<(&'static str, &'static [fio_app::forms::Field])>,
     /// The tab to show when the page is next built (a kind just made).
     next_tab: Option<&'static str>,
 }
@@ -72,6 +75,9 @@ pub(crate) struct Page {
 /// What the page's controls asked for this frame.
 enum Edit {
     Prop(String, Value),
+    /// Element `.1` of list `.0`, typed: the object gets the whole list
+    /// `.2`; the rest of the selection only that element.
+    Component(String, usize, Value),
     Record(String, Map, Option<&'static str>),
     Refused(String),
 }
@@ -109,6 +115,12 @@ impl App {
                 }
                 for l in &self.page.io {
                     ui.label(egui::RichText::new(l).monospace());
+                }
+            }
+            (ObjectRef::Thing(_), _) if self.page.thing_tabs.iter().any(|(t, _)| *t == tab) => {
+                let fields = self.page.thing_tabs.iter().find(|(t, _)| *t == tab).map(|(_, f)| *f).unwrap_or(&[]);
+                if let Some(p) = self.page.brush.as_mut() {
+                    crate::forms_ui::draw(ui, tab, fields, p, &mut self.page.form);
                 }
             }
             _ => {
@@ -188,10 +200,17 @@ impl App {
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
-                    edits.push(changes(base, w));
+                    let mut e = changes(base, w);
+                    if let (Edit::Prop(key, value), Some((k, i))) = (&e, self.page.form.component) {
+                        if key == k {
+                            e = Edit::Component(key.clone(), i, value.clone());
+                        }
+                    }
+                    edits.push(e);
                     self.page.base = Some(w.clone());
                 }
             }
+            self.page.form.component = None;
         }
         self.apply_edits(o, edits);
     }
@@ -252,13 +271,21 @@ impl App {
                 // Python titles this tab "Properties", the dock's own name: never twice.
                 page.tabs.push("General");
                 let class = props::class_of(&kind);
-                let mut rows = props::thing_rows(&kind, p, Some(props::primary_properties(&kind)));
+                // A Prop's dedicated rows stand for its serialized fields:
+                // none of them is listed flat.
+                let mut rows = if matches!(class, props::Class::Prop | props::Class::PropPhysics) {
+                    Vec::new()
+                } else {
+                    props::thing_rows(&kind, p, Some(props::primary_properties(&kind)))
+                };
                 // Drawn above the rows (the Monster Type and Variant pair ...).
                 let before = fio_app::forms::thing_before(&kind);
                 let mut above = Vec::new();
                 fio_app::forms::keys_of(before, &mut above);
                 rows.retain(|r| !above.contains(&r.key()));
                 page.rows.push(("General", rows));
+                page.thing_tabs = fio_app::forms::thing_tabs(&kind, p);
+                page.tabs.extend(page.thing_tabs.iter().map(|(t, _)| *t));
                 // The working copy the class's fields edit.
                 page.form.thing = true;
                 page.form.own_name = page.name.clone();
@@ -287,6 +314,10 @@ impl App {
                 if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
+                    fio_app::forms::keys_of(before, &mut grouped);
+                    for (_, fields) in &page.thing_tabs {
+                        fio_app::forms::keys_of(fields, &mut grouped);
+                    }
                     page.other = props::other_rows(&kind, p);
                     page.other.retain(|r| !grouped.contains(&r.key()));
                 }
@@ -517,6 +548,40 @@ impl App {
                         _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
                     }
                 }
+                Edit::Component(key, i, value) => {
+                    let mut cmds = Vec::new();
+                    let w = &self.ed.world;
+                    let own = |t: ObjectRef| match t {
+                        ObjectRef::Brush(h) => w.brushes.row(h).and_then(|r| w.brushes.records[r].get(&key).cloned()),
+                        ObjectRef::Thing(h) => w.things.row(h).and_then(|r| w.things.props[r].get(&key).cloned()),
+                    };
+                    let mut targets = vec![(o, value.clone())];
+                    let element = value.as_array().and_then(|a| a.get(i)).cloned();
+                    for t in props::shared_targets(w, &self.ed.selection, o, &key) {
+                        // Their own list, with just that element.
+                        if let (Some(Value::Array(mut a)), Some(e)) = (own(t), element.clone()) {
+                            if i < a.len() {
+                                a[i] = e;
+                                targets.push((t, Value::Array(a)));
+                            }
+                        }
+                    }
+                    for (t, v) in targets {
+                        if own(t).as_ref() == Some(&v) {
+                            continue;
+                        }
+                        let key = key.clone();
+                        cmds.push(match t {
+                            ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value: v },
+                            ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value: v },
+                        });
+                    }
+                    match cmds.len() {
+                        0 => {}
+                        1 => self.cmds.push(cmds.pop().unwrap()),
+                        _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
+                    }
+                }
                 Edit::Record(label, record, to) => match o {
                     ObjectRef::Brush(brush) => {
                         self.cmds.push(Command::SetBrushRecord { brush, label, record });
@@ -651,7 +716,7 @@ pub(crate) fn group_in(ui: &mut egui::Ui, title: &str, colour: Color32, body: im
 
 /// A collapsible section's header: a triangle (right closed, down open)
 /// and the title, in orange.
-fn disclosure(ui: &mut egui::Ui, title: &str, open: bool) -> egui::Response {
+pub(crate) fn disclosure(ui: &mut egui::Ui, title: &str, open: bool) -> egui::Response {
     let f = crate::qt::bold(ui);
     let tw = crate::qt::text_width(ui, title, &f);
     let (r, resp) = ui.allocate_exact_size(vec2(16.0 + tw, 22.0), Sense::click());

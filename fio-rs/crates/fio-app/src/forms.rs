@@ -27,6 +27,8 @@ pub enum Cond {
     Off(&'static str, bool),
     /// The actor filter `key` (default `default`) lacks `actor`.
     Lacks(&'static str, &'static [&'static str], &'static str),
+    /// The model is an Oil Barrel (`oil_barrel_variant(model_path)`).
+    OilBarrel,
 }
 
 impl Cond {
@@ -37,6 +39,7 @@ impl Cond {
             Cond::On(k, d) => flag(b, k, d),
             Cond::Off(k, d) => !flag(b, k, d),
             Cond::Lacks(k, d, a) => !actors(b, k, d).contains(&a),
+            Cond::OilBarrel => fio_entities::prop::oil_barrel_variant(&text_of(b, "model_path", "")).is_some(),
         }
     }
 }
@@ -176,6 +179,33 @@ pub enum Field {
     Shimmer,
     /// A plain line of text.
     Note(&'static str),
+    /// A pointer elsewhere, blue and italic across the field column
+    /// (`color: #88AAFF; font-style: italic`).
+    Hint(&'static str),
+    /// A warning across the field column, orange (`color: #FFAC1C`).
+    Warn(&'static str),
+    /// A collapsible section (`CollapsibleSection(title, expanded=True,
+    /// count=rows)`).
+    Section { title: &'static str, fields: &'static [Field] },
+    /// A Prop's Representation: Model or Sprite (`render_mode` "model" or
+    /// "billboard"), with what switching brings (`set_representation`).
+    Representation,
+    /// A Prop's Presets: the built-in models by name (another model by its
+    /// file name) and Browse... (`add_model_path_widget`).
+    ModelPreset,
+    /// The Oil Barrel's Variant, shown for an Oil Barrel only.
+    BarrelVariant,
+    /// Three bare boxes (`add_vector3_widget`): typing one changes only
+    /// that component on the rest of a selection.
+    Vector { key: &'static str, label: &'static str },
+    /// A sprite's width and height, 1 to 4096 (`sprite_size`).
+    SpriteSize,
+    /// A read-only path and "..." listing `dir`'s pictures; stored from the
+    /// Fio root.
+    File { key: &'static str, label: &'static str, dir: &'static str, exts: &'static [&'static str] },
+    /// A plain Prop's Collision: Off, AABB, Mesh or Simplified, each a set
+    /// of keys (`PROP_COLLISION_CHOICES`).
+    PropCollision,
     /// `QGroupBox(title)` in `colour`.
     Group { title: &'static str, colour: [u8; 3], fields: &'static [Field] },
     /// Rows of another list, in place.
@@ -403,7 +433,26 @@ fn set_hurt(b: &mut Map, on: bool) {
 /// Set `key` on an entity's properties, with what Python's handler does
 /// besides.
 pub fn set_thing(p: &mut Map, key: &str, value: Value) {
+    use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE, PROP_TYPE};
+    let ty = p.get("type").and_then(Value::as_str).unwrap_or("");
+    let physics = ty == PROP_PHYSICS_TYPE;
+    // update_object_prop: whether a Prop has physics is what it is, not a
+    // setting, and a plain Prop is scenery (a preset bringing physics, the
+    // Ball, leaves it be).
+    if (ty == PROP_TYPE || physics) && (key == "physics_enabled" || (is_physics_setting(key) && !physics)) {
+        return;
+    }
     match key {
+        // A prop_physics always collides as its Simplified shape.
+        "collision_shape" if physics => {
+            p.insert(key, Value::Str(fio_entities::prop::PROP_PHYSICS_COLLISION_SHAPE.into()));
+        }
+        // Its mass goes with its volume.
+        "scale" if physics => {
+            let old = p.get("scale").cloned();
+            p.insert(key, value);
+            fio_entities::prop::rescale_mass(p, old.as_ref());
+        }
         // on_type_changed: the type's sprite size, no variant.
         "monster_type" => {
             let (w, h) = match value.as_str() {
@@ -1627,7 +1676,13 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::SkyImage => out.push("sky_image"),
             Field::SkyCycle => out.push("sky_cycle"),
             Field::Shimmer => out.extend(["shimmer", "shimmer_pulse", "color"]),
-            Field::Note(_) => {}
+            Field::Note(_) | Field::Hint(_) | Field::Warn(_) => {}
+            Field::Representation => out.extend(["render_mode"]),
+            Field::ModelPreset | Field::BarrelVariant => out.push("model_path"),
+            Field::Vector { key, .. } | Field::File { key, .. } => out.push(key),
+            Field::SpriteSize => out.push("sprite_size"),
+            Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
+            Field::Section { fields, .. } => keys_of(fields, out),
             Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) => {
                 keys_of(fields, out)
             }
@@ -2083,10 +2138,268 @@ pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> 
 
 /// The rows an entity's page draws above its primary properties (Python
 /// builds these before `_iterate_thing_properties`).
+/// `PROP_COLLISION_CHOICES`: a plain Prop's Collision, and the shape each
+/// saves (`None`: Off, `no_collision` alone).
+pub const PROP_COLLISION_CHOICES: [(&str, Option<&str>); 4] =
+    [("Off", None), ("AABB", Some("aabb")), ("Mesh", Some("mesh")), ("Simplified", Some("simple"))];
+
+/// `_prop_collision_label(props)`.
+pub fn prop_collision_label(p: &Map) -> &'static str {
+    if flag(p, "no_collision", false) {
+        return "Off";
+    }
+    match text_of(p, "collision_shape", "mesh").to_lowercase().as_str() {
+        "mesh" => "Mesh",
+        "simple" => "Simplified",
+        _ => "AABB",
+    }
+}
+
+/// `on_collision(label)`: the keys of that choice (one undo step).
+pub fn set_prop_collision(p: &mut Map, label: &str) {
+    let Some((_, shape)) = PROP_COLLISION_CHOICES.iter().find(|(l, _)| *l == label) else { return };
+    set_thing(p, "no_collision", Value::Bool(shape.is_none()));
+    if let Some(shape) = shape {
+        set_thing(p, "collision_shape", Value::Str((*shape).into()));
+    }
+}
+
+/// The Prop shows its sprite (`render_mode` "billboard").
+pub fn is_billboard(p: &Map) -> bool {
+    text_of(p, "render_mode", "model").to_lowercase() == "billboard"
+}
+
+/// `_shows_animation_tab`: a Prop showing a model.
+pub fn shows_animation_tab(p: &Map) -> bool {
+    text_of(p, "render_mode", "model").to_lowercase() == "model" && p.get("model_path").is_some_and(Value::truthy)
+}
+
+/// `set_representation(label)`: Model gives a Prop with no mesh the Oil
+/// Barrel (its whole preset); Sprite restores its resolved sprite (a
+/// collectible's own) at 32 x 32.
+pub fn set_representation(p: &mut Map, model: bool) {
+    use fio_entities::prop::{collect_sprite_path, model_settings, DEFAULT_MODEL_PATH, PICKUP_SPRITE};
+    set_thing(p, "render_mode", Value::Str(if model { "model" } else { "billboard" }.into()));
+    if model {
+        if !p.get("model_path").is_some_and(Value::truthy) {
+            for (k, v) in model_settings(DEFAULT_MODEL_PATH).unwrap_or_default() {
+                set_thing(p, k, v);
+            }
+        }
+    } else {
+        let sprite = if p.get("collect_enabled").is_some_and(Value::truthy) {
+            collect_sprite_path(p)
+        } else {
+            p.get("sprite_path").cloned().unwrap_or_else(|| Value::Str(PICKUP_SPRITE.into()))
+        };
+        set_thing(p, "sprite_path", sprite);
+        set_thing(p, "sprite_size", floats2([32.0, 32.0]));
+    }
+}
+
+fn floats2(v: [f64; 2]) -> Value {
+    Value::Array(v.iter().map(|x| Value::Float(*x)).collect())
+}
+
+/// `_on_prop_sprite_size_changed`: one of the two, as a float.
+pub fn set_sprite_size(p: &mut Map, index: usize, value: f64) {
+    let mut size = match p.get("sprite_size") {
+        Some(Value::Array(a)) if a.len() >= 2 => a.clone(),
+        _ => vec![Value::Float(32.0), Value::Float(32.0)],
+    };
+    size[index] = Value::Float(value);
+    set_thing(p, "sprite_size", Value::Array(size));
+}
+
+/// `sprite_size`'s two numbers as the spin boxes show them.
+pub fn sprite_size(p: &Map) -> [f64; 2] {
+    let num = |v: &Value| match v {
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(x) => Some(*x),
+        _ => None,
+    };
+    match p.get("sprite_size") {
+        Some(Value::Array(a)) if a.len() >= 2 => [num(&a[0]).unwrap_or(32.0), num(&a[1]).unwrap_or(32.0)],
+        _ => [32.0, 32.0],
+    }
+}
+
+/// `choose(model_path)`: the model and the settings it brings.
+pub fn choose_model(p: &mut Map, path: &str) {
+    let mut settings = fio_entities::prop::model_settings(path).unwrap_or_else(|| vec![("model_path", Value::Null)]);
+    for (k, v) in settings.iter_mut() {
+        if *k == "model_path" {
+            *v = Value::Str(path.into());
+        }
+    }
+    for (k, v) in settings {
+        set_thing(p, k, v);
+    }
+}
+
+/// The Presets list as it shows `model_path`: the presets, then the
+/// model's file name when it is none of them; and which is current.
+pub fn model_presets(model_path: &str) -> (Vec<String>, usize) {
+    use fio_entities::prop::{model_preset_name, MODEL_PRESETS};
+    let mut names: Vec<String> = MODEL_PRESETS.iter().map(|(n, _)| n.to_string()).collect();
+    let preset = if model_path.is_empty() { Some("Oil Barrel") } else { model_preset_name(model_path) };
+    let at = match preset {
+        Some(p) => names.iter().position(|n| n == p).unwrap_or(0),
+        None => {
+            let norm = model_path.replace('\\', "/");
+            names.push(norm.rsplit('/').next().unwrap_or(&norm).to_string());
+            names.len() - 1
+        }
+    };
+    (names, at)
+}
+
+/// A Prop's Properties rows (`_create_thing_properties_tab`): its
+/// Representation, then the model's rows or the sprite's.
+pub const PROP: &[Field] = &[
+    Field::Representation,
+    Field::When {
+        cond: Cond::Isnt("render_mode", "billboard", "model"),
+        fields: &[
+            Field::ModelPreset,
+            Field::When { cond: Cond::OilBarrel, fields: &[Field::BarrelVariant] },
+            Field::Vector { key: "scale", label: "Scale" },
+            Field::Vector { key: "rotation", label: "Rotation" },
+            Field::Tint { key: "tint", tip: "Multiplies the model's colour. White leaves it as it is." },
+        ],
+    },
+    Field::When {
+        cond: Cond::Is("render_mode", "billboard", "model"),
+        fields: &[
+            Field::File { key: "sprite_path", label: "Sprite Path", dir: "assets/sprites", exts: &["png", "jpg", "jpeg", "bmp"] },
+            Field::SpriteSize,
+        ],
+    },
+    Field::Hint("Use the I/O tab for advanced targeting"),
+];
+
+/// A plain Prop's Collision tab.
+pub const PROP_COLLISION: &[Field] = &[Field::Section { title: "Collision", fields: &[Field::PropCollision] }];
+
+/// `engine.model_rotate`'s limits.
+pub const MAX_ROTATE_SPEED: f64 = 36000.0;
+pub const MAX_ROTATE_ANGLE: f64 = 3600.0;
+pub const MAX_ROTATE_EASE: f64 = 60.0;
+
+const ROTATE_ANGLE_TIP: &str = "Swing: the whole arc it sweeps, centred on how it was placed. Turn to angle: how far it turns (negative: the other way).";
+
+const fn rotate_angle(label: &'static str) -> Field {
+    Field::Spin {
+        key: "rotate_angle",
+        label,
+        min: -MAX_ROTATE_ANGLE,
+        max: MAX_ROTATE_ANGLE,
+        step: 15.0,
+        decimals: 1,
+        suffix: " °",
+        default: 90.0,
+        store: Store::Float,
+        tip: ROTATE_ANGLE_TIP,
+    }
+}
+
+/// A model Prop's Animation tab: its Rotate (`_build_rotate_ui`).
+pub const ANIMATION: &[Field] = &[Field::Section {
+    title: "Rotate",
+    fields: &[
+        Field::Check {
+            key: "rotate_enabled",
+            label: "Rotate",
+            default: false,
+            invert: false,
+            tip: "The model rotates about one of its own axes in Play -- round and round, swinging back and forth, or turning to an angle -- from the start, or when an I/O input starts it.",
+        },
+        Field::When {
+            cond: Cond::On("physics_enabled", false),
+            fields: &[Field::Warn("Physics is on, so the physics simulation turns this model: Rotate does not run in Play.")],
+        },
+        Field::Enabled {
+            cond: Cond::On("rotate_enabled", false),
+            fields: &[
+                Field::Choice {
+                    key: "rotate_mode",
+                    label: "Mode",
+                    items: &[("continuous", "Continuous"), ("swing", "Swing"), ("turn", "Turn to angle")],
+                    default: "continuous",
+                    tip: "Continuous: round and round (a fan, a wheel, a reel).\nSwing: back and forth across Angle, centred on how it was placed (a CCTV camera, a sign, a pendulum).\nTurn to angle: turns by Angle and stops; again, it turns back (a valve, a lever, a hatch).",
+                },
+                Field::Choice {
+                    key: "rotate_axis",
+                    label: "Axis",
+                    items: &[("auto", "Auto (thinnest side)"), ("x", "X"), ("y", "Y"), ("z", "Z")],
+                    default: "auto",
+                    tip: "The model's own axis it rotates about. Auto: its thinnest side -- a reel's, a fan's, a wheel's or a valve's hub.",
+                },
+                Field::Spin {
+                    key: "rotate_speed",
+                    label: "Speed",
+                    min: -MAX_ROTATE_SPEED,
+                    max: MAX_ROTATE_SPEED,
+                    step: 15.0,
+                    decimals: 1,
+                    suffix: " °/s",
+                    default: 90.0,
+                    store: Store::Float,
+                    tip: "Degrees a second. Continuous: its full speed, negative turns the other way. Swing and Turn: how fast it moves.",
+                },
+                Field::When { cond: Cond::Is("rotate_mode", "swing", "continuous"), fields: &[rotate_angle("Swing arc")] },
+                Field::When { cond: Cond::Is("rotate_mode", "turn", "continuous"), fields: &[rotate_angle("Turn angle")] },
+                Field::When {
+                    cond: Cond::Isnt("rotate_mode", "turn", "continuous"),
+                    fields: &[Field::Spin {
+                        key: "rotate_ease",
+                        label: "Ease in / out",
+                        min: 0.0,
+                        max: MAX_ROTATE_EASE,
+                        step: 0.1,
+                        decimals: 2,
+                        suffix: " s",
+                        default: 0.6,
+                        store: Store::Float,
+                        tip: "Seconds to get up to speed when started and to come to rest when stopped. 0: at once. (Turn to angle always eases in and out.)",
+                    }],
+                },
+                Field::Check {
+                    key: "rotate_autostart",
+                    label: "Rotating at start",
+                    default: false,
+                    invert: false,
+                    tip: "Rotating from the moment Play starts (Turn to angle: already turned). Off, it waits for a StartRotate or ToggleRotate input.",
+                },
+                Field::Hint(
+                    "In Play, the I/O inputs StartRotate, StopRotate, ToggleRotate, ReverseRotate and SetRotateSpeed control it, and the outputs OnRotateStarted and OnRotateStopped fire as it starts and comes to rest.",
+                ),
+            ],
+        },
+    ],
+}];
+
+/// An entity's tabs after General, with their fields (a Prop's Collision
+/// and, showing a model, Animation).
+pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> {
+    use crate::props::{class_of, Class};
+    let mut tabs = Vec::new();
+    match class_of(kind) {
+        Class::Prop => tabs.push(("Collision", PROP_COLLISION)),
+        Class::PropPhysics => {}
+        _ => return tabs,
+    }
+    if shows_animation_tab(p) {
+        tabs.push(("Animation", ANIMATION));
+    }
+    tabs
+}
+
 pub fn thing_before(kind: &str) -> &'static [Field] {
     use crate::props::{class_of, token, Class};
     match class_of(kind) {
         Class::Monster => &[Field::MonsterType],
+        Class::Prop | Class::PropPhysics => PROP,
         Class::Light => LIGHT,
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
@@ -2392,5 +2705,43 @@ mod tests {
         assert_eq!(shown[1].1, "int");
         assert_eq!(unused_state_key(&["new_key".into(), "new_key_2".into()]), "new_key_3");
         assert_eq!(capacity(&Map::new()), MAX_PAIRS);
+    }
+
+    #[test]
+    fn a_props_representation_collision_and_model_follow_python() {
+        let s = |t: &str| Value::Str(t.into());
+        let mut p = map(&[("type", s("prop")), ("render_mode", s("billboard")), ("sprite_path", s("assets/sprites/pickup.png"))]);
+        // Model with no mesh: the whole Oil Barrel preset, physics left out.
+        set_representation(&mut p, true);
+        assert_eq!(p.get("render_mode"), Some(&s("model")));
+        assert_eq!(p.get("model_path"), Some(&s("assets/models/Oil_Drum.obj")));
+        assert_eq!(p.get("collision_shape"), Some(&s("aabb")));
+        assert!(p.get("topples").is_none() && p.get("carry_distance").is_none());
+        assert!(shows_animation_tab(&p));
+        // The Ball on a plain Prop: its look, not its physics.
+        choose_model(&mut p, "assets/models/ball.obj");
+        assert_eq!(p.get("model_path"), Some(&s("assets/models/ball.obj")));
+        assert!(p.get("physics_enabled").is_none() && p.get("carry_enabled").is_none());
+        assert_eq!(model_presets("assets/models/ball.obj"), (vec!["Oil Barrel".to_string(), "Ball".to_string()], 1));
+        assert_eq!(model_presets("assets/models/crate.obj").0[2], "crate.obj");
+        // Sprite: its sprite again at 32 x 32.
+        set_representation(&mut p, false);
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/pickup.png")));
+        assert_eq!(sprite_size(&p), [32.0, 32.0]);
+        assert!(!shows_animation_tab(&p));
+        // Collision.
+        set_prop_collision(&mut p, "Off");
+        assert_eq!(prop_collision_label(&p), "Off");
+        set_prop_collision(&mut p, "Simplified");
+        assert_eq!((p.get("no_collision"), prop_collision_label(&p)), (Some(&Value::Bool(false)), "Simplified"));
+        assert_eq!(thing_tabs("prop", &p).iter().map(|t| t.0).collect::<Vec<_>>(), ["Collision"]);
+        // A prop_physics always collides as Simplified, and scaling it scales its mass.
+        let mut q = map(&[("type", s("prop_physics")), ("mass", Value::Float(20.0)), ("scale", Value::Array(vec![Value::Int(1); 3]))]);
+        set_thing(&mut q, "collision_shape", s("aabb"));
+        assert_eq!(q.get("collision_shape"), Some(&s("simple")));
+        set_thing(&mut q, "scale", floats([2.0, 1.0, 1.0]));
+        assert_eq!(q.get("mass"), Some(&Value::Float(40.0)));
+        set_thing(&mut q, "physics_enabled", Value::Bool(false));
+        assert!(q.get("physics_enabled").is_none());
     }
 }

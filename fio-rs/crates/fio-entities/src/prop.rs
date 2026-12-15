@@ -317,3 +317,159 @@ pub fn prop_physics_init(c: &mut Ctor<'_>) {
 // `masses_are_kg`, `migrate_legacy_mass`, `legacy_record_in_kg`,
 // `migrate_legacy_records` (which takes the `things` value, `records or ()`).
 pub use fio_format::level::{legacy_record_in_kg, masses_are_kg, migrate_legacy_mass, migrate_legacy_records};
+
+pub const BALL_NUMBERS_MODEL_PATH: &str = "assets/models/ball_numbers.obj";
+
+/// `OIL_BARREL_VARIANTS`: the Oil Barrel's Variant list, each a model file.
+pub const OIL_BARREL_VARIANTS: [(&str, &str); 2] = [("None", DEFAULT_MODEL_PATH), ("Grey", "assets/models/Oil_Drum_Grey.obj")];
+
+/// `MODEL_PRESETS`: the Presets list of the Prop panel, in order, with the
+/// model each shows.
+pub const MODEL_PRESETS: [(&str, &str); 2] = [("Oil Barrel", DEFAULT_MODEL_PATH), ("Ball", BALL_MODEL_PATH)];
+
+/// `OIL_BARREL_SETTINGS` for one of its variants, in order.
+fn oil_barrel_settings(path: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        ("model_path", s(path)),
+        ("collision_shape", s("aabb")),
+        ("rolls", b(false)),
+        ("topples", b(true)),
+        ("bounciness", f(0.0)),
+        ("scale", fv(&[1.0, 1.0, 1.0])),
+        ("carry_distance", f(55.0)),
+    ]
+}
+
+/// `BALL_SETTINGS` (or `BALL_NUMBERS_SETTINGS`: the numbered Ball at twice
+/// the size), in order.
+fn ball_settings(path: &str, scale: f64) -> Vec<(&'static str, Value)> {
+    vec![
+        ("model_path", s(path)),
+        ("physics_enabled", b(true)),
+        ("gravity", b(true)),
+        ("no_collision", b(false)),
+        ("collision_shape", s("aabb")),
+        ("carry_enabled", b(true)),
+        ("rolls", b(true)),
+        ("topples", b(false)),
+        ("bounciness", f(0.5)),
+        ("scale", fv(&[scale, scale, scale])),
+        ("carry_distance", f(55.0)),
+    ]
+}
+
+/// `model_settings(model_path)`: the settings the model brings with it.
+pub fn model_settings(model_path: &str) -> Option<Vec<(&'static str, Value)>> {
+    let key = model_key(Some(&s(model_path)));
+    if key == BALL_MODEL_PATH {
+        return Some(ball_settings(BALL_MODEL_PATH, 1.0));
+    }
+    if key == BALL_NUMBERS_MODEL_PATH {
+        return Some(ball_settings(BALL_NUMBERS_MODEL_PATH, 2.0));
+    }
+    OIL_BARREL_VARIANTS.iter().find(|(_, p)| *p == key).map(|(_, p)| oil_barrel_settings(p))
+}
+
+/// `oil_barrel_variant(model_path)`: "None" or "Grey", or `None` when it is
+/// not an Oil Barrel.
+pub fn oil_barrel_variant(model_path: &str) -> Option<&'static str> {
+    let key = model_key(Some(&s(model_path)));
+    OIL_BARREL_VARIANTS.iter().find(|(_, p)| *p == key).map(|(n, _)| *n)
+}
+
+/// `model_preset_name(model_path)`: the Presets entry showing it (every
+/// Oil Barrel variant is the Oil Barrel), or `None` for another model.
+pub fn model_preset_name(model_path: &str) -> Option<&'static str> {
+    let key = model_key(Some(&s(model_path)));
+    if oil_barrel_variant(&key).is_some() {
+        return Some("Oil Barrel");
+    }
+    MODEL_PRESETS.iter().find(|(_, p)| *p == key).map(|(n, _)| *n)
+}
+
+/// `scale_volume(scale)`: how many times a model's own volume the scale
+/// (one number, or x, y, z) makes it.
+pub fn scale_volume(scale: Option<&Value>) -> Option<f64> {
+    let num = |v: &Value| match v {
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(x) => Some(*x),
+        Value::Bool(b) => Some(*b as i64 as f64),
+        Value::Str(t) => t.trim().parse().ok(),
+        _ => None,
+    };
+    let factors: Vec<f64> = match scale? {
+        Value::Int(_) | Value::Float(_) => vec![num(scale?)?; 3],
+        Value::Array(a) => a.iter().map(num).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    if factors.len() != 3 {
+        return None;
+    }
+    let volume = (factors[0] * factors[1] * factors[2]).abs();
+    (volume > 0.0 && !volume.is_nan()).then_some(volume)
+}
+
+/// `rescale_mass` on a prop_physics' properties whose scale was
+/// `old_scale`: its mass goes with the change in volume (`scaled_mass`).
+/// Returns whether the mass changed.
+pub fn rescale_mass(props: &mut Map, old_scale: Option<&Value>) -> bool {
+    if props.get("type").and_then(Value::as_str) != Some(PROP_PHYSICS_TYPE) {
+        return false;
+    }
+    let mass = props.get("mass").cloned().unwrap_or(f(STANDARD_MASS));
+    let (Some(old), Some(new)) = (scale_volume(old_scale), scale_volume(props.get("scale"))) else { return false };
+    let m = match &mass {
+        Value::Int(i) => *i as f64,
+        Value::Float(x) => *x,
+        Value::Str(t) => match t.trim().parse() {
+            Ok(x) => x,
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    if old == new {
+        return false;
+    }
+    let scaled = ((m * new / old) * 1e4).round() / 1e4;
+    let out = scaled.max(MIN_MASS);
+    if Value::Float(out) == mass {
+        return false;
+    }
+    props.insert("mass", f(out));
+    true
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn models_bring_their_settings_as_python_lists_them() {
+        assert_eq!(model_preset_name("assets/models/Oil_Drum_Grey.obj"), Some("Oil Barrel"));
+        assert_eq!(model_preset_name("C:\\fio\\assets\\models\\ball.obj"), Some("Ball"));
+        assert_eq!(model_preset_name("assets/models/crate.obj"), None);
+        assert_eq!(oil_barrel_variant("assets/models/Oil_Drum_Grey.obj"), Some("Grey"));
+        assert_eq!(oil_barrel_variant("assets/models/ball.obj"), None);
+        let grey = model_settings("assets/models/Oil_Drum_Grey.obj").unwrap();
+        assert_eq!(grey[0], ("model_path", s("assets/models/Oil_Drum_Grey.obj")));
+        assert!(grey.contains(&("topples", b(true))));
+        let numbers = model_settings(BALL_NUMBERS_MODEL_PATH).unwrap();
+        assert!(numbers.contains(&("scale", fv(&[2.0, 2.0, 2.0]))));
+        assert!(model_settings("assets/models/crate.obj").is_none());
+    }
+
+    #[test]
+    fn a_physics_props_mass_goes_with_its_volume() {
+        let mut p = Map::new();
+        p.insert("type", s(PROP_PHYSICS_TYPE));
+        p.insert("mass", f(20.0));
+        p.insert("scale", fv(&[2.0, 2.0, 2.0]));
+        assert!(rescale_mass(&mut p, Some(&iv(&[1, 1, 1]))));
+        assert_eq!(p.get("mass"), Some(&f(160.0)));
+        p.insert("scale", fv(&[0.01, 0.01, 0.01]));
+        assert!(rescale_mass(&mut p, Some(&fv(&[2.0, 2.0, 2.0]))));
+        assert_eq!(p.get("mass"), Some(&f(MIN_MASS)));
+        p.insert("type", s(PROP_TYPE));
+        assert!(!rescale_mass(&mut p, Some(&iv(&[1, 1, 1]))));
+    }
+}

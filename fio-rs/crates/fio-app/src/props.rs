@@ -192,7 +192,7 @@ pub fn advanced_properties(kind: &str) -> &'static [&'static str] {
 /// yet: their remaining properties show as plain rows under "Other
 /// Properties" until they are, so nothing becomes uneditable.
 pub fn has_unported_groups(class: Class) -> bool {
-    matches!(class, Class::Prop | Class::PropPhysics)
+    matches!(class, Class::PropPhysics)
 }
 
 const MONSTER_ONLY: [&str; 15] = [

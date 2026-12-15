@@ -78,16 +78,16 @@ impl App {
     pub(crate) fn properties_dock(&mut self, ui: &mut egui::Ui, body: Rect, playing: bool) {
         let inner = body.shrink(6.0);
         let mut tab = self.ui.console_tab as usize;
-        let h = ui
+        let w = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                qt::tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Debug Console"], &mut tab)
+                qt::vertical_tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Debug Console"], &mut tab)
             })
             .inner;
         if (tab == 1) != self.ui.console_tab {
             self.ui.console_tab = tab == 1;
             self.ui.console.scroll_to_end = true;
         }
-        let page = Rect::from_min_max(pos2(inner.min.x, inner.min.y + h + 6.0), inner.max);
+        let page = Rect::from_min_max(pos2(inner.min.x + w + 6.0, inner.min.y), inner.max);
         if self.ui.console_tab {
             self.console_panel(ui, page);
         } else {

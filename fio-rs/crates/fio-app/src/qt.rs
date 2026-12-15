@@ -496,6 +496,40 @@ pub fn tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &m
     h
 }
 
+/// [`tab_bar`] standing on its side down the left edge (Qt's `West` tabs):
+/// each title reads bottom to top. Returns the strip's width.
+pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &mut usize) -> f32 {
+    let q = p();
+    let f = font(ui);
+    let w = (f.size * 1.35 + 10.0).round();
+    let mut y = at.y;
+    for (i, t) in titles.iter().enumerate() {
+        let tf = if i == *current { bold(ui) } else { f.clone() };
+        // Bold when chosen: measured bold either way, so no tab moves.
+        let h = text_width(ui, t, &bold(ui)) + 24.0;
+        let r = Rect::from_min_size(pos2(at.x, y), vec2(w, h));
+        let resp = ui.interact(r, id.with(i), Sense::click());
+        if resp.clicked() {
+            *current = i;
+        }
+        let (fill, fg) = if i == *current {
+            (q.accent, Color32::WHITE)
+        } else if resp.hovered() {
+            (q.field_hover, q.dim)
+        } else {
+            (q.field, q.dim)
+        };
+        let painter = ui.painter();
+        painter.rect_filled(r, 0.0, fill);
+        let galley = painter.layout_no_wrap(t.to_string(), tf, fg);
+        let size = galley.size();
+        let origin = pos2(r.center().x - size.y / 2.0, r.center().y + size.x / 2.0);
+        painter.add(egui::epaint::TextShape::new(origin, galley, fg).with_angle(-std::f32::consts::FRAC_PI_2));
+        y += h + 6.0;
+    }
+    w
+}
+
 /// Rows top to bottom inside `x0..x1`, `spacing` apart (a `QVBoxLayout`).
 pub struct Rows {
     pub x0: f32,
