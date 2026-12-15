@@ -434,7 +434,7 @@ impl PlaySession {
                 terrain.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
             }
         }
-        s.props.prepare(&s.grid);
+        s.props.prepare(world, &s.grid);
         world.mode = Mode::Play;
         Some(s)
     }

@@ -142,9 +142,48 @@ pub struct Soma {
     local: Vec<[f64; 3]>,
     floor_held: Vec<bool>,
     contacts: rigid::world::WorldContacts,
+    // -- api, queries, monsters, stow (soma::api, soma::query, soma::monsters, soma::stow) --
+    // Every per-row column of Soma (and of `rows`) is listed, by exhaustive
+    // destructuring, in `soma::stow` (`retain_rows`, `push_row`): a column
+    // added anywhere must be added there too, or removal and parking would
+    // not carry it (the compiler says so).
+    /// `_grounded`: something held it up when it was last stepped.
+    pub grounded: Vec<bool>,
+    /// `_pending_settle`: shown again or back from a park; lifted onto its
+    /// floor at the next step.
+    pub pending_settle: Vec<bool>,
+    /// `_was_tipped`: lying over when last looked at (the toppled event).
+    pub was_tipped: Vec<bool>,
+    /// In `_audit_reported`: reported by `audit_flags` already.
+    pub audited: Vec<bool>,
+    /// `_settle_due`: some row waits for `pending_settle`.
+    pub settle_due: bool,
+    /// `friction_scale`, `damping_scale`, `sleep_enabled` (the console's).
+    pub controls: api::Controls,
+    /// Steps since `_audit_flags` last looked (`AUDIT_FLAGS_EVERY -
+    /// _audit_in`).
+    pub audit_after: u32,
+    /// `_boxes`: every row's world box, kept until `forget_boxes` (Python's
+    /// `_boxes = None`). Whatever moves or turns rows where Python then
+    /// sets `_boxes = None` must call `forget_boxes`.
+    boxes_lo: Vec<[f64; 3]>,
+    boxes_hi: Vec<[f64; 3]>,
+    boxes_fresh: bool,
+    /// `_stowed`: parked bodies' rows, out of the arrays (`_stow`).
+    stash: Option<Box<Soma>>,
+    /// The last repack (removal or park): old row -> new row, or -1.
+    row_map: Vec<i64>,
+    // Scratch (reused; no per-call allocation once grown).
+    rot: Vec<rigid::Mat3>,
+    picked: Vec<usize>,
+    keep: Vec<bool>,
 }
 
 pub mod control;
+pub mod api;
+pub mod query;
+pub mod monsters;
+pub mod stow;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -270,6 +309,16 @@ impl Soma {
         self.blame.push(false);
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
+        // -- api, queries, monsters, stow (soma::api ...) --
+        // `_pack` for a fresh row: `_was_tipped` read, the boxes and the
+        // settle flag taken anew.
+        self.grounded.push(false);
+        self.pending_settle.push(false);
+        self.audited.push(false);
+        let tipped = self.tipped(self.rows.position.len() - 1);
+        self.was_tipped.push(tipped);
+        self.boxes_fresh = false;
+        self.settle_due = self.pending_settle.iter().any(|&p| p);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
     }

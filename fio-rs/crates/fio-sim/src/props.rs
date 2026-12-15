@@ -29,10 +29,10 @@
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
 use fio_math::DVec3;
-use fio_physics::soma::{BodyDesc, Soma, SyncWrite, TIER_NEAR};
+use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
-use fio_world::journal::TURNED;
-use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE};
+use fio_world::journal::{Cursor, Drained, STATE, TURNED, VISIBILITY};
+use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -151,7 +151,8 @@ pub fn body_of(
         solid: !truthy(props, "no_collision", true),
         physics_enabled: truthy(props, "physics_enabled", false),
         inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
-        tier: TIER_NEAR,
+        // `_pack` reads it afresh for a new row.
+        tier: tier_of(props),
         meshed,
     })
 }
@@ -169,6 +170,17 @@ pub struct PropPhysics {
     /// each row's origin cell and the origins it was read from.
     reported_cell: Vec<Cell>,
     reported_at: Vec<[f64; 3]>,
+    /// The things of the parked bodies, in Soma's stash order (`_stowed`).
+    pub stowed: Vec<Handle>,
+    /// The models' bounds read so far (bodies added later read theirs).
+    bounds: ModelBounds,
+    /// The thing journal's cursor `_refresh_flags` drains.
+    cursor: Option<Cursor>,
+    /// Scratch.
+    rows: Vec<usize>,
+    parked: Vec<usize>,
+    changed: Vec<Handle>,
+    body_of_thing: Vec<u32>,
 }
 
 impl PropPhysics {
@@ -211,6 +223,9 @@ impl PropPhysics {
         p.soma.settle_sunk_bodies(grid, &mut writes);
         p.apply(world, log, &mut writes);
         p.writes = writes;
+        p.bounds = bounds;
+        // `JOURNAL.drain(self)`: from now on, the flags written are heard.
+        p.cursor = Some(world.subscribe_things(STATE | VISIBILITY));
         p
     }
 
@@ -239,9 +254,15 @@ impl PropPhysics {
         }
     }
 
-    /// `prepare_first_tick`'s physics part.
-    pub fn prepare(&mut self, grid: &SpatialGrid) {
-        self.soma.prepare(grid);
+    /// `prepare_first_tick`'s physics part (`Soma.prepare`): the flags
+    /// written since the bodies were made taken in (streaming parked the
+    /// world), then the bodies placed in the air woken.
+    pub fn prepare(&mut self, world: &mut World, grid: &SpatialGrid) {
+        if self.soma.is_empty() {
+            return;
+        }
+        self.refresh_flags(world);
+        self.soma.prepare_play(grid);
     }
 
     /// The tick's `physics_world.step(delta, player)`.
@@ -314,18 +335,329 @@ impl PropPhysics {
         }
     }
 
-    /// The thing's `hidden` / `disabled` changed (`_refresh_flags`).
-    pub fn refresh_flags(&mut self, world: &World) {
-        for (row, h) in self.things.iter().enumerate() {
-            if let Some(r) = world.things.row(*h) {
-                let p = &world.things.props[r];
-                self.soma.set_inactive(
-                    row,
-                    truthy(p, "disabled", false) || truthy(p, "hidden", false),
-                );
+    /// `_refresh_flags`: the `hidden` / `disabled` flags and simulation
+    /// tiers the thing journal says have changed (`STATE | VISIBILITY`),
+    /// the only way Soma hears of them; an overflowing journal falls back to
+    /// every body. One shown again is settled at the next step, one hidden
+    /// lets what rests on it fall; a parked one (hidden or disabled, and
+    /// DORMANT) leaves the arrays, and a parked one no longer parked comes
+    /// back, last -- each in the order the journal saw them change.
+    pub fn refresh_flags(&mut self, world: &mut World) {
+        let Some(cursor) = self.cursor else { return };
+        let mut changed = std::mem::take(&mut self.changed);
+        changed.clear();
+        let all = match world.drain_things(cursor) {
+            Drained::Overflow => true,
+            Drained::Rows(rows) => {
+                changed.extend(rows.iter().filter_map(|&(slot, _)| {
+                    world.things.slot_row(slot).map(|r| world.things.handle(r))
+                }));
+                false
+            }
+        };
+        if !all && changed.is_empty() {
+            self.changed = changed;
+            return;
+        }
+        let mut parked = std::mem::take(&mut self.parked);
+        parked.clear();
+        // Thing row -> body row + 1 (0: none), for the changed ones.
+        let mut body = std::mem::take(&mut self.body_of_thing);
+        body.clear();
+        if !all {
+            body.resize(world.things.len(), 0);
+            for (row, h) in self.things.iter().enumerate() {
+                if let Some(r) = world.things.row(*h) {
+                    body[r] = row as u32 + 1;
+                }
             }
         }
+        let rows = if all { self.things.len() } else { changed.len() };
+        for k in 0..rows {
+            let row = if all {
+                Some(k)
+            } else {
+                world.things.row(changed[k]).and_then(|r| body[r].checked_sub(1)).map(|b| b as usize)
+            };
+            let Some(row) = row else { continue };
+            if let Some((inactive, tier)) = flags_of(world, self.things[row]) {
+                if self.soma.refresh_flag(row, inactive, tier) {
+                    parked.push(row);
+                }
+            }
+        }
+        // The parked ones that changed (all of them, on overflow), in that
+        // order.
+        if all {
+            changed.clear();
+            changed.extend_from_slice(&self.stowed);
+        }
+        for &h in &changed {
+            let Some(at) = self.stowed.iter().position(|t| *t == h) else { continue };
+            match flags_of(world, h) {
+                Some((inactive, tier)) if !stow::parked(inactive, tier) => {
+                    self.soma.unstow(at, inactive, tier);
+                    self.things.push(self.stowed.remove(at));
+                    self.written.push((None, None));
+                }
+                _ => {}
+            }
+        }
+        if !parked.is_empty() {
+            self.soma.stow(&parked);
+            for &row in &parked {
+                self.stowed.push(self.things[row]);
+            }
+            self.soma.follow_rows(&mut self.things);
+            self.soma.follow_rows(&mut self.written);
+        }
+        self.parked = parked;
+        self.changed = changed;
+        self.body_of_thing = body;
     }
+
+    /// Whether each row's entity is as `_sync` last wrote it: `(pos, rotation)`
+    /// (`_written`; compared by value where Python compares the objects).
+    fn intact<'a>(
+        world: &'a World,
+        things: &'a [Handle],
+        written: &'a [(Option<[f64; 3]>, Option<[f64; 3]>)],
+    ) -> impl FnMut(usize) -> (bool, bool) + 'a {
+        move |row| {
+            let (pos, rotation) = Self::placement(world, things[row]);
+            let (wp, wr) = written[row];
+            if wp.is_none() && wr.is_none() {
+                return (false, false); // never written here
+            }
+            (pos == wp, rotation == wr)
+        }
+    }
+
+    /// `add_body(brush)` for a thing that came into Play (a spawn, debris):
+    /// its body registered, settled and woken as the others carry on. Its
+    /// row, or `None` when it is no physics body.
+    pub fn add_thing(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        log: &mut WriteLog,
+        assets: &mut Assets,
+        h: Handle,
+    ) -> Option<usize> {
+        let r = world.things.row(h)?;
+        let t = &world.things;
+        let desc = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds)?;
+        let mut writes = std::mem::take(&mut self.writes);
+        let row = self.soma.add_body(&desc, grid, &mut writes);
+        self.things.push(h);
+        self.written.push((None, None));
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+        Some(row)
+    }
+
+    /// `add_bodies(brushes)`: [`PropPhysics::add_thing`] for several at
+    /// once, one settle and wake over them all.
+    pub fn add_things(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        log: &mut WriteLog,
+        assets: &mut Assets,
+        hs: &[Handle],
+    ) {
+        let mut descs = Vec::new();
+        for &h in hs {
+            let Some(r) = world.things.row(h) else { continue };
+            let t = &world.things;
+            if let Some(d) = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds) {
+                descs.push(d);
+                self.things.push(h);
+                self.written.push((None, None));
+            }
+        }
+        let mut writes = std::mem::take(&mut self.writes);
+        let mut rows = std::mem::take(&mut self.rows);
+        self.soma.add_bodies(&descs, grid, &mut writes, &mut rows);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+        self.rows = rows;
+    }
+
+    /// `remove_body(entity)`: the thing's body is gone (despawned), live or
+    /// parked; what stood on it falls, and the rows behind it move down
+    /// (`things` and `written` follow). Whether it had one.
+    pub fn remove_thing(&mut self, h: Handle) -> bool {
+        let cleared = if let Some(row) = self.row_of(h) {
+            let cleared = self.soma.remove_body(row);
+            self.soma.follow_rows(&mut self.things);
+            self.soma.follow_rows(&mut self.written);
+            cleared
+        } else if let Some(k) = self.stowed.iter().position(|t| *t == h) {
+            self.stowed.remove(k);
+            self.soma.remove_stowed(k)
+        } else {
+            return false;
+        };
+        if cleared {
+            // `clear()`: nothing is left to report crossing a cell.
+            self.things.clear();
+            self.written.clear();
+            self.stowed.clear();
+            self.reported_cell.clear();
+            self.reported_at.clear();
+        }
+        true
+    }
+
+    /// `sync_entity_position(entity, wake)`: the engine moved the thing (a
+    /// teleport, a cutscene); its body takes where it is now.
+    pub fn sync_entity_position(&mut self, world: &World, h: Handle, wake: bool) {
+        let Some(row) = self.row_of(h) else { return };
+        let (origin, rotation) = Self::placement(world, h);
+        self.soma.sync_entity_position(row, origin, rotation, wake);
+    }
+
+    /// `restore_placements(entities)`: a saved game put the things back
+    /// where they were saved.
+    pub fn restore_placements(&mut self, world: &World, grid: &SpatialGrid, hs: &[Handle]) {
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.clear();
+        rows.extend(hs.iter().filter_map(|h| self.row_of(*h)));
+        let things = &self.things;
+        self.soma.restore_placements(grid, &rows, |row| Self::placement(world, things[row]));
+        self.rows = rows;
+    }
+
+    /// `teleport_body(entity, centre, orientation, velocity, spin)`: a
+    /// portal transit; the thing is written where its body is now.
+    #[allow(clippy::too_many_arguments)]
+    pub fn teleport(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        h: Handle,
+        centre: [f64; 3],
+        orientation: [f64; 4],
+        velocity: Option<[f64; 3]>,
+        spin: Option<[f64; 3]>,
+    ) -> bool {
+        let Some(row) = self.row_of(h) else { return false };
+        let mut writes = std::mem::take(&mut self.writes);
+        let done = self.soma.teleport_body(
+            row,
+            centre,
+            orientation,
+            velocity,
+            spin,
+            Self::intact(world, &self.things, &self.written),
+            &mut writes,
+        );
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+        done
+    }
+
+    /// `stand(entity)`: a lying body stood up again, its thing written.
+    pub fn stand(&mut self, world: &mut World, log: &mut WriteLog, h: Handle) -> bool {
+        let Some(row) = self.row_of(h) else { return false };
+        let mut writes = std::mem::take(&mut self.writes);
+        let done = self.soma.stand(row, Self::intact(world, &self.things, &self.written), &mut writes);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+        done
+    }
+
+    /// `_audit_flags(rows)`: the things of `rows` whose `hidden` /
+    /// `disabled` or simulation tier was changed behind the journal's back
+    /// (each reported once, on the console), into `out`. It reports; it
+    /// does not repair.
+    pub fn audit_flags(&mut self, world: &World, rows: &[usize], out: &mut Vec<Handle>) {
+        out.clear();
+        let mut found = std::mem::take(&mut self.parked);
+        let mut asked = std::mem::take(&mut self.rows);
+        asked.clear();
+        // An entity without properties is not looked at.
+        asked.extend(rows.iter().copied().filter(|&row| flags_of(world, self.things[row]).is_some()));
+        let things = &self.things;
+        self.soma.audit_flags(
+            &asked,
+            |row| flags_of(world, things[row]).unwrap_or((false, TIER_NEAR)),
+            &mut found,
+        );
+        self.rows = asked;
+        for &row in &found {
+            let h = self.things[row];
+            let name = world.things.row(h).map_or(String::new(), |r| {
+                match world.things.props[r].get("name").filter(|v| v.truthy()) {
+                    Some(v) => fio_logic::pystr::py_str(v).to_string(),
+                    None => world.things.kind[r].to_string(),
+                }
+            });
+            println!("{}", stow::audit_message(&name));
+            out.push(h);
+        }
+        found.clear();
+        self.parked = found;
+    }
+
+    /// `meet_monster(row, normal, keep, depth)`, its thing written if the
+    /// body was put out of the monster.
+    #[allow(clippy::too_many_arguments)]
+    pub fn meet_monster(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        row: usize,
+        normal: [f64; 3],
+        keep: f64,
+        depth: f64,
+    ) {
+        let mut writes = std::mem::take(&mut self.writes);
+        let intact = Self::intact(world, &self.things, &self.written);
+        self.soma.meet_monster(grid, row, normal, keep, depth, intact, &mut writes);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+    }
+
+    /// `pushed_by_monster(row, direction, target, depth)`, its thing
+    /// written if the body was put out of the monster.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pushed_by_monster(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        row: usize,
+        direction: [f64; 3],
+        target: f64,
+        depth: f64,
+    ) {
+        let mut writes = std::mem::take(&mut self.writes);
+        let intact = Self::intact(world, &self.things, &self.written);
+        self.soma.pushed_by_monster(grid, row, direction, target, depth, intact, &mut writes);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+    }
+}
+
+/// The thing's `(disabled or hidden, _sim_tier or NEAR)`, as `_pack` and
+/// `_refresh_flags` read them.
+fn flags_of(world: &World, h: Handle) -> Option<(bool, i8)> {
+    let r = world.things.row(h)?;
+    let p = &world.things.props[r];
+    let inactive = truthy(p, "disabled", false) || truthy(p, "hidden", false);
+    Some((inactive, tier_of(p)))
+}
+
+/// `props.get(SIM_TIER_KEY) or TIER_NEAR`.
+fn tier_of(props: &Map) -> i8 {
+    props
+        .get(SIM_TIER_KEY)
+        .filter(|v| v.truthy())
+        .and_then(Value::as_f64)
+        .map_or(TIER_NEAR, |t| t as i8)
 }
 
 #[cfg(test)]
