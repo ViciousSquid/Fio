@@ -31,6 +31,7 @@ pub(super) enum A {
     ResetLayout,
     Play,
     DebugTables,
+    Visgroups,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -123,7 +124,7 @@ const VIEW: &[Item] = &[
     todo_check("Asset Browser", ""),
     Item::Sub("Thumbnail Size", THUMBNAILS),
     todo("Surface Inspector (T)", ""),
-    todo_check("Visgroups / Cordon", ""),
+    check("Visgroups / Cordon", "", A::Visgroups, ""),
     todo_check("Connection Links", "F1"),
     todo_check("Show whole world", ""),
     Item::Sep,
@@ -384,7 +385,7 @@ impl App {
             A::Play | A::DebugTables | A::Keys | A::About | A::Exit | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
-            A::Filter(_) | A::ShowAllFilters => true,
+            A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
             _ => !playing,
         }
     }
@@ -393,6 +394,7 @@ impl App {
         match a {
             A::ObjectMode => true,
             A::Filter(g) => self.ui.view_filters.shows(g),
+            A::Visgroups => self.ui.visgroups.open,
             _ => false,
         }
     }
@@ -459,6 +461,7 @@ impl App {
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
             A::Play => self.toggle_play(),
             A::DebugTables => self.ui.show_tables = true,
+            A::Visgroups => self.toggle_visgroups(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {

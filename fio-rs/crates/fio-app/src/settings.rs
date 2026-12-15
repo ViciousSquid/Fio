@@ -241,7 +241,7 @@ impl Settings {
     /// The pause menu's window modes (`KIOSK_WINDOW_MODES`).
     pub const KIOSK_WINDOW_MODES: [&'static str; 3] = ["Fullscreen", "Borderless", "Windowed"];
 
-    fn read_text(&self) -> String {
+    pub fn read_text(&self) -> String {
         std::fs::read_to_string(&self.path).unwrap_or_default()
     }
 
@@ -564,12 +564,9 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     "always_show_sysmon",
                     false,
                 ),
-                check(
-                    "Always Show IO Debug Console",
-                    "Display",
-                    "always_show_io_debug",
-                    true,
-                ),
+                // Python's "Always Show IO Debug Console" is left out by
+                // decision: the Console is always there (a tab of the
+                // Properties dock), so there is nothing to turn off.
                 check(
                     "Enable High DPI Scaling",
                     "Display",

@@ -682,8 +682,7 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     };
     for pair in [
         [Some("show_fps"), Some("always_show_sysmon")],
-        [Some("always_show_io_debug"), Some("high_dpi_scaling")],
-        [Some("big_toolbar_buttons"), None],
+        [Some("high_dpi_scaling"), Some("big_toolbar_buttons")],
     ] {
         let h = halves(rows.row(CHECK_H));
         for (r, k) in h.into_iter().zip(pair) {

@@ -188,12 +188,125 @@ pub fn entity_group(class: &ClassFacts, bits: u16) -> u8 {
     }
 }
 
-/// Which filter groups are hidden. Everything shows by default; `version`
-/// changes on every change, so caches can tell.
+/// `Visgroup`: a user visgroup -- a stable id (the UUID an I/O connection
+/// targeting the group stores), a name, whether it shows, and its members'
+/// ids.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visgroup {
+    pub id: String,
+    pub name: String,
+    pub visible: bool,
+    pub ids: std::collections::BTreeSet<String>,
+}
+
+impl Visgroup {
+    /// `Visgroup(name, ids, visible, group_id)`: a new UUID when it has none.
+    pub fn new(name: &str, ids: impl IntoIterator<Item = String>, visible: bool, group_id: Option<String>) -> Visgroup {
+        use fio_format::UuidSource;
+        Visgroup {
+            id: group_id.filter(|g| !g.is_empty()).unwrap_or_else(|| fio_format::OsUuids.uuid4()),
+            name: name.to_string(),
+            visible,
+            ids: ids.into_iter().filter(|i| !i.is_empty()).collect(),
+        }
+    }
+
+    /// `to_data()`, the ids sorted; `live`: only those still in the map.
+    pub fn to_data(&self, live: Option<&std::collections::HashSet<&str>>) -> Value {
+        let mut m = Map::new();
+        m.insert("id", Value::Str(self.id.clone()));
+        m.insert("name", Value::Str(self.name.clone()));
+        m.insert("visible", Value::Bool(self.visible));
+        let ids = self.ids.iter().filter(|i| live.is_none_or(|l| l.contains(i.as_str())));
+        m.insert("ids", Value::Array(ids.map(|i| Value::Str(i.clone())).collect()));
+        Value::Object(m)
+    }
+}
+
+/// `Cordon`: a box; while enabled, only what reaches into it is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cordon {
+    pub enabled: bool,
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+}
+
+impl Default for Cordon {
+    fn default() -> Cordon {
+        Cordon { enabled: false, lo: [-512.0; 3], hi: [512.0; 3] }
+    }
+}
+
+impl Cordon {
+    /// `Cordon._ordered(lo, hi)`.
+    pub fn ordered(lo: [f64; 3], hi: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+        (std::array::from_fn(|i| lo[i].min(hi[i])), std::array::from_fn(|i| lo[i].max(hi[i])))
+    }
+
+    pub fn contains_point(&self, p: [f64; 3]) -> bool {
+        (0..3).all(|i| self.lo[i] <= p[i] && p[i] <= self.hi[i])
+    }
+
+    pub fn touches_box(&self, lo: [f64; 3], hi: [f64; 3]) -> bool {
+        (0..3).all(|i| hi[i] >= self.lo[i] && lo[i] <= self.hi[i])
+    }
+
+    pub fn to_data(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("enabled", Value::Bool(self.enabled));
+        m.insert("min", Value::Array(self.lo.iter().map(|v| Value::Float(*v)).collect()));
+        m.insert("max", Value::Array(self.hi.iter().map(|v| Value::Float(*v)).collect()));
+        Value::Object(m)
+    }
+
+    /// `Cordon(cordon.get('enabled'), cordon.get('min'), cordon.get('max'))`,
+    /// the default when they do not read.
+    pub fn from_data(v: Option<&Value>) -> Cordon {
+        let Some(m) = v.and_then(Value::as_object) else { return Cordon::default() };
+        let corner = |k: &str, d: f64| -> Option<[f64; 3]> {
+            match m.get(k) {
+                None => Some([d; 3]),
+                Some(Value::Array(a)) if a.len() == 3 => {
+                    let mut out = [0.0; 3];
+                    for (o, v) in out.iter_mut().zip(a) {
+                        *o = match v {
+                            Value::Int(i) => *i as f64,
+                            Value::Float(f) => *f,
+                            Value::Bool(b) => *b as i64 as f64,
+                            Value::Str(t) => t.trim().parse().ok()?,
+                            _ => return None,
+                        };
+                    }
+                    Some(out)
+                }
+                _ => None,
+            }
+        };
+        match (corner("min", -512.0), corner("max", 512.0)) {
+            (Some(lo), Some(hi)) => {
+                let (lo, hi) = Cordon::ordered(lo, hi);
+                Cordon { enabled: m.get("enabled").is_some_and(Value::truthy), lo, hi }
+            }
+            _ => Cordon::default(),
+        }
+    }
+}
+
+/// What the editor's views leave out: filter groups, user visgroups and the
+/// cordon (`engine.view_filters.ViewFilters`). Everything shows by default;
+/// `version` changes on every change, so caches can tell.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewFilters {
     hidden: u32,
     pub version: u64,
+    /// Changes on every change the map saves (visgroups, the cordon), so the
+    /// app knows to write them back.
+    pub level_version: u64,
+    /// User visgroups, in the order they are listed.
+    pub visgroups: Vec<Visgroup>,
+    pub cordon: Cordon,
+    /// Ids of every member of a hidden visgroup.
+    hidden_ids: std::collections::HashSet<String>,
 }
 
 impl ViewFilters {
@@ -204,7 +317,140 @@ impl ViewFilters {
 
     /// Whether anything is filtered out.
     pub fn active(&self) -> bool {
-        self.hidden != 0
+        self.hidden != 0 || !self.hidden_ids.is_empty() || self.cordon.enabled
+    }
+
+    // -- user visgroups ---------------------------------------------------
+
+    fn changed(&mut self) {
+        self.hidden_ids = self.visgroups.iter().filter(|g| !g.visible).flat_map(|g| g.ids.iter().cloned()).collect();
+        self.version += 1;
+        self.level_version += 1;
+    }
+
+    /// The ids of every member of a hidden visgroup.
+    pub fn hidden_ids(&self) -> &std::collections::HashSet<String> {
+        &self.hidden_ids
+    }
+
+    /// `add_visgroup(name, objects)`: a new, shown group of these ids;
+    /// its index.
+    pub fn add_visgroup(&mut self, name: &str, ids: impl IntoIterator<Item = String>) -> usize {
+        self.visgroups.push(Visgroup::new(name, ids, true, None));
+        self.changed();
+        self.visgroups.len() - 1
+    }
+
+    pub fn remove_visgroup(&mut self, i: usize) {
+        if i < self.visgroups.len() {
+            self.visgroups.remove(i);
+            self.changed();
+        }
+    }
+
+    /// `rename_visgroup`: a blank name keeps the old one.
+    pub fn rename_visgroup(&mut self, i: usize, name: &str) {
+        if let Some(g) = self.visgroups.get_mut(i) {
+            let name = name.trim();
+            if !name.is_empty() {
+                g.name = name.to_string();
+            }
+            self.version += 1;
+            self.level_version += 1;
+        }
+    }
+
+    pub fn set_visgroup_visible(&mut self, i: usize, visible: bool) {
+        if let Some(g) = self.visgroups.get_mut(i) {
+            if g.visible != visible {
+                g.visible = visible;
+                self.changed();
+            }
+        }
+    }
+
+    pub fn add_to_visgroup(&mut self, i: usize, ids: impl IntoIterator<Item = String>) {
+        if let Some(g) = self.visgroups.get_mut(i) {
+            g.ids.extend(ids.into_iter().filter(|i| !i.is_empty()));
+            self.changed();
+        }
+    }
+
+    pub fn remove_from_visgroup(&mut self, i: usize, ids: impl IntoIterator<Item = String>) {
+        if let Some(g) = self.visgroups.get_mut(i) {
+            for id in ids {
+                g.ids.remove(&id);
+            }
+            self.changed();
+        }
+    }
+
+    /// `visgroup_by_id(group_id)`.
+    pub fn visgroup_by_id(&self, group_id: &str) -> Option<usize> {
+        self.visgroups.iter().position(|g| !group_id.is_empty() && g.id == group_id)
+    }
+
+    /// `visgroups_of(obj)`: the groups holding this id.
+    pub fn visgroups_of(&self, id: &str) -> Vec<usize> {
+        (0..self.visgroups.len()).filter(|&i| !id.is_empty() && self.visgroups[i].ids.contains(id)).collect()
+    }
+
+    // -- the cordon -------------------------------------------------------
+
+    /// `set_cordon(enabled, lo, hi)`.
+    pub fn set_cordon(&mut self, enabled: Option<bool>, lo: Option<[f64; 3]>, hi: Option<[f64; 3]>) {
+        if let Some(e) = enabled {
+            self.cordon.enabled = e;
+        }
+        if lo.is_some() || hi.is_some() {
+            let (l, h) = Cordon::ordered(lo.unwrap_or(self.cordon.lo), hi.unwrap_or(self.cordon.hi));
+            self.cordon.lo = l;
+            self.cordon.hi = h;
+        }
+        self.version += 1;
+        self.level_version += 1;
+    }
+
+    /// The cordon's box while it is on.
+    pub fn cordon_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        self.cordon.enabled.then_some((self.cordon.lo, self.cordon.hi))
+    }
+
+    // -- saved with the map -----------------------------------------------
+
+    /// Whether the map saves them (`if filters.visgroups or
+    /// filters.cordon.enabled`).
+    pub fn used(&self) -> bool {
+        !self.visgroups.is_empty() || self.cordon.enabled
+    }
+
+    /// `to_level_data(live_ids)`: `(visgroups, cordon)`; ids of deleted
+    /// objects are dropped when `live` is given.
+    pub fn to_level_data(&self, live: Option<&std::collections::HashSet<&str>>) -> (Value, Value) {
+        (Value::Array(self.visgroups.iter().map(|g| g.to_data(live)).collect()), self.cordon.to_data())
+    }
+
+    /// `load_level_data(level)`: a map's visgroups (those with a name; one
+    /// with no id gets one now) and cordon. The filter groups are kept.
+    pub fn load_level_data(&mut self, visgroups: Option<&Value>, cordon: Option<&Value>) {
+        use fio_logic::pystr::py_str;
+        self.visgroups = visgroups
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_object)
+                    .filter(|m| m.get("name").is_some_and(Value::truthy))
+                    .map(|m| {
+                        let ids = m.get("ids").and_then(Value::as_array).map(|a| a.iter().map(py_str).collect::<Vec<_>>()).unwrap_or_default();
+                        let visible = m.get("visible").is_none_or(Value::truthy);
+                        let id = m.get("id").filter(|v| v.truthy()).map(py_str);
+                        Visgroup::new(&m.get("name").map(py_str).unwrap_or_default(), ids, visible, id)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.cordon = Cordon::from_data(cordon);
+        self.changed();
     }
 
     pub fn shows(&self, g: u8) -> bool {
@@ -312,5 +558,43 @@ mod tests {
         assert!(!f.show_all());
         assert_eq!((f.mask(), f.version), (0, 2));
         assert_eq!(key_index("entities"), Some(group::ENTITIES));
+    }
+
+    #[test]
+    fn visgroups_and_the_cordon_round_trip_as_python_saves_them() {
+        let mut f = ViewFilters::default();
+        let g = f.add_visgroup("Visgroup 1", ["a".to_string(), "b".to_string(), String::new()]);
+        assert_eq!(f.visgroups[g].ids.len(), 2);
+        assert_eq!(f.visgroups[g].id.len(), 36);
+        assert!(!f.active());
+        f.set_visgroup_visible(g, false);
+        assert!(f.active() && f.hidden_ids().contains("a"));
+        f.rename_visgroup(g, "  ");
+        assert_eq!(f.visgroups[g].name, "Visgroup 1");
+        f.rename_visgroup(g, " Walls ");
+        assert_eq!(f.visgroups[g].name, "Walls");
+        assert_eq!(f.visgroups_of("b"), vec![g]);
+        f.remove_from_visgroup(g, ["b".to_string()]);
+        assert!(f.visgroups_of("b").is_empty());
+        f.set_cordon(Some(true), Some([10.0, 0.0, 5.0]), Some([-10.0, 4.0, 6.0]));
+        assert_eq!((f.cordon.lo, f.cordon.hi), ([-10.0, 0.0, 5.0], [10.0, 4.0, 6.0]));
+        assert!(f.cordon.contains_point([0.0, 2.0, 5.5]) && !f.cordon.contains_point([0.0, 5.0, 5.5]));
+        assert!(f.cordon.touches_box([9.0, 3.0, 0.0], [20.0, 9.0, 5.0]));
+        // Saved: dead ids dropped; loaded back the same, the id kept.
+        let live: std::collections::HashSet<&str> = ["x"].into_iter().collect();
+        let (groups, cordon) = f.to_level_data(Some(&live));
+        assert!(fio_json::dumps_compact(&groups).contains("\"ids\":[]"), "{}", fio_json::dumps_compact(&groups));
+        let (groups, _) = f.to_level_data(None);
+        let mut back = ViewFilters::default();
+        back.load_level_data(Some(&groups), Some(&cordon));
+        assert_eq!((back.visgroups.clone(), back.cordon.clone()), (f.visgroups.clone(), f.cordon.clone()));
+        assert!(back.hidden_ids().contains("a"));
+        // A group with no name is dropped; one with no id gets one; a bad cordon is the default.
+        let old = fio_json::parse(r#"[{"name": "", "ids": ["q"]}, {"name": "Old", "ids": ["q"]}]"#).unwrap();
+        let bad = fio_json::parse(r#"{"enabled": true, "min": [1, 2]}"#).unwrap();
+        back.load_level_data(Some(&old), Some(&bad));
+        assert_eq!(back.visgroups.len(), 1);
+        assert!(back.visgroups[0].visible && back.visgroups[0].id.len() == 36);
+        assert_eq!(back.cordon, Cordon::default());
     }
 }

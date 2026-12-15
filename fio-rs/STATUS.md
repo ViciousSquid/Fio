@@ -241,7 +241,35 @@ without embedding a developer machine's absolute checkout path.
   Python. Edit only: Play shows everything. Oracle fixture
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
   in all 37 maps (25k+ objects) matches Python's. Not yet: the Terrain
-  group (no terrain in the editor yet), visgroups and the cordon.
+  group (no terrain in the editor yet).
+* Visgroups & Cordon (`visgroups_ui.rs`, `fio_app::filters`,
+  `fio_app::brush_groups`; after `editor/visgroups_window.py` and
+  `engine/view_filters.py`), opened by the toolbar's eye and View >
+  Visgroups / Cordon (both ticked while open). Four tabs:
+  - **User**: visgroups by member UUID, with a visibility box, a name
+    (double-click to rename; blank keeps the old), live member count and the
+    group id as tooltip; New from Selection ("Visgroup N"), Add / Remove
+    Selection, Select Members, Delete, enabled as Python's `_update_buttons`.
+  - **Groups**: the brush groups (`brush_group` on brushes and entities) in
+    Python's palette colours with their members; double-click a member to
+    select it, a group to rename it (a name in use merges), Select Members,
+    Ungroup (each an undo step). Group Selection... and Edit... wait for the
+    group dialog.
+  - **Auto**: the Filter menu's groups, and Show All.
+  - **Cordon**: on/off, Min/Max X/Y/Z (step 16, ordered), Set from Selection
+    ("Select something to cordon off").
+  The padlock keeps the window above the editor's other windows
+  (`[Visgroups] always_on_top`). The scene hides a hidden visgroup's members
+  and whatever lies wholly outside the cordon by re-testing cached items
+  only (`Scene::set_filters`, keyed on the filters' version). Visgroups and
+  the cordon are map data: a change is written into the World's top-level
+  `visgroups` / `cordon` at once (not an undo step, as in Python, but the
+  map is modified), only while used, without ids of deleted objects; loaded
+  with the map (`load_level_data`). Tests: `filters` round trip, `scene`
+  `visgroups_and_the_cordon_hide_by_id_and_place`, `brush_groups`. Checked
+  under Xvfb on DevTest: New from Selection, hide (floor gone from 2D and
+  3D), Ctrl+S writes Python's `to_data` shape, reopen restores the hidden
+  group, Set from Selection fits Brush 0 and hides the rest.
   Two filters are the native editor's own (asked for by the owner), after
   World brushes. **Tool brushes**: would-be world brushes with clip,
   trigger or GUI on any face, or nodraw on every face; a trigger, mover,
@@ -987,7 +1015,7 @@ A port of Python's Debug Console (`editor/debug_console.py`) and its
 commands (`editor/console_commands.py`), slice 1.
 
 - **Where it is.** The Properties dock has Python's two tabs, "Properties" and
-  "Debug Console" (the chosen one the page tabs' green, the other dark
+  "Console" (the chosen one the page tabs' green, the other dark
   grey: not orange, which pulled the eye from the page), standing vertically down the dock's
   left edge and reading bottom to top (`qt::vertical_tab_bar`; by decision,
   approved: Python's run across the top). Every tab is sized for its bold

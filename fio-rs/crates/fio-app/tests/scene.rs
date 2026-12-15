@@ -367,3 +367,45 @@ fn the_scene_build_does_not_depend_on_the_core_count() {
     };
     assert_eq!(build(1), build(4));
 }
+
+#[test]
+fn visgroups_and_the_cordon_hide_by_id_and_place() {
+    use fio_app::filters::ViewFilters;
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let mut f = ViewFilters::default();
+    assert!(s.set_filters(Some(&f)));
+    assert!(!s.set_filters(Some(&f)), "the same version");
+    assert!(s.filtered.is_empty());
+
+    // A hidden visgroup of one brush and one entity: those two, by UUID.
+    let (b, t) = (ed.world.brushes.handle(0), ed.world.things.handle(0));
+    let ids = [ed.world.brushes.ids[0].to_string(), ed.world.things.ids[0].to_string()];
+    let g = f.add_visgroup("Visgroup 1", ids);
+    assert!(s.set_filters(Some(&f)));
+    assert!(s.filtered.is_empty(), "shown");
+    f.set_visgroup_visible(g, false);
+    let rebuilt = s.rebuilt_total;
+    s.set_filters(Some(&f));
+    assert_eq!(s.rebuilt_total, rebuilt, "nothing re-derived");
+    let want: std::collections::HashSet<_> = [fio_world::ObjectRef::Brush(b), fio_world::ObjectRef::Thing(t)].into();
+    assert_eq!(s.filtered, want);
+
+    // The cordon round the first entity: it shows, a far one does not.
+    f.set_visgroup_visible(g, true);
+    let p = ed.world.things.pos[0];
+    f.set_cordon(Some(true), Some([p.x - 1.0, p.y - 1.0, p.z - 1.0]), Some([p.x + 1.0, p.y + 1.0, p.z + 1.0]));
+    s.set_filters(Some(&f));
+    assert!(!s.filtered.contains(&fio_world::ObjectRef::Thing(t)));
+    assert!(s.filtered.len() > 1, "the rest is outside");
+    // A brush reaching into the box shows.
+    for r in 0..ed.world.brushes.len() {
+        let (lo, hi) = fio_editor::pick::brush_bounds(&ed.world.brushes.records[r]);
+        let touches = f.cordon.touches_box(lo, hi);
+        assert_eq!(s.filtered.contains(&fio_world::ObjectRef::Brush(ed.world.brushes.handle(r))), !touches);
+    }
+    // Play: everything.
+    assert!(s.set_filters(None));
+    assert!(s.filtered.is_empty());
+}

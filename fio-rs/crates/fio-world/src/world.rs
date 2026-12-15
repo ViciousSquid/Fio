@@ -481,6 +481,24 @@ impl World {
         }
     }
 
+    /// Set (or, with `None`, remove) a top-level map key other than
+    /// `brushes`/`things`; a new key goes last. Whether that changed it.
+    pub fn set_level_value(&mut self, key: &str, value: Option<Value>) -> bool {
+        if matches!(key, BRUSHES | THINGS) {
+            return false;
+        }
+        match value {
+            Some(v) => {
+                if self.level_extra.get(key) == Some(&v) {
+                    return false;
+                }
+                self.level_extra.insert(key, v);
+                true
+            }
+            None => self.level_extra.remove(key).is_some(),
+        }
+    }
+
     pub fn subscribe_brushes(&mut self, watch: u8) -> Cursor {
         self.brush_journal.subscribe(watch)
     }

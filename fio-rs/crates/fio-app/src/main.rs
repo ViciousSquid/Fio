@@ -36,6 +36,7 @@ mod qt;
 mod render_thread;
 mod settings_ui;
 mod ui;
+mod visgroups_ui;
 
 use fio_app::scene::Scene;
 use fio_editor::Editor;
@@ -383,9 +384,13 @@ impl App {
         }
         // The editor follows the settings (a new map, or the Settings window).
         self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
+        // A visgroup or cordon change goes into the map at once.
+        if self.ui.view_filters.level_version != self.ui.view_filters_written {
+            self.write_view_filters();
+        }
         // The view filters apply while editing; Play shows the world as it is.
-        let mask = if self.playing() { 0 } else { self.ui.view_filters.mask() };
-        self.scene.set_filter_mask(mask);
+        let filters = (!self.playing()).then_some(&self.ui.view_filters);
+        self.scene.set_filters(filters);
         // Nodraw faces are drawn while editing and dropped in Play, as
         // Python's renderer does, or by Filter > Nodraw: a uniform, so the
         // mesh is not rewritten either way.
@@ -1072,6 +1077,7 @@ fn main() {
         targets: Default::default(),
         edits_applied: 0,
     };
+    app.load_view_filters();
     if play {
         app.toggle_play();
         if let Some(s) = &app.session {

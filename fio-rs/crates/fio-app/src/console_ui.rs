@@ -80,7 +80,7 @@ impl App {
         let mut tab = self.ui.console_tab as usize;
         let w = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                qt::vertical_tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Debug Console"], &mut tab)
+                qt::vertical_tab_bar(ui, inner.min, ui.scope_id().with("props-tabs"), &["Properties", "Console"], &mut tab)
             })
             .inner;
         if (tab == 1) != self.ui.console_tab {

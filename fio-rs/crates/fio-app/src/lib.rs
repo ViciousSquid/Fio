@@ -9,6 +9,7 @@ pub mod forms;
 pub mod cull;
 pub mod docks;
 pub mod filters;
+pub mod brush_groups;
 pub mod hd;
 pub mod lightgrid;
 pub mod textures;

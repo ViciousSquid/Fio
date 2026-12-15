@@ -173,6 +173,11 @@ struct Item {
     /// A brush whose drawn faces are all nodraw: Filter > Nodraw hides it
     /// everywhere (it has nothing else to show).
     all_nodraw: bool,
+    /// The object's UUID (a visgroup holds these) and where it is: a
+    /// brush's derived bounds, an entity's position twice (the cordon).
+    id: Box<str>,
+    lo: [f64; 3],
+    hi: [f64; 3],
     /// Untinted derived data.
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
@@ -311,6 +316,11 @@ pub struct Scene {
     pub bounds: ([f64; 3], [f64; 3]),
     /// The view filters' hidden groups (`filters::ViewFilters::mask`).
     filter_mask: u32,
+    /// Ids of hidden visgroups' members, and the cordon's box while it is
+    /// on (`filters::ViewFilters`), with the version they were copied at.
+    filter_ids: std::collections::HashSet<String>,
+    filter_cordon: Option<([f64; 3], [f64; 3])>,
+    filter_version: Option<u64>,
     /// The objects the filters leave out, and a version bumped when that
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
@@ -381,6 +391,9 @@ impl Scene {
             brushes_drawn: 0,
             bounds: ([f64::MAX; 3], [f64::MIN; 3]),
             filter_mask: 0,
+            filter_ids: Default::default(),
+            filter_cordon: None,
+            filter_version: None,
             filtered: HashSet::new(),
             filtered_version: 0,
             textures: None,
@@ -395,19 +408,55 @@ impl Scene {
         }
     }
 
-    /// Set the view filters' hidden groups (0 in Play: Play shows all).
-    /// A change re-tests each object's cached group and rewrites only the
+    /// Take the view filters (`None` in Play: Play shows all): their
+    /// groups, hidden visgroups and cordon. Only a new version re-tests
+    /// each object's cached group, id and bounds, and rewrites only the
     /// objects that flip; nothing is re-derived. Returns whether it changed.
+    pub fn set_filters(&mut self, f: Option<&crate::filters::ViewFilters>) -> bool {
+        let version = f.map(|f| f.version);
+        if version == self.filter_version {
+            return false;
+        }
+        self.filter_version = version;
+        match f {
+            Some(f) => {
+                self.filter_mask = f.mask();
+                self.filter_ids = f.hidden_ids().clone();
+                self.filter_cordon = f.cordon_box();
+            }
+            None => {
+                self.filter_mask = 0;
+                self.filter_ids.clear();
+                self.filter_cordon = None;
+            }
+        }
+        self.retest_filters();
+        true
+    }
+
+    /// Set the filter groups alone (no visgroups, no cordon); whether that
+    /// changed anything.
     pub fn set_filter_mask(&mut self, mask: u32) -> bool {
-        if mask == self.filter_mask {
+        if mask == self.filter_mask && self.filter_ids.is_empty() && self.filter_cordon.is_none() {
             return false;
         }
         self.filter_mask = mask;
+        self.filter_ids.clear();
+        self.filter_cordon = None;
+        // Whatever ViewFilters come next are taken.
+        self.filter_version = Some(u64::MAX);
+        self.retest_filters();
+        true
+    }
+
+    /// Re-test each object against the filters; write those that flip.
+    fn retest_filters(&mut self) {
         let mut flipped = false;
+        let (mask, ids, cordon) = (self.filter_mask, &self.filter_ids, self.filter_cordon);
         for (brush, table) in [(true, &mut self.brushes), (false, &mut self.things)] {
             for (slot, it) in table.iter_mut().enumerate() {
                 let Some(it) = it else { continue };
-                let f = hidden_by(mask, it);
+                let f = hidden_by(mask, ids, cordon, it);
                 if f == it.filtered {
                     continue;
                 }
@@ -427,7 +476,6 @@ impl Scene {
             self.filtered_version += 1;
             self.generation += 1;
         }
-        true
     }
 
     /// Note whether `o` is filtered out.
@@ -711,7 +759,22 @@ impl Scene {
             fresh
         };
         it.selected = self.selected.contains(&obj);
-        it.filtered = hidden_by(self.filter_mask, &it);
+        if !reuse {
+            // What the visgroups and the cordon go by.
+            match k {
+                Key::Brush(_) => {
+                    it.id = world.brushes.ids[row].clone();
+                    (it.lo, it.hi) = fio_editor::pick::brush_bounds(&world.brushes.records[row]);
+                }
+                Key::Thing(_) => {
+                    it.id = world.things.ids[row].clone();
+                    let p = world.things.pos[row];
+                    it.lo = [p.x, p.y, p.z];
+                    it.hi = it.lo;
+                }
+            }
+        }
+        it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
         let (table, i) = self.table(k);
@@ -928,9 +991,15 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
 
 /// Whether the view filters in `mask` leave `it` out: its group, or (a
 /// brush of nothing but nodraw faces) Filter > Nodraw.
-fn hidden_by(mask: u32, it: &Item) -> bool {
+/// `ViewFilters.hides_brush` / `hides_thing`: its filter group, a hidden
+/// visgroup holding it, or outside the cordon (a brush reaching into the
+/// box shows; an entity must stand in it).
+fn hidden_by(mask: u32, ids: &std::collections::HashSet<String>, cordon: Option<([f64; 3], [f64; 3])>, it: &Item) -> bool {
     use crate::filters::{group, hides};
-    hides(mask, it.group) || (it.all_nodraw && hides(mask, group::NODRAW))
+    hides(mask, it.group)
+        || (it.all_nodraw && hides(mask, group::NODRAW))
+        || (!ids.is_empty() && !it.id.is_empty() && ids.contains(&*it.id))
+        || cordon.is_some_and(|(lo, hi)| !(0..3).all(|i| it.hi[i] >= lo[i] && it.lo[i] <= hi[i]))
 }
 
 fn empty_item() -> Item {
@@ -940,6 +1009,9 @@ fn empty_item() -> Item {
         group: 0,
         filtered: false,
         all_nodraw: false,
+        id: Box::from(""),
+        lo: [0.0; 3],
+        hi: [0.0; 3],
         tris: Vec::new(),
         fill: Default::default(),
         segs: Default::default(),

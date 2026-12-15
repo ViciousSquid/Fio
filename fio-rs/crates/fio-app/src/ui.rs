@@ -66,6 +66,8 @@ pub(crate) struct UiState {
     pub settings: Settings,
     pub(crate) settings_win: Option<crate::settings_ui::SettingsWin>,
     show_tables: bool,
+    /// View > Visgroups / Cordon (the toolbar's eye).
+    pub visgroups: crate::visgroups_ui::VisgroupsWin,
     pub outline: Outline,
     /// Bytes uploaded and views rendered by the previous frame.
     pub uploaded: usize,
@@ -79,6 +81,8 @@ pub(crate) struct UiState {
     labels: [(i64, String); 3],
     /// The Filter menu's groups (edit only; Play shows everything).
     pub view_filters: fio_app::filters::ViewFilters,
+    /// The `view_filters.level_version` last written into the map.
+    pub view_filters_written: u64,
     /// The tool strip's icons, decoded once.
     icons: toolbar::Icons,
     /// The tool strip being moved by its grip.
@@ -118,6 +122,7 @@ impl UiState {
             tab: 0,
             settings_win: None,
             show_tables: false,
+            visgroups: Default::default(),
             outline: Outline::default(),
             uploaded: 0,
             views_drawn: 0,
@@ -130,6 +135,7 @@ impl UiState {
             dock_full: Rect::NOTHING,
             labels: Default::default(),
             view_filters: Default::default(),
+            view_filters_written: 0,
             icons: Default::default(),
             tool_drag: None,
             filtered_seen: None,
@@ -265,6 +271,7 @@ impl App {
         self.dialogs(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
+        self.visgroups_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -381,6 +388,7 @@ impl App {
             };
             return;
         }
+        self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
     }
@@ -405,7 +413,33 @@ impl App {
         }
     }
 
+    /// Write the visgroups and the cordon into the map, as Python's
+    /// `to_level_data` saves them: only when used, without the ids of
+    /// deleted objects. Not an undo step; the map is left modified.
+    pub(crate) fn write_view_filters(&mut self) {
+        let f = &self.ui.view_filters;
+        self.ui.view_filters_written = f.level_version;
+        let (groups, cordon) = if f.used() {
+            let w = &self.ed.world;
+            let live: std::collections::HashSet<&str> = w.brushes.ids.iter().chain(w.things.ids.iter()).map(|i| &**i).filter(|i| !i.is_empty()).collect();
+            let (g, c) = f.to_level_data(Some(&live));
+            (Some(g), Some(c))
+        } else {
+            (None, None)
+        };
+        self.ed.set_level_value("visgroups", groups);
+        self.ed.set_level_value("cordon", cordon);
+    }
+
+    /// The map's visgroups and cordon (`load_level_data`).
+    pub(crate) fn load_view_filters(&mut self) {
+        let w = &self.ed.world;
+        self.ui.view_filters.load_level_data(w.level_value("visgroups"), w.level_value("cordon"));
+        self.ui.view_filters_written = self.ui.view_filters.level_version;
+    }
+
     fn after_load(&mut self) {
+        self.load_view_filters();
         // The texture table (and the GPU layers it journals) outlives a map.
         let textures = self.scene.textures.take();
         self.scene = fio_app::scene::Scene::new();
@@ -1075,6 +1109,7 @@ impl App {
             close = true;
         }
         if let Some(p) = save_to {
+            self.write_view_filters();
             self.edit_now(Command::SaveAs(p.into()));
             close = true;
         }

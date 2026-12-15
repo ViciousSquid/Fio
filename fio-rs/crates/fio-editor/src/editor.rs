@@ -128,6 +128,9 @@ pub struct Editor {
     /// A draw or marquee in progress (`gesture.rs`).
     pub(crate) gesture: Option<crate::gesture::Gesture2D>,
     saved_serial: u64,
+    /// A top-level map value (visgroups, the cordon) changed since the
+    /// last save: not an undo step, as in Python, but unsaved all the same.
+    level_dirty: bool,
     /// Bumped on every change to the world made here (undo/redo included),
     /// so views can tell cheaply that something changed.
     pub revision: u64,
@@ -165,6 +168,7 @@ impl Editor {
             drag: None,
             gesture: None,
             saved_serial: 0,
+            level_dirty: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
             view_hidden: Default::default(),
@@ -278,6 +282,7 @@ impl Editor {
             .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         self.path = Some(path.to_path_buf());
         self.saved_serial = self.history.top_serial();
+        self.level_dirty = false;
         Ok(())
     }
 
@@ -291,7 +296,15 @@ impl Editor {
 
     /// Unsaved changes since the last save or load.
     pub fn is_modified(&self) -> bool {
-        self.history.top_serial() != self.saved_serial
+        self.level_dirty || self.history.top_serial() != self.saved_serial
+    }
+
+    /// Set (or remove) a top-level map value that is not an undo step
+    /// (`visgroups`, `cordon`); a change leaves the map modified.
+    pub fn set_level_value(&mut self, key: &str, value: Option<fio_json::Value>) -> bool {
+        let changed = self.world.set_level_value(key, value);
+        self.level_dirty |= changed;
+        changed
     }
 
     // ------------------------------------------------------------------
