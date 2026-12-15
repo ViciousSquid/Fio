@@ -2041,39 +2041,10 @@ pub fn sky_cycle_summary(p: &Map) -> String {
 }
 
 /// What `sky_cycle.problems` finds in the text of a cycle: the JSON, its
-/// shape, the keyframes, `hd` keys and `ease` (not yet the `classic` and
-/// light entries).
+/// shape, the keyframes, their `hd` keys, `classic` and light entries, and
+/// `ease` (`fio_sim::sky_cycle::problems_text`, the cycle Play runs).
 pub fn sky_cycle_problems(text: &str) -> Vec<String> {
-    let v = match fio_json::parse(text) {
-        Ok(v) => v,
-        Err(e) => return vec![format!("Not JSON: {e:?}")],
-    };
-    let Some(m) = v.as_object() else { return vec!["The cycle is an object with a \"keyframes\" list.".into()] };
-    let mut out = Vec::new();
-    let frames = match m.get("keyframes").and_then(Value::as_array) {
-        Some(f) if !f.is_empty() => f,
-        _ => return vec!["\"keyframes\" must be a list of at least one keyframe.".into()],
-    };
-    for (i, e) in frames.iter().enumerate() {
-        let label = format!("Keyframe {}", i + 1);
-        let Some(e) = e.as_object() else {
-            out.push(format!("{label} is not an object."));
-            continue;
-        };
-        if let Some(hd) = e.get("hd").and_then(Value::as_object) {
-            for (k, _) in hd.iter() {
-                if !fio_editor::HD_KEYS.contains(&k.as_str()) {
-                    out.push(format!("{label}: \"{k}\" is not an hd_* property."));
-                }
-            }
-        }
-    }
-    match m.get("ease") {
-        None | Some(Value::Null) => {}
-        Some(Value::Str(s)) if s == "smooth" || s == "linear" => {}
-        _ => out.push("\"ease\" is \"smooth\" or \"linear\".".into()),
-    }
-    out
+    fio_sim::sky_cycle::problems_text(text)
 }
 
 /// `sky_cycle_panel.TEMPLATE`, as the dialog offers it for a map with none.
@@ -2675,6 +2646,18 @@ mod tests {
         let bad = sky_cycle_problems(r#"{"ease": "fast", "keyframes": [3, {"hd": {"exposure": 1}}]}"#);
         assert_eq!(bad.len(), 3, "{bad:?}");
         assert!(sky_cycle_problems("{").first().is_some_and(|p| p.starts_with("Not JSON")));
+        // `classic` and the light entries (`tests/engine/test_sky_cycle.py`).
+        let bad = sky_cycle_problems(
+            r#"{"keyframes": [{"classic": {"tint": "red"}, "lights": [{"match": "X"}, {"intensity": 1}, {"match": "Y", "colour": [1, 2, 3]}]}]}"#,
+        );
+        assert_eq!(
+            bad,
+            [
+                "Keyframe 1: \"classic\" is {\"tint\": [r, g, b], \"strength\": 0..1}.",
+                "Keyframe 1: a light entry needs a \"match\" and a colour or an intensity.",
+                "Keyframe 1: a light entry needs a \"match\" and a colour or an intensity.",
+            ]
+        );
     }
     #[test]
     fn a_spawner_keeps_monster_settings_only_while_it_spawns_monsters() {

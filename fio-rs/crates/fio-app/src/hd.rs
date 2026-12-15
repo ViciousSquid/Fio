@@ -134,9 +134,65 @@ pub fn indoor_ground(ambient: [f64; 3]) -> f64 {
     TYPICAL_ALBEDO * luminance(to_linear(ambient.map(|a| a + 0.1)))
 }
 
+/// The finish a 3D view is drawn with: of the map's HD sky settings
+/// (`hd_graphics.sky_settings`, as `apply` hands them to the compose pass)
+/// the exposure compensation, white balance, saturation, contrast,
+/// vignette and grain; and Classic's frame tint of a sky cycle's moment
+/// (`Frame.classic_tint`, drawn by `qt_game_view._draw_classic_tint`).
+/// Made when the map's PlayerStarts or the cycle's look change, never per
+/// frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub exposure_ev: f64,
+    /// Linear light (`settings["tint"]`).
+    pub tint: [f32; 3],
+    pub saturation: f32,
+    pub contrast: f32,
+    pub vignette: f32,
+    pub grain: f32,
+    /// Classic only, in Play with a sky cycle: the frame multiplied by it.
+    pub classic_tint: Option<[f32; 3]>,
+}
+
+impl Default for Look {
+    /// The look's defaults (`hd_graphics.FIELDS`), no Classic tint.
+    fn default() -> Look {
+        Look {
+            exposure_ev: EXPOSURE_EV,
+            tint: [1.0; 3],
+            saturation: SATURATION,
+            contrast: CONTRAST,
+            vignette: VIGNETTE,
+            grain: GRAIN,
+            classic_tint: None,
+        }
+    }
+}
+
+impl Look {
+    /// The look of HD sky settings `hd`, with a Classic tint.
+    pub fn new(hd: &fio_sim::hd_sky::HdSky, classic_tint: Option<[f64; 3]>) -> Look {
+        Look {
+            exposure_ev: hd.exposure,
+            tint: hd.tint.unwrap_or([1.0; 3]).map(|c| c as f32),
+            saturation: hd.saturation as f32,
+            contrast: hd.contrast as f32,
+            vignette: hd.vignette as f32,
+            grain: hd.grain as f32,
+            classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_without_hd_values_has_the_default_look() {
+        let hd = fio_sim::hd_sky::sky_settings(&fio_json::Map::new(), "");
+        assert_eq!(Look::new(&hd, None), Look::default());
+    }
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0), "{a} != {b}");

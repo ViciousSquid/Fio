@@ -409,6 +409,9 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        // The 3D view's finish: the map's HD look, or in Play the sky
+        // cycle's moment (two compares unless one of them changed).
+        self.scene.sync_look(&self.ed.world, self.session.as_ref());
         // Pending uploads include the first build, which may predate the
         // renderer; with nothing pending this is a few flag checks.
         if let Some(g) = self.gfx.as_mut() {

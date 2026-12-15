@@ -336,6 +336,18 @@ pub struct Scene {
     things_full: bool,
     /// Whether the table was last refreshed for Play.
     entities_play: Option<bool>,
+    /// The finish the 3D view is drawn with (the map's HD look, or in Play
+    /// the sky cycle's moment) and a version bumped when it changes: the
+    /// renderer re-reads it then, never per frame.
+    pub look: crate::hd::Look,
+    pub look_version: u64,
+    /// What the look was last made from: (the cycle's, its look version)
+    /// or (the map's, `starts_version`).
+    look_key: Option<(bool, u64)>,
+    /// Bumped when the things journal names a PlayerStart (where the map's
+    /// HD look lives), and which thing slots hold one.
+    starts_version: u64,
+    start_slots: Vec<bool>,
 }
 
 impl Default for Scene {
@@ -392,6 +404,11 @@ impl Scene {
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,
+            look: Default::default(),
+            look_version: 0,
+            look_key: None,
+            starts_version: 0,
+            start_slots: Vec::new(),
         }
     }
 
@@ -629,6 +646,15 @@ impl Scene {
                 self.lights[s] = l;
                 self.lights_version += 1;
             }
+            // A PlayerStart changed, came or went: the map's look may have.
+            let start = live.is_some_and(|(row, _)| &*world.things.kind[row] == "playerstart");
+            if self.start_slots.len() <= s {
+                self.start_slots.resize(s + 1, false);
+            }
+            if start || self.start_slots[s] {
+                self.starts_version += 1;
+            }
+            self.start_slots[s] = start;
         }
         let (table, i) = self.table(k);
         if table.len() <= i {
@@ -761,6 +787,36 @@ impl Scene {
         }
         self.sprites
             .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p))
+    }
+
+    /// The look the 3D view is finished with: in Play with a sky cycle, its
+    /// moment (`render_state.sky_cycle`: the frame's HD sky and Classic
+    /// tint); otherwise the map's own HD sky (`hd_sky_settings`). Re-made
+    /// only when the cycle's look or a PlayerStart changed; `look_version`
+    /// moves only when the result differs. Call after [`Scene::sync`].
+    pub fn sync_look(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) -> bool {
+        let cycle = session.map(|s| &s.sky_cycle).filter(|c| c.active());
+        let key = match cycle {
+            Some(c) => (true, c.look_version()),
+            None => (false, self.starts_version),
+        };
+        if self.look_key == Some(key) {
+            return false;
+        }
+        self.look_key = Some(key);
+        let look = match cycle.and_then(|c| c.frame()) {
+            Some(f) => match f.hd_sky.as_ref() {
+                Some(hd) => crate::hd::Look::new(hd, f.classic_tint),
+                None => crate::hd::Look { classic_tint: f.classic_tint.map(|c| c.map(|v| v as f32)), ..Default::default() },
+            },
+            None => crate::hd::Look::new(&fio_sim::hd_sky::map_sky(world), None),
+        };
+        if look == self.look {
+            return false;
+        }
+        self.look = look;
+        self.look_version += 1;
+        true
     }
 
     /// Lay every object out again tightly (drops retired spans).

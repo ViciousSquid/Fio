@@ -418,6 +418,12 @@ impl PlaySession {
         &mut self.write_log
     }
 
+    /// The sky cycle with the write log its light writes go through (the
+    /// `skycycle` console command's `seek`, `stage`, `restart`).
+    pub fn sky_cycle_mut(&mut self) -> (&mut crate::sky_cycle::SkyCycleRuntime, &mut WriteLog) {
+        (&mut self.sky_cycle, &mut self.write_log)
+    }
+
     /// The session's entity index (name/id lookups, connections, LogicState).
     pub fn entity_index(&self) -> &EntityIndex {
         &self.index

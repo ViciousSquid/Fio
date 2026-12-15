@@ -410,6 +410,20 @@ fn sprite_texel(i: SO) -> vec4<f32> {
 "#;
 
 
+/// Classic's sky-cycle grade (`engine/classic_tint_gl.py`): one
+/// full-screen triangle whose colour multiplies what is there. The colour
+/// is the pass's blend constant (blend `0 * src + constant * dst`, Python's
+/// `DST_COLOR, ZERO` with the tint as the source), so it needs no uniform.
+const TINT_SHADER: &str = r#"
+@vertex fn tint_vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn tint_fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0);
+}
+"#;
+
 /// HD_High's finish (`postfx.py`): COMPOSE_FRAG (exposure, the tone curve,
 /// contrast, saturation, vignette, grain; luma in alpha) into a display
 /// target, then FXAA_FRAG into the view.
@@ -1007,9 +1021,16 @@ pub struct Gfx {
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
-    /// HD_High's base exposure (`hd_graphics.base_exposure`, indoor),
-    /// worked out when the lights change.
+    /// HD_High's exposure: the base (`hd_graphics.base_exposure`, indoor,
+    /// worked out when the lights change) times `2 ** EV` of the look.
     hd_exposure: f64,
+    hd_base_exposure: f64,
+    /// The finish of the 3D view (`scene.look`) and the `look_version`
+    /// it was copied at.
+    look: fio_app::hd::Look,
+    look_seen: Option<u64>,
+    /// Classic's sky-cycle tint pass.
+    tint_pipe: wgpu::RenderPipeline,
     /// `[Renderer] anisotropy` as set (0: the renderer's default).
     anisotropy_setting: u16,
     fill_pipe: wgpu::RenderPipeline,
@@ -1648,6 +1669,58 @@ impl Gfx {
             })
         };
         let sprite_pipe = sprite_pipe_for("sprite_fs", SCENE_FORMAT);
+        let tint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("classic tint"),
+            source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
+        });
+        let tint_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("classic tint"),
+            bind_group_layouts: &[],
+            immediate_size: 0,
+        });
+        let tint_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("classic tint"),
+            layout: Some(&tint_layout),
+            vertex: wgpu::VertexState {
+                module: &tint_shader,
+                entry_point: Some("tint_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &tint_shader,
+                entry_point: Some("tint_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: SCENE_FORMAT,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::Constant,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            // Over the whole frame: no depth test, no depth write.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let sprite_pipe_hd = sprite_pipe_for("sprite_fs_hd", HDR_FORMAT);
         let post = Post::new(&device, &queue);
         let blend = [Some(wgpu::ColorTargetState {
@@ -1731,6 +1804,10 @@ impl Gfx {
             post,
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
+            hd_base_exposure: fio_app::hd::classic_exposure(),
+            look: Default::default(),
+            look_seen: None,
+            tint_pipe,
             anisotropy_setting: 0,
             fill_pipe,
             seg_pipe,
@@ -1795,6 +1872,13 @@ impl Gfx {
             t.poll();
             n += self.textures.sync(d, q, &self.tex_layout, t);
         }
+        // The 3D view's finish, copied when it changed (the map's HD look,
+        // or a sky cycle's moment in Play): the exposure follows its EV.
+        if self.look_seen != Some(scene.look_version) {
+            self.look_seen = Some(scene.look_version);
+            self.look = scene.look;
+            self.hd_exposure = fio_app::hd::final_exposure(self.hd_base_exposure, self.look.exposure_ev);
+        }
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
         if self.lights_seen != Some(scene.lights_version) {
@@ -1808,10 +1892,9 @@ impl Gfx {
                 (r[3] as f64, r[7] as f64, c)
             });
             let ambient = [0.1; 3];
-            self.hd_exposure = fio_app::hd::final_exposure(
-                fio_app::hd::indoor_exposure(fio_app::hd::indoor_light(ambient, fio_app::hd::lamp_light(lamps))),
-                fio_app::hd::EXPOSURE_EV,
-            );
+            self.hd_base_exposure =
+                fio_app::hd::indoor_exposure(fio_app::hd::indoor_light(ambient, fio_app::hd::lamp_light(lamps)));
+            self.hd_exposure = fio_app::hd::final_exposure(self.hd_base_exposure, self.look.exposure_ev);
             // The light grid, from the same rows.
             let reach: Vec<_> = packed
                 .chunks_exact(16)
@@ -2033,7 +2116,7 @@ impl Gfx {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (generation, t.size, self.lights_seen, self.renderer).hash(&mut h);
+            (generation, t.size, self.lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
                     (self.sprite_seen, self.textures.map_seen).hash(&mut h);
@@ -2115,11 +2198,13 @@ impl Gfx {
                     t.hd = Some(self.post.target(&self.device, t.size[0], t.size[1]));
                 }
                 // The compose pass's values (`_postfx_finish`): exposure,
-                // no bloom yet, the look's defaults, FXAA on.
+                // no bloom yet, the look (the map's HD sky, or the sky
+                // cycle's moment), FXAA on.
+                let l = &self.look;
                 let p = [
-                    self.hd_exposure as f32, 0.0, fio_app::hd::SATURATION, fio_app::hd::CONTRAST,
-                    fio_app::hd::VIGNETTE, fio_app::hd::GRAIN, 0.0, 0.0,
-                    1.0, 1.0, 1.0, 0.0,
+                    self.hd_exposure as f32, 0.0, l.saturation, l.contrast,
+                    l.vignette, l.grain, 0.0, 0.0,
+                    l.tint[0], l.tint[1], l.tint[2], 0.0,
                     1.0 / t.size[0] as f32, 1.0 / t.size[1] as f32, 1.0, 0.0,
                 ];
                 self.queue.write_buffer(&self.post.ubuf, 0, bytes(&p));
@@ -2173,6 +2258,14 @@ impl Gfx {
                         pass.set_bind_group(2, &self.light_bind, &[]);
                         pass.set_vertex_buffer(0, self.sprite_buf.slice(..));
                         pass.draw(0..4, 0..self.sprite_count);
+                    }
+                    // Classic's grade of the sky cycle's moment, after the
+                    // scene (`_draw_classic_tint`, Forward only); nothing is
+                    // drawn without one.
+                    if let (false, Some(c)) = (hd, self.look.classic_tint) {
+                        pass.set_pipeline(&self.tint_pipe);
+                        pass.set_blend_constant(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: 1.0 });
+                        pass.draw(0..3, 0..1);
                     }
                 }
                 ViewJob::D2 { pool, u, .. } => {
