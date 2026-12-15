@@ -55,6 +55,9 @@ pub enum Command {
     SetBrushField { brush: Handle, key: String, value: Value },
     SetThingPos { thing: Handle, pos: [f64; 3] },
     SetThingProperty { thing: Handle, key: String, value: Value },
+    /// The property editor: the brush's whole record becomes `record`, as
+    /// one step named `label` (a brush made a trigger, a door, water...).
+    SetBrushRecord { brush: Handle, label: String, record: fio_json::Map },
     /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
     AreaSelect { op: AreaSelect, view: ViewKind, skip_locked: bool },
     /// The property panel filled the shown entity's defaults.
@@ -147,6 +150,9 @@ impl Editor {
                 Outcome::Changed(self.set_brush_field(*brush, key, value.clone()).then(String::new))
             }
             C::SetThingPos { thing, pos } => Outcome::Changed(self.set_thing_pos(*thing, *pos).then(String::new)),
+            C::SetBrushRecord { brush, label, record } => {
+                Outcome::Changed(self.set_brush_record(*brush, label, record.clone()).then(|| label.clone()))
+            }
             C::SetThingProperty { thing, key, value } => {
                 Outcome::Changed(self.set_thing_property(*thing, key, value.clone()).then(String::new))
             }

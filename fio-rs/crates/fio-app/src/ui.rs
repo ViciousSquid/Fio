@@ -33,17 +33,6 @@ pub(crate) enum Dialog {
     /// Help > About.
     About,
 }
-
-/// The inspector's edit buffers for the primary selection.
-#[derive(Default)]
-pub(crate) struct Inspector {
-    target: Option<(ObjectRef, u32)>,
-    pos: [f64; 3],
-    size: [f64; 3],
-    /// (key, text, was a string)
-    fields: Vec<(String, String, bool)>,
-}
-
 pub(crate) struct UiState {
     pub tool: Tool,
     pub views: [View2D; 3],
@@ -57,7 +46,6 @@ pub(crate) struct UiState {
     pub status: String,
     filter: String,
     dialog: Dialog,
-    insp: Inspector,
     pub quit: bool,
     pub frame_ms: f64,
     /// Play: wall time of the last batch of ticks on the simulation thread.
@@ -117,7 +105,6 @@ impl UiState {
             status: "Ready".into(),
             filter: String::new(),
             dialog: Dialog::None,
-            insp: Inspector::default(),
             quit: false,
             frame_ms: 0.0,
             sim_ms: 0.0,
@@ -254,39 +241,6 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
                 format!("{kind}: {name}")
             }
         }
-    }
-}
-
-/// Keep an edited number's JSON type: an integral value stays an Int when
-/// the field held an Int.
-fn num_like(old: Option<&Value>, v: f64) -> Value {
-    match old {
-        Some(Value::Int(_)) if v.fract() == 0.0 && v.abs() < 9e15 => Value::Int(v as i64),
-        _ => Value::Float(v),
-    }
-}
-
-fn vec_like(old: Option<&Value>, v: [f64; 3]) -> Value {
-    let olds = old.and_then(Value::as_array);
-    Value::Array(
-        (0..3)
-            .map(|k| num_like(olds.and_then(|a| a.get(k)), v[k]))
-            .collect(),
-    )
-}
-
-fn text_of(v: &Value) -> (String, bool) {
-    match v {
-        Value::Str(s) => (s.clone(), true),
-        other => (fio_json::dumps_compact(other), false),
-    }
-}
-
-fn value_of(text: &str, was_str: bool) -> Value {
-    if was_str {
-        Value::Str(text.to_string())
-    } else {
-        fio_json::parse(text).unwrap_or_else(|_| Value::Str(text.to_string()))
     }
 }
 
@@ -462,7 +416,6 @@ impl App {
         self.cam = cam;
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
-        self.ui.insp = Inspector::default();
         self.ui.outline = Outline::default();
     }
 
@@ -557,223 +510,6 @@ impl App {
                 self.edit(Command::ToggleSelected(o));
             } else {
                 self.edit(Command::Select(vec![o]));
-            }
-        }
-    }
-
-    fn refresh_inspector(&mut self, focus_free: bool) {
-        let target = self.ed.primary().and_then(|o| {
-            let rev = match o {
-                ObjectRef::Brush(h) => self
-                    .ed
-                    .world
-                    .brushes
-                    .row(h)
-                    .map(|r| self.ed.world.brushes.revision[r]),
-                ObjectRef::Thing(h) => self
-                    .ed
-                    .world
-                    .things
-                    .row(h)
-                    .map(|r| self.ed.world.things.revision[r]),
-            }?;
-            Some((o, rev))
-        });
-        let new_object = target.map(|t| t.0) != self.ui.insp.target.map(|t| t.0);
-        if new_object && target.is_some() {
-            // Python's property panel fills defaults when it shows an entity
-            // (at once: the panel reads them next).
-            self.edit_now(Command::ShowInPanel);
-        }
-        if target == self.ui.insp.target || (!new_object && !focus_free) {
-            return;
-        }
-        // Re-read the revision: show_in_panel may have written.
-        let target = target.map(|(o, _)| {
-            let rev = match o {
-                ObjectRef::Brush(h) => self
-                    .ed
-                    .world
-                    .brushes
-                    .row(h)
-                    .map(|r| self.ed.world.brushes.revision[r]),
-                ObjectRef::Thing(h) => self
-                    .ed
-                    .world
-                    .things
-                    .row(h)
-                    .map(|r| self.ed.world.things.revision[r]),
-            };
-            (o, rev.unwrap_or(0))
-        });
-        let mut insp = Inspector {
-            target,
-            ..Default::default()
-        };
-        match target.map(|t| t.0) {
-            Some(ObjectRef::Brush(h)) => {
-                let r = self.ed.world.brushes.row(h).unwrap();
-                let rec = &self.ed.world.brushes.records[r];
-                let p = self.ed.world.brushes.pos[r];
-                let s = self.ed.world.brushes.size[r];
-                insp.pos = [p.x, p.y, p.z];
-                insp.size = [s.x, s.y, s.z];
-                for (k, v) in rec.iter() {
-                    if matches!(k.as_str(), "pos" | "size" | "id") {
-                        continue;
-                    }
-                    let (t, was) = text_of(v);
-                    insp.fields.push((k.to_string(), t, was));
-                }
-            }
-            Some(ObjectRef::Thing(h)) => {
-                let r = self.ed.world.things.row(h).unwrap();
-                let p = self.ed.world.things.pos[r];
-                insp.pos = [p.x, p.y, p.z];
-                for (k, v) in self.ed.world.things.props[r].iter() {
-                    // The id is shown (read-only) under the name, as Python's
-                    // ID field: I/O connections and BigWorld hold it, so it
-                    // is never edited by hand.
-                    if k == "type" || k == "id" {
-                        continue;
-                    }
-                    let (t, was) = text_of(v);
-                    insp.fields.push((k.to_string(), t, was));
-                }
-            }
-            None => {}
-        }
-        self.ui.insp = insp;
-    }
-
-    pub(crate) fn inspector(&mut self, ui: &mut egui::Ui) {
-        let focus_free = ui.ctx().memory(|m| m.focused().is_none());
-        self.refresh_inspector(focus_free);
-        let Some((o, _)) = self.ui.insp.target else {
-            ui.label(if self.ed.selection.is_empty() {
-                "Nothing selected"
-            } else {
-                "?"
-            });
-            return;
-        };
-        if self.ed.selection.len() > 1 {
-            ui.label(format!(
-                "{} selected (showing the primary)",
-                self.ed.selection.len()
-            ));
-        }
-        ui.strong(object_label(&self.ed, o));
-        let id = match o {
-            ObjectRef::Brush(h) => self
-                .ed
-                .world
-                .brushes
-                .row(h)
-                .map(|r| self.ed.world.brushes.ids[r].to_string()),
-            ObjectRef::Thing(h) => self
-                .ed
-                .world
-                .things
-                .row(h)
-                .map(|r| self.ed.world.things.ids[r].to_string()),
-        };
-        if let Some(id) = id.filter(|s| !s.is_empty()) {
-            ui.small(format!("id {id}"));
-        }
-        ui.separator();
-        let mut commit_pos = false;
-        let mut commit_size = false;
-        egui::Grid::new("xform").num_columns(4).show(ui, |ui| {
-            ui.label("Position");
-            for k in 0..3 {
-                let r = ui.add(egui::DragValue::new(&mut self.ui.insp.pos[k]).speed(1.0));
-                commit_pos |= r.drag_stopped() || (r.changed() && !r.dragged());
-            }
-            ui.end_row();
-            if matches!(o, ObjectRef::Brush(_)) {
-                ui.label("Size");
-                for k in 0..3 {
-                    let r = ui.add(
-                        egui::DragValue::new(&mut self.ui.insp.size[k])
-                            .speed(1.0)
-                            .range(1.0..=f64::MAX),
-                    );
-                    commit_size |= r.drag_stopped() || (r.changed() && !r.dragged());
-                }
-                ui.end_row();
-            }
-        });
-        let mut commit_field: Option<usize> = None;
-        ui.separator();
-        ui.label(if matches!(o, ObjectRef::Brush(_)) {
-            "Fields"
-        } else {
-            "Properties"
-        });
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                egui::Grid::new("fields")
-                    .num_columns(2)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for (i, (k, text, _)) in self.ui.insp.fields.iter_mut().enumerate() {
-                            ui.label(k.as_str());
-                            let r = ui.add(egui::TextEdit::singleline(text).desired_width(150.0));
-                            if r.lost_focus() {
-                                commit_field = Some(i);
-                            }
-                            ui.end_row();
-                        }
-                    });
-            });
-        let insp = &self.ui.insp;
-        match o {
-            ObjectRef::Brush(h) => {
-                let Some(r) = self.ed.world.brushes.row(h) else {
-                    return;
-                };
-                if commit_pos {
-                    let v = vec_like(self.ed.world.brushes.records[r].get("pos"), insp.pos);
-                    if self.ed.world.brushes.records[r].get("pos") != Some(&v) {
-                        self.cmds.push(Command::SetBrushField { brush: h, key: "pos".into(), value: v });
-                    }
-                }
-                if commit_size {
-                    let v = vec_like(self.ed.world.brushes.records[r].get("size"), insp.size);
-                    if self.ed.world.brushes.records[r].get("size") != Some(&v) {
-                        self.cmds.push(Command::SetBrushField { brush: h, key: "size".into(), value: v });
-                    }
-                }
-                if let Some(i) = commit_field {
-                    let (k, text, was) = &insp.fields[i];
-                    let v = value_of(text, *was);
-                    if self.ed.world.brushes.records[r].get(k) != Some(&v) {
-                        let key = k.clone();
-                        self.cmds.push(Command::SetBrushField { brush: h, key, value: v });
-                    }
-                }
-            }
-            ObjectRef::Thing(h) => {
-                let Some(r) = self.ed.world.things.row(h) else {
-                    return;
-                };
-                if commit_pos {
-                    let p = self.ed.world.things.pos[r];
-                    if [p.x, p.y, p.z] != insp.pos {
-                        let pos = insp.pos;
-                        self.cmds.push(Command::SetThingPos { thing: h, pos });
-                    }
-                }
-                if let Some(i) = commit_field {
-                    let (k, text, was) = &insp.fields[i];
-                    let v = value_of(text, *was);
-                    if self.ed.world.things.props[r].get(k) != Some(&v) {
-                        let key = k.clone();
-                        self.cmds.push(Command::SetThingProperty { thing: h, key, value: v });
-                    }
-                }
             }
         }
     }

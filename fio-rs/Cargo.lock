@@ -706,6 +706,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "fio-diff",
  "fio-editor",
  "fio-entities",
  "fio-format",

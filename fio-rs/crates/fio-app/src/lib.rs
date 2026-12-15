@@ -4,6 +4,7 @@
 //! the renderer.
 
 pub mod console;
+pub mod props;
 pub mod cull;
 pub mod docks;
 pub mod filters;

@@ -137,6 +137,7 @@ impl App {
     /// The status line for what the commands did (as the editor said when
     /// it called the operations itself).
     fn report(&mut self, outcomes: Vec<(Command, Outcome)>) {
+        self.edits_applied += outcomes.len() as u64;
         use Command as C;
         use Outcome as O;
         for (c, o) in outcomes {

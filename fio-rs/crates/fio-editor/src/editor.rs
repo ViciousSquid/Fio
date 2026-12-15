@@ -1561,6 +1561,15 @@ impl Editor {
         changed
     }
 
+    /// Replace a brush's whole record (the property editor's brush kinds),
+    /// as one step named `label`.
+    pub fn set_brush_record(&mut self, h: Handle, label: &str, record: Map) -> bool {
+        self.begin(label);
+        let changed = self.edit_brush(h, |r| *r = record);
+        self.commit();
+        changed
+    }
+
     /// Set one entity property (the inspector), as one step.
     pub fn set_thing_property(&mut self, h: Handle, key: &str, value: Value) -> bool {
         self.begin(&format!("Set {key}"));

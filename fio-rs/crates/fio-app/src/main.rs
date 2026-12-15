@@ -27,6 +27,7 @@
 mod bench_suite;
 mod console_cmds;
 mod console_ui;
+mod props_ui;
 mod gfx;
 mod owner;
 mod play_ui;
@@ -141,6 +142,11 @@ pub(crate) struct App {
     console_focus: bool,
     /// The Properties dock's tab before Play showed the console.
     tab_before_play: Option<bool>,
+    /// The property editor's page, and its "Targeted by" index.
+    page: props_ui::Page,
+    targets: fio_app::props::Targets,
+    /// Editor commands applied so far (what the targets index keys on).
+    edits_applied: u64,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -1061,6 +1067,9 @@ fn main() {
         console_log: Default::default(),
         console_focus: false,
         tab_before_play: None,
+        page: Default::default(),
+        targets: Default::default(),
+        edits_applied: 0,
     };
     if play {
         app.toggle_play();

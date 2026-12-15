@@ -735,6 +735,56 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
 * Play's left click now queues a shot (it was only scripted before):
   checked under Xvfb with a pistol start, three clicks gave three shots.
 
+## Property editor (`fio-app/src/props.rs`, `props_ui.rs`) — 2026-12-15
+
+A port of Python's property editor (`editor/property_editor.py`), slice 1. It
+replaces the old raw key/value inspector in the dock's Properties tab.
+
+- **Header.** Python's purple Name field, the ID button that shows the
+  object's UUID under it (read-only, selectable), and "Targeted by:" in green.
+  - Targeted by lists every object whose I/O output names this one, as
+    `Name (I/O: Output)`. It reads `fio-logic`'s `TargetIndex`, built once per
+    World change, not per frame. Test: `props_targets` (LogicCommand_1 on
+    MonsterTest is targeted by PlayerStart_1's OnPlayerSpawn).
+- **Brushes.** Python's tabs, shown by its rules: General, Trigger, Mover,
+  Door, Physics, Gravity, Shader, Appearance, I/O.
+  - General: the Brush Type group (Shader combo, Lock), and "Behaviours"
+    with Trigger, Mover, Door, Physics, Gravity and Light Volume.
+  - A behaviour goes through `fio-geometry::kinds` (Python's
+    `brush_kinds`), so the kinds exclude each other as Python's do. A mover
+    and a door replace each other, and gravity is refused on a locked brush.
+    Light Volume says it is not in this version of Fio yet.
+  - A shader brings Python's defaults (`on_shader_changed`); `<None>` clears
+    them.
+  - A curve shows Collision and Lock instead.
+  - Each change is one undoable command (`SetBrushRecord`), named in Edit's
+    Undo.
+- **Things.** A Properties tab with the kind's rows in Python's order
+  (`primary_properties`, taken from Python's per-class lists), an "Other"
+  section for the rest, and an I/O tab listing the outputs.
+  - Each row follows Python's widget choice: the 8-way angle combo, check
+    boxes for flags ("Enabled" for a light's state), integer and decimal
+    spin boxes with Python's ranges, and text.
+  - Python's skip rules (`_iterate_thing_properties`) hide the keys it hides.
+  - An edit to a key that is not per-object (`PER_OBJECT_KEYS`) goes to
+    every selected object of the same kind, as Python's does.
+- **Play.** The page is read-only while playing.
+- **Tests.** 4 unit tests in `props.rs` (titles, row choice, behaviours
+  excluding each other, shader defaults) and `props_targets`. Checked under
+  Xvfb on MonsterTest: Monster_1, LogicCommand_1 (Targeted by), the ID
+  button, the I/O tab; Brush 0's General tab, Trigger on (Trigger and I/O
+  tabs appear), Ctrl+Z.
+- **Not yet ported.**
+  - Python's dedicated groups: monster type combo, PathNode, LogicCamera,
+    Spawner, Shake, KeyValue, the prop representation/collection/physics
+    groups, light colour and cookie texture, Portal, decal font and text,
+    PlayerStart extras.
+  - The brush kind tabs' own editors (they show plain rows for now), and the
+    I/O connection editor.
+  - Light-volume conversion, a group's second-mover refusal, the clip tool
+    section, plugin tabs.
+  - A list edited as text keeps its list shape; Python stores the string.
+
 ## Debug console (`fio-app/src/console*.rs`) — 2026-12-15
 
 A port of Python's Debug Console (`editor/debug_console.py`) and its
