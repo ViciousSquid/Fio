@@ -20,10 +20,9 @@
 //! nothing is all-pairs. All buffers live in [`WorldContacts`] and are
 //! reused call to call.
 //!
-//! Not ported: NumPy's vectorised `arctan2` for a tilted cylinder's rim
-//! phase in [`points`] (the platform `atan2` is used; on an AVX-512 machine
-//! NumPy's differs from it in the last bit for a few percent of arguments
-//! -- an upright cylinder never reaches it).
+//! A tilted cylinder's rim phase in [`points`] is NumPy's vectorised
+//! `arctan2` ([`super::svml::atan2`]), not libm's: on an AVX-512 machine
+//! they differ in the last bit for a few percent of arguments.
 
 use super::{Mat3, BOX, CYLINDER};
 use crate::grid::{kind as row_kind, SpatialGrid};
@@ -88,14 +87,16 @@ pub fn points(kind: u8, half: [f64; 3], rotation: &Mat3, up: [f64; 3], out: &mut
         CYLINDER => {
             // Each rim turned so one point is its lowest: where "down" falls
             // in the body's frame.
+            // einsum('nji,nj->ni'): the strided sum, started at +0.0 (so a
+            // zero is +0.0, which decides atan2's side at pi).
             let n = [-up[0], -up[1], -up[2]];
             let down = [
-                rotation[0][0] * n[0] + rotation[1][0] * n[1] + rotation[2][0] * n[2],
-                rotation[0][1] * n[0] + rotation[1][1] * n[1] + rotation[2][1] * n[2],
-                rotation[0][2] * n[0] + rotation[1][2] * n[1] + rotation[2][2] * n[2],
+                ((0.0 + rotation[0][0] * n[0]) + rotation[1][0] * n[1]) + rotation[2][0] * n[2],
+                ((0.0 + rotation[0][1] * n[0]) + rotation[1][1] * n[1]) + rotation[2][1] * n[2],
+                ((0.0 + rotation[0][2] * n[0]) + rotation[1][2] * n[1]) + rotation[2][2] * n[2],
             ];
             let phase = if down[0].hypot(down[2]) > 1e-3 {
-                down[2].atan2(down[0])
+                super::svml::atan2(down[2], down[0])
             } else {
                 0.0
             };
@@ -110,11 +111,12 @@ pub fn points(kind: u8, half: [f64; 3], rotation: &Mat3, up: [f64; 3], out: &mut
             let radius = half[0].max(half[1]).max(half[2]);
             for d in sphere_dirs() {
                 let w = [radius * d[0], radius * d[1], radius * d[2]];
-                // einsum('nji,nkj->nki'): the world direction in the body frame.
+                // einsum('nji,nkj->nki'): the world direction in the body
+                // frame (strided sum, started at +0.0).
                 out.push([
-                    rotation[0][0] * w[0] + rotation[1][0] * w[1] + rotation[2][0] * w[2],
-                    rotation[0][1] * w[0] + rotation[1][1] * w[1] + rotation[2][1] * w[2],
-                    rotation[0][2] * w[0] + rotation[1][2] * w[1] + rotation[2][2] * w[2],
+                    ((0.0 + rotation[0][0] * w[0]) + rotation[1][0] * w[1]) + rotation[2][0] * w[2],
+                    ((0.0 + rotation[0][1] * w[0]) + rotation[1][1] * w[1]) + rotation[2][1] * w[2],
+                    ((0.0 + rotation[0][2] * w[0]) + rotation[1][2] * w[1]) + rotation[2][2] * w[2],
                 ]);
             }
         }

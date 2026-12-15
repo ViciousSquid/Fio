@@ -17,16 +17,8 @@
 //! Numerics: NumPy's sums as [`super::bodies`] describes; `rel @
 //! _AROUND.T` in `_balanced` is OpenBLAS's: `fma(r1, a1, r0 * a0)`, or
 //! `fma(r0, a0, r1 * a1)` when there is one support point (a matrix-vector
-//! product then). **One known difference:** `_square` turns by
-//! `np.arcsin`, which on an AVX-512 machine is NumPy's own kernel and
-//! differs from libm's `asin` (used here) in the last bit for a few percent
-//! of arguments; a body squared up can then differ from Python in the last
-//! bits of its orientation (and so of what `settle` does after).
-//!
-//! **Not yet:** `settle`'s second, side contacts (`world_contacts(...,
-//! sides=True)`: a lower corner also in a wall's side) -- the Rust
-//! `world_contacts` has no `sides` yet; until it does, `settle` pushes a
-//! body out of its floor and walls by each point's deepest contact only.
+//! product then). `_square` turns by `np.arcsin`, which on an AVX-512
+//! machine is NumPy's own SVML kernel ([`super::svml::asin`]), not libm's.
 
 use super::bodies::{add, cross, dot_c, dot_s, norm_rows, sub, Bodies, Contacts};
 use super::pairs::{body_pairs, pair_axis_one, PairScratch, EDGE};
@@ -418,8 +410,8 @@ pub fn square(b: &mut Bodies, rows: &[usize], grid: Option<&SpatialGrid>, up: Op
         if !(sn > 1e-12) {
             continue;
         }
-        // np.arcsin: libm's here (see the module docs).
-        let angle = sn.max(0.0).min(1.0).asin();
+        // np.arcsin: NumPy's SVML kernel (see the module docs).
+        let angle = super::svml::asin(sn.max(0.0).min(1.0));
         let unit = [t[0] / sn, t[1] / sn, t[2] / sn];
         let half = angle * 0.5;
         let (c, h) = (half.cos(), half.sin());
@@ -472,14 +464,18 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
             s.least.resize(n, [0.0; 3]);
             let mut hit = false;
             if let Some(grid) = grid {
-                world::world_contacts(grid, &s.world, &s.world, Some(&s.centres), &mut s.wc);
-                for (q, &o) in s.owner.iter().enumerate() {
-                    let d = s.wc.depth[q];
-                    if !(d > 0.0) {
-                        continue;
-                    }
+                let query = world::Query {
+                    sides: true,
+                    centres: Some(&s.centres),
+                    centres_before: None,
+                };
+                world::world_contacts_with(grid, &s.world, &s.world, query, &mut s.wc);
+                // Each point's deepest contact, then the side contacts of
+                // those whose deepest is a floor (`_seconds`).
+                let firsts = s.owner.iter().enumerate().map(|(q, &o)| (o, s.wc.depth[q], s.wc.normal[q]));
+                let seconds = s.wc.second.iter().enumerate().map(|(k, &q)| (s.owner[q], s.wc.s_depth[k], s.wc.s_normal[k]));
+                for (o, d, nrm) in firsts.filter(|f| f.1 > 0.0).chain(seconds) {
                     hit = true;
-                    let nrm = s.wc.normal[q];
                     let (most, least) = (&mut s.most[o as usize], &mut s.least[o as usize]);
                     for i in 0..3 {
                         let push = nrm[i] * d;
