@@ -372,11 +372,43 @@ without embedding a developer machine's absolute checkout path.
   reflections), sky, sun and shadows, generated material maps, the
   PlayerStart `hd_*` properties; the grain noise is a seeded LCG, not
   NumPy's `default_rng(20261123)`.
+* Light walk (both renderers): where it went (Office_1970s, Classic): of
+  ~41 ms, ~7 ms geometry, ~21 ms the light loop (~10 ms of it the loop's
+  own loads, ~10 ms the maths); 97% of the lights a pixel walks are light
+  volumes (16.7 a pixel, a quarter of them adding nothing). Now: each
+  light's shader rows carry what the shaders derived per pixel
+  (`gpu_light_row`: the box half size floored at 1, the radius squared;
+  HD_High's decoded colour times the gain and a volume's constant level),
+  a volume is skipped as soon as its box fade is zero, and with subgroups
+  (Vulkan, DX12, Metal) the lanes of a subgroup walk the union of their
+  cells' lights, so each light is one uniform load for all and the loop
+  never diverges. A light outside a pixel's cell adds exactly nothing and
+  the order stays lowest first: Classic's pixels are byte-identical.
+  HD_High: GGX's per-pixel terms are taken once outside the loop and a
+  lamp costs one `pow` (was up to five).
+* HD_High finish: the float target holds linear light (Python stores
+  `encode()` and its compose pass decodes it first: a pow pair a pixel
+  for nothing); compose and FXAA load exact pixels (`textureLoad`)
+  instead of filtering. Same picture to rounding (FXAA edge decisions
+  flip on a 1-level change: 248 of 921,600 pixels moved by more than 2).
+  The grain does not move between frames (Python's moves with
+  `_env_time`, which redraws every frame): an unchanged HD view is not
+  redrawn at all, finish passes included.
+* Result (llvmpipe, release, 1280x720, Office_1970s, 60-frame medians):
+  Classic 41 -> 34 ms, HD_High 65 -> 47 ms; conference_room Classic
+  ~30 ms.
 * Tried and measured, not kept (llvmpipe, 1280x720, Office_1970s): a depth
   pre-pass with an equal-depth, first-fragment stencil colour pass
   (pixel-identical, but 40 -> 90 ms: back-face culling leaves little
   overdraw); Morton-ordered triangle table (no gain, changes depth-tie
-  pixels); finer light grids, 64x64x8 and 128x128x16 (within noise).
+  pixels); finer light grids, 64x64x8 and 128x128x16 (within noise);
+  dropping the alpha-test `discard` (only ~2 ms: little hidden-surface
+  shading); culling chunks of 48 / 96 / 768 / 3072 vertices instead of
+  192 (geometry at 64x36: 8.9 / 6.5 / 8.2 / 19.7 ms against 7.4; no
+  change at 1280x720, and 96 doubles the draws on a real GPU); a compact
+  vertex format (exact compression saves 4 of 52 bytes; compressing
+  normals and colours ends byte-identical Classic, for about a
+  millisecond here).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c
