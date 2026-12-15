@@ -38,52 +38,25 @@ impl IdGen for SequentialIds {
     }
 }
 
-/// Random version-4 UUIDs (no external crates: seeded from the std hasher's
-/// per-process random keys, the clock and a counter, mixed with SplitMix64).
-#[derive(Clone, Debug)]
-pub struct RandomIds {
-    state: u64,
-}
-
-impl Default for RandomIds {
-    fn default() -> Self {
-        use std::collections::hash_map::RandomState;
-        use std::hash::{BuildHasher, Hasher};
-        let mut h = RandomState::new().build_hasher();
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        h.write_u128(nanos);
-        Self { state: h.finish() }
-    }
-}
+/// Random version-4 UUIDs, as Python's `str(uuid.uuid4())`: 122 bits from
+/// the OS's cryptographic randomness for every id
+/// (`fio_format::ids::random_bytes`), so ids minted in different sessions,
+/// on different machines, never meet in practice (BigWorld cells and I/O
+/// connections rely on that).
+#[derive(Clone, Debug, Default)]
+pub struct RandomIds;
 
 impl RandomIds {
     pub fn new() -> Self {
-        Self::default()
-    }
-    fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        Self
     }
 }
 
 impl IdGen for RandomIds {
     fn new_id(&mut self) -> String {
-        let hi = (self.next_u64() & !0xF000) | 0x4000; // version 4
-        let lo = (self.next_u64() & !(0xC000u64 << 48)) | (0x8000u64 << 48); // variant 10
-        format!(
-            "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-            hi >> 32,
-            (hi >> 16) & 0xFFFF,
-            hi & 0xFFFF,
-            lo >> 48,
-            lo & 0xFFFF_FFFF_FFFF
-        )
+        let mut b = [0u8; 16];
+        fio_format::ids::random_bytes(&mut b);
+        fio_format::ids::format_uuid4(b)
     }
 }
 

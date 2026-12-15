@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 fio-json = { workspace = true }
+getrandom = "0.4"
 # Raw DEFLATE for `.fiopak` members (Python's zipfile uses zlib). Pure Rust,
 # no transitive dependencies beyond `adler2`; writing an inflater by hand
 # would be a needless correctness risk for an untrusted-input path.

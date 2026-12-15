@@ -34,6 +34,10 @@ pub struct World {
     /// with placeholders marking where those two sat so saves keep key order.
     level_extra: Map,
     id_index: HashMap<Box<str>, ObjectRef>,
+    /// How many times an id was filed while another object already held it.
+    /// While zero no id is shared, so an object losing its id never has to
+    /// look for another holder.
+    id_collisions: usize,
     pub mode: Mode,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
@@ -225,7 +229,7 @@ impl World {
         let id: Option<Box<str>> = record.get("id").and_then(Value::as_str).map(Into::into);
         let h = self.brushes.push(record, &mut self.brush_journal);
         if let Some(id) = id {
-            self.id_index.entry(id).or_insert(ObjectRef::Brush(h));
+            self.file_id(&id, ObjectRef::Brush(h));
         }
         self.epoch += 1;
         h
@@ -239,7 +243,7 @@ impl World {
             .things
             .push(kind, pos, props, io, shape, &mut self.thing_journal);
         if let Some(id) = id {
-            self.id_index.entry(id).or_insert(ObjectRef::Thing(h));
+            self.file_id(&id, ObjectRef::Thing(h));
         }
         self.epoch += 1;
         h
@@ -248,9 +252,7 @@ impl World {
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
         let rec = self.brushes.remove_ordered(h, &mut self.brush_journal)?;
         if let Some(id) = rec.get("id").and_then(Value::as_str) {
-            if self.id_index.get(id) == Some(&ObjectRef::Brush(h)) {
-                self.id_index.remove(id);
-            }
+            self.unfile_id(id, ObjectRef::Brush(h));
         }
         self.epoch += 1;
         Some(rec)
@@ -282,17 +284,7 @@ impl World {
         if !self.things.remove_ordered(h, &mut self.thing_journal) {
             return None;
         }
-        if !id.is_empty() && self.id_index.get(&id) == Some(&ObjectRef::Thing(h)) {
-            self.id_index.remove(&id);
-            // A duplicate id held by another object takes the index back.
-            if let Some(r) = self.things.ids.iter().position(|x| *x == id) {
-                self.id_index
-                    .insert(id.clone(), ObjectRef::Thing(self.things.handle(r)));
-            } else if let Some(r) = self.brushes.ids.iter().position(|x| *x == id) {
-                self.id_index
-                    .insert(id, ObjectRef::Brush(self.brushes.handle(r)));
-            }
-        }
+        self.unfile_id(&id, ObjectRef::Thing(h));
         self.epoch += 1;
         Some(rec)
     }
@@ -317,12 +309,8 @@ impl World {
             .commit(h, crate::journal::ALL, &mut self.thing_journal);
         let new_id = self.things.ids[r].clone();
         if old_id != new_id {
-            if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Thing(h)) {
-                self.id_index.remove(&old_id);
-            }
-            if !new_id.is_empty() {
-                self.id_index.entry(new_id).or_insert(ObjectRef::Thing(h));
-            }
+            self.unfile_id(&old_id, ObjectRef::Thing(h));
+            self.file_id(&new_id, ObjectRef::Thing(h));
         }
         ok
     }
@@ -341,8 +329,47 @@ impl World {
         self.things.set_io(h, io, &mut self.thing_journal)
     }
 
+    /// The object holding `id` (`EditorState.find_entity_by_id`): brushes
+    /// first, then things, in row order, when an id is shared.
     pub fn lookup_id(&self, id: &str) -> Option<ObjectRef> {
         self.id_index.get(id).copied()
+    }
+
+    /// File `id` under `o` unless another object already holds it (the
+    /// first holder keeps it, as `_dedupe_loaded_ids` does).
+    fn file_id(&mut self, id: &str, o: ObjectRef) {
+        if id.is_empty() {
+            return;
+        }
+        match self.id_index.get(id) {
+            None => {
+                self.id_index.insert(id.into(), o);
+            }
+            Some(&held) if held != o => self.id_collisions += 1,
+            Some(_) => {}
+        }
+    }
+
+    /// `o` no longer holds `id` (removed, or its id changed): if it was the
+    /// indexed holder, another object sharing the id takes it, brushes first
+    /// then things in row order, the order `find_entity_by_id` searches.
+    fn unfile_id(&mut self, id: &str, o: ObjectRef) {
+        if id.is_empty() || self.id_index.get(id) != Some(&o) {
+            return;
+        }
+        self.id_index.remove(id);
+        if self.id_collisions == 0 {
+            return;
+        }
+        let brush = self.brushes.ids.iter().enumerate().find(|(r, x)| ***x == *id && ObjectRef::Brush(self.brushes.handle(*r)) != o);
+        if let Some((r, _)) = brush {
+            self.id_index.insert(id.into(), ObjectRef::Brush(self.brushes.handle(r)));
+            return;
+        }
+        let thing = self.things.ids.iter().enumerate().find(|(r, x)| ***x == *id && ObjectRef::Thing(self.things.handle(*r)) != o);
+        if let Some((r, _)) = thing {
+            self.id_index.insert(id.into(), ObjectRef::Thing(self.things.handle(r)));
+        }
     }
 
     /// Set a brush field (the one write path for brushes).
@@ -362,12 +389,12 @@ impl World {
             None
         };
         let ok = self.brushes.set(h, key, value, &mut self.brush_journal);
-        if ok && key == "id" {
+        if ok && key == "id" && old_id != new_id {
             if let Some(o) = old_id {
-                self.id_index.remove(o.as_str());
+                self.unfile_id(&o, ObjectRef::Brush(h));
             }
             if let Some(n) = new_id {
-                self.id_index.insert(n.into(), ObjectRef::Brush(h));
+                self.file_id(&n, ObjectRef::Brush(h));
             }
         }
         ok
@@ -413,12 +440,8 @@ impl World {
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
         if let Some(old_id) = old_id {
             let new_id = self.brushes.ids[r].clone();
-            if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Brush(h)) {
-                self.id_index.remove(&old_id);
-            }
-            if !new_id.is_empty() {
-                self.id_index.insert(new_id, ObjectRef::Brush(h));
-            }
+            self.unfile_id(&old_id, ObjectRef::Brush(h));
+            self.file_id(&new_id, ObjectRef::Brush(h));
         }
         ok
     }
@@ -443,12 +466,8 @@ impl World {
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
         if let Some(old_id) = old_id {
             let new_id = self.things.ids[r].clone();
-            if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Thing(h)) {
-                self.id_index.remove(&old_id);
-            }
-            if !new_id.is_empty() {
-                self.id_index.insert(new_id, ObjectRef::Thing(h));
-            }
+            self.unfile_id(&old_id, ObjectRef::Thing(h));
+            self.file_id(&new_id, ObjectRef::Thing(h));
         }
         ok
     }
@@ -484,6 +503,30 @@ mod tests {
     use super::*;
     use crate::journal::{MOVED, STATE};
     use fio_json::parse;
+
+    #[test]
+    fn a_shared_id_passes_to_the_next_holder() {
+        let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}, {"pos": [9, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "a"}, "io_connections": []}]}"#;
+        let mut w = World::from_level(&parse(src).unwrap()).unwrap();
+        let (b0, b1) = (w.brushes.handle(0), w.brushes.handle(1));
+        let t0 = w.things.handle(0);
+        // The first holder keeps the id.
+        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b0)));
+        // Removing a brush hands it on: the next brush, then the thing.
+        w.remove_brush(b0);
+        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b1)));
+        // Changing the holder's id hands it on and files the new one.
+        w.set_brush_field(b1, "id", Value::Str("b".into()));
+        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Thing(t0)));
+        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)));
+        w.remove_thing(t0);
+        assert_eq!(w.lookup_id("a"), None);
+        // Setting an id another object holds does not steal it.
+        let t1 = w.add_thing_record(parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#).unwrap().as_object().unwrap());
+        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)));
+        w.remove_brush(b1);
+        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Thing(t1)));
+    }
 
     #[test]
     fn raw_round_trip_small() {

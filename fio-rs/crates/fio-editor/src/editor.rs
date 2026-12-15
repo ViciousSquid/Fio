@@ -17,6 +17,9 @@ use fio_entities::{EntityContext, Registry};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_world::journal;
+
+/// `brush_groups.GROUP_KEY`.
+const GROUP_KEY: &str = "brush_group";
 use fio_world::{Handle, ObjectRef, World};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1218,6 +1221,7 @@ impl Editor {
             self.translate_world(new_obj, &delta);
             clones.push(new_obj);
         }
+        self.regroup_copies(&clones);
         self.set_selection(clones.clone());
         self.commit();
         clones
@@ -1320,9 +1324,85 @@ impl Editor {
                 }
             }
         }
+        self.regroup_copies(&out);
         self.set_selection(out.clone());
         self.commit();
         out
+    }
+
+    /// An object's `brush_group` (`brush_groups.group_of`): a brush keeps it
+    /// on itself, an entity in its properties; `''` when ungrouped.
+    fn group_of(&self, o: ObjectRef) -> String {
+        let v = match o {
+            ObjectRef::Brush(h) => self.world.brushes.record(h).and_then(|r| r.get(GROUP_KEY)),
+            ObjectRef::Thing(h) => self.world.things.row(h).and_then(|r| self.world.things.props[r].get(GROUP_KEY)),
+        };
+        match v {
+            Some(v) if v.truthy() => fio_entities::pyval::py_str(v).trim().to_string(),
+            _ => String::new(),
+        }
+    }
+
+    /// `brush_groups.regroup_copies(copies, scene)`: fresh copies (a clone,
+    /// a paste) leave their originals' groups, or they would be attached to
+    /// the originals (moved with them, carried by their mover in Play).
+    /// Copies of two or more members of one group become a group of their
+    /// own, `'<name> (copy)'` (numbered while taken); a lone copy is
+    /// ungrouped. Part of the caller's undo step.
+    fn regroup_copies(&mut self, copies: &[ObjectRef]) {
+        let mut by_group: Vec<(String, Vec<ObjectRef>)> = Vec::new();
+        for &c in copies {
+            let name = self.group_of(c);
+            if name.is_empty() {
+                continue;
+            }
+            match by_group.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, v)) => v.push(c),
+                None => by_group.push((name, vec![c])),
+            }
+        }
+        if by_group.is_empty() {
+            return;
+        }
+        let scene = (0..self.world.brushes.len())
+            .map(|r| ObjectRef::Brush(self.world.brushes.handle(r)))
+            .chain((0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r))));
+        let mut taken: HashSet<String> = scene.map(|o| self.group_of(o)).filter(|n| !n.is_empty()).collect();
+        for (name, copied) in by_group {
+            let new = if copied.len() < 2 {
+                String::new()
+            } else {
+                let (mut new, mut number) = (format!("{name} (copy)"), 2);
+                while taken.contains(&new) {
+                    new = format!("{name} (copy {number})");
+                    number += 1;
+                }
+                taken.insert(new.clone());
+                new
+            };
+            for o in copied {
+                // `set_group`: the name set, or the key popped.
+                let apply = |m: &mut Map| {
+                    if new.is_empty() {
+                        m.remove(GROUP_KEY);
+                    } else {
+                        m.insert(GROUP_KEY, Value::Str(new.clone()));
+                    }
+                };
+                match o {
+                    ObjectRef::Brush(h) => {
+                        self.edit_brush(h, apply);
+                    }
+                    ObjectRef::Thing(h) => {
+                        self.edit_thing(h, |rec| {
+                            if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                                apply(p);
+                            }
+                        });
+                    }
+                }
+            }
+        }
     }
 
     /// Place a new entity of class `class` from a 2D view's "add" menu at the

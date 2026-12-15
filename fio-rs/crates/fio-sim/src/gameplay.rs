@@ -23,6 +23,7 @@
 //! lists the systems walk are resolved at Play start.
 
 use fio_geometry::GeoCache;
+use fio_json::Value;
 use fio_logic::manager::IoManager;
 use fio_logic::EntityRef;
 use fio_world::journal::ALL;
@@ -60,6 +61,7 @@ impl Gameplay {
         // The log lines cost a format per output and nothing reads them.
         io.debug_enabled = false;
         let mut state = GameState::default();
+        state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL));
         state.interaction.reset_hints();
@@ -562,4 +564,31 @@ mod tests {
         }
         assert_eq!(s.gameplay.state.movers.movers[0].pos, [400.0, 160.0, 0.0]);
     }
+}
+
+/// `reset_all_monsters(clear_dead=True)`'s capture:
+/// `monster_spawn_health[thing.properties.get("id")] =
+/// int(thing.properties.get("health", 100))`, skipping a health `int()`
+/// refuses.
+pub fn monster_spawn_health(world: &World) -> std::collections::HashMap<String, i64> {
+    let t = &world.things;
+    let mut out = std::collections::HashMap::new();
+    for r in 0..t.len() {
+        if &*t.kind[r] != fio_ai::host::MONSTER_KIND {
+            continue;
+        }
+        let props = &t.props[r];
+        let health = match props.get("health") {
+            None => Some(100),
+            Some(Value::Int(i)) => Some(*i),
+            Some(Value::Bool(b)) => Some(*b as i64),
+            Some(Value::Float(f)) if f.is_finite() => Some(f.trunc() as i64),
+            Some(Value::Str(s)) => s.trim().parse::<i64>().ok(),
+            Some(_) => None,
+        };
+        if let Some(h) = health {
+            out.insert(t.ids[r].to_string(), h);
+        }
+    }
+    out
 }

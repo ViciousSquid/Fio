@@ -114,11 +114,16 @@ pub fn fixtures() -> Vec<PathBuf> {
 pub fn load_world(path: &Path) -> Result<World, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
+    load_world_doc(&doc)
+}
+
+/// [`load_world`] from a parsed map document (tests that build maps).
+pub fn load_world_doc(doc: &Value) -> Result<World, String> {
     let mut reg = Registry::core(EntityEnv::default());
     fio_entities::plugins::register_shipped_plugins(&mut reg).map_err(|e| format!("{e:?}"))?;
     let mut cx = EntityContext::deterministic();
     let mut ids = OsUuids;
-    let (world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || {
+    let (world, _) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || {
         "1970-01-01T00:00:00".into()
     })
     .map_err(|e| format!("load_map: {e:?}"))?;

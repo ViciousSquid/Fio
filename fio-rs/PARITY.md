@@ -117,13 +117,45 @@ keep running after Python is gone.
 | Cutscene wizard | `cutscene_wizard.py` (2k) | — | missing | |
 | GUI editor | `gui_editor.py` (1.9k) | — | missing | |
 | Face texture / surface inspector, decals | `face_texture.py`, `surface_inspector.py`, `decal_*.py` | — | missing | |
-| Brush groups, visgroups | `brush_groups.py`, `visgroups_window.py` | — | missing | |
+| Brush groups, visgroups | `brush_groups.py`, `visgroups_window.py` | `Editor::regroup_copies` | missing | only copies leaving their groups; moving with mates, the group dialog, visgroups and Play followers are to port |
 | Packages, export | `package_*.py`, `export_job.py` | — | missing | |
 | Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | `fio-plugin` | partial | untested, not wired in |
 | Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-plugin` (Tidy, Deathmatch) | partial | Tidy, BigWorld and Deathmatch's editor side (its entity classes and map content) to port; plugins run sandboxed (WASM) |
 | Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
 | macOS native menu bar | Qt | — | missing | the one platform difference allowed |
+
+## Object identity (UUIDs)
+
+Every brush (`brush['id']`) and thing (`properties['id']`) has a UUID; it is
+the identity I/O connections, groups, cutscenes, saves and BigWorld use.
+Audited against the Python source on 2026-12-15. In the hot runtime paths
+Python itself keys by `id(obj)`; Rust uses generational handles there, which
+is equivalent within a session and also catches stale references.
+
+| Use | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| Ids on load: backfill missing, dedupe (first holder keeps), keep file ids verbatim | `EditorState._dedupe_loaded_ids` | `fio-format::level::dedupe_loaded_ids` | done | `fio-editor/tests/ids.rs`: all shipped maps, 25,261 ids kept, none minted |
+| Fresh UUID4 on create, clone, paste (OS randomness) | `uuid.uuid4()` | `fio-entities::RandomIds`, `fio-format::ids` | done | `ids.rs`: 100k minted, all UUID4, no repeats |
+| id → object lookup | `find_entity_by_id` (brushes, then things) | `World::lookup_id` (`id_index`, O(1)); a shared id passes to the next holder | done | `fio-world` `a_shared_id_passes_to_the_next_holder` |
+| I/O dispatch by `target_id`, then group id, then names; a rename keeps the connection | `io_system.py` | `fio-logic::manager` | done | `fio-diff/tests/io_by_id.rs` (rename, decoy with the old name, dangling id, no id) |
+| Delayed events, gates, timers, LogicState keyed by UUID | `io_system.py`, `io_handlers.py` | `fio-logic` | done | `fio-logic` tests |
+| Legacy Model inputs re-aimed at load, matched by UUID | `retarget_legacy_model_inputs` | `fio-world::load` | done | `io_by_id.rs` (things and brushes) |
+| Monster `Respawn` restores the spawn health recorded by UUID | `world_runtime.monster_spawn_health` | `GameState::monster_spawn_health` | done | `io_by_id.rs` |
+| Cutscene actors, look-at, direct and legacy events by UUID | `cutscene_runtime.py` | `fio-sim::cutscene` | partial | fight events and spawning a missing actor not ported |
+| Selection survives undo by id, then row | `editor_state.py` | `fio-editor` | done | editor fixtures |
+| Copies leave their originals' brush groups | `brush_groups.regroup_copies` | `Editor::regroup_copies` | done | `ids.rs` `copies_leave_their_originals_groups` |
+| Inspector shows the id read-only | property editor "ID" | `fio-app` inspector | partial | shown, never editable; no show/hide toggle |
+| "Targeted by" list | `property_editor.py` | `fio-logic::index::incoming` (library) | missing | no UI |
+| I/O editor, drag-link, logic graph, logic and cutscene wizards (write `target_id`) | `io_editor_widget.py`, `entity_linking.py`, `logic_graph_widget.py`, wizards | — | missing | connections come only from loaded maps |
+| Visgroups (member UUIDs, hide by id, prune dead ids) | `view_filters.py` | — | missing | kept verbatim in the map |
+| Savegame: state captured and restored per UUID | `savegame.py` | `fio-format::savegame` (document layer only) | missing | no capture or restore |
+| BigWorld: index, parking and restore keyed by UUID | `plugins/bigworld/manager.py` | `fio-sim::streaming` (by handle) | partial | equivalent within a session; two objects sharing an id count as two |
+| BigWorld cell deltas, disk streaming, `sync_world` | `persistence.py`, `streaming.py`, `runtime.py` | — | missing | |
+| BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `World::subset` (no merge) | missing | the editor holds the whole world |
+| Render mesh cache keyed by `(owner UUID, surface)` | `render_table.py` | per handle | partial | a move or undo re-derives the brush mesh (correct, slower) |
+| Pickup spin phase from `crc32(UUID)` | `pickup_look.py` | — | missing | no pickup spin |
+| Console `ent_fire` / `pick` by UUID | `console_commands.py` | — | missing | no editor console |
 
 ## Player (standalone runtime)
 

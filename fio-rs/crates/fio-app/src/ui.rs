@@ -635,7 +635,10 @@ impl App {
                 let p = self.ed.world.things.pos[r];
                 insp.pos = [p.x, p.y, p.z];
                 for (k, v) in self.ed.world.things.props[r].iter() {
-                    if k == "type" {
+                    // The id is shown (read-only) under the name, as Python's
+                    // ID field: I/O connections and BigWorld hold it, so it
+                    // is never edited by hand.
+                    if k == "type" || k == "id" {
                         continue;
                     }
                     let (t, was) = text_of(v);

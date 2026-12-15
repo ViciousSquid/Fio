@@ -58,6 +58,16 @@ pub trait CutsceneIo {
         output: &str,
         parameter: Option<&Value>,
     );
+    /// `io_manager.fire_output(source, ...)` for any entity, brush or thing
+    /// (a legacy cutscene event's source, found by its UUID or name).
+    fn fire_entity_output(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut Cx<'_>,
+        source: fio_logic::EntityRef,
+        output: &str,
+        parameter: Option<&Value>,
+    );
     /// `io_manager._execute_input(target_name, input, parameter, "Cutscene", target_id=...)`.
     fn execute_input(
         &mut self,
@@ -80,6 +90,15 @@ impl CutsceneIo for NoIo {
         _: &mut CutsceneRuntime,
         _: &mut Cx<'_>,
         _: Handle,
+        _: &str,
+        _: Option<&Value>,
+    ) {
+    }
+    fn fire_entity_output(
+        &mut self,
+        _: &mut CutsceneRuntime,
+        _: &mut Cx<'_>,
+        _: fio_logic::EntityRef,
         _: &str,
         _: Option<&Value>,
     ) {
@@ -926,8 +945,11 @@ impl CutsceneRuntime {
             {
                 let mut name = event.target_name.clone();
                 if name.is_empty() && !event.target_id.is_empty() {
-                    name = find_thing(cx.index, &event.target_id)
-                        .and_then(|h| thing_props(cx.world, h))
+                    // `find_entity_by_id`: a brush or a thing.
+                    name = cx
+                        .index
+                        .find_by_id(&event.target_id)
+                        .and_then(|e| cx.index.props(cx.world, e))
                         .map(|p| text(p, "name"))
                         .filter(|n| !n.is_empty())
                         .unwrap_or_else(|| event.target_id.clone());
@@ -946,10 +968,9 @@ impl CutsceneRuntime {
                 let source = (!event.source_id.is_empty())
                     .then(|| cx.index.find_by_id(&event.source_id))
                     .flatten()
-                    .or_else(|| cx.index.find_by_name(&event.source_name))
-                    .and_then(|e| cx.index.thing_handle(e));
+                    .or_else(|| cx.index.find_by_name(&event.source_name));
                 if let (Some(source), false) = (source, event.output.is_empty()) {
-                    io.fire_output(self, cx, source, &event.output, event.parameter.as_ref());
+                    io.fire_entity_output(self, cx, source, &event.output, event.parameter.as_ref());
                 }
             }
             if !self.is_current(serial) {

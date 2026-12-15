@@ -733,6 +733,7 @@ dependencies = [
  "fio-format",
  "fio-json",
  "fio-math",
+ "fio-par",
  "fio-physics",
  "fio-sim",
  "fio-world",
@@ -766,6 +767,7 @@ name = "fio-format"
 version = "0.1.0"
 dependencies = [
  "fio-json",
+ "getrandom",
  "miniz_oxide 0.8.9",
 ]
 

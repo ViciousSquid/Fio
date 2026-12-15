@@ -14,14 +14,13 @@ pub fn format_uuid4(mut b: [u8; 16]) -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
-/// Fill `buf` with OS randomness (`/dev/urandom`), falling back to hashing
-/// the time and a counter where that is unavailable.
+/// Fill `buf` with the OS's cryptographic randomness, as Python's
+/// `os.urandom` (behind `uuid.uuid4()`) does on every platform (`getrandom`:
+/// Linux, macOS, Windows). Only if the OS refuses: a hash of the time and a
+/// counter.
 pub fn random_bytes(buf: &mut [u8]) {
-    use std::io::Read;
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        if f.read_exact(buf).is_ok() {
-            return;
-        }
+    if getrandom::fill(buf).is_ok() {
+        return;
     }
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};

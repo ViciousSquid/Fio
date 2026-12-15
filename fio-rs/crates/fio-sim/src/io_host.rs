@@ -89,6 +89,15 @@ pub struct GameState {
     /// An input wrote a thing since the physics world last looked
     /// (`_refresh_flags`: a hidden or disabled body sleeps).
     pub things_touched: bool,
+    /// The reverse I/O index a LogicGate counts its expected inputs from
+    /// (`io_system.target_index`), with the key it was built for: the
+    /// connection revision, the object counts and the world epoch (Python
+    /// keys on the scene lists' identities, which change where the epoch
+    /// does). Only a connection or structural change rebuilds it.
+    /// `world_runtime.monster_spawn_health`: each monster's authored health
+    /// at Play start, by UUID, for a `Respawn` without a parameter.
+    pub monster_spawn_health: std::collections::HashMap<String, i64>,
+    pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 
 /// Everything the I/O handlers and triggers may touch, borrowed for one
@@ -151,6 +160,29 @@ impl CutsceneIo for CutsceneBridge<'_> {
         let value = parameter.map(py_str);
         self.io
             .fire_output(&mut host, e, output, value.as_deref(), None);
+        host.flush();
+    }
+    fn fire_entity_output(
+        &mut self,
+        cutscene: &mut CutsceneRuntime,
+        cx: &mut cutscene::Cx<'_>,
+        source: EntityRef,
+        output: &str,
+        parameter: Option<&Value>,
+    ) {
+        let mut host = Host {
+            world: &mut *cx.world,
+            index: &mut *cx.index,
+            writes: &mut *cx.log,
+            player: &mut *self.player,
+            state: &mut *self.state,
+            solver: self.solver,
+            cutscene,
+            root: cx.root,
+        };
+        let value = parameter.map(py_str);
+        self.io
+            .fire_output(&mut host, source, output, value.as_deref(), None);
         host.flush();
     }
     fn execute_input(
@@ -389,14 +421,28 @@ impl<'a> IoHost for Host<'a> {
     fn queue_console_command(&mut self, command: &str) {
         self.state.console_commands.push(command.to_string());
     }
+    fn monster_spawn_health(&self, entity_id: &str) -> Option<i64> {
+        self.state.monster_spawn_health.get(entity_id).copied()
+    }
     fn count_incoming_connections(
         &self,
         target_name: &str,
         target_id: &str,
         input_name: &str,
     ) -> usize {
-        // A LogicGate's expected inputs: rare, so the reverse index is built
-        // when asked rather than kept current.
+        // A LogicGate's expected inputs: the reverse index is built when
+        // first asked and kept until a connection or the scene changes.
+        let key = (
+            fio_logic::connection::io_revision(),
+            self.world.brushes.len(),
+            self.world.things.len(),
+            self.world.epoch,
+        );
+        if let Some((k, idx)) = self.state.target_index.borrow().as_ref() {
+            if *k == key {
+                return idx.count_incoming_connections(target_name, target_id, input_name);
+            }
+        }
         let brushes: Vec<SceneEntity<'_>> = self
             .index
             .brush_list(self.world)
@@ -421,11 +467,10 @@ impl<'a> IoHost for Host<'a> {
                 solid_tool: None,
             })
             .collect();
-        TargetIndex::build(&brushes, &things).count_incoming_connections(
-            target_name,
-            target_id,
-            input_name,
-        )
+        let idx = TargetIndex::build(&brushes, &things);
+        let n = idx.count_incoming_connections(target_name, target_id, input_name);
+        *self.state.target_index.borrow_mut() = Some((key, idx));
+        n
     }
     fn player_inside_trigger(&self, e: EntityRef) -> Option<bool> {
         let h = self.index.brush_handle(e)?;

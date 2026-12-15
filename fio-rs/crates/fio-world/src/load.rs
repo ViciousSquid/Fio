@@ -9,6 +9,8 @@
 //! save of the same map would (modulo the `created` timestamp, injected).
 
 use crate::World;
+use fio_entities::io::{legacy_model_input, LegacyModelTargets};
+use fio_entities::pyval::py_eq;
 use fio_entities::{EntityContext, Registry};
 use fio_format::level::{load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError};
 use fio_format::UuidSource;
@@ -52,6 +54,8 @@ pub struct LoadReport {
     pub warnings: Vec<String>,
     /// Records dropped because they had no `type` (Python skips them too).
     pub skipped_things: usize,
+    /// Connections re-aimed from an old Model's inputs at a Prop's.
+    pub retargeted_connections: usize,
 }
 
 /// Load a map document into a live world.
@@ -88,15 +92,32 @@ pub fn load_map_owned(
     let mut report = LoadReport { warnings: std::mem::take(&mut loaded.warnings), ..Default::default() };
 
     // Entities through their classes: defaults, healing, legacy retargeting.
-    let mut things = Vec::with_capacity(loaded.things.len());
+    let mut built = Vec::with_capacity(loaded.things.len());
     for (i, rec) in std::mem::take(&mut loaded.things).into_iter().enumerate() {
         match registry.from_dict(&Value::Object(rec), cx) {
-            Ok(Some(thing)) => match thing.to_dict() {
-                Value::Object(m) => things.push(m),
-                _ => return Err(MapLoadError::Entity(i, "to_dict did not return an object".into())),
-            },
+            Ok(Some(thing)) => built.push((i, thing)),
             Ok(None) => report.skipped_things += 1,
             Err(e) => return Err(MapLoadError::Entity(i, format!("{e:?}"))),
+        }
+    }
+    // `retarget_legacy_model_inputs(new_brushes + new_things, legacy_models)`
+    // (EditorState.load_from_data): connections aimed at an old `model`
+    // record, matched by its UUID (else its name), are re-aimed at the
+    // Prop inputs. Brushes carry outputs too.
+    let models = LegacyModelTargets::from_things(built.iter().map(|(_, t)| t));
+    if !models.is_empty() {
+        for (_, t) in built.iter_mut() {
+            report.retargeted_connections += models.retarget(&mut t.io_connections);
+        }
+        for b in loaded.brushes.iter_mut() {
+            report.retargeted_connections += retarget_brush_connections(&models, &mut b.io_connections);
+        }
+    }
+    let mut things = Vec::with_capacity(built.len());
+    for (i, thing) in built {
+        match thing.to_dict() {
+            Value::Object(m) => things.push(m),
+            _ => return Err(MapLoadError::Entity(i, "to_dict did not return an object".into())),
         }
     }
     loaded.things = things;
@@ -160,4 +181,31 @@ mod tests {
         let mut ids = SeqUuids { next: 0 };
         assert!(matches!(load_map(&doc, &registry(), &mut cx, &mut ids, String::new), Err(MapLoadError::Format(_))));
     }
+}
+
+/// The dict branch of `retarget_legacy_model_inputs` over one brush's
+/// `_io_connections` (kept as authored records): `target_id in ids` when
+/// the connection names an id, else `target in names`; the `input` is
+/// replaced in place so every other field round-trips untouched.
+fn retarget_brush_connections(models: &LegacyModelTargets, conns: &mut [Value]) -> usize {
+    let mut changed = 0;
+    for c in conns.iter_mut() {
+        let Value::Object(m) = c else { continue };
+        let hit = match m.get("target_id").filter(|v| v.truthy()) {
+            Some(id) => models.ids.iter().any(|i| py_eq(i, id)),
+            None => m.get("target").is_some_and(|n| models.names.iter().any(|x| py_eq(x, n))),
+        };
+        if !hit {
+            continue;
+        }
+        let current = match m.get("input") {
+            Some(Value::Str(s)) => s.to_string(),
+            _ => continue,
+        };
+        if let Some(r) = legacy_model_input(&current) {
+            m.insert("input", Value::Str(r.into()));
+            changed += 1;
+        }
+    }
+    changed
 }
