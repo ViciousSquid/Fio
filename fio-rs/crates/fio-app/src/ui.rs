@@ -8,7 +8,7 @@ use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
-use fio_editor::{Arrow, Editor, Gesture2D, Mods, Tool, ViewKind, PLACEABLE};
+use fio_editor::{Arrow, Editor, Gesture2D, Mods, Tool, ViewKind};
 use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
@@ -1104,23 +1104,65 @@ impl App {
             }
         }
         let at = self.ui.menu_at[idx];
+        // Python's empty-space menu (`View2D.contextMenuEvent`): the
+        // standard Things, then Logic Entities, Nodes and Portal submenus;
+        // Fio's orange strip along its top and green along every submenu's
+        // (`CONTEXT_MENU_STYLE`). (label, class; None: not ported yet.)
+        const THINGS: [(&str, Option<&str>); 11] = [
+            ("Light", Some("Light")),
+            ("Effect", Some("Effect")),
+            ("PlayerStart", Some("PlayerStart")),
+            ("Prop", Some("Prop")),
+            ("Prop Physics", None),
+            ("Monster", Some("Monster")),
+            ("Speaker", Some("Speaker")),
+            ("Spawner", Some("LogicSpawner")),
+            ("LevelChanger", Some("LevelChanger")),
+            ("Reflection Probe", Some("ReflectionProbe")),
+            ("Shaker", Some("Shake")),
+        ];
+        const SUBMENUS: [(&str, &[(&str, Option<&str>)]); 3] = [
+            (
+                "Logic Entities",
+                &[
+                    ("LogicRelay", Some("LogicRelay")),
+                    ("LogicTimer", Some("LogicTimer")),
+                    ("LogicGate", Some("LogicGate")),
+                    ("LogicCommand", Some("LogicCommand")),
+                    ("State Store", Some("LogicState")),
+                ],
+            ),
+            ("Nodes", &[("_Camera", Some("LogicCamera")), ("PathNode", Some("PathNode"))]),
+            ("Portal", &[("Portal (single)", Some("Portal")), ("Portal Pair (linked)", None)]),
+        ];
+        let mut place: Option<&'static str> = None;
+        let item = |ui: &mut egui::Ui, label: &str, class: Option<&'static str>, place: &mut Option<&'static str>| {
+            if ui.add_enabled(class.is_some(), egui::Button::new(label)).clicked() {
+                *place = class;
+                ui.close();
+            }
+        };
         resp.context_menu(|ui| {
-            ui.label(format!("Add entity at {:.0}, {:.0}", at[0], at[1]));
+            for (label, class) in THINGS {
+                item(ui, label, class, &mut place);
+            }
             ui.separator();
-            egui::ScrollArea::vertical()
-                .max_height(360.0)
-                .show(ui, |ui| {
-                    for class in PLACEABLE {
-                        if ui.button(*class).clicked() {
-                            self.ui.status = match self.ed.place_entity(class, kind, at) {
-                                Ok(_) => format!("Placed {class}"),
-                                Err(e) => format!("Place {class} failed: {e:?}"),
-                            };
-                            ui.close();
-                        }
+            for (title, rows) in SUBMENUS {
+                ui.menu_button(title, |ui| {
+                    for (label, class) in rows.iter().copied() {
+                        item(ui, label, class, &mut place);
                     }
+                    crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                 });
+            }
+            crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
+        if let Some(class) = place {
+            self.ui.status = match self.ed.place_entity(class, kind, at) {
+                Ok(_) => format!("Placed {class}"),
+                Err(e) => format!("Place {class} failed: {e:?}"),
+            };
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {

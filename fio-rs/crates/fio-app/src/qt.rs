@@ -539,3 +539,19 @@ pub fn halves(r: Rect) -> [Rect; 2] {
     let c = columns(r, &[None, None], 6.0);
     [c[0], c[1]]
 }
+
+/// The 2D views' right-click menu's strip along its top (Fio's orange),
+/// and its submenus' (Fio's green), as `view_2d.CONTEXT_MENU_STYLE`.
+pub const MENU_STRIP: Color32 = Color32::from_rgb(0xFF, 0x8C, 0x00);
+pub const SUBMENU_STRIP: Color32 = Color32::from_rgb(0x4C, 0xAF, 0x50);
+
+/// Paint a 3 px `colour` strip along the top of the menu `ui` is the body
+/// of (call after its contents: the frame is the body plus the menu
+/// margin).
+pub fn menu_strip(ui: &Ui, colour: Color32) {
+    let m = ui.spacing().menu_margin;
+    let r = ui.min_rect();
+    let top = r.min.y - m.topf();
+    let strip = Rect::from_min_max(pos2(r.min.x - m.leftf(), top), pos2(r.max.x + m.rightf(), top + 3.0));
+    ui.ctx().layer_painter(ui.layer_id()).rect_filled(strip, 0.0, colour);
+}
