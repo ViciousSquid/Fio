@@ -317,6 +317,19 @@ without embedding a developer machine's absolute checkout path.
   same framing, textures and light. Not yet: emissive decals and effect
   lights, cookies, caustics, shadows, sky, models, map fog / ambient
   settings, Display modes.
+* Light grid (`lightgrid.rs`): HD_High's Forward+ grid, world-space cells
+  (32 x 32 over the lights' floor plan, 4 layers high), each a 128-bit
+  mask of the lights that reach it; a fragment walks its cell's bits,
+  lowest first. Built from the packed light rows when the lights change
+  (`lights_version`), never when the camera moves: a frame with standing
+  lights does no light work on the CPU. A light a cell leaves out adds
+  exactly zero there, so Classic's pixels are unchanged (bench frames
+  byte-identical with and without the grid). `fio-app --bench N
+  [--bench-size WxH] [--screenshot P]` renders the 3D view N times
+  offscreen along a turning camera and prints min / median / p95 / mean
+  frame times (on this container's llvmpipe, 1280x720, release:
+  Office_1970s, 226k triangles, 128 lights, 238 ms -> 61 ms median;
+  conference_room, 20 lights, 36 ms either way).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

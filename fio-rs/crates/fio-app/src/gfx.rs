@@ -35,7 +35,8 @@ const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// rasterise nothing and the mesh never changes; `FACE_UNLIT` (the entity
 /// markers) is the colour as it is.
 const SHADER: &str = r#"
-struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32> };
+struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32>,
+           grid0: vec4<f32>, grid1: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
 @group(1) @binding(1) var tex128: texture_2d_array<f32>;
@@ -46,6 +47,11 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 @group(1) @binding(8) var samp: sampler;
 struct Lights { l: array<vec4<f32>, 512> };
 @group(2) @binding(0) var<uniform> lights: Lights;
+// The light grid (`fio_app::lightgrid`): world-space cells, four words
+// of light bits each, `[layer][z][x]`. `u.grid0` is its low corner and one
+// over a cell's side, `u.grid1` one over a layer's height, the cells
+// across and the layers.
+@group(2) @binding(1) var<storage, read> cells: array<vec4<u32>>;
 struct VO {
     @builtin(position) pos: vec4<f32>,
     @location(0) n: vec3<f32>,
@@ -84,8 +90,19 @@ struct VO {
     let base = t.rgb * i.c;
     let norm = normalize(i.n);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
-    let count = i32(u.fog_col.w);
-    for (var k = 0; k < count; k++) {
+    // This fragment's cell: only its lights are walked, lowest first, so
+    // the sum is the full loop's with its zero terms left out.
+    let n = i32(u.grid1.y);
+    let g = floor((i.wp - u.grid0.xyz) * vec3<f32>(u.grid0.w, u.grid1.x, u.grid0.w));
+    let gx = clamp(i32(g.x), 0, n - 1);
+    let gy = clamp(i32(g.y), 0, i32(u.grid1.z) - 1);
+    let gz = clamp(i32(g.z), 0, n - 1);
+    let cell = cells[(gy * n + gz) * n + gx];
+    for (var word = 0u; word < 4u; word++) {
+      var bits = cell[word];
+      while (bits != 0u) {
+        let k = i32(word * 32u + firstTrailingBit(bits));
+        bits = bits & (bits - 1u);
         let a = lights.l[4 * k];
         let b = lights.l[4 * k + 1];
         let shape = lights.l[4 * k + 3];
@@ -117,6 +134,7 @@ struct VO {
             att = att * att;
             r += diff * colour * a.w * att * base;
         }
+      }
     }
     var f = 0.0;
     if (u.fog.w > 0.5) {
@@ -454,12 +472,19 @@ pub struct Gfx {
     /// `scene.lights_version` last packed, and how many lights that gave.
     lights_seen: Option<u64>,
     light_count: usize,
+    light_layout: wgpu::BindGroupLayout,
+    /// The light grid's uniform rows and its cells (built when the lights
+    /// change, never per frame).
+    grid_params: [f32; 8],
+    cluster_buf: wgpu::Buffer,
     pub far: f32,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
+    /// The adapter in use (`--bench` reports it).
+    pub adapter_info: wgpu::AdapterInfo,
 }
 
 /// One size class of brush textures on the GPU: an RGBA8 2D array of
@@ -657,6 +682,22 @@ fn make_tex(
         .create_view(&Default::default())
 }
 
+fn light_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    lights: &wgpu::Buffer,
+    clusters: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("lights"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: lights.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: clusters.as_entire_binding() },
+        ],
+    })
+}
+
 fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -711,7 +752,7 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        for size in [128u64, 80, 80, 80] {
+        for size in [160u64, 80, 80, 80] {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -735,22 +776,31 @@ impl Gfx {
         let light_buf = buffer(&device, (MAX_LIGHTS * 64) as u64, wgpu::BufferUsages::UNIFORM);
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
-        let light_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("lights"),
-            layout: &light_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: light_buf.as_entire_binding() }],
-        });
+        let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
+        let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf);
         let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
@@ -886,11 +936,15 @@ impl Gfx {
             light_bind,
             lights_seen: None,
             light_count: 0,
+            light_layout,
+            grid_params: fio_app::lightgrid::LightGrid::default().params(),
+            cluster_buf,
             // Classic's far plane is the view distance (fog is full by then).
             far: VIEW_DISTANCE,
             hide_nodraw: false,
             uploaded_last: 0,
             views_drawn_last: 0,
+            adapter_info: adapter.get_info(),
         }
     }
 
@@ -918,6 +972,20 @@ impl Gfx {
             self.lights_seen = Some(scene.lights_version);
             let packed: Vec<f32> = scene.lights.iter().flatten().take(MAX_LIGHTS).flatten().copied().collect();
             self.light_count = packed.len() / 16;
+            // The light grid, from the same rows.
+            let reach: Vec<_> = packed
+                .chunks_exact(16)
+                .map(|r| fio_app::lightgrid::reach_of(r.try_into().expect("16 floats")))
+                .collect();
+            let grid = fio_app::lightgrid::LightGrid::build(&reach);
+            self.grid_params = grid.params();
+            let data: &[u8] = bytemuck::cast_slice(&grid.masks);
+            if data.len() as u64 > self.cluster_buf.size() {
+                self.cluster_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::STORAGE);
+                self.light_bind = light_bind_group(d, &self.light_layout, &self.light_buf, &self.cluster_buf);
+            }
+            q.write_buffer(&self.cluster_buf, 0, data);
+            n += data.len();
             if !packed.is_empty() {
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&packed));
                 n += packed.len() * 4;
@@ -940,7 +1008,9 @@ impl Gfx {
                 return t.id;
             }
         }
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
         let view = make_tex(&self.device, w, h, SCENE_FORMAT, usage);
         let depth = (slot == 0).then(|| {
             make_tex(
@@ -977,6 +1047,61 @@ impl Gfx {
         id
     }
 
+    /// `--bench`: render the 3D view offscreen at `w`x`h` from each camera,
+    /// waiting for the GPU after each, and return each frame's time in ms
+    /// (encode, submit and GPU work). With `shot`, the last frame is read
+    /// back too, to check an optimisation leaves the pixels as they were.
+    pub fn bench_3d(&mut self, cams: &[Camera], w: u32, h: u32, shot: bool) -> (Vec<f64>, Option<Capture>) {
+        self.view_texture(0, w, h);
+        let mut times = Vec::with_capacity(cams.len());
+        for (i, cam) in cams.iter().enumerate() {
+            let t0 = std::time::Instant::now();
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            // Never skipped as unchanged.
+            if let Some(t) = self.targets[0].as_mut() {
+                t.drawn = None;
+            }
+            self.draw_views(&mut enc, &[ViewJob::D3(*cam)], u64::MAX - i as u64);
+            self.queue.submit([enc.finish()]);
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+            times.push(t0.elapsed().as_secs_f64() * 1000.0);
+        }
+        let capture = shot.then(|| self.read_target(0)).flatten();
+        (times, capture)
+    }
+
+    /// Read view target `slot` back (RGBA8).
+    fn read_target(&self, slot: usize) -> Option<Capture> {
+        let t = self.targets[slot].as_ref()?;
+        let [w, h] = t.size;
+        let bpr = (w * 4 + 255) / 256 * 256;
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (bpr * h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            t.view.texture().as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        self.queue.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |_| {});
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = slice.get_mapped_range().ok()?;
+        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h as usize {
+            rgba.extend_from_slice(&data[y * bpr as usize..y * bpr as usize + w as usize * 4]);
+        }
+        Some(Capture { width: w, height: h, rgba })
+    }
+
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
         self.views_drawn_last = 0;
@@ -989,7 +1114,7 @@ impl Gfx {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (generation, t.size).hash(&mut h);
+            (generation, t.size, self.lights_seen).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
@@ -999,6 +1124,7 @@ impl Gfx {
                     u.extend([0.60 * VIEW_DISTANCE, 0.92 * VIEW_DISTANCE, 0.0, 1.0]);
                     u.extend([r, g, b, self.light_count as f32]);
                     u.extend([0.0, 0.0, 0.0, 0.0]);
+                    u.extend(self.grid_params);
                     let clear = wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 };
                     (u, clear)
                 }
@@ -1037,6 +1163,7 @@ impl Gfx {
             }
             t.drawn = Some(key);
             self.views_drawn_last += 1;
+
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
             let depth = t
                 .depth

@@ -5,6 +5,7 @@
 
 pub mod docks;
 pub mod filters;
+pub mod lightgrid;
 pub mod textures;
 pub mod mapview;
 pub mod play;

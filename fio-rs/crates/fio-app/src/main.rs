@@ -51,6 +51,9 @@ pub(crate) struct Opts {
     max_frames: Option<u32>,
     screenshot: Option<PathBuf>,
     walk: bool,
+    /// `--bench N [--bench-size WxH]`: render the 3D view N times along
+    /// a camera path, report the frame times and exit.
+    bench: Option<(u32, u32, u32)>,
 }
 
 pub(crate) struct App {
@@ -171,10 +174,56 @@ impl App {
         }
     }
 
+    /// `--bench`: the 3D view from `n` cameras turning a full circle (and
+    /// pitching gently) about the start camera; prints min / median / p95 /
+    /// mean frame times, and writes the last frame with `--screenshot`.
+    fn run_bench(&mut self, n: u32, w: u32, h: u32) {
+        let Some(g) = self.gfx.as_mut() else { return };
+        let info = &g.adapter_info;
+        println!("fio-app: bench on {} ({:?}, {:?})", info.name, info.device_type, info.backend);
+        let n = n.max(1);
+        let cams: Vec<gfx::Camera> = (0..n)
+            .map(|i| {
+                let t = i as f32 / n as f32;
+                let mut c = self.cam;
+                c.yaw += t * std::f32::consts::TAU;
+                c.pitch += 0.25 * (t * std::f32::consts::TAU * 2.0).sin();
+                c
+            })
+            .collect();
+        // One warm-up frame (pipeline and texture residency).
+        g.bench_3d(&cams[..1], w, h, false);
+        let (mut times, shot) = g.bench_3d(&cams, w, h, self.opts.screenshot.is_some());
+        let mean = times.iter().sum::<f64>() / times.len() as f64;
+        times.sort_by(|a, b| a.total_cmp(b));
+        let pick = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+        println!(
+            "fio-app: bench {n} frames at {w}x{h}, {} triangles, {} lights: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, mean {:.2} ms",
+            self.scene.triangles().len(),
+            self.scene.lights.iter().flatten().count().min(gfx::MAX_LIGHTS),
+            pick(0.0),
+            pick(0.5),
+            pick(0.95),
+            mean
+        );
+        if let (Some(c), Some(p)) = (shot, &self.opts.screenshot) {
+            match c.write_ppm(p) {
+                Ok(()) => println!("fio-app: last bench frame written to {}", p.display()),
+                Err(e) => eprintln!("fio-app: screenshot {}: {e}", p.display()),
+            }
+        }
+    }
+
     fn redraw(&mut self, el: &ActiveEventLoop) {
         let Some(window) = self.window.clone() else {
             return;
         };
+        if let Some((n, w, h)) = self.opts.bench {
+            self.sync_scene();
+            self.run_bench(n, w, h);
+            el.exit();
+            return;
+        }
         let now = Instant::now();
         let elapsed = (now - self.last).as_secs_f64();
         self.last = now;
@@ -438,6 +487,8 @@ fn main() {
     let mut play = false;
     let mut screenshot = None;
     let mut select_brush: Option<usize> = None;
+    let mut bench: Option<u32> = None;
+    let mut bench_size = (1280u32, 720u32);
     let root = fio_sim::assets::default_project_root();
     let mut map = root
         .join("maps/Simple_Map_Test.json")
@@ -457,6 +508,12 @@ fn main() {
                 screenshot = Some(PathBuf::from(
                     args.next().expect("--screenshot needs a path"),
                 ))
+            }
+            "--bench" => bench = Some(num(args.next(), "--bench") as u32),
+            "--bench-size" => {
+                let v = args.next().expect("--bench-size needs WxH");
+                let (w, h) = v.split_once('x').expect("--bench-size needs WxH");
+                bench_size = (w.parse().expect("width"), h.parse().expect("height"));
             }
             "--walk" => walk = true,
             "--play" => play = true,
@@ -531,6 +588,7 @@ fn main() {
             max_frames,
             screenshot,
             walk,
+            bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
         },
         frames: 0,
         keys: HashSet::new(),
