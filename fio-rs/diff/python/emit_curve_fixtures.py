@@ -14,7 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.normpath(os.path.join(HERE, '..', 'fixtures', 'curves'))
-MAPS = ("maps/Portal_Test.json", "maps/Office_1970s_Halls_Test.json",
+MAPS = ("maps/Portal_Test.json",
         "maps/Terrain_Test_medium.json", "maps/Terrain_Test_medium2.json",
         "maps/Terrain_Test_small.json", "maps/Terrain_Test_small2.json")
 

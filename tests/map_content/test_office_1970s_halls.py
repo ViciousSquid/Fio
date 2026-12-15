@@ -122,20 +122,3 @@ def test_io_reaches_real_things(built):
     doors = [b for b in brushes if b.get('is_door')]
     assert len(doors) == 2
 
-
-def test_test_map_start_is_clear(tmp_path):
-    tool = _load('make_office_1970s_halls_test')
-    out = tmp_path / 'halls.json'
-    tool.build(str(out))
-    data = json.loads(out.read_text())
-    start = next(t for t in data['things'] if t['type'] == 'playerstart')
-    x, y, z = start['pos']
-    lo, hi = (x - 20.0, y - 50.0, z - 20.0), (x + 20.0, y + 50.0, z + 20.0)
-    for b in data['brushes']:
-        blo, bhi = _box(b)
-        assert not _overlaps(blo, bhi, lo, hi), b['name']
-    assert start['properties']['sky_image']
-    ids = [b['id'] for b in data['brushes']] + [t['properties']['id'] for t in data['things']
-                                                 if 'id' in t['properties']]
-    assert len(ids) == len(set(ids))
-    assert copy.deepcopy(data)['mass_unit'] == 'kg'

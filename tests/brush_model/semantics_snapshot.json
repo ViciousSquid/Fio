@@ -108,14 +108,6 @@
   },
   "inconsistencies": {}
  },
- "Office_1970s_Halls_Test.json": {
-  "brushes": 2342,
-  "digest": "242e06bacc105f5de0607c8aab736e42a60ebd97543d5039eb01310b5a847d96",
-  "encodings": {
-   "box": 2342
-  },
-  "inconsistencies": {}
- },
  "Office_Floor.json": {
   "brushes": 247,
   "digest": "907534e8a18447baf09796e6c98e45c9fc3aa44248749b3a38cea8b1ebd4d550",
