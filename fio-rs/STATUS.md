@@ -206,10 +206,22 @@ without embedding a developer machine's absolute checkout path.
   `three_panes` still load): **Radiant-inspired** (default, the Python
   editor's: the 3D view beside the "2D Views" tabs Top (XZ) / Side (YZ) /
   Front (XY), Ctrl+Tab cycles, the inspector under them at 600:300) or
-  **Hammer-inspired** (each 2D view in its own window). The dock model
-  (`fio_app::docks`, 7 tests: dock, float, close, tab order, arrange, drag)
-  is written; drawing it (title bars, floating windows, Shift-drag docking)
-  is not yet, so Hammer still shows a 2x2 grid.
+  **Hammer-inspired** (Top, Side and Front each their own dock: tabs of the
+  2D area until one is dragged out into its own window).
+* Docks (`fio_app::docks`, 7 tests; drawn by `dock_ui.rs`), as `ui.py` and
+  `dock_floating.py`: Scene | 3D View | 2D Views over Properties (50:50,
+  600:300), each with a title bar (float and close buttons; the Scene
+  dock's 28 px header folds it to a strip); docks sharing an area are tabs
+  (north). Dragging a title or tab floats the dock in its own window
+  (moved by its title, resized from its corner); with Shift held it docks
+  into the area under the pointer (outlined while dragging); a double
+  click floats a docked dock or puts a floating one back. Separators drag
+  to resize. View lists every dock and Reset Layout (Ctrl+Shift+R, asks
+  first); P toggles Properties; Ctrl+Tab cycles the 2D tabs (Hammer: the 2D
+  docks). A hidden or closed view is not rendered. Verified with xdotool:
+  float, Shift-dock as a tab, double-click float and re-dock, close + P,
+  fold, Hammer with Side floated beside Top, Ctrl+Tab. Not saved between
+  runs yet (Python keeps Qt's state in `[Layout]`).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

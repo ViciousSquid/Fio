@@ -13,10 +13,15 @@ use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
 
+#[path = "dock_ui.rs"]
+mod dock_ui;
+
 pub(crate) enum Dialog {
     None,
     Open { filter: String },
     SaveAs { path: String },
+    /// View > Reset Layout's question.
+    ResetLayout,
 }
 
 /// The inspector's edit buffers for the primary selection.
@@ -60,6 +65,13 @@ pub(crate) struct UiState {
     /// Bytes uploaded and views rendered by the previous frame.
     pub uploaded: usize,
     pub views_drawn: usize,
+    /// The dock windows (`fio_app::docks`), drawn by `dock_ui`.
+    pub docks: fio_app::docks::Docks,
+    title_drag: Option<dock_ui::TitleDrag>,
+    /// The rect the docks were laid out in last frame.
+    dock_full: Rect,
+    /// Each 2D view's label, remade only when the grid size changes.
+    labels: [(i64, String); 3],
 }
 
 impl UiState {
@@ -83,12 +95,16 @@ impl UiState {
             pointer_world: None,
             jobs: Vec::new(),
             tab: 0,
-            settings,
             settings_win: None,
             show_tables: false,
             outline: Outline::default(),
             uploaded: 0,
             views_drawn: 0,
+            docks: fio_app::docks::Docks::new(settings.layout),
+            title_drag: None,
+            dock_full: Rect::NOTHING,
+            labels: Default::default(),
+            settings,
         }
     }
 }
@@ -227,26 +243,10 @@ impl App {
         let screen = ui.ctx().content_rect();
         ui.ctx().layer_painter(egui::LayerId::background()).rect_filled(screen, 0.0, crate::qt::p().backdrop);
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
-        let card = |panel: egui::Panel| panel.frame(crate::qt::panel_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
         bar(egui::Panel::top("toolbar")).show(ui, |ui| self.toolbar(ui));
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
-        let playing = self.playing();
-        card(egui::Panel::left("outliner"))
-            .default_size(220.0)
-            .show(ui, |ui| {
-                ui.add_enabled_ui(!playing, |ui| self.outliner(ui));
-            });
-        // Three panes keep the inspector in a side panel; the tabbed layout
-        // (the Python editor's) puts it under the 2D view.
-        if self.ui.settings.layout == ViewLayout::Hammer || playing {
-            card(egui::Panel::right("inspector"))
-                .default_size(280.0)
-                .show(ui, |ui| {
-                    ui.add_enabled_ui(!playing, |ui| self.inspector(ui));
-                });
-        }
-        egui::CentralPanel::no_frame().show(ui, |ui| self.viewports(ui));
+        egui::CentralPanel::no_frame().show(ui, |ui| self.dock_area(ui));
         self.dialogs(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
@@ -294,8 +294,20 @@ impl App {
             self.ui.status = format!("Deleted {n}");
         }
         if k(Modifiers::CTRL, Key::Tab) {
-            // MainWindow.cycle_2d_view: the next 2D tab.
-            self.ui.tab = (self.ui.tab + 1) % 3;
+            // MainWindow.cycle_2d_view: the next 2D tab (Hammer: the next
+            // 2D dock of the 2D area).
+            match self.ui.settings.layout {
+                ViewLayout::Radiant => self.ui.tab = (self.ui.tab + 1) % 3,
+                ViewLayout::Hammer => self.ui.docks.cycle_2d(),
+            }
+        }
+        if k(Modifiers::NONE, Key::P) {
+            // The Properties dock's toggle action (shortcut P).
+            let on = self.ui.docks.get(fio_app::docks::DockId::Properties).is_some_and(|d| d.visible);
+            self.ui.docks.set_visible(fio_app::docks::DockId::Properties, !on);
+        }
+        if k(cmd | Modifiers::SHIFT, Key::R) {
+            self.ui.dialog = Dialog::ResetLayout;
         }
         if k(Modifiers::NONE, Key::OpenBracket) {
             self.ed.grid.halve();
@@ -501,6 +513,8 @@ impl App {
                 }
                 ui.checkbox(&mut self.ed.grid.visible, "Show grid");
                 ui.checkbox(&mut self.ed.grid.snap, "Snap to grid");
+                ui.separator();
+                self.dock_menu(ui);
             });
             let label = if playing { "Stop  F5" } else { "Play  F5" };
             if ui.button(label).clicked() {
@@ -578,7 +592,8 @@ impl App {
             ui.separator();
             let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
             ui.painter().circle_filled(r.center(), 5.0, Color32::from_rgb(0x3f, 0xb9, 0x50));
-            ui.label(&self.ui.status);
+            // The frame stats on the right; the message takes what is
+            // left (elided).
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.monospace(format!(
                     "{:.1} ms · rebuilt {}/{} · uploaded {} B · views drawn {}",
@@ -588,12 +603,15 @@ impl App {
                     self.ui.uploaded,
                     self.ui.views_drawn
                 ));
+                ui.separator();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(&self.ui.status).truncate());
+                });
             });
         });
     }
 
     fn outliner(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Outliner");
         ui.add(egui::TextEdit::singleline(&mut self.ui.filter).hint_text("Filter"));
         ui.separator();
         self.ui.outline.refresh(&mut self.ed, &self.ui.filter);
@@ -707,7 +725,6 @@ impl App {
     }
 
     fn inspector(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Inspector");
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_inspector(focus_free);
         let Some((o, _)) = self.ui.insp.target else {
@@ -838,62 +855,6 @@ impl App {
         }
     }
 
-    fn viewports(&mut self, ui: &mut egui::Ui) {
-        let full = ui.available_rect_before_wrap();
-        self.ui.hovered_view = None;
-        self.ui.pointer_world = None;
-        self.ui.scene_visible = true;
-        if self.playing() {
-            self.view3d(ui, full);
-            return;
-        }
-        let look = crate::qt::p();
-        let full = full.shrink(3.0);
-        ui.painter().rect_filled(full, 0.0, look.backdrop);
-        let gap = 3.0;
-        let (cx, cy) = (full.center().x, full.center().y);
-        match self.ui.settings.layout {
-            ViewLayout::Hammer => {
-                let quads = [
-                    Rect::from_min_max(full.min, pos2(cx - gap, cy - gap)),
-                    Rect::from_min_max(pos2(cx + gap, full.min.y), pos2(full.max.x, cy - gap)),
-                    Rect::from_min_max(pos2(full.min.x, cy + gap), pos2(cx - gap, full.max.y)),
-                    Rect::from_min_max(pos2(cx + gap, cy + gap), full.max),
-                ];
-                self.view3d(ui, quads[0]);
-                for v in 0..3 {
-                    self.view2d(ui, quads[v + 1], v);
-                }
-            }
-            ViewLayout::Radiant => {
-                // The Python editor: the 3D view beside the "2D Views" tabs
-                // (Top, Side, Front; one shown), the properties under them
-                // (3D : right column 1:1; 2D : properties 600:300).
-                self.view3d(ui, Rect::from_min_max(full.min, pos2(cx - gap, full.max.y)));
-                let right = Rect::from_min_max(pos2(cx + gap, full.min.y), full.max);
-                let split = right.min.y + right.height() * 2.0 / 3.0;
-                let strip = Rect::from_min_max(right.min, pos2(right.max.x, right.min.y + TAB_H));
-                self.tab_strip(ui, strip);
-                let view = Rect::from_min_max(
-                    pos2(right.min.x, strip.max.y),
-                    pos2(right.max.x, split - gap),
-                );
-                self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);
-                let props = Rect::from_min_max(pos2(right.min.x, split + gap), right.max);
-                ui.painter().rect_filled(props, 0.0, look.window);
-                let playing = self.playing();
-                let inset = 12.0;
-                ui.scope_builder(egui::UiBuilder::new().max_rect(props.shrink(inset)), |ui| {
-                    ui.add_enabled_ui(!playing, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("props")
-                            .show(ui, |ui| self.inspector(ui));
-                    });
-                });
-            }
-        }
-    }
-
     /// The "2D Views" tab bar (the Python editor's `right_tabs`: Top, Side,
     /// Front; 35 px high): tabs on the view's card, the current one the
     /// accent with white bold text.
@@ -991,6 +952,7 @@ impl App {
     /// The layout changed (Settings > Editor > Layout): frame the views
     /// shown anew.
     pub(crate) fn layout_changed(&mut self) {
+        self.ui.docks.set_layout(self.ui.settings.layout);
         self.ui.framed = [false; 3];
     }
 
@@ -1007,12 +969,7 @@ impl App {
         } else {
             "3D"
         };
-        crate::qt::view_label(
-            &painter,
-            rect.min + vec2(8.0, 6.0),
-            label,
-            egui::FontId::proportional(13.0),
-        );
+        crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
         if playing {
             if let Some(s) = &self.session {
                 painter.text(
@@ -1177,12 +1134,12 @@ impl App {
             }
             _ => {}
         }
-        crate::qt::view_label(
-            &painter,
-            rect.min + vec2(8.0, 6.0),
-            &format!("{}   grid {}", kind.label(), self.ed.grid.size),
-            egui::FontId::proportional(13.0),
-        );
+        let grid = self.ed.grid.size;
+        let label = &mut self.ui.labels[idx];
+        if label.0 != grid || label.1.is_empty() {
+            *label = (grid, format!("{}   grid {}", kind.label(), grid));
+        }
+        crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), &label.1, egui::FontId::proportional(13.0));
 
         // Input.
         let (ptr, pressed, released, down, m, scroll, sec_pressed) = ui.input(|i| {
@@ -1300,6 +1257,24 @@ impl App {
                             close = true;
                         }
                     });
+            }
+            Dialog::ResetLayout => {
+                let mut reset = false;
+                egui::Window::new("Reset Layout")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show(ctx, |ui| {
+                        ui.label("Reset dock and toolbar layout to the Fio default?");
+                        ui.horizontal(|ui| {
+                            reset = ui.button("Yes").clicked();
+                            close = ui.button("No").clicked();
+                        });
+                    });
+                if reset {
+                    self.reset_layout();
+                    close = true;
+                }
             }
             Dialog::SaveAs { path } => {
                 egui::Window::new("Save map as")

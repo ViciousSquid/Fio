@@ -121,14 +121,6 @@ pub fn apply_style(ctx: &egui::Context) {
     });
 }
 
-/// A panel's frame: a card with 6 px of backdrop around it.
-pub fn panel_frame() -> egui::Frame {
-    egui::Frame::NONE
-        .fill(PALETTE.window)
-        .inner_margin(egui::Margin::same(10))
-        .outer_margin(egui::Margin::same(3))
-}
-
 /// A view's image (the 3D or a 2D view's texture) in `rect`.
 pub fn paint_view(painter: &egui::Painter, tex: egui::TextureId, rect: Rect) {
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

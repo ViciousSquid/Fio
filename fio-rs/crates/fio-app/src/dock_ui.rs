@@ -1,0 +1,438 @@
+//! Draws the dock model (`fio_app::docks`) as the Python editor's
+//! `QMainWindow` docks behave (`editor/ui.py`, `dock_floating.py`,
+//! `hierarchy_dock.py`):
+//!
+//! * every dock has a title bar (the Scene dock's is its 28 px header with
+//!   the fold arrow); docks sharing an area are tabs in it (tabs north);
+//! * dragging a docked dock's title (or tab) floats it; a floating dock
+//!   stays where it is let go, unless Shift is held, when it docks into the
+//!   area under the pointer (outlined while dragging);
+//! * a double click on a title bar floats a docked dock or puts a floating
+//!   one back where it was docked; the float and close buttons do the same;
+//! * the separators between areas are dragged to resize them;
+//! * View shows and hides each dock, P the Properties dock, and
+//!   View > Reset Layout restores the default arrangement.
+//!
+//! Only what the model says is drawn: a dock that is a hidden tab or
+//! closed costs nothing (its view is not rendered).
+
+use super::*;
+use egui::Align2;
+use fio_app::docks::{Area, DockId, Docks, Handle, AREAS, STRIP_W};
+
+/// A dock's title bar (Qt's, at the Fio UI font).
+const TITLE_H: f32 = 30.0;
+/// The Scene dock's header (`SceneHierarchyDock.STRIP_WIDTH`).
+const SCENE_HEADER_H: f32 = STRIP_W;
+const BUTTON: f32 = 22.0;
+/// A floating window's smallest size.
+const MIN_FLOAT: egui::Vec2 = vec2(220.0, 160.0);
+
+/// A dock's title being dragged.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TitleDrag {
+    id: DockId,
+    /// Pointer minus the window's corner.
+    grab: egui::Vec2,
+}
+
+/// What the title bar asked for this frame.
+enum TitleAct {
+    None,
+    Select(DockId),
+    StartDrag(DockId, egui::Pos2),
+    ToggleFloat(DockId),
+    Close(DockId),
+    Fold,
+}
+
+impl App {
+    /// The editor's dock windows in `ui`'s free rect, then the floating
+    /// ones over everything.
+    pub(super) fn dock_area(&mut self, ui: &mut egui::Ui) {
+        let full = ui.available_rect_before_wrap().shrink(3.0);
+        self.ui.dock_full = full;
+        self.ui.hovered_view = None;
+        self.ui.pointer_world = None;
+        if self.playing() {
+            // Play takes the whole window (the 3D view), as before docks.
+            self.ui.scene_visible = true;
+            self.view3d(ui, full);
+            return;
+        }
+        self.ui.scene_visible = self.ui.docks.is_showing(DockId::View3D);
+        let arr = self.ui.docks.arrange(full);
+        for area in AREAS {
+            if let Some(r) = arr.areas[area as usize] {
+                self.docked_area(ui, area, r);
+            }
+        }
+        for (h, r) in arr.handles {
+            self.separator(ui, h, r, full);
+        }
+        for (id, r) in self.ui.docks.floating() {
+            self.floating_dock(ui.ctx(), id, r);
+        }
+        self.title_drag(ui.ctx(), full);
+    }
+
+    fn docked_area(&mut self, ui: &mut egui::Ui, area: Area, rect: Rect) {
+        let q = crate::qt::p();
+        let tabs = self.ui.docks.tabs(area);
+        let Some(shown) = self.ui.docks.shown(area) else { return };
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, q.window);
+        if area == Area::Left && self.ui.docks.scene_collapsed {
+            // The folded strip: just the arrow that unfolds it.
+            let b = Rect::from_min_size(rect.min, vec2(STRIP_W, STRIP_W));
+            let resp = ui.interact(b, sid(("scene-fold", 1)), Sense::click());
+            if resp.hovered() {
+                painter.rect_filled(b, 0.0, q.sub_button_hover);
+            }
+            arrow(&painter, b.center(), false, q.dim);
+            if resp.clicked() {
+                self.ui.docks.scene_collapsed = false;
+            }
+            return;
+        }
+        let th = if shown == DockId::Scene && tabs.len() == 1 { SCENE_HEADER_H } else { TITLE_H };
+        let title = Rect::from_min_size(rect.min, vec2(rect.width(), th));
+        let act = self.title_bar(ui, title, &tabs, shown, false);
+        let body = Rect::from_min_max(pos2(rect.min.x, title.max.y), rect.max);
+        self.apply_title(act, Rect::from_min_size(body.min + vec2(30.0, 30.0), body.size()), ui.ctx());
+        self.dock_body(ui, shown, body);
+    }
+
+    /// A title bar: the title (or the area's tabs) and its buttons.
+    fn title_bar(&mut self, ui: &mut egui::Ui, r: Rect, tabs: &[DockId], shown: DockId, floating: bool) -> TitleAct {
+        let q = crate::qt::p();
+        let painter = ui.painter_at(r);
+        painter.rect_filled(r, 0.0, q.card);
+        let mut act = TitleAct::None;
+        // Buttons, right to left.
+        let mut bx = r.max.x - 4.0;
+        let mut button = |ui: &mut egui::Ui, kind: u8| -> bool {
+            let b = Rect::from_center_size(pos2(bx - BUTTON * 0.5, r.center().y), vec2(BUTTON, BUTTON));
+            bx -= BUTTON + 2.0;
+            let resp = ui.interact(b, sid(("dock-button", shown, kind, floating)), Sense::click());
+            let p = ui.painter_at(r);
+            if resp.hovered() {
+                p.rect_filled(b, 0.0, q.sub_button_hover);
+            }
+            let c = if resp.hovered() { Color32::WHITE } else { q.dim };
+            match kind {
+                0 => cross(&p, b.center(), c),
+                1 => float_icon(&p, b.center(), c),
+                _ => arrow(&p, b.center(), true, c),
+            }
+            resp.on_hover_text(match kind {
+                0 => "Close",
+                1 if floating => "Dock",
+                1 => "Float",
+                _ => "Fold the hierarchy",
+            })
+            .clicked()
+        };
+        if shown == DockId::Scene && tabs.len() <= 1 && !floating {
+            if button(ui, 2) {
+                act = TitleAct::Fold;
+            }
+        } else {
+            if button(ui, 0) {
+                act = TitleAct::Close(shown);
+            }
+            if button(ui, 1) {
+                act = TitleAct::ToggleFloat(shown);
+            }
+        }
+        let grip = Rect::from_min_max(r.min, pos2(bx, r.max.y));
+        let f = crate::qt::font(ui);
+        if tabs.len() > 1 {
+            let mut x = grip.min.x + 4.0;
+            for &t in tabs {
+                let w = crate::qt::text_width(ui, t.title(), &f) + 24.0;
+                let tr = Rect::from_min_size(pos2(x, r.min.y + 4.0), vec2(w, r.height() - 8.0));
+                x += w + 4.0;
+                let resp = ui.interact(tr, sid(("dock-tab", t)), Sense::click_and_drag());
+                let sel = t == shown;
+                let fill = if sel { q.accent } else if resp.hovered() { q.field_hover } else { q.field };
+                painter.rect_filled(tr, 0.0, fill);
+                let tf = if sel { crate::qt::bold(ui) } else { f.clone() };
+                painter.text(tr.center(), Align2::CENTER_CENTER, t.title(), tf, if sel { Color32::WHITE } else { q.dim });
+                if resp.double_clicked() {
+                    act = TitleAct::ToggleFloat(t);
+                } else if resp.clicked() {
+                    act = TitleAct::Select(t);
+                } else if resp.drag_started() {
+                    act = TitleAct::StartDrag(t, resp.interact_pointer_pos().unwrap_or(tr.min));
+                }
+            }
+            // The rest of the bar drags the shown dock.
+            let rest = Rect::from_min_max(pos2(x, r.min.y), grip.max);
+            if rest.width() > 0.0 {
+                act = self.grip(ui, rest, shown, floating, act);
+            }
+        } else {
+            painter.text(
+                pos2(r.min.x + 10.0, r.center().y),
+                Align2::LEFT_CENTER,
+                shown.title(),
+                crate::qt::bold(ui),
+                q.text,
+            );
+            act = self.grip(ui, grip, shown, floating, act);
+        }
+        act
+    }
+
+    /// The draggable part of a title bar.
+    fn grip(&mut self, ui: &mut egui::Ui, r: Rect, id: DockId, floating: bool, act: TitleAct) -> TitleAct {
+        let resp = ui.interact(r, sid(("dock-grip", id, floating)), Sense::click_and_drag());
+        if resp.double_clicked() {
+            TitleAct::ToggleFloat(id)
+        } else if resp.drag_started() {
+            TitleAct::StartDrag(id, resp.interact_pointer_pos().unwrap_or(r.min))
+        } else {
+            act
+        }
+    }
+
+    /// Carry out a title bar's request; `float_at` is where a docked dock
+    /// floats to.
+    fn apply_title(&mut self, act: TitleAct, float_at: Rect, ctx: &egui::Context) {
+        let docks = &mut self.ui.docks;
+        match act {
+            TitleAct::None => {}
+            TitleAct::Select(id) => docks.select(id),
+            TitleAct::Close(id) => docks.close(id),
+            TitleAct::Fold => docks.scene_collapsed = true,
+            TitleAct::ToggleFloat(id) => {
+                let r = fit_float(float_at, ctx.content_rect());
+                docks.toggle_float(id, r);
+                self.after_dock_change(id);
+            }
+            TitleAct::StartDrag(id, at) => {
+                let r = match docks.get(id).and_then(|d| d.floating) {
+                    Some(r) => r,
+                    None => {
+                        // Qt floats a docked dock as its drag starts, at
+                        // its size, under the pointer.
+                        let r = fit_float(float_at, ctx.content_rect());
+                        let r = Rect::from_min_size(at - vec2(r.width() * 0.3, 10.0), r.size());
+                        docks.float(id, r);
+                        self.after_dock_change(id);
+                        r
+                    }
+                };
+                self.ui.title_drag = Some(TitleDrag { id, grab: at - r.min });
+            }
+        }
+    }
+
+    /// A dock moved between windows: its 2D view frames its new size.
+    fn after_dock_change(&mut self, id: DockId) {
+        if let DockId::View2D(v) = id {
+            self.ui.framed[v] = false;
+        }
+    }
+
+    /// A title drag in progress: move the window, and with Shift dock it
+    /// where it is let go.
+    fn title_drag(&mut self, ctx: &egui::Context, full: Rect) {
+        let Some(d) = self.ui.title_drag else { return };
+        let (ptr, down, shift) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.modifiers.shift));
+        let target = if shift { ptr.and_then(|p| self.ui.docks.area_at(full, p)) } else { None };
+        if down {
+            if let Some(p) = ptr {
+                let size = self.ui.docks.get(d.id).and_then(|x| x.floating).map(|r| r.size()).unwrap_or(MIN_FLOAT);
+                let r = fit_float(Rect::from_min_size(p - d.grab, size), ctx.content_rect());
+                self.ui.docks.float(d.id, r);
+            }
+            // Where it would dock: the area outlined in the accent.
+            if let Some(a) = target {
+                let arr = self.ui.docks.arrange(full);
+                let r = arr.areas[a as usize].unwrap_or_else(|| edge_rect(full, a));
+                let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, sid("dock-target")));
+                let q = crate::qt::p();
+                p.rect_filled(r, 0.0, q.accent.gamma_multiply(0.18));
+                p.rect_stroke(r, 0.0, Stroke::new(2.0, q.accent), StrokeKind::Inside);
+            } else {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            ctx.request_repaint();
+        } else {
+            self.ui.title_drag = None;
+            if let Some(a) = target {
+                self.ui.docks.dock(d.id, a);
+                self.after_dock_change(d.id);
+            } else if ptr.is_some() {
+                self.ui.status = FLOAT_HINT.into();
+            }
+        }
+    }
+
+    /// A floating dock's window.
+    fn floating_dock(&mut self, ctx: &egui::Context, id: DockId, rect: Rect) {
+        let q = crate::qt::p();
+        egui::Area::new(sid(("dock-window", id)))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                let (r, _) = ui.allocate_exact_size(rect.size(), Sense::hover());
+                let painter = ui.painter();
+                painter.add(egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(120) }.as_shape(r, 0));
+                painter.rect_filled(r, 0.0, q.window);
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, q.popup_border), StrokeKind::Outside);
+                let title = Rect::from_min_size(r.min, vec2(r.width(), TITLE_H));
+                let act = self.title_bar(ui, title, &[id], id, true);
+                self.apply_title(act, rect, ctx);
+                let body = Rect::from_min_max(pos2(r.min.x, title.max.y), r.max);
+                self.dock_body(ui, id, body);
+                // Resize from the bottom-right corner.
+                let grip = Rect::from_min_max(r.max - vec2(14.0, 14.0), r.max);
+                let resp = ui.interact(grip, sid(("dock-resize", id)), Sense::drag());
+                let gp = ui.painter();
+                for k in 0..3 {
+                    let o = 4.0 + k as f32 * 4.0;
+                    gp.line_segment([pos2(r.max.x - o, r.max.y - 2.0), pos2(r.max.x - 2.0, r.max.y - o)], Stroke::new(1.0, q.dim));
+                }
+                if resp.hovered() || resp.dragged() {
+                    ctx.set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+                }
+                if resp.dragged() {
+                    let mut nr = rect;
+                    nr.max += resp.drag_delta();
+                    nr.max = nr.max.max(nr.min + MIN_FLOAT);
+                    self.ui.docks.float(id, nr);
+                }
+            });
+    }
+
+    /// What a dock holds.
+    fn dock_body(&mut self, ui: &mut egui::Ui, id: DockId, body: Rect) {
+        let playing = self.playing();
+        match id {
+            DockId::Scene => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(8.0)), |ui| {
+                    ui.add_enabled_ui(!playing, |ui| self.outliner(ui));
+                });
+            }
+            DockId::View3D => self.view3d(ui, body),
+            DockId::Views2D => {
+                let strip = Rect::from_min_max(body.min, pos2(body.max.x, body.min.y + TAB_H));
+                self.tab_strip(ui, strip);
+                let view = Rect::from_min_max(pos2(body.min.x, strip.max.y), body.max);
+                self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);
+            }
+            DockId::View2D(v) => self.view2d(ui, body, v),
+            DockId::Properties => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(10.0)), |ui| {
+                    ui.add_enabled_ui(!playing, |ui| {
+                        egui::ScrollArea::vertical().id_salt(("props", id)).auto_shrink(false).show(ui, |ui| self.inspector(ui));
+                    });
+                });
+            }
+        }
+    }
+
+    /// A separator between areas: dragged, it resizes them.
+    fn separator(&mut self, ui: &mut egui::Ui, h: Handle, r: Rect, full: Rect) {
+        let hit = r.expand(2.0);
+        let resp = ui.interact(hit, sid(("dock-separator", h as u8)), Sense::drag());
+        let icon = if h == Handle::Rows { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(icon);
+            ui.painter().rect_filled(r, 0.0, crate::qt::p().accent.gamma_multiply(0.6));
+        }
+        if resp.dragged() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                self.ui.docks.drag_handle(h, p, full);
+                // The views' sizes changed: their 2D views keep their
+                // centre and zoom (nothing is re-framed).
+            }
+        }
+    }
+
+    /// View menu: a check per dock, then Reset Layout.
+    pub(super) fn dock_menu(&mut self, ui: &mut egui::Ui) {
+        let ids: Vec<DockId> = self.ui.docks.docks.iter().map(|d| d.id).collect();
+        for id in ids {
+            let mut on = self.ui.docks.get(id).is_some_and(|d| d.visible);
+            let label = if id == DockId::Properties { "Properties/Console  P".to_string() } else { id.menu_name().to_string() };
+            if ui.checkbox(&mut on, label).changed() {
+                self.ui.docks.set_visible(id, on);
+            }
+        }
+        ui.separator();
+        if ui.button("Reset Layout  Ctrl+Shift+R").clicked() {
+            self.ui.dialog = Dialog::ResetLayout;
+            ui.close();
+        }
+    }
+
+    /// View > Reset Layout, confirmed: the default arrangement.
+    pub(super) fn reset_layout(&mut self) {
+        self.ui.docks = Docks::new(self.ui.settings.layout);
+        self.ui.framed = [false; 3];
+        self.ui.status = "Layout reset to defaults".into();
+    }
+}
+
+/// The status line after a dock is left floating (`dock_floating.HINT`).
+pub(crate) const FLOAT_HINT: &str = "Floating - hold Shift while dragging to dock it; double-click its title bar to put it back";
+
+/// `r` moved and sized so its title bar stays on `screen`.
+fn fit_float(r: Rect, screen: Rect) -> Rect {
+    let size = r.size().max(MIN_FLOAT).min(screen.size());
+    let min = pos2(
+        r.min.x.clamp(screen.min.x - size.x + 80.0, screen.max.x - 80.0),
+        r.min.y.clamp(screen.min.y, screen.max.y - TITLE_H),
+    );
+    Rect::from_min_size(min, size)
+}
+
+/// Where an empty area would go, for the drop outline.
+fn edge_rect(full: Rect, a: Area) -> Rect {
+    let w = 200.0f32.min(full.width() * 0.3);
+    match a {
+        Area::Left => Rect::from_min_max(full.min, pos2(full.min.x + w, full.max.y)),
+        Area::Centre => full,
+        Area::Right => Rect::from_min_max(pos2(full.max.x - w, full.min.y), pos2(full.max.x, full.center().y)),
+        Area::Below => Rect::from_min_max(pos2(full.max.x - w, full.center().y), full.max),
+    }
+}
+
+fn cross(p: &egui::Painter, c: egui::Pos2, col: Color32) {
+    let s = Stroke::new(1.5, col);
+    let d = 4.5;
+    p.line_segment([c + vec2(-d, -d), c + vec2(d, d)], s);
+    p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], s);
+}
+
+/// Two overlapping squares (Qt's float button).
+fn float_icon(p: &egui::Painter, c: egui::Pos2, col: Color32) {
+    let s = Stroke::new(1.2, col);
+    let back = Rect::from_min_size(c + vec2(-2.0, -6.0), vec2(8.0, 8.0));
+    let front = Rect::from_min_size(c + vec2(-6.0, -2.0), vec2(8.0, 8.0));
+    p.line_segment([back.left_top(), back.right_top()], s);
+    p.line_segment([back.right_top(), back.right_bottom()], s);
+    p.line_segment([back.left_top(), pos2(back.min.x, front.min.y)], s);
+    p.line_segment([back.right_bottom(), pos2(front.max.x, back.max.y)], s);
+    p.rect_stroke(front, 0.0, s, StrokeKind::Middle);
+}
+
+/// A small filled triangle pointing left (`left`) or right.
+fn arrow(p: &egui::Painter, c: egui::Pos2, left: bool, col: Color32) {
+    let (a, b) = if left { (-3.5, 3.5) } else { (3.5, -3.5) };
+    p.add(egui::Shape::convex_polygon(
+        vec![c + vec2(a, 0.0), c + vec2(b, -5.0), c + vec2(b, 5.0)],
+        col,
+        Stroke::NONE,
+    ));
+}
+
+/// An id from a salt (`Id::new` is deprecated in this egui).
+fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
+    egui::Id::NULL.with(egui::IdSalt::new(salt))
+}
