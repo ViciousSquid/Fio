@@ -58,6 +58,12 @@ pub enum Command {
     /// The property editor: the brush's whole record becomes `record`, as
     /// one step named `label` (a brush made a trigger, a door, water...).
     SetBrushRecord { brush: Handle, label: String, record: fio_json::Map },
+    /// The property editor: an entity's properties become `props`, as one
+    /// step named `label` (a monster's type with its sprite size ...).
+    SetThingProps { thing: Handle, label: String, props: fio_json::Map },
+    /// Several commands as one undo step named `label` (one `save_state`
+    /// before a panel edit that writes more than one object).
+    Together { label: String, commands: Vec<Command> },
     /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
     AreaSelect { op: AreaSelect, view: ViewKind, skip_locked: bool },
     /// The property panel filled the shown entity's defaults.
@@ -152,6 +158,18 @@ impl Editor {
             C::SetThingPos { thing, pos } => Outcome::Changed(self.set_thing_pos(*thing, *pos).then(String::new)),
             C::SetBrushRecord { brush, label, record } => {
                 Outcome::Changed(self.set_brush_record(*brush, label, record.clone()).then(|| label.clone()))
+            }
+            C::SetThingProps { thing, label, props } => {
+                Outcome::Changed(self.set_thing_props(*thing, label, props.clone()).then(|| label.clone()))
+            }
+            C::Together { label, commands } => {
+                self.begin(label);
+                let mut changed = false;
+                for c in commands {
+                    changed |= matches!(self.apply(c), Outcome::Changed(Some(_)));
+                }
+                self.commit();
+                Outcome::Changed(changed.then(|| label.clone()))
             }
             C::SetThingProperty { thing, key, value } => {
                 Outcome::Changed(self.set_thing_property(*thing, key, value.clone()).then(String::new))

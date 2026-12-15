@@ -313,3 +313,26 @@ fn hide_and_unhide_all() {
     assert_eq!(ed.unhide_all(), 0, "nothing hidden: no step");
     assert_eq!(ed.history.undo_len(), 2);
 }
+
+#[test]
+fn commands_together_are_one_step() {
+    use fio_editor::{Command, Outcome};
+    let mut ed = base();
+    let before = level(&ed);
+    let lamp = ed.world.things.handle(0);
+    let wall = ed.world.brushes.handle(0);
+    let out = ed.apply(&Command::Together {
+        label: "Set intensity".into(),
+        commands: vec![
+            Command::SetThingProperty { thing: lamp, key: "intensity".into(), value: Value::Float(2.0) },
+            Command::SetBrushField { brush: wall, key: "locked".into(), value: Value::Bool(true) },
+        ],
+    });
+    assert_eq!(out, Outcome::Changed(Some("Set intensity".into())));
+    assert_eq!(ed.history.undo_label(), Some("Set intensity"));
+    ed.undo();
+    assert_eq!(level(&ed), before, "one undo puts both back");
+    // Nothing changed: no step.
+    let out = ed.apply(&Command::Together { label: "None".into(), commands: vec![] });
+    assert_eq!(out, Outcome::Changed(None));
+}

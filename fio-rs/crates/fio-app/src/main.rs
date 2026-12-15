@@ -28,6 +28,7 @@ mod bench_suite;
 mod console_cmds;
 mod console_ui;
 mod props_ui;
+mod forms_ui;
 mod gfx;
 mod owner;
 mod play_ui;

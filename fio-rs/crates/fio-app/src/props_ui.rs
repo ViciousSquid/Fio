@@ -8,8 +8,9 @@
 //! The page as Python's: Name (purple), the ID button showing the UUID,
 //! "Targeted by:" (green), then the tabs. A brush: General (Brush Type:
 //! Shader, Lock, the six behaviours, which exclude each other as
-//! `brush_kinds` says), then the tabs its kinds have. An entity: Properties
-//! (its class's primary properties), Advanced, I/O.
+//! `brush_kinds` says), then the tabs its kinds have. An entity: General
+//! (its class's primary properties; Python calls it
+//! "Properties", the dock's name), Advanced, I/O.
 
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
@@ -43,15 +44,23 @@ pub(crate) struct Page {
     uuid: String,
     show_id: bool,
     targeted: String,
-    /// A brush's record as the page was built (the General tab reads it).
+    /// A brush's working copy (an entity's properties): the kind tabs' and
+    /// groups' controls write it, and what
+    /// differs from `base` is sent once the mouse is up and no field is
+    /// being typed in.
     brush: Option<Map>,
+    /// The brush as last sent (or as the page was built).
+    base: Option<Map>,
+    /// The brush's kind tabs, beside their titles in `tabs`.
+    kinds: Vec<BrushTab>,
+    form: crate::forms_ui::FormState,
     curve: bool,
     /// The type token of an entity.
     kind: String,
     tabs: Vec<&'static str>,
     tab: &'static str,
-    /// Rows by tab title (an entity's Properties / Advanced; a brush's kind
-    /// tabs), and "Other Properties" under an entity's Properties.
+    /// Rows by tab title (an entity's General / Advanced; a brush's kind
+    /// tabs), and "Other Properties" under an entity's General tab.
     rows: Vec<(&'static str, Vec<Row>)>,
     other: Vec<Row>,
     other_open: bool,
@@ -84,6 +93,16 @@ impl App {
         let tab = self.page.tab;
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => self.general_tab(ui, &mut edits),
+            (ObjectRef::Brush(_), _) if tab != "I/O" => {
+                let kind = self.page.tabs.iter().position(|t| *t == tab).and_then(|i| self.page.kinds.get(i).copied());
+                if let (Some(kind), Some(b)) = (kind, self.page.brush.as_mut()) {
+                    if let Some(fields) = fio_app::forms::tab_fields(kind, b) {
+                        for why in crate::forms_ui::draw(ui, tab, fields, b, &mut self.page.form) {
+                            edits.push(Edit::Refused(why));
+                        }
+                    }
+                }
+            }
             (_, "I/O") => {
                 if self.page.io.is_empty() {
                     ui.label("No outputs");
@@ -93,17 +112,45 @@ impl App {
                 }
             }
             _ => {
+                let before = fio_app::forms::thing_before(&self.page.kind);
+                if tab == "General" && !before.is_empty() {
+                    if let Some(p) = self.page.brush.as_mut() {
+                        crate::forms_ui::draw(ui, "before", before, p, &mut self.page.form);
+                    }
+                }
                 let mut rows = std::mem::take(&mut self.page.rows);
                 if let Some((_, r)) = rows.iter_mut().find(|(t, _)| *t == tab) {
-                    form(ui, ("rows", tab), r, &mut edits);
+                    // A row a dedicated widget draws splits the form there.
+                    let mut rest: &mut [props::Row] = r;
+                    let mut part = 0;
+                    while !rest.is_empty() {
+                        let at = rest.iter().position(|row| fio_app::forms::row_fields(&self.page.kind, row.key()).is_some());
+                        let (head, tail) = rest.split_at_mut(at.unwrap_or(rest.len()));
+                        if !head.is_empty() {
+                            form(ui, ("rows", tab, part), head, &mut edits);
+                        }
+                        part += 1;
+                        let Some((widget, tail)) = tail.split_first_mut() else { break };
+                        if let (Some(fields), Some(p)) =
+                            (fio_app::forms::row_fields(&self.page.kind, widget.key()), self.page.brush.as_mut())
+                        {
+                            crate::forms_ui::draw(ui, &format!("row{part}"), fields, p, &mut self.page.form);
+                        }
+                        rest = tail;
+                    }
                 }
                 self.page.rows = rows;
-                if tab == "Properties" && !self.page.other.is_empty() {
+                let groups = fio_app::forms::thing_groups(&self.page.kind);
+                if tab == "General" && !groups.is_empty() {
+                    if let Some(p) = self.page.brush.as_mut() {
+                        crate::forms_ui::draw(ui, "groups", groups, p, &mut self.page.form);
+                    }
+                }
+                if tab == "General" && !self.page.other.is_empty() {
                     ui.add_space(8.0);
                     let n = self.page.other.len();
                     let open = self.page.other_open;
-                    let head = format!("{} Other Properties ({n})", if open { "▼" } else { "▶" });
-                    if ui.add(egui::Label::new(egui::RichText::new(head).color(ORANGE).strong()).sense(Sense::click())).clicked() {
+                    if disclosure(ui, &format!("Other Properties ({n})"), open).clicked() {
                         self.page.other_open = !open;
                     }
                     if self.page.other_open {
@@ -111,6 +158,28 @@ impl App {
                         form(ui, "other", &mut other, &mut edits);
                         self.page.other = other;
                     }
+                }
+            }
+        }
+        // "Select ->": the portal of that name.
+        if let Some(name) = self.page.form.select.take() {
+            let w = &self.ed.world;
+            let found = (0..w.things.len()).find(|&r| {
+                props::class_of(&w.things.kind[r]) == props::Class::Portal
+                    && !name.is_empty()
+                    && w.things.props[r].get("name").map(py_str).as_deref() == Some(name.as_str())
+            });
+            if let Some(r) = found {
+                self.cmds.push(Command::Select(vec![ObjectRef::Thing(w.things.handle(r))]));
+            }
+        }
+        // The working copy's changes, once a gesture has ended.
+        let idle = !ui.input(|i| i.pointer.any_down()) && ui.ctx().memory(|m| m.focused().is_none());
+        if idle {
+            if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
+                if w != base {
+                    edits.push(changes(base, w));
+                    self.page.base = Some(w.clone());
                 }
             }
         }
@@ -153,13 +222,13 @@ impl App {
                 page.curve = fio_geometry::patch::is_curve(&b);
                 let tabs = props::brush_tabs(&b);
                 page.tabs = tabs.iter().map(|t| t.title()).collect();
-                for t in &tabs {
-                    if !matches!(t, BrushTab::General | BrushTab::Io) {
-                        page.rows.push((t.title(), props::brush_tab_rows(&b, *t)));
-                    }
+                if tabs.iter().any(|t| matches!(t, BrushTab::Trigger | BrushTab::Mover)) {
+                    page.form.path_nodes = fio_app::forms::path_nodes(w);
                 }
+                page.kinds = tabs;
                 let conns = b.get("_io_connections").or_else(|| b.get("io_connections")).and_then(Value::as_array);
                 page.io = connection_lines(conns.map(Vec::as_slice).unwrap_or(&[]));
+                page.base = Some(b.clone());
                 page.brush = Some(b);
                 page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
             }
@@ -170,10 +239,45 @@ impl App {
                 let kind = w.things.kind[r].to_string();
                 page.name = p.get("name").map(py_str).unwrap_or_default();
                 page.uuid = w.things.ids[r].to_string();
-                page.tabs.push("Properties");
-                page.rows.push(("Properties", props::thing_rows(&kind, p, Some(props::primary_properties(&kind)))));
-                if props::has_unported_groups(props::class_of(&kind)) || props::primary_properties(&kind).is_empty() {
+                // Python titles this tab "Properties", the dock's own name: never twice.
+                page.tabs.push("General");
+                let class = props::class_of(&kind);
+                let mut rows = props::thing_rows(&kind, p, Some(props::primary_properties(&kind)));
+                // Drawn above the rows (the Monster Type and Variant pair ...).
+                let before = fio_app::forms::thing_before(&kind);
+                let mut above = Vec::new();
+                fio_app::forms::keys_of(before, &mut above);
+                rows.retain(|r| !above.contains(&r.key()));
+                page.rows.push(("General", rows));
+                // The working copy the class's fields edit.
+                page.form.thing = true;
+                page.form.own_name = page.name.clone();
+                let at = w.things.pos[r];
+                page.form.pos = [at.x, at.y, at.z];
+                page.form.root = self.root.clone();
+                if keep_tab {
+                    page.form.revealed = std::mem::take(&mut self.page.form.revealed);
+                }
+                if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
+                    page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
+                }
+                if props::token(&kind) == "decal" {
+                    page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
+                }
+                if class == props::Class::Portal {
+                    page.form.portals = (0..w.things.len())
+                        .filter(|&o| o != r && props::class_of(&w.things.kind[o]) == props::Class::Portal)
+                        .map(|o| w.things.props[o].get("name").map(py_str).unwrap_or_default())
+                        .collect();
+                }
+                page.base = Some(p.clone());
+                page.brush = Some(p.clone());
+                let ported = !fio_app::forms::thing_groups(&kind).is_empty() && !props::has_unported_groups(class);
+                if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
+                    let mut grouped = Vec::new();
+                    fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
                     page.other = props::other_rows(&kind, p);
+                    page.other.retain(|r| !grouped.contains(&r.key()));
                 }
                 let adv = props::advanced_properties(&kind);
                 if !adv.is_empty() {
@@ -379,6 +483,7 @@ impl App {
                 Edit::Prop(key, value) => {
                     let mut targets = vec![o];
                     targets.extend(props::shared_targets(&self.ed.world, &self.ed.selection, o, &key));
+                    let mut cmds = Vec::new();
                     for t in targets {
                         let unchanged = match t {
                             ObjectRef::Brush(h) => self.ed.world.brushes.row(h).map(|r| self.ed.world.brushes.records[r].get(&key) == Some(&value)),
@@ -388,24 +493,66 @@ impl App {
                             continue;
                         }
                         let (key, value) = (key.clone(), value.clone());
-                        self.cmds.push(match t {
+                        cmds.push(match t {
                             ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value },
                             ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value },
                         });
                     }
+                    cmds.extend(self.portal_sync(o, &key, &value));
+                    // One step, as Python's one save_state for the panel edit.
+                    match cmds.len() {
+                        0 => {}
+                        1 => self.cmds.push(cmds.pop().unwrap()),
+                        _ => self.cmds.push(Command::Together { label: format!("Set {key}"), commands: cmds }),
+                    }
                 }
-                Edit::Record(label, record, to) => {
-                    if let ObjectRef::Brush(brush) = o {
+                Edit::Record(label, record, to) => match o {
+                    ObjectRef::Brush(brush) => {
                         self.cmds.push(Command::SetBrushRecord { brush, label, record });
                         self.page.next_tab = to;
                     }
-                }
+                    ObjectRef::Thing(thing) => self.cmds.push(Command::SetThingProps { thing, label, props: record }),
+                },
                 Edit::Refused(why) => {
                     self.ui.status = why.clone();
                     self.log("Error", why);
                 }
             }
         }
+    }
+}
+
+impl App {
+    /// Linked portals share one active state (`editor.portal_links`): a
+    /// portal's new link (`sync_group_to`) or its Active
+    /// (`set_group_active`) brings the rest of its group along.
+    fn portal_sync(&self, o: ObjectRef, key: &str, value: &Value) -> Vec<Command> {
+        let ObjectRef::Thing(h) = o else { return Vec::new() };
+        let w = &self.ed.world;
+        let Some(row) = w.things.row(h) else { return Vec::new() };
+        if props::class_of(&w.things.kind[row]) != props::Class::Portal || !matches!(key, "portal_target" | "active") {
+            return Vec::new();
+        }
+        let p = &w.things.props[row];
+        let target = if key == "portal_target" { py_str(value) } else { fio_app::forms::text_of(p, "portal_target", "") };
+        let active = if key == "active" { value.truthy() } else { fio_app::forms::flag(p, "active", true) };
+        fio_app::forms::portal_group_with(w, row, &target)
+            .into_iter()
+            .filter(|&r| r != row && fio_app::forms::flag(&w.things.props[r], "active", true) != active)
+            .map(|r| Command::SetThingProperty { thing: w.things.handle(r), key: "active".into(), value: Value::Bool(active) })
+            .collect()
+    }
+}
+
+/// What a brush's working copy changed: one key set is a property edit
+/// (shared with the rest of the selection, as `update_object_prop`); more,
+/// or a key taken off, the whole record.
+fn changes(base: &Map, w: &Map) -> Edit {
+    let set: Vec<&str> = w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.as_str()).collect();
+    let removed = base.iter().any(|(k, _)| !w.contains_key(k.as_str()));
+    match set.as_slice() {
+        [key] if !removed => Edit::Prop(key.to_string(), w.get(key).cloned().unwrap_or(Value::Null)),
+        _ => Edit::Record(format!("Edit {}", set.first().copied().unwrap_or("properties")), w.clone(), None),
     }
 }
 
@@ -437,7 +584,12 @@ fn connection_lines(conns: &[Value]) -> Vec<String> {
 
 /// Python's `_Style.CHECKBOX`: a 22 px square, orange when ticked; greyed
 /// out when the brush's kind excludes it.
-fn check(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> egui::Response {
+/// The label column's least width: a page's forms are drawn as several
+/// grids (a group, a dedicated widget between rows), and Python's one
+/// `QFormLayout` lines their fields up.
+pub(crate) const LABEL_W: f32 = 132.0;
+
+pub(crate) fn check(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> egui::Response {
     let f = crate::qt::font(ui);
     let tw = crate::qt::text_width(ui, label, &f);
     let (r, resp) = ui.allocate_exact_size(vec2(22.0 + 6.0 + tw, 24.0), if enabled { Sense::click() } else { Sense::hover() });
@@ -462,9 +614,14 @@ fn check(ui: &mut egui::Ui, label: &str, on: bool, enabled: bool) -> egui::Respo
 
 /// `_Style.group_box('#F08000')`: an orange frame, its title on the line.
 fn group(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+    group_in(ui, title, ORANGE, body)
+}
+
+/// `_Style.group_box(colour)`.
+pub(crate) fn group_in(ui: &mut egui::Ui, title: &str, colour: Color32, body: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(12.0);
     let out = egui::Frame::NONE
-        .stroke(Stroke::new(1.0, ORANGE))
+        .stroke(Stroke::new(1.0, colour))
         .inner_margin(egui::Margin { left: 9, right: 9, top: 14, bottom: 9 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -475,7 +632,24 @@ fn group(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     let tw = crate::qt::text_width(ui, title, &f);
     let t = Rect::from_min_size(pos2(r.min.x + 8.0, r.min.y - 8.0), vec2(tw + 8.0, 16.0));
     ui.painter().rect_filled(t, 0.0, GROUP_TITLE_FILL);
-    ui.painter().text(t.center(), Align2::CENTER_CENTER, title, f, ORANGE);
+    ui.painter().text(t.center(), Align2::CENTER_CENTER, title, f, colour);
+}
+
+/// A collapsible section's header: a triangle (right closed, down open)
+/// and the title, in orange.
+fn disclosure(ui: &mut egui::Ui, title: &str, open: bool) -> egui::Response {
+    let f = crate::qt::bold(ui);
+    let tw = crate::qt::text_width(ui, title, &f);
+    let (r, resp) = ui.allocate_exact_size(vec2(16.0 + tw, 22.0), Sense::click());
+    let c = pos2(r.min.x + 6.0, r.center().y);
+    let pts = if open {
+        vec![c + vec2(-5.0, -3.0), c + vec2(5.0, -3.0), c + vec2(0.0, 4.0)]
+    } else {
+        vec![c + vec2(-3.0, -5.0), c + vec2(4.0, 0.0), c + vec2(-3.0, 5.0)]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(pts, ORANGE, Stroke::NONE));
+    ui.painter().text(pos2(r.min.x + 16.0, r.center().y), Align2::LEFT_CENTER, title, f, ORANGE);
+    resp
 }
 
 /// `_Style.SECTION`: an orange bold heading over an orange rule.
@@ -490,7 +664,7 @@ fn section(ui: &mut egui::Ui, text: &str) {
 /// A `QFormLayout` of rows: label, control. Edits are pushed as they end
 /// (a text field on losing focus; a number when its drag ends or it is typed).
 fn form(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, rows: &mut [Row], edits: &mut Vec<Edit>) {
-    egui::Grid::new(salt).num_columns(2).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
+    egui::Grid::new(salt).num_columns(2).spacing(vec2(8.0, 4.0)).min_col_width(LABEL_W).show(ui, |ui| {
         for row in rows.iter_mut() {
             match row {
                 Row::Angle { key, index } => {

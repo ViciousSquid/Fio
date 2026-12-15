@@ -768,6 +768,113 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   - Python's skip rules (`_iterate_thing_properties`) hide the keys it hides.
   - An edit to a key that is not per-object (`PER_OBJECT_KEYS`) goes to
     every selected object of the same kind, as Python's does.
+- **Brush kind tabs** (`fio_app::forms`, drawn by `forms_ui.rs`). Trigger,
+  Mover, Door, Physics, Gravity, the four shader groups (Glass, Glow, Water,
+  Fog) and Appearance are Python's controls, as data: each tab is a list of
+  fields in Python's order with its labels, ranges, defaults and tooltips,
+  and rows shown or greyed by Python's conditions.
+  - Trigger: Show AABB, type, activation (Use Label for "use"), poll
+    interval, the Detection Filters group, action, save, Target Node for
+    teleport, the Damage group (greyed while physics props are detected),
+    Dolly Zoom and its settings.
+  - Mover: speed, distance, direction (greyed while rotating), PathNode
+    Waypoint, Options (start on, rotate, the rotation axis).
+  - Door: Slide or Swing and their rows, Linked Doors, Door Options and the
+    key name.
+  - Physics: Mass (sets the density, as `brush_body.set_mass`), density,
+    collision shape, the switches and the four numbers.
+  - Gravity: direction, strength, enabled, blend time, reorient, and what
+    it affects.
+  - Shader: Glass (tint, opacity, distortion, refraction in hundredths,
+    Fresnel), Glow (the brush colour, intensity, Glowing, Emissive), Water
+    (quality, top only, tint, opacity, Emissive, Caustics with Reach and
+    Strength, distortion, Surface, Direction and Flow Speed), Fog.
+  - Appearance: Brush Colour and Reset.
+  - What Python's handlers do besides is in `forms::set`: Hurt ticks "Hurts
+    on contact" (and amount 10), leaving Hurt unticks it, detecting props
+    turns damage off, a key door gets `blue_key`, rotating zeroes a mover's
+    direction, a colour drops a console tint and is refused on a trigger.
+    Caustics Off and Direction off take their keys off.
+  - Controls write a working copy of the brush; once the mouse is up and no
+    field is being typed in, what changed is sent: one key as a property
+    edit (shared with the selection, as `update_object_prop`), more as one
+    record edit. A slider drag is one undo step.
+  - 6 unit tests in `forms.rs`. Checked under Xvfb: Brush 0 made a trigger,
+    Action hurt ticks Hurts on contact, Monsters ticked then undone alone,
+    Dolly Zoom's rows appear; Brush 1 Water (all groups, Direction on, an
+    Opacity drag undone as one step); Brush 2 Physics (Mass 690 kg).
+- **Entity groups** (`forms::thing_groups`), under the Properties rows as
+  Python lays them: Monster (Monster Type and Variant first; the AI group
+  with hearing range, gunfire, Team, Projectile Sprite for flyers, Patrol,
+  its node and mode; Behaviour Flags), Path Node (radius, show radius,
+  affects type, Next Node, wait, speed), Cinematic Camera (cutscene file
+  from `cutscenes/`, path target, speed, FOV, look ahead, LookAt return),
+  Shake (intensity in per cent, duration) and Spawner (type, target node,
+  max, per spawn, scatter).
+  - A monster's type brings its sprite size and no variant, in one undo
+    step (`SetThingProps`, new in fio-editor); turning Patrol off clears its
+    target. The patrol list greys nodes that want the other type, as
+    Python's.
+  - Their keys are the ones Python's skip rules take off the rows, so none
+    shows twice (`every_group_key_is_one_the_skip_rules_take_off_the_rows`);
+    a class whose groups are all ported no longer shows "Other Properties".
+  - Fixed on the way: the path node lists compared the World's type token
+    with `path_node`, but the World stores Python's `pathnode`, so the
+    Trigger, Mover and patrol node lists were empty. Test:
+    `a_monster_page_lists_the_maps_path_nodes`.
+  - Checked under Xvfb on MonsterTest: Monster_1 (Target Node PathNode_2;
+    human to flying gave 160 x 160, `<None>` and the Projectile Sprite row,
+    and the 3D sprite changed; one Ctrl+Z put it all back), PathNode_1.
+- **Light rows** (`forms::thing_before`, `row_fields`), drawn where Python
+  builds them: above the primary rows a Light's Colour swatch (0..255
+  ints), Attach to Mover, Follow Path and the colour-from-texture rows (a
+  Light Volume has those last ones too; a Decal has Attach to Mover); the
+  Cookie Image picker in place of the `cookie_texture` row.
+  - Attach to Mover and Follow Path are checkboxes that only show their
+    rows (kept while the page shows the same object); unticking clears
+    `parent_mover` and `parent_offset`, or `path_target`. A mover chosen
+    sets the offset from it; a missing one keeps the offset. Follow Path's
+    rows are greyed while the light rides a mover.
+  - Browse... lists the pictures under the start folder (`assets/textures`
+    for the texture colour, stored relative to it; `assets/textures/cookies`
+    for the cookie, stored relative to the project) in a popup, not Qt's
+    asset dialog. Region boxes store `""` for the whole picture
+    (`texture_light.region_of`); a spin box's value has its decimals.
+  - The page's grids share one label width, so the dedicated rows line up
+    with the generic ones as in Python's single form.
+  - 5 unit tests in `forms.rs`. Checked under Xvfb on MonsterTest's
+    Light_00: Mover01 listed and chosen (Follow Path greyed), unticked,
+    PathNode_3 chosen, black.jpeg picked (region and gain enabled) and
+    undone alone, Galaxy.jpg as the cookie.
+- **Portal rows**: Attach to Mover, a gap and Portal Target (the other
+  portals, and "Select ->", which selects the linked one) above the rows;
+  Shimmer in place of the `shimmer` row, with Pulse and flicker under
+  Feather and the Rim Colour (0..255) under Rim or Show Rim; `color` and
+  `shimmer_pulse` are skipped as Python skips them.
+  - Linked portals share one active state (`editor/portal_links.py`): a
+    new Portal Target (`sync_group_to`) or Active (`set_group_active`) sets
+    the rest of the group in the same undo step, through the new
+    `Command::Together` (several commands, one `begin`/`commit`). Edits
+    shared with the selection use it too, so they are one step as Python's
+    one `save_state`. Tests: `commands_together_are_one_step`,
+    `a_portal_group_follows_links_either_way_and_the_edit_about_to_be_made`,
+    `shimmer_reads_as_python_does`.
+  - Checked under Xvfb on Portal_Test: Portal_1 unticked Active and Portal_2
+    went inactive with it; Select -> moved to Portal_2; one Ctrl+Z put both
+    back; Shimmer Rim showed Rim Colour and hid Pulse.
+- **Decal rows** in place of their keys: Attach to Mover above; Text (as
+  typed), Font (`decal_text.font_names`: Python's six, then the other font
+  files under `assets/fonts` by the name they give themselves, read with
+  ttf-parser once per project), Text Colour, Text Size (10..100 %), Text
+  Offset X/Y (-50..+50 %), Tint (0..1 with Reset), and Emissive with its
+  Light Intensity and Light Radius (`_add_emissive_rows`). Tests:
+  `decal_fonts_are_pythons_then_the_others_by_their_own_names`,
+  `a_decal_draws_its_text_and_glow_rows_in_place`. Checked under Xvfb on
+  Elevator_Test's F1_Sign (VT323 listed and chosen; Emissive shows its
+  rows).
+- **One "Properties".** An entity's first tab is titled General, not
+  Python's "Properties", so the dock's name never shows twice (by
+  decision; a brush's first tab was already General).
 - **Play.** The page is read-only while playing.
 - **Tests.** 4 unit tests in `props.rs` (titles, row choice, behaviours
   excluding each other, shader defaults) and `props_targets`. Checked under
@@ -775,12 +882,14 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   button, the I/O tab; Brush 0's General tab, Trigger on (Trigger and I/O
   tabs appear), Ctrl+Z.
 - **Not yet ported.**
-  - Python's dedicated groups: monster type combo, PathNode, LogicCamera,
-    Spawner, Shake, KeyValue, the prop representation/collection/physics
-    groups, light colour and cookie texture, Portal, decal font and text,
-    PlayerStart extras.
-  - The brush kind tabs' own editors (they show plain rows for now), and the
-    I/O connection editor.
+  - Python's dedicated groups still to come: the Spawner's Monster Spawn
+    Settings and Fire, KeyValue (LogicState), the Prop representation,
+    collection and physics groups, PlayerStart extras; the monster's sight preview
+    and Customise Sprites, the path node's radius toggle button and the
+    Shake's Test.
+  - The I/O connection editor; Mover and Door preview buttons; the door's
+    key link label and "Select Key Prop"; water High quality's reflection
+    probe; colour buttons use egui's picker, not Qt's dialog.
   - Light-volume conversion, a group's second-mover refusal, the clip tool
     section, plugin tabs.
   - A list edited as text keeps its list shape; Python stores the string.

@@ -1570,6 +1570,17 @@ impl Editor {
         changed
     }
 
+    /// Replace an entity's properties (the property editor's grouped
+    /// edits), as one step named `label`.
+    pub fn set_thing_props(&mut self, h: Handle, label: &str, props: Map) -> bool {
+        self.begin(label);
+        let changed = self.edit_thing(h, |rec| {
+            rec.insert("properties", Value::Object(props));
+        });
+        self.commit();
+        changed
+    }
+
     /// Set one entity property (the inspector), as one step.
     pub fn set_thing_property(&mut self, h: Handle, key: &str, value: Value) -> bool {
         self.begin(&format!("Set {key}"));

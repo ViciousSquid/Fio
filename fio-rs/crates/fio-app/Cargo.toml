@@ -11,6 +11,8 @@ license.workspace = true
 packaged = []
 
 [dependencies]
+# Font family names for a decal's Font list (`decal_text._other_fonts`).
+ttf-parser = "0.25"
 fio-world = { path = "../fio-world" }
 fio-geometry = { path = "../fio-geometry" }
 fio-entities = { path = "../fio-entities" }

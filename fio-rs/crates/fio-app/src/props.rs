@@ -36,6 +36,12 @@ pub fn title(key: &str) -> String {
     out
 }
 
+/// A world type token as Python's class tables key it
+/// (`replace('_', '').lower()`: `path_node` is `pathnode`).
+pub fn token(kind: &str) -> String {
+    kind.replace('_', "").to_lowercase()
+}
+
 /// The Python Thing class a world type token (`replace('_','').lower()`)
 /// is, for the rules that go by class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +61,7 @@ pub enum Class {
 }
 
 pub fn class_of(kind: &str) -> Class {
-    match kind {
+    match token(kind).as_str() {
         "light" => Class::Light,
         "lightvolume" => Class::LightVolume,
         "prop" => Class::Prop,
@@ -83,7 +89,7 @@ impl Class {
 pub fn primary_properties(kind: &str) -> &'static [&'static str] {
     const MONSTER: &[&str] =
         &["monster_type", "monster_id", "angle", "health", "damage", "awake", "sprite_width", "sprite_height"];
-    match kind {
+    match token(kind).as_str() {
         "bigworldsettings" => &[
             "enabled",
             "editor_streaming",
@@ -176,7 +182,7 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
 
 /// `EDITOR_ADVANCED_PROPERTIES`: only prop_physics has any.
 pub fn advanced_properties(kind: &str) -> &'static [&'static str] {
-    match kind {
+    match token(kind).as_str() {
         "propphysics" => &["carry_reach", "carry_distance", "carry_offset", "drop_velocity", "drop_angular_velocity"],
         _ => &[],
     }
@@ -188,16 +194,10 @@ pub fn advanced_properties(kind: &str) -> &'static [&'static str] {
 pub fn has_unported_groups(class: Class) -> bool {
     matches!(
         class,
-        Class::Monster
-            | Class::PathNode
-            | Class::LogicCamera
-            | Class::Shake
-            | Class::LogicSpawner
+        Class::LogicSpawner
             | Class::LogicState
             | Class::Prop
             | Class::PropPhysics
-            | Class::Light
-            | Class::Portal
     )
 }
 
@@ -248,7 +248,17 @@ pub fn skipped(class: Class, key: &str) -> bool {
             return true
         }
         Class::Portal
-            if any(&["rotation", "portal_target", "parent_mover", "parent_offset", "parent_local_pos", "parent_local_yaw"]) =>
+            if any(&[
+                "rotation",
+                "portal_target",
+                "parent_mover",
+                "parent_offset",
+                "parent_local_pos",
+                "parent_local_yaw",
+                // Drawn with Shimmer.
+                "color",
+                "shimmer_pulse",
+            ]) =>
         {
             return true
         }
@@ -671,27 +681,6 @@ pub fn set_curve_collision(brush: &Map, on: bool) -> Map {
     b
 }
 
-/// The keys a brush tab shows as rows (until each tab's own editor is
-/// ported): the brush's keys belonging to that kind, in record order.
-pub fn brush_tab_rows(brush: &Map, tab: BrushTab) -> Vec<Row> {
-    let shader = shader_name(brush).to_lowercase();
-    let wanted = |k: &str| -> bool {
-        match tab {
-            BrushTab::Trigger => kinds::TRIGGER_KEYS.contains(&k) || k.starts_with("trigger_") || k == "action",
-            BrushTab::Mover => kinds::MOVER_KEYS.contains(&k) || k.starts_with("mover_"),
-            BrushTab::Door => kinds::DOOR_KEYS.contains(&k) || k.starts_with("door_"),
-            BrushTab::Physics => kinds::PHYSICS_KEYS.contains(&k) && k != kinds::PHYSICS_FLAG,
-            BrushTab::Gravity => k.starts_with("gravity_"),
-            BrushTab::Shader => {
-                (kinds::SHADER_KEYS.contains(&k) && k != "shader" && k != "is_fog") && k.starts_with(shader.as_str())
-            }
-            BrushTab::Appearance => kinds::COLOUR_KEYS.contains(&k),
-            BrushTab::General | BrushTab::Io => false,
-        }
-    };
-    brush.iter().filter(|(k, _)| wanted(k.as_str())).map(|(k, v)| row_for(Class::Other, k.as_str(), v)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -764,8 +753,8 @@ mod tests {
         let water = set_shader(&plain, "Water").unwrap();
         assert_eq!(water.get("water_fresnel"), Some(&Value::Float(0.65)));
         assert_eq!(brush_tabs(&water), [BrushTab::General, BrushTab::Shader, BrushTab::Appearance]);
-        let rows = brush_tab_rows(&water, BrushTab::Shader);
-        assert!(rows.iter().all(|r| r.key().starts_with("water_")) && !rows.is_empty());
+        let fields = crate::forms::tab_fields(BrushTab::Shader, &water).unwrap();
+        assert!(matches!(fields, [crate::forms::Field::Group { title: "Water Properties", .. }]));
         let none = set_shader(&water, "<None>").unwrap();
         assert!(none.get("water_opacity").is_none());
         assert_eq!(none.get("is_fog"), Some(&Value::Bool(false)));
