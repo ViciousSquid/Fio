@@ -496,6 +496,11 @@ pub fn tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &m
     h
 }
 
+/// The side tabs' fills: the chosen one the property page tabs' green.
+const SIDE_TAB_CHOSEN: Color32 = Color32::from_rgb(0x42, 0x5f, 0x5d);
+const SIDE_TAB_FILL: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
+const SIDE_TAB_HOVER: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
+
 /// [`tab_bar`] standing on its side down the left edge (Qt's `West` tabs):
 /// each title reads bottom to top. Returns the strip's width.
 pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &mut usize) -> f32 {
@@ -512,12 +517,14 @@ pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], cu
         if resp.clicked() {
             *current = i;
         }
+        // Not orange: the chosen tab is the page tabs' green, the rest dark
+        // grey, so the strip does not pull the eye from the page.
         let (fill, fg) = if i == *current {
-            (q.accent, Color32::WHITE)
+            (SIDE_TAB_CHOSEN, Color32::WHITE)
         } else if resp.hovered() {
-            (q.field_hover, q.dim)
+            (SIDE_TAB_HOVER, q.dim)
         } else {
-            (q.field, q.dim)
+            (SIDE_TAB_FILL, q.dim)
         };
         let painter = ui.painter();
         painter.rect_filled(r, 0.0, fill);

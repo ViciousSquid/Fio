@@ -959,7 +959,8 @@ A port of Python's Debug Console (`editor/debug_console.py`) and its
 commands (`editor/console_commands.py`), slice 1.
 
 - **Where it is.** The Properties dock has Python's two tabs, "Properties" and
-  "Debug Console" (selected tab orange), standing vertically down the dock's
+  "Debug Console" (the chosen one the page tabs' green, the other dark
+  grey: not orange, which pulled the eye from the page), standing vertically down the dock's
   left edge and reading bottom to top (`qt::vertical_tab_bar`; by decision,
   approved: Python's run across the top). Every tab is sized for its bold
   title, so none moves when another is chosen. The console has "Filter:" with
