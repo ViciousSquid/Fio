@@ -235,6 +235,18 @@ fn apply(ed: &mut Editor, op: &Value) {
         "unhide" => {
             ed.unhide_all();
         }
+        "area" => {
+            use fio_editor::area::AreaSelect;
+            let kind = match op.get("kind").unwrap().as_str().unwrap() {
+                "touching" => AreaSelect::Touching,
+                "inside" => AreaSelect::Inside,
+                "partial_tall" => AreaSelect::PartialTall,
+                _ => AreaSelect::CompleteTall,
+            };
+            let skip = ed.locked_not_selectable_2d;
+            let _ = ed.area_select(kind, view(op.get("view").unwrap()), skip);
+        }
+        "locked" => ed.locked_not_selectable_2d = op.get("on").is_some_and(Value::truthy),
         other => panic!("unknown op {other}"),
     }
 }

@@ -36,6 +36,8 @@ pub(super) enum A {
     /// Filter: show or hide one group (`filters::FILTERS` index).
     Filter(u8),
     ShowAllFilters,
+    /// Select > Select Touching / Inside / Partial Tall / Complete Tall.
+    Area(fio_editor::area::AreaSelect),
     /// Not in the native editor yet.
     Todo,
 }
@@ -88,6 +90,13 @@ const EDIT: &[Item] = &[
     todo("Colours…", ""),
 ];
 
+use fio_editor::area::AreaSelect;
+
+const TIP_TOUCHING: &str = "Select everything whose bounds touch the selected brush (with only curves selected: Thicken)";
+const TIP_INSIDE: &str = "Select everything wholly inside the selected brush (the brush is consumed; with only curves selected: Invert)";
+const TIP_PARTIAL: &str = "Select everything crossing the brush's column in the active 2D view, at any depth";
+const TIP_COMPLETE: &str = "Select everything wholly within the brush's column in the active 2D view";
+
 const SELECT: &[Item] = &[
     check("Object Mode", "Shift+O", A::ObjectMode, ""),
     todo_check("Vertex Mode", "Shift+V"),
@@ -98,10 +107,10 @@ const SELECT: &[Item] = &[
     Item::Sep,
     todo("Cycle Tool / Component Mode", "Q"),
     Item::Sep,
-    todo("Select Touching", "Ctrl+T"),
-    todo("Select Inside", "Ctrl+I"),
-    todo("Select Partial Tall", "Ctrl+Shift+T"),
-    todo("Select Complete Tall", "Ctrl+Shift+I"),
+    act("Select Touching", "Ctrl+T", A::Area(AreaSelect::Touching), TIP_TOUCHING),
+    act("Select Inside", "Ctrl+I", A::Area(AreaSelect::Inside), TIP_INSIDE),
+    act("Select Partial Tall", "Ctrl+Shift+T", A::Area(AreaSelect::PartialTall), TIP_PARTIAL),
+    act("Select Complete Tall", "Ctrl+Shift+I", A::Area(AreaSelect::CompleteTall), TIP_COMPLETE),
 ];
 
 const THUMBNAILS: &[Item] = &[todo_check("Medium", ""), todo_check("Small", ""), todo_check("Smallest", "")];
@@ -466,8 +475,39 @@ impl App {
             A::ShowAllFilters => {
                 self.ui.view_filters.show_all();
             }
+            A::Area(op) => self.area_select(op),
             A::Todo => {}
         }
+    }
+
+    /// The 2D view the area selections work in (`_active_2d_view`): the
+    /// shown tab (Radiant), else the 2D view last under the pointer.
+    fn active_2d_view(&self) -> ViewKind {
+        match self.ui.settings.layout {
+            fio_app::settings::ViewLayout::Radiant => ViewKind::ALL[TAB_VIEWS[self.ui.tab]],
+            fio_app::settings::ViewLayout::Hammer => ViewKind::ALL[self.ui.hovered_view.unwrap_or(0)],
+        }
+    }
+
+    fn area_select(&mut self, op: AreaSelect) {
+        // Ctrl+T / Ctrl+I with only curves selected are Thicken / Invert.
+        let only_curves = !self.ed.selection.is_empty()
+            && self.ed.selection.iter().all(|o| match o {
+                ObjectRef::Brush(h) => self.ed.world.brushes.row(*h).is_some_and(|r| fio_geometry::brush::is_curve(&self.ed.world.brushes.records[r])),
+                ObjectRef::Thing(_) => false,
+            });
+        if only_curves && matches!(op, AreaSelect::Touching | AreaSelect::Inside) {
+            let what = if op == AreaSelect::Touching { "Thicken" } else { "Invert" };
+            self.ui.status = format!("{what}: {NOT_YET}");
+            return;
+        }
+        let skip_locked = self.ed.locked_not_selectable_2d;
+        let view = self.active_2d_view();
+        self.ui.status = match self.ed.area_select(op, view, skip_locked) {
+            Ok(0) => format!("{}: nothing found", op.label()),
+            Ok(n) => format!("{}: {n} object(s)", op.label()),
+            Err(e) => e.into(),
+        };
     }
 
     /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel

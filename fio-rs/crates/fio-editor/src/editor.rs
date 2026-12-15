@@ -133,6 +133,9 @@ pub struct Editor {
     /// Objects the view filters leave out (Filter menu): not picked, not
     /// marquee-selected. The app keeps it, from its scene's cached groups.
     pub view_hidden: std::collections::HashSet<ObjectRef>,
+    /// `[Display] locked_not_selectable_2d`: locked objects are left out of
+    /// 2D picking, the marquee and the area selections. The app sets it.
+    pub locked_not_selectable_2d: bool,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -162,6 +165,7 @@ impl Editor {
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
             view_hidden: Default::default(),
+            locked_not_selectable_2d: false,
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.
@@ -477,7 +481,7 @@ impl Editor {
         h
     }
 
-    fn remove_obj(&mut self, o: ObjectRef) -> bool {
+    pub(crate) fn remove_obj(&mut self, o: ObjectRef) -> bool {
         match o {
             ObjectRef::Brush(h) => {
                 let Some(row) = self.world.brushes.row(h) else {
@@ -1439,6 +1443,12 @@ impl Editor {
         let h = self.insert_thing(row, rec);
         self.commit();
         Ok(h)
+    }
+
+    /// What 2D picking and the marquee leave out: the view filters, and
+    /// locked objects when `locked_not_selectable_2d` is on.
+    pub fn skips_2d(&self, o: ObjectRef) -> bool {
+        self.view_hidden.contains(&o) || (self.locked_not_selectable_2d && self.is_locked(o))
     }
 
     /// Remove one object (deselecting it).

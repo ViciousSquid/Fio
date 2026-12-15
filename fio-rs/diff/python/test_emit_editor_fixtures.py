@@ -214,6 +214,43 @@ SCENARIOS = {
             {'op': 'undo'},
         ],
     },
+    'area_select': {
+        # Radiant's area selections from one region brush.
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 0]]},
+            {'op': 'area', 'kind': 'touching', 'view': 'top'},
+            {'op': 'select', 'objects': [['brush', 0]]},
+            {'op': 'area', 'kind': 'inside', 'view': 'top'},
+            {'op': 'undo'},
+            {'op': 'select', 'objects': [['brush', 1]]},
+            {'op': 'area', 'kind': 'partial_tall', 'view': 'top'},
+            {'op': 'undo'},
+            {'op': 'select', 'objects': [['brush', 1]]},
+            {'op': 'area', 'kind': 'complete_tall', 'view': 'front'},
+            {'op': 'undo'},
+            {'op': 'select', 'objects': [['brush', 2]]},
+            {'op': 'area', 'kind': 'partial_tall', 'view': 'side'},
+            {'op': 'select', 'objects': [['brush', 0], ['brush', 1]]},
+            {'op': 'area', 'kind': 'inside', 'view': 'top'},
+        ],
+    },
+    'locked_2d': {
+        # [Display] locked_not_selectable_2d: every brush here is locked.
+        'map': 'maps/conference_room.json',
+        'ops': [
+            {'op': 'click', 'view': 'top', 'at': [-50, -425]},
+            {'op': 'marquee', 'view': 'top', 'a': [-700, -1100], 'b': [100, -400]},
+            {'op': 'locked', 'on': True},
+            {'op': 'click', 'view': 'top', 'at': [-50, -425]},
+            {'op': 'marquee', 'view': 'top', 'a': [-700, -1100], 'b': [100, -400]},
+            {'op': 'select', 'objects': [['brush', 29]]},
+            {'op': 'area', 'kind': 'touching', 'view': 'top'},
+            {'op': 'locked', 'on': False},
+            {'op': 'select', 'objects': [['brush', 29]]},
+            {'op': 'area', 'kind': 'touching', 'view': 'top'},
+        ],
+    },
     'office_floor_edit': {
         # The largest shipped map without world streaming (BigWorld maps edit
         # a resident window of the world in Python; not modelled yet).
@@ -399,6 +436,15 @@ def run_op(mw, op, monkeypatch):
         mw.hide_selected_brush()
     elif kind == 'unhide':
         mw.unhide_all_brushes()
+    elif kind == 'locked':
+        if not mw.config.has_section('Display'):
+            mw.config.add_section('Display')
+        mw.config.set('Display', 'locked_not_selectable_2d', str(bool(op['on'])))
+    elif kind == 'area':
+        mw.right_tabs.setCurrentWidget(view_of(mw, op['view']))
+        {'touching': mw.select_touching, 'inside': mw.select_inside,
+         'partial_tall': mw.select_partial_tall,
+         'complete_tall': mw.select_complete_tall}[op['kind']]()
     elif kind == 'undo':
         mw.undo()
     elif kind == 'redo':

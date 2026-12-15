@@ -238,6 +238,15 @@ without embedding a developer machine's absolute checkout path.
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
   in all 38 maps (30k+ objects) matches Python's. Not yet: the Terrain
   group (no terrain in the editor yet), visgroups and the cordon.
+* Select > Select Touching / Inside / Partial Tall / Complete Tall
+  (`fio_editor::area`, Radiant's area selections as
+  `component_edit.select_*`): the one selected brush is the region (its
+  record `pos` ± `size` / 2); Inside and the Tall pair consume it (one undo
+  step), Touching keeps it selected; the Tall pair work in the shown 2D tab
+  (Hammer: the 2D view last under the pointer). `[Display]
+  locked_not_selectable_2d` (fallback False, as Python reads it) now keeps
+  locked objects out of 2D clicks, the marquee and the area selections.
+  Diff fixtures `area_select` (16 steps) and `locked_2d` (11 steps) match.
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

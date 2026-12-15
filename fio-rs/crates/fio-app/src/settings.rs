@@ -46,6 +46,17 @@ pub struct Settings {
     pub layout: ViewLayout,
     /// `[Display] font_size` in points (main.py's fallback 11).
     pub font_size: f32,
+    /// `[Display] locked_not_selectable_2d` (Python reads it with
+    /// fallback False): locked objects are left out of 2D picking, the
+    /// marquee and the area selections.
+    pub locked_not_selectable_2d: bool,
+}
+
+/// `[Display] locked_not_selectable_2d`, as `config.getboolean(..., fallback=False)`.
+pub fn locked_not_selectable_2d(text: &str) -> bool {
+    get_ini(text, "Display", "locked_not_selectable_2d")
+        .and_then(|v| parse_bool(&v))
+        .unwrap_or(false)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -177,6 +188,7 @@ impl Settings {
             path: path.to_path_buf(),
             layout,
             font_size,
+            locked_not_selectable_2d: locked_not_selectable_2d(&text),
         }
     }
 
@@ -943,9 +955,11 @@ impl Settings {
             Err(e) => return Err(e),
         };
         let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, form.apply(&text))?;
+        let out = form.apply(&text);
+        std::fs::write(&tmp, &out)?;
         std::fs::rename(&tmp, &self.path)?;
         self.layout = form.layout;
+        self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         Ok(())
     }
 }

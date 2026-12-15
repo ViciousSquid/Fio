@@ -67,9 +67,12 @@ impl Editor {
         self.gesture = None;
         let tol = THING_PICK_PX / zoom.max(1e-6);
         self.bounds.refresh(&mut self.world);
-        let cands = pick::candidates_2d_indexed(&self.world, &mut self.bounds, view, world, tol, |o| {
-            self.view_hidden.contains(&o)
-        });
+        let cands = {
+            let mut idx = std::mem::take(&mut self.bounds);
+            let c = pick::candidates_2d_indexed(&self.world, &mut idx, view, world, tol, |o| self.skips_2d(o));
+            self.bounds = idx;
+            c
+        };
         let mut clicked = if mods.alt {
             pick::cycle_pick(&cands, self.primary())
         } else {
@@ -152,15 +155,11 @@ impl Editor {
                     self.set_selection([]);
                 } else {
                     self.bounds.refresh(&mut self.world);
-                    let hits = pick::objects_in_rect_indexed(
-                        &self.world,
-                        &mut self.bounds,
-                        view,
-                        start,
-                        current,
-                        mods.alt,
-                        |o| self.view_hidden.contains(&o),
-                    );
+                    let mut idx = std::mem::take(&mut self.bounds);
+                    let hits = pick::objects_in_rect_indexed(&self.world, &mut idx, view, start, current, mods.alt, |o| {
+                        self.skips_2d(o)
+                    });
+                    self.bounds = idx;
                     self.set_selection(hits);
                 }
                 false

@@ -142,6 +142,8 @@ impl App {
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
+        // The editor follows the settings (a new map, or the Settings window).
+        self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
         // The view filters apply while editing; Play shows the world as it is.
         let mask = if self.playing() { 0 } else { self.ui.view_filters.mask() };
         self.scene.set_filter_mask(mask);
