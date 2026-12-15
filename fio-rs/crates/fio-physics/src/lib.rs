@@ -36,6 +36,8 @@
 
 pub mod brush_body;
 pub mod classify;
+pub mod collision_file;
+pub mod collision_simplify;
 pub mod constants;
 pub mod gravity_frame;
 pub mod gravity_volumes;
@@ -43,6 +45,7 @@ pub mod grid;
 pub mod inputs;
 pub mod mesh;
 pub mod mesh_columns;
+pub mod model_mesh;
 pub mod num;
 pub mod player;
 pub mod portal_holes;
