@@ -388,14 +388,7 @@ impl MonsterAi {
                 }
             }
         }
-        near.retain(|&(m, _)| {
-            let p = props(cx.world, m);
-            !(Some(m) == exclude
-                || !truthy(p, "awake")
-                || truthy(p, "dead")
-                || truthy(p, "hidden")
-                || truthy(p, "disabled"))
-        });
+        near.retain(|&(m, _)| Some(m) != exclude && awake_and_about(props(cx.world, m)));
     }
 
     /// `_shout(shouter)`.
@@ -1074,6 +1067,20 @@ fn distance(target: Vec3, here: Vec3, flying: bool) -> f32 {
     } else {
         glen(ground_vector(target, here))
     }
+}
+
+/// `props.get('awake', False)` and none of `dead`, `hidden`, `disabled`
+/// truthy: the record read once, not once per key.
+fn awake_and_about(p: &fio_json::Map) -> bool {
+    let mut awake = false;
+    for (k, v) in p.entries() {
+        match &**k {
+            "awake" => awake = v.truthy(),
+            "dead" | "hidden" | "disabled" if v.truthy() => return false,
+            _ => {}
+        }
+    }
+    awake
 }
 
 #[cfg(test)]

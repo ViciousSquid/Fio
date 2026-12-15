@@ -943,42 +943,47 @@ impl SpatialGrid {
     /// `overlaps_wall_batch`: the batched form (its `passes` test is the
     /// rows' mask `& passes`, as `_drop_passing` does).
     pub fn overlaps_wall_batch(&self, mx: &[f64], my: &[f64], mz: &[f64], margin: f64, passes: u32) -> Vec<bool> {
+        // Each body is answered alone, so large batches split across cores
+        // with the same answers.
+        fio_par::map_range(mx.len(), RAY_BATCH_PARALLEL_MIN, |i| self.overlaps_wall_one(mx[i], my[i], mz[i], margin, passes))
+    }
+
+    /// One row of [`Self::overlaps_wall_batch`]: the cells under the box's
+    /// corners (at most four, no allocation), else the general test.
+    fn overlaps_wall_one(&self, x: f64, y: f64, z: f64, margin: f64, passes: u32) -> bool {
         let cs = self.cell_size;
-        let mut out = vec![false; mx.len()];
-        for i in 0..mx.len() {
-            let m = [mx[i] - margin, my[i], mz[i] - margin, mx[i] + margin, my[i] + 128.0, mz[i] + margin];
-            let (cx0, cx1) = ((m[0] / cs).floor(), (m[3] / cs).floor());
-            let (cz0, cz1) = ((m[2] / cs).floor(), (m[5] / cs).floor());
-            if (cx1 - cx0) > 1.0 || (cz1 - cz0) > 1.0 {
-                out[i] = self.overlaps_wall(mx[i], my[i], mz[i], margin, passes);
-                continue;
-            }
-            let mut corners = vec![(cx0, cz0)];
-            if cx1 != cx0 {
-                corners.push((cx1, cz0));
-            }
-            if cz1 != cz0 {
-                corners.push((cx0, cz1));
-            }
-            if cx1 != cx0 && cz1 != cz0 {
-                corners.push((cx1, cz1));
-            }
-            let mut hit = false;
-            'corners: for (cx, cz) in corners {
-                let filed: &[u32] = if cx.is_finite() && cz.is_finite() { self.index.cell((cx as i64, cz as i64)) } else { &[] };
-                for &row in filed.iter().chain(self.off_range.iter()) {
-                    if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
-                        continue;
-                    }
-                    if self.box_hits(row, &m) {
-                        hit = true;
-                        break 'corners;
-                    }
+        let m = [x - margin, y, z - margin, x + margin, y + 128.0, z + margin];
+        let (cx0, cx1) = ((m[0] / cs).floor(), (m[3] / cs).floor());
+        let (cz0, cz1) = ((m[2] / cs).floor(), (m[5] / cs).floor());
+        if (cx1 - cx0) > 1.0 || (cz1 - cz0) > 1.0 {
+            return self.overlaps_wall(x, y, z, margin, passes);
+        }
+        let mut corners = [(cx0, cz0); 4];
+        let mut n = 1;
+        if cx1 != cx0 {
+            corners[n] = (cx1, cz0);
+            n += 1;
+        }
+        if cz1 != cz0 {
+            corners[n] = (cx0, cz1);
+            n += 1;
+        }
+        if cx1 != cx0 && cz1 != cz0 {
+            corners[n] = (cx1, cz1);
+            n += 1;
+        }
+        for &(cx, cz) in &corners[..n] {
+            let filed: &[u32] = if cx.is_finite() && cz.is_finite() { self.index.cell((cx as i64, cz as i64)) } else { &[] };
+            for &row in filed.iter().chain(self.off_range.iter()) {
+                if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
+                    continue;
+                }
+                if self.box_hits(row, &m) {
+                    return true;
                 }
             }
-            out[i] = hit;
         }
-        out
+        false
     }
 
     /// `raycast_down(x, z, start_y, passes)`: the highest solid top at or
