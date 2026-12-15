@@ -103,13 +103,18 @@ pub fn visible(row: &[f32; 8], planes: &[[f32; 4]; 6]) -> bool {
     })
 }
 
-/// The compute shader (`fio_app::cull`'s test, per chunk).
-pub const CULL_SHADER: &str = r#"
+/// The culling compute shader (`fio_app::cull`'s test, per chunk), for
+/// `CHUNK_VERTS`.
+pub fn cull_shader() -> String {
+    CULL_SHADER.replace("CHUNK_U", &format!("{CHUNK_VERTS}u"))
+}
+
+const CULL_SHADER: &str = r#"
 struct Planes { p: array<vec4<f32>, 6>, n: vec4<u32> };
 @group(0) @binding(0) var<uniform> pl: Planes;
 @group(0) @binding(1) var<storage, read> bounds: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
-const CHUNK: u32 = 192u;
+const CHUNK: u32 = CHUNK_U;
 @compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
     if (i >= pl.n.x) { return; }

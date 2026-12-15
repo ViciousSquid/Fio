@@ -49,7 +49,11 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 @group(1) @binding(4) var tex1024: texture_2d_array<f32>;
 @group(1) @binding(5) var tex2048: texture_2d_array<f32>;
 @group(1) @binding(8) var samp: sampler;
-struct Lights { l: array<vec4<f32>, 512> };
+// Six rows a light (`gpu_light_row`): the four of `scene::LightRow`, then
+// derived once when the lights change: the box's half size floored at 1
+// and the radius squared; HD_High's radiance factor and whether it is
+// constant (a volume's level is: it is lit from a point 0.001 away).
+struct Lights { l: array<vec4<f32>, 768> };
 @group(2) @binding(0) var<uniform> lights: Lights;
 // The light grid (`fio_app::lightgrid`): world-space cells, four words
 // of light bits each, `[layer][z][x]`. `u.grid0` is its low corner and one
@@ -74,11 +78,27 @@ struct VO {
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
+// The light bits of the grid cell holding `wp`.
+fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
+    let n = i32(u.grid1.y);
+    let g = floor((wp - u.grid0.xyz) * vec3<f32>(u.grid0.w, u.grid1.x, u.grid0.w));
+    let gx = clamp(i32(g.x), 0, n - 1);
+    let gy = clamp(i32(g.y), 0, i32(u.grid1.z) - 1);
+    let gz = clamp(i32(g.z), 0, n - 1);
+    return cells[(gy * n + gz) * n + gx];
+}
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> {
     // The texture id: its size class (bucket) and layer. Gradients are
     // taken here, in uniform control flow, for the per-bucket samples.
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
+    // The lights to walk, taken here too, while every lane is running:
+    // with subgroups the cells of the lanes that run together, merged
+    // (CELLS_OF), so each light is read once for all of them and the walk
+    // never diverges. A light outside a fragment's own cell adds exactly
+    // nothing to it (lightgrid.rs), and the order stays lowest first, so
+    // the sum is the same either way.
+    let cell = CELLS_OF(cell_bits(i.wp));
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
     switch (i.tex_id >> 16u) {
@@ -94,44 +114,40 @@ struct VO {
     let base = t.rgb * i.c;
     let norm = normalize(i.n);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
-    // This fragment's cell: only its lights are walked, lowest first, so
-    // the sum is the full loop's with its zero terms left out.
-    let n = i32(u.grid1.y);
-    let g = floor((i.wp - u.grid0.xyz) * vec3<f32>(u.grid0.w, u.grid1.x, u.grid0.w));
-    let gx = clamp(i32(g.x), 0, n - 1);
-    let gy = clamp(i32(g.y), 0, i32(u.grid1.z) - 1);
-    let gz = clamp(i32(g.z), 0, n - 1);
-    let cell = cells[(gy * n + gz) * n + gx];
+    // This fragment's cell (above): only its lights are walked, lowest
+    // first, so the sum is the full loop's with its zero terms left out.
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
-        let a = lights.l[4 * k];
-        let b = lights.l[4 * k + 1];
-        let shape = lights.l[4 * k + 3];
+        let a = lights.l[6 * k];
+        let b = lights.l[6 * k + 1];
+        let shape = lights.l[6 * k + 3];
+        let fit = lights.l[6 * k + 4];
         var to = a.xyz - i.wp;
         var colour = b.rgb;
         if (shape.w > 0.0) {
             // A light volume (fioToLight, fioVolumeFalloff): lit from its
             // source with no fall-off, as bright as the fragment's place
-            // in its box makes it (VOLUME_EDGE 16 past its faces).
-            let sd = length(to);
-            to = select(vec3<f32>(0.0, 0.001, 0.0), to * (0.001 / sd), sd > 0.0);
-            let off = i.wp - lights.l[4 * k + 2].xyz;
-            let h = max(shape.xyz, vec3<f32>(1.0));
-            let past = clamp((abs(off) - h) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
+            // in its box makes it (VOLUME_EDGE 16 past its faces). Its
+            // place first: where it is dark the light adds nothing.
+            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fall = inside.x * inside.y * inside.z;
-            if (shape.w < 1.5 && fall > 0.0) {
-                let p = min(abs(off) / h, vec3<f32>(1.0));
+            if (fall <= 0.0) { continue; }
+            if (shape.w < 1.5) {
+                let p = min(off / fit.xyz, vec3<f32>(1.0));
                 let left = clamp(1.0 - dot(p, p) / 3.0, 0.0, 1.0);
                 fall = fall * left * left;
             }
             colour = colour * fall;
+            let sd = length(to);
+            to = select(vec3<f32>(0.0, 0.001, 0.0), to * (0.001 / sd), sd > 0.0);
         }
         let d2 = dot(to, to);
-        if (d2 < b.w * b.w) {
+        if (d2 < fit.w) {
             let d = sqrt(d2);
             let diff = max(dot(norm, to / max(d, 1e-6)), 0.0);
             var att = 1.0 - d / b.w;
@@ -158,7 +174,6 @@ const POINT_LIGHT_GAIN: f32 = 3.0;
 const EMISSIVE_GAIN: f32 = 5.0;
 const PI: f32 = 3.14159265358979;
 fn to_lin(c: vec3<f32>) -> vec3<f32> { return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2)); }
-fn encode(c: vec3<f32>) -> vec3<f32> { return pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)); }
 // hdr.fioDisplayToScene: a display colour (a classic program's: the entity
 // markers) as the gamma-encoded scene value the tone curve brings back.
 fn display_to_scene(c: vec3<f32>) -> vec3<f32> {
@@ -166,25 +181,32 @@ fn display_to_scene(c: vec3<f32>) -> vec3<f32> {
     let f = min(pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2)), vec3<f32>(0.97));
     let b = vec3<f32>(1.0) - f;
     let x = (-b + sqrt(b * b + 4.0 * f / w2)) * (w2 * 0.5);
-    return pow(max(x, vec3<f32>(0.0)) * u.hd.y, vec3<f32>(1.0 / 2.2));
+    return max(x, vec3<f32>(0.0)) * u.hd.y;
 }
 // fioLight: diffuse plus GGX specular for one light, times N.L.
-fn fio_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>,
-             rough: f32, radiance: vec3<f32>) -> vec3<f32> {
-    let nol = max(dot(n, l), 0.0);
-    if (nol <= 0.0) { return vec3<f32>(0.0); }
-    let h = normalize(v + l);
-    let nov = max(dot(n, v), 1e-3);
-    let noh = max(dot(n, h), 0.0);
-    let voh = max(dot(v, h), 0.0);
+// The terms that depend only on the fragment (`Surf`) are taken once,
+// outside the light loop: `a2`, N.V and its visibility root.
+struct Surf { n: vec3<f32>, v: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, a2: f32, nov: f32, gv: f32 };
+fn surf(n: vec3<f32>, v: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, rough: f32) -> Surf {
     let a = max(rough * rough, 0.003);
     let a2 = a * a;
-    let dd = noh * noh * (a2 - 1.0) + 1.0;
-    let ndf = a2 / (PI * dd * dd);
-    let vis = 0.5 / (nol * sqrt(nov * nov * (1.0 - a2) + a2) + nov * sqrt(nol * nol * (1.0 - a2) + a2) + 1e-5);
-    let fres = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - voh, 5.0);
+    let nov = max(dot(n, v), 1e-3);
+    return Surf(n, v, diffuse, f0, a2, nov, sqrt(nov * nov * (1.0 - a2) + a2));
+}
+fn fio_light(s: Surf, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
+    let nol = max(dot(s.n, l), 0.0);
+    if (nol <= 0.0) { return vec3<f32>(0.0); }
+    let h = normalize(s.v + l);
+    let noh = max(dot(s.n, h), 0.0);
+    let voh = max(dot(s.v, h), 0.0);
+    let dd = noh * noh * (s.a2 - 1.0) + 1.0;
+    let ndf = s.a2 / (PI * dd * dd);
+    let vis = 0.5 / (nol * s.gv + s.nov * sqrt(nol * nol * (1.0 - s.a2) + s.a2) + 1e-5);
+    let m = 1.0 - voh;
+    let m2 = m * m;
+    let fres = s.f0 + (vec3<f32>(1.0) - s.f0) * (m2 * m2 * m);
     let spec = min(ndf * vis * PI, 60.0) * fres;
-    return (diffuse * (vec3<f32>(1.0) - fres) + spec) * radiance * nol;
+    return (s.diffuse * (vec3<f32>(1.0) - fres) + spec) * radiance * nol;
 }
 // fioEnvBRDF: split-sum environment BRDF (Karis' mobile approximation).
 fn env_brdf(f0: vec3<f32>, rough: f32, nov: f32) -> vec3<f32> {
@@ -228,6 +250,7 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     let dy = dpdy(i.uv);
     let nx = dpdx(i.n);
     let ny = dpdy(i.n);
+    let cell = CELLS_OF(cell_bits(i.wp));
     let t = texel(i.uv, i.tex_id, dx, dy);
     if (i.unlit == 1u) { return vec4<f32>(display_to_scene(i.c), 1.0); }
     if (t.a < 0.1) { discard; }
@@ -253,51 +276,54 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     // No sky light; the map's own ambient is classic Fio's, a tenth plus
     // what the map adds.
     var result = diffuse * to_lin(vec3<f32>(0.1) + u.ambient.xyz);
-    // Forward+: the lamps of this fragment's cell (fio_app::lightgrid).
-    let cn = i32(u.grid1.y);
-    let g = floor((i.wp - u.grid0.xyz) * vec3<f32>(u.grid0.w, u.grid1.x, u.grid0.w));
-    let cell = cells[(clamp(i32(g.y), 0, i32(u.grid1.z) - 1) * cn + clamp(i32(g.z), 0, cn - 1)) * cn
-                     + clamp(i32(g.x), 0, cn - 1)];
+    // Forward+: the lamps of this fragment's cell (fio_app::lightgrid),
+    // merged across the subgroup as in `fs`.
+    let sf = surf(ng, v, diffuse, f0, rough);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
-        let a = lights.l[4 * k];
-        let b = lights.l[4 * k + 1];
-        let shape = lights.l[4 * k + 3];
-        var to = a.xyz - i.wp;
-        var colour = b.rgb;
+        let a = lights.l[6 * k];
+        let shape = lights.l[6 * k + 3];
+        let fit = lights.l[6 * k + 4];
+        let lin = lights.l[6 * k + 5];
+        let to = a.xyz - i.wp;
+        // Radiance: to_lin(colour * fade) * (level * att)^2.2 * GAIN, the
+        // colour decoded and the gain folded in when the lights changed.
+        var radiance: vec3<f32>;
+        var l: vec3<f32>;
         if (shape.w > 0.0) {
-            // A light volume: from its source without fall-off, its fade
-            // taken to 1 / 2.2 first so the decoded fade is the fade
+            // A light volume: from its source without fall-off (its level
+            // is constant, in `lin`), its fade taken to 1 / 2.2 first so
+            // the decoded fade is the box fade itself
             // (shaders.VOLUME_LINEAR_GLSL).
-            let sd = length(to);
-            to = select(vec3<f32>(0.0, 0.001, 0.0), to * (0.001 / sd), sd > 0.0);
-            let off = i.wp - lights.l[4 * k + 2].xyz;
-            let h = max(shape.xyz, vec3<f32>(1.0));
-            let past = clamp((abs(off) - h) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
+            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
-            var fall = pow(max(inside.x * inside.y * inside.z, 0.0), 1.0 / 2.2);
-            if (shape.w < 1.5 && fall > 0.0) {
-                let p = min(abs(off) / h, vec3<f32>(1.0));
+            var fade = inside.x * inside.y * inside.z;
+            if (fade <= 0.0) { continue; }
+            if (shape.w < 1.5) {
+                let p = min(off / fit.xyz, vec3<f32>(1.0));
                 let left = clamp(1.0 - dot(p, p) / 3.0, 0.0, 1.0);
-                fall = fall * left * left;
+                fade = fade * pow(left, 4.4);
             }
-            colour = colour * fall;
-        }
-        let d2 = dot(to, to);
-        if (d2 < b.w * b.w) {
+            let sd = length(to);
+            l = select(vec3<f32>(0.0, 1.0, 0.0), to / sd, sd > 0.0);
+            radiance = lin.rgb * fade;
+        } else {
+            let d2 = dot(to, to);
+            if (d2 >= fit.w) { continue; }
             let dist = sqrt(d2);
-            let l = to / dist;
-            if (dot(ng, l) <= 0.0) { continue; }
-            var att = 1.0 - dist / b.w;
+            l = to / dist;
+            var att = 1.0 - dist / lights.l[6 * k + 1].w;
             att = att * att;
             // A lamp's level is a display quantity in classic Fio: decoded
             // like a colour.
-            let radiance = to_lin(colour) * (pow(max(a.w * att, 0.0), 2.2) * POINT_LIGHT_GAIN);
-            result += fio_light(ng, v, l, diffuse, f0, rough, radiance);
+            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2);
         }
+        if (dot(ng, l) <= 0.0) { continue; }
+        result += fio_light(sf, l, radiance);
       }
     }
     // Reflections: a surface too rough to show a picture takes the
@@ -310,7 +336,10 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     }
     result += emission;
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
-    return vec4<f32>(encode(result), 1.0);
+    // Linear: Python writes encode(result) and its compose pass decodes it
+    // again first; the float target keeps linear light as well, so both
+    // pow calls are left out (the same picture, to rounding).
+    return vec4<f32>(max(result, vec3<f32>(0.0)), 1.0);
 }
 "#;
 
@@ -340,7 +369,9 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
 // p.a: exposure, bloom, saturation, contrast; p.b: vignette, grain, shafts,
 // time; p.tint: white balance.
 @fragment fn compose_fs(i: FO) -> @location(0) vec4<f32> {
-    var colour = pow(max(textureSampleLevel(src, samp, i.uv, 0.0).rgb, vec3<f32>(0.0)), vec3<f32>(2.2));
+    // The HDR frame holds linear light (fs_hd): no decode. Read at this
+    // pixel exactly, so a load, not a filtered sample.
+    var colour = textureLoad(src, vec2<i32>(i.pos.xy), 0).rgb;
     colour *= p.tint.rgb * p.a.x;
     colour = tone(colour);
     colour = pow(colour, vec3<f32>(1.0 / 2.2));
@@ -355,14 +386,19 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     return vec4<f32>(colour, dot(colour, vec3<f32>(0.299, 0.587, 0.114)));
 }
 fn at(uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(src, samp, uv, 0.0); }
+// A pixel exactly (clamped to the picture, as the clamp sampler is).
+fn px(q: vec2<i32>) -> vec4<f32> {
+    return textureLoad(src, clamp(q, vec2<i32>(0), vec2<i32>(textureDimensions(src)) - 1), 0);
+}
 @fragment fn fxaa_fs(i: FO) -> @location(0) vec4<f32> {
-    let centre = at(i.uv);
+    let q = vec2<i32>(i.pos.xy);
+    let centre = px(q);
     if (p.texel.z < 0.5) { return vec4<f32>(centre.rgb, 1.0); }
     let tx = p.texel.xy;
-    let luma_nw = at(i.uv + vec2<f32>(-1.0, -1.0) * tx).a;
-    let luma_ne = at(i.uv + vec2<f32>(1.0, -1.0) * tx).a;
-    let luma_sw = at(i.uv + vec2<f32>(-1.0, 1.0) * tx).a;
-    let luma_se = at(i.uv + vec2<f32>(1.0, 1.0) * tx).a;
+    let luma_nw = px(q + vec2<i32>(-1, -1)).a;
+    let luma_ne = px(q + vec2<i32>(1, -1)).a;
+    let luma_sw = px(q + vec2<i32>(-1, 1)).a;
+    let luma_se = px(q + vec2<i32>(1, 1)).a;
     let luma_m = centre.a;
     let luma_min = min(luma_m, min(min(luma_nw, luma_ne), min(luma_sw, luma_se)));
     let luma_max = max(luma_m, max(max(luma_nw, luma_ne), max(luma_sw, luma_se)));
@@ -377,6 +413,40 @@ fn at(uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(src, samp, uv, 0.0
     return vec4<f32>(b.rgb, 1.0);
 }
 "#;
+
+/// The 3D shader: with subgroups, each fragment walks the lights of every
+/// cell its subgroup touches (uniform loads, a loop that never diverges);
+/// without, its own cell's.
+fn shader_3d(subgroups: bool) -> String {
+    if subgroups {
+        SHADER.replace("CELLS_OF(", "subgroupOr(")
+    } else {
+        SHADER.replace("CELLS_OF(", "(")
+    }
+}
+
+/// A light's six shader rows: its four table rows, then what the shaders
+/// would otherwise derive per fragment: the box half size floored at 1 and
+/// the radius squared (as the shader would round them); HD_High's decoded
+/// colour times POINT_LIGHT_GAIN, and for a volume also its constant level
+/// `(intensity * (1 - 0.001 / radius)^2)^2.2` (it is lit from 0.001 away).
+pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
+    let mut o = [0.0; 24];
+    o[..16].copy_from_slice(r);
+    for a in 0..3 {
+        o[16 + a] = r[12 + a].max(1.0);
+    }
+    o[19] = r[7] * r[7];
+    let mut gain = fio_app::hd::POINT_LIGHT_GAIN as f32;
+    if r[15] > 0.0 {
+        let att = 1.0 - 0.001 / r[7];
+        gain *= (r[3] * att * att).max(0.0).powf(2.2);
+    }
+    for a in 0..3 {
+        o[20 + a] = r[4 + a].max(0.0).powf(2.2) * gain;
+    }
+    o
+}
 
 /// Lights the shader takes (`MAX_LIGHTS`).
 pub const MAX_LIGHTS: usize = 128;
@@ -935,7 +1005,7 @@ impl Cull {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cull"),
-            source: wgpu::ShaderSource::Wgsl(fio_app::cull::CULL_SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(fio_app::cull::cull_shader().into()),
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cull"),
@@ -1257,9 +1327,14 @@ impl Gfx {
             ..Default::default()
         }))
         .expect("adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .expect("device");
+        // Subgroups, where the adapter has them (Vulkan, DX12, Metal): the
+        // 3D shaders walk their lights once per subgroup (`shader_3d`).
+        let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: if subgroups { wgpu::Features::SUBGROUP } else { wgpu::Features::empty() },
+            ..Default::default()
+        }))
+        .expect("device");
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");
@@ -1307,7 +1382,7 @@ impl Gfx {
         let tex_layout = TexArray::layout(&device);
         let textures = TexArray::new(&device, &tex_layout);
         // ... and the point lights (group 2).
-        let light_buf = buffer(&device, (MAX_LIGHTS * 64) as u64, wgpu::BufferUsages::UNIFORM);
+        let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
             entries: &[
@@ -1343,7 +1418,7 @@ impl Gfx {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(shader_3d(subgroups).into()),
         });
         let shader2 = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("2d"),
@@ -1573,8 +1648,12 @@ impl Gfx {
             q.write_buffer(&self.cluster_buf, 0, data);
             n += data.len();
             if !packed.is_empty() {
-                q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&packed));
-                n += packed.len() * 4;
+                let rows: Vec<f32> = packed
+                    .chunks_exact(16)
+                    .flat_map(|r| gpu_light_row(r.try_into().expect("16 floats")))
+                    .collect();
+                q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
+                n += rows.len() * 4;
             }
         }
         for v in 0..3 {
@@ -1755,8 +1834,9 @@ impl Gfx {
                     u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground([0.0; 3]) as f32, fio_app::hd::ROUGHNESS]);
                     u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
                     let clear = if self.renderer == fio_app::renderers::Renderer::HdHigh {
-                        // The clear colour is a display colour too.
-                        let c = fog.map(|v| v.max(0.0).powf(1.0 / 2.2));
+                        // The clear colour is a display colour too, held as
+                        // linear light like the rest of the HDR frame.
+                        let c = fog.map(|v| v.max(0.0));
                         wgpu::Color { r: c[0], g: c[1], b: c[2], a: 1.0 }
                     } else {
                         wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 }
