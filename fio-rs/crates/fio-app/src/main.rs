@@ -31,6 +31,7 @@ mod props_ui;
 mod forms_ui;
 mod gfx;
 mod gui_gfx;
+mod gui_props_ui;
 mod gui_zoom;
 mod owner;
 mod play_ui;

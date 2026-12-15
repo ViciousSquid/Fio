@@ -337,6 +337,29 @@ impl GuiScreens {
         true
     }
 
+    /// How many screens there are (drawn or not).
+    pub fn len(&self) -> usize {
+        self.faces().count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every screen's picture key and the centre and normal of its face.
+    pub fn screens(&self) -> Vec<(PictureKey, [f64; 3], [f64; 3])> {
+        self.faces()
+            .map(|f| {
+                let key = match f.shows {
+                    Shows::Own => PictureKey::Face(f.carrier, f.face.clone()),
+                    Shows::Terminal => PictureKey::Terminal,
+                    Shows::Dark => PictureKey::Dark,
+                };
+                (key, f.frame.centre(), f.frame.normal)
+            })
+            .collect()
+    }
+
     fn faces(&self) -> impl Iterator<Item = &Face> {
         self.order.iter().filter_map(|s| self.carriers.get(s)).flatten()
     }
