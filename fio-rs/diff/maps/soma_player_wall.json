@@ -1,0 +1,182 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    2048,
+    16,
+    2048
+   ]
+  },
+  {
+   "name": "WallE",
+   "pos": [
+    528,
+    256,
+    0
+   ],
+   "size": [
+    32,
+    512,
+    1056
+   ]
+  },
+  {
+   "name": "Ceiling",
+   "pos": [
+    0,
+    528,
+    0
+   ],
+   "size": [
+    1056,
+    32,
+    1056
+   ]
+  },
+  {
+   "name": "EastZone",
+   "pos": [
+    256,
+    256,
+    0
+   ],
+   "size": [
+    512,
+    512,
+    1024
+   ],
+   "is_gravity_volume": true,
+   "gravity_direction": "east",
+   "gravity_strength": 1.0,
+   "gravity_enabled": true,
+   "gravity_blend_time": 0.0,
+   "gravity_reorient": true,
+   "gravity_affects_physics": false,
+   "gravity_affects_monsters": false
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    400.0,
+    60.0,
+    -200.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 270,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    470,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "WallDrum",
+    "id": "00000000-0000-5000-8000-000006398552",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 0.5,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    470,
+    30,
+    200
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "WallHeavy",
+    "id": "00000000-0000-5000-8000-000007198371",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  }
+ ]
+}

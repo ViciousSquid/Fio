@@ -142,9 +142,25 @@ pub struct Soma {
     local: Vec<[f64; 3]>,
     floor_held: Vec<bool>,
     contacts: rigid::world::WorldContacts,
+    // -- the player (soma::player) --
+    /// `body.proxy`: what the player's collision meets of each body (`None`:
+    /// never handed to it).
+    pub proxy: Vec<Option<player::Proxy>>,
+    /// `_paxes`: the player's up axis.
+    pub player_axes: player::PlayerAxes,
+    /// `player_crushed`: a heavy body crushed the player; the logic applies
+    /// the damage and clears it.
+    pub player_crushed: bool,
+    /// `_crush_check`.
+    crush_check: bool,
+    /// `brush_placement.note_runtime_change()` calls: a proxy's runtime
+    /// transform changed.
+    pub proxy_epoch: u64,
+    player_scratch: player::PlayerScratch,
 }
 
 pub mod control;
+pub mod player;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -270,6 +286,8 @@ impl Soma {
         self.blame.push(false);
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
+        // -- the player (soma::player) --
+        self.proxy.push(None);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
     }
