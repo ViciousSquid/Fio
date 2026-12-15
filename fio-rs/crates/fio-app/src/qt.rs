@@ -601,3 +601,40 @@ pub fn menu_strip(ui: &Ui, colour: Color32) {
     let strip = Rect::from_min_max(pos2(r.min.x - m.leftf(), top), pos2(r.max.x + m.rightf(), top + 3.0));
     ui.ctx().layer_painter(ui.layer_id()).rect_filled(strip, 0.0, colour);
 }
+
+/// A dialog's strip along the top of its title bar: the 2D views'
+/// right-click menu's orange (`MENU_STRIP`), at the menu strip's 3 px, so
+/// every dialog, window and modal reads as one family with the menus.
+pub fn title_strip(ctx: &egui::Context, shown: &Response) {
+    let r = shown.rect;
+    let strip = Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + 3.0));
+    ctx.layer_painter(shown.layer_id).rect_filled(strip, 0.0, MENU_STRIP);
+}
+
+/// `show` for the editor's dialogs: egui's, then the orange title strip
+/// (`title_strip`). Every `egui::Window` and `egui::Modal` the editor
+/// opens is shown through this.
+pub trait ShowDialog {
+    type Shown<R>;
+    fn show_dialog<R>(self, ctx: &egui::Context, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R>;
+}
+
+impl ShowDialog for egui::Window<'_> {
+    type Shown<R> = Option<egui::InnerResponse<Option<R>>>;
+    fn show_dialog<R>(self, ctx: &egui::Context, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+        let shown = self.show(ctx, add_contents);
+        if let Some(s) = &shown {
+            title_strip(ctx, &s.response);
+        }
+        shown
+    }
+}
+
+impl ShowDialog for egui::Modal {
+    type Shown<R> = egui::ModalResponse<R>;
+    fn show_dialog<R>(self, ctx: &egui::Context, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+        let shown = self.show(ctx, add_contents);
+        title_strip(ctx, &shown.response);
+        shown
+    }
+}

@@ -25,5 +25,6 @@ pub mod play;
 pub mod scene;
 pub mod sprites;
 pub mod settings;
+pub mod type_labels;
 pub mod view2d;
 pub mod view_distance;

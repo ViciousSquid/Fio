@@ -246,7 +246,20 @@ impl App {
         let grip = at(a, c_mid, GRIP, bw);
         a += GRIP;
         let gid = egui::Id::NULL.with(egui::IdSalt::new("tools-grip"));
-        let gresp = ui.interact(grip, gid, Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        let gresp = ui.interact(grip, gid, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        // Right-click: move the strip to an edge at once (the 2D views'
+        // menu look, its orange strip along the top).
+        gresp.context_menu(|ui| {
+            for (label, place) in [("Top", ToolbarPlace::Top), ("Right", ToolbarPlace::Right)] {
+                let here = self.ui.docks.toolbar == place;
+                if ui.add(egui::Button::new(label).selected(here)).clicked() {
+                    self.ui.docks.toolbar = place;
+                    self.ui.tool_drag = None;
+                    ui.close();
+                }
+            }
+            crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
+        });
         for k in 0..4 {
             let t = (k as f32 + 0.5) / 4.0;
             let (p1, p2) = if vertical {

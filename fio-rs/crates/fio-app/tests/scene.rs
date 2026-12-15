@@ -164,8 +164,8 @@ fn incremental_scene_matches_full_build() {
         s.view_2d(0)
             .1
             .iter()
-            .all(|g| g[8] == 1.0 || g[0] == g[2] && g[1] == g[3]),
-        "no 2px outline left"
+            .all(|g| g[8].abs() == 1.0 || g[0] == g[2] && g[1] == g[3]),
+        "no 2px outline left (a dashed pen is -1)"
     );
 
     // Undo twice (nudge, draw): back to the loaded map.

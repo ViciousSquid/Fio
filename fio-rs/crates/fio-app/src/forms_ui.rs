@@ -4,6 +4,7 @@
 //! Python's side effects come with it); the page sends what changed as
 //! editor commands once the mouse is up and no field is being typed in.
 
+use crate::qt::ShowDialog;
 use crate::props_ui::{check, group_in};
 use egui::{vec2, Sense};
 use fio_app::forms::{self, Field, Store};
@@ -861,7 +862,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if let Some(mut text) = st.cycle_text.take() {
                 let mut open = true;
                 let mut done = None;
-                egui::Window::new("Sky cycle").collapsible(false).default_size(vec2(560.0, 460.0)).open(&mut open).show(ui.ctx(), |ui| {
+                egui::Window::new("Sky cycle").collapsible(false).default_size(vec2(560.0, 460.0)).open(&mut open).show_dialog(ui.ctx(), |ui| {
                     let problems = forms::sky_cycle_problems(&text);
                     egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                         ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_width(f32::INFINITY).desired_rows(18));

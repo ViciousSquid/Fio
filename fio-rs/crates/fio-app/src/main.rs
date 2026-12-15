@@ -417,8 +417,10 @@ impl App {
         // mesh is not rewritten either way.
         let hide_nodraw =
             self.playing() || !self.ui.view_filters.shows(fio_app::filters::group::NODRAW);
+        let playing = self.playing();
         if let Some(g) = self.gfx.as_mut() {
             g.hide_nodraw = hide_nodraw;
+            g.playing = playing;
         }
         self.scene.sync(&mut self.ed.world, &self.ed.selection);
         // Picking leaves out what the filters hide: copied when that changes.

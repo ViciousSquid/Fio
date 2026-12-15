@@ -160,6 +160,16 @@ enum Role {
     Ring,
 }
 
+/// A brush's 2D description (`type_labels`): its text, its silhouette in
+/// each view (world, view axes) and, for a mover or door, the way it
+/// travels on each view's screen (degrees clockwise from the right).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label2D {
+    pub text: Box<str>,
+    pub hulls: [Vec<[f32; 2]>; VIEWS],
+    pub motion: [Option<f32>; VIEWS],
+}
+
 const VIEWS: usize = 3;
 const SPANS: usize = 1 + 3 * VIEWS;
 
@@ -182,6 +192,9 @@ struct Item {
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
     segs: [Vec<(Seg, Role)>; VIEWS],
+    /// A door's, mover's, trigger's (...) description for the 2D views
+    /// (`type_labels`), derived with the brush.
+    label: Option<Box<Label2D>>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
 }
@@ -358,6 +371,10 @@ pub struct Scene {
     /// HD look lives), and which thing slots hold one.
     starts_version: u64,
     start_slots: Vec<bool>,
+    /// The drawn brushes' 2D descriptions, gathered again only when the
+    /// scene's generation moves (`labels_2d`).
+    labels: Vec<Label2D>,
+    labels_gen: Option<u64>,
 }
 
 impl Default for Scene {
@@ -422,6 +439,8 @@ impl Scene {
             look_key: None,
             starts_version: 0,
             start_slots: Vec::new(),
+            labels: Vec::new(),
+            labels_gen: None,
         }
     }
 
@@ -758,7 +777,10 @@ impl Scene {
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
                         & fio_sim::entity_rows::KIND_SPRITE
                         != 0;
-                    let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite);
+                    // What Play would draw it with: nothing makes its
+                    // marker an editor-only one, hidden while playing.
+                    let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
+                    let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite, editor_only);
                     it.group = group;
                     it
                 }
@@ -902,6 +924,23 @@ impl Scene {
         live_triangles(&self.pools.tris.data)
     }
 
+    /// The drawn brushes' 2D descriptions (the filters' hidden left out),
+    /// gathered again only after the scene changed: a view places them
+    /// each frame, it does not derive them.
+    pub fn labels_2d(&mut self) -> &[Label2D] {
+        if self.labels_gen != Some(self.generation) {
+            self.labels_gen = Some(self.generation);
+            self.labels = self
+                .brushes
+                .iter()
+                .flatten()
+                .filter(|it| !it.filtered)
+                .filter_map(|it| it.label.as_deref().cloned())
+                .collect();
+        }
+        &self.labels
+    }
+
     /// One 2D view's live fill triangles and segments, overlay included
     /// (nulls dropped).
     pub fn view_2d(&self, v: usize) -> (Vec<[Fill; 3]>, Vec<Seg>) {
@@ -910,7 +949,7 @@ impl Scene {
             .data
             .iter()
             .chain(&p.overlay[v].data)
-            .filter(|s| s[8] > 0.0)
+            .filter(|s| s[8] != 0.0)
             .copied()
             .collect();
         (live_triangles(&self.pools.fills[v].data), segs)
@@ -1071,6 +1110,7 @@ fn empty_item() -> Item {
         tris: Vec::new(),
         fill: Default::default(),
         segs: Default::default(),
+        label: None,
         spans: [None; SPANS],
     }
 }
@@ -1095,6 +1135,16 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
         return it;
     }
     let (pen, fill) = brush_style_2d(rec);
+    // A trigger's, fog's or gravity volume's pen is dashed while unselected
+    // (a negative width; the selected pen is solid); a mover door is filled
+    // half mover blue, half door orange.
+    let width = if crate::type_labels::dashed(rec) { -1.0 } else { 1.0 };
+    let mover_door = crate::type_labels::is_mover_door(rec);
+    let text = crate::type_labels::label_text(rec);
+    let moving = flag(rec, "is_mover") || flag(rec, "is_door");
+    let mut label = text.map(|text| {
+        Box::new(Label2D { text: text.into(), hulls: Default::default(), motion: [None; VIEWS] })
+    });
     let shape = if brush::brush_has_geometry(rec) {
         brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())
     } else {
@@ -1123,27 +1173,53 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
             continue;
         }
         let p = |(x, y): (f64, f64)| [x as f32, y as f32];
-        let f = |q: [f32; 2]| [q[0], q[1], fill[0], fill[1], fill[2], fill[3]];
-        for t in 1..hull.len() - 1 {
-            it.fill[v].extend([f(p(hull[0])), f(p(hull[t])), f(p(hull[t + 1]))]);
+        let fan = |out: &mut Vec<Fill>, poly: &[[f32; 2]], c: [f32; 4]| {
+            let f = |q: [f32; 2]| [q[0], q[1], c[0], c[1], c[2], c[3]];
+            for t in 1..poly.len().saturating_sub(1) {
+                out.extend([f(poly[0]), f(poly[t]), f(poly[t + 1])]);
+            }
+        };
+        if mover_door {
+            // Cut in screen orientation (the views flip y), back to world.
+            let sy = crate::type_labels::screen_sign(kind);
+            let screen: Vec<[f64; 2]> = hull.iter().map(|&(x, y)| [x, y * sy]).collect();
+            let (blue, orange) = crate::type_labels::mover_door_halves(&screen);
+            let back = |h: Vec<[f64; 2]>| h.into_iter().map(|q| [q[0] as f32, (q[1] * sy) as f32]).collect::<Vec<_>>();
+            fan(&mut it.fill[v], &back(blue), rgba(crate::type_labels::MOVER_DOOR_BLUE));
+            fan(&mut it.fill[v], &back(orange), rgba(crate::type_labels::MOVER_DOOR_ORANGE));
+        } else {
+            let poly: Vec<[f32; 2]> = hull.iter().map(|&q| p(q)).collect();
+            fan(&mut it.fill[v], &poly, fill);
         }
         for j in 0..hull.len() {
             let (a, b) = (p(hull[j]), p(hull[(j + 1) % hull.len()]));
             it.segs[v].push((
-                [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], 1.0],
+                [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], width],
                 Role::Outline,
             ));
         }
+        if let Some(l) = label.as_mut() {
+            l.hulls[v] = hull.iter().map(|&q| p(q)).collect();
+            if moving {
+                l.motion[v] = crate::type_labels::motion_on_screen(rec, kind).map(|d| d as f32);
+            }
+        }
     }
+    it.label = label;
     it
 }
 
-fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool) -> Item {
+fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool, editor_only: bool) -> Item {
     let mut it = empty_item();
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let c = thing_colour(kind);
     if marker_box {
         push_box(&mut local, &mut idx, p, thing_half(kind), c);
+        if editor_only {
+            for v in &mut local {
+                v[crate::mapview::V_BITS] = crate::mapview::FACE_EDITOR_MARKER;
+            }
+        }
     }
     it.tris = idx.iter().map(|&i| local[i as usize]).collect();
     let y = SELECTED_2D;

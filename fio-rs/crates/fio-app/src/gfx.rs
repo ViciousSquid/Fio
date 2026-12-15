@@ -81,6 +81,8 @@ struct VO {
     o.tex_id = tex_map[u32(layer + 0.5)];
     o.unlit = select(0u, 1u, bits > 1.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
+    if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
 // The light bits of the grid cell holding `wp`.
@@ -549,9 +551,10 @@ fn to_px(w: vec2<f32>) -> vec2<f32> {
 fn px_clip(p: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(p.x / v.sg.x * 2.0 - 1.0, 1.0 - p.y / v.sg.y * 2.0, 0.0, 1.0);
 }
-struct FO { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
+// t: (pixels along a segment, 1 when it is dashed); zero for fills.
+struct FO { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32>, @location(1) t: vec2<f32> };
 @vertex fn fill_vs(@location(0) p: vec2<f32>, @location(1) c: vec4<f32>) -> FO {
-    var o: FO; o.pos = px_clip(to_px(p) + 0.5); o.c = c; return o;
+    var o: FO; o.pos = px_clip(to_px(p) + 0.5); o.c = c; o.t = vec2<f32>(0.0, 0.0); return o;
 }
 @vertex fn seg_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>, @location(1) b: vec2<f32>,
                   @location(2) c: vec4<f32>, @location(3) w: f32) -> FO {
@@ -561,13 +564,23 @@ struct FO { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
     let l = length(d);
     if (l < 1e-4) { d = vec2<f32>(1.0, 0.0); } else { d = d / l; }
     let n = vec2<f32>(-d.y, d.x);
-    let h = w * 0.5;
+    // A negative width is a dashed pen of that width (Qt's DashLine).
+    let h = abs(w) * 0.5;
     var ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     var sides = array<f32, 6>(-1.0, -1.0, 1.0, -1.0, 1.0, 1.0);
     let base = select(pa - d * h, pb + d * h, ends[vi] > 0.5);
-    var o: FO; o.pos = px_clip(base + n * h * sides[vi]); o.c = c; return o;
+    var o: FO; o.pos = px_clip(base + n * h * sides[vi]); o.c = c;
+    o.t = vec2<f32>(select(-h, l + h, ends[vi] > 0.5), select(0.0, 1.0, w < 0.0));
+    return o;
 }
-@fragment fn colour_fs(i: FO) -> @location(0) vec4<f32> { return i.c; }
+@fragment fn colour_fs(i: FO) -> @location(0) vec4<f32> {
+    // DashLine: dashes of 4 pen widths, gaps of 2 (a 1 px pen here).
+    if (i.t.y > 0.5) {
+        let k = i.t.x - floor(i.t.x / 6.0) * 6.0;
+        if (k >= 4.0) { discard; }
+    }
+    return i.c;
+}
 
 @vertex fn grid_vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
     let x = f32(i32(vi) / 2) * 4.0 - 1.0;
@@ -1064,6 +1077,8 @@ pub struct Gfx {
     pub fog: fio_app::view_distance::FogUniform,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
+    /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
+    pub playing: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
@@ -1844,6 +1859,7 @@ impl Gfx {
             // Classic's far plane is the view distance (fog is full by then).
             fog: Default::default(),
             hide_nodraw: false,
+            playing: false,
             uploaded_last: 0,
             views_drawn_last: 0,
             adapter_info: adapter.get_info(),
@@ -2143,7 +2159,7 @@ impl Gfx {
                     u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
                     u.extend(fu.fog);
                     u.extend([r, g, b, self.light_count as f32]);
-                    u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], 0.0]);
+                    u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], if self.playing { 1.0 } else { 0.0 }]);
                     u.extend(self.grid_params);
                     // HD_High: the exposure, what an indoor reflection finds,
                     // the defaults of a surface without a material map, and

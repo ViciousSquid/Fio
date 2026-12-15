@@ -20,6 +20,7 @@
 //! field's text changes. Every edit is one `Command::EditConnections`, so
 //! it is one undo step.
 
+use crate::qt::ShowDialog;
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_editor::Command;
 use fio_json::{Map, Value};
@@ -1072,7 +1073,7 @@ fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
     let title = if d.editing.is_some() { "Edit Output Connection" } else { "Add Output Connection" };
     let mut result: Option<bool> = None;
     let completer_was_open = d.completer_open;
-    let modal = egui::Modal::new(sid("io-connection-dialog")).show(ctx, |ui| {
+    let modal = egui::Modal::new(sid("io-connection-dialog")).show_dialog(ctx, |ui| {
         ui.set_min_width(450.0);
         ui.label(egui::RichText::new(title).strong().size(crate::qt::font(ui).size + 2.0));
         ui.add_space(10.0);
@@ -1158,7 +1159,7 @@ fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
     if let Some(msg) = d.warning {
         // `QMessageBox.warning(self, "Validation Error", msg)`.
         let mut ok = false;
-        egui::Modal::new(sid("io-validation")).show(ctx, |ui| {
+        egui::Modal::new(sid("io-validation")).show_dialog(ctx, |ui| {
             ui.label(egui::RichText::new("Validation Error").strong());
             ui.add_space(6.0);
             ui.label(msg);
@@ -1338,7 +1339,7 @@ fn confirm_remove(ctx: &egui::Context, tab: &mut IoTab, row: usize) -> Option<Io
         return None;
     };
     let mut answer = None;
-    egui::Modal::new(sid("io-remove")).show(ctx, |ui| {
+    egui::Modal::new(sid("io-remove")).show_dialog(ctx, |ui| {
         ui.label(egui::RichText::new("Remove Connection").strong());
         ui.add_space(6.0);
         ui.label(format!("Remove connection: {} -> {}.{}?", c.output_name, c.target_name, c.input_name));

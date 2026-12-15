@@ -7,6 +7,7 @@
 //! by `App::write_view_filters` on the next sync). The padlock keeps the
 //! window above the editor's other windows (`[Visgroups] always_on_top`).
 
+use crate::qt::ShowDialog;
 use crate::qt;
 use crate::App;
 use egui::{vec2, Color32, Id, Sense};
@@ -98,10 +99,13 @@ impl App {
         egui::Window::new("Visgroups & Cordon")
             .open(&mut open)
             .order(order)
+            // Opened over the middle of the editor, as a Qt dialog is over
+            // its parent (egui's default corner sits on the menu bar).
+            .default_pos(ctx.content_rect().center() - vec2(W, 600.0) * 0.5)
             .default_width(W)
             .min_width(W)
             .resizable(true)
-            .show(ctx, |ui| {
+            .show_dialog(ctx, |ui| {
                 // The tabs, with the padlock at their right (the window's
                 // title bar already names it).
                 let at = ui.cursor().min;

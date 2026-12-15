@@ -3,6 +3,7 @@
 //! change goes through `fio_editor::Editor`, so undo/redo, selection and the
 //! saved map follow the Python editor's rules (`fio-editor` tests).
 
+use crate::qt::ShowDialog;
 use crate::gfx::{View2DUniform, ViewJob};
 use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
@@ -597,7 +598,7 @@ impl App {
         egui::Window::new("Debug Tables")
             .open(&mut open)
             .default_width(420.0)
-            .show(ctx, |ui| {
+            .show_dialog(ctx, |ui| {
                 egui::Grid::new("tables")
                     .striped(true)
                     .num_columns(4)
@@ -804,6 +805,10 @@ impl App {
             let u = self.view2d_uniform(kind, &v, ppp);
             self.ui.jobs.push(ViewJob::D2 { slot: 1 + idx, pool: idx, u });
         }
+        // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
+        // inside them, over the image.
+        let font = crate::qt::font(ui).family;
+        type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
         match self.ed.gesture() {
             Some(Gesture2D::Draw {
                 view,
@@ -967,7 +972,7 @@ impl App {
                 egui::Window::new("Open map")
                     .collapsible(false)
                     .default_size([420.0, 480.0])
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.add(egui::TextEdit::singleline(filter).hint_text("Filter"));
                         let dir = self.root.join("maps");
                         let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -1004,7 +1009,7 @@ impl App {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.label(egui::RichText::new("You have unsaved changes.").strong());
                         ui.label("Do you want to save your changes?");
                         ui.add_space(6.0);
@@ -1047,7 +1052,7 @@ impl App {
                     .open(&mut open_)
                     .collapsible(false)
                     .default_size([420.0, 480.0])
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         egui::ScrollArea::vertical().show(ui, |ui| {
                             egui::Grid::new("keys").striped(true).num_columns(2).show(ui, |ui| {
                                 for (label, key, _) in menus::bound() {
@@ -1073,7 +1078,7 @@ impl App {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading("Fio");
                             ui.label(egui::RichText::new("Real-time world machine").strong().color(Color32::from_gray(0xcc)));
@@ -1093,7 +1098,7 @@ impl App {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.label("Reset dock and toolbar layout to the Fio default?");
                         ui.horizontal(|ui| {
                             reset = ui.button("Yes").clicked();
@@ -1108,7 +1113,7 @@ impl App {
             Dialog::SaveAs { path } => {
                 egui::Window::new("Save map as")
                     .collapsible(false)
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.add(egui::TextEdit::singleline(path).desired_width(380.0));
                         ui.horizontal(|ui| {
                             if ui.button("Save").clicked() {
@@ -1127,7 +1132,7 @@ impl App {
                     .collapsible(false)
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-                    .show(ctx, |ui| {
+                    .show_dialog(ctx, |ui| {
                         ui.label(question.as_str());
                         ui.horizontal(|ui| {
                             if ui.button("Yes").clicked() {
@@ -1156,6 +1161,74 @@ impl App {
         }
         if close {
             self.ui.dialog = Dialog::None;
+        }
+    }
+}
+
+/// The brushes' type labels in one 2D view (`View2D._draw_brush_type_label`):
+/// each centred in its brush, turned along the long side and kept upright,
+/// shrunk from 10 to 6 points to fit inside it (left off when it cannot),
+/// in white at 180; a mover's or door's tiny arrow beside it for the way
+/// it travels, the first thing left off when the brush is short. Only
+/// brushes in view are placed.
+fn type_labels_2d(
+    painter: &egui::Painter,
+    labels: &[fio_app::scene::Label2D],
+    idx: usize,
+    v: &View2D,
+    c: [f64; 2],
+    rect: Rect,
+    family: egui::FontFamily,
+) {
+    use fio_app::type_labels::{fit_label, MOTION_ARROW};
+    let text_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 180);
+    let arrow_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 200);
+    // Qt's points at 96 dpi.
+    let font = |points: u32| egui::FontId::new(points as f32 * 4.0 / 3.0, family.clone());
+    for l in labels {
+        let hull = &l.hulls[idx];
+        if hull.len() < 3 {
+            continue;
+        }
+        let outline: Vec<[f64; 2]> = hull.iter().map(|p| v.to_screen(c, [p[0] as f64, p[1] as f64])).collect();
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in &outline {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let bounds = Rect::from_min_max(pos2(lo[0] as f32, lo[1] as f32), pos2(hi[0] as f32, hi[1] as f32));
+        if !bounds.intersects(rect) || bounds.width() < 12.0 && bounds.height() < 12.0 {
+            continue;
+        }
+        let motion = l.motion[idx];
+        let measure = |points: u32| {
+            let g = painter.layout_no_wrap(l.text.to_string(), font(points), text_colour);
+            (g.size().x as f64, g.size().y as f64)
+        };
+        let Some(fit) = fit_label(&outline, motion.is_some(), measure) else { continue };
+        let galley = painter.layout_no_wrap(l.text.to_string(), font(fit.points), text_colour);
+        let (w, h) = (galley.size().x, galley.size().y);
+        let a = fit.angle.to_radians() as f32;
+        let tc = fit.text_centre();
+        let (cs, sn) = (a.cos(), a.sin());
+        // The galley turns about its top-left: put its centre on tc.
+        let half = vec2(w / 2.0, h / 2.0);
+        let corner = pos2(tc[0] as f32, tc[1] as f32) - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
+        painter.add(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a));
+        if let (true, Some(deg)) = (fit.arrow, motion) {
+            let ac = fit.arrow_centre();
+            let o = pos2(ac[0] as f32, ac[1] as f32);
+            let r = (deg as f32).to_radians();
+            let turn = |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
+            let s = MOTION_ARROW as f32;
+            painter.line_segment([turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)], Stroke::new(1.5, arrow_colour));
+            painter.add(egui::Shape::convex_polygon(
+                vec![turn(s / 2.0, 0.0), turn(s / 2.0 - 4.0, -3.0), turn(s / 2.0 - 4.0, 3.0)],
+                arrow_colour,
+                Stroke::NONE,
+            ));
         }
     }
 }

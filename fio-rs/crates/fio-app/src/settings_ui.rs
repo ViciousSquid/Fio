@@ -5,6 +5,7 @@
 //! ("Hammer-inspired" / "Radiant-inspired"). Values are edited in a
 //! `Form` and written to settings.ini only by OK or Apply & Restart.
 
+use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
 use crate::App;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
@@ -242,7 +243,7 @@ impl App {
                     .corner_radius(0.0),
             )
             .default_pos(ctx.content_rect().center() - vec2(W, H) * 0.5)
-            .show(ctx, |ui| {
+            .show_dialog(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(W, H), Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, qt::p().window);
                 let o = rect.min;
@@ -376,7 +377,7 @@ impl App {
                     .corner_radius(0.0),
             )
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show(ctx, |ui| {
+            .show_dialog(ctx, |ui| {
                 ui.label(egui::RichText::new(&text).color(qt::p().text));
                 ui.add_space(10.0);
                 let labels: &[&str] = match prompt {

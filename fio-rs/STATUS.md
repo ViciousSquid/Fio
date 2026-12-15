@@ -242,6 +242,22 @@ without embedding a developer machine's absolute checkout path.
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
   in all 37 maps (25k+ objects) matches Python's. Not yet: the Terrain
   group (no terrain in the editor yet).
+* In-world GUI screens (merged from a swarm agent): `fio-sim` `gui.rs`,
+  `gui_models.rs`, `gui_runtime.rs` (layouts, bindings, conditions, hit
+  tests, presses, GUI I/O, the aim, focus, E / Fire presses through the write
+  log so Stop restores) and `fio-app` `gui_bake.rs`, `gui_flap.rs`,
+  `gui_screens.rs` (journal-driven screen table), `gui_gfx.rs` (the GUI pass,
+  Classic and HD_High), `gui_zoom.rs`. Owner request **Zoom**: a per-layout
+  toggle (default off, `"zoom": true`), set from the brush's General tab
+  "GUI Screens" group or a Prop's "GUI Screen:" row (one undo step); in Play
+  a use prompt, E eases the camera onto the screen, the mouse moves the
+  cursor, Tab leaves (Escape keeps its own meaning). Tests: the runtime in
+  fio-sim, the screens of the shipped GUI maps against Python's counts, and
+  the pass offscreen. GUI-checked: gui_control_test's panel draws in Play
+  with its four buttons. Not yet GUI-checked: aiming, pressing and Zoom in
+  Play (mouse turning through xdotool is unreliable in grabbed Play here).
+  The merge keeps the sky cycle's tint pass beside the GUI pass, and the
+  scene derives the GUI screens before the look and uploads both.
 * Visgroups & Cordon (`visgroups_ui.rs`, `fio_app::filters`,
   `fio_app::brush_groups`; after `editor/visgroups_window.py` and
   `engine/view_filters.py`), opened by the toolbar's eye and View >
@@ -316,7 +332,46 @@ without embedding a developer machine's absolute checkout path.
   bottom it runs horizontally with Play upright. The place is kept in
   `[Layout] toolbar` (`right`, `top`, `bottom` or `float,x,y,v|h`), saved
   with the layout and on quit; Reset Layout puts it back on the right
-  (`docks::ToolbarPlace`, unit-tested).
+  (`docks::ToolbarPlace`, unit-tested). Owner request: right-clicking the
+  grip opens a menu (the 2D menu's look, its orange strip) with **Top** and
+  **Right**, the current one marked; a choice moves the strip there at once.
+  GUI-checked: Right to Top and back.
+* Owner request: every dialog (each `egui::Window` and `egui::Modal`: Settings,
+  Visgroups & Cordon, Delete all, Unsaved Changes, the I/O dialogs, Keys,
+  About...) has a thin orange strip (3 px, the 2D menu's `MENU_STRIP`) along
+  the top of its title bar, through one `qt::ShowDialog::show_dialog`.
+  GUI-checked on Visgroups & Cordon and Delete all. Visgroups & Cordon now
+  opens centred instead of over the menu bar.
+* The 2D views' brush descriptions and outline looks, as
+  `View2D.draw_brushes` (`fio_app::type_labels`, `scene.rs`, `ui.rs`
+  `type_labels_2d`, the 2D shader):
+  - **Descriptions**: TRIGGER / MOVER / DOOR / PHYSICS / GRAVITY DOWN
+    (ZERO-G, "(OFF)") / CLIP / NODRAW / COLLISION inside the brush, joined
+    with " / ", centred, turned along its long side and kept upright,
+    shrunk from 10 to 6 points to fit and left off when it cannot; white
+    at 180. A mover's or door's tiny arrow beside it shows which way it
+    travels in that view (none along the view's depth), and is the first
+    thing left off when the brush is short. The text and motion are derived
+    with the brush; each frame the view only projects the labelled brushes'
+    outlines (the list is gathered again only when the scene changes).
+  - **Mover door**: filled half mover blue, half door orange, split on a
+    diagonal through its centre at 45 degrees to its long side.
+  - **Dashed pens**: a trigger's, fog's or gravity volume's outline is
+    dashed while unselected (Qt's DashLine, 4 on 2 off; a negative segment
+    width tells the shader), solid and highlighted when selected.
+  Tests port `test_view2d_type_labels.py` (angles, fitting and the arrow,
+  every motion case, the mover door's halves) plus labels and gravity
+  names. GUI-checked on gui_control_test: GRAVITY DOWN and a dashed outline
+  on the gravity zone, DOOR in Top, DOOR with its up arrow in Side. Not yet:
+  the gravity volume's and dolly trigger's direction arrows/crosses, the
+  flash look, and labels following a mover preview.
+* Play hides the editor's entity marker cubes for what Play draws through no
+  pass (a PlayerStart, lights, logic entities: `render_kind` with Play's
+  rules gives nothing). They are tagged `FACE_EDITOR_MARKER` and dropped by
+  the renderer while playing, so the mesh is not rebuilt. Before, the
+  PlayerStart's green cube sat under the Play camera and filled the lower
+  half of the view on gui_control_test (it was there before the GUI screens
+  merge too).
 * Textured worlds: the one renderer (editor 3D view and Play) draws brushes
   as Classic's textured pass does (`textures.rs`, `mapview::brush_mesh`,
   `gfx.rs`). Textures load from `assets/textures` (loose or `.fiopak`;

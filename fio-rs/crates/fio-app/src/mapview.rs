@@ -70,6 +70,11 @@ pub const FACE_NODRAW: f32 = 1.0;
 /// Face bit: drawn in its colour, unlit (the entity markers).
 pub const FACE_UNLIT: f32 = 2.0;
 
+/// Face bits: an unlit marker for an entity Play draws through no pass (a
+/// PlayerStart, a light, a logic entity: Python shows them only while
+/// editing). Dropped by the renderer while playing.
+pub const FACE_EDITOR_MARKER: f32 = 3.0;
+
 /// A face texture's layer and source pixel size (`_texture_pixel_size`).
 pub type TextureOf<'a> = &'a mut dyn FnMut(&str) -> (u32, (u32, u32));
 
