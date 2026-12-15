@@ -270,6 +270,12 @@ without embedding a developer machine's absolute checkout path.
   under Xvfb on DevTest: New from Selection, hide (floor gone from 2D and
   3D), Ctrl+S writes Python's `to_data` shape, reopen restores the hidden
   group, Set from Selection fits Brush 0 and hides the rest.
+  **Design decision (owner):** this window is the pattern for the editor's
+  tool windows. The Terrain Editor and the Procedural Map Generator are to
+  look and behave as it does when they are ported: a floating window, the
+  `qt` tab bar with the padlock (always on top, saved in settings.ini)
+  beside it, lists with a header row over full-width rows of `qt` buttons
+  enabled by what is chosen, `qt` checks and spins, edits applied live.
   Two filters are the native editor's own (asked for by the owner), after
   World brushes. **Tool brushes**: would-be world brushes with clip,
   trigger or GUI on any face, or nodraw on every face; a trigger, mover,
@@ -914,9 +920,30 @@ replaces the old raw key/value inspector in the dock's Properties tab.
     Elevator_Test: Clouds set, the start cloned (no sky rows on the copy),
     the copy made primary (Clouds now on it), a cycle stored from the
     template ("Day > Evening (3.5 min, then holds)").
-  - Not yet: Browse imports from outside the project, the cycle check of
-    `classic` and light entries, and the sky cycle itself in Play
-    (`engine/sky_cycle.py` is not ported).
+  - Not yet: Browse imports from outside the project.
+- **Sky cycle** (`fio-sim/src/sky_cycle.rs`, `hd_sky.rs`; after
+  `engine/sky_cycle.py`, `hd_graphics.sky_settings`): parse, problems,
+  time, HD/Classic/light blends, `fnmatchcase`, `SkyCycleRuntime`.
+  PlaySession starts it with the primary start and updates it after the
+  light fades; the lights it drives are written through the WriteLog
+  (journalled, restored at Stop) at most 10 times a second. Exact against
+  Python (`diff/python/emit_sky_cycle_fixtures.py`): conference_room run by
+  a PlaySession for 3900 ticks (frame and 20 lights at 301 samples), a
+  synthetic map with a preview, and the maths fixture; trace parity
+  unchanged. The renderers get it through `Scene::sync_look` (`hd::Look`,
+  re-made only when the cycle's look version or a PlayerStart changes):
+  HD_High's compose pass takes the look's EV, white balance, saturation,
+  contrast, vignette and grain (the map's own `hd_*` values in Edit too);
+  Classic multiplies the frame by the cycle's tint. `skycycle` console
+  command. The editor's cycle check has the `classic` and light-entry
+  checks. Not yet: panoramas and their cross-fade (no sky pass), bloom, AO
+  and sun from the HD sky, texture-following lights, savegame wiring.
+  Checked under Xvfb on conference_room in Play (Classic): by 27 s the
+  frame has gone amber (mean colour 48,99,57 to 52,88,44). That check found
+  an older fault: in Play with the mouse grabbed the scene's uploads never
+  ran (the World is on the owner thread at the frame's upload point), so
+  Play's changes reached the GPU only by chance; `App::upload_scene` now
+  uploads whenever the renderer is home.
 - **Spawner**: the Fire row (a FIRE Effect spawner's variant, in
   `spawn_properties.fire_texture`) and the Monster Spawn Settings group
   while it spawns monsters (type and variant greyed under "Spawn random

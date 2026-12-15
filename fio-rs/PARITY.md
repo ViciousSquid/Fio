@@ -93,7 +93,8 @@ keep running after Python is gone.
 | Shaders | `shaders.py` (4.8k) | — | missing | |
 | Models (GLB/OBJ) | `glb_loader.py`, `obj_loader.py` (1.9k) | — | missing | |
 | Materials, textures | `material_maps.py`, resources | — | missing | |
-| Sky, sky cycle | `sky_cycle.py`, `hd_sky_panel.py` | — | missing | |
+| Sky cycle | `sky_cycle.py` | `fio-sim::sky_cycle`, `hd_sky`, `Scene::sync_look` | partial | runtime exact against Python (fio-diff `sky_cycle`); lights, HD look and Classic tint reach the renderers; panoramas wait for a sky pass |
+| Sky panel | `hd_sky_panel.py` | — | missing | |
 | HUD, gizmo, picking overlays | `view_hud.py`, `view_gizmo.py`, `view_picking.py` (3.1k) | `fio-app` | partial | 3D click picking only |
 
 ## Editor
@@ -113,7 +114,7 @@ keep running after Python is gone.
 | Asset browser | `asset_browser.py` (2.8k), thumbnails | — | missing | |
 | Debug console, console commands | `debug_console.py`, `console_commands.py` (5.8k) | `fio-app::console`, `console_cmds.rs`, `console_ui.rs` | partial | Properties / Debug Console tabs (vertical, by decision), category filter, Clear, history, the key below Esc, Play overlay, map logic's queued commands (user-only refused) and log lines; 38 command names (help, clear, condump, play, stop, quit, map, list, info, connections, get/set, fire/ent_fire, send, toggle, trigger, hide/show, monster_kill/revive/revive_all, god/buddha/notarget, setpos, r_renderer…); 6 unit tests, `console_cheats` (2), xdotool check. Missing: toasts, entity links, filter panel, font buttons, and the other ~100 commands (each says it is not ported yet) |
 | I/O editor, logic graph, logic wizard | `io_editor_widget.py`, `logic_graph_widget.py`, `logic_wizard.py` | — | missing | |
-| Terrain editor | `terrain_editor.py`, `terrain_brush_*.py` (3k) | — | missing | |
+| Terrain editor | `terrain_editor.py`, `terrain_brush_*.py` (3k) | — | missing | to look and behave as the Visgroups & Cordon window (owner's decision) |
 | Cutscene wizard | `cutscene_wizard.py` (2k) | — | missing | |
 | GUI editor | `gui_editor.py` (1.9k) | — | missing | |
 | Face texture / surface inspector, decals | `face_texture.py`, `surface_inspector.py`, `decal_*.py` | — | missing | |
@@ -123,6 +124,7 @@ keep running after Python is gone.
 | Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | `fio-plugin` | partial | untested, not wired in |
 | Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-plugin` (Tidy, Deathmatch) | partial | Tidy, BigWorld and Deathmatch's editor side (its entity classes and map content) to port; plugins run sandboxed (WASM) |
 | Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
+| Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | — | missing | to look and behave as the Visgroups & Cordon window (owner's decision) |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
 | macOS native menu bar | Qt | — | missing | the one platform difference allowed |
 

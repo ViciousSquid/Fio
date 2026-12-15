@@ -237,6 +237,9 @@ pub struct PlaySession {
     pub streaming: Option<crate::streaming::Streaming>,
     /// The map's terrain as collision sees it (`world_runtime.terrain`).
     pub terrain: Option<crate::terrain::Terrain>,
+    /// The map's sky cycle (`logic.sky_cycle_runtime`): the time of day,
+    /// the lights it drives and the frame a view reads.
+    pub sky_cycle: crate::sky_cycle::SkyCycleRuntime,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -305,6 +308,11 @@ impl PlaySession {
         index.reset_connections();
         let mut write_log = WriteLog::default();
         let gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
+        // `logic_session`: after the movers, parented lights and light
+        // paths, the sky cycle reads the lights' authored values and shows
+        // its first moment (`sky_cycle_runtime.start()`).
+        let mut sky_cycle = crate::sky_cycle::SkyCycleRuntime::default();
+        sky_cycle.start(world, &mut write_log, Some(start.row));
         // `logic_session`: collection is reset, the weapons, then the monsters.
         let pickups = crate::pickups::Pickups::start(world, &mut write_log);
         let arms = crate::combat::Arms::start(world, start.row);
@@ -340,6 +348,7 @@ impl PlaySession {
             portals: crate::portals::Portals::default(),
             streaming: None,
             terrain: crate::terrain::Terrain::from_level(world),
+            sky_cycle,
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
@@ -407,6 +416,12 @@ impl PlaySession {
     /// The write log used by systems before mutating authored world records.
     pub fn write_log_mut(&mut self) -> &mut WriteLog {
         &mut self.write_log
+    }
+
+    /// The sky cycle with the write log its light writes go through (the
+    /// `skycycle` console command's `seek`, `stage`, `restart`).
+    pub fn sky_cycle_mut(&mut self) -> (&mut crate::sky_cycle::SkyCycleRuntime, &mut WriteLog) {
+        (&mut self.sky_cycle, &mut self.write_log)
     }
 
     /// The session's entity index (name/id lookups, connections, LogicState).
@@ -527,6 +542,9 @@ impl PlaySession {
         self.rotations.update(world, TICK_DT);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world));
+        // The time of day: after the light fades, so the lights it drives
+        // are its own this tick (`sky_cycle_runtime.update(delta)`).
+        self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
         {

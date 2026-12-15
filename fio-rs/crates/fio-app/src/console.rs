@@ -199,6 +199,7 @@ pub const ACCEPTED: &[&str] = &[
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
     "god", "buddha", "notarget", "setpos", "teleport", "r_renderer", "r_list", "r_info",
+    "skycycle", "r_skycycle",
 ];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
@@ -464,7 +465,7 @@ mod tests {
         for c in ACCEPTED {
             assert!(PYTHON_COMMANDS.contains(c), "'{c}' is not a Python console command");
         }
-        for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer"] {
+        for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer", "skycycle"] {
             assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == c)), "help has no line for '{c}'");
         }
         // What map logic may not run is still a command a person can.

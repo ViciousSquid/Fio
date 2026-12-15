@@ -380,7 +380,11 @@ impl App {
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
         if self.owner.away() {
-            return; // the World is on the owner thread
+            // The World is on the owner thread (Play's ticks): the scene was
+            // brought up to date before it went, and its uploads wait for the
+            // renderer, which is home now.
+            self.upload_scene();
+            return;
         }
         // The editor follows the settings (a new map, or the Settings window).
         self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
@@ -414,8 +418,18 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
-        // Pending uploads include the first build, which may predate the
-        // renderer; with nothing pending this is a few flag checks.
+        // The 3D view's finish: the map's HD look, or in Play the sky
+        // cycle's moment (two compares unless one of them changed).
+        self.scene.sync_look(&self.ed.world, self.session.as_ref());
+        self.upload_scene();
+    }
+
+    /// Upload what the scene changed, if the renderer is home (in Play the
+    /// scene is synced before the renderer comes back, so the frame's
+    /// second call does it). Pending uploads include the first build, which
+    /// may predate the renderer; with nothing pending this is a few flag
+    /// checks.
+    fn upload_scene(&mut self) {
         if let Some(g) = self.gfx.as_mut() {
             g.apply(&mut self.scene);
         }

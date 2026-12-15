@@ -94,6 +94,7 @@ impl App {
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
             "r_renderer" => self.cmd_renderer(a),
+            "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => {
                 let r = self.renderer.name();
                 self.log("Info", format!("Renderer: {r}"));
@@ -573,6 +574,48 @@ impl App {
         s.player.velocity = fio_math::Vec3::ZERO;
         self.log("Info", format!("Player teleported to [{:.1}, {:.1}, {:.1}]", xyz[0], xyz[1], xyz[2]));
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
+    }
+
+    /// `cmd_sky_cycle`: `skycycle [speed <x> | stage <n> | seek <seconds> |
+    /// hold | go | restart]`, the map's sky cycle for previewing it; with no
+    /// argument, where it is. Play only.
+    fn cmd_sky_cycle(&mut self, a: &str) {
+        if !self.require_play("skycycle") {
+            return;
+        }
+        if !self.session.as_ref().is_some_and(|s| s.sky_cycle.active()) {
+            return self.log("Info", "This map has no sky cycle.");
+        }
+        let usage = "Usage: skycycle [speed <x> | stage <n> | seek <seconds> | hold | go | restart]";
+        let parts: Vec<&str> = a.split_whitespace().collect();
+        let world = &mut self.ed.world;
+        let s = self.session.as_mut().unwrap();
+        if let Some(word) = parts.first() {
+            let word = word.to_lowercase();
+            let value = match parts.get(1) {
+                None => None,
+                Some(p) => match fio_geometry::py::py_float_str(p) {
+                    Some(v) if v.is_finite() => Some(v),
+                    _ => return self.log("Error", usage),
+                },
+            };
+            let (cycle, log) = s.sky_cycle_mut();
+            match (word.as_str(), value) {
+                ("speed", Some(v)) => cycle.speed = v.clamp(0.0, 10000.0),
+                ("stage", Some(v)) => cycle.seek_stage(world, log, v),
+                ("seek", Some(v)) => cycle.seek(world, log, v),
+                ("hold" | "pause" | "freeze", _) => cycle.held = true,
+                ("go" | "resume" | "run", _) => cycle.held = false,
+                ("restart", _) => {
+                    cycle.speed = 1.0;
+                    cycle.held = false;
+                    cycle.seek(world, log, 0.0);
+                }
+                _ => return self.log("Error", usage),
+            }
+        }
+        let line = self.session.as_ref().unwrap().sky_cycle.status();
+        self.log("Info", line);
     }
 
     fn cmd_renderer(&mut self, a: &str) {

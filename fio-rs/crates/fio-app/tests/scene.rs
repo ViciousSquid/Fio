@@ -409,3 +409,46 @@ fn visgroups_and_the_cordon_hide_by_id_and_place() {
     assert!(s.set_filters(None));
     assert!(s.filtered.is_empty());
 }
+
+/// The sky cycle reaches the renderer through the scene's look and light
+/// rows, only when they change (`engine.sky_cycle` as `qt_game_view` reads
+/// `render_state.sky_cycle`): conference_room's cycle in Play, then Stop
+/// gives the map's own look back.
+#[test]
+fn the_sky_cycle_reaches_the_look_and_the_lights_only_on_a_change() {
+    use fio_app::hd::Look;
+    use fio_sim::session::{Held, PlaySession};
+    let mut ed = editor("conference_room.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    s.sync_look(&ed.world, None);
+    let map_look = Look::new(&fio_sim::hd_sky::map_sky(&ed.world), None);
+    assert_eq!(s.look, map_look);
+    let (look0, lights0) = (s.look_version, s.lights_version);
+    // An idle frame changes nothing.
+    s.sync(&mut ed.world, &ed.selection);
+    assert!(!s.sync_look(&ed.world, None));
+    assert_eq!((s.look_version, s.lights_version), (look0, lights0));
+
+    let mut play = PlaySession::start(&mut ed.world).expect("play");
+    let mut looks = 0;
+    let mut tinted = false;
+    let ticks = 600;
+    for _ in 0..ticks {
+        play.tick(&mut ed.world, Held::default());
+        s.sync(&mut ed.world, &ed.selection);
+        if s.sync_look(&ed.world, Some(&play)) {
+            looks += 1;
+            let frame = play.sky_cycle.frame().unwrap();
+            assert_eq!(s.look, Look::new(frame.hd_sky.as_ref().unwrap(), frame.classic_tint));
+            tinted |= s.look.classic_tint.is_some();
+        }
+    }
+    assert!(looks > 10 && looks <= ticks / 6 + 1, "{looks} look changes in {ticks} ticks");
+    assert!(tinted, "Late afternoon's Classic tint fades in");
+    assert!(s.lights_version > lights0, "the lights the cycle drives are journalled");
+    play.stop(&mut ed.world);
+    s.sync(&mut ed.world, &ed.selection);
+    assert!(s.sync_look(&ed.world, None));
+    assert_eq!(s.look, map_look);
+}
