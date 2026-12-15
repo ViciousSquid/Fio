@@ -10,9 +10,11 @@
 //! expression per element). Functions take and return plain arrays so the
 //! callers keep their struct-of-arrays columns.
 //!
-//! Ported so far: what registration, start placement and entity sync need.
-//! Not yet ported: `step` and everything under it (contacts, the solver,
-//! separation, rest) -- see `STATUS.md`.
+//! Ported: what registration, start placement and entity sync need;
+//! `turn`; the bodies' rows ([`bodies`]), body-body contacts ([`pairs`]),
+//! the solver and separation ([`solve`]), rest and settling ([`rest`]),
+//! rolling resistance ([`roll`]). Not yet ported: `step` / `_substep`
+//! themselves -- see `STATUS.md`.
 
 /// Shape kinds (`BOX, CYLINDER, SPHERE`).
 pub const BOX: u8 = 0;
@@ -28,6 +30,11 @@ pub const ANGULAR_DAMPING: f64 = 0.6;
 pub type Quat = [f64; 4];
 /// Row-major rotation matrix.
 pub mod world;
+pub mod bodies;
+pub mod pairs;
+pub mod rest;
+pub mod roll;
+pub mod solve;
 
 pub type Mat3 = [[f64; 3]; 3];
 
@@ -120,6 +127,61 @@ pub fn rotation_from_quat(q: Quat) -> [f64; 3] {
         )
     };
     [pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()]
+}
+
+/// `QUAT_VECTOR_FROM`: from this many rows `turn` runs on NumPy.
+pub const QUAT_VECTOR_FROM: usize = 26;
+
+/// `turn(q, spin, dt)` in place (the orientation half of Doom 3's
+/// `idPhysics_RigidBody::Integrate`): each of `q` turned by angular velocity
+/// `spin` (one per row, radians a second, world axes) for `dt` seconds, the
+/// exact turn, renormalised. When no row turns, nothing is touched (not
+/// even renormalised), as Python returns `q` itself.
+///
+/// Both of Python's paths: under [`QUAT_VECTOR_FROM`] rows `_turn_small`
+/// (axis `s / rate * sin`), from it the NumPy one (axis
+/// `s / (angle / dt) * sin`, which can differ from the loop's in the last
+/// bit when `dt != 1`). Everything else is the same arithmetic.
+pub fn turn(q: &mut [Quat], spin: &[[f64; 3]], dt: f64) {
+    turn_with(q, spin, dt, q.len() >= QUAT_VECTOR_FROM);
+}
+
+/// [`turn`] by one path: `vector` NumPy's, else `_turn_small`'s.
+pub fn turn_with(q: &mut [Quat], spin: &[[f64; 3]], dt: f64, vector: bool) {
+    let rate = |s: [f64; 3]| (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+    if !spin.iter().any(|&s| rate(s) * dt > 1e-12) {
+        return;
+    }
+    for (qi, &s) in q.iter_mut().zip(spin) {
+        let [mut qw, mut qx, mut qy, mut qz] = *qi;
+        let r = rate(s);
+        let angle = r * dt;
+        if angle > 1e-12 {
+            let half = angle * 0.5;
+            let (c, sn) = (half.cos(), half.sin());
+            let d = if vector { angle / dt } else { r };
+            let (ax, ay, az) = (s[0] / d * sn, s[1] / d * sn, s[2] / d * sn);
+            (qw, qx, qy, qz) = (
+                c * qw - ax * qx - ay * qy - az * qz,
+                c * qx + ax * qw + ay * qz - az * qy,
+                c * qy - ax * qz + ay * qw + az * qx,
+                c * qz + ax * qy - ay * qx + az * qw,
+            );
+        }
+        let length = (qw * qw + qx * qx + qy * qy + qz * qz).sqrt();
+        *qi = [qw / length, qx / length, qy / length, qz / length];
+    }
+}
+
+/// `q[rows] = turn(q[rows], spin, dt)`: `spin` one per entry of `rows`.
+/// `scratch` holds the gathered rows.
+pub fn turn_rows(q: &mut [Quat], rows: &[usize], spin: &[[f64; 3]], dt: f64, scratch: &mut Vec<Quat>) {
+    scratch.clear();
+    scratch.extend(rows.iter().map(|&r| q[r]));
+    turn(scratch, spin, dt);
+    for (&r, &v) in rows.iter().zip(scratch.iter()) {
+        q[r] = v;
+    }
 }
 
 /// `inertia(kind, half, mass)[0]`: principal moments about the body's own

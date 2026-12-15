@@ -737,6 +737,7 @@ dependencies = [
  "fio-editor",
  "fio-entities",
  "fio-format",
+ "fio-geometry",
  "fio-json",
  "fio-math",
  "fio-par",
