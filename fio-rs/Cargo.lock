@@ -730,6 +730,7 @@ dependencies = [
 name = "fio-diff"
 version = "0.1.0"
 dependencies = [
+ "fio-editor",
  "fio-entities",
  "fio-format",
  "fio-json",

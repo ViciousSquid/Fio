@@ -26,6 +26,7 @@
 
 mod bench_suite;
 mod gfx;
+mod owner;
 mod play_ui;
 mod qt;
 mod render_thread;
@@ -75,7 +76,17 @@ pub(crate) struct App {
     /// Play's session, here while the frame reads it; on the simulation
     /// thread (with the World) while the UI and GPU frame are built.
     pub(crate) session: Option<PlaySession>,
-    sim: fio_sim::runner::SimThread,
+    /// The World's owner thread: Play's ticks, and the editor's commands
+    /// after each frame's UI (`owner.rs`).
+    owner: owner::OwnerThread,
+    /// What the work out on the owner thread is: Play's ticks (else edits).
+    away_play: bool,
+    /// An empty editor, held here while the real one is on the owner thread.
+    spare: Option<Editor>,
+    /// Edits queued by this frame's UI, applied in order by the owner.
+    cmds: Vec<fio_editor::Command>,
+    /// What the last command applied did (`edit_now`).
+    last_outcome: Option<fio_editor::Outcome>,
     /// Ticks run on the simulation thread this run (reported at exit).
     sim_ticks: u64,
     /// Mouse motion since the last hand-off (the next ticks consume it).
@@ -229,12 +240,9 @@ impl App {
     }
 
     pub(crate) fn playing(&self) -> bool {
-        self.session.is_some() || self.sim.away()
+        self.session.is_some() || (self.owner.away() && self.away_play)
     }
 
-    /// Take the World and session back from the simulation thread (waiting
-    /// for its ticks if they are still running). Everything that reads or
-    /// edits the World outside the frame's own hand-off calls this first.
     /// Take the renderer back from the render thread (waiting for the frame
     /// sent last, if it is still drawing) and return it. Called where the
     /// GPU is needed outside the frame: uploads, resizes, settings, reads.
@@ -269,19 +277,6 @@ impl App {
             if let Some(a) = anisotropy {
                 g.set_anisotropy(a);
             }
-        }
-    }
-
-    pub(crate) fn sim_home(&mut self) {
-        let Some(done) = self.sim.collect() else { return };
-        self.ed.world = done.world;
-        self.session = Some(done.session);
-        self.ui.sim_ms = done.seconds * 1000.0;
-        self.sim_ticks += u64::from(done.ticks);
-        if let Some(msg) = done.panic {
-            // The tick did not finish: end Play, restoring the authored world.
-            self.toggle_play();
-            self.ui.status = format!("Play stopped: a simulation tick failed: {msg}");
         }
     }
 
@@ -321,8 +316,7 @@ impl App {
         self.hud = Some((s.player_health(), s.ticks));
         if away {
             let session = self.session.take().unwrap();
-            let world = std::mem::take(&mut self.ed.world);
-            self.sim.send(fio_sim::runner::Job { world, session, elapsed: dt, held });
+            self.send_ticks(session, dt, held);
         }
     }
 
@@ -334,7 +328,7 @@ impl App {
             s.stop(&mut self.ed.world);
             self.drop_pause();
             self.grab(false);
-            self.ed.prune_selection();
+            self.edit(fio_editor::Command::PruneSelection);
             self.ui.status = "Play stopped: the world is back as authored".into();
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
@@ -355,8 +349,8 @@ impl App {
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
-        if self.sim.away() {
-            return; // the World is on the simulation thread
+        if self.owner.away() {
+            return; // the World is on the owner thread
         }
         // The editor follows the settings (a new map, or the Settings window).
         self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
@@ -497,10 +491,17 @@ impl App {
             el.exit();
             return;
         }
+        // This frame's edits go to the World's owner, applied there while
+        // this thread tessellates and takes the renderer back.
+        self.send_edits();
         let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
         // Everything up to here ran while the render thread drew the last
         // frame; the renderer comes back now, for this frame's uploads.
         self.render_home();
+        // The edits come home (Play's ticks stay out until the next frame).
+        if !self.away_play {
+            self.sim_home();
+        }
         // Edits made by this frame's UI reach the GPU in the same frame.
         self.sync_scene();
         let cam = match self.play_cam.filter(|_| self.playing()) {
@@ -978,7 +979,11 @@ fn main() {
         scene,
         ui: ui::UiState::new(settings),
         session: None,
-        sim: fio_sim::runner::SimThread::new(),
+        owner: owner::owner_thread(),
+        away_play: false,
+        spare: Some(owner::spare_editor()),
+        cmds: Vec::new(),
+        last_outcome: None,
         sim_ticks: 0,
         mouse: (0.0, 0.0),
         shot: false,

@@ -525,7 +525,7 @@ impl Editor {
         true
     }
 
-    fn apply(&mut self, c: &Change, forward: bool) {
+    fn apply_change(&mut self, c: &Change, forward: bool) {
         let (kind, row) = match c {
             Change::Insert { kind, row, .. }
             | Change::Remove { kind, row, .. }
@@ -584,7 +584,7 @@ impl Editor {
         // The redo entry is the scene as it is now, selection included.
         step.sel_after = self.selection_entries_raw();
         for c in step.changes.iter().rev() {
-            self.apply(c, false);
+            self.apply_change(c, false);
         }
         self.selection.clear();
         self.restore_selection(&step.sel_before);
@@ -600,7 +600,7 @@ impl Editor {
             return false;
         };
         for c in step.changes.iter() {
-            self.apply(c, true);
+            self.apply_change(c, true);
         }
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);

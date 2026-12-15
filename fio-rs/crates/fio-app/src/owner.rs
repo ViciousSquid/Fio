@@ -1,0 +1,178 @@
+//! The World's owner: the editor (which owns the World) and Play's session,
+//! with the only ways they change.
+//!
+//! * **Edit.** The UI does not call the editor's operations. While it
+//!   builds a frame (reading the World as it stands) it queues
+//!   [`Command`]s (`App::edit`); after the UI the frame hands the editor
+//!   and the commands to the owner thread (`App::send_edits`), which
+//!   applies them in order while this thread tessellates and takes the
+//!   renderer back; the editor comes home before the scene is synced, so an
+//!   edit still reaches the GPU in the frame that made it. What each command
+//!   did comes back as an [`Outcome`] and becomes the status line.
+//! * **Play.** The same thread advances the session by the frame's time
+//!   (`play_frame`), the World away while the UI is built.
+//!
+//! Anything that must read or change the World outside the frame's own
+//! hand-off (menus, Save, Open, F5, quit) calls `App::sim_home` first: it
+//! takes the state back and applies the commands still queued, in order,
+//! here. Whichever thread holds the state applies the commands; nothing
+//! else writes the World while editing.
+
+use crate::App;
+use fio_editor::{Command, Editor, Outcome};
+use fio_sim::runner::Owner;
+use fio_sim::session::{Held, PlaySession};
+
+/// What the owner thread holds.
+pub(crate) struct Owned {
+    pub ed: Editor,
+    pub session: Option<PlaySession>,
+}
+
+/// What it is asked to do: the commands, then (Play) the time to advance.
+pub(crate) struct Work {
+    pub commands: Vec<Command>,
+    pub advance: Option<(f64, Held)>,
+}
+
+pub(crate) struct Report {
+    pub outcomes: Vec<(Command, Outcome)>,
+    pub ticks: u32,
+}
+
+fn work(o: &mut Owned, w: Work) -> Report {
+    let outcomes = o.ed.apply_all(w.commands);
+    let ticks = match (w.advance, o.session.as_mut()) {
+        (Some((dt, held)), Some(s)) => s.advance(&mut o.ed.world, dt, held),
+        _ => 0,
+    };
+    Report { outcomes, ticks }
+}
+
+pub(crate) type OwnerThread = Owner<Owned, Work, Report>;
+
+pub(crate) fn owner_thread() -> OwnerThread {
+    Owner::new("fio-sim", work)
+}
+
+/// An editor with no map: what the app holds while its own is away.
+pub(crate) fn spare_editor() -> Editor {
+    Editor::new(
+        fio_world::World::default(),
+        fio_entities::Registry::empty(Default::default()),
+        crate::new_context(),
+    )
+}
+
+impl App {
+    /// Queue an edit: applied after this frame's UI, in order.
+    pub(crate) fn edit(&mut self, c: Command) {
+        self.cmds.push(c);
+    }
+
+    /// Apply an edit now (and everything queued before it), for a caller
+    /// that needs the result at once (Save before New/Exit, the property
+    /// panel's defaults before it is read).
+    pub(crate) fn edit_now(&mut self, c: Command) -> Outcome {
+        self.edit(c);
+        self.sim_home();
+        self.last_outcome.take().unwrap_or(Outcome::Done)
+    }
+
+    /// Hand the editor and this frame's commands to the owner thread.
+    pub(crate) fn send_edits(&mut self) {
+        if self.cmds.is_empty() || self.owner.away() || self.session.is_some() {
+            return;
+        }
+        let commands = std::mem::take(&mut self.cmds);
+        let spare = self.spare.take().expect("a spare editor while the editor is home");
+        let ed = std::mem::replace(&mut self.ed, spare);
+        self.away_play = false;
+        self.owner.send(Owned { ed, session: None }, Work { commands, advance: None });
+    }
+
+    /// Hand the editor and the session to the owner thread to advance Play.
+    pub(crate) fn send_ticks(&mut self, session: PlaySession, elapsed: f64, held: Held) {
+        let spare = self.spare.take().expect("a spare editor while the editor is home");
+        let ed = std::mem::replace(&mut self.ed, spare);
+        let commands = std::mem::take(&mut self.cmds);
+        self.away_play = true;
+        self.owner.send(Owned { ed, session: Some(session) }, Work { commands, advance: Some((elapsed, held)) });
+    }
+
+    /// Take the editor (and Play's session) back from the owner thread,
+    /// waiting for its work if it is still running, then apply the edits
+    /// still queued, here.
+    pub(crate) fn sim_home(&mut self) {
+        if let Some(back) = self.owner.collect() {
+            let Owned { ed, session } = back.state;
+            self.spare = Some(std::mem::replace(&mut self.ed, ed));
+            self.session = session;
+            if self.away_play {
+                self.ui.sim_ms = back.seconds * 1000.0;
+            }
+            if let Some(r) = back.report {
+                self.sim_ticks += u64::from(r.ticks);
+                self.report(r.outcomes);
+            }
+            if let Some(msg) = back.panic {
+                if self.away_play {
+                    // The tick did not finish: end Play, restoring the
+                    // authored world.
+                    self.toggle_play();
+                    self.ui.status = format!("Play stopped: a simulation tick failed: {msg}");
+                } else {
+                    self.ui.status = format!("An edit failed: {msg}");
+                }
+            }
+            self.away_play = false;
+        }
+        if !self.cmds.is_empty() {
+            let commands = std::mem::take(&mut self.cmds);
+            let outcomes = self.ed.apply_all(commands);
+            self.report(outcomes);
+        }
+    }
+
+    /// The status line for what the commands did (as the editor said when
+    /// it called the operations itself).
+    fn report(&mut self, outcomes: Vec<(Command, Outcome)>) {
+        use Command as C;
+        use Outcome as O;
+        for (c, o) in outcomes {
+            let status = match (&c, &o) {
+                (C::Delete, O::Count(n)) => Some(format!("Deleted {n}")),
+                (C::Copy, O::Count(n)) => Some(format!("Copied {n}")),
+                (C::Clone { .. }, O::Made(v)) => Some(format!("Cloned {}", v.len())),
+                (C::Paste, O::Made(v)) => Some(format!("Pasted {}", v.len())),
+                (C::Undo, O::Stepped(Some(l))) => Some(format!("Undo {l}")),
+                (C::Redo, O::Stepped(Some(l))) => Some(format!("Redo {l}")),
+                (C::Release2d { .. }, O::Changed(Some(l))) => Some(l.clone()),
+                (C::Click3d { .. }, O::Picked(Some(h))) => {
+                    Some(format!("Selected {}", crate::ui::object_label(&self.ed, *h)))
+                }
+                (C::PlaceEntity { class, .. }, O::Placed(r)) => Some(match r {
+                    Ok(_) => format!("Placed {class}"),
+                    Err(e) => format!("Place {class} failed: {e}"),
+                }),
+                (C::AreaSelect { op, .. }, O::Area(r)) => Some(match r {
+                    Ok(0) => format!("{}: nothing found", op.label()),
+                    Ok(n) => format!("{}: {n} object(s)", op.label()),
+                    Err(e) => e.to_string(),
+                }),
+                (C::Save | C::SaveAs(_), O::Saved(r)) => Some(match r {
+                    Ok(p) => {
+                        self.note_recent(p);
+                        format!("Saved {}", p.display())
+                    }
+                    Err(e) => format!("Save failed: {e}"),
+                }),
+                _ => None,
+            };
+            if let Some(s) = status {
+                self.ui.status = s;
+            }
+            self.last_outcome = Some(o);
+        }
+    }
+}

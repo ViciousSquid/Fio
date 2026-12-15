@@ -435,20 +435,10 @@ impl App {
             A::Exit => self.guard_unsaved(Pending::Exit),
             A::Undo => self.undo(),
             A::Redo => self.redo(),
-            A::Copy => {
-                let n = self.ed.copy_selection();
-                self.ui.status = format!("Copied {n}");
-            }
-            A::Paste => {
-                let n = self.ed.paste().len();
-                self.ui.status = format!("Pasted {n}");
-            }
-            A::Hide => {
-                self.ed.hide_selection();
-            }
-            A::Unhide => {
-                self.ed.unhide_all();
-            }
+            A::Copy => self.edit(fio_editor::Command::Copy),
+            A::Paste => self.edit(fio_editor::Command::Paste),
+            A::Hide => self.edit(fio_editor::Command::Hide),
+            A::Unhide => self.edit(fio_editor::Command::UnhideAll),
             A::ObjectMode => {}
             A::SaveLayout => {
                 self.save_layout();
@@ -507,11 +497,7 @@ impl App {
         }
         let skip_locked = self.ed.locked_not_selectable_2d;
         let view = self.active_2d_view();
-        self.ui.status = match self.ed.area_select(op, view, skip_locked) {
-            Ok(0) => format!("{}: nothing found", op.label()),
-            Ok(n) => format!("{}: {n} object(s)", op.label()),
-            Err(e) => e.into(),
-        };
+        self.edit(fio_editor::Command::AreaSelect { op, view, skip_locked });
     }
 
     /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel
@@ -545,7 +531,7 @@ impl App {
     }
 
     /// Note `path` in File > Recent (`add_recent_file`).
-    pub(super) fn note_recent(&mut self, path: &std::path::Path) {
+    pub(crate) fn note_recent(&mut self, path: &std::path::Path) {
         let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let file = &self.ui.settings.path;
         let text = std::fs::read_to_string(file).unwrap_or_default();

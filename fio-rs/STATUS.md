@@ -735,6 +735,43 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
 * Play's left click now queues a shot (it was only scripted before):
   checked under Xvfb with a pistol start, three clicks gave three shots.
 
+## The World's owner in Edit: the editor acts by commands — 2026-12-15
+
+* `fio_editor::Command` is every edit the app makes: selection, 2D press /
+  move / release (draw, drag, marquee), 3D click, nudge, delete, hide,
+  unhide, clone, copy, paste, place entity, inspector writes, area select,
+  property-panel defaults, grid, undo, redo, Save, Save As.
+  `Editor::apply` is the only entry; each returns an `Outcome` (count,
+  objects made, step label, placed handle, saved path, or the error) that
+  the app turns into its status line. The app no longer calls an editor
+  operation itself.
+* `fio_sim::runner::Owner<S, W, R>`: the thread that owns the World, the
+  simulation thread generalised (panics caught; `SimThread` is Play's use
+  of it, its API unchanged). `fio-app/src/owner.rs` gives it the editor and
+  Play's session: in Edit, the frame's commands go there after the UI and
+  are applied while the UI thread tessellates and waits for the renderer;
+  the editor is home again before the scene sync, so an edit is drawn in
+  the frame that made it. In Play, the same thread runs the ticks. Anything
+  outside the hand-off (menus, Save, Open, F5, quit) takes the state home
+  first and applies the queue there, in order; Save and the property
+  panel's defaults apply at once (`edit_now`) because what follows reads
+  them. A panicking edit is caught and reported; the map is not lost.
+* Tests (`fio-diff/tests/editor_commands.rs`): a 31-command session on
+  Simple_Map_Test applied as commands leaves the same saved text,
+  selection, history and grid as the same operations called; the same
+  commands in uneven frame-sized batches through the owner thread equal
+  applying them all here (map, selection, history, every outcome).
+* Checked under Xvfb: outliner select, Delete ("Deleted 1"), Ctrl+Z
+  ("Undo Delete"), a drag in the Top view ("Move"; the brush moves in the
+  3D view that frame), F5 Play and walk, the pause menu.
+  `--play --walk --frames 90` ends where `--ticks 90 --walk` does, 89 ticks
+  on the owner thread.
+* Still direct, by design: Play's start and stop (the session's own
+  lifecycle), opening a map (replaces the editor), the benchmark harness,
+  and the view settings the app pushes into the editor (filters, locked
+  objects). Journal draining for the scene and the outliner is publishing,
+  done while the World is home.
+
 ## Simulation thread (`fio-sim/src/runner.rs`) — 2026-12-15
 
 * Play's ticks run on their own thread (`fio-sim`). Ownership moves, nothing

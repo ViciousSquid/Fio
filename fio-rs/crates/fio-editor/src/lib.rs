@@ -12,6 +12,7 @@
 
 pub mod area;
 pub mod bounds;
+pub mod command;
 pub mod delta;
 pub mod editor;
 pub mod gesture;
@@ -21,6 +22,7 @@ pub mod pick;
 pub mod placement;
 pub mod pynum;
 
+pub use command::{Command, Outcome};
 pub use editor::{Arrow, Clip, Editor, EditorError, PLACEABLE};
 pub use gesture::{Gesture2D, Mods, Pressed, Tool};
 pub use grid::{Grid, ViewKind};

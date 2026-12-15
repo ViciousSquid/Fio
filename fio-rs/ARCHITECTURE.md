@@ -85,24 +85,29 @@ Dependency direction is strictly downward in the table above; no cycles.
      tick-rate work can use it when the load is there and pays nothing when
      it is not.
   Where it stands is tracked in STATUS.md; the steps below are the order.
-  Done: simulation thread for Play; worker pool; background texture
-  decode with logical texture ids; render thread; on the pool: brush
-  meshes and outlines, model bounds at Play start, texture headers.
-  Next: physics and AI stages on the pool, where a profile shows the
-  load. Deferred: the simulation thread owning the World in Edit (the
-  editor acting by commands). Nothing simulates in Edit, so the editor
-  thread holding the World costs no concurrency today; it becomes worth
-  doing when Edit runs live simulation (or multiplayer's mode needs it).
+  Done: one owner thread for the World in Edit and Play (the editor acts
+  only by commands); worker pool; background texture decode with logical
+  texture ids; render thread; on the pool: brush meshes and outlines,
+  model bounds at Play start, texture headers, monster AI (nearest enemy,
+  write log), ground rays and wall-overlap batches.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per
   phase instead of shared locks:
-  1. The simulation runs on its own thread (`fio_sim::runner`, done):
-     ownership of the World and session moves to it for the frame's ticks
-     and back at the next frame, which publishes from them (journals, entity
-     table, sprites) before handing them over again. The renderer and UI use
-     what was published, so neither waits on the other. While the mouse is
-     free (menus and dialogs can edit) the ticks run in the frame instead.
+  1. The World has one owner thread (`fio_sim::runner::Owner`, used by
+     `fio-app/src/owner.rs`), in both modes. Play: the editor (which owns
+     the World) and the session move to it for the frame's ticks and back
+     at the next frame, which publishes from them (journals, entity table,
+     sprites) before handing them over again. Edit: the UI reads the World
+     while it builds a frame and queues `fio_editor::Command`s (undo and
+     redo included); after the UI the editor and the commands move to the
+     owner, which applies them while the UI thread tessellates and takes the
+     renderer back, and they return before the scene sync, so an edit is
+     drawn in the frame that made it. What each command did comes back as an
+     `Outcome` (the status line). Menus, Save, Open, F5 and quit take the
+     state home first and apply what is still queued, in order. While the
+     mouse is free in Play (menus and dialogs can act) the ticks run in the
+     frame instead.
   2. Monster AI keeps Python's 30 Hz schedule as a step of the tick, not a
      competing thread; within a tick, row work (monster thinking, physics
      broadphase) splits across cores with scoped threads and merges in a

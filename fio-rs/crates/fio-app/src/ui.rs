@@ -8,7 +8,7 @@ use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
-use fio_editor::{Arrow, Editor, Gesture2D, Mods, Tool, ViewKind};
+use fio_editor::{Arrow, Command, Editor, Gesture2D, Mods, Tool, ViewKind};
 use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
@@ -213,7 +213,7 @@ impl Outline {
     }
 }
 
-fn object_label(ed: &Editor, o: ObjectRef) -> String {
+pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
     match o {
         ObjectRef::Brush(h) => {
             let Some(r) = ed.world.brushes.row(h) else {
@@ -336,8 +336,7 @@ impl App {
             self.clone_sel();
         }
         if k(Modifiers::NONE, Key::Delete) || k(Modifiers::NONE, Key::Backspace) {
-            let n = self.ed.delete_selection();
-            self.ui.status = format!("Deleted {n}");
+            self.edit(Command::Delete);
         }
         if k(Modifiers::CTRL, Key::Tab) {
             // MainWindow.cycle_2d_view: the next 2D tab (Hammer: the next
@@ -354,10 +353,10 @@ impl App {
         }
 
         if k(Modifiers::NONE, Key::OpenBracket) {
-            self.ed.grid.halve();
+            self.edit(Command::GridHalve);
         }
         if k(Modifiers::NONE, Key::CloseBracket) {
-            self.ed.grid.double();
+            self.edit(Command::GridDouble);
         }
         if k(Modifiers::NONE, Key::Num1) {
             self.ui.tool = Tool::Select;
@@ -387,7 +386,7 @@ impl App {
                         Modifiers::NONE
                     };
                     if k(m, key) {
-                        self.ed.nudge(view, arrow, shift);
+                        self.edit(Command::Nudge { view, arrow, shift });
                     }
                 }
             }
@@ -395,23 +394,16 @@ impl App {
     }
 
     fn undo(&mut self) {
-        let label = self.ed.history.undo_label().map(str::to_string);
-        if self.ed.undo() {
-            self.ui.status = format!("Undo {}", label.unwrap_or_default());
-        }
+        self.edit(Command::Undo);
     }
 
     fn redo(&mut self) {
-        let label = self.ed.history.redo_label().map(str::to_string);
-        if self.ed.redo() {
-            self.ui.status = format!("Redo {}", label.unwrap_or_default());
-        }
+        self.edit(Command::Redo);
     }
 
     fn clone_sel(&mut self) {
         let view = self.ui.hovered_view.map(|v| ViewKind::ALL[v]);
-        let n = self.ed.clone_selection(view).len();
-        self.ui.status = format!("Cloned {n}");
+        self.edit(Command::Clone { view });
     }
 
     pub(crate) fn save(&mut self) {
@@ -426,14 +418,8 @@ impl App {
             };
             return;
         }
-        self.ui.status = match self.ed.save() {
-            Ok(()) => {
-                let p = self.ed.path.clone().unwrap();
-                self.note_recent(&p);
-                format!("Saved {}", p.display())
-            }
-            Err(e) => format!("Save failed: {e:?}"),
-        };
+        // At once: New, Open and Exit go ahead after it.
+        self.edit_now(Command::Save);
     }
 
     fn open(&mut self, path: &std::path::Path) {
@@ -559,9 +545,9 @@ impl App {
         );
         if let Some(o) = clicked {
             if ui.input(|i| i.modifiers.command || i.modifiers.shift) {
-                self.ed.toggle_selected(o);
+                self.edit(Command::ToggleSelected(o));
             } else {
-                self.ed.set_selection([o]);
+                self.edit(Command::Select(vec![o]));
             }
         }
     }
@@ -586,8 +572,9 @@ impl App {
         });
         let new_object = target.map(|t| t.0) != self.ui.insp.target.map(|t| t.0);
         if new_object && target.is_some() {
-            // Python's property panel fills defaults when it shows an entity.
-            self.ed.show_in_panel();
+            // Python's property panel fills defaults when it shows an entity
+            // (at once: the panel reads them next).
+            self.edit_now(Command::ShowInPanel);
         }
         if target == self.ui.insp.target || (!new_object && !focus_free) {
             return;
@@ -741,21 +728,21 @@ impl App {
                 if commit_pos {
                     let v = vec_like(self.ed.world.brushes.records[r].get("pos"), insp.pos);
                     if self.ed.world.brushes.records[r].get("pos") != Some(&v) {
-                        self.ed.set_brush_field(h, "pos", v);
+                        self.cmds.push(Command::SetBrushField { brush: h, key: "pos".into(), value: v });
                     }
                 }
                 if commit_size {
                     let v = vec_like(self.ed.world.brushes.records[r].get("size"), insp.size);
                     if self.ed.world.brushes.records[r].get("size") != Some(&v) {
-                        self.ed.set_brush_field(h, "size", v);
+                        self.cmds.push(Command::SetBrushField { brush: h, key: "size".into(), value: v });
                     }
                 }
                 if let Some(i) = commit_field {
                     let (k, text, was) = &insp.fields[i];
                     let v = value_of(text, *was);
                     if self.ed.world.brushes.records[r].get(k) != Some(&v) {
-                        let k = k.clone();
-                        self.ed.set_brush_field(h, &k, v);
+                        let key = k.clone();
+                        self.cmds.push(Command::SetBrushField { brush: h, key, value: v });
                     }
                 }
             }
@@ -766,15 +753,16 @@ impl App {
                 if commit_pos {
                     let p = self.ed.world.things.pos[r];
                     if [p.x, p.y, p.z] != insp.pos {
-                        self.ed.set_thing_pos(h, insp.pos);
+                        let pos = insp.pos;
+                        self.cmds.push(Command::SetThingPos { thing: h, pos });
                     }
                 }
                 if let Some(i) = commit_field {
                     let (k, text, was) = &insp.fields[i];
                     let v = value_of(text, *was);
                     if self.ed.world.things.props[r].get(k) != Some(&v) {
-                        let k = k.clone();
-                        self.ed.set_thing_property(h, &k, v);
+                        let key = k.clone();
+                        self.cmds.push(Command::SetThingProperty { thing: h, key, value: v });
                     }
                 }
             }
@@ -950,13 +938,10 @@ impl App {
                 ];
                 let d = self.cam.ray(ndc, rect.width() / rect.height());
                 let o = self.cam.pos;
-                let hit = self.ed.click_3d(
-                    fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64),
-                    fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64),
-                );
-                if let Some(h) = hit {
-                    self.ui.status = format!("Selected {}", object_label(&self.ed, h));
-                }
+                self.edit(Command::Click3d {
+                    origin: fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64),
+                    dir: fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64),
+                });
             }
         }
     }
@@ -1100,20 +1085,19 @@ impl App {
         let zoom = self.ui.views[idx].zoom;
         if pressed && hovered && self.ui.pressing.is_none() {
             if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(ptr) {
-                self.ed.press_2d(kind, self.ui.tool, to_w(p), mods, zoom);
+                let (tool, at) = (self.ui.tool, to_w(p));
+                self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
                 self.ui.pressing = Some(idx);
             }
         }
         if self.ui.pressing == Some(idx) {
             if let Some(p) = ptr {
                 if down {
-                    self.ed.move_2d(to_w(p));
+                    self.edit(Command::Move2d { at: to_w(p) });
                 }
             }
             if released || !down {
-                if self.ed.release_2d(mods, zoom) {
-                    self.ui.status = self.ed.history.undo_label().unwrap_or("").to_string();
-                }
+                self.edit(Command::Release2d { mods, zoom });
                 self.ui.pressing = None;
             }
         }
@@ -1172,10 +1156,7 @@ impl App {
             crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
         if let Some(class) = place {
-            self.ui.status = match self.ed.place_entity(class, kind, at) {
-                Ok(_) => format!("Placed {class}"),
-                Err(e) => format!("Place {class} failed: {e:?}"),
-            };
+            self.edit(Command::PlaceEntity { class: class.into(), view: kind, at });
         }
     }
 
@@ -1348,13 +1329,7 @@ impl App {
             close = true;
         }
         if let Some(p) = save_to {
-            self.ui.status = match self.ed.save_as(&p) {
-                Ok(()) => {
-                    self.note_recent(std::path::Path::new(&p));
-                    format!("Saved {p}")
-                }
-                Err(e) => format!("Save failed: {e:?}"),
-            };
+            self.edit_now(Command::SaveAs(p.into()));
             close = true;
         }
         if close {

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 /// Source of fresh entity ids (`str(uuid.uuid4())` in the Python).
-pub trait IdGen {
+pub trait IdGen: Send {
     fn new_id(&mut self) -> String;
 }
 

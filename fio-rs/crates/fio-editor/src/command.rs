@@ -1,0 +1,196 @@
+//! What the editor's user asks for, as data: the only way an app changes
+//! the World while editing.
+//!
+//! The app does not call the editor's operations itself. It queues
+//! [`Command`]s while it builds a frame (reading the World as it stands),
+//! and the World's owner applies them in order at one point in the frame
+//! ([`Editor::apply`]), on whichever thread owns the World then. What each
+//! one did comes back as an [`Outcome`], which the app turns into its status
+//! line. Undo and redo are commands like any other.
+//!
+//! Because a command is plain data and `apply` is the only entry, a run of
+//! commands replays to the same World: the same saved text, selection and
+//! history (`tests/commands.rs`).
+
+use crate::area::AreaSelect;
+use crate::editor::{Arrow, Editor, EditorError};
+use crate::gesture::{Mods, Tool};
+use crate::grid::ViewKind;
+use fio_json::Value;
+use fio_math::DVec3;
+use fio_world::slots::Handle;
+use fio_world::ObjectRef;
+use std::path::PathBuf;
+
+/// One editor action.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// Replace the selection (outliner click).
+    Select(Vec<ObjectRef>),
+    /// Add or remove one object (outliner Ctrl/Shift click).
+    ToggleSelected(ObjectRef),
+    /// Drop selected objects that no longer exist.
+    PruneSelection,
+    /// A 2D view's left button went down.
+    Press2d { view: ViewKind, tool: Tool, at: [f64; 2], mods: Mods, zoom: f64 },
+    /// The pointer moved with the button held.
+    Move2d { at: [f64; 2] },
+    /// The button came up: ends a drag, draw or marquee.
+    Release2d { mods: Mods, zoom: f64 },
+    /// A click in the 3D view: select what the ray hits first.
+    Click3d { origin: DVec3, dir: DVec3 },
+    Nudge { view: ViewKind, arrow: Arrow, shift: bool },
+    Delete,
+    Hide,
+    UnhideAll,
+    /// Shift+Space, offset along the view the pointer is over.
+    Clone { view: Option<ViewKind> },
+    Copy,
+    Paste,
+    Undo,
+    Redo,
+    /// The 2D views' context menu: place an entity of `class` at `at`.
+    PlaceEntity { class: String, view: ViewKind, at: [f64; 2] },
+    /// The inspector: a brush field (`pos`, `size`, or any other).
+    SetBrushField { brush: Handle, key: String, value: Value },
+    SetThingPos { thing: Handle, pos: [f64; 3] },
+    SetThingProperty { thing: Handle, key: String, value: Value },
+    /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
+    AreaSelect { op: AreaSelect, view: ViewKind, skip_locked: bool },
+    /// The property panel filled the shown entity's defaults.
+    ShowInPanel,
+    GridHalve,
+    GridDouble,
+    /// Save to the map's own file.
+    Save,
+    SaveAs(PathBuf),
+}
+
+/// What a command did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Nothing to report.
+    Done,
+    /// Whether it changed anything (nudge, release, set field ...); for a
+    /// release, the step it committed.
+    Changed(Option<String>),
+    /// How many objects it acted on (delete, hide, copy ...).
+    Count(usize),
+    /// What a 3D click selected.
+    Picked(Option<ObjectRef>),
+    /// The objects it made (clone, paste).
+    Made(Vec<ObjectRef>),
+    /// The entity it placed, or why not.
+    Placed(Result<Handle, String>),
+    /// Undo / redo: the step's label when there was one to take.
+    Stepped(Option<String>),
+    /// How many objects an area selection found, or why it could not run.
+    Area(Result<usize, &'static str>),
+    /// The file it saved to, or why not.
+    Saved(Result<PathBuf, String>),
+}
+
+fn err(e: EditorError) -> String {
+    format!("{e:?}")
+}
+
+impl Editor {
+    /// Apply one command: the editor's only way in for an app.
+    pub fn apply(&mut self, c: &Command) -> Outcome {
+        use Command as C;
+        match c {
+            C::Select(objs) => {
+                self.set_selection(objs.iter().copied());
+                Outcome::Done
+            }
+            C::ToggleSelected(o) => {
+                self.toggle_selected(*o);
+                Outcome::Done
+            }
+            C::PruneSelection => {
+                self.prune_selection();
+                Outcome::Done
+            }
+            C::Press2d { view, tool, at, mods, zoom } => {
+                self.press_2d(*view, *tool, *at, *mods, *zoom);
+                Outcome::Done
+            }
+            C::Move2d { at } => {
+                self.move_2d(*at);
+                Outcome::Done
+            }
+            C::Release2d { mods, zoom } => {
+                let changed = self.release_2d(*mods, *zoom);
+                Outcome::Changed(changed.then(|| self.history.undo_label().unwrap_or("").to_string()))
+            }
+            C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
+            C::Nudge { view, arrow, shift } => {
+                let changed = self.nudge(*view, *arrow, *shift);
+                Outcome::Changed(changed.then(String::new))
+            }
+            C::Delete => Outcome::Count(self.delete_selection()),
+            C::Hide => Outcome::Count(self.hide_selection()),
+            C::UnhideAll => Outcome::Count(self.unhide_all()),
+            C::Clone { view } => Outcome::Made(self.clone_selection(*view)),
+            C::Copy => Outcome::Count(self.copy_selection()),
+            C::Paste => Outcome::Made(self.paste()),
+            C::Undo => {
+                let label = self.history.undo_label().map(str::to_string);
+                Outcome::Stepped(self.undo().then(|| label.unwrap_or_default()))
+            }
+            C::Redo => {
+                let label = self.history.redo_label().map(str::to_string);
+                Outcome::Stepped(self.redo().then(|| label.unwrap_or_default()))
+            }
+            C::PlaceEntity { class, view, at } => Outcome::Placed(self.place_entity(class, *view, *at).map_err(err)),
+            C::SetBrushField { brush, key, value } => {
+                Outcome::Changed(self.set_brush_field(*brush, key, value.clone()).then(String::new))
+            }
+            C::SetThingPos { thing, pos } => Outcome::Changed(self.set_thing_pos(*thing, *pos).then(String::new)),
+            C::SetThingProperty { thing, key, value } => {
+                Outcome::Changed(self.set_thing_property(*thing, key, value.clone()).then(String::new))
+            }
+            C::AreaSelect { op, view, skip_locked } => Outcome::Area(self.area_select(*op, *view, *skip_locked)),
+            C::ShowInPanel => {
+                self.show_in_panel();
+                Outcome::Done
+            }
+            C::GridHalve => {
+                self.grid.halve();
+                Outcome::Done
+            }
+            C::GridDouble => {
+                self.grid.double();
+                Outcome::Done
+            }
+            C::Save => Outcome::Saved(match &self.path {
+                None => Err("the map has no file yet".into()),
+                Some(p) => {
+                    let p = p.clone();
+                    self.save().map(|()| p).map_err(err)
+                }
+            }),
+            C::SaveAs(p) => Outcome::Saved(self.save_as(p).map(|()| p.clone()).map_err(err)),
+        }
+    }
+
+    /// Apply `commands` in order: each with what it did.
+    pub fn apply_all(&mut self, commands: Vec<Command>) -> Vec<(Command, Outcome)> {
+        commands
+            .into_iter()
+            .map(|c| {
+                let o = self.apply(&c);
+                (c, o)
+            })
+            .collect()
+    }
+}
+
+// The World's owner may be another thread: the editor and its commands
+// move there and back.
+const _: () = {
+    const fn send<T: Send>() {}
+    send::<Editor>();
+    send::<Command>();
+    send::<Outcome>();
+};
