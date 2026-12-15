@@ -71,9 +71,16 @@ pub trait Terrain: Send + Sync {
     /// The built surface's height at `(x, z)` (`get_height_at_safe`), `None`
     /// outside the terrain.
     fn height_at(&self, x: f64, z: f64) -> Option<f64>;
+    /// One point of the batch query `get_heights_at_safe` (what
+    /// `SpatialGrid.terrain_heights` answers physics with), NaN outside.
+    /// Python evaluates it in NumPy, not as the scalar query: by default
+    /// the scalar answer; a terrain whose batch rounds otherwise says so.
+    fn height_in_batch(&self, x: f64, z: f64) -> f64 {
+        self.height_at(x, z).unwrap_or(f64::NAN)
+    }
     /// Heights at many points, NaN outside (`get_heights_at_safe`).
     fn heights(&self, x: &[f64], z: &[f64]) -> Vec<f64> {
-        x.iter().zip(z).map(|(&x, &z)| self.height_at(x, z).unwrap_or(f64::NAN)).collect()
+        x.iter().zip(z).map(|(&x, &z)| self.height_in_batch(x, z)).collect()
     }
 }
 

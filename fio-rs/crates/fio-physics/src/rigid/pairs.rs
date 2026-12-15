@@ -16,14 +16,14 @@
 //! [`overlap_box`] dispatches on [`OVERLAP_VECTOR_FROM`] exactly as Python
 //! does, and the two paths can differ in the last bit.
 //!
-//! Not ported: the model path of `_pair_contacts` (`meshes`,
-//! `_mesh_meet`): a Mesh body meets others as its box.
+//! A Mesh body standing as placed is met as its model (`_mesh_meet`, the
+//! `meshes` of `_pair_contacts`): [`pair_contacts_meshed`].
 //!
 //! All scratch lives in [`PairScratch`], reused call to call.
 
 use super::bodies::{
-    add, cross, dot_c, dot_p, norm_rows, np_sign, py_mod, radius, scale, sub, to_local,
-    to_world, Contacts,
+    add, cross, dot_c, dot_p, matmul_row, norm_rows, np_sign, py_mod, radius, scale, sub,
+    to_local, to_world, Contacts, MeshBodies,
 };
 use super::roll::across;
 use super::{Mat3, BOX, CYLINDER, SPHERE};
@@ -95,15 +95,36 @@ pub struct PairScratch {
     sides: [Side; 2],
     ledges: Vec<Ledge>,
     deepest: Vec<f64>,
+    // the model path
+    model_at: Vec<u32>,
+    model_owner: Vec<u32>,
+    model_point: Vec<[f64; 3]>,
+    meet: MeshMeet,
+}
+
+/// `_mesh_meet`'s result (and scratch), reused call to call.
+#[derive(Debug, Default)]
+pub struct MeshMeet {
+    /// Per point: in the model, how far under its surface, the surface's
+    /// normal (world, out of the model).
+    pub inside: Vec<bool>,
+    pub depth: Vec<f64>,
+    pub normal: Vec<[f64; 3]>,
+    count: Vec<u32>,
+    hits: Vec<u32>,
+    p0: Vec<[f64; 3]>,
+    top: Vec<f64>,
 }
 
 #[derive(Debug, Default)]
 struct Side {
-    /// Per point (pair-major): where it is, its pair, depth, kept.
+    /// Per point (pair-major): where it is, its pair, depth, kept, the
+    /// normal it is met along (the pair's, or a model's surface).
     p: Vec<[f64; 3]>,
     which: Vec<u32>,
     depth: Vec<f64>,
     keep: Vec<bool>,
+    nrm: Vec<[f64; 3]>,
     /// Per pair: its first point and the other's reach along the normal.
     at: Vec<u32>,
     reach: Vec<f64>,
@@ -395,13 +416,77 @@ fn meets(kind: u8, half: [f64; 3], x: [f64; 3], rot: &Mat3, sign: f64, n: [f64; 
     (within(kind, half, rel) && dep > 0.0, dep)
 }
 
+/// `_mesh_meet(meshes, position, rotation, owner, points)`: whether each
+/// of `points` is in the model of Mesh body `owner[k]`, how far under its
+/// surface, and the surface's normal (world, out of the model). The model
+/// is asked in its own frame (where it was placed), so it goes where its
+/// body goes. Into `out` (its vectors replaced).
+///
+/// Python works body by body (`np.unique(owner)`), each body's points as
+/// one matmul; how OpenBLAS rounds a matmul depends on its row count
+/// ([`super::bodies::gemm_row`]), so the points per body are counted
+/// first (and the hits, for the normals).
+pub fn mesh_meet(
+    meshes: &MeshBodies,
+    position: &[[f64; 3]],
+    rotation: &[Mat3],
+    owner: &[u32],
+    points: &[[f64; 3]],
+    out: &mut MeshMeet,
+) {
+    let n = points.len();
+    out.inside.clear();
+    out.inside.resize(n, false);
+    out.depth.clear();
+    out.depth.resize(n, 0.0);
+    out.normal.clear();
+    out.normal.resize(n, [0.0; 3]);
+    out.p0.clear();
+    out.top.clear();
+    out.count.clear();
+    out.count.resize(position.len(), 0);
+    out.hits.clear();
+    out.hits.resize(position.len(), 0);
+    for &r in owner {
+        out.count[r as usize] += 1;
+    }
+    let step = 2.0;
+    for k in 0..n {
+        let r = owner[k] as usize;
+        let m = meshes.model[r].as_deref().expect("a standing Mesh body has a model");
+        let rows = out.count[r] as usize;
+        // (points - position) @ rotation; centre + local @ placed.T.
+        let local = matmul_row(sub(points[k], position[r]), &rotation[r], false, rows);
+        let p0 = add(m.centre, matmul_row(local, &m.placed, true, rows));
+        let (bottom, top) = m.mesh.column(p0[0], p0[2], [0.0; 3]);
+        let hit = bottom < p0[1] && p0[1] < top;
+        out.inside[k] = hit;
+        out.p0.push(p0);
+        out.top.push(top);
+        if hit {
+            out.hits[r] += 1;
+        }
+    }
+    for k in 0..n {
+        if !out.inside[k] {
+            continue;
+        }
+        let r = owner[k] as usize;
+        let m = meshes.model[r].as_deref().expect("a standing Mesh body has a model");
+        let rows = out.hits[r] as usize;
+        let ([x, y, z], top) = (out.p0[k], out.top[k]);
+        let (_, top_x) = m.mesh.column(x + step, z, [0.0; 3]);
+        let (_, top_z) = m.mesh.column(x, z + step, [0.0; 3]);
+        let n0 = super::world::slope_normal(top, top_x, top_z, step);
+        out.depth[k] = (top - y) * n0[1];
+        // (n0 @ placed) @ rotation.T
+        let placed = matmul_row(n0, &m.placed, false, rows);
+        out.normal[k] = matmul_row(placed, &rotation[r], true, rows);
+    }
+}
+
 /// `_pair_contacts(kind, half, position, rotation, owner, world, a, b)`
-/// (no `meshes`): the contacts of pairs `a`-`b`, appended to `out` (body
-/// always the pair's `a`, normal out of `b` into `a`) in Python's order:
-/// `a`'s points in `b`, `b`'s points in `a`, ledges of each side, then
-/// crossed edges. `owner` / `world` are the points of every body of the
-/// pairs (`_points` order) and where they are. Returns where the appended
-/// contacts start.
+/// with no `meshes`: [`pair_contacts_meshed`] with every body its shape.
 #[allow(clippy::too_many_arguments)]
 pub fn pair_contacts(
     kind: &[u8],
@@ -415,6 +500,34 @@ pub fn pair_contacts(
     s: &mut PairScratch,
     out: &mut Contacts,
 ) -> usize {
+    pair_contacts_meshed(kind, half, position, rotation, owner, world, a, b, None, s, out)
+}
+
+/// `_pair_contacts(kind, half, position, rotation, owner, world, a, b,
+/// meshes)`: the contacts of pairs `a`-`b`, appended to `out` (body always
+/// the pair's `a`, normal out of `b` into `a`) in Python's order: `a`'s
+/// points in `b`, `b`'s points in `a`, ledges of each side, then crossed
+/// edges. `owner` / `world` are the points of every body of the pairs
+/// (`_points` order) and where they are. A body standing in `meshes` is
+/// its model, not its box: a point in its box but not its model meets
+/// nothing, one in its model is pushed out of its surface where that is
+/// nearer than the pair's axis, and it has no ledges or crossed edges.
+/// Returns where the appended contacts start.
+#[allow(clippy::too_many_arguments)]
+pub fn pair_contacts_meshed(
+    kind: &[u8],
+    half: &[[f64; 3]],
+    position: &[[f64; 3]],
+    rotation: &[Mat3],
+    owner: &[u32],
+    world: &[[f64; 3]],
+    a: &[u32],
+    b: &[u32],
+    meshes: Option<&MeshBodies>,
+    s: &mut PairScratch,
+    out: &mut Contacts,
+) -> usize {
+    let is_mesh = |r: usize| meshes.is_some_and(|m| m.is_mesh(r));
     let from = out.len();
     // _pair_axis; keep the touching.
     s.pa.clear();
@@ -472,6 +585,7 @@ pub fn pair_contacts(
         sd.which.clear();
         sd.depth.clear();
         sd.keep.clear();
+        sd.nrm.clear();
         sd.at.clear();
         sd.reach.clear();
         sd.met.clear();
@@ -482,7 +596,6 @@ pub fn pair_contacts(
             let reach = extent_np(kind[o], half[o], &rotation[o], n);
             sd.at.push(sd.p.len() as u32);
             sd.reach.push(reach);
-            sd.met_at.push(sd.met.len() as u32);
             for idx in s.count[m]..s.count[m + 1] {
                 let p = world[s.sorted[idx as usize] as usize];
                 let (keep, depth) = meets(kind[o], half[o], position[o], &rotation[o], sign, n, reach, p);
@@ -490,10 +603,43 @@ pub fn pair_contacts(
                 sd.which.push(k as u32);
                 sd.depth.push(depth);
                 sd.keep.push(keep);
-                if keep {
-                    sd.met.push(p);
-                    s.deepest[k] = s.deepest[k].max(depth);
-                    out.push(s.pa[k] as usize, s.pb[k] as i64, p, n, depth);
+                sd.nrm.push(n);
+            }
+        }
+        // The points kept in a Mesh body's box: in its model, or nothing.
+        if let Some(mb) = meshes {
+            s.model_at.clear();
+            s.model_owner.clear();
+            s.model_point.clear();
+            for q in 0..sd.p.len() {
+                let o = theirs[sd.which[q] as usize];
+                if sd.keep[q] && mb.is_mesh(o as usize) {
+                    s.model_at.push(q as u32);
+                    s.model_owner.push(o);
+                    s.model_point.push(sd.p[q]);
+                }
+            }
+            if !s.model_at.is_empty() {
+                mesh_meet(mb, position, rotation, &s.model_owner, &s.model_point, &mut s.meet);
+                for (i, &q) in s.model_at.iter().enumerate() {
+                    let q = q as usize;
+                    if !s.meet.inside[i] {
+                        sd.keep[q] = false;
+                    } else if s.meet.depth[i] < sd.depth[q] {
+                        sd.nrm[q] = scale(s.meet.normal[i], sign);
+                        sd.depth[q] = s.meet.depth[i];
+                    }
+                }
+            }
+        }
+        for k in 0..pairs {
+            sd.met_at.push(sd.met.len() as u32);
+            let end = if k + 1 < pairs { sd.at[k + 1] as usize } else { sd.p.len() };
+            for q in sd.at[k] as usize..end {
+                if sd.keep[q] {
+                    sd.met.push(sd.p[q]);
+                    s.deepest[k] = s.deepest[k].max(sd.depth[q]);
+                    out.push(s.pa[k] as usize, s.pb[k] as i64, sd.p[q], sd.nrm[q], sd.depth[q]);
                 }
             }
         }
@@ -509,6 +655,9 @@ pub fn pair_contacts(
                         continue;
                     }
                     let o = theirs[k] as usize;
+                    if is_mesh(o) {
+                        continue; // a model's surface is met where its points are
+                    }
                     let base = sd.at[k] as usize;
                     for e in 0..edges {
                         let (i, j) = if kind_sel == BOX { BOX_EDGES[e] } else { cylinder_edge(e) };
@@ -577,8 +726,9 @@ pub fn pair_contacts(
     // Two edges crossed: met once, between the nearest features.
     for k in 0..pairs {
         let ov = s.overlap[k];
-        if ov > s.deepest[k] + EDGE && ov > EDGE {
-            let (i, j, n) = (s.pa[k] as usize, s.pb[k] as usize, s.pn[k]);
+        let (i, j) = (s.pa[k] as usize, s.pb[k] as usize);
+        if ov > s.deepest[k] + EDGE && ov > EDGE && !is_mesh(i) && !is_mesh(j) {
+            let n = s.pn[k];
             let sa = support(kind[i], half[i], position[i], &rotation[i], scale(n, -1.0));
             let sb = support(kind[j], half[j], position[j], &rotation[j], n);
             let point = [0.5 * (sa[0] + sb[0]), 0.5 * (sa[1] + sb[1]), 0.5 * (sa[2] + sb[2])];

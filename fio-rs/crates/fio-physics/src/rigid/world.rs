@@ -505,7 +505,8 @@ pub fn world_contacts_with(
     // -- terrain --
     if let Some(terrain) = grid.terrain() {
         let step = 2.0;
-        let at = |x: f64, z: f64| terrain.height_at(x, z).unwrap_or(f64::NAN);
+        // `grid.terrain_heights`: the batch query.
+        let at = |x: f64, z: f64| terrain.height_in_batch(x, z);
         for (q, p) in points.iter().enumerate() {
             let ht = at(p[0], p[2]);
             if !(ht.is_finite() && p[1] < ht) {

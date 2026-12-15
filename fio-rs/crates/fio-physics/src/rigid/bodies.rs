@@ -17,9 +17,14 @@
 //!   `((0 + a0*b0) + a1*b1) + a2*b2` -- [`dot_s`];
 //! * `np.linalg.norm(v, axis=1)` of 3- or 4-wide rows: `sqrt` of the
 //!   squares summed left to right -- [`norm_rows`];
-//! * Python's own scalar loops (`*_small`): left to right -- [`dot_p`].
+//! * Python's own scalar loops (`*_small`): left to right -- [`dot_p`];
+//! * `(m, 3) @ (3, 3)` matmuls (OpenBLAS `dgemm`): fused, in the order
+//!   [`gemm_row`] says.
+
+use std::sync::Arc;
 
 use super::{Mat3, Quat};
+use crate::mesh_columns::MeshColumns;
 
 /// `_Rows`: one entry per body, in Soma's row order.
 #[derive(Debug, Default, Clone)]
@@ -57,10 +62,96 @@ pub struct Bodies {
     pub coarse: Vec<bool>,
     /// Its own gravity (NaN: the world's).
     pub gravity: Vec<[f64; 3]>,
-    /// `meshes`: Mesh bodies' prepared models. Always `None`: the model
-    /// path of the pair contacts (`_mesh_meet`) is not ported, so a Mesh
-    /// body meets others as its box.
-    pub meshes: Option<()>,
+    /// `meshes`: the Mesh bodies' models and which of them stand as they
+    /// were placed this step (`Soma._standing_meshes`); `None` while no
+    /// body has one (`_any_mesh`). A standing one meets the others as its
+    /// model (`rigid::pairs::mesh_meet`), any other as its box.
+    pub meshes: Option<MeshBodies>,
+}
+
+/// A Mesh body's model (`PhysicsBody._mesh`, `_mesh_frame`): its triangles
+/// as placed in the world when it was registered, prepared
+/// (`mesh_columns.prepare(mesh_columns.proxy_triangles(brush))`), and the
+/// centre and rotation it had then.
+#[derive(Debug, Clone)]
+pub struct MeshModel {
+    pub mesh: Arc<MeshColumns>,
+    pub centre: [f64; 3],
+    /// `qmat(q)` of the orientation it was placed with.
+    pub placed: Mat3,
+}
+
+/// `rows.meshes` as columns: per row its model, if it has one, and whether
+/// it is met as its model this step.
+#[derive(Debug, Clone, Default)]
+pub struct MeshBodies {
+    pub model: Vec<Option<Arc<MeshModel>>>,
+    /// `row in meshes`: [`stand`](Self::stand)'s answer.
+    pub standing: Vec<bool>,
+}
+
+/// `Soma.MESH_TILT`'s cosine, `np.cos(np.radians(10.0))`.
+pub const MESH_TILT_COS: f64 = 0.984807753012208;
+
+impl MeshBodies {
+    /// Whether row `r` is met as its model (`is_mesh[r]`).
+    #[inline]
+    pub fn is_mesh(&self, r: usize) -> bool {
+        self.standing.get(r).copied().unwrap_or(false)
+    }
+
+    /// `Soma._standing_meshes()`: the Mesh bodies -- not balls, which roll
+    /// and are met as balls -- standing as they were placed: turned less
+    /// than `MESH_TILT` from it (`(now @ placed.T)[1, 1] >= cos`). Fills
+    /// [`standing`](Self::standing); whether any stands (Python's
+    /// `meshes or None`). Allocates nothing once sized.
+    pub fn stand(&mut self, kind: &[u8], orientation: &[Quat]) -> bool {
+        self.standing.clear();
+        self.standing.resize(self.model.len(), false);
+        let mut any = false;
+        for (i, m) in self.model.iter().enumerate() {
+            let Some(m) = m else { continue };
+            if kind.get(i).is_none_or(|&k| k == super::SPHERE) {
+                continue;
+            }
+            let now = super::qmat(orientation[i]);
+            // (3, 3) @ (3, 3).T: OpenBLAS's row order (`gemm_row`).
+            let yy = gemm_row(now[1], m.placed[1], true, 3);
+            if yy < MESH_TILT_COS {
+                continue;
+            }
+            self.standing[i] = true;
+            any = true;
+        }
+        any
+    }
+}
+
+/// One entry of NumPy's `(m, 3) @ (3, 3)` matmul (OpenBLAS `dgemm` on the
+/// reference machine): row `a` against column `b` (`b`'s column, or with
+/// `transposed` the matrix's row, as `@ M.T` reads it). Measured for m =
+/// 1..64: `fma(a2, b2, fma(a1, b1, a0 * b0))`, except one row against a
+/// transposed matrix, `fma(a2, b2, fma(a0, b0, a1 * b1))`; the sum starts
+/// from `+0.0` (the kernels' cleared accumulator), so it is never `-0.0`.
+#[inline]
+pub fn gemm_row(a: [f64; 3], b: [f64; 3], transposed: bool, m: usize) -> f64 {
+    if transposed && m == 1 {
+        a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1] + 0.0))
+    } else {
+        a[2].mul_add(b[2], a[1].mul_add(b[1], a[0] * b[0] + 0.0))
+    }
+}
+
+/// `row @ M` (`transposed` false) or `row @ M.T` for one of `m` rows
+/// ([`gemm_row`]).
+#[inline]
+pub fn matmul_row(a: [f64; 3], m: &Mat3, transposed: bool, rows: usize) -> [f64; 3] {
+    let col = |j: usize| if transposed { m[j] } else { [m[0][j], m[1][j], m[2][j]] };
+    [
+        gemm_row(a, col(0), transposed, rows),
+        gemm_row(a, col(1), transposed, rows),
+        gemm_row(a, col(2), transposed, rows),
+    ]
 }
 
 impl Bodies {

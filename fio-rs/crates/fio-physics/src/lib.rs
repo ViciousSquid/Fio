@@ -42,6 +42,7 @@ pub mod gravity_volumes;
 pub mod grid;
 pub mod inputs;
 pub mod mesh;
+pub mod mesh_columns;
 pub mod num;
 pub mod player;
 pub mod portal_holes;
