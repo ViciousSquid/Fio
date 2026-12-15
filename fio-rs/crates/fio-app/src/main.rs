@@ -42,8 +42,10 @@ use winit::window::{CursorGrabMode, Theme, Window, WindowId};
 /// (`glm.perspective(radians(90), aspect, 0.1, far)`).
 const PLAY_FOV: f32 = 90.0;
 const PLAY_NEAR: f32 = 0.1;
-pub(crate) const FLY_FOV: f32 = 60.0;
-pub(crate) const FLY_NEAR: f32 = 1.0;
+/// The editor's 3D view: `Camera.fov` 90 and the stock 0.1 near plane
+/// (`QtGameView._paint_frame`), as Play.
+pub(crate) const FLY_FOV: f32 = 90.0;
+pub(crate) const FLY_NEAR: f32 = 0.1;
 
 pub(crate) struct Opts {
     max_frames: Option<u32>,
@@ -379,20 +381,28 @@ fn report(s: &PlaySession, label: &str) {
 /// The editor's 3D camera at open: at the primary PlayerStart's eye, facing
 /// its angle (what Play will show first); else framing the whole world.
 pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
-    let (framed, speed) = frame_camera(scene);
-    match fio_sim::session::pick_start(&ed.world) {
-        Some(st) => {
-            let cam = Camera {
-                pos: [st.pos[0] as f32, st.pos[1] as f32 + 30.0, st.pos[2] as f32],
-                yaw: (std::f64::consts::FRAC_PI_2 - fio_sim::session::game_angle(st.angle)) as f32,
-                pitch: -0.15,
-                fov_y: FLY_FOV,
-                near: FLY_NEAR,
-            };
-            (cam, speed)
-        }
-        None => (framed, speed),
-    }
+    // As Python's open_level (place_camera_at_player_start, on by
+    // default): exactly at the start, facing the way the player spawns
+    // (yaw = angle - 180), level; with no start, (0, 150, 400) facing -Z,
+    // 20 degrees down.
+    let (_, speed) = frame_camera(scene);
+    let cam = match fio_sim::session::pick_start(&ed.world) {
+        Some(st) => Camera {
+            pos: [st.pos[0] as f32, st.pos[1] as f32, st.pos[2] as f32],
+            yaw: (std::f64::consts::FRAC_PI_2 - fio_sim::session::game_angle(st.angle)) as f32,
+            pitch: 0.0,
+            fov_y: FLY_FOV,
+            near: FLY_NEAR,
+        },
+        None => Camera {
+            pos: [0.0, 150.0, 400.0],
+            yaw: (-90.0f32).to_radians(),
+            pitch: (-20.0f32).to_radians(),
+            fov_y: FLY_FOV,
+            near: FLY_NEAR,
+        },
+    };
+    (cam, speed)
 }
 
 /// A free-fly camera framing the editor's world.
@@ -459,6 +469,7 @@ fn main() {
         std::process::exit(1)
     });
     let mut scene = Scene::new();
+    scene.textures = Some(fio_app::textures::Textures::new(&root));
     scene.sync(&mut ed.world, &ed.selection);
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} triangles",

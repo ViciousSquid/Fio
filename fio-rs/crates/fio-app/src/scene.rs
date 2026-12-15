@@ -29,8 +29,9 @@ pub const SELECTED: [f32; 3] = [1.0, 0.55, 0.1];
 /// The Python 2D view's highlighted pen (`QColor(255, 255, 0)`, width 2).
 pub const SELECTED_2D: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 
-/// 3D: position, normal, colour, face bits (`mapview::FACE_NODRAW`).
-pub type Vertex = [f32; 10];
+/// 3D: position, normal, colour, face bits, UV, texture layer
+/// (`mapview::Vertex`).
+pub type Vertex = crate::mapview::Vertex;
 /// 2D fill vertex: view-axis position, RGBA (straight alpha).
 pub type Fill = [f32; 6];
 /// 2D segment instance: a (view axes), b, RGBA, width in pixels. A segment
@@ -194,7 +195,7 @@ pub struct Pools {
 impl Pools {
     fn new() -> Self {
         Pools {
-            tris: Pool::new([0.0; 10]),
+            tris: Pool::new([0.0; 13]),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -314,6 +315,13 @@ pub struct Scene {
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
     pub filtered_version: u64,
+    /// Each thing slot's point light (`light_color`, `light_params` and
+    /// position) when it is an enabled Light; journalled by
+    /// `lights_version`, so the renderer packs them only on a change.
+    pub lights: Vec<Option<LightRow>>,
+    pub lights_version: u64,
+    /// The brush textures (None: untextured, as in tests without assets).
+    pub textures: Option<crate::textures::Textures>,
     /// Entity classes for the filter groups (made on first use).
     registry: Option<fio_entities::Registry>,
 }
@@ -363,6 +371,9 @@ impl Scene {
             filter_mask: 0,
             filtered: HashSet::new(),
             filtered_version: 0,
+            textures: None,
+            lights: Vec::new(),
+            lights_version: 0,
             registry: None,
         }
     }
@@ -533,6 +544,17 @@ impl Scene {
                 .slot_row(s)
                 .map(|r| (r, world.things.handle(r))),
         };
+        if let (Key::Thing(s), true) = (k, geometry) {
+            let l = live.and_then(|(row, _)| light_of(world, row));
+            let s = s as usize;
+            if self.lights.len() <= s {
+                self.lights.resize(s + 1, None);
+            }
+            if self.lights[s] != l {
+                self.lights[s] = l;
+                self.lights_version += 1;
+            }
+        }
         let (table, i) = self.table(k);
         if table.len() <= i {
             table.resize_with(i + 1, || None);
@@ -563,7 +585,9 @@ impl Scene {
                 Key::Brush(_) => {
                     self.rebuilt_last += 1;
                     let rec = &world.brushes.records[row];
-                    let mut it = derive_brush(rec, world.brushes.flags[row], &mut self.bounds);
+                    let mut resolve = self.textures.as_mut().map(|t| move |n: &str| t.resolve(n));
+                    let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
+                    let mut it = derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex);
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -704,6 +728,82 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
     }
 }
 
+/// A light row of the renderer's light list: `[source xyz, intensity]`,
+/// `[colour rgb, radius]`, `[box centre xyz, 0]`, `[box half xyz,
+/// falloff]` (falloff 0: a point light; 1 round, 2 flat: a light volume).
+pub type LightRow = [f32; 16];
+
+/// A Light's or LightVolume's light row, as `EntityTable` fills its light
+/// columns: a Light by `_light_color_of` / `_light_float` / `_light_bool`
+/// (colour 0-255 clamped, intensity 1 and radius 512 by default); a
+/// LightVolume by `light_volumes.volume_light` (source at `pos +
+/// source_offset`, box `volume_size` (each at least 8, 256 by default),
+/// radius its reach: source to farthest corner, + 1). None when off
+/// (`state`) or neither. In the editor a hidden light still lights, as in
+/// Python. Emissive decals and effects light nothing here yet.
+fn light_of(world: &World, row: usize) -> Option<LightRow> {
+    let kind = &*world.things.kind[row];
+    let volume = match kind {
+        "light" => false,
+        "lightvolume" => true,
+        _ => return None,
+    };
+    let props = &world.things.props[row];
+    let num = |k: &str, d: f64| match props.get(k) {
+        None => d,
+        Some(Value::Str(s)) => s.trim().parse().unwrap_or(d),
+        Some(v) => v.as_f64().unwrap_or(d),
+    };
+    let on = match props.get("state") {
+        None => true,
+        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(v) => v.truthy(),
+    };
+    if !on {
+        return None;
+    }
+    let colour = match props.get("colour").filter(|v| v.truthy()).and_then(Value::as_array) {
+        Some(a) if a.len() >= 3 => [0, 1, 2].map(|i| (a[i].as_f64().unwrap_or(255.0) / 255.0).clamp(0.0, 1.0)),
+        _ => [1.0; 3],
+    };
+    let vec3 = |k: &str, d: [f64; 3]| match props.get(k).and_then(Value::as_array) {
+        Some(a) if a.len() == 3 => {
+            let v: Vec<f64> = a.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
+            if v.len() == 3 { [v[0], v[1], v[2]] } else { d }
+        }
+        _ => d,
+    };
+    let p = world.things.pos[row];
+    let pos = [p.x, p.y, p.z];
+    let intensity = num("intensity", 1.0);
+    let (source, radius, half, falloff) = if volume {
+        let size = vec3("volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
+        let half = size.map(|v| v / 2.0);
+        let off = vec3("source_offset", [0.0; 3]);
+        let far: f64 = (0..3).map(|k| (half[k] + off[k].abs()).powi(2)).sum();
+        let falloff = match props.get("falloff").and_then(Value::as_str).map(|s| s.trim().to_lowercase()) {
+            Some(s) if s == "flat" => 2.0,
+            _ => 1.0,
+        };
+        ([0, 1, 2].map(|k| pos[k] + off[k]), far.sqrt() + 1.0, half, falloff)
+    } else {
+        (pos, num("radius", 512.0), [0.0; 3], 0.0)
+    };
+    // volume_light: a non-finite intensity is 1, a negative one 0.
+    let intensity = match (volume, intensity.is_finite()) {
+        (true, false) => 1.0,
+        (true, true) => intensity.max(0.0),
+        _ => intensity,
+    };
+    let f = |x: f64| x as f32;
+    Some([
+        f(source[0]), f(source[1]), f(source[2]), f(intensity),
+        f(colour[0]), f(colour[1]), f(colour[2]), f(radius),
+        f(pos[0]), f(pos[1]), f(pos[2]), 0.0,
+        f(half[0]), f(half[1]), f(half[2]), falloff,
+    ])
+}
+
 /// Whether the view filters in `mask` leave `it` out: its group, or (a
 /// brush of nothing but nodraw faces) Filter > Nodraw.
 fn hidden_by(mask: u32, it: &Item) -> bool {
@@ -725,12 +825,12 @@ fn empty_item() -> Item {
     }
 }
 
-fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3])) -> Item {
+fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: Option<crate::mapview::TextureOf>) -> Item {
     let mut it = empty_item();
     let (mut local, mut idx) = (Vec::new(), Vec::new());
-    if brush_mesh(rec, flags, &mut local, &mut idx) {
+    if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-        it.all_nodraw = it.tris.iter().all(|v| v[9] == crate::mapview::FACE_NODRAW);
+        it.all_nodraw = it.tris.iter().all(|v| v[crate::mapview::V_BITS] == crate::mapview::FACE_NODRAW);
         for v in &local {
             for a in 0..3 {
                 bounds.0[a] = bounds.0[a].min(v[a] as f64);
@@ -859,10 +959,19 @@ fn push_box(
                     col[0],
                     col[1],
                     col[2],
+                    crate::mapview::FACE_UNLIT,
+                    0.0,
+                    0.0,
                     0.0,
                 ]);
             }
-            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            // Counter-clockwise seen from outside, as the brushes are (back
+            // faces are culled): u x v is +axis, so a -axis side turns over.
+            if sign > 0.0 {
+                indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            } else {
+                indices.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+            }
         }
     }
 }

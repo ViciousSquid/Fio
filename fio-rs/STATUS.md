@@ -279,6 +279,37 @@ without embedding a developer machine's absolute checkout path.
   `[Layout] toolbar` (`right`, `top`, `bottom` or `float,x,y,v|h`), saved
   with the layout and on quit; Reset Layout puts it back on the right
   (`docks::ToolbarPlace`, unit-tested).
+* Textured worlds: the one renderer (editor 3D view and Play) draws brushes
+  as Classic's textured pass does (`textures.rs`, `mapview::brush_mesh`,
+  `gfx.rs`). Textures load from `assets/textures` (loose or `.fiopak`;
+  PNG, JPEG, WebP) once per name per session into one 512 x 512 RGBA
+  texture-array layer each, with mips, repeat wrap, trilinear and 16x
+  anisotropic filtering, so the world is one draw call; the array grows by
+  doubling (GPU copy) and each layer is uploaded once (CPU copy dropped).
+  A texture that does not load is white, as Python's fallback. UVs are
+  Python's: a box face's fixed cube coordinates (the X faces' Z-by-Y extent
+  quirk kept), an angled face's projection fitted to its own extent
+  (`uv_u`/`uv_v` or `render_uv_axes`), natural faces one repeat per texture
+  pixel size, then `textured.vert`'s turn about the face centre, scale and
+  shift: affine in the face coordinates, so worked out per vertex when the
+  mesh is built (the shader's result exactly). A brush that is not
+  `CLASS_TEXTURED` is its colour (`tint`, `colour`, 0.8 grey) on white, as
+  the lit pass draws it; caulk faces are not drawn; Glow brushes are their
+  glow colour; glass is left out until its pass is ported. Lighting is
+  `textured.frag`'s: `(0.1 + ambient) * base` plus each light in range,
+  `diff * colour * intensity * (1 - d / r)^2`; Light and LightVolume rows
+  (`scene::light_of`, journalled: repacked only when one changes; the first
+  128 in slot order, as the editor's light list), a volume lit from its
+  source with Python's box falloff (round / flat, 16-unit edge); then
+  distance fog (0.60..0.92 of 4096, colour (0.10, 0.10, 0.15), also the
+  clear colour) and the far plane at the view distance. Back faces are
+  culled (test: every brush and marker triangle winds counter-clockwise
+  from outside). The editor camera starts as Python's: exactly at the
+  player start facing its angle, level, 90 degree field of view, 0.1 near
+  plane. Compared with Python captures of conference_room and Office_1970s:
+  same framing, textures and light. Not yet: emissive decals and effect
+  lights, cookies, caustics, shadows, sky, models, map fog / ambient
+  settings, Display modes. Textures over 512 px are scaled down.
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c
@@ -323,8 +354,12 @@ without embedding a developer machine's absolute checkout path.
   removes by equality, Rust by identity. Inspector edits commit on drag end /
   focus loss (no live preview); typed property widgets (`PropertySpec`) not used.
 * Gaps (app, toward pixel parity with the Python editor; reference captures:
-  `diff/python/capture_editor.py`): no textures (hash colours), no Classic/HD_High
-  renderer (the 3D view is the viewer shader); 2D: entity icons, model
+  `diff/python/capture_editor.py`): Classic is started (textured brushes,
+  point lights and light volumes, fog; see "Textured worlds"); not yet its
+  sky, glass/water/fog passes, models, decals, shadows, translucent
+  triggers and clip brushes, the 3D overlay icons and wireframes, Solid Lit
+  / Wireframe modes; entity markers are still boxes, also in Play; no
+  HD_High; 2D: entity icons, model
   wireframes, labels, type labels, dashed pens, resize handles, curve wires,
   light volumes, I/O links not drawn (entities are square markers); no asset
   browser, tool strip, debug console or status-bar combos; egui fonts and

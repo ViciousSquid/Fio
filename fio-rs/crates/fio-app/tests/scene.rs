@@ -19,7 +19,7 @@ fn editor(map: &str) -> Editor {
 
 type Tri = Vec<u32>;
 
-fn key(t: &[[f32; 10]; 3]) -> Tri {
+fn key(t: &[fio_app::mapview::Vertex; 3]) -> Tri {
     t.iter().flatten().map(|f| f.to_bits()).collect()
 }
 
@@ -311,5 +311,34 @@ fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
         eprintln!("{map}: {tagged} nodraw triangles, {brushes} nodraw-only brushes hidden");
         assert!(s.set_filter_mask(0));
         assert!(s.filtered.is_empty());
+    }
+}
+
+/// The 3D view culls back faces, as Classic does: every triangle, brush
+/// face or entity marker, must turn counter-clockwise seen from outside.
+#[test]
+fn triangles_wind_counter_clockwise_from_outside() {
+    for map in ["conference_room.json", "DevTest.json", "Angled_Brush_Test.json", "Office_Floor.json"] {
+        let mut ed = editor(map);
+        let mut s = Scene::new();
+        s.sync(&mut ed.world, &ed.selection);
+        let (mut ccw, mut cw, mut ccw_u, mut cw_u) = (0, 0, 0, 0);
+        for t in s.triangles() {
+            let p = |i: usize| [t[i][0] as f64, t[i][1] as f64, t[i][2] as f64];
+            let (a, b, c) = (p(0), p(1), p(2));
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+            let d = n[0] * t[0][3] as f64 + n[1] * t[0][4] as f64 + n[2] * t[0][5] as f64;
+            let unlit = t[0][9] > 1.5;
+            match (d > 0.0, unlit) {
+                (true, false) => ccw += 1,
+                (false, false) => cw += 1,
+                (true, true) => ccw_u += 1,
+                (false, true) => cw_u += 1,
+            }
+        }
+        assert!(ccw > 0 && ccw_u > 0, "{map}");
+        assert_eq!((cw, cw_u), (0, 0), "{map}: clockwise brush / marker triangles");
     }
 }

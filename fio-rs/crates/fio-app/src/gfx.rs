@@ -19,26 +19,109 @@ pub const CLASSIC_BG: wgpu::Color = wgpu::Color {
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// egui samples user textures as Rgba8Unorm.
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Brush textures are sampled as stored (no sRGB decode), as Python's
+/// `GL_RGBA` textures are.
+const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// The 3D view's shader (flat colour, one directional light). `light.w`
-/// set drops nodraw faces (`FACE_NODRAW`): Play, or Filter > Nodraw off.
-/// A dropped face's vertices all land on one point, so it rasterises
-/// nothing; the mesh itself never changes.
+/// The 3D view's shader: Classic's `textured.frag` / `lit.frag`. A face is
+/// its texture (layer `layer` of the brush texture array) times its colour
+/// (white for a textured brush; an untextured one is its colour on the
+/// white layer); lit as Python lights it: `(0.1 + ambient) * base` plus, for
+/// each point light in range, `diff * colour * intensity * (1 - d / r)^2 *
+/// base`; then distance fog. Texels under 0.1 alpha are discarded.
+///
+/// Face bits: `FACE_NODRAW` faces are dropped when `cam.w` is set (Play, or
+/// Filter > Nodraw off), their vertices all landing on one point so they
+/// rasterise nothing and the mesh never changes; `FACE_UNLIT` (the entity
+/// markers) is the colour as it is.
 const SHADER: &str = r#"
-struct U { vp: mat4x4<f32>, light: vec4<f32> };
+struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
-struct VO { @builtin(position) pos: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec3<f32> };
+@group(1) @binding(0) var tex: texture_2d_array<f32>;
+@group(1) @binding(1) var samp: sampler;
+struct Lights { l: array<vec4<f32>, 512> };
+@group(2) @binding(0) var<uniform> lights: Lights;
+struct VO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) n: vec3<f32>,
+    @location(1) c: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) @interpolate(flat) layer: i32,
+    @location(4) @interpolate(flat) unlit: u32,
+    @location(5) wp: vec3<f32>,
+};
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
-              @location(3) bits: f32) -> VO {
-    var o: VO; o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c;
-    if (bits > 0.5 && u.light.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+              @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
+    var o: VO;
+    o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
+    o.layer = i32(layer + 0.5);
+    o.unlit = select(0u, 1u, bits > 1.5);
+    if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> {
-    let d = max(dot(normalize(i.n), normalize(u.light.xyz)), 0.0);
-    return vec4<f32>(i.c * (0.3 + 0.7 * d), 1.0);
+    let t = textureSample(tex, samp, i.uv, i.layer);
+    if (i.unlit == 1u) { return vec4<f32>(i.c, 1.0); }
+    if (t.a < 0.1) { discard; }
+    let base = t.rgb * i.c;
+    let norm = normalize(i.n);
+    var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
+    let count = i32(u.fog_col.w);
+    for (var k = 0; k < count; k++) {
+        let a = lights.l[4 * k];
+        let b = lights.l[4 * k + 1];
+        let shape = lights.l[4 * k + 3];
+        var to = a.xyz - i.wp;
+        var colour = b.rgb;
+        if (shape.w > 0.0) {
+            // A light volume (fioToLight, fioVolumeFalloff): lit from its
+            // source with no fall-off, as bright as the fragment's place
+            // in its box makes it (VOLUME_EDGE 16 past its faces).
+            let sd = length(to);
+            to = select(vec3<f32>(0.0, 0.001, 0.0), to * (0.001 / sd), sd > 0.0);
+            let off = i.wp - lights.l[4 * k + 2].xyz;
+            let h = max(shape.xyz, vec3<f32>(1.0));
+            let past = clamp((abs(off) - h) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
+            let inside = 1.0 - past * past * (3.0 - 2.0 * past);
+            var fall = inside.x * inside.y * inside.z;
+            if (shape.w < 1.5 && fall > 0.0) {
+                let p = min(abs(off) / h, vec3<f32>(1.0));
+                let left = clamp(1.0 - dot(p, p) / 3.0, 0.0, 1.0);
+                fall = fall * left * left;
+            }
+            colour = colour * fall;
+        }
+        let d2 = dot(to, to);
+        if (d2 < b.w * b.w) {
+            let d = sqrt(d2);
+            let diff = max(dot(norm, to / max(d, 1e-6)), 0.0);
+            var att = 1.0 - d / b.w;
+            att = att * att;
+            r += diff * colour * a.w * att * base;
+        }
+    }
+    var f = 0.0;
+    if (u.fog.w > 0.5) {
+        let d = length(i.wp - u.cam.xyz);
+        f = clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1e-4), 0.0, 1.0);
+        if (u.fog.z > 0.0) {
+            let e = u.fog.z * max(d - u.fog.x, 0.0);
+            f = max(f, clamp(1.0 - exp(-e * e), 0.0, 1.0));
+        }
+    }
+    return vec4<f32>(mix(r, u.fog_col.rgb, f), t.a);
 }
 "#;
+
+/// Lights the shader takes (`MAX_LIGHTS`).
+pub const MAX_LIGHTS: usize = 128;
+
+/// Classic's view-distance defaults (`engine/view_distance.py`): fog on,
+/// this colour (also the 3D view's clear colour, so geometry dissolves
+/// into the background), from 0.60 to 0.92 of the view distance (4096),
+/// no density, no ambient.
+pub const FOG_COLOUR: [f32; 3] = [0.10, 0.10, 0.15];
+pub const VIEW_DISTANCE: f32 = 4096.0;
 
 /// The 2D views: a grid computed per pixel, translucent silhouette fills
 /// and instanced segments (outlines; a == b gives a square marker),
@@ -346,12 +429,144 @@ pub struct Gfx {
     targets: [Option<Target>; 4],
     /// egui texture updates not yet applied (kept across a lost frame).
     pending: egui::TexturesDelta,
+    tex_layout: wgpu::BindGroupLayout,
+    textures: TexArray,
+    light_buf: wgpu::Buffer,
+    light_bind: wgpu::BindGroup,
+    /// `scene.lights_version` last packed, and how many lights that gave.
+    lights_seen: Option<u64>,
+    light_count: usize,
     pub far: f32,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
+}
+
+/// The brush textures on the GPU: one RGBA8 2D array, `textures::LAYER`
+/// square with a full mip chain, a layer per texture. It grows by doubling
+/// (old layers copied on the GPU); layers are uploaded once, as the
+/// texture table adds them, and their CPU copies dropped.
+pub struct TexArray {
+    tex: wgpu::Texture,
+    pub bind: wgpu::BindGroup,
+    capacity: u32,
+    sampler: wgpu::Sampler,
+}
+
+impl TexArray {
+    fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("textures"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        })
+    }
+
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: u32) -> TexArray {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("brush textures"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+        Self::with(device, layout, capacity, sampler)
+    }
+
+    fn with(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: u32, sampler: wgpu::Sampler) -> TexArray {
+        use fio_app::textures::{LAYER, MIPS};
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("brush textures"),
+            size: wgpu::Extent3d { width: LAYER, height: LAYER, depth_or_array_layers: capacity },
+            mip_level_count: MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: TEXTURE_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("textures"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
+        TexArray { tex, bind, capacity, sampler }
+    }
+
+    /// Upload the layers `t` added since the last call, growing first if
+    /// they do not fit. Returns the bytes uploaded.
+    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
+        use fio_app::textures::{LAYER, MIPS};
+        let need = t.layers.len() as u32;
+        if t.uploaded as u32 == need {
+            return 0;
+        }
+        if need > self.capacity {
+            let cap = need.next_power_of_two().min(fio_app::textures::MAX_LAYERS);
+            let grown = Self::with(device, layout, cap, self.sampler.clone());
+            let mut enc = device.create_command_encoder(&Default::default());
+            for mip in 0..MIPS {
+                let side = (LAYER >> mip).max(1);
+                enc.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: t.uploaded as u32 },
+                );
+            }
+            queue.submit([enc.finish()]);
+            *self = grown;
+        }
+        let mut bytes = 0;
+        for l in t.uploaded..need as usize {
+            for (mip, px) in t.layers[l].mips.iter().enumerate() {
+                let side = (LAYER >> mip).max(1);
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.tex,
+                        mip_level: mip as u32,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: l as u32 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    px,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
+                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                );
+                bytes += px.len();
+            }
+            // On the GPU now; the copy for a growth is made there too.
+            t.layers[l].mips = Vec::new();
+        }
+        t.uploaded = need as usize;
+        bytes
+    }
 }
 
 fn make_tex(
@@ -433,7 +648,7 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        for size in [80u64, 80, 80, 80] {
+        for size in [128u64, 80, 80, 80] {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -450,6 +665,34 @@ impl Gfx {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
+        // The 3D view also binds the brush textures (group 1).
+        let tex_layout = TexArray::layout(&device);
+        let textures = TexArray::new(&device, &tex_layout, 8);
+        // ... and the point lights (group 2).
+        let light_buf = buffer(&device, (MAX_LIGHTS * 64) as u64, wgpu::BufferUsages::UNIFORM);
+        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("lights"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let light_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lights"),
+            layout: &light_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: light_buf.as_entire_binding() }],
+        });
+        let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
+            immediate_size: 0,
+        });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -458,16 +701,16 @@ impl Gfx {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map"),
-            layout: Some(&layout),
+            layout: Some(&layout3d),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 40,
+                    array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &attrs,
                 })],
@@ -478,7 +721,9 @@ impl Gfx {
                 compilation_options: Default::default(),
                 targets: &[Some(SCENE_FORMAT.into())],
             }),
-            primitive: wgpu::PrimitiveState::default(), // no culling: robust to winding
+            // Back faces culled, as Classic culls them (renderer.py): from
+            // inside a marker box or a brush, its far side is not drawn.
+            primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
@@ -572,7 +817,14 @@ impl Gfx {
             overlay,
             targets: [None, None, None, None],
             pending: Default::default(),
-            far: 10000.0,
+            tex_layout,
+            textures,
+            light_buf,
+            light_bind,
+            lights_seen: None,
+            light_count: 0,
+            // Classic's far plane is the view distance (fog is full by then).
+            far: VIEW_DISTANCE,
             hide_nodraw: false,
             uploaded_last: 0,
             views_drawn_last: 0,
@@ -594,21 +846,26 @@ impl Gfx {
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
+        if let Some(t) = scene.textures.as_mut() {
+            n += self.textures.sync(d, q, &self.tex_layout, t);
+        }
+        // The lights, packed only when one changed: the first MAX_LIGHTS
+        // enabled ones in slot order (the editor's whole light list).
+        if self.lights_seen != Some(scene.lights_version) {
+            self.lights_seen = Some(scene.lights_version);
+            let packed: Vec<f32> = scene.lights.iter().flatten().take(MAX_LIGHTS).flatten().copied().collect();
+            self.light_count = packed.len() / 16;
+            if !packed.is_empty() {
+                q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&packed));
+                n += packed.len() * 4;
+            }
+        }
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
             n += self.segs[v].sync(d, q, &mut p.segs[v]);
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         self.uploaded_last += n;
-        if n == 0 {
-            return;
-        }
-        let (lo, hi) = scene.bounds;
-        let ext = (0..3)
-            .map(|k| (hi[k] - lo[k]).abs())
-            .filter(|e| e.is_finite())
-            .fold(1.0, f64::max);
-        self.far = (ext * 4.0).max(10000.0) as f32;
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`
@@ -674,8 +931,13 @@ impl Gfx {
                 ViewJob::D3(cam) => {
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let mut u = cam.view_proj(aspect, self.far).to_vec();
-                    u.extend([0.4, 0.8, 0.3, if self.hide_nodraw { 1.0 } else { 0.0 }]);
-                    (u, CLASSIC_BG)
+                    let [r, g, b] = FOG_COLOUR;
+                    u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
+                    u.extend([0.60 * VIEW_DISTANCE, 0.92 * VIEW_DISTANCE, 0.0, 1.0]);
+                    u.extend([r, g, b, self.light_count as f32]);
+                    u.extend([0.0, 0.0, 0.0, 0.0]);
+                    let clear = wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 };
+                    (u, clear)
                 }
                 ViewJob::D2 { u, pool, .. } => {
                     pool.hash(&mut h);
@@ -743,6 +1005,8 @@ impl Gfx {
                 ViewJob::D3(_) => {
                     if self.tris.len > 0 {
                         pass.set_pipeline(&self.pipeline);
+                        pass.set_bind_group(1, &self.textures.bind, &[]);
+                        pass.set_bind_group(2, &self.light_bind, &[]);
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         pass.draw(0..self.tris.len, 0..1);
                     }

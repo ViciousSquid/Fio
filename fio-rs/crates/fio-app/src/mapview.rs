@@ -8,8 +8,7 @@ use fio_world::store::brush_flags as bf;
 use fio_world::World;
 
 pub struct Mesh {
-    /// pos(3) normal(3) colour(3) face bits(1) per vertex.
-    pub vertices: Vec<[f32; 10]>,
+    pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub brushes_total: usize,
     pub brushes_drawn: usize,
@@ -43,31 +42,6 @@ pub fn player_start(world: &World) -> Option<[f64; 3]> {
     Some([p.x, p.y, p.z])
 }
 
-fn colour_for(tex: &str) -> [f32; 3] {
-    let stem = faces::texture_stem(tex);
-    if stem.is_empty() {
-        return [0.6, 0.6, 0.62];
-    }
-    let mut h: u32 = 2166136261;
-    for b in stem.bytes() {
-        h = (h ^ b as u32).wrapping_mul(16777619);
-    }
-    let hue = (h % 360) as f32 / 60.0;
-    let (s, v) = (0.45, 0.85);
-    let c = v * s;
-    let x = c * (1.0 - (hue % 2.0 - 1.0).abs());
-    let (r, g, b) = match hue as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = v - c;
-    [r + m, g + m, b + m]
-}
-
 /// Whether the 3D view draws this brush at all (tool, trigger, volume and
 /// hidden brushes are not drawn; curves have no mesh here yet).
 pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
@@ -75,20 +49,77 @@ pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
         || faces::is_clip(rec)
+        // Glass has its own pass in Python (the scene behind, refracted):
+        // not drawn until that is ported, rather than drawn opaque.
+        || rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glass")
         || brush::is_curve(rec))
 }
 
-/// Face bit (the last vertex float): the face's texture is nodraw. Drawn
-/// while editing, dropped in Play and by Filter > Nodraw, by the renderer
-/// (Python's `RUN_NODRAW`), so neither rewrites the mesh.
+/// A 3D vertex: position, normal, colour, face bits, texture UV, layer.
+pub type Vertex = [f32; 13];
+/// Vertex float holding the face bits.
+pub const V_BITS: usize = 9;
+/// Vertex float holding the texture layer (`textures::Textures`).
+pub const V_LAYER: usize = 12;
+
+/// Face bit: the face's texture is nodraw. Drawn while editing, dropped in
+/// Play and by Filter > Nodraw, by the renderer (Python's `RUN_NODRAW`), so
+/// neither rewrites the mesh.
 pub const FACE_NODRAW: f32 = 1.0;
 
-/// Append one brush's faces (fan-triangulated, texture-hashed colour) to
-/// `verts` / `indices`. Indices are relative to the start of `verts`.
-/// Nodraw faces are kept, tagged [`FACE_NODRAW`]; the other tool faces
-/// (clip, trigger, gravity) are left out. Returns whether any face was
-/// emitted.
-pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 10]>, indices: &mut Vec<u32>) -> bool {
+/// Face bit: drawn in its colour, unlit (the entity markers).
+pub const FACE_UNLIT: f32 = 2.0;
+
+/// A face texture's layer and source pixel size (`_texture_pixel_size`).
+pub type TextureOf<'a> = &'a mut dyn FnMut(&str) -> (u32, (u32, u32));
+
+/// Python's pixel size for a texture that did not load.
+pub const UNLOADED_SIZE: (u32, u32) = (128, 128);
+
+/// `normalize_color(rgb, default)`: 0-255 or 0-1 components.
+fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
+    let a = match v.and_then(fio_json::Value::as_array) {
+        Some(a) if a.len() >= 3 => a,
+        _ => return [0.8, 0.8, 0.8],
+    };
+    let c = |i: usize| {
+        let x = a[i].as_f64().unwrap_or(0.0) as f32;
+        if x > 1.0 { x / 255.0 } else { x }
+    };
+    [c(0), c(1), c(2)]
+}
+
+/// One face corner's texture coordinate: the face-space base `(bu, bv)`
+/// (0..1 across the face) turned by `angle` about the face centre, then
+/// scaled and shifted, as `textured.vert` does. Affine in the base, so
+/// working it out per vertex is the shader's interpolation exactly. `v` is
+/// flipped: Python uploads images bottom row first.
+fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f32; 2] {
+    let (s, c) = angle.sin_cos();
+    let (x, y) = (bu - 0.5, bv - 0.5);
+    let (rx, ry) = (x * c - y * s, x * s + y * c);
+    let u = (rx + 0.5) * scale.0 + shift.0;
+    let v = (ry + 0.5) * scale.1 + shift.1;
+    [u as f32, (1.0 - v) as f32]
+}
+
+/// Append one brush's faces to `verts` / `indices` (relative to the start
+/// of `verts`), as the Classic renderer draws them: a textured brush
+/// (`CLASS_TEXTURED`) samples each face's texture in white, any other in
+/// its colour (`tint`, else `colour`, else 0.8 grey) on the white layer.
+/// UVs follow Python: a box face's fixed cube coordinates, an angled face's
+/// projection fitted to its own extent; natural faces repeat once per
+/// texture pixel size. Caulk faces are left out; nodraw faces are kept,
+/// tagged [`FACE_NODRAW`]; the other tool faces (clip, trigger, gravity)
+/// are left out. Without `tex` every face is on layer 0 at Python's
+/// unloaded size. Returns whether any face was emitted.
+pub fn brush_mesh(
+    rec: &fio_json::Map,
+    flags: u16,
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    mut tex: Option<TextureOf>,
+) -> bool {
     if !brush_drawn(rec, flags) {
         return false;
     }
@@ -96,26 +127,117 @@ pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 10]>, i
     if !shape.is_valid() {
         return false;
     }
+    let convex = brush::brush_has_geometry(rec);
+    let tint = rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour"));
+    // A glowing Glow brush (`CLASS_GLOW`): the lit pass in its colour plus
+    // `min(colour * glow_intensity, 10)`, which saturates: drawn unlit in
+    // that sum, clamped.
+    let glow = rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glow")
+        && !rec.get("glow_off").is_some_and(fio_json::Value::truthy);
+    let textured = !glow && faces::is_textured(rec);
+    let mut col = if textured { [1.0; 3] } else { normalize_color(tint) };
+    if glow {
+        let base = match tint.and_then(fio_json::Value::as_array) {
+            Some(a) if a.len() >= 3 => normalize_color(tint),
+            _ => [1.0; 3],
+        };
+        let k = match rec.get("glow_intensity") {
+            Some(fio_json::Value::Str(s)) => s.trim().parse().unwrap_or(10.0),
+            Some(v) => v.as_f64().unwrap_or(10.0),
+            None => 10.0,
+        } as f32;
+        col = [0, 1, 2].map(|i| (0.1 * col[i] + (base[i] * k).min(10.0)).clamp(0.0, 1.0));
+    }
+    let vec = |k: &str| match rec.get(k) {
+        Some(fio_json::Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0)),
+        _ => [0.0; 3],
+    };
+    let (pos, size) = (vec("pos"), vec("size"));
     let mut drawn = false;
     for face in shape.faces() {
-        let tex = face.texture_str().unwrap_or("");
-        let nodraw = !tex.is_empty() && faces::is_nodraw_texture(tex);
-        if !tex.is_empty() && !nodraw && faces::is_tool_texture(tex) {
-            continue;
-        }
-        let bits = if nodraw { FACE_NODRAW } else { 0.0 };
         if face.indices.len() < 3 {
             continue;
         }
-        let col = colour_for(tex);
+        let mat = if convex {
+            faces::plane_material(rec, face.record)
+        } else {
+            faces::box_material(rec, face.tag_str().unwrap_or(""))
+        };
+        let name = mat.texture.as_str();
+        let stem = faces::texture_stem(name);
+        if stem == "caulk" {
+            continue;
+        }
+        let nodraw = faces::is_nodraw_texture(name);
+        if !nodraw && faces::is_tool_texture(name) {
+            continue;
+        }
+        let bits = if nodraw {
+            FACE_NODRAW
+        } else if glow {
+            FACE_UNLIT
+        } else {
+            0.0
+        };
+        let (layer, px) = match (&mut tex, textured) {
+            (Some(f), true) => f(name),
+            _ => (0, UNLOADED_SIZE),
+        };
+        let px = (px.0.max(1) as f64, px.1.max(1) as f64);
+        let pts: Vec<fio_math::DVec3> = face.indices.iter().map(|&i| shape.mesh.verts[i as usize]).collect();
+        // Face-space base coordinates and the natural repeats.
+        let (base, extent): (Vec<(f64, f64)>, (f64, f64)) = if convex {
+            let (ua, va) = face.uv_axes.unwrap_or_else(|| fio_geometry::planes::render_uv_axes(face.normal));
+            let d = |p: &fio_math::DVec3, a: &fio_math::DVec3| p.x * a.x + p.y * a.y + p.z * a.z;
+            let us: Vec<f64> = pts.iter().map(|p| d(p, &ua)).collect();
+            let vs: Vec<f64> = pts.iter().map(|p| d(p, &va)).collect();
+            let lo = |v: &[f64]| v.iter().cloned().fold(f64::INFINITY, f64::min);
+            let hi = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let (u0, v0) = (lo(&us), lo(&vs));
+            let (eu, ev) = ((hi(&us) - u0).max(1e-6), (hi(&vs) - v0).max(1e-6));
+            (us.iter().zip(&vs).map(|(u, v)| ((u - u0) / eu, (v - v0) / ev)).collect(), (eu, ev))
+        } else {
+            let local = |p: &fio_math::DVec3, k: usize| {
+                let c = [p.x, p.y, p.z][k];
+                if size[k] != 0.0 { (c - pos[k]) / size[k] } else { 0.0 }
+            };
+            let tag = face.tag_str().unwrap_or("");
+            let base = pts
+                .iter()
+                .map(|p| {
+                    let (x, y, z) = (local(p, 0), local(p, 1), local(p, 2));
+                    match tag {
+                        "south" | "north" => (x + 0.5, y + 0.5),
+                        "west" | "east" => (y + 0.5, 0.5 - z),
+                        _ => (x + 0.5, 0.5 - z),
+                    }
+                })
+                .collect();
+            // Python's extents: Z by Y on the X faces (u runs along Y).
+            let extent = match tag {
+                "south" | "north" => (size[0], size[1]),
+                "west" | "east" => (size[2], size[1]),
+                _ => (size[0], size[2]),
+            };
+            (base, extent)
+        };
+        let scale = if mat.natural {
+            (extent.0 / px.0, extent.1 / px.1)
+        } else {
+            mat.uv_scale.unwrap_or((1.0, 1.0))
+        };
+        let angle = mat.uv_angle.to_radians();
         let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
-        let base = verts.len() as u32;
-        for &i in face.indices {
-            let p = shape.mesh.verts[i as usize];
-            verts.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits]);
+        let first = verts.len() as u32;
+        for (p, &(bu, bv)) in pts.iter().zip(&base) {
+            let uv = face_uv(bu, bv, angle, scale, mat.uv_shift);
+            verts.push([
+                p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits, uv[0], uv[1],
+                layer as f32,
+            ]);
         }
         for t in 1..face.indices.len() as u32 - 1 {
-            indices.extend([base, base + t, base + t + 1]);
+            indices.extend([first, first + t, first + t + 1]);
         }
         drawn = true;
     }
@@ -131,7 +253,7 @@ pub fn build_mesh(world: &World) -> Mesh {
         bounds: ([f64::MAX; 3], [f64::MIN; 3]),
     };
     for (row, rec) in world.brushes.records.iter().enumerate() {
-        if brush_mesh(rec, world.brushes.flags[row], &mut m.vertices, &mut m.indices) {
+        if brush_mesh(rec, world.brushes.flags[row], &mut m.vertices, &mut m.indices, None) {
             m.brushes_drawn += 1;
         }
     }

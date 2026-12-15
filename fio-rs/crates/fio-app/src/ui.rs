@@ -426,7 +426,10 @@ impl App {
     }
 
     fn after_load(&mut self) {
+        // The texture table (and the GPU layers it journals) outlives a map.
+        let textures = self.scene.textures.take();
         self.scene = fio_app::scene::Scene::new();
+        self.scene.textures = textures;
         self.ui.filtered_seen = None;
         self.sync_scene();
         let (cam, speed) = start_camera(&self.ed, &self.scene);
