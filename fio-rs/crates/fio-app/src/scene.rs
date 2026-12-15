@@ -29,8 +29,8 @@ pub const SELECTED: [f32; 3] = [1.0, 0.55, 0.1];
 /// The Python 2D view's highlighted pen (`QColor(255, 255, 0)`, width 2).
 pub const SELECTED_2D: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 
-/// 3D: position, normal, colour.
-pub type Vertex = [f32; 9];
+/// 3D: position, normal, colour, face bits (`mapview::FACE_NODRAW`).
+pub type Vertex = [f32; 10];
 /// 2D fill vertex: view-axis position, RGBA (straight alpha).
 pub type Fill = [f32; 6];
 /// 2D segment instance: a (view axes), b, RGBA, width in pixels. A segment
@@ -169,6 +169,9 @@ struct Item {
     group: u8,
     /// Left out by the view filters: its spans hold nothing.
     filtered: bool,
+    /// A brush whose drawn faces are all nodraw: Filter > Nodraw hides it
+    /// everywhere (it has nothing else to show).
+    all_nodraw: bool,
     /// Untinted derived data.
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
@@ -191,7 +194,7 @@ pub struct Pools {
 impl Pools {
     fn new() -> Self {
         Pools {
-            tris: Pool::new([0.0; 9]),
+            tris: Pool::new([0.0; 10]),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -376,7 +379,7 @@ impl Scene {
         for (brush, table) in [(true, &mut self.brushes), (false, &mut self.things)] {
             for (slot, it) in table.iter_mut().enumerate() {
                 let Some(it) = it else { continue };
-                let f = crate::filters::hides(mask, it.group);
+                let f = hidden_by(mask, it);
                 if f == it.filtered {
                     continue;
                 }
@@ -598,7 +601,7 @@ impl Scene {
             fresh
         };
         it.selected = self.selected.contains(&obj);
-        it.filtered = crate::filters::hides(self.filter_mask, it.group);
+        it.filtered = hidden_by(self.filter_mask, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
         let (table, i) = self.table(k);
@@ -701,12 +704,20 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
     }
 }
 
+/// Whether the view filters in `mask` leave `it` out: its group, or (a
+/// brush of nothing but nodraw faces) Filter > Nodraw.
+fn hidden_by(mask: u32, it: &Item) -> bool {
+    use crate::filters::{group, hides};
+    hides(mask, it.group) || (it.all_nodraw && hides(mask, group::NODRAW))
+}
+
 fn empty_item() -> Item {
     Item {
         gen: 0,
         selected: false,
         group: 0,
         filtered: false,
+        all_nodraw: false,
         tris: Vec::new(),
         fill: Default::default(),
         segs: Default::default(),
@@ -719,6 +730,7 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3])) -> Ite
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     if brush_mesh(rec, flags, &mut local, &mut idx) {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
+        it.all_nodraw = it.tris.iter().all(|v| v[9] == crate::mapview::FACE_NODRAW);
         for v in &local {
             for a in 0..3 {
                 bounds.0[a] = bounds.0[a].min(v[a] as f64);
@@ -847,6 +859,7 @@ fn push_box(
                     col[0],
                     col[1],
                     col[2],
+                    0.0,
                 ]);
             }
             indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);

@@ -19,7 +19,7 @@ fn editor(map: &str) -> Editor {
 
 type Tri = Vec<u32>;
 
-fn key(t: &[[f32; 9]; 3]) -> Tri {
+fn key(t: &[[f32; 10]; 3]) -> Tri {
     t.iter().flatten().map(|f| f.to_bits()).collect()
 }
 
@@ -279,4 +279,37 @@ fn picking_skips_filtered_objects() {
     assert!(hits.iter().all(|o| !ed.view_hidden.contains(o)));
     let all = pick::objects_in_rect_indexed(&ed.world, &mut idx, ViewKind::Top, [-1e6, -1e6], [1e6, 1e6], false, |_| false);
     assert_eq!(all.len(), hits.len() + ed.view_hidden.len());
+}
+
+#[test]
+fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
+    use fio_app::filters::group;
+    use fio_app::mapview::FACE_NODRAW;
+    for map in ["_SHOWCASE.json", "MonsterTest.json"] {
+        let mut ed = editor(map);
+        let mut s = Scene::new();
+        s.sync(&mut ed.world, &ed.selection);
+        // Nodraw faces are in the mesh while editing, tagged for the
+        // renderer to drop; every other face is untagged.
+        let tris = s.triangles();
+        let tagged = tris.iter().filter(|t| t.iter().all(|v| v[9] == FACE_NODRAW)).count();
+        assert!(tagged > 0, "{map}: nodraw faces drawn while editing");
+        assert!(tris.iter().all(|t| t.iter().all(|v| v[9] == t[0][9])), "{map}: one tag per face");
+
+        // Filter > Nodraw off: no geometry is re-solved; only brushes with
+        // nothing but nodraw faces leave the scene (and picking), and the
+        // walls with a few nodraw faces stay.
+        let rebuilt = s.rebuilt_total;
+        assert!(s.set_filter_mask(1 << group::NODRAW));
+        s.sync(&mut ed.world, &ed.selection);
+        assert_eq!(s.rebuilt_total, rebuilt, "{map}: nothing re-solved");
+        let only_nodraw = (0..ed.world.brushes.len())
+            .filter(|&r| fio_geometry::faces::solid_tool_kind(&ed.world.brushes.records[r]) == Some("nodraw"))
+            .count();
+        let brushes = s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count();
+        assert!(brushes <= only_nodraw, "{map}: {brushes} > {only_nodraw}");
+        eprintln!("{map}: {tagged} nodraw triangles, {brushes} nodraw-only brushes hidden");
+        assert!(s.set_filter_mask(0));
+        assert!(s.filtered.is_empty());
+    }
 }

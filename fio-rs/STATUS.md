@@ -176,7 +176,7 @@ without embedding a developer machine's absolute checkout path.
 
 ## fio-app map viewer (verified)
 
-* `fio-app` loads a shipped map via `fio_world::load::load_map` (core registry + shipped plugins) into the authoritative `World`, solves each brush with `fio_geometry::brush::get_shape`, and fan-triangulates face rings into one vertex/index buffer (pos, normal, hash-of-texture colour; no real textures). Skipped: hidden/disabled/trigger/water/fog/gravity/clip/nodraw brushes, tool-texture faces, curves/patches (not drawn yet).
+* `fio-app` loads a shipped map via `fio_world::load::load_map` (core registry + shipped plugins) into the authoritative `World`, solves each brush with `fio_geometry::brush::get_shape`, and fan-triangulates face rings into one vertex/index buffer (pos, normal, hash-of-texture colour; no real textures). Skipped: hidden/disabled/trigger/water/fog/gravity/clip brushes, clip/trigger/gravity faces (nodraw faces are kept, tagged, and dropped by the renderer in Play), curves/patches (not drawn yet).
 * Perspective camera (60 deg, Y up), Depth32Float depth buffer, one directional light plus ambient, no back-face culling. WASD + Space/Shift move, mouse-look after left click, Esc releases the cursor. Resize recreates the depth buffer. Camera starts at the first PlayerStart, else from map bounds.
 * Run from `fio-rs/`: `cargo run -p fio-app -- [--map ../maps/X.json] [--frames N]` (default `../maps/Simple_Map_Test.json`). With `--frames`, the last frame is read back and colour stats are printed.
 * Results: `Simple_Map_Test.json`: 9 brushes (8 drawn), 3 things, 192 vertices, 288 indices; readback 6 unique colours, 89.5% of pixels differ from the corner pixel. `Office_1970s.json`: 9406 brushes (9185 drawn), 220440 vertices, 330660 indices; 32 colours, 54.6%.
@@ -226,7 +226,7 @@ without embedding a developer machine's absolute checkout path.
   native arrangement; Python's Qt `state` is left alone); restored at start
   (8 dock tests, incl. the ini round trip).
 * Filter menu (`fio_app::filters`, as `engine/view_filters.py`): the 18
-  GtkRadiant-style groups, ticked while shown, and Show All. A group is
+  GtkRadiant-style groups (plus two of the native editor's own, below), ticked while shown, and Show All. A group is
   derived once per object per edit (brushes from the `_brush_class_bits`
   precedence, entities from `class_of` + `class_bits`); the scene item
   caches it, so a filter change only re-tests cached groups and rewrites
@@ -238,12 +238,20 @@ without embedding a developer machine's absolute checkout path.
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
   in all 38 maps (30k+ objects) matches Python's. Not yet: the Terrain
   group (no terrain in the editor yet), visgroups and the cordon.
-  One group is the native editor's own (asked for by the owner): **Tool
-  brushes**, after World brushes. These are the brushes with nodraw, clip,
-  trigger or GUI on any face that would otherwise be world brushes; a
-  trigger, mover, water, glass or fog brush keeps its own group. Python has
-  no such group, so the oracle test counts them as world.
-  Office_1970s: 146 filtered, nothing re-derived.
+  Two filters are the native editor's own (asked for by the owner), after
+  World brushes. **Tool brushes**: would-be world brushes with clip,
+  trigger or GUI on any face, or nodraw on every face; a trigger, mover,
+  water, glass or fog brush keeps its own group. Python has no such group,
+  so the oracle test counts them as world. **Nodraw**, a face filter: off,
+  the 3D view drops every nodraw face whatever brush it is on, and a brush
+  with nothing but nodraw faces is hidden in every view and from picking.
+  The renderer does it as Python's does (`RUN_NODRAW`): nodraw faces are in
+  the one brush mesh, tagged per vertex (`mapview::FACE_NODRAW`), drawn
+  while editing and dropped by a uniform in Play or when the filter is off,
+  so neither rewrites the mesh. (Before this the 3D view left nodraw faces
+  out while editing, which Python does not.) Checked on a test room
+  (nodraw walls with a Dev top): the faces go and come back pixel-identical;
+  Play shows only the tops. Scene test over _SHOWCASE and MonsterTest.
 * Select > Select Touching / Inside / Partial Tall / Complete Tall
   (`fio_editor::area`, Radiant's area selections as
   `component_edit.select_*`): the one selected brush is the region (its

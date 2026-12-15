@@ -8,8 +8,8 @@ use fio_world::store::brush_flags as bf;
 use fio_world::World;
 
 pub struct Mesh {
-    /// pos(3) normal(3) colour(3) per vertex.
-    pub vertices: Vec<[f32; 9]>,
+    /// pos(3) normal(3) colour(3) face bits(1) per vertex.
+    pub vertices: Vec<[f32; 10]>,
     pub indices: Vec<u32>,
     pub brushes_total: usize,
     pub brushes_drawn: usize,
@@ -75,14 +75,20 @@ pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
         || kinds::is_water_or_fog(rec)
         || kinds::is_gravity_volume(rec)
         || faces::is_clip(rec)
-        || faces::solid_tool_kind(rec).is_some()
         || brush::is_curve(rec))
 }
 
+/// Face bit (the last vertex float): the face's texture is nodraw. Drawn
+/// while editing, dropped in Play and by Filter > Nodraw, by the renderer
+/// (Python's `RUN_NODRAW`), so neither rewrites the mesh.
+pub const FACE_NODRAW: f32 = 1.0;
+
 /// Append one brush's faces (fan-triangulated, texture-hashed colour) to
 /// `verts` / `indices`. Indices are relative to the start of `verts`.
-/// Returns whether any face was emitted.
-pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 9]>, indices: &mut Vec<u32>) -> bool {
+/// Nodraw faces are kept, tagged [`FACE_NODRAW`]; the other tool faces
+/// (clip, trigger, gravity) are left out. Returns whether any face was
+/// emitted.
+pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 10]>, indices: &mut Vec<u32>) -> bool {
     if !brush_drawn(rec, flags) {
         return false;
     }
@@ -93,9 +99,11 @@ pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 9]>, in
     let mut drawn = false;
     for face in shape.faces() {
         let tex = face.texture_str().unwrap_or("");
-        if !tex.is_empty() && faces::is_tool_texture(tex) {
+        let nodraw = !tex.is_empty() && faces::is_nodraw_texture(tex);
+        if !tex.is_empty() && !nodraw && faces::is_tool_texture(tex) {
             continue;
         }
+        let bits = if nodraw { FACE_NODRAW } else { 0.0 };
         if face.indices.len() < 3 {
             continue;
         }
@@ -104,7 +112,7 @@ pub fn brush_mesh(rec: &fio_json::Map, flags: u16, verts: &mut Vec<[f32; 9]>, in
         let base = verts.len() as u32;
         for &i in face.indices {
             let p = shape.mesh.verts[i as usize];
-            verts.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2]]);
+            verts.push([p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits]);
         }
         for t in 1..face.indices.len() as u32 - 1 {
             indices.extend([base, base + t, base + t + 1]);

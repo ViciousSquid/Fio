@@ -12,8 +12,8 @@ fn groups_match_the_oracle_for_every_map() {
     let text = std::fs::read(format!("{root}/diff/fixtures/filters/groups.json")).unwrap();
     let fixture = fio_json::parse_bytes(&text).unwrap();
     let keys: Vec<&str> = fixture.get("keys").unwrap().as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
-    // Python's groups, and the native editor's own Tool brushes.
-    assert_eq!(keys, FILTERS.iter().map(|f| f.0).filter(|k| *k != "tools").collect::<Vec<_>>());
+    // Python's groups, and the native editor's own Tool brushes and Nodraw.
+    assert_eq!(keys, FILTERS.iter().map(|f| f.0).filter(|k| !["tools", "nodraw"].contains(k)).collect::<Vec<_>>());
     let registry = fio_editor::default_registry(None);
     let mut checked = 0;
     for (name, want) in fixture.get("maps").unwrap().as_object().unwrap().iter() {

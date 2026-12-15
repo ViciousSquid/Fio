@@ -147,6 +147,14 @@ impl App {
         // The view filters apply while editing; Play shows the world as it is.
         let mask = if self.playing() { 0 } else { self.ui.view_filters.mask() };
         self.scene.set_filter_mask(mask);
+        // Nodraw faces are drawn while editing and dropped in Play, as
+        // Python's renderer does, or by Filter > Nodraw: a uniform, so the
+        // mesh is not rewritten either way.
+        let hide_nodraw =
+            self.playing() || !self.ui.view_filters.shows(fio_app::filters::group::NODRAW);
+        if let Some(g) = self.gfx.as_mut() {
+            g.hide_nodraw = hide_nodraw;
+        }
         self.scene.sync(&mut self.ed.world, &self.ed.selection);
         // Picking leaves out what the filters hide: copied when that changes.
         if self.ui.filtered_seen != Some(self.scene.filtered_version) {

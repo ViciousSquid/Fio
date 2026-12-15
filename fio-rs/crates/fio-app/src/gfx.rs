@@ -20,13 +20,19 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// egui samples user textures as Rgba8Unorm.
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-/// The 3D view's shader (flat colour, one directional light).
+/// The 3D view's shader (flat colour, one directional light). `light.w`
+/// set drops nodraw faces (`FACE_NODRAW`): Play, or Filter > Nodraw off.
+/// A dropped face's vertices all land on one point, so it rasterises
+/// nothing; the mesh itself never changes.
 const SHADER: &str = r#"
 struct U { vp: mat4x4<f32>, light: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 struct VO { @builtin(position) pos: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec3<f32> };
-@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>) -> VO {
-    var o: VO; o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; return o;
+@vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
+              @location(3) bits: f32) -> VO {
+    var o: VO; o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c;
+    if (bits > 0.5 && u.light.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+    return o;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> {
     let d = max(dot(normalize(i.n), normalize(u.light.xyz)), 0.0);
@@ -341,6 +347,8 @@ pub struct Gfx {
     /// egui texture updates not yet applied (kept across a lost frame).
     pending: egui::TexturesDelta,
     pub far: f32,
+    /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
+    pub hide_nodraw: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
@@ -450,7 +458,7 @@ impl Gfx {
             label: Some("2d"),
             source: wgpu::ShaderSource::Wgsl(SHADER_2D.into()),
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map"),
             layout: Some(&layout),
@@ -459,7 +467,7 @@ impl Gfx {
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 36,
+                    array_stride: 40,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &attrs,
                 })],
@@ -565,6 +573,7 @@ impl Gfx {
             targets: [None, None, None, None],
             pending: Default::default(),
             far: 10000.0,
+            hide_nodraw: false,
             uploaded_last: 0,
             views_drawn_last: 0,
         }
@@ -665,7 +674,7 @@ impl Gfx {
                 ViewJob::D3(cam) => {
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let mut u = cam.view_proj(aspect, self.far).to_vec();
-                    u.extend([0.4, 0.8, 0.3, 0.0]);
+                    u.extend([0.4, 0.8, 0.3, if self.hide_nodraw { 1.0 } else { 0.0 }]);
                     (u, CLASSIC_BG)
                 }
                 ViewJob::D2 { u, pool, .. } => {

@@ -7,10 +7,17 @@
 //! view, the 2D views and picking, without touching the map. Filters apply
 //! while editing only; Play shows the world as it is.
 //!
-//! One group is the native editor's own, not Python's: **Tool brushes**
-//! ([`group::TOOLS`]), the brushes with a tool texture (nodraw, clip,
-//! trigger or GUI) on any face that would otherwise be world brushes. A
-//! trigger, mover, water, glass or fog brush stays in its own group.
+//! Two filters are the native editor's own, not Python's:
+//!
+//! * **Tool brushes** ([`group::TOOLS`]): would-be world brushes with clip,
+//!   trigger or GUI on any face, or nodraw on every face. A trigger, mover,
+//!   water, glass or fog brush stays in its own group.
+//! * **Nodraw** ([`group::NODRAW`]): a face filter. Off, the 3D view drops
+//!   every nodraw face, whatever brush it is on; the renderer does it from
+//!   the face's bit (`mapview::FACE_NODRAW`), as Python's renderer drops
+//!   nodraw faces in Play, so the mesh is not rebuilt. A brush with nothing
+//!   but nodraw faces then has nothing left to show and is hidden in every
+//!   view and from picking.
 //!
 //! A group is derived once per object per edit (when its scene item is
 //! re-derived); a filter change only re-tests the cached groups against the
@@ -21,10 +28,11 @@ use fio_json::{Map, Value};
 use fio_sim::entity_rows::{ClassFacts, ENT_EDITOR_MODEL, ENT_EFFECT, ENT_HAS_MODEL, ENT_LIGHT, ENT_MONSTER, ENT_PATH_NODE, ENT_PORTAL, ENT_PROP};
 
 /// `(key, menu label)` in menu order (`view_filters.FILTERS`, plus
-/// [`group::TOOLS`] after World brushes).
-pub const FILTERS: [(&str, &str); 19] = [
+/// [`group::TOOLS`] and [`group::NODRAW`] after World brushes).
+pub const FILTERS: [(&str, &str); 20] = [
     ("world", "World brushes"),
     ("tools", "Tool brushes"),
+    ("nodraw", "Nodraw"),
     ("movers", "Movers & doors"),
     ("triggers", "Triggers"),
     ("gravity", "Gravity volumes"),
@@ -49,23 +57,28 @@ pub mod group {
     pub const WORLD: u8 = 0;
     /// The native editor's own: world brushes with a tool texture.
     pub const TOOLS: u8 = 1;
-    pub const MOVERS: u8 = 2;
-    pub const TRIGGERS: u8 = 3;
-    pub const GRAVITY: u8 = 4;
-    pub const WATER: u8 = 5;
-    pub const GLASS: u8 = 6;
-    pub const FOG: u8 = 7;
-    pub const TERRAIN: u8 = 8;
-    pub const LIGHTS: u8 = 9;
-    pub const PATHNODES: u8 = 10;
-    pub const MONSTERS: u8 = 11;
-    pub const PROPS: u8 = 12;
-    pub const EFFECTS: u8 = 13;
-    pub const PORTALS: u8 = 14;
-    pub const LOGIC: u8 = 15;
-    pub const SOUNDS: u8 = 16;
-    pub const PLAYER: u8 = 17;
-    pub const ENTITIES: u8 = 18;
+    /// The native editor's own, and a face filter: no object is in it.
+    /// Off, the 3D view drops every nodraw face (the renderer's
+    /// `FACE_NODRAW`), and a brush with nothing but nodraw faces is hidden
+    /// everywhere.
+    pub const NODRAW: u8 = 2;
+    pub const MOVERS: u8 = 3;
+    pub const TRIGGERS: u8 = 4;
+    pub const GRAVITY: u8 = 5;
+    pub const WATER: u8 = 6;
+    pub const GLASS: u8 = 7;
+    pub const FOG: u8 = 8;
+    pub const TERRAIN: u8 = 9;
+    pub const LIGHTS: u8 = 10;
+    pub const PATHNODES: u8 = 11;
+    pub const MONSTERS: u8 = 12;
+    pub const PROPS: u8 = 13;
+    pub const EFFECTS: u8 = 14;
+    pub const PORTALS: u8 = 15;
+    pub const LOGIC: u8 = 16;
+    pub const SOUNDS: u8 = 17;
+    pub const PLAYER: u8 = 18;
+    pub const ENTITIES: u8 = 19;
 }
 
 /// The index of filter `key`.
@@ -128,14 +141,18 @@ pub fn brush_group(rec: &Map) -> u8 {
     }
 }
 
-/// The tool textures the Tool brushes group looks for (by file stem).
-const TOOL_STEMS: [&str; 4] = ["nodraw", "clip", "trigger", "gui"];
+/// The tool textures that make a brush a tool brush on any face (by file
+/// stem). Nodraw counts only on every face: a wall with a few nodraw faces
+/// is a wall, and Filter > Nodraw hides those faces.
+const TOOL_STEMS: [&str; 3] = ["clip", "trigger", "gui"];
 
-/// Whether any face of `rec` carries nodraw, clip, trigger or GUI.
+/// Whether `rec` is a tool brush: clip, trigger or GUI on any face, or
+/// nodraw on every face.
 pub fn has_tool_texture(rec: &Map) -> bool {
-    fio_geometry::faces::face_textures(rec)
-        .iter()
-        .any(|t| TOOL_STEMS.contains(&fio_geometry::faces::texture_stem(t).as_str()))
+    let faces = fio_geometry::faces::face_textures(rec);
+    let stems: Vec<String> = faces.iter().map(|t| fio_geometry::faces::texture_stem(t)).collect();
+    stems.iter().any(|s| TOOL_STEMS.contains(&s.as_str()))
+        || fio_geometry::faces::solid_tool_kind(rec) == Some("nodraw")
 }
 
 /// `entity_group(thing)`, from its class and `_entity_class_bits`.
@@ -247,8 +264,14 @@ mod tests {
         // A glowing trigger is no trigger (the chain stops at Glow).
         assert_eq!(g(r#"{"shader": "Glow", "is_trigger": true}"#), WORLD);
         assert_eq!(g(r#"{"shader": "Glow", "glow_off": true, "is_trigger": true}"#), TRIGGERS);
-        // Tool brushes: a tool texture on any face of a would-be world brush.
-        assert_eq!(g(r#"{"textures": {"north": "tools/nodraw.jpg", "south": "Dev/256.jpg"}}"#), TOOLS);
+        // Tool brushes: clip, trigger or GUI on any face of a would-be
+        // world brush; nodraw only on every face (Filter > Nodraw hides the
+        // faces of the rest).
+        assert_eq!(g(r#"{"textures": {"north": "tools/nodraw.jpg", "south": "Dev/256.jpg"}}"#), WORLD);
+        let all_nodraw = ["north", "south", "east", "west", "top", "down"]
+            .map(|f| format!(r#""{f}": "tools/nodraw.jpg""#))
+            .join(", ");
+        assert_eq!(g(&format!(r#"{{"textures": {{{all_nodraw}}}}}"#)), TOOLS);
         assert_eq!(g(r#"{"textures": {"top": "tools/clip.jpg"}}"#), TOOLS);
         assert_eq!(g(r#"{"textures": {"east": "tools/gui.png"}}"#), TOOLS);
         assert_eq!(g(r#"{"textures": {"east": "tools/trigger.jpg"}}"#), TOOLS);
