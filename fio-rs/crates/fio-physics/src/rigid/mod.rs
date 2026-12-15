@@ -13,8 +13,9 @@
 //! Ported: what registration, start placement and entity sync need;
 //! `turn`; the bodies' rows ([`bodies`]), body-body contacts ([`pairs`]),
 //! the solver and separation ([`solve`]), rest and settling ([`rest`]),
-//! rolling resistance ([`roll`]). Not yet ported: `step` / `_substep`
-//! themselves -- see `STATUS.md`.
+//! rolling resistance ([`roll`]), and the step over them all ([`step`]:
+//! `step`, `_step_own_gravity`, `_need_near`, `_substep`). NumPy's own
+//! `exp`, `arctan2` and `arcsin` kernels are in [`svml`].
 
 /// Shape kinds (`BOX, CYLINDER, SPHERE`).
 pub const BOX: u8 = 0;
@@ -40,6 +41,8 @@ pub mod pairs;
 pub mod rest;
 pub mod roll;
 pub mod solve;
+pub mod step;
+pub mod svml;
 
 pub type Mat3 = [[f64; 3]; 3];
 
