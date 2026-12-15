@@ -642,6 +642,7 @@ pub struct TexArray {
     buckets: Vec<Option<Bucket>>,
     placeholder: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    anisotropy: u16,
     pub bind: wgpu::BindGroup,
 }
 
@@ -668,21 +669,28 @@ impl TexArray {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("textures"), entries: &entries })
     }
 
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+    /// Repeat, trilinear, and `anisotropy` anisotropic filtering (Classic's
+    /// `surface_anisotropy`; 1 for none).
+    fn sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
+        device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("brush textures"),
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 16,
+            anisotropy_clamp: anisotropy.clamp(1, 16),
             ..Default::default()
-        });
+        })
+    }
+
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
+        let anisotropy = fio_app::settings::classic_anisotropy(0);
+        let sampler = Self::sampler(device, anisotropy);
         let placeholder = Bucket::new(device, 1, 1).view;
         let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len()).map(|_| None).collect();
         let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler);
-        TexArray { buckets, placeholder, sampler, bind }
+        TexArray { buckets, placeholder, sampler, bind, anisotropy }
     }
 
     fn bind_group(
@@ -1165,6 +1173,22 @@ impl Gfx {
             drawn: None,
         });
         id
+    }
+
+    /// Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, 0 for
+    /// Default), as Classic bounds it: a new sampler only on a change.
+    pub fn set_anisotropy(&mut self, setting: u16) {
+        let a = fio_app::settings::classic_anisotropy(setting);
+        let t = &mut self.textures;
+        if t.anisotropy != a {
+            t.anisotropy = a;
+            t.sampler = TexArray::sampler(&self.device, a);
+            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler);
+            // The 3D view is drawn again with it.
+            if let Some(t) = self.targets[0].as_mut() {
+                t.drawn = None;
+            }
+        }
     }
 
     /// `--bench`: render the 3D view offscreen at `w`x`h` from each camera,

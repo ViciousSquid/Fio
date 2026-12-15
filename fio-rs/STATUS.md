@@ -338,6 +338,18 @@ without embedding a developer machine's absolute checkout path.
   the kept chunks in pool order. No per-chunk CPU work in a frame; pixels
   byte-identical. Office_1970s 61 ms -> 40 ms median at 1280x720 (its
   geometry alone, at 64x36: 28.5 ms -> 8.4 ms).
+* Anisotropic filtering as Classic's (`settings::classic_anisotropy`):
+  Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, read as
+  `texture_filtering.read_anisotropy`), Default 2x, never more than 4x
+  (`ForwardRenderer.ANISOTROPY_DEFAULT` / `_CEILING`); applied on Save
+  (a new sampler, nothing else rebuilt). It was 16x, HD_High's ceiling.
+  HD_High (not ported yet) takes 8x by default, up to 16x. (No speed
+  change on llvmpipe; a parity fix.)
+* Tried and measured, not kept (llvmpipe, 1280x720, Office_1970s): a depth
+  pre-pass with an equal-depth, first-fragment stencil colour pass
+  (pixel-identical, but 40 -> 90 ms: back-face culling leaves little
+  overdraw); Morton-ordered triangle table (no gain, changes depth-tie
+  pixels); finer light grids, 64x64x8 and 128x128x16 (within noise).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

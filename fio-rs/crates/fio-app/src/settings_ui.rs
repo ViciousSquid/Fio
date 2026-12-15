@@ -311,6 +311,9 @@ impl App {
                     if self.ui.settings.layout != layout_was {
                         self.layout_changed();
                     }
+                    if let Some(g) = self.gfx.as_mut() {
+                        g.set_anisotropy(self.ui.settings.anisotropy);
+                    }
                 }
                 Err(e) => self.ui.status = format!("Settings not saved: {e}"),
             }

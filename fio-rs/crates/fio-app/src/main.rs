@@ -339,7 +339,8 @@ impl ApplicationHandler for App {
             .with_theme(Some(Theme::Dark))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(el.create_window(attrs).expect("create window"));
-        let gfx = Gfx::new(window.clone());
+        let mut gfx = Gfx::new(window.clone());
+        gfx.set_anisotropy(self.ui.settings.anisotropy);
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
             self.egui_ctx.clone(),

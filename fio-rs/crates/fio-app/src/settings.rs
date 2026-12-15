@@ -53,6 +53,29 @@ pub struct Settings {
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
+    /// `[Renderer] anisotropy` (`engine/texture_filtering.read_anisotropy`):
+    /// 0 for the renderer's default, else 2, 4, 8 or 16.
+    pub anisotropy: u16,
+}
+
+/// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
+/// missing value is Default, under 2 is 2, between is the next lower.
+pub fn read_anisotropy(text: &str) -> u16 {
+    let Some(v) = get_ini(text, "Renderer", "anisotropy").and_then(|v| v.trim().parse::<f64>().ok()) else {
+        return 0;
+    };
+    let v = if v.is_finite() { v.trunc() } else { return 0 };
+    if v <= 0.0 {
+        return 0;
+    }
+    [16u16, 8, 4, 2].into_iter().find(|&a| f64::from(a) <= v).unwrap_or(2)
+}
+
+/// Classic's surface anisotropy (`resources.surface_anisotropy` with
+/// `ForwardRenderer.ANISOTROPY_DEFAULT` 2 and `ANISOTROPY_CEILING` 4): the
+/// setting, or 2 for Default, never more than 4.
+pub fn classic_anisotropy(setting: u16) -> u16 {
+    (if setting == 0 { 2 } else { setting }).min(4)
 }
 
 /// `[Display] locked_not_selectable_2d`, as `config.getboolean(..., fallback=False)`.
@@ -196,6 +219,7 @@ impl Settings {
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
+            anisotropy: read_anisotropy(&text),
         }
     }
 
@@ -968,6 +992,7 @@ impl Settings {
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
+        self.anisotropy = read_anisotropy(&out);
         Ok(())
     }
 }
@@ -1152,6 +1177,17 @@ mod tests {
     use super::*;
 
     const PY: &str = "[Display]\nshow_caulk = True\nfont_size = 11\n\n[Settings]\nphysics = True\n";
+
+    /// `engine/texture_filtering.read_anisotropy`, and Classic's bounds.
+    #[test]
+    fn anisotropy_as_python_reads_it() {
+        let ini = |v: &str| format!("[Renderer]\nanisotropy = {v}\n");
+        assert_eq!(read_anisotropy(""), 0);
+        for (v, want) in [("0", 0), ("-3", 0), ("x", 0), ("1", 2), ("2", 2), ("3", 2), ("4", 4), ("7.9", 4), ("8", 8), ("16", 16), ("99", 16)] {
+            assert_eq!(read_anisotropy(&ini(v)), want, "{v}");
+        }
+        assert_eq!([0, 2, 4, 8, 16].map(classic_anisotropy), [2, 2, 4, 4, 4]);
+    }
 
     #[test]
     fn appends_section_and_keeps_the_rest() {
