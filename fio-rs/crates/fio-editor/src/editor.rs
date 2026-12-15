@@ -1551,6 +1551,85 @@ impl Editor {
         removed
     }
 
+    /// The console's `_remove_entities` (`delete`, `delete all <type>`,
+    /// `portal_delete`): every object of `objects` that still exists is
+    /// removed, as one step named `label`. As Delete, the sky moves with a
+    /// deleted primary PlayerStart. Returns how many went.
+    pub fn remove_objects(&mut self, label: &str, objects: &[ObjectRef]) -> usize {
+        self.begin(label);
+        let primary_start = self.primary_start().map(ObjectRef::Thing);
+        let sky = self.sky_image_path();
+        let primary_deleted = primary_start.is_some_and(|p| objects.contains(&p));
+        let mut n = 0;
+        for &o in objects {
+            if self.remove_obj(o) {
+                n += 1;
+            }
+        }
+        if primary_deleted && n > 0 {
+            self.settle_player_starts();
+            self.canonicalize_sky(Some(sky));
+        }
+        self.commit();
+        n
+    }
+
+    /// The console's `connect` / `disconnect` (`add_connection`,
+    /// `set_connections`): `o`'s I/O connections become `io`, as one step
+    /// named `label`. A brush keeps them as its record's `io_connections`,
+    /// an entity beside its properties.
+    pub fn set_connections(&mut self, o: ObjectRef, label: &str, io: Vec<Value>) -> bool {
+        self.begin(label);
+        let changed = match o {
+            ObjectRef::Brush(h) => self.edit_brush(h, |r| {
+                r.remove("_io_connections");
+                r.insert("io_connections", Value::Array(io));
+            }),
+            ObjectRef::Thing(h) => self.edit_thing(h, |r| {
+                r.insert("io_connections", Value::Array(io));
+            }),
+        };
+        self.commit();
+        changed
+    }
+
+    /// The console's `spawn` and `portal_create`: each entity constructed
+    /// through the registry (its class defaults, its name and id), its
+    /// `props` written over, appended in order, all as one step named
+    /// `label`. With `select`, they become the selection.
+    pub fn add_entities(
+        &mut self,
+        label: &str,
+        entities: &[crate::command::NewEntity],
+        select: bool,
+    ) -> Result<Vec<ObjectRef>, EditorError> {
+        let mut recs = Vec::with_capacity(entities.len());
+        for e in entities {
+            let mut thing = self
+                .registry
+                .construct(&e.class, Some(&e.pos), e.ctor.clone(), &mut self.cx)
+                .map_err(|err| EditorError::Entity(format!("{}: {err}", e.class)))?;
+            for (k, v) in e.props.iter() {
+                thing.set_property(k, v.clone());
+            }
+            let Value::Object(rec) = thing.to_dict() else {
+                return Err(EditorError::Entity("to_dict".into()));
+            };
+            recs.push(rec);
+        }
+        self.begin(label);
+        let mut made = Vec::with_capacity(recs.len());
+        for rec in recs {
+            let row = self.world.things.len();
+            made.push(ObjectRef::Thing(self.insert_thing(row, rec)));
+        }
+        if select {
+            self.set_selection(made.iter().copied());
+        }
+        self.commit();
+        Ok(made)
+    }
+
     /// Set one brush field (the inspector), as one step.
     pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
         self.begin(&format!("Set {key}"));

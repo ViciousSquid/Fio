@@ -363,3 +363,52 @@ fn making_a_start_primary_moves_the_sky_with_it_in_one_step() {
     // Already primary: nothing.
     assert_eq!(ed.apply(&Command::MakePrimaryStart(a)), Outcome::Changed(None));
 }
+
+// The console's commands (editor/console_commands.py): connect/disconnect,
+// delete and spawn are one undoable step each.
+
+#[test]
+fn console_connections_are_one_step_on_a_brush_or_an_entity() {
+    use fio_editor::Command;
+    let mut ed = base();
+    let before = level(&ed);
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    let conn = fio_json::parse(r#"{"output": "OnTrigger", "target": "lamp", "input": "TurnOff", "parameter": "", "delay": 0.0, "fire_once": false}"#).unwrap();
+    let out = ed.apply(&Command::SetConnections { object: wall, label: "Connect".into(), io: vec![conn.clone()] });
+    assert_eq!(out, fio_editor::Outcome::Changed(Some("Connect".into())));
+    assert_eq!(ed.world.brushes.records[0].get("io_connections"), Some(&Value::Array(vec![conn.clone()])));
+    ed.apply(&Command::SetConnections { object: lamp, label: "Connect".into(), io: vec![conn.clone()] });
+    assert_eq!(ed.world.things.io[0], vec![conn]);
+    assert!(level(&ed).contains("TurnOff"));
+    ed.undo();
+    ed.undo();
+    assert_eq!(level(&ed), before);
+}
+
+#[test]
+fn console_remove_and_add_are_one_step_each() {
+    use fio_editor::{Command, NewEntity, Outcome};
+    let mut ed = base();
+    let before = level(&ed);
+    let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    assert_eq!(ed.apply(&Command::RemoveObjects { label: "Delete".into(), objects: vec![wall, lamp] }), Outcome::Count(2));
+    assert_eq!((ed.world.brushes.len(), ed.world.things.len()), (0, 0));
+    ed.undo();
+    assert_eq!(level(&ed), before);
+    let mut props = fio_json::Map::new();
+    props.insert("name", Value::Str("Light_1".into()));
+    let light = NewEntity { class: "Light".into(), pos: fio_json::parse("[0, 100, 0]").unwrap(), ctor: None, props };
+    let Outcome::Made(made) = ed.apply(&Command::AddEntities { label: "Spawn".into(), entities: vec![light.clone(), light], select: true }) else {
+        panic!("spawn failed")
+    };
+    assert_eq!(made.len(), 2);
+    assert_eq!(ed.selection, made);
+    assert_eq!(ed.world.things.len(), 3);
+    assert_eq!(ed.world.things.props[1].get("name"), Some(&Value::Str("Light_1".into())));
+    assert!(level(&ed).contains(r#""pos":[0,100,0]"#), "Python's int position is kept: {}", level(&ed));
+    assert_ne!(ed.world.things.ids[1], ed.world.things.ids[2], "each gets its own UUID");
+    ed.undo();
+    assert_eq!(level(&ed), before);
+}

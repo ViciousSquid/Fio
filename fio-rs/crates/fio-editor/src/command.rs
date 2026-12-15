@@ -73,9 +73,32 @@ pub enum Command {
     ShowInPanel,
     GridHalve,
     GridDouble,
+    /// The console's `connect` / `disconnect`
+    /// (`console_commands.cmd_connect_io` / `cmd_disconnect_io`): `object`'s
+    /// I/O connections become `io` (records as saved), as one step.
+    SetConnections { object: ObjectRef, label: String, io: Vec<Value> },
+    /// The console's `delete`, `delete all <type>` and `portal_delete`
+    /// (`_remove_entities`): remove these objects, as one step named `label`.
+    RemoveObjects { label: String, objects: Vec<ObjectRef> },
+    /// The console's `spawn` and `portal_create`: add these entities, in
+    /// order, as one step named `label`; `select` makes them the selection.
+    AddEntities { label: String, entities: Vec<NewEntity>, select: bool },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
+}
+
+/// An entity a command adds: `class` constructed at `pos` with `ctor`
+/// handed to the constructor (Python's `Prop(pos=..., properties={...})`),
+/// then each of `props` written into its properties in order (Python's
+/// `thing.properties[key] = value` after it was made).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewEntity {
+    pub class: String,
+    /// As Python hands it over (`[0, 100, 0]` stays ints).
+    pub pos: Value,
+    pub ctor: Option<fio_json::Map>,
+    pub props: fio_json::Map,
 }
 
 /// What a command did.
@@ -193,6 +216,14 @@ impl Editor {
                 self.grid.double();
                 Outcome::Done
             }
+            C::SetConnections { object, label, io } => {
+                Outcome::Changed(self.set_connections(*object, label, io.clone()).then(|| label.clone()))
+            }
+            C::RemoveObjects { label, objects } => Outcome::Count(self.remove_objects(label, objects)),
+            C::AddEntities { label, entities, select } => match self.add_entities(label, entities, *select) {
+                Ok(made) => Outcome::Made(made),
+                Err(e) => Outcome::Placed(Err(err(e))),
+            },
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {
