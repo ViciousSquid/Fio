@@ -795,7 +795,32 @@ replaces the old raw key/value inspector in the dock's Properties tab.
     Undo.
 - **Things.** A Properties tab with the kind's rows in Python's order
   (`primary_properties`, taken from Python's per-class lists), an "Other"
-  section for the rest, and an I/O tab listing the outputs.
+  section for the rest, and an I/O tab (below).
+- **I/O tab** (`io_ui.rs`, from `io_editor_widget.py`; `fio-editor::io_edit`):
+  - Entities get the I/O Enabled box (off: grey headers, "Disabled",
+    buttons off); trigger, mover, door and gravity brushes have the tab
+    without it.
+  - Output Connections table in Python's colours. Targets resolve by UUID
+    first, so a renamed target shows its new name with "Resolved by ID (was
+    '...')"; a missing target is red, an input or output its type lacks is
+    orange with the `validate_connection` message.
+  - Add / Edit / Remove / Copy, double-click, the right-click menu, Remove's
+    confirmation; Available Inputs pills.
+  - The modal Add/Edit Output Connection dialog: outputs and inputs from the
+    registry, the Target completer and its menu (door/mover brushes,
+    entities, groups), Python's validation; it stores `target_id` (the
+    UUID) by `_resolve_target`'s rules, and an unnamed picked target is
+    named and given a UUID in the same step.
+  - Every edit is one undo step (`EditConnections`; the console's
+    `SetConnections` is the same edit). A brush with no connections left
+    loses the key, as Python writes it.
+  - Tests: fio-editor `io_edit` (8), `io_ui` (7). Checked under Xvfb on
+    MonsterTest: PlayerStart_1's row, double-click Edit to a 1.50s delay and
+    Ctrl+Z back, LogicCommand_1 renamed "Cmd" (the row shows Cmd, "Resolved
+    by ID (was 'LogicCommand_1')"), Add with Mover01 picked from the menu
+    (Open chosen), and Ctrl+S saved Mover01's UUID as the link's `target_id`.
+  - Not yet: a GUI surface's own I/O (button outputs) in the lists;
+    arrow keys in the completer.
   - Each row follows Python's widget choice: the 8-way angle combo, check
     boxes for flags ("Enabled" for a light's state), integer and decimal
     spin boxes with Python's ranges, and text.
@@ -1029,7 +1054,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   - Python's dedicated groups still to come: the monster's sight preview
     and Customise Sprites, the path node's radius toggle button and the
     Shake's Test.
-  - The I/O connection editor; Mover and Door preview buttons; the door's
+  - Mover and Door preview buttons; the door's
     key link label and "Select Key Prop"; water High quality's reflection
     probe; colour buttons use egui's picker, not Qt's dialog.
   - Light-volume conversion, a group's second-mover refusal, the clip tool

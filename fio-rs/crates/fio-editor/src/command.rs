@@ -61,6 +61,17 @@ pub enum Command {
     /// The property editor: an entity's properties become `props`, as one
     /// step named `label` (a monster's type with its sprite size ...).
     SetThingProps { thing: Handle, label: String, props: fio_json::Map },
+    /// The property editor's I/O tab (`IOEditorWidget`): `object`'s output
+    /// connections become `connections` (`OutputConnection.to_dict()`
+    /// records), as one step named `label`; `name_target` names (and gives
+    /// a UUID) a target picked unnamed from the dialog's drop-down
+    /// ([`Editor::edit_connections`]).
+    EditConnections {
+        object: ObjectRef,
+        label: String,
+        connections: Vec<Value>,
+        name_target: Option<(ObjectRef, String)>,
+    },
     /// The property editor's Primary box: `thing` becomes the primary
     /// PlayerStart (`_make_primary_start`).
     MakePrimaryStart(Handle),
@@ -188,6 +199,9 @@ impl Editor {
             C::SetThingProps { thing, label, props } => {
                 Outcome::Changed(self.set_thing_props(*thing, label, props.clone()).then(|| label.clone()))
             }
+            C::EditConnections { object, label, connections, name_target } => Outcome::Changed(
+                self.edit_connections(*object, label, connections.clone(), name_target.clone()).then(|| label.clone()),
+            ),
             C::MakePrimaryStart(h) => {
                 Outcome::Changed(self.make_primary_start(*h).then(|| "Make Primary Start".to_string()))
             }

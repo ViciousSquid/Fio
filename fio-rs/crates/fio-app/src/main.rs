@@ -31,6 +31,7 @@ mod console_io;
 mod console_tests;
 mod console_ui;
 mod console_view;
+mod io_ui;
 mod props_ui;
 mod forms_ui;
 mod gfx;

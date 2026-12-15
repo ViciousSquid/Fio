@@ -1589,21 +1589,11 @@ impl Editor {
 
     /// The console's `connect` / `disconnect` (`add_connection`,
     /// `set_connections`): `o`'s I/O connections become `io`, as one step
-    /// named `label`. A brush keeps them as its record's `io_connections`,
-    /// an entity beside its properties.
+    /// named `label`; the I/O tab's [`Editor::edit_connections`] with no
+    /// target to name (a brush with none left loses the key, as Python
+    /// writes it).
     pub fn set_connections(&mut self, o: ObjectRef, label: &str, io: Vec<Value>) -> bool {
-        self.begin(label);
-        let changed = match o {
-            ObjectRef::Brush(h) => self.edit_brush(h, |r| {
-                r.remove("_io_connections");
-                r.insert("io_connections", Value::Array(io));
-            }),
-            ObjectRef::Thing(h) => self.edit_thing(h, |r| {
-                r.insert("io_connections", Value::Array(io));
-            }),
-        };
-        self.commit();
-        changed
+        self.edit_connections(o, label, io, None)
     }
 
     /// The console's `spawn` and `portal_create`: each entity constructed
