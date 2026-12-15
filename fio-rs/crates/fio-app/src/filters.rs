@@ -7,6 +7,11 @@
 //! view, the 2D views and picking, without touching the map. Filters apply
 //! while editing only; Play shows the world as it is.
 //!
+//! One group is the native editor's own, not Python's: **Tool brushes**
+//! ([`group::TOOLS`]), the brushes with a tool texture (nodraw, clip,
+//! trigger or GUI) on any face that would otherwise be world brushes. A
+//! trigger, mover, water, glass or fog brush stays in its own group.
+//!
 //! A group is derived once per object per edit (when its scene item is
 //! re-derived); a filter change only re-tests the cached groups against the
 //! mask, so nothing is re-solved.
@@ -15,9 +20,11 @@ use fio_geometry::kinds::is_water_brush;
 use fio_json::{Map, Value};
 use fio_sim::entity_rows::{ClassFacts, ENT_EDITOR_MODEL, ENT_EFFECT, ENT_HAS_MODEL, ENT_LIGHT, ENT_MONSTER, ENT_PATH_NODE, ENT_PORTAL, ENT_PROP};
 
-/// `(key, menu label)` in menu order (`view_filters.FILTERS`).
-pub const FILTERS: [(&str, &str); 18] = [
+/// `(key, menu label)` in menu order (`view_filters.FILTERS`, plus
+/// [`group::TOOLS`] after World brushes).
+pub const FILTERS: [(&str, &str); 19] = [
     ("world", "World brushes"),
+    ("tools", "Tool brushes"),
     ("movers", "Movers & doors"),
     ("triggers", "Triggers"),
     ("gravity", "Gravity volumes"),
@@ -40,23 +47,25 @@ pub const FILTERS: [(&str, &str); 18] = [
 /// Group indices into [`FILTERS`].
 pub mod group {
     pub const WORLD: u8 = 0;
-    pub const MOVERS: u8 = 1;
-    pub const TRIGGERS: u8 = 2;
-    pub const GRAVITY: u8 = 3;
-    pub const WATER: u8 = 4;
-    pub const GLASS: u8 = 5;
-    pub const FOG: u8 = 6;
-    pub const TERRAIN: u8 = 7;
-    pub const LIGHTS: u8 = 8;
-    pub const PATHNODES: u8 = 9;
-    pub const MONSTERS: u8 = 10;
-    pub const PROPS: u8 = 11;
-    pub const EFFECTS: u8 = 12;
-    pub const PORTALS: u8 = 13;
-    pub const LOGIC: u8 = 14;
-    pub const SOUNDS: u8 = 15;
-    pub const PLAYER: u8 = 16;
-    pub const ENTITIES: u8 = 17;
+    /// The native editor's own: world brushes with a tool texture.
+    pub const TOOLS: u8 = 1;
+    pub const MOVERS: u8 = 2;
+    pub const TRIGGERS: u8 = 3;
+    pub const GRAVITY: u8 = 4;
+    pub const WATER: u8 = 5;
+    pub const GLASS: u8 = 6;
+    pub const FOG: u8 = 7;
+    pub const TERRAIN: u8 = 8;
+    pub const LIGHTS: u8 = 9;
+    pub const PATHNODES: u8 = 10;
+    pub const MONSTERS: u8 = 11;
+    pub const PROPS: u8 = 12;
+    pub const EFFECTS: u8 = 13;
+    pub const PORTALS: u8 = 14;
+    pub const LOGIC: u8 = 15;
+    pub const SOUNDS: u8 = 16;
+    pub const PLAYER: u8 = 17;
+    pub const ENTITIES: u8 = 18;
 }
 
 /// The index of filter `key`.
@@ -112,9 +121,21 @@ pub fn brush_group(rec: &Map) -> u8 {
         GLASS
     } else if fog {
         FOG
+    } else if has_tool_texture(rec) {
+        TOOLS
     } else {
         WORLD
     }
+}
+
+/// The tool textures the Tool brushes group looks for (by file stem).
+const TOOL_STEMS: [&str; 4] = ["nodraw", "clip", "trigger", "gui"];
+
+/// Whether any face of `rec` carries nodraw, clip, trigger or GUI.
+pub fn has_tool_texture(rec: &Map) -> bool {
+    fio_geometry::faces::face_textures(rec)
+        .iter()
+        .any(|t| TOOL_STEMS.contains(&fio_geometry::faces::texture_stem(t).as_str()))
 }
 
 /// `entity_group(thing)`, from its class and `_entity_class_bits`.
@@ -226,6 +247,15 @@ mod tests {
         // A glowing trigger is no trigger (the chain stops at Glow).
         assert_eq!(g(r#"{"shader": "Glow", "is_trigger": true}"#), WORLD);
         assert_eq!(g(r#"{"shader": "Glow", "glow_off": true, "is_trigger": true}"#), TRIGGERS);
+        // Tool brushes: a tool texture on any face of a would-be world brush.
+        assert_eq!(g(r#"{"textures": {"north": "tools/nodraw.jpg", "south": "Dev/256.jpg"}}"#), TOOLS);
+        assert_eq!(g(r#"{"textures": {"top": "tools/clip.jpg"}}"#), TOOLS);
+        assert_eq!(g(r#"{"textures": {"east": "tools/gui.png"}}"#), TOOLS);
+        assert_eq!(g(r#"{"textures": {"east": "tools/trigger.jpg"}}"#), TOOLS);
+        assert_eq!(g(r#"{"textures": {"east": "Dev/256.jpg"}}"#), WORLD);
+        // Its own group wins: a trigger stays a trigger, a mover a mover.
+        assert_eq!(g(r#"{"is_trigger": true, "textures": {"east": "tools/trigger.jpg"}}"#), TRIGGERS);
+        assert_eq!(g(r#"{"is_mover": true, "textures": {"east": "tools/nodraw.jpg"}}"#), MOVERS);
     }
 
     #[test]

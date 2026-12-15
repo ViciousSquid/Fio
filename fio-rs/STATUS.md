@@ -238,6 +238,12 @@ without embedding a developer machine's absolute checkout path.
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
   in all 38 maps (30k+ objects) matches Python's. Not yet: the Terrain
   group (no terrain in the editor yet), visgroups and the cordon.
+  One group is the native editor's own (asked for by the owner): **Tool
+  brushes**, after World brushes. These are the brushes with nodraw, clip,
+  trigger or GUI on any face that would otherwise be world brushes; a
+  trigger, mover, water, glass or fog brush keeps its own group. Python has
+  no such group, so the oracle test counts them as world.
+  Office_1970s: 146 filtered, nothing re-derived.
 * Select > Select Touching / Inside / Partial Tall / Complete Tall
   (`fio_editor::area`, Radiant's area selections as
   `component_edit.select_*`): the one selected brush is the region (its

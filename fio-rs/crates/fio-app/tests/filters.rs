@@ -12,18 +12,23 @@ fn groups_match_the_oracle_for_every_map() {
     let text = std::fs::read(format!("{root}/diff/fixtures/filters/groups.json")).unwrap();
     let fixture = fio_json::parse_bytes(&text).unwrap();
     let keys: Vec<&str> = fixture.get("keys").unwrap().as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
-    assert_eq!(keys, FILTERS.iter().map(|f| f.0).collect::<Vec<_>>());
+    // Python's groups, and the native editor's own Tool brushes.
+    assert_eq!(keys, FILTERS.iter().map(|f| f.0).filter(|k| *k != "tools").collect::<Vec<_>>());
     let registry = fio_editor::default_registry(None);
     let mut checked = 0;
     for (name, want) in fixture.get("maps").unwrap().as_object().unwrap().iter() {
         let world = fio_app::mapview::load_world(&format!("{root}/../maps/{name}")).unwrap();
         // One letter per object: 'a' + group index; '-' = not loaded.
         let letters = |k: &str| want.get(k).and_then(Value::as_str).unwrap().bytes().collect::<Vec<u8>>();
-        let group = |c: u8| FILTERS[usize::from(c - b'a')].0;
+        let group = |c: u8| keys[usize::from(c - b'a')];
         let brushes = letters("brushes");
         assert_eq!(brushes.len(), world.brushes.len(), "{name}: brushes");
         for (row, &g) in brushes.iter().enumerate() {
-            let got = FILTERS[brush_group(&world.brushes.records[row]) as usize].0;
+            // Tool brushes are world brushes to Python.
+            let got = match FILTERS[brush_group(&world.brushes.records[row]) as usize].0 {
+                "tools" => "world",
+                k => k,
+            };
             assert_eq!(got, group(g), "{name} brush {row}");
             checked += 1;
         }
