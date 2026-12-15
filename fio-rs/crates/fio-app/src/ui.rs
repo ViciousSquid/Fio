@@ -99,17 +99,15 @@ const TAB_H: f32 = 35.0;
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
 const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
-/// The Python 2D view's defaults (`[GridColours]` background #2b2b2b,
-/// minor #404040, major #5a5a5a; the origin lines green).
+/// The 2D views' grid: the Python editor's steps (background, minor,
+/// major; the origin lines green) on the editor's slate background.
 const fn hex(r: u8, g: u8, b: u8) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
 }
-const GRID_BG: [f32; 4] = hex(0x2b, 0x2b, 0x2b);
-const GRID_MINOR: [f32; 4] = hex(0x40, 0x40, 0x40);
-const GRID_MAJOR: [f32; 4] = hex(0x5a, 0x5a, 0x5a);
+const GRID_BG: [f32; 4] = hex(0x1b, 0x21, 0x2b);
+const GRID_MINOR: [f32; 4] = hex(0x29, 0x31, 0x3e);
+const GRID_MAJOR: [f32; 4] = hex(0x3a, 0x44, 0x55);
 const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
-/// The Clean look's grid: the same steps on its slate background.
-const CLEAN_GRID: [[f32; 4]; 3] = [hex(0x1b, 0x21, 0x2b), hex(0x29, 0x31, 0x3e), hex(0x3a, 0x44, 0x55)];
 
 /// The outliner's rows and labels, rebuilt only when the journals report a
 /// structural or naming change (STATE: adds, removes, field writes) or the
@@ -226,19 +224,10 @@ fn value_of(text: &str, was_str: bool) -> Value {
 impl App {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
         self.shortcuts(ui);
-        let look = crate::qt::p();
-        if look.clean {
-            let screen = ui.ctx().content_rect();
-            ui.ctx().layer_painter(egui::LayerId::background()).rect_filled(screen, 0.0, look.backdrop);
-        }
-        let bar = |panel: egui::Panel| match crate::qt::bar_frame() {
-            Some(f) => panel.frame(f),
-            None => panel,
-        };
-        let card = |panel: egui::Panel| match crate::qt::panel_frame() {
-            Some(f) => panel.frame(f),
-            None => panel,
-        };
+        let screen = ui.ctx().content_rect();
+        ui.ctx().layer_painter(egui::LayerId::background()).rect_filled(screen, 0.0, crate::qt::p().backdrop);
+        let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
+        let card = |panel: egui::Panel| panel.frame(crate::qt::panel_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
         bar(egui::Panel::top("toolbar")).show(ui, |ui| self.toolbar(ui));
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
@@ -587,10 +576,8 @@ impl App {
                 ui.monospace(format!("{} {:.0}, {:.0}", v.name(), w[0], w[1]));
             }
             ui.separator();
-            if crate::qt::p().clean {
-                let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 5.0, Color32::from_rgb(0x3f, 0xb9, 0x50));
-            }
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 5.0, Color32::from_rgb(0x3f, 0xb9, 0x50));
             ui.label(&self.ui.status);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.monospace(format!(
@@ -861,13 +848,9 @@ impl App {
             return;
         }
         let look = crate::qt::p();
-        let full = if look.clean { full.shrink(3.0) } else { full };
-        ui.painter().rect_filled(
-            full,
-            0.0,
-            if look.clean { look.backdrop } else { Color32::from_rgb(12, 13, 15) },
-        );
-        let gap = if look.clean { 3.0 } else { 2.0 };
+        let full = full.shrink(3.0);
+        ui.painter().rect_filled(full, 0.0, look.backdrop);
+        let gap = 3.0;
         let (cx, cy) = (full.center().x, full.center().y);
         match self.ui.settings.layout {
             ViewLayout::Hammer => {
@@ -897,10 +880,9 @@ impl App {
                 );
                 self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);
                 let props = Rect::from_min_max(pos2(right.min.x, split + gap), right.max);
-                ui.painter()
-                    .rect_filled(props, look.r_panel, ui.visuals().panel_fill);
+                ui.painter().rect_filled(props, 0.0, look.window);
                 let playing = self.playing();
-                let inset = if look.clean { 12.0 } else { 6.0 };
+                let inset = 12.0;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(props.shrink(inset)), |ui| {
                     ui.add_enabled_ui(!playing, |ui| {
                         egui::ScrollArea::vertical()
@@ -912,64 +894,27 @@ impl App {
         }
     }
 
-    /// The "2D Views" tab bar, styled as the Python editor's `right_tabs`
-    /// (selected #F08000 with white text; others #2b2b2b with #ccc text;
-    /// hover #5a7a82; 35px high, at least 150px wide).
+    /// The "2D Views" tab bar (the Python editor's `right_tabs`: Top, Side,
+    /// Front; 35 px high): tabs on the view's card, the current one the
+    /// accent with white bold text.
     fn tab_strip(&mut self, ui: &mut egui::Ui, strip: Rect) {
         let look = crate::qt::p();
         let painter = ui.painter_at(strip);
-        if look.clean {
-            // Clean: rounded tabs on the view's card, one accent.
-            let r = look.r_panel as u8;
-            painter.rect_filled(strip, egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 }, look.window);
-            let inner = strip.shrink2(vec2(6.0, 5.0));
-            let w = (inner.width() - 12.0) / 3.0;
-            for (t, label) in TAB_LABELS.iter().enumerate() {
-                let r = Rect::from_min_size(pos2(inner.min.x + (w + 6.0) * t as f32, inner.min.y), vec2(w, inner.height()));
-                let resp = ui.interact(r, ui.scope_id().with(("tab2d", t)), Sense::click());
-                if resp.clicked() {
-                    self.ui.tab = t;
-                }
-                let sel = t == self.ui.tab;
-                let fill = if sel { look.accent } else if resp.hovered() { look.field_hover } else { look.field };
-                painter.rect_filled(r, look.r_field, fill);
-                let f = if sel { crate::qt::bold(ui) } else { crate::qt::font(ui) };
-                painter.text(r.center(), egui::Align2::CENTER_CENTER, *label, f, if sel { Color32::WHITE } else { look.dim });
-            }
-            return;
-        }
-        painter.rect_filled(strip, 0.0, Color32::from_rgb(0x2b, 0x2b, 0x2b));
-        let w = (strip.width() / 3.0).max(150.0);
+        // Tabs on the view's card, one accent.
+        painter.rect_filled(strip, 0.0, look.window);
+        let inner = strip.shrink2(vec2(6.0, 5.0));
+        let w = (inner.width() - 12.0) / 3.0;
         for (t, label) in TAB_LABELS.iter().enumerate() {
-            let r = Rect::from_min_size(
-                pos2(strip.min.x + w * t as f32, strip.min.y),
-                vec2(w, TAB_H),
-            );
+            let r = Rect::from_min_size(pos2(inner.min.x + (w + 6.0) * t as f32, inner.min.y), vec2(w, inner.height()));
             let resp = ui.interact(r, ui.scope_id().with(("tab2d", t)), Sense::click());
             if resp.clicked() {
                 self.ui.tab = t;
             }
-            let (bg, fg) = if t == self.ui.tab {
-                (Color32::from_rgb(0xF0, 0x80, 0x00), Color32::WHITE)
-            } else if resp.hovered() {
-                (
-                    Color32::from_rgb(0x5a, 0x7a, 0x82),
-                    Color32::from_rgb(0xcc, 0xcc, 0xcc),
-                )
-            } else {
-                (
-                    Color32::from_rgb(0x2b, 0x2b, 0x2b),
-                    Color32::from_rgb(0xcc, 0xcc, 0xcc),
-                )
-            };
-            painter.rect_filled(r.shrink2(vec2(0.5, 0.0)), 0.0, bg);
-            painter.text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                *label,
-                egui::FontId::proportional(14.0),
-                fg,
-            );
+            let sel = t == self.ui.tab;
+            let fill = if sel { look.accent } else if resp.hovered() { look.field_hover } else { look.field };
+            painter.rect_filled(r, 0.0, fill);
+            let f = if sel { crate::qt::bold(ui) } else { crate::qt::font(ui) };
+            painter.text(r.center(), egui::Align2::CENTER_CENTER, *label, f, if sel { Color32::WHITE } else { look.dim });
         }
     }
 
@@ -1054,8 +999,7 @@ impl App {
         let Some(g) = self.gfx.as_mut() else { return };
         let tex = g.view_texture(0, (rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let painter = ui.painter_at(rect);
-        let radius = egui::CornerRadius::same(crate::qt::p().r_panel as u8);
-        crate::qt::paint_view(&painter, tex, rect, radius);
+        crate::qt::paint_view(&painter, tex, rect);
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
         let label = if playing {
@@ -1068,7 +1012,6 @@ impl App {
             rect.min + vec2(8.0, 6.0),
             label,
             egui::FontId::proportional(13.0),
-            Color32::from_gray(200),
         );
         if playing {
             if let Some(s) = &self.session {
@@ -1180,14 +1123,7 @@ impl App {
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,
             );
-            // Clean: rounded below the tab strip (tabbed) or all round.
-            let r = crate::qt::p().r_panel as u8;
-            let radius = if self.ui.settings.layout == ViewLayout::Radiant {
-                egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r }
-            } else {
-                egui::CornerRadius::same(r)
-            };
-            crate::qt::paint_view(&painter, tex, rect, radius);
+            crate::qt::paint_view(&painter, tex, rect);
             let grid = self.ed.grid.size;
             // View2D.draw_grid: no grid when its lines would be under 4px apart.
             let grid = if self.ed.grid.visible && grid as f64 * v.zoom >= 4.0 {
@@ -1203,9 +1139,9 @@ impl App {
                     zoom: (v.zoom * ppp as f64) as f32,
                     ysign: if kind.y_up() { -1.0 } else { 1.0 },
                     grid,
-                    background: if crate::qt::p().clean { CLEAN_GRID[0] } else { GRID_BG },
-                    minor: if crate::qt::p().clean { CLEAN_GRID[1] } else { GRID_MINOR },
-                    major: if crate::qt::p().clean { CLEAN_GRID[2] } else { GRID_MAJOR },
+                    background: GRID_BG,
+                    minor: GRID_MINOR,
+                    major: GRID_MAJOR,
                     origin: GRID_ORIGIN,
                 },
             });
@@ -1246,7 +1182,6 @@ impl App {
             rect.min + vec2(8.0, 6.0),
             &format!("{}   grid {}", kind.label(), self.ed.grid.size),
             egui::FontId::proportional(13.0),
-            Color32::from_gray(200),
         );
 
         // Input.

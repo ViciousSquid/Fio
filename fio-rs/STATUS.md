@@ -16,7 +16,7 @@ including parity evidence against the Python reference.
 | `fio-sim` | Play simulation at trace parity | Owns `PlaySession` and the full `_tick_play_mode` schedule: movers/doors, Rotate animations, Entity I/O + timers + triggers, cutscenes, player, use-key interaction, pickups, Soma start settling, core world streaming + terrain, portals, combat, monster AI host; publishes the brush and entity tables. **All eight `tools/trace_play.py` maps reproduce the Python digest bit for bit for 600 ticks** (`fio-diff`). Not yet: `rigid.step` (stepped rigid bodies), explosions, GUI screens, brush groups/parenting, sounds — see the sections below |
 | `fio-ai` | integrated | MonsterTable + monster AI (dense pass, chase, patrol, alert, doors), MT19937 parity; verified end to end on MonsterTest, BigWorld and the armed combat fixture. Ported but untraced: investigations beyond the BigWorld case, crossfire, flyers, knockback |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
-| `fio-plugin` | not started | World streaming is **core** (switch entity `BigWorld`), not a plugin. A general plugin host (`plugins/api.py`) and the deathmatch/tidy plugins are not ported |
+| `fio-plugin` | scaffolding, untested | `PluginManager`, `EditorApi`, registrations, generators whose `regenerate` is one undo step; Tidy and Deathmatch ported but not tested or wired into the editor. World streaming is **core** (switch entity `BigWorld`), not a plugin |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
 | `fio-editor` | in progress (editor model at parity on 8 scenarios) | Editor model over the one `World`, GPU/UI-free: checkpoint undo/redo (49 steps, selection restore by id then row, no empty steps), selection gestures (click, Shift toggle, Alt cycle, marquee/enclose with Python's strict intersect), Brush draw, drag (one step), nudge (per-view key map, snap), clone/copy/paste/delete, entity placement (Python `pos_3d` + `place_thing_clear`), PlayerStart settling + sky ownership, inspector defaults (`show_in_panel`), save with backup. 6 unit + 12 operation tests; **differential**: `tests/editor_fixtures.rs` replays 8 scenarios (90 steps) recorded from the real Qt editor driven headless (`diff/python/test_emit_editor_fixtures.py`) — saved level text and selection identical at every step. Gaps below |
 | `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Tabbed (Python) or three-pane layout (File > Settings > View). Journal-driven GPU pools for 3D and the 2D views (`scene.rs`, 2 tests: every pool equals a full rebuild after draw/nudge/select/undo/redo, idle frames upload and render nothing); Debug > Debug Tables. Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
@@ -197,14 +197,26 @@ without embedding a developer machine's absolute checkout path.
 * `crates/fio-app`: run from the repo root, `fio-rs/target/debug/fio-app --map maps/X.json`.
   Flags: `--frames N --screenshot out.ppm` (frame readback), `--select-brush ROW`,
   `--play`, `--walk`, `--ticks N` (headless Play).
-* Layout (File > Settings... > Layout: two thumbnail cards, click to choose;
-  applied live and saved in the project's `settings.ini` as
-  `[View] layout_2d = tabbed | three_panes`; `fio_app::settings`, 4 tests):
-  **Radiant-inspired** (tabbed, default, the Python editor's: the 3D view
-  beside the "2D Views" tabs Top (XZ) / Side (YZ) / Front (XY), styled as
-  `right_tabs`, Ctrl+Tab cycles, the inspector under them at 600:300) or
-  **Hammer-inspired** (three panes: 3D, Top, Front, Side in a 2x2 grid,
-  inspector in a side panel).
+* Settings (File > Settings...): a port of the Python `SettingsWindow`
+  (`settings_ui.rs`, the tables in `fio_app::settings`): the same six tabs,
+  groups, fields, keys and `settings.ini` spellings, OK / Cancel /
+  Apply & Restart, cache housekeeping and the ARM low-power auto-detect, plus
+  one addition, the **Layout** group in the Editor tab (two thumbnails, saved
+  as `[View] layout_2d = radiant | hammer`; the old spellings `tabbed` and
+  `three_panes` still load): **Radiant-inspired** (default, the Python
+  editor's: the 3D view beside the "2D Views" tabs Top (XZ) / Side (YZ) /
+  Front (XY), Ctrl+Tab cycles, the inspector under them at 600:300) or
+  **Hammer-inspired** (each 2D view in its own window). The dock model
+  (`fio_app::docks`, 7 tests: dock, float, close, tab order, arrange, drag)
+  is written; drawing it (title bars, floating windows, Shift-drag docking)
+  is not yet, so Hammer still shows a 2x2 grid.
+* Look: the native editor has exactly one look, the same on every platform
+  (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
+  one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c
+  backdrop), the bundled Fio UI font at the user's `font_size`. This replaces
+  the Python editor's stylesheet colours by decision; the layout, widgets and
+  behaviour stay the Python editor's. The 2D grid keeps the Python steps on
+  the slate background (#1b212b / #29313e / #3a4455, green origin).
 * Drawing follows the Python editor's shape — a thin driver over dense tables —
   with the tables on the GPU (`fio_app::scene`, `gfx.rs`): the 3D triangles and,
   per 2D view, brush silhouette fills, outline/marker segments and a selection
@@ -216,7 +228,7 @@ without embedding a developer machine's absolute checkout path.
   sizes and the last frame's work). The 2D views follow `View2D.draw_brushes` /
   `draw_grid`: `_BRUSH_STYLE_COLOURS` pens and fills by the same precedence,
   convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
-  pen, `[GridColours]` defaults (#2b2b2b / #404040 / #5a5a5a, green origin), no
+  pen, the grid colours above, no
   grid under 4px spacing, QPainter's aliased pixel convention and square caps.
   The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
   renames) or a filter change.

@@ -38,7 +38,7 @@ fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (
 | `fio-world` | The live world: brush store + entity store as SoA tables, stable ids, change journal, spatial grid, render/entity table publication | `engine/render_table.py`, `engine/entity_table.py`, `engine/change_journal.py`, `engine/spatial*.py`, `editor/things.py` |
 | `fio-physics` | Player movement (Quake-2 rules), brush collision, rigid bodies | `engine/player.py`, `engine/physics/*` |
 | `fio-sim` | Fixed-timestep logic thread: movers, doors, monsters, triggers, portals, session | `engine/logic_*.py`, `engine/mover_table.py`, `engine/monster_*.py` |
-| `fio-plugin` | Plugin host and API (not started; world streaming is not a plugin, see below) | `plugins/api.py`, `plugins/manager.py` |
+| `fio-plugin` | Plugin host and API (scaffolding; world streaming is not a plugin, see below) | `plugins/api.py`, `plugins/manager.py` |
 | `fio-render` | Renderer contract + Classic and HD_High | `engine/renderer/**` |
 | `fio-editor` | Editor model, GPU/UI-free: selection, undo/redo, grid, gestures, placement, clipboard, save — all through the one `World` | `editor/editor_state.py`, `editor/main_window.py`, `editor/view_2d.py`, `editor/placement.py`, `editor/component_edit.py` |
 | `fio-app` | Desktop editor (egui UI, wgpu views, Play in place) and player; Android planned | `main.py`, `editor/`, `player/` |

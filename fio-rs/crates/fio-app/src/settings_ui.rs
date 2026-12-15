@@ -239,12 +239,12 @@ impl App {
                 egui::Frame::window(&ctx.global_style())
                     .fill(qt::p().window)
                     .inner_margin(0.0)
-                    .corner_radius(qt::p().r_panel),
+                    .corner_radius(0.0),
             )
             .default_pos(ctx.content_rect().center() - vec2(W, H) * 0.5)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(W, H), Sense::hover());
-                ui.painter().rect_filled(rect, qt::p().r_panel, qt::p().window);
+                ui.painter().rect_filled(rect, 0.0, qt::p().window);
                 let o = rect.min;
                 let titles: Vec<&str> = SETTINGS_TABS.iter().map(|t| t.title).collect();
                 let th = qt::tab_bar(
@@ -550,7 +550,7 @@ fn layout_choice(
     let thumb = Rect::from_min_size(r.min, vec2(100.0, r.height()));
     let resp = ui.interact(r, sid(("layout-choice", layout.as_str())), Sense::click());
     let p = ui.painter();
-    p.rect_filled(thumb, qt::p().r_field, Color32::from_rgb(0x1e, 0x1f, 0x22));
+    p.rect_filled(thumb, 0.0, Color32::from_rgb(0x1e, 0x1f, 0x22));
     draw_layout_thumb(p, thumb.shrink(5.0), layout);
     let (w, c) = if chosen {
         (3.0, qt::p().accent)
@@ -559,7 +559,7 @@ fn layout_choice(
     } else {
         (2.0, qt::p().border)
     };
-    p.rect_stroke(thumb, qt::p().r_field, Stroke::new(w, c), StrokeKind::Inside);
+    p.rect_stroke(thumb, 0.0, Stroke::new(w, c), StrokeKind::Inside);
     let tx = thumb.max.x + 10.0;
     let title_font = if chosen { qt::bold(ui) } else { qt::font(ui) };
     let text = Rect::from_min_max(pos2(tx, r.min.y + 4.0), r.max);
@@ -816,7 +816,7 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         }
         let chosen = b.form.get("Appearance", "glasses") == style;
         let p = b.ui.painter();
-        p.rect_filled(*cell, qt::p().r_field, Color32::from_rgb(0xd8, 0xe2, 0xe1));
+        p.rect_filled(*cell, 0.0, Color32::from_rgb(0xd8, 0xe2, 0xe1));
         if let Some(Some(t)) = textures.get(i) {
             let img = Rect::from_center_size(cell.center(), vec2(72.0, 31.0));
             p.image(
@@ -833,7 +833,7 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         } else {
             (2.0, qt::p().border)
         };
-        p.rect_stroke(*cell, qt::p().r_field, Stroke::new(w, c), StrokeKind::Inside);
+        p.rect_stroke(*cell, 0.0, Stroke::new(w, c), StrokeKind::Inside);
     }
 
     let g = rows.row(group_h(note_h + 6.0 + COMBO_H));
