@@ -198,7 +198,7 @@ impl Textures {
 
 /// Inflate and decode `raw` (None stays None) on every core, in order.
 fn decode_all(raw: Vec<Option<fio_sim::assets::Deferred>>) -> Vec<Option<Decoded>> {
-    crate::par::map_owned(raw, 2, |r| r.and_then(|r| r.finish()).and_then(|b| decode(&b)))
+    fio_par::map_owned(raw, 2, |r| r.and_then(|r| r.finish()).and_then(|b| decode(&b)))
 }
 
 /// The bucket of a `w` x `h` texture: the power of two nearest its larger

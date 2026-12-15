@@ -508,6 +508,20 @@ without embedding a developer machine's absolute checkout path.
   browser, tool strip, debug console or status-bar combos; egui fonts and
   widgets, not Qt's; no plugin UI.
 
+## Worker pool (`crates/fio-par`) — 2026-12-15
+
+* One persistent pool (rayon underneath; reason in its `Cargo.toml`) for
+  every data-parallel stage. Only order-preserving operations are exposed
+  (`map`, `map_owned`, `map_range`, `for_each_mut`); no reductions, so a
+  stage's result is fixed by its input order, not by the scheduling.
+* Each stage names a size below which it runs inline (no hand-off), so
+  tick-rate stages cost nothing until there is enough work.
+* `with_threads(n, ..)` runs a stage on an n-thread pool: tests compare
+  1 thread and 4 bit for bit (`fio-par` own tests; `fio-app/tests/scene.rs`
+  `the_scene_build_does_not_depend_on_the_core_count`).
+* Loading (textures, brushes, sprites) uses it; `fio_app::par` (threads
+  spawned per call) is gone.
+
 ## Where Play and loading spend their time, and the cores (2026-12-15)
 
 Rust-only profiles (not comparisons with Python), kept as ignored tests:

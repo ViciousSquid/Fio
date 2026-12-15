@@ -18,8 +18,27 @@ Python is deleted only when all of these hold:
 3. The differential fixtures cover: map load/save (all shipped maps),
    entity classes, editor operations, Play traces (all `trace_play.py`
    maps), physics, and the renderers (image diffs on a fixed scene set).
-4. The benchmark suite (after parity, not before) shows Rust faster on every
-   scenario: load, save, editor frame, 2D draw, Play tick, render frame.
+4. The comparative benchmark suite (owner, 2026-12-15) has been run: the
+   original Python Fio and Rust Fio, on the same machine, against identical
+   maps and scripted workloads, and Rust is faster on every scenario. Each
+   measures one thing:
+
+   | Benchmark | What it tells us |
+   |---|---|
+   | Map loading | geometry and parsing performance |
+   | Map saving | serialisation performance |
+   | Editor frame | CPU overhead of maintaining the editor (idle and editing) |
+   | 2D drawing | orthographic rendering preparation |
+   | Play tick | actual simulation performance |
+   | Render frame | end-to-end rendering performance (Classic and HD_High) |
+   | CPU utilisation | whether cores are actually being exploited (per-core busy time per scenario) |
+   | Memory | whether Rust reduces memory overhead (peak and steady RSS) |
+
+   The suite (`fio-rs/bench/`) drives both programs headlessly with the
+   same inputs, repeats each run, and reports medians with spread. Its
+   numbers are the release gate; no comparison is quoted before parity
+   (the Rust-only profiles in `tick_cost.rs` / `load_cost.rs` are not
+   comparisons).
 5. The shipped tools and plugins that the Python editor runs are ported or
    explicitly retired by the owner.
 6. Docs (README, docs/) describe the Rust build.

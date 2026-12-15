@@ -10,7 +10,6 @@ pub mod hd;
 pub mod lightgrid;
 pub mod textures;
 pub mod mapview;
-pub mod par;
 pub mod pause_menu;
 pub mod renderers;
 pub mod user_paths;

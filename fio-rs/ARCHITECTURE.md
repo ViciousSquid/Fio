@@ -64,6 +64,27 @@ Dependency direction is strictly downward in the table above; no cycles.
   else needs a stated reason in the crate's `Cargo.toml`.
 * **Parallelism.** `std::thread::scope` over row chunks for bulk table work;
   the simulation tick is deterministic regardless of thread count.
+* **Target engine (owner, 2026-12-15).** Not Python turned into Rust: an
+  engine where the **editor, the simulation and the renderer operate
+  independently**, and **geometry, physics and AI exploit multiple cores
+  deterministically**. Concretely:
+  1. *Independent.* Each runs on its own thread and owns its own state. The
+     simulation thread owns the authoritative World (in Edit and in Play);
+     the editor reads published snapshots and changes the World only by
+     commands applied between ticks (undo/redo are commands too); the
+     renderer thread consumes published render tables and the camera and
+     never touches the World. None waits on another: a slow frame does not
+     slow the tick, a long solve does not freeze the UI.
+  2. *Deterministic.* The World after N ticks with the same inputs is
+     bit-identical on 1 core or 64: parallel work splits by row, each row's
+     result depends only on its inputs, and results merge in row order
+     (floating-point sums included). Every parallel stage has a test that
+     runs it serial and parallel and compares bits.
+  3. *Cheap to go parallel.* A persistent worker pool (no thread spawned
+     per call), with a size threshold below which a stage runs inline, so
+     tick-rate work can use it when the load is there and pays nothing when
+     it is not.
+  Where it stands is tracked in STATUS.md; the steps below are the order.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per

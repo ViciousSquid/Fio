@@ -350,3 +350,20 @@ fn triangles_wind_counter_clockwise_from_outside() {
         assert_eq!((cw, cw_u), (0, 0), "{map}: clockwise brush / marker triangles");
     }
 }
+
+/// The scene build derives brushes on the worker pool: one thread and
+/// four give the same triangles and bounds, bit for bit.
+#[test]
+fn the_scene_build_does_not_depend_on_the_core_count() {
+    let build = |n: usize| {
+        fio_par::with_threads(n, || {
+            let mut ed = editor("Office_Floor.json");
+            let mut s = Scene::new();
+            s.sync(&mut ed.world, &ed.selection);
+            let tris: Vec<Tri> = s.triangles().iter().map(key).collect();
+            let b = s.bounds;
+            (tris, [b.0, b.1].map(|v| v.map(f64::to_bits)))
+        })
+    };
+    assert_eq!(build(1), build(4));
+}

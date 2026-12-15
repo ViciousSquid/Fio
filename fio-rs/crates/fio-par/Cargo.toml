@@ -1,0 +1,16 @@
+[package]
+name = "fio-par"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Deterministic data-parallel stages on one persistent worker pool"
+
+[dependencies]
+# Reason for an outside crate (ARCHITECTURE: dependencies need a stated
+# reason): a persistent work-stealing pool that runs borrowed closures
+# safely. std::thread::scope spawns threads per call (tens of microseconds),
+# too slow for tick-rate stages; a hand-written scoped pool would need
+# unsafe lifetime erasure. Only rayon's order-preserving operations are
+# exposed (see lib.rs), so results never depend on scheduling.
+rayon = "1.10"

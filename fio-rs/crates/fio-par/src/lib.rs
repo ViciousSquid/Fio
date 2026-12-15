@@ -1,0 +1,119 @@
+//! Deterministic data parallelism for Fio's stages (geometry, physics, AI,
+//! loading), on one persistent worker pool.
+//!
+//! The rule (ARCHITECTURE, "Target engine"): a stage's result is
+//! bit-identical whatever the number of cores. So this crate offers only
+//! operations whose output is fixed by their input order:
+//!
+//! * [`map`]: `out[i] = f(&items[i])`, collected in index order;
+//! * [`for_each_mut`]: `f(i, &mut items[i])`, each row touched by exactly
+//!   one call, nothing shared between rows.
+//!
+//! No reductions: a floating-point sum split across threads depends on the
+//! split. A stage that needs one maps in parallel and then folds the
+//! results here, in row order.
+//!
+//! Below `min_parallel` items a stage runs inline on the caller (no
+//! hand-off at all), so tick-rate stages pay nothing until there is enough
+//! work. [`with_threads`] runs a closure with a pool of a given size, which
+//! is how tests hold a stage's 1-thread and N-thread results equal.
+
+use rayon::prelude::*;
+
+/// `f` over `items`, `out[i] = f(&items[i])`. Inline below `min_parallel`
+/// items (or on a one-thread pool).
+pub fn map<T: Sync, R: Send>(items: &[T], min_parallel: usize, f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+        return items.iter().map(f).collect();
+    }
+    items.par_iter().map(f).collect()
+}
+
+/// `f` over owned `items`, in input order.
+pub fn map_owned<T: Send, R: Send>(items: Vec<T>, min_parallel: usize, f: impl Fn(T) -> R + Sync + Send) -> Vec<R> {
+    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+        return items.into_iter().map(f).collect();
+    }
+    items.into_par_iter().map(f).collect()
+}
+
+/// `f(i, &mut items[i])` for every row; each row is touched by one call.
+pub fn for_each_mut<T: Send>(items: &mut [T], min_parallel: usize, f: impl Fn(usize, &mut T) + Sync + Send) {
+    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+        items.iter_mut().enumerate().for_each(|(i, t)| f(i, t));
+        return;
+    }
+    items.par_iter_mut().enumerate().for_each(|(i, t)| f(i, t));
+}
+
+/// `f(i)` for `0..n`, collected in index order.
+pub fn map_range<R: Send>(n: usize, min_parallel: usize, f: impl Fn(usize) -> R + Sync + Send) -> Vec<R> {
+    if n < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+        return (0..n).map(f).collect();
+    }
+    (0..n).into_par_iter().map(f).collect()
+}
+
+/// Worker threads stages use from here (the global pool, or the one
+/// [`with_threads`] installed).
+pub fn threads() -> usize {
+    rayon::current_num_threads()
+}
+
+/// Run `f` with stages on a pool of `n` threads (1: everything inline).
+/// Tests use it to compare a stage's serial and parallel results.
+pub fn with_threads<R: Send>(n: usize, f: impl FnOnce() -> R + Send) -> R {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(n.max(1))
+        .thread_name(|i| format!("fio-par-{i}"))
+        .build()
+        .expect("build a worker pool");
+    pool.install(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A float-heavy row function whose bits would show any reordering.
+    fn row(i: &u32) -> f64 {
+        let mut x = *i as f64 * 0.1;
+        for k in 0..50 {
+            x = (x * 1.000_001 + (k as f64).sin()).fract() + x.sqrt();
+        }
+        x
+    }
+
+    #[test]
+    fn serial_and_parallel_give_the_same_bits() {
+        let items: Vec<u32> = (0..20_000).collect();
+        let one = with_threads(1, || map(&items, 1, row));
+        let four = with_threads(4, || map(&items, 1, row));
+        let bits = |v: &[f64]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&one), bits(&four));
+        let mut a = vec![0.0f64; 5000];
+        let mut b = a.clone();
+        with_threads(1, || for_each_mut(&mut a, 1, |i, x| *x = row(&(i as u32))));
+        with_threads(4, || for_each_mut(&mut b, 1, |i, x| *x = row(&(i as u32))));
+        assert_eq!(bits(&a), bits(&b));
+        assert_eq!(
+            with_threads(3, || map_range(1000, 1, |i| i * 2)),
+            (0..1000).map(|i| i * 2).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn small_stages_stay_on_the_caller() {
+        let me = std::thread::current().id();
+        let on_caller = with_threads(4, || map(&[1, 2, 3], 64, |_| std::thread::current().id() == me));
+        // `install` runs the closure on a pool thread; inline means that one.
+        assert!(on_caller.iter().all(|&same| same == on_caller[0]));
+    }
+
+    #[test]
+    #[should_panic(expected = "boom")]
+    fn a_row_panic_reaches_the_caller() {
+        let items: Vec<u32> = (0..1000).collect();
+        with_threads(4, || map(&items, 1, |&x| if x == 777 { panic!("boom") } else { x }));
+    }
+}

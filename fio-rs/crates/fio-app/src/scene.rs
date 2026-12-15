@@ -564,7 +564,7 @@ impl Scene {
         // them: the same bytes whatever the number of cores.
         let tex = self.textures.as_ref();
         let rows: Vec<usize> = (0..world.brushes.len()).collect();
-        let derived = crate::par::map(&rows, 64, |&row| {
+        let derived = fio_par::map(&rows, 64, |&row| {
             let rec = &world.brushes.records[row];
             let mut bounds = ([f64::MAX; 3], [f64::MIN; 3]);
             let mut missed = false;
