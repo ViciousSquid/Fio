@@ -1,5 +1,7 @@
 //! Soma stepped, against the Python reference: whole Play sessions with
-//! physics props, every body's state after each 60 Hz tick.
+//! physics props, every body's state after each 60 Hz tick. A fixture with
+//! `ops` (`soma_hold`) also feeds Soma.hold / let_go / impulse before the
+//! ticks they are listed at.
 //!
 //! `diff/python/emit_soma_step_fixtures.py` writes the scenario maps
 //! (`diff/maps/soma_*.json`) and, per map (those and
@@ -26,6 +28,35 @@ fn gap<const N: usize>(a: [f64; N], b: [f64; N]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
 }
 
+fn opt_arr(v: Option<&Value>) -> Option<[f64; 3]> {
+    v.filter(|v| v.as_array().is_some()).map(arr::<3>)
+}
+
+/// One scripted op (`soma_hold`): Soma.hold / let_go / impulse on the
+/// body of the map's thing `thing`.
+fn apply_op(session: &mut PlaySession, world: &fio_world::World, op: &Value) {
+    let thing = op.get("thing").and_then(Value::as_f64).unwrap() as usize;
+    let row = session
+        .props
+        .things
+        .iter()
+        .position(|h| world.things.row(*h) == Some(thing))
+        .expect("the op's thing has a body");
+    let soma = &mut session.props.soma;
+    match op.get("op").and_then(Value::as_str).unwrap() {
+        "hold" => {
+            let at = arr::<3>(op.get("at").unwrap());
+            let turn = op.get("turn").and_then(Value::as_f64).unwrap();
+            soma.hold(row, at, turn);
+        }
+        "let_go" => soma.let_go(row, opt_arr(op.get("v"))),
+        "impulse" => {
+            soma.impulse(row, arr::<3>(op.get("j").unwrap()), opt_arr(op.get("point")));
+        }
+        other => panic!("unknown op {other}"),
+    }
+}
+
 /// The first divergence of one fixture: `None` when every tick is the same.
 fn first_divergence(path: &std::path::Path) -> Option<String> {
     let root = workspace_root();
@@ -34,8 +65,14 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     let mut world = load_world(&root.join("..").join(level)).unwrap();
     let mut session = PlaySession::start_in(&mut world, &root.join("..")).unwrap();
     let ticks = doc.get("ticks").and_then(Value::as_array).unwrap();
+    let ops = doc.get("ops").and_then(Value::as_array);
     for (t, tick) in ticks.iter().enumerate() {
         if t > 0 {
+            if let Some(now) = ops.and_then(|o| o.get(t - 1)).and_then(Value::as_array) {
+                for op in now {
+                    apply_op(&mut session, &world, op);
+                }
+            }
             session.step(&mut world, &TickInput::default());
         }
         let bodies = tick.as_array().unwrap();

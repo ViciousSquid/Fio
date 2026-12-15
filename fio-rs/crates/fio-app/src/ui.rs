@@ -683,14 +683,15 @@ impl App {
         crate::qt::paint_view(&painter, tex, rect);
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
-        let label = if playing {
-            "Play  (Esc: pause menu · F5 stops)"
-        } else if self.looking() {
-            "3D  (looking: WASD, Space, C · Shift runs · Z or Esc ends)"
-        } else {
-            "3D"
-        };
-        crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
+        // Play shows the game alone, as Python's: no view label.
+        if !playing {
+            let label = if self.looking() {
+                "3D  (looking: WASD, Space, C · Shift runs · Z or Esc ends)"
+            } else {
+                "3D"
+            };
+            crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
+        }
         if playing {
             if let Some((health, ticks)) = self.hud {
                 painter.text(
@@ -702,7 +703,9 @@ impl App {
                 );
             }
             if self.pause.is_none() {
-                self.gui_play.draw_prompt(&painter, rect);
+                // The use prompt (`[E] Open`, a GUI screen's), tips, the
+                // opening `[ESC] Pause  [F1] Fullscreen` and plain messages.
+                self.key_hud.draw(&painter, rect, &self.root);
             }
             if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
                 // The mouse was freed (focus went elsewhere): take it back.

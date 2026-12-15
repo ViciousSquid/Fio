@@ -117,6 +117,23 @@ pub struct Soma {
     pub support: Vec<i64>,
     pub quiet: Vec<bool>,
     pub meshed: Vec<bool>,
+    // -- holding (`hold` / `let_go` / `_steer_held`) --
+    /// `_held`: carried as a body in the hands.
+    pub held: Vec<bool>,
+    /// `_hold_up`: the own gravity's up it was stood along when taken
+    /// (`None`: turned about the world's vertical).
+    hold_up: Vec<Option<[f64; 3]>>,
+    /// `_hold_turn`: its turn when taken (stood up, if it had toppled).
+    hold_turn: Vec<Quat>,
+    /// `_hold_q`, `_hold_at`: the turn and centre the hands want.
+    hold_q: Vec<Quat>,
+    hold_at: Vec<[f64; 3]>,
+    /// `_hold_was`: `hold_at` at the last steer (NaN: not steered yet).
+    hold_was: Vec<[f64; 3]>,
+    /// `_blame`: the player's doing (held, thrown, let go).
+    pub blame: Vec<bool>,
+    /// `time_scale` (the console's).
+    pub time_scale: f64,
     synced_pos: Vec<[f64; 3]>,
     synced_turn: Vec<[f64; 3]>,
     /// The world's gravity (`-SV_GRAVITY`).
@@ -136,18 +153,29 @@ pub struct Soma {
     points: Vec<[f64; 3]>,
     owner: Vec<usize>,
     local: Vec<[f64; 3]>,
-    held: Vec<bool>,
+    floor_held: Vec<bool>,
     contacts: rigid::world::WorldContacts,
 }
+
+pub mod control;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
     pub const FIXED_DT: f64 = 1.0 / 30.0;
     pub const MAX_CATCHUP_STEPS: u32 = 2;
+    /// `HOLD_TIME`, `HOLD_SPEED`, `HOLD_ACCEL`, `HOLD_TURN_TIME`,
+    /// `HOLD_SPIN`, `DROP_SPEED`: how a held body follows the hands.
+    pub const HOLD_TIME: f64 = 0.1;
+    pub const HOLD_SPEED: f64 = 1000.0;
+    pub const HOLD_ACCEL: f64 = 12000.0;
+    pub const HOLD_TURN_TIME: f64 = 0.1;
+    pub const HOLD_SPIN: f64 = 16.0;
+    pub const DROP_SPEED: f64 = 150.0;
 
     pub fn new() -> Soma {
         Soma {
             gravity: -rules::SV_GRAVITY,
+            time_scale: 1.0,
             ..Default::default()
         }
     }
@@ -238,6 +266,13 @@ impl Soma {
         self.support.push(-1);
         self.quiet.push(false);
         self.meshed.push(d.meshed);
+        self.held.push(false);
+        self.hold_up.push(None);
+        self.hold_turn.push(rigid::UNTURNED);
+        self.hold_q.push(rigid::UNTURNED);
+        self.hold_at.push([f64::NAN; 3]);
+        self.hold_was.push([f64::NAN; 3]);
+        self.blame.push(false);
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
         self.wake_floating_pending = true;
@@ -451,16 +486,16 @@ impl Soma {
             }
         }
         rigid::world::world_contacts(grid, &self.points, &self.points, None, &mut self.contacts);
-        self.held.clear();
-        self.held.resize(n, false);
+        self.floor_held.clear();
+        self.floor_held.resize(n, false);
         for (k, &i) in self.owner.iter().enumerate() {
             if self.contacts.depth[k] > 0.0 && self.contacts.normal[k][1] > 0.3 {
-                self.held[i] = true;
+                self.floor_held[i] = true;
             }
         }
         for f in 0..self.found.len() {
             let i = self.found[f];
-            if self.held[i] {
+            if self.floor_held[i] {
                 continue;
             }
             // Standing on another body is held up too.

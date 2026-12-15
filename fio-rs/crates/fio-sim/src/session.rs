@@ -227,6 +227,8 @@ pub struct PlaySession {
     pub cutscene: crate::cutscene::CutsceneRuntime,
     /// The physics world and its things (`session_runtime.physics_world`).
     pub props: crate::props::PropPhysics,
+    /// Scratch: the bodies that crossed a cell on the last step.
+    crossed: Vec<fio_world::Handle>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`).
@@ -368,6 +370,7 @@ impl PlaySession {
             rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
             props: Default::default(),
+            crossed: Vec::new(),
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
@@ -636,7 +639,7 @@ impl PlaySession {
                 arms: &mut self.arms,
                 grid: &self.grid,
                 kill_height: self.kill_height,
-                bodies: &self.props.things,
+                physics: &mut self.props,
             };
             self.pickups.tick(&mut cx, TICK_DT, use_key);
         }
@@ -645,6 +648,14 @@ impl PlaySession {
             self.props.refresh_flags(world);
         }
         self.props.step(TICK_DT);
+        // `prop_runtime.sync_physics_positions()`: the Prop index takes the
+        // bodies that crossed a cell back into line.
+        let mut crossed = std::mem::take(&mut self.crossed);
+        self.props.changed_cell(&mut crossed);
+        if !crossed.is_empty() {
+            self.pickups.refile(world, &crossed);
+        }
+        self.crossed = crossed;
         self.gameplay.triggers(parts!(self, world), use_key);
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
@@ -681,6 +692,21 @@ impl PlaySession {
             }
         }
         let now = self.clock;
+        // Holding a body, the fire button throws it (`prop_runtime.throw()`).
+        if shot && self.pickups.held.is_some() {
+            let mut pcx = crate::pickups::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                combat: &mut self.monsters.combat,
+                arms: &mut self.arms,
+                grid: &self.grid,
+                kill_height: self.kill_height,
+                physics: &mut self.props,
+            };
+            if self.pickups.throw(&mut pcx) {
+                shot = false;
+            }
+        }
         let mut cx = crate::combat::Cx {
             parts: parts!(self, world),
             gameplay: &mut self.gameplay,
@@ -689,9 +715,6 @@ impl PlaySession {
             meshes: &self.meshes,
             now,
         };
-        // (`prop_runtime.throw()` throws a held *body*; this port holds
-        // none -- see `crate::pickups` -- so the button is always a shot,
-        // which a lowered weapon then refuses.)
         if shot {
             self.arms.handle_shooting(&mut cx);
         }

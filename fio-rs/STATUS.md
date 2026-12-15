@@ -1538,10 +1538,21 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
   fully `same`. The committed combat fixture uses a 14-tick cadence, which
   never lands on a boundary, so it re-emits identically on any machine. The
   eight committed traces are `same` under both clocks.
+* **Physics Props held as bodies** (`prop_physics`, Soma simulated):
+  `PropSession._carry_in_view` / `_carry` / `_hold` / `throw` / `_let_go` /
+  `drop_held` / `_put_down`'s body path and `sync_physics_positions`
+  (`PropPhysics::changed_cell` = `entities_that_changed_cell`), over
+  `fio_physics::soma::control` (`Soma.hold`, `let_go`, `hold_gap`,
+  `_steer_held`, `set_kinematic`, `impulse`, `wake`, `_wake_dependents`,
+  `_tipped`, `_upright`; Doom 3's `idPhysics_RigidBody::ApplyImpulse` /
+  `SetMaster` are the counterparts). Session test
+  `a_physics_body_is_held_thrown_and_put_down`; the scripted Soma fixture
+  `soma_hold` (held into a wall, shoving a light drum, thrown, taken again,
+  put down; an impulse topples a third) waits on the stepped Soma, as the
+  other `soma_step` fixtures do. Own gravity in the hands (`_hold_up`) asks
+  `Soma::own_up`, which says the world's until bodies' gravity is wired.
 * Not ported (each a named gap, none reached by a committed trace):
-  carrying / throwing a **physics body** (`Soma.hold`, `let_go`,
-  `set_kinematic` do not exist in the Soma port: such a Prop is not picked
-  up, `Pickups::unported_holds` counts the attempts); carrying through a
+  carrying through a
   portal (`_hands_through_portal`); a dropped Prop inside a gravity volume
   (`_fall_along`); explosions (`engine/explosions.py`: explosive Props never
   take a shot, a rocket flies and stops but sets off no blast and carries no

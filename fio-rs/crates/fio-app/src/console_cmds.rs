@@ -122,6 +122,7 @@ impl App {
             "r_renderer" => self.cmd_renderer(a),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
+            "tip" => self.cmd_tip(a),
             _ => unreachable!("every accepted command is dispatched"),
         }
     }
@@ -601,6 +602,26 @@ impl App {
         }
         let line = self.session.as_ref().unwrap().sky_cycle.status();
         self.log("Info", line);
+    }
+
+    /// `tip "[F11] Toggle Renderer"`: the key's keycap with the words
+    /// beside it, where the use prompt goes, fading in and out
+    /// (`cmd_tip`; at most 50 characters). Play only.
+    fn cmd_tip(&mut self, a: &str) {
+        let mut text = a.trim();
+        if text.len() >= 2 {
+            let first = text.as_bytes()[0];
+            if (first == b'"' || first == b'\'') && text.as_bytes()[text.len() - 1] == first {
+                text = text[1..text.len() - 1].trim();
+            }
+        }
+        if self.session.is_none() {
+            return self.log("Error", "tip is only available in Play Mode.");
+        }
+        let text: String = text.chars().take(50).collect();
+        if !self.key_hud.show_tip(&text) {
+            self.log("Error", "Usage: tip \"[KEY] words\"");
+        }
     }
 
     fn cmd_renderer(&mut self, a: &str) {

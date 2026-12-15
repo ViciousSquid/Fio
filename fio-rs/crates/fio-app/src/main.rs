@@ -38,6 +38,7 @@ mod gfx;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
+mod key_hud;
 mod owner;
 mod play_ui;
 mod qt;
@@ -117,6 +118,8 @@ pub(crate) struct App {
     play_cam: Option<Camera>,
     /// Play's GUI screens: E, Tab, the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
+    /// Play's key indicators (`key_hud`).
+    pub(crate) key_hud: key_hud::KeyHud,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
     pub(crate) cam: Camera,
@@ -348,6 +351,9 @@ impl App {
         // A zoomed GUI screen takes the camera.
         self.play_cam = Some(camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.render_eye())));
         self.gui_play.read(s);
+        let interaction = &s.gameplay.state.interaction;
+        self.key_hud
+            .read(&interaction.hud_message, interaction.hud_key_name.as_deref(), s.gui_prompt());
         self.hud = Some((s.player_health(), s.ticks));
         if away {
             let session = self.session.take().unwrap();
@@ -360,6 +366,7 @@ impl App {
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
+        self.key_hud.clear();
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
             self.drop_pause();
@@ -377,13 +384,19 @@ impl App {
             self.rmb_look = false;
             self.session = PlaySession::start(&mut self.ed.world);
             self.ui.status = match &self.session {
-                Some(s) => format!("Playing from PlayerStart {:?} (Esc: pause menu; F5 stops)", s.start.pos),
+                Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
             };
             self.keys.clear();
             // As Python, Play takes the mouse at once for looking, and the
             // Properties dock shows the console (`_store_and_switch_to_debug_console`).
             self.want_grab = self.session.is_some();
+            if self.session.is_some() {
+                // Play's opening hint, where `[Display] prompt` puts it.
+                let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root)).unwrap_or_default();
+                let place = fio_app::settings::get_ini(&ini, "Display", "prompt");
+                self.key_hud.start(key_hud::PromptPlace::parse(place.as_deref()));
+            }
             if let Some(s) = self.session.as_mut() {
                 // The logic's `debug_log` lines go to the console.
                 s.gameplay.state.log = Some(Vec::new());
@@ -959,6 +972,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         hud: None,
         play_cam: None,
         gui_play: Default::default(),
+        key_hud: Default::default(),
         gui_screens,
         cam,
         fly_speed: 300.0,
@@ -1151,6 +1165,7 @@ fn main() {
         hud: None,
         play_cam: None,
         gui_play: Default::default(),
+        key_hud: Default::default(),
         gui_screens,
         cam,
         fly_speed,

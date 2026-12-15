@@ -1,0 +1,451 @@
+//! Play's on-screen key indicators: keyboard keys drawn as their pictures.
+//!
+//! Python reference: `engine/view_hud.py` -- `PLAY_MODE_KEYS`,
+//! `prompt_place` (`[Display] prompt`), `KEY_PROMPT`, `ViewHud._key_prompt`
+//! (the use prompt fading in over 0.15 s and out over 0.3 s),
+//! `show_key_tip` / `_key_tip` (the `tip` command: six seconds, 0.6 s
+//! fades), `_key_prompt_layout` / `_draw_key_prompt` (keycap, action and a
+//! door's key item centred at 0.80 of the view's height), `_draw_item_key`,
+//! `_draw_key_hint` (Play's opening hint: `[ESC] Pause`, `[F1] Fullscreen`
+//! at the top or bottom for three seconds, `qt_game_view`'s
+//! `_play_mode_hint_timer`), `_keycap_width`, `_key_image`, `_draw_keycap`,
+//! `_draw_drawn_keycap`, and `_draw_hud`'s plain message (centred 50 px
+//! below the middle, the door's key item under it).
+//!
+//! A key's picture is `assets/editor/keys/<key>.png` (loose or in
+//! `editor.fiopak`; `tools/make_key_images.py`): a black keycap whose body
+//! is `KEY_IMAGE_BODY` of the picture. A key without a picture is drawn.
+//! Pictures are decoded once and kept; a frame with nothing to show draws
+//! nothing and allocates nothing.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Rect, Stroke, TextureHandle};
+
+/// `PLAY_MODE_KEYS`.
+pub(crate) const PLAY_MODE_KEYS: [(&str, &str); 2] = [("ESC", "Pause"), ("F1", "Fullscreen")];
+/// `_play_mode_hint_timer.start(3000)`.
+const PLAY_HINT_SECONDS: f32 = 3.0;
+/// `KEY_PROMPT_FADE_IN`, `KEY_PROMPT_FADE_OUT`, `KEY_PROMPT_HEIGHT`.
+const FADE_IN: f32 = 0.15;
+const FADE_OUT: f32 = 0.3;
+const HEIGHT: f32 = 0.80;
+/// `KEY_TIP_SECONDS`, `KEY_TIP_FADE`.
+const TIP_SECONDS: f32 = 6.0;
+const TIP_FADE: f32 = 0.6;
+/// `KEY_IMAGE`, `KEY_IMAGE_BODY`.
+const KEY_IMAGE_BODY: f32 = 200.0 / 256.0;
+/// `_cached_prompt_key_size`.
+const ITEM_KEY_SIZE: f32 = 64.0;
+/// `_hud_msg_font`: Fio UI at 14 points (96 dpi).
+const MSG_PX: f32 = 14.0 * 96.0 / 72.0;
+const GREY: Color32 = Color32::from_rgb(200, 200, 200);
+
+/// `[Display] prompt`: where Play's opening hint goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum PromptPlace {
+    #[default]
+    Top,
+    Bottom,
+    Off,
+}
+
+impl PromptPlace {
+    /// `prompt_place(config)`: anything unknown is the default (top).
+    pub(crate) fn parse(value: Option<&str>) -> PromptPlace {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("bottom") => PromptPlace::Bottom,
+            Some("off") => PromptPlace::Off,
+            _ => PromptPlace::Top,
+        }
+    }
+}
+
+/// `KEY_PROMPT.match(text)`: `[E] Open` as `("E", "Open")`.
+pub(crate) fn split_key_prompt(text: &str) -> Option<(&str, &str)> {
+    let t = text.trim_start();
+    let rest = t.strip_prefix('[')?;
+    let close = rest.find(']')?;
+    let key = &rest[..close];
+    if key.is_empty() || key.chars().count() > 8 {
+        return None;
+    }
+    Some((key.trim(), rest[close + 1..].trim()))
+}
+
+/// One key prompt as drawn: key, action, a door's key item.
+#[derive(Clone, Debug, PartialEq)]
+struct Prompt {
+    key: String,
+    action: String,
+    item: Option<String>,
+}
+
+/// The key indicators' state between frames.
+#[derive(Default)]
+pub(crate) struct KeyHud {
+    images: HashMap<String, Option<TextureHandle>>,
+    assets: Option<fio_sim::assets::Assets>,
+    /// As of the last hand-off: the HUD message and its key item.
+    message: String,
+    item: Option<String>,
+    /// The use prompt as drawn and its opacity (`_key_prompt_held`,
+    /// `_key_prompt_alpha`), when it was last drawn.
+    held: Option<Prompt>,
+    alpha: f32,
+    drawn_at: Option<Instant>,
+    /// `_key_tip`: key, words, shown at.
+    tip: Option<(String, String, Instant)>,
+    /// `_play_mode_hint`: shown since.
+    hint_since: Option<Instant>,
+    pub(crate) place: PromptPlace,
+}
+
+impl KeyHud {
+    /// Play started: the opening hint shows.
+    pub(crate) fn start(&mut self, place: PromptPlace) {
+        self.clear();
+        self.place = place;
+        self.hint_since = Some(Instant::now());
+    }
+
+    /// Play stopped.
+    pub(crate) fn clear(&mut self) {
+        self.message.clear();
+        self.item = None;
+        self.held = None;
+        self.alpha = 0.0;
+        self.drawn_at = None;
+        self.tip = None;
+        self.hint_since = None;
+    }
+
+    /// The tick's HUD message (`current_hud_message`) and the key item it
+    /// names (`current_hud_key_name`); a GUI screen's use prompt is the
+    /// message `[E] <action>`.
+    pub(crate) fn read(&mut self, message: &str, item: Option<&str>, gui_prompt: Option<&str>) {
+        match gui_prompt {
+            Some(action) => {
+                self.message.clear();
+                self.message.push_str("[E] ");
+                self.message.push_str(action);
+                self.item = None;
+            }
+            None => {
+                if self.message != message {
+                    self.message.clear();
+                    self.message.push_str(message);
+                }
+                if self.item.as_deref() != item {
+                    self.item = item.map(str::to_string);
+                }
+            }
+        }
+    }
+
+    /// `show_key_tip(text)`: whether it named a key.
+    pub(crate) fn show_tip(&mut self, text: &str) -> bool {
+        let Some((key, words)) = split_key_prompt(text) else { return false };
+        self.tip = Some((key.to_string(), words.to_string(), Instant::now()));
+        true
+    }
+
+    /// A key's picture, decoded once (`_key_image`).
+    fn image(&mut self, ctx: &egui::Context, root: &std::path::Path, label: &str) -> Option<TextureHandle> {
+        let name = label.to_lowercase();
+        if let Some(t) = self.images.get(&name) {
+            return t.clone();
+        }
+        let path = format!("assets/editor/keys/{name}.png");
+        let t = self.load(ctx, root, &path);
+        self.images.insert(name, t.clone());
+        t
+    }
+
+    fn load(&mut self, ctx: &egui::Context, root: &std::path::Path, path: &str) -> Option<TextureHandle> {
+        let assets = self.assets.get_or_insert_with(|| fio_sim::assets::Assets::new(root));
+        assets
+            .bytes(path)
+            .and_then(|b| crate::settings_ui::png_rgba(&b))
+            .map(|img| ctx.load_texture(path, img, egui::TextureOptions::LINEAR))
+    }
+
+    /// A key item's picture (`Prop.get_key_pixmap`), decoded once.
+    fn item_image(&mut self, ctx: &egui::Context, root: &std::path::Path, key_name: &str) -> Option<TextureHandle> {
+        let name = format!("item:{key_name}");
+        if let Some(t) = self.images.get(&name) {
+            return t.clone();
+        }
+        let path = fio_entities::prop::key_sprite_path(key_name);
+        let t = self.load(ctx, root, path);
+        self.images.insert(name, t.clone());
+        t
+    }
+
+    /// `_keycap_width(label, cap_h)`.
+    fn keycap_width(&mut self, painter: &Painter, root: &std::path::Path, label: &str, cap_h: f32) -> f32 {
+        if self.image(painter.ctx(), root, label).is_some() {
+            return cap_h;
+        }
+        let w = text_width(painter, label, keycap_font(cap_h));
+        cap_h.max(w + (cap_h * 0.7).round())
+    }
+
+    /// `_draw_keycap`: the key's picture, or a drawn key.
+    fn draw_keycap(&mut self, painter: &Painter, root: &std::path::Path, cap: Rect, label: &str, alpha: f32) {
+        if let Some(tex) = self.image(painter.ctx(), root, label) {
+            let side = cap.height() / KEY_IMAGE_BODY;
+            let target = Rect::from_center_size(cap.center(), vec2(side, side));
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(tex.id(), target, uv, Color32::WHITE.gamma_multiply(alpha));
+            return;
+        }
+        draw_drawn_keycap(painter, cap, label, alpha);
+    }
+
+    /// Draw the indicators over the Play view `rect` (`_draw_hud`'s key
+    /// part). `root` is the project folder the pictures are read from.
+    pub(crate) fn draw(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path) {
+        let now = Instant::now();
+        let dt = self.drawn_at.map_or(0.0, |t| (now - t).as_secs_f32().clamp(0.0, 0.25));
+        self.drawn_at = Some(now);
+        // `_key_prompt(msg, prompt_key)`.
+        match split_key_prompt(&self.message) {
+            Some((key, action)) => {
+                let item = self.item.clone();
+                let same = self.held.as_ref().is_some_and(|p| p.key == key && p.action == action && p.item == item);
+                if !same {
+                    self.held = Some(Prompt { key: key.to_string(), action: action.to_string(), item });
+                }
+                self.alpha = (self.alpha + dt / FADE_IN).min(1.0);
+            }
+            None => {
+                self.alpha = (self.alpha - dt / FADE_OUT).max(0.0);
+                if self.alpha <= 0.0 {
+                    self.held = None;
+                }
+            }
+        }
+        let mut prompt = self.held.clone().filter(|_| self.alpha > 0.0).map(|p| (p, self.alpha));
+        if prompt.is_none() {
+            prompt = self.tip_now(now);
+        } else if let Some((_, _, at)) = &self.tip {
+            if now.duration_since(*at).as_secs_f32() >= TIP_SECONDS {
+                self.tip = None;
+            }
+        }
+        if let Some((p, alpha)) = prompt {
+            self.draw_key_prompt(painter, rect, root, &p, alpha);
+        }
+        let has_message = !self.message.is_empty();
+        if has_message && split_key_prompt(&self.message).is_none() {
+            self.draw_message(painter, rect, root);
+        }
+        if let Some(since) = self.hint_since {
+            if now.duration_since(since).as_secs_f32() >= PLAY_HINT_SECONDS {
+                self.hint_since = None;
+            } else if !has_message && self.place != PromptPlace::Off {
+                self.draw_key_hint(painter, rect, root, &PLAY_MODE_KEYS, self.place == PromptPlace::Top);
+            }
+        }
+    }
+
+    /// `_key_tip()`: the tip showing now and its opacity.
+    fn tip_now(&mut self, now: Instant) -> Option<(Prompt, f32)> {
+        let (key, words, at) = self.tip.as_ref()?;
+        let elapsed = now.duration_since(*at).as_secs_f32();
+        if elapsed >= TIP_SECONDS {
+            self.tip = None;
+            return None;
+        }
+        let alpha = 1.0f32.min(elapsed / TIP_FADE).min((TIP_SECONDS - elapsed) / TIP_FADE);
+        (alpha > 0.0).then(|| (Prompt { key: key.clone(), action: words.clone(), item: None }, alpha))
+    }
+
+    /// `_key_prompt_layout` + `_draw_key_prompt`.
+    fn draw_key_prompt(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path, p: &Prompt, alpha: f32) {
+        let font = FontId::proportional(MSG_PX);
+        let line = painter.ctx().fonts_mut(|f| f.row_height(&font));
+        let cap_h = (line * 1.8).round();
+        let cap_w = self.keycap_width(painter, root, &p.key, cap_h);
+        let space = (cap_h * 0.35).round();
+        let text_w = if p.action.is_empty() { 0.0 } else { text_width(painter, &p.action, font.clone()) };
+        let item = if p.item.is_some() { ITEM_KEY_SIZE } else { 0.0 };
+        let total = cap_w
+            + if p.action.is_empty() { 0.0 } else { space + text_w }
+            + if p.item.is_some() { space + item } else { 0.0 };
+        let x = rect.left() + ((rect.width() - total) / 2.0).floor();
+        let top = rect.top() + (rect.height() * HEIGHT).floor() - (cap_h / 2.0).floor();
+        let cap = Rect::from_min_size(pos2(x, top), vec2(cap_w, cap_h));
+        self.draw_keycap(painter, root, cap, &p.key, alpha);
+        let text_x = x + cap_w + space;
+        if !p.action.is_empty() {
+            shadowed(painter, pos2(text_x, top + cap_h / 2.0), Align2::LEFT_CENTER, &p.action, font, alpha);
+        }
+        if let Some(key_name) = &p.item {
+            let item_x = text_x + if p.action.is_empty() { 0.0 } else { text_w + space };
+            let item_y = top + ((cap_h - item) / 2.0).floor();
+            self.draw_item_key(painter, root, key_name, pos2(item_x, item_y), alpha);
+        }
+    }
+
+    /// `_draw_item_key`: a key item's picture, `ITEM_KEY_SIZE` square
+    /// (its aspect kept), or a drawn key.
+    fn draw_item_key(&mut self, painter: &Painter, root: &std::path::Path, key_name: &str, at: egui::Pos2, alpha: f32) {
+        match self.item_image(painter.ctx(), root, key_name) {
+            Some(tex) => {
+                let [w, h] = tex.resolution();
+                let k = (ITEM_KEY_SIZE / w.max(1) as f32).min(ITEM_KEY_SIZE / h.max(1) as f32);
+                let size = vec2(w as f32 * k, h as f32 * k);
+                let min = pos2(at.x + ((ITEM_KEY_SIZE - size.x) / 2.0).floor(), at.y);
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                painter.image(tex.id(), Rect::from_min_size(min, size), uv, Color32::WHITE.gamma_multiply(alpha));
+            }
+            None => {
+                // `_draw_key_fallback`: a rounded square with a key drawn on it.
+                let s = ITEM_KEY_SIZE;
+                let r = Rect::from_min_size(at, vec2(s, s));
+                let fade = |c: Color32| c.gamma_multiply(alpha);
+                painter.rect(r, 4.0, fade(Color32::from_rgb(200, 160, 40)), Stroke::new(1.0, fade(Color32::BLACK)), egui::StrokeKind::Inside);
+                let white = Stroke::new(2.0, fade(Color32::WHITE));
+                let mid = at.y + (s / 2.0).floor();
+                painter.line_segment([pos2(at.x + 8.0, mid), pos2(at.x + s - 8.0, mid)], white);
+                painter.circle_stroke(pos2(at.x + 10.0, mid), 6.0, white);
+                painter.line_segment([pos2(at.x + s - 10.0, mid), pos2(at.x + s - 10.0, mid + 6.0)], white);
+                painter.line_segment([pos2(at.x + s - 14.0, mid), pos2(at.x + s - 14.0, mid + 4.0)], white);
+            }
+        }
+    }
+
+    /// `_draw_hud`'s plain message: centred, 50 px below the middle, the
+    /// key item it names under it.
+    fn draw_message(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path) {
+        let font = FontId::proportional(MSG_PX);
+        let centre = pos2(rect.center().x.floor(), (rect.center().y).floor() + 50.0);
+        let message = self.message.clone();
+        let galley = painter.layout_no_wrap(message.clone(), font.clone(), GREY);
+        // The baseline at `centre.y`.
+        let ascent = galley.rows.first().map_or(galley.size().y * 0.8, |r| r.row.height() * 0.8);
+        let top = pos2(centre.x - (galley.size().x / 2.0).floor(), centre.y - ascent);
+        shadowed(painter, top, Align2::LEFT_TOP, &message, font, 1.0);
+        if let Some(item) = self.item.clone() {
+            let below = top.y + galley.size().y + 8.0;
+            self.draw_item_key(painter, root, &item, pos2(centre.x - (ITEM_KEY_SIZE / 2.0).floor(), below), 1.0);
+        }
+    }
+
+    /// `_draw_key_hint`: each key's cap with its word beside it, the pairs
+    /// a wide gap apart, centred at the top or the bottom of the view.
+    fn draw_key_hint(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path, pairs: &[(&str, &str)], top: bool) {
+        let font = FontId::proportional(MSG_PX);
+        let line = painter.ctx().fonts_mut(|f| f.row_height(&font));
+        let cap_h = (line * 1.6).round();
+        let space = (cap_h * 0.35).round();
+        let gap = (rect.width() * 0.14).floor().max(cap_h * 3.0);
+        let mut widths = [(0.0f32, 0.0f32); 4];
+        let n = pairs.len().min(widths.len());
+        for (k, (key, word)) in pairs.iter().take(n).enumerate() {
+            widths[k] = (self.keycap_width(painter, root, key, cap_h), text_width(painter, word, font.clone()));
+        }
+        let total: f32 = widths[..n].iter().map(|(c, w)| c + space + w).sum::<f32>() + gap * (n.saturating_sub(1)) as f32;
+        let margin = 8.0;
+        let mut x = rect.left() + ((rect.width() - total) / 2.0).floor();
+        let y = if top { rect.top() + margin } else { rect.bottom() - margin - cap_h };
+        for (k, (key, word)) in pairs.iter().take(n).enumerate() {
+            let (cap_w, word_w) = widths[k];
+            self.draw_keycap(painter, root, Rect::from_min_size(pos2(x, y), vec2(cap_w, cap_h)), key, 1.0);
+            x += cap_w + space;
+            shadowed(painter, pos2(x, y + cap_h / 2.0), Align2::LEFT_CENTER, word, font.clone(), 1.0);
+            x += word_w + gap;
+        }
+    }
+}
+
+/// `_keycap_font(cap_h)`: bold, 0.36 of the cap's height.
+fn keycap_font(cap_h: f32) -> FontId {
+    FontId::proportional((cap_h * 0.36).round().max(8.0))
+}
+
+fn text_width(painter: &Painter, text: &str, font: FontId) -> f32 {
+    painter.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x)
+}
+
+/// HUD text: grey, with a black shadow two pixels down and right.
+fn shadowed(painter: &Painter, at: egui::Pos2, align: Align2, text: &str, font: FontId, alpha: f32) {
+    painter.text(at + vec2(2.0, 2.0), align, text, font.clone(), Color32::BLACK.gamma_multiply(alpha));
+    painter.text(at, align, text, font, GREY.gamma_multiply(alpha));
+}
+
+/// `_draw_drawn_keycap`: a black key seen from above -- a soft shadow, a
+/// dark skirt, a lighter dished face inset from it, its legend in white.
+pub(crate) fn draw_drawn_keycap(painter: &Painter, cap: Rect, label: &str, alpha: f32) {
+    let fade = |c: Color32| c.gamma_multiply(alpha);
+    let h = cap.height();
+    painter.rect_filled(cap.translate(vec2(1.5, 3.0)), 0.0, fade(Color32::from_black_alpha(110)));
+    painter.rect_filled(cap, 0.0, fade(Color32::from_rgb(35, 35, 36)));
+    painter.rect_stroke(cap, 0.0, Stroke::new(1.0, fade(Color32::from_black_alpha(200))), egui::StrokeKind::Inside);
+    let inset = h * 0.1;
+    let face = Rect::from_min_max(
+        pos2(cap.left() + inset, cap.top() + inset * 0.7),
+        pos2(cap.right() - inset, cap.bottom() - inset * 1.5),
+    );
+    painter.rect_filled(face, 0.0, fade(Color32::from_rgb(48, 48, 50)));
+    painter.rect_stroke(face, 0.0, Stroke::new(1.0, fade(Color32::from_rgba_unmultiplied(95, 95, 100, 160))), egui::StrokeKind::Inside);
+    painter.text(face.center(), Align2::CENTER_CENTER, label, keycap_font(h), fade(Color32::from_gray(242)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `KEY_PROMPT`: a key of one to eight characters in brackets first.
+    #[test]
+    fn key_prompts_are_split() {
+        assert_eq!(split_key_prompt("[E] Open"), Some(("E", "Open")));
+        assert_eq!(split_key_prompt("  [F11]   Toggle Renderer "), Some(("F11", "Toggle Renderer")));
+        assert_eq!(split_key_prompt("[ESC]"), Some(("ESC", "")));
+        assert_eq!(split_key_prompt("Locked"), None);
+        assert_eq!(split_key_prompt("[] x"), None);
+        assert_eq!(split_key_prompt("[TOOLONGKEY] x"), None);
+        assert_eq!(split_key_prompt("Need [E]"), None);
+    }
+
+    /// `prompt_place`: top unless it says bottom or off.
+    #[test]
+    fn prompt_place_reads_the_setting() {
+        assert_eq!(PromptPlace::parse(None), PromptPlace::Top);
+        assert_eq!(PromptPlace::parse(Some(" Bottom ")), PromptPlace::Bottom);
+        assert_eq!(PromptPlace::parse(Some("off")), PromptPlace::Off);
+        assert_eq!(PromptPlace::parse(Some("sideways")), PromptPlace::Top);
+    }
+
+    /// The keys Python ships pictures of are in the project's assets.
+    #[test]
+    fn the_key_pictures_load() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut assets = fio_sim::assets::Assets::new(&root);
+        for key in ["e", "esc", "f1", "f11", "f12"] {
+            let bytes = assets.bytes(&format!("assets/editor/keys/{key}.png")).unwrap_or_else(|| panic!("{key}.png"));
+            assert!(crate::settings_ui::png_rgba(&bytes).is_some(), "{key}.png decodes");
+        }
+    }
+
+    /// A tip names a key; anything else is refused.
+    #[test]
+    fn tips_need_a_key() {
+        let mut hud = KeyHud::default();
+        assert!(hud.show_tip("[F11] Toggle Renderer"));
+        assert!(!hud.show_tip("no key here"));
+        // Just shown: barely there (it fades in over KEY_TIP_FADE).
+        if let Some((p, alpha)) = hud.tip_now(Instant::now()) {
+            assert_eq!((p.key.as_str(), p.action.as_str()), ("F11", "Toggle Renderer"));
+            assert!(alpha < 0.05, "{alpha}");
+        }
+        let started = Instant::now() - std::time::Duration::from_secs_f32(3.0);
+        hud.tip = Some(("F11".into(), "Toggle Renderer".into(), started));
+        assert_eq!(hud.tip_now(Instant::now()).map(|(_, a)| a), Some(1.0), "fully shown mid-way");
+        hud.tip = Some(("F11".into(), "x".into(), Instant::now() - std::time::Duration::from_secs_f32(7.0)));
+        assert!(hud.tip_now(Instant::now()).is_none() && hud.tip.is_none(), "gone after six seconds");
+    }
+}

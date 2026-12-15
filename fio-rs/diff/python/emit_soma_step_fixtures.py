@@ -6,7 +6,8 @@ every body's state after each 60 Hz tick (Soma steps at 30 Hz).
 
 Writes the scenario maps to `fio-rs/diff/maps/soma_*.json` (synthetic: a
 box dropped, a stack, a toppling tall box, a ball rolling down a ramp into a
-wall, a barrel on its side, a pile of crates) and, per map (those and
+wall, a barrel on its side, a pile of crates, a drum held, thrown, put down and knocked by an impulse --
+`soma_hold`, whose fixture also carries the `ops` fed before each tick) and, per map (those and
 `maps/gravity_test.json`, whose drums fall into an up-gravity chamber), a
 fixture `fio-rs/diff/fixtures/soma_step/<map>.json`: for each tick, each
 body's centre, orientation, velocity, spin and whether it is awake.
@@ -92,7 +93,52 @@ def scenarios():
         brush("pit_w", (-200, 60, 0), (16, 120, 400)), brush("pit_e", (200, 60, 0), (16, 120, 400)),
         brush("pit_n", (0, 60, 200), (400, 120, 16)), brush("pit_s", (0, 60, -200), (400, 120, 16)),
     ], things))
+    # Scripted: Soma.hold / let_go / impulse driven from the fixture's ops.
+    out.append(level("soma_hold", [
+        brush("wall", (220, 100, 0), (32, 200, 400)),
+    ], [
+        prop("Held", (0, 30, 0), DRUM),
+        prop("Light", (120, 30, 40), DRUM, mass=5.0),
+        prop("Pushed", (-150, 30, -60), DRUM, topples=True),
+    ]))
     return out
+
+
+def hold_script(tick):
+    """The ops fed to Soma before *tick*'s session step: the drum held at
+    hands that sweep toward the wall (it is stopped there, and shoves the
+    light drum), turned as the hands go; thrown at tick 150; taken again at
+    220 and put down at 290. An impulse knocks a third drum at 40."""
+    ops = []
+    if 30 <= tick < 150:
+        k = tick - 30
+        ops.append({"op": "hold", "thing": 1,
+                    "at": [-40.0 + 2.5 * k, 70.0 + 20.0 * math.sin(k * 0.05), 10.0 * math.cos(k * 0.03)],
+                    "turn": 1.5 * k})
+    elif tick == 150:
+        ops.append({"op": "let_go", "thing": 1, "v": [-260.0, 180.0, 40.0]})
+    elif 220 <= tick < 290:
+        k = tick - 220
+        ops.append({"op": "hold", "thing": 1, "at": [-60.0 + k, 60.0, 0.0], "turn": -k})
+    elif tick == 290:
+        ops.append({"op": "let_go", "thing": 1, "v": None})
+    if tick == 40:
+        ops.append({"op": "impulse", "thing": 3, "j": [120000.0, 40000.0, 0.0], "point": [-150.0, 70.0, -60.0]})
+    return ops
+
+
+SCRIPTS = {"soma_hold": hold_script}
+
+
+def apply_ops(soma, things, ops):
+    for op in ops:
+        e = things[op["thing"]]
+        if op["op"] == "hold":
+            soma.hold(e, op["at"], op["turn"])
+        elif op["op"] == "let_go":
+            soma.let_go(e, op["v"])
+        elif op["op"] == "impulse":
+            soma.impulse(e, op["j"], op["point"])
 
 
 def body_rows(soma, things, brushes):
@@ -137,10 +183,17 @@ def main():
         soma = session.logic.session_runtime.physics_world
         brushes = session.state.brushes
         ticks = [body_rows(soma, things, brushes)]
-        for _ in range(TICKS):
+        script = SCRIPTS.get(name)
+        ops = []
+        for tick in range(TICKS):
+            now = script(tick) if script else []
+            ops.append(now)
+            apply_ops(soma, things, now)
             session.step(1)
             ticks.append(body_rows(soma, things, brushes))
         doc = {'level': path, 'ticks': ticks, 'steps': int(soma.physics_steps)}
+        if script:
+            doc['ops'] = ops
         with open(os.path.join(FIX_OUT, name + '.json'), 'w') as f:
             json.dump(doc, f)
         last = ticks[-1]

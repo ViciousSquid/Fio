@@ -17,9 +17,12 @@
 //! a scratch list held here). Positions are written through the session's
 //! [`WriteLog`], so Stop puts the authored world back.
 //!
-//! Not ported: the Prop interaction domain of `engine/prop_runtime.py`
-//! (carrying, throwing, collecting, respawns, `update_rotations`), brushes
-//! made `prop_physics`, the simulation step itself (see
+//! The Prop interaction domain (`engine/prop_runtime.py`: collecting,
+//! carrying, holding and throwing bodies) is `crate::pickups`; it reaches
+//! the bodies through [`PropPhysics::row_of`] and re-files the ones that
+//! crossed a cell through [`PropPhysics::changed_cell`].
+//!
+//! Not ported: `update_rotations`, brushes made `prop_physics`, the simulation step itself (see
 //! `fio_physics::soma`), and the collision boxes of scenery models in the
 //! grid (a body is settled onto brush floors only).
 
@@ -29,6 +32,7 @@ use fio_math::DVec3;
 use fio_physics::soma::{BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
 use fio_world::journal::TURNED;
+use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -161,6 +165,10 @@ pub struct PropPhysics {
     /// What `_sync` last wrote to each row's entity (`_written`).
     written: Vec<(Option<[f64; 3]>, Option<[f64; 3]>)>,
     writes: Vec<SyncWrite>,
+    /// `_reported_cell` / `_reported_at` of `entities_that_changed_cell`:
+    /// each row's origin cell and the origins it was read from.
+    reported_cell: Vec<Cell>,
+    reported_at: Vec<[f64; 3]>,
 }
 
 impl PropPhysics {
@@ -240,6 +248,69 @@ impl PropPhysics {
     pub fn step(&mut self, delta: f64) {
         if !self.soma.is_empty() {
             self.soma.step(delta);
+        }
+    }
+
+    /// `get_body(thing)`: the row of the thing's body.
+    pub fn row_of(&self, h: Handle) -> Option<usize> {
+        self.things.iter().position(|t| *t == h)
+    }
+
+    /// The thing's entity placement as Soma reads it (`_origin_of`,
+    /// `properties['rotation']`).
+    pub fn placement(world: &World, h: Handle) -> (Option<[f64; 3]>, Option<[f64; 3]>) {
+        let Some(r) = world.things.row(h) else { return (None, None) };
+        let rotation = world.things.props[r].get("rotation").and_then(vec3_of);
+        (Some(world.things.pos[r].to_array()), rotation)
+    }
+
+    /// `set_kinematic(entity, value)`, with the turn a carried body is
+    /// stood up to written to its properties (and journalled).
+    pub fn set_kinematic(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, value: bool) {
+        let Some(row) = self.row_of(h) else { return };
+        let (origin, rotation) = Self::placement(world, h);
+        if let Some(turn) = self.soma.set_kinematic(row, value, origin, rotation) {
+            let o = ObjectRef::Thing(h);
+            log.begin(world, o, false);
+            if let Some(props) = world.thing_props_mut(h) {
+                props.insert("rotation", Value::Array(turn.iter().map(|v| Value::Float(*v)).collect()));
+            }
+            if log.flush_one(world, o) {
+                world.commit_thing(h, TURNED);
+            }
+        }
+    }
+
+    /// `entities_that_changed_cell()`: the things whose body's origin
+    /// crossed a cell boundary since the last call (none on the first call,
+    /// or when the rows changed: registration filed them where they are).
+    pub fn changed_cell(&mut self, out: &mut Vec<Handle>) {
+        out.clear();
+        let origins = &self.soma.origin;
+        if origins.is_empty() {
+            self.reported_cell.clear();
+            self.reported_at.clear();
+            return;
+        }
+        let same_rows = self.reported_cell.len() == origins.len();
+        if same_rows && self.reported_at.iter().zip(origins).all(|(a, b)| {
+            a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+        }) {
+            return;
+        }
+        self.reported_at.clear();
+        self.reported_at.extend_from_slice(origins);
+        if !same_rows {
+            self.reported_cell.clear();
+            self.reported_cell.extend(origins.iter().map(|o| cell_of_point(o[0], o[2], CELL_SIZE)));
+            return;
+        }
+        for (row, o) in origins.iter().enumerate() {
+            let cell = cell_of_point(o[0], o[2], CELL_SIZE);
+            if cell != self.reported_cell[row] {
+                self.reported_cell[row] = cell;
+                out.push(self.things[row]);
+            }
         }
     }
 

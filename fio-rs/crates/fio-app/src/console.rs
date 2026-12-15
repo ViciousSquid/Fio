@@ -201,7 +201,7 @@ pub const ACCEPTED: &[&str] = &[
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
     "god", "buddha", "notarget", "setpos", "teleport", "r_renderer", "r_list", "r_info",
-    "skycycle", "r_skycycle",
+    "skycycle", "r_skycycle", "tip",
     // Entities and I/O (`console_io.rs`).
     "outputs", "inputs", "connect", "disconnect", "spawn", "delete", "kill", "tint",
     "portal_list", "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable",

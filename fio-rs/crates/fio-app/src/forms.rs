@@ -3541,7 +3541,13 @@ mod tests {
         let p = barrel();
         let tabs: Vec<&str> = thing_tabs("prop_physics", &p).iter().map(|t| t.0).collect();
         assert_eq!(tabs, ["Physics", "Animation"]);
-        assert!(matches!(thing_before("prop_physics")[0], Field::Rows(rows) if std::ptr::eq(rows, COLLECT)));
+        // The Collection rows come first. Compared by keys: a `const`
+        // slice has no one address, so `ptr::eq` is up to the compiler.
+        let Field::Rows(first) = thing_before("prop_physics")[0] else { panic!("Collection rows first") };
+        let (mut got, mut want) = (Vec::new(), Vec::new());
+        keys_of(first, &mut got);
+        keys_of(COLLECT, &mut want);
+        assert_eq!(got, want);
         assert!(matches!(thing_before("prop")[0], Field::Representation));
         assert!(!crate::props::has_unported_groups(crate::props::Class::PropPhysics));
         let mut keys = Vec::new();

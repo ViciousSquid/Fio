@@ -29,14 +29,20 @@
 //! locked facing (`_carry_sprite_yaw`) are runtime state the table reads
 //! through [`Pickups::render_states`].
 //!
+//! A carried **body** (`_holds`: a prop_physics with a Soma body and
+//! physics on) is held as one (`Soma.hold`, from the tick after it is
+//! taken), slips from the hands kept `HOLD_BREAK` from them for
+//! `HOLD_BREAK_TIME`, is thrown by the fire button (`throw`) and put down
+//! by use (`_let_go`). A Prop with a body but physics off is carried
+//! kinematic (`set_kinematic`, stood up if it lay over) and dropped as a
+//! body. Bodies that crossed a cell on the step are re-filed
+//! (`sync_physics_positions`).
+//!
 //! ## Not ported
 //!
-//! * A carried **body** (`_holds`: a prop_physics with a Soma body and
-//!   physics on) is held by `Soma.hold` / thrown by `let_go`; the Soma lane
-//!   has neither, so such a Prop is not picked up (counted in
-//!   [`Pickups::unported_holds`]). `physics.set_kinematic` on collection and
-//!   respawn is likewise a no-op (only matters for a collectible that is
-//!   also a simulated model).
+//! * `physics.set_kinematic` on collection, respawn, `_adopt` and
+//!   `_release` (only matters for a collectible that is also a simulated
+//!   model); `freeze` / `unfreeze`.
 //! * `_hands_through_portal` (carrying through a portal) and `_fall_along`
 //!   (a dropped Prop inside a gravity volume).
 //! * `Prop._carry_before_collect`: a Prop authored already collected has
@@ -57,6 +63,7 @@ use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::combat::Arms;
+use crate::props::PropPhysics;
 use crate::gameplay::Gameplay;
 use crate::interact::Hint;
 use crate::io_host::Parts;
@@ -66,6 +73,14 @@ use crate::writes::WriteLog;
 
 /// `PropSession.DEFAULT_CARRY_REACH`.
 pub const DEFAULT_CARRY_REACH: f64 = 110.0;
+/// `MIN_CARRY_GAP`: the least gap from the eye to a held body's near side.
+pub const MIN_CARRY_GAP: f64 = 30.0;
+/// `HOLD_BREAK`, `HOLD_BREAK_TIME`: a held body kept further than this
+/// from the hands for this long slips from them.
+pub const HOLD_BREAK: f64 = 48.0;
+pub const HOLD_BREAK_TIME: f64 = 0.2;
+/// `THROW_SPEED`: a standard body's throw, units a second.
+pub const THROW_SPEED: f64 = 750.0;
 /// `DEFAULT_COLLECT_USE_REACH`.
 pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;
 /// `DEFAULT_COLLECT_WALK_REACH`.
@@ -339,8 +354,8 @@ pub struct Cx<'a> {
     pub grid: &'a SpatialGrid,
     /// `LogicPlayer.kill_height()`.
     pub kill_height: f64,
-    /// The things that are Soma bodies (`physics.get_body(prop)`).
-    pub bodies: &'a [Handle],
+    /// The physics world (`physics`): the bodies of physics Props.
+    pub physics: &'a mut PropPhysics,
 }
 
 impl Cx<'_> {
@@ -420,8 +435,14 @@ pub struct Pickups {
     reported: Vec<Handle>,
     /// `print` lines of `_report_unknown_item`.
     pub reports: Vec<String>,
-    /// Pickups of a body that `Soma.hold` would have taken (not ported).
-    pub unported_holds: u64,
+    /// `_held_stuck`: seconds the held body has been kept from the hands.
+    held_stuck: f64,
+    /// `_held_extent` of `_held_measured`.
+    held_extent: f64,
+    held_measured: Option<Handle>,
+    /// `prop._hold_yaw`: the player's yaw when the held body was last
+    /// taken (`None`: not yet).
+    hold_yaw: Option<f64>,
     found: Vec<Handle>,
 }
 
@@ -505,6 +526,17 @@ impl Pickups {
                 if let Some(r) = t.row(h) {
                     self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
                 }
+            }
+        }
+    }
+
+    /// `refile(props)`: the bodies that crossed a cell on the step just
+    /// taken (`sync_physics_positions`).
+    pub fn refile(&mut self, world: &World, moved: &[Handle]) {
+        for &h in moved {
+            if let Some(r) = world.things.row(h) {
+                let at = world.things.pos[r];
+                self.cells.moved(h, at.x, at.z);
             }
         }
     }
@@ -593,7 +625,7 @@ impl Pickups {
         ];
 
         if self.held.is_some() {
-            self.carry(cx, eye, forward, use_pressed);
+            self.carry(cx, eye, forward, use_pressed, delta);
             return;
         }
         // Walk-over collection is passive: before any use-driven decision.
@@ -876,7 +908,23 @@ impl Pickups {
 
     /// `_holds(prop)`: carried as a body in the hands.
     fn holds(cx: &Cx<'_>, h: Handle, p: &Map) -> bool {
-        truthy(p, "physics_enabled") && cx.bodies.contains(&h)
+        truthy(p, "physics_enabled") && cx.physics.row_of(h).is_some()
+    }
+
+    /// `physics.set_kinematic(prop, value)` (nothing without a body).
+    fn set_kinematic(cx: &mut Cx<'_>, h: Handle, value: bool) {
+        cx.physics.set_kinematic(cx.parts.world, cx.parts.writes, h, value);
+    }
+
+    /// `_carry_extent(prop)`: the body's horizontal half-width, or 0.
+    fn carry_extent(cx: &Cx<'_>, h: Handle) -> f64 {
+        match cx.physics.row_of(h) {
+            Some(row) => {
+                let half = cx.physics.soma.half[row];
+                half[0].max(half[2])
+            }
+            None => 0.0,
+        }
     }
 
     /// `_carry_in_view(eye, forward)`.
@@ -912,13 +960,21 @@ impl Pickups {
         }
         self.found = found;
         let Some((best, _)) = best else { return };
-        let p = cx.props(best).expect("candidate");
-        if Self::holds(cx, best, p) {
-            // `Soma.hold`: not ported.
-            self.unported_holds += 1;
-            return;
-        }
+        self.held = Some(best);
         let yaw = cx.parts.player.angle;
+        // The billboard's facing is locked at pickup.
+        self.set_fixed_yaw(best, Some(yaw));
+        self.falling.retain(|f| f.0 != best);
+        self.held_stuck = 0.0;
+        self.hold_yaw = None;
+        let holds = Self::holds(cx, best, cx.props(best).expect("candidate"));
+        if !holds {
+            // Before its turn is remembered: taking a body over may turn
+            // it (a barrel on its side is stood up in the hands). A body
+            // held as one is taken in the first `_carry`.
+            Self::set_kinematic(cx, best, true);
+        }
+        let p = cx.props(best).expect("candidate");
         self.carry_turn = is_model(p).then(|| CarryTurn {
             yaw0: yaw,
             rotation0: match p.get("rotation") {
@@ -926,15 +982,11 @@ impl Pickups {
                 _ => vec![Value::Float(0.0); 3],
             },
         });
-        self.held = Some(best);
-        // The billboard's facing is locked at pickup.
-        self.set_fixed_yaw(best, Some(yaw));
-        self.falling.retain(|f| f.0 != best);
         cx.fire(best, "OnCarried");
     }
 
-    /// `_carry(eye, forward, use_pressed)` for a Prop carried in place.
-    fn carry(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3], use_pressed: bool) {
+    /// `_carry(eye, forward, use_pressed, delta)`.
+    fn carry(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3], use_pressed: bool, delta: f64) {
         let Some(h) = self.held else { return };
         let Some(p) = cx.props(h) else {
             self.held = None;
@@ -948,23 +1000,59 @@ impl Pickups {
             ],
             _ => [0.0, -6.0, 0.0],
         };
-        let distance = match p.get("carry_distance") {
+        // carry_distance is the gap from the eye to the held body's near
+        // side: its own half-width goes on top. Without a body it is the
+        // distance to the Prop's origin.
+        let mut gap = match p.get("carry_distance") {
             None => 55.0,
             Some(v) => py_float(v).unwrap_or(55.0),
         };
+        let holds = Self::holds(cx, h, p);
+        if self.held_measured != Some(h) {
+            self.held_extent = Self::carry_extent(cx, h);
+            self.held_measured = Some(h);
+        }
+        if self.held_extent > 0.0 {
+            gap = gap.max(MIN_CARRY_GAP);
+        }
+        let distance = gap + self.held_extent;
         let hands = [
             eye[0] + forward[0] * distance + offset[0],
             eye[1] + forward[1] * distance + offset[1],
             eye[2] + forward[2] * distance + offset[2],
         ];
+        if holds {
+            // A body in the hands: steered to them, never put there, so a
+            // wall stops it. Kept from them too long, it slips.
+            if self.hold(cx, h, hands) {
+                return;
+            }
+            let row = cx.physics.row_of(h).expect("held body");
+            match cx.physics.soma.hold_gap(row) {
+                Some(gap) if gap > HOLD_BREAK => self.held_stuck += delta,
+                _ => self.held_stuck = 0.0,
+            }
+            if self.held_stuck >= HOLD_BREAK_TIME {
+                self.let_go(cx, h, None);
+                return;
+            }
+            if !(use_pressed || self.take_drop_request(cx, h)) {
+                cx.gameplay
+                    .state
+                    .interaction
+                    .hint(Hint::Drop, "[E] Drop", None);
+                return;
+            }
+            self.let_go(cx, h, None);
+            return;
+        }
         cx.parts
             .writes
             .set_thing_pos(cx.parts.world, h, DVec3::from_array(hands), false);
         self.cells.moved(h, hands[0], hands[2]);
         self.turn_with_player(cx, h);
 
-        let drop_requested = cx.props(h).is_some_and(|p| truthy(p, "_drop_requested"));
-        if !(use_pressed || drop_requested) {
+        if !(use_pressed || self.take_drop_request(cx, h)) {
             cx.gameplay
                 .state
                 .interaction
@@ -972,6 +1060,92 @@ impl Pickups {
             return;
         }
         self.put_down(cx, h);
+    }
+
+    /// `p.pop("_drop_requested", False)`: a portal too small for what is
+    /// held asked the player to let go of it.
+    fn take_drop_request(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+        let Some(v) = cx.props(h).and_then(|p| p.get("_drop_requested")).cloned() else {
+            return false;
+        };
+        if let Some(props) = cx.parts.world.thing_props_mut(h) {
+            props.remove("_drop_requested");
+        }
+        v.truthy()
+    }
+
+    /// `_hold(prop, hands)`: `Soma.hold`, turned as far as the player has
+    /// turned since taking it. True when it can no longer be held.
+    fn hold(&mut self, cx: &mut Cx<'_>, h: Handle, hands: [f64; 3]) -> bool {
+        let yaw = cx.parts.player.angle;
+        let turn = self.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
+        let taken = cx.physics.row_of(h).and_then(|row| cx.physics.soma.hold(row, hands, turn));
+        match taken {
+            None => {
+                self.held = None;
+                true
+            }
+            Some(taken) => {
+                if taken {
+                    self.hold_yaw = Some(yaw);
+                }
+                false
+            }
+        }
+    }
+
+    /// `throw()`: throw what the player holds as a body, along the view.
+    /// False when nothing is held that way (the shot is then a shot).
+    pub fn throw(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(h) = self.held else { return false };
+        let Some(p) = cx.props(h) else { return false };
+        if !Self::holds(cx, h, p) {
+            return false;
+        }
+        let player = &*cx.parts.player;
+        let (angle, pitch) = (player.angle, player.pitch);
+        let forward = [angle.sin() * pitch.cos(), pitch.sin(), angle.cos() * pitch.cos()];
+        let mass = match p.get("mass") {
+            None => 1.0f64.max(STANDARD_MASS / STANDARD_MASS),
+            Some(v) => py_float(v).map_or(1.0, |m| 1.0f64.max(m / STANDARD_MASS)),
+        };
+        let speed = THROW_SPEED / mass.sqrt();
+        let moving = player.velocity;
+        let velocity = [
+            forward[0] * speed + moving.x as f64,
+            forward[1] * speed + moving.y as f64,
+            forward[2] * speed + moving.z as f64,
+        ];
+        self.let_go(cx, h, Some(velocity));
+        true
+    }
+
+    /// `_let_go(prop, velocity)`: a held body out of the hands (thrown at
+    /// `velocity`).
+    fn let_go(&mut self, cx: &mut Cx<'_>, h: Handle, velocity: Option<[f64; 3]>) {
+        self.held = None;
+        self.held_stuck = 0.0;
+        let row = cx.physics.row_of(h);
+        if let Some(row) = row {
+            cx.physics.soma.let_go(row, velocity);
+        }
+        if velocity.is_none() {
+            let drop = cx
+                .props(h)
+                .and_then(|p| p.get("drop_velocity"))
+                .and_then(py_float)
+                .unwrap_or(0.0);
+            if drop != 0.0 {
+                if let Some(row) = row {
+                    let v = cx.physics.soma.velocity[row];
+                    cx.physics.soma.wake(row, Some([v[0], v[1] + drop, v[2]]));
+                }
+            }
+        }
+        self.set_fixed_yaw(h, None);
+        self.carry_turn = None;
+        self.hold_yaw = None;
+        cx.fire(h, "OnDropped");
     }
 
     /// `_turn_with_player(prop)`.
@@ -994,9 +1168,12 @@ impl Pickups {
 
     /// `drop_held()`.
     pub fn drop_held(&mut self, cx: &mut Cx<'_>) {
-        if let Some(h) = self.held {
-            self.put_down(cx, h);
+        let Some(h) = self.held else { return };
+        if cx.props(h).is_some_and(|p| Self::holds(cx, h, p)) {
+            self.let_go(cx, h, None);
+            return;
         }
+        self.put_down(cx, h);
     }
 
     /// `_put_down(prop)`: it falls from where it is.
@@ -1007,13 +1184,23 @@ impl Pickups {
             .and_then(|p| p.get("drop_velocity"))
             .map_or(Some(0.0), py_float)
             .unwrap_or(0.0);
-        let fall = Fall {
-            velocity,
-            rested: false,
-        };
-        match self.falling.iter_mut().find(|f| f.0 == h) {
-            Some(f) => f.1 = fall,
-            None => self.falling.push((h, fall)),
+        let body = cx.physics.row_of(h);
+        let physics_drop = body.is_some() && cx.props(h).is_some_and(|p| truthy(p, "physics_enabled"));
+        Self::set_kinematic(cx, h, false);
+        if physics_drop {
+            let row = body.expect("body");
+            cx.physics.soma.wake(row, Some([0.0, velocity, 0.0]));
+        } else {
+            // A carryable Prop need not opt into physics: released, it
+            // falls to the floor here.
+            let fall = Fall {
+                velocity,
+                rested: false,
+            };
+            match self.falling.iter_mut().find(|f| f.0 == h) {
+                Some(f) => f.1 = fall,
+                None => self.falling.push((h, fall)),
+            }
         }
         self.set_fixed_yaw(h, None);
         self.carry_turn = None;
@@ -1560,6 +1747,50 @@ mod tests {
         // Resting on the floor (top at y = 0), half its sprite above it.
         assert_eq!(w.things.pos[1].y, 16.0);
         s.stop(&mut w);
+    }
+
+    /// tests/test_prop_runtime.py's held-body cases: a physics model is
+    /// held as a body (`Soma.hold`, from the tick after it is taken), the
+    /// fire button throws it along the view at THROW_SPEED for a standard
+    /// mass, and use puts it down no faster than DROP_SPEED.
+    #[test]
+    fn a_physics_body_is_held_thrown_and_put_down() {
+        let drum = r#"{"type":"prop_physics","pos":[0,70,-80],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true}}"#;
+        for throw in [true, false] {
+            let mut w = world_of(drum);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            let h = w.things.handle(1);
+            let row = s.props.row_of(h).expect("the drum is a body");
+            for _ in 0..30 {
+                step(&mut s, &mut w, false);
+            }
+            step(&mut s, &mut w, true);
+            assert_eq!(s.pickups.held, Some(h));
+            assert!(!s.props.soma.is_held(row), "taken in the next carry");
+            assert!(!s.props.soma.kinematic[row], "held as a body, not kinematic");
+            step(&mut s, &mut w, false);
+            assert!(s.props.soma.is_held(row));
+            assert!(s.props.soma.awake[row]);
+            assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Drop");
+            let gap = s.props.soma.hold_gap(row).unwrap();
+            assert!(gap < HOLD_BREAK, "{gap}");
+            if throw {
+                s.step(&mut w, &TickInput { shoot: true, ..Default::default() });
+                assert_eq!(s.pickups.held, None);
+                assert!(!s.props.soma.is_held(row));
+                let v = s.props.soma.velocity[row];
+                let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                assert!((speed - THROW_SPEED).abs() < 1e-6, "{v:?}");
+                assert!(v[2] < -0.9 * THROW_SPEED, "thrown along the view: {v:?}");
+            } else {
+                step(&mut s, &mut w, true);
+                assert_eq!(s.pickups.held, None);
+                assert!(!s.props.soma.is_held(row));
+                let v = s.props.soma.velocity[row];
+                assert!((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() <= fio_physics::soma::Soma::DROP_SPEED + 1e-9);
+            }
+            s.stop(&mut w);
+        }
     }
 
     #[test]
