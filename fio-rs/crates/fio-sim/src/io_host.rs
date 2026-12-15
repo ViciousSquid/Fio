@@ -97,6 +97,15 @@ pub struct GameState {
     /// `world_runtime.monster_spawn_health`: each monster's authored health
     /// at Play start, by UUID, for a `Respawn` without a parameter.
     pub monster_spawn_health: std::collections::HashMap<String, i64>,
+    /// Things a LogicSpawner added this session (`session_things`): Stop
+    /// takes them out of the world again.
+    pub session_things: Vec<Handle>,
+    /// The entity classes spawned things are built with, made on the
+    /// first spawn.
+    pub spawn_factory: Option<Box<crate::io_world_inputs::SpawnFactory>>,
+    /// A portal's target changed (`SetTarget`): the portal runtime
+    /// resolves its pairs again before its next update.
+    pub portal_relink: bool,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 
@@ -630,6 +639,18 @@ impl<'a> IoHost for Host<'a> {
                 {
                     self.state.unported_inputs += 1;
                 }
+                Ok(())
+            }
+            ("portal", input) => {
+                self.portal_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("gravity", input) => {
+                self.gravity_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            ("logic_spawner", input) => {
+                self.spawner_input(io, target, input, call.parameter);
                 Ok(())
             }
             _ => {

@@ -258,6 +258,30 @@ without embedding a developer machine's absolute checkout path.
   Play (mouse turning through xdotool is unreliable in grabbed Play here).
   The merge keeps the sky cycle's tint pass beside the GUI pass, and the
   scene derives the GUI screens before the look and uploads both.
+  Owner request: every button of gui_control_test works. The I/O host now
+  runs the inputs it had been dropping (`fio-sim` `io_world_inputs.rs`):
+  - **Portals** Enable / Disable / Toggle over the linked group, SetColor,
+    SetTarget (the runtime relinks before its next update), ShowRim /
+    HideRim, SetWidth / SetHeight, with OnEnabled / OnDisabled / OnToggled.
+  - **Gravity volumes** Enable / Disable / Toggle, SetGravity, FlipGravity,
+    SetStrength, SetBlendTime, written back to the brush with
+    OnEnabled / OnDisabled / OnGravityChanged as the volume runtime fires
+    them (taken as settled: volumes still pull nothing in Rust Play, the
+    blend has no runtime yet). A brush that is no volume keeps the setting
+    (`_edit_brush`). Direction parsing is shared with the 2D labels
+    (`fio_geometry::gravity`).
+  - **LogicSpawner** Spawn (target node or the spawner, max_spawn and
+    `_spawn_count`, OnMaxReached, the class by name ignoring case,
+    spawn_properties, a random monster, spawn_count scattered within
+    spawn_radius, OnSpawn) and SetSpawnType. Spawned things are session
+    things, removed at Stop; the count goes through the write log. Their
+    classes come from a registry the session builds on the first spawn.
+    A spawned Prop is in the world, the index and the scene; the physics
+    world does not take on new bodies mid-session yet.
+  - Every write goes through the write log, so Stop restores the map.
+  Tests: `every_button_of_gui_control_test_works` (aims at and presses
+  each button of the shipped map, then checks the panel's readouts, the
+  world and the restore at Stop) and three in `io_world_inputs`.
 * Visgroups & Cordon (`visgroups_ui.rs`, `fio_app::filters`,
   `fio_app::brush_groups`; after `editor/visgroups_window.py` and
   `engine/view_filters.py`), opened by the toolbar's eye and View >
@@ -341,7 +365,12 @@ without embedding a developer machine's absolute checkout path.
   About...) has a thin orange strip (3 px, the 2D menu's `MENU_STRIP`) along
   the top of its title bar, through one `qt::ShowDialog::show_dialog`.
   GUI-checked on Visgroups & Cordon and Delete all. Visgroups & Cordon now
-  opens centred instead of over the menu bar.
+  opens centred instead of over the menu bar. Owner request: a child window
+  of a stripped dialog (one it opens over itself) has a green strip instead
+  (`show_child_dialog`, the submenu's `SUBMENU_STRIP`): the Settings
+  prompts (Auto-Detect offer, info and restart) and the I/O connection
+  dialog's validation message. GUI-checked: Settings (orange) with its
+  Auto-Detect prompt (green) open over it.
 * The 2D views' brush descriptions and outline looks, as
   `View2D.draw_brushes` (`fio_app::type_labels`, `scene.rs`, `ui.rs`
   `type_labels_2d`, the 2D shader):
@@ -1409,7 +1438,7 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
 * Parity: `maps/Office_Floor.json` `player_pos` is `same` for 600 ticks (was tick 123), and `brush_bounds` / `brush_rot` are `same` on every non-BigWorld trace map. `crates/fio-diff/tests/movers.rs` compares every mover / door row (position, progress, state code, timers, swing), the HUD prompt, keys and ground brush per tick, bit for bit, with `diff/fixtures/movers/*.json` (`diff/python/emit_mover_fixtures.py`): all rows `same` on all eight maps.
 * Numerics found on the way: `np.linalg.norm` of a 3-vector is the fused dot (`sqrt(fma(z,z,fma(y,y,x*x)))`), the ease uses libm `pow(x, 3)` (not `x*x*x`), and a swing door that shut from its negative side publishes angle `-0.0` in `brush_rot`. `fio-physics/src/travel.rs` still has the plain-sum norm and `SWING_ANGLE_RANGE` 179 where Python has 180 (not on any traced path).
 * Performance: only started movers and non-closed doors are walked (sorted live lists); the walk allocates nothing; an unchanged transform is not republished; brush parameter edits reach the rows through the world's brush journal; door reach boxes and the LevelChanger table are cached at Play start; the I/O debug log (a `format!` per output) is off.
-* Not ported / deviations: BigWorld parked rows (streaming); door and mover sounds; brush-group and `parent_mover` followers (`engine/logic_groups.py`, `logic_parenting.py`); GUI screens (the level-complete screen only freezes the player; `ChangeLevel` is recorded in `GameState::level_change`, not performed); trigger damage is queued in `GameState::pending_player_damage` and applied to `Monsters::combat` after the trigger pass (Python applies it inside the pass; the player-dead freeze is not in `step` yet); key pickup is the props lane's (`GameState::collected_keys` is the set doors read); host inputs outside the lane are counted in `GameState::unported_inputs`; pickup HUD messages ("Collected Pistol") are not written. `PlaySession::tick` / `advance` (`&World`, used by `fio-app`) still run the player only: the gameplay schedule runs through `PlaySession::step(&mut World)`. Trigger polls rebuild their actor lists (`Host::actors`) per poll.
+* Not ported / deviations: BigWorld parked rows (streaming); door and mover sounds; brush-group and `parent_mover` followers (`engine/logic_groups.py`, `logic_parenting.py`); GUI screens (the level-complete screen only freezes the player; `ChangeLevel` is recorded in `GameState::level_change`, not performed); trigger damage is queued in `GameState::pending_player_damage` and applied to `Monsters::combat` after the trigger pass (Python applies it inside the pass; the player-dead freeze is not in `step` yet); key pickup is the props lane's (`GameState::collected_keys` is the set doors read); host inputs outside the lane (portal, gravity and spawner inputs now run: `io_world_inputs.rs`) are counted in `GameState::unported_inputs`; pickup HUD messages ("Collected Pistol") are not written. `PlaySession::tick` / `advance` (`&World`, used by `fio-app`) still run the player only: the gameplay schedule runs through `PlaySession::step(&mut World)`. Trigger polls rebuild their actor lists (`Host::actors`) per poll.
 
 ## Monsters and combat (fio-ai + fio-sim/monsters.rs)
 

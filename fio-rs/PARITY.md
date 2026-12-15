@@ -72,13 +72,13 @@ keep running after Python is gone.
 | Movers, doors, rotate | `mover_table.py` | `fio-sim` | done | trace parity |
 | Monsters | `monster_*.py` (5.7k) | `fio-ai` | partial | crossfire, flyers, knockback untraced |
 | Combat | `logic_combat.py` (1.8k) | `fio-sim` | partial | armed fixture only |
-| Portals | `logic_portals.py` (1.4k) | `fio-sim` | partial | view roll, bodies, PortalSight, event drain missing |
+| Portals | `logic_portals.py` (1.4k) | `fio-sim` | partial | I/O inputs done (`io_world_inputs.rs`); view roll, bodies, PortalSight, event drain missing |
 | Rigid bodies | `physics/rigid.py` (3.2k) | `fio-physics::rigid` | partial | body rows, shapes, registration, `world_contacts` (box path, bit-exact fixture); `rigid.step` (contacts, solver, rest, substeps) missing, so woken bodies do not move |
 | Soma (soft) bodies | `physics/soma.py` (3.4k) | `fio-physics::soma` | partial | start settling only (fixture `soma_start`); stepping, holding/throwing (`prop_runtime.py`) missing |
 | Explosions | `explosions.py` (1.5k) | — | missing | |
 | Cutscenes | `cutscene_runtime.py` | `fio-sim` | partial | |
-| GUI screens | `gui_surface*.py` (3k) | `fio-sim::gui*`, `fio-app::gui_*` | partial | layouts, bindings, presses, GUI I/O, aim, bake (modern, terminal, split-flap at rest), the GUI pass in Classic and HD_High; plus the owner's Zoom toggle (Tab leaves). Panel draws in Play (GUI-checked); aim, press and Zoom not GUI-checked yet |
-| Gravity volumes / frames | `gravity_volumes.py`, `monster_gravity.py` | partial | partial | gravity frames missing |
+| GUI screens | `gui_surface*.py` (3k) | `fio-sim::gui*`, `fio-app::gui_*` | partial | layouts, bindings, presses, GUI I/O, aim, bake (modern, terminal, split-flap at rest), the GUI pass in Classic and HD_High; plus the owner's Zoom toggle (Tab leaves). Panel draws in Play (GUI-checked); every gui_control_test button works (test: aims, presses, readouts, Stop restore); aim, press and Zoom not GUI-checked yet |
+| Gravity volumes / frames | `gravity_volumes.py`, `monster_gravity.py` | partial | partial | I/O inputs write the brush and fire as the runtime would; gravity frames and the Play pull missing |
 | Sound | `sounds`, audio | — | missing | |
 | Savegames | `savegame.py` | — | missing | |
 | World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | partial | overhead tiers, disk persistence |

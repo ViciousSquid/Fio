@@ -30,6 +30,7 @@
 pub mod brush;
 pub mod convex;
 pub mod faces;
+pub mod gravity;
 pub mod kernel;
 pub mod kinds;
 pub mod load;

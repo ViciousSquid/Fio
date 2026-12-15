@@ -1159,7 +1159,8 @@ fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
     if let Some(msg) = d.warning {
         // `QMessageBox.warning(self, "Validation Error", msg)`.
         let mut ok = false;
-        egui::Modal::new(sid("io-validation")).show_dialog(ctx, |ui| {
+        // Over the connection dialog: a child dialog.
+        egui::Modal::new(sid("io-validation")).show_child_dialog(ctx, |ui| {
             ui.label(egui::RichText::new("Validation Error").strong());
             ui.add_space(6.0);
             ui.label(msg);

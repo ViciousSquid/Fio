@@ -28,68 +28,7 @@ fn flag(rec: &Map, k: &str) -> bool {
     rec.get(k).is_some_and(Value::truthy)
 }
 
-/// `gravity_volumes.DIRECTIONS`, in `DIRECTION_NAMES` order.
-const DIRECTIONS: [(&str, [f64; 3]); 6] = [
-    ("down", [0.0, -1.0, 0.0]),
-    ("up", [0.0, 1.0, 0.0]),
-    ("north", [0.0, 0.0, 1.0]),
-    ("south", [0.0, 0.0, -1.0]),
-    ("east", [1.0, 0.0, 0.0]),
-    ("west", [-1.0, 0.0, 0.0]),
-];
-
-fn alias(word: &str) -> &str {
-    match word {
-        "floor" | "d" | "-y" => "down",
-        "ceiling" | "u" | "+y" => "up",
-        "n" | "+z" => "north",
-        "s" | "-z" => "south",
-        "e" | "+x" => "east",
-        "w" | "-x" => "west",
-        w => w,
-    }
-}
-
-/// `gravity_volumes.parse_direction`: a direction name, alias or "x y z"
-/// vector (turned to the world axis it lies closest to); None if none.
-pub fn parse_direction(v: Option<&Value>) -> Option<[f64; 3]> {
-    let parts: Vec<f64> = match v? {
-        Value::Array(a) if a.len() == 3 => a.iter().map(py_float).collect::<Option<_>>()?,
-        Value::Str(s) => {
-            let word = s.trim().to_lowercase();
-            if word.is_empty() {
-                return None;
-            }
-            let word = alias(&word);
-            if let Some((_, d)) = DIRECTIONS.iter().find(|(n, _)| *n == word) {
-                return Some(*d);
-            }
-            let words: Vec<&str> = word.split(|c: char| c == ',' || c.is_whitespace()).filter(|w| !w.is_empty()).collect();
-            if words.len() != 3 {
-                return None;
-            }
-            words.iter().map(|w| py_float(&Value::Str((*w).into()))).collect::<Option<_>>()?
-        }
-        // str() of anything else is one word that names no direction.
-        _ => return None,
-    };
-    if !parts.iter().all(|c| c.is_finite()) {
-        return None;
-    }
-    // max(range(3), key=abs): the first of equals.
-    let mut i = 0;
-    for k in 1..3 {
-        if parts[k].abs() > parts[i].abs() {
-            i = k;
-        }
-    }
-    if parts[i].abs() < 1e-9 {
-        return None;
-    }
-    let mut out = [0.0; 3];
-    out[i] = if parts[i] > 0.0 { 1.0 } else { -1.0 };
-    Some(out)
-}
+pub use fio_geometry::gravity::parse_direction;
 
 /// `view_2d.gravity_label`: GRAVITY and the way it pulls (ZERO-G below
 /// `gravity_volumes.ZERO_G`), " (OFF)" while disabled.
@@ -103,7 +42,7 @@ pub fn gravity_label(rec: &Map) -> String {
         None => 1.0,
         Some(v) => py_float(v).filter(|s| s.is_finite()).unwrap_or(1.0),
     };
-    let name = DIRECTIONS.iter().find(|(_, d)| *d == down).map_or("down", |(n, _)| n);
+    let name = fio_geometry::gravity::direction_name(down);
     let text = format!("GRAVITY {}", if strength < 1e-3 { "ZERO-G".to_string() } else { name.to_uppercase() });
     let enabled = match rec.get("gravity_enabled") {
         None => true,

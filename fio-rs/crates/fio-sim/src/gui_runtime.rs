@@ -1277,6 +1277,124 @@ mod play_tests {
         s.stop(&mut w);
     }
 
+    /// `maps/gui_control_test.json` as shipped (the player start moved up
+    /// to the panel): every button on its control panel works. Each is
+    /// aimed at and pressed with Use, and checked twice: in the World and
+    /// the session, and in the panel's own status texts (what the player
+    /// reads beside each button).
+    #[test]
+    fn every_button_of_gui_control_test_works() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps/gui_control_test.json");
+        let mut doc = fio_json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // Within reach of the panel, facing it.
+        if let Some(Value::Array(things)) = doc.as_object_mut().and_then(|d| d.get_mut("things")) {
+            for t in things.iter_mut().filter_map(Value::as_object_mut) {
+                if t.get("type").and_then(Value::as_str) == Some("playerstart") {
+                    t.insert("pos", Value::from(vec![Value::from(0.0), Value::from(32.0), Value::from(230.0)]));
+                }
+            }
+        }
+        let mut w = World::from_level(&doc).unwrap();
+        let things_before = w.things.len();
+        let authored = (w.brushes.records.clone(), w.things.props.clone());
+        let mut s = PlaySession::start(&mut w).unwrap();
+        step(&mut s, &mut w, TickInput::default());
+
+        let panel = (0..w.brushes.len())
+            .find(|&r| w.brushes.records[r].get("name").and_then(Value::as_str) == Some("Control_Panel"))
+            .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
+            .unwrap();
+        // The panel's north face: GUI (0, 0) at (-80, 100, 147), 160 x 120
+        // world units for its 512 x 384.
+        let centre = |x: f64, y: f64, wd: f64, h: f64| -> V3 {
+            [-80.0 + (x + wd / 2.0) / 512.0 * 160.0, 100.0 - (y + h / 2.0) / 384.0 * 120.0, 147.0]
+        };
+        let portals = centre(16.0, 66.0, 236.0, 64.0);
+        let spawn = centre(16.0, 144.0, 236.0, 64.0);
+        let gravity = centre(16.0, 222.0, 236.0, 64.0);
+        let door_button = centre(16.0, 300.0, 236.0, 64.0);
+        // Elements: 1 Portals, 2 Spawn, 3 Gravity, 4 Door, 5 OPEN, 6 CLOSED,
+        // 7 spawned / max, 8 PULL ..., 9 the door's state.
+        let views = |s: &mut PlaySession, w: &World| -> Vec<gui::ElementView> {
+            let v = s.refresh_gui_views(w);
+            v.faces[&(panel, "north".to_string())].views.as_ref().clone()
+        };
+        let press = |s: &mut PlaySession, w: &mut World, at: V3, name: &str| {
+            aim_at(s, at);
+            step(s, w, TickInput::default());
+            let f = s.gui.focus.clone().unwrap_or_else(|| panic!("{name}: the panel is not focused"));
+            assert_eq!(f.carrier, panel, "{name}: the control panel is focused");
+            let ObjectRef::Brush(h) = panel else { unreachable!() };
+            let layout = gui::layout_for(&w.brushes.records[w.brushes.row(h).unwrap()], "north").unwrap();
+            let hit = f.hit.unwrap_or_else(|| panic!("{name}: no element under the cursor"));
+            let el = gui::elements(layout)[hit.0].as_object().unwrap();
+            assert_eq!(gui::name_of(el), name, "the cursor is on {name}");
+            step(s, w, use_key());
+            for _ in 0..5 {
+                step(s, w, TickInput::default());
+            }
+        };
+
+        let v = views(&mut s, &w);
+        assert!(v[1..5].iter().all(|e| e.shown && e.enabled), "all four buttons enabled");
+        assert_eq!((v[5].shown, v[6].shown), (false, true), "portals CLOSED");
+        assert_eq!(v[7].text, "0 / 3");
+        assert_eq!(v[8].text, "PULL down");
+        assert_eq!(v[9].text, "closed");
+
+        // PORTALS: Portal_A toggles open (and back).
+        press(&mut s, &mut w, portals, "Portals");
+        let v = views(&mut s, &w);
+        assert_eq!((v[5].shown, v[6].shown), (true, false), "portals OPEN");
+        let open: Vec<bool> = (0..w.things.len())
+            .filter(|&r| &*w.things.kind[r] == "portal")
+            .map(|r| crate::portals::is_active(&w.things.props[r]))
+            .collect();
+        assert!(open.len() == 2 && open.iter().all(|&a| a), "both linked portals open: {open:?}");
+        press(&mut s, &mut w, portals, "Portals");
+        let v = views(&mut s, &w);
+        assert_eq!((v[5].shown, v[6].shown), (false, true), "portals CLOSED again");
+
+        // SPAWN: one Prop a press, up to the spawner's 3; then the button
+        // is disabled (`!Spawner.full`) and a press spawns nothing.
+        for n in 1..=3 {
+            press(&mut s, &mut w, spawn, "Spawn");
+            let v = views(&mut s, &w);
+            assert_eq!(v[7].text, format!("{n} / 3"));
+            assert_eq!(w.things.len(), things_before + n, "a Prop spawned");
+        }
+        let v = views(&mut s, &w);
+        assert!(!v[2].enabled, "Spawn disabled when full");
+        aim_at(&mut s, spawn);
+        step(&mut s, &mut w, TickInput::default());
+        step(&mut s, &mut w, use_key());
+        step(&mut s, &mut w, TickInput::default());
+        assert_eq!(w.things.len(), things_before + 3, "nothing spawned past the max");
+
+        // FLIP GRAVITY: the zone's pull turns over (and back).
+        press(&mut s, &mut w, gravity, "Gravity");
+        assert_eq!(views(&mut s, &w)[8].text, "PULL up");
+        press(&mut s, &mut w, gravity, "Gravity");
+        assert_eq!(views(&mut s, &w)[8].text, "PULL down");
+
+        // DOOR: the door opens; at rest, a second press closes it.
+        press(&mut s, &mut w, door_button, "Door");
+        assert_eq!(door(&s, &w, "door"), OPENING);
+        assert_eq!(views(&mut s, &w)[9].text, "opening");
+        for _ in 0..200 {
+            step(&mut s, &mut w, TickInput::default());
+        }
+        assert_eq!(views(&mut s, &w)[9].text, "open");
+        press(&mut s, &mut w, door_button, "Door");
+        assert_eq!(door(&s, &w, "door"), CLOSING);
+        assert_eq!(views(&mut s, &w)[9].text, "closing");
+
+        s.stop(&mut w);
+        assert_eq!(w.things.len(), things_before, "Stop takes the spawned props away");
+        assert!(w.brushes.records == authored.0, "Stop restores the gravity zone and the door");
+        assert!(w.things.props == authored.1, "Stop restores the portals and the spawner's count");
+    }
+
     #[test]
     fn a_disabled_screen_is_not_aimed_at_and_inputs_drive_it() {
         let mut w = world(false);

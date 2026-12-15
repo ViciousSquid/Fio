@@ -377,7 +377,8 @@ impl App {
                     .corner_radius(0.0),
             )
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show_dialog(ctx, |ui| {
+            // Opened from the Settings window: a child dialog.
+            .show_child_dialog(ctx, |ui| {
                 ui.label(egui::RichText::new(&text).color(qt::p().text));
                 ui.add_space(10.0);
                 let labels: &[&str] = match prompt {

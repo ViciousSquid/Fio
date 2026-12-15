@@ -437,6 +437,10 @@ impl PlaySession {
         self.write_log.flush(world);
         self.gameplay.stop(world);
         self.write_log.restore(world, policy);
+        // `remove_session_things()`: a spawner's things go with the session.
+        for h in std::mem::take(&mut self.gameplay.state.session_things) {
+            world.remove_thing(h);
+        }
         world.mode = Mode::Edit;
     }
 
@@ -497,6 +501,9 @@ impl PlaySession {
             gravity: None,
             zero_g: false,
         };
+        if std::mem::take(&mut self.gameplay.state.portal_relink) {
+            self.portals.rebuild_links(world);
+        }
         self.portals
             .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT);
     }

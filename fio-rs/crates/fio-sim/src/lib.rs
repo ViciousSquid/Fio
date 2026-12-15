@@ -19,6 +19,7 @@ pub mod index;
 pub mod input;
 pub mod interact;
 pub mod io_host;
+pub mod io_world_inputs;
 pub mod model_bounds;
 pub mod model_rotate;
 pub mod monsters;
