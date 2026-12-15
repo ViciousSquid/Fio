@@ -312,8 +312,10 @@ impl ApplicationHandler for App {
         }
         match ev {
             WindowEvent::CloseRequested => {
-                self.save_layout();
-                el.exit()
+                // As Python's closeEvent: unsaved changes ask first; the
+                // layout is saved when the frame sees `quit`.
+                self.request_close();
+                window.request_redraw();
             }
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {

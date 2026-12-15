@@ -1054,6 +1054,56 @@ impl Editor {
         n
     }
 
+    /// Edit > Hide Selected (H, `MainWindow.hide_selected_brush`): every
+    /// selected brush and entity gets `hidden = true`, as one step, and the
+    /// selection is cleared (what is hidden cannot be seen selected).
+    pub fn hide_selection(&mut self) -> usize {
+        if self.selection.is_empty() {
+            return 0;
+        }
+        self.begin("Hide");
+        let mut n = 0;
+        for o in self.selection.clone() {
+            let changed = match o {
+                ObjectRef::Brush(h) => self.edit_brush(h, |r| {
+                    r.insert("hidden", Value::Bool(true));
+                }),
+                ObjectRef::Thing(h) => self.edit_thing(h, |r| set_property(r, "hidden", Value::Bool(true))),
+            };
+            n += changed as usize;
+        }
+        self.selection.clear();
+        self.commit();
+        n
+    }
+
+    /// Edit > Unhide All (Shift+H, `MainWindow.unhide_all_brushes`): every
+    /// hidden brush and entity gets `hidden = false`, as one step.
+    pub fn unhide_all(&mut self) -> usize {
+        let brushes: Vec<Handle> = (0..self.world.brushes.len())
+            .filter(|&r| self.world.brushes.records[r].get("hidden").is_some_and(Value::truthy))
+            .map(|r| self.world.brushes.handle(r))
+            .collect();
+        let things: Vec<Handle> = (0..self.world.things.len())
+            .filter(|&r| self.world.things.flags[r] & fio_world::store::thing_flags::HIDDEN != 0)
+            .map(|r| self.world.things.handle(r))
+            .collect();
+        if brushes.is_empty() && things.is_empty() {
+            return 0;
+        }
+        self.begin("Unhide All");
+        for &h in &brushes {
+            self.edit_brush(h, |r| {
+                r.insert("hidden", Value::Bool(false));
+            });
+        }
+        for &h in &things {
+            self.edit_thing(h, |r| set_property(r, "hidden", Value::Bool(false)));
+        }
+        self.commit();
+        brushes.len() + things.len()
+    }
+
     /// `MainWindow._copy_name(base, taken)`.
     pub fn copy_name(base: &str, taken: &mut HashSet<String>) -> String {
         let mut name = format!("{base} (copy)");
@@ -1674,6 +1724,21 @@ fn keep_backup(path: &Path, data: &[u8]) {
             let mut bak = path.as_os_str().to_owned();
             bak.push(".bak");
             let _ = fio_format::fileio::write_bytes_atomic(PathBuf::from(bak), &old);
+        }
+    }
+}
+
+/// Set `properties[key]` on an entity's map record (Python's
+/// `set_live_flag` on a Thing), making the object if it is missing.
+fn set_property(rec: &mut Map, key: &str, v: Value) {
+    match rec.get_mut("properties") {
+        Some(Value::Object(p)) => {
+            p.insert(key, v);
+        }
+        _ => {
+            let mut p = Map::new();
+            p.insert(key, v);
+            rec.insert("properties", Value::Object(p));
         }
     }
 }

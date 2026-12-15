@@ -4,7 +4,7 @@
 //! saved map follow the Python editor's rules (`fio-editor` tests).
 
 use crate::gfx::{View2DUniform, ViewJob};
-use crate::{frame_camera, new_context, start_camera, App};
+use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
@@ -15,6 +15,8 @@ use fio_world::ObjectRef;
 
 #[path = "dock_ui.rs"]
 mod dock_ui;
+#[path = "menus.rs"]
+mod menus;
 
 pub(crate) enum Dialog {
     None,
@@ -22,6 +24,12 @@ pub(crate) enum Dialog {
     SaveAs { path: String },
     /// View > Reset Layout's question.
     ResetLayout,
+    /// "You have unsaved changes." before New, Open or Exit.
+    Unsaved(menus::Pending),
+    /// Help > Keys.
+    Keys,
+    /// Help > About.
+    About,
 }
 
 /// The inspector's edit buffers for the primary selection.
@@ -261,34 +269,17 @@ impl App {
             return;
         }
         let cmd = Modifiers::COMMAND;
+        // Cmd+Shift+Z redoes too (macOS's convention; Ctrl+Y is the menu's).
+        if !self.playing() && ui.input_mut(|i| i.consume_key(cmd | Modifiers::SHIFT, Key::Z)) {
+            self.redo();
+        }
+        self.menu_shortcuts(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::NONE, Key::F5) {
             self.toggle_play();
         }
         if self.playing() {
             return;
-        }
-        if k(cmd | Modifiers::SHIFT, Key::Z) || k(cmd, Key::Y) {
-            self.redo();
-        }
-        if k(cmd, Key::Z) {
-            self.undo();
-        }
-        if k(cmd, Key::C) {
-            let n = self.ed.copy_selection();
-            self.ui.status = format!("Copied {n}");
-        }
-        if k(cmd, Key::V) {
-            let n = self.ed.paste().len();
-            self.ui.status = format!("Pasted {n}");
-        }
-        if k(cmd, Key::S) {
-            self.save();
-        }
-        if k(cmd, Key::O) {
-            self.ui.dialog = Dialog::Open {
-                filter: String::new(),
-            };
         }
         if k(Modifiers::SHIFT, Key::Space) {
             self.clone_sel();
@@ -310,9 +301,7 @@ impl App {
             let on = self.ui.docks.get(fio_app::docks::DockId::Properties).is_some_and(|d| d.visible);
             self.ui.docks.set_visible(fio_app::docks::DockId::Properties, !on);
         }
-        if k(cmd | Modifiers::SHIFT, Key::R) {
-            self.ui.dialog = Dialog::ResetLayout;
-        }
+
         if k(Modifiers::NONE, Key::OpenBracket) {
             self.ed.grid.halve();
         }
@@ -379,7 +368,11 @@ impl App {
             return;
         }
         self.ui.status = match self.ed.save() {
-            Ok(()) => format!("Saved {}", self.ed.path.as_ref().unwrap().display()),
+            Ok(()) => {
+                let p = self.ed.path.clone().unwrap();
+                self.note_recent(&p);
+                format!("Saved {}", p.display())
+            }
             Err(e) => format!("Save failed: {e:?}"),
         };
     }
@@ -396,6 +389,7 @@ impl App {
             Ok(ed) => {
                 self.ed = ed;
                 self.after_load();
+                self.note_recent(path);
                 self.ui.status = format!("Opened {}", path.display());
             }
             Err(e) => self.ui.status = format!("Open failed: {e:?}"),
@@ -414,117 +408,6 @@ impl App {
         self.ui.framed = [false; 3];
         self.ui.insp = Inspector::default();
         self.ui.outline = Outline::default();
-    }
-
-    fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        let playing = self.playing();
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                ui.add_enabled_ui(!playing, |ui| {
-                    if ui.button("New").clicked() {
-                        match Editor::new_map(
-                            fio_editor::default_registry(Some(&self.root)),
-                            new_context(),
-                        ) {
-                            Ok(ed) => {
-                                self.ed = ed;
-                                self.after_load();
-                                self.ui.status = "New map".into();
-                            }
-                            Err(e) => self.ui.status = format!("New failed: {e:?}"),
-                        }
-                    }
-                    if ui.button("Open...  Ctrl+O").clicked() {
-                        self.ui.dialog = Dialog::Open {
-                            filter: String::new(),
-                        };
-                    }
-                    if ui.button("Save  Ctrl+S").clicked() {
-                        self.save();
-                    }
-                    if ui.button("Settings...").clicked() {
-                        self.open_settings();
-                    }
-                    if ui.button("Save As...").clicked() {
-                        let p = self
-                            .ed
-                            .path
-                            .clone()
-                            .unwrap_or_else(|| self.root.join("maps/untitled.json"));
-                        self.ui.dialog = Dialog::SaveAs {
-                            path: p.to_string_lossy().into(),
-                        };
-                    }
-                });
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    self.ui.quit = true;
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                ui.add_enabled_ui(!playing, |ui| {
-                    let u = self
-                        .ed
-                        .history
-                        .undo_label()
-                        .map(|l| format!("Undo {l}  Ctrl+Z"));
-                    if ui
-                        .add_enabled(u.is_some(), egui::Button::new(u.unwrap_or("Undo".into())))
-                        .clicked()
-                    {
-                        self.undo();
-                    }
-                    let r = self
-                        .ed
-                        .history
-                        .redo_label()
-                        .map(|l| format!("Redo {l}  Ctrl+Y"));
-                    if ui
-                        .add_enabled(r.is_some(), egui::Button::new(r.unwrap_or("Redo".into())))
-                        .clicked()
-                    {
-                        self.redo();
-                    }
-                    ui.separator();
-                    if ui.button("Copy  Ctrl+C").clicked() {
-                        self.ed.copy_selection();
-                    }
-                    if ui.button("Paste  Ctrl+V").clicked() {
-                        self.ed.paste();
-                    }
-                    if ui.button("Clone  Shift+Space").clicked() {
-                        self.clone_sel();
-                    }
-                    if ui.button("Delete  Del").clicked() {
-                        self.ed.delete_selection();
-                    }
-                    if ui.button("Select none").clicked() {
-                        self.ed.set_selection([]);
-                    }
-                });
-            });
-            ui.menu_button("Debug", |ui| {
-                if ui.button("Debug Tables").clicked() {
-                    self.ui.show_tables = true;
-                }
-            });
-            ui.menu_button("View", |ui| {
-                if ui.button("Frame all").clicked() {
-                    self.ui.framed = [false; 3];
-                    let (cam, speed) = frame_camera(&self.scene);
-                    self.cam = cam;
-                    self.fly_speed = speed;
-                }
-                ui.checkbox(&mut self.ed.grid.visible, "Show grid");
-                ui.checkbox(&mut self.ed.grid.snap, "Snap to grid");
-                ui.separator();
-                self.dock_menu(ui);
-            });
-            let label = if playing { "Stop  F5" } else { "Play  F5" };
-            if ui.button(label).clicked() {
-                self.toggle_play();
-            }
-        });
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
@@ -955,6 +838,14 @@ impl App {
     /// project's settings.ini (`[View] layout_2d`).
     /// The layout changed (Settings > Editor > Layout): frame the views
     /// shown anew.
+    /// The window's close button: as File > Exit (unsaved changes ask).
+    pub(crate) fn request_close(&mut self) {
+        if self.playing() {
+            self.toggle_play();
+        }
+        self.guard_unsaved(menus::Pending::Exit);
+    }
+
     pub(crate) fn layout_changed(&mut self) {
         self.ui.docks.set_layout(self.ui.settings.layout);
         self.ui.framed = [false; 3];
@@ -1262,6 +1153,96 @@ impl App {
                         }
                     });
             }
+            Dialog::Unsaved(then) => {
+                let then = then.clone();
+                let mut choice = None;
+                egui::Window::new("Unsaved Changes")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show(ctx, |ui| {
+                        ui.label(egui::RichText::new("You have unsaved changes.").strong());
+                        ui.label("Do you want to save your changes?");
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Save").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                                choice = Some(0);
+                            }
+                            if ui.button("Discard").clicked() {
+                                choice = Some(1);
+                            }
+                            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                                choice = Some(2);
+                            }
+                        });
+                    });
+                match choice {
+                    Some(0) => {
+                        self.ui.dialog = Dialog::None;
+                        self.save();
+                        // A map with no path asks where first (Save As);
+                        // the pending action is dropped, as Python's
+                        // cancelled file dialog does.
+                        if !self.ed.is_modified() {
+                            self.proceed(then);
+                        }
+                        return;
+                    }
+                    Some(1) => {
+                        self.ui.dialog = Dialog::None;
+                        self.proceed(then);
+                        return;
+                    }
+                    Some(_) => close = true,
+                    None => {}
+                }
+            }
+            Dialog::Keys => {
+                let mut open_ = true;
+                egui::Window::new("Keys")
+                    .open(&mut open_)
+                    .collapsible(false)
+                    .default_size([420.0, 480.0])
+                    .show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            egui::Grid::new("keys").striped(true).num_columns(2).show(ui, |ui| {
+                                for (label, key, _) in menus::bound() {
+                                    ui.monospace(key);
+                                    ui.label(label);
+                                    ui.end_row();
+                                }
+                                for (key, what) in menus::OTHER_KEYS {
+                                    ui.monospace(*key);
+                                    ui.label(*what);
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                    });
+                close = !open_;
+            }
+            Dialog::About => {
+                let version = std::fs::read_to_string(self.root.join("editor/version.txt"))
+                    .map(|v| v.trim().to_string())
+                    .unwrap_or_else(|_| "Version not found".into());
+                egui::Window::new("About Fio")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show(ctx, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.heading("Fio");
+                            ui.label(egui::RichText::new("Real-time world machine").strong().color(Color32::from_gray(0xcc)));
+                            ui.label(&version);
+                            ui.hyperlink_to("https://github.com/ViciousSquid/Fio", "https://github.com/ViciousSquid/Fio");
+                            ui.hyperlink_to(egui::RichText::new("view the wiki").color(Color32::from_rgb(0xA7, 0xB4, 0x54)), "https://github.com/ViciousSquid/Fio/wiki");
+                            ui.add_space(6.0);
+                            if ui.button("OK").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            }
             Dialog::ResetLayout => {
                 let mut reset = false;
                 egui::Window::new("Reset Layout")
@@ -1302,7 +1283,10 @@ impl App {
         }
         if let Some(p) = save_to {
             self.ui.status = match self.ed.save_as(&p) {
-                Ok(()) => format!("Saved {p}"),
+                Ok(()) => {
+                    self.note_recent(std::path::Path::new(&p));
+                    format!("Saved {p}")
+                }
                 Err(e) => format!("Save failed: {e:?}"),
             };
             close = true;

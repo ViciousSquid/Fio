@@ -281,3 +281,35 @@ fn save_round_trips_through_the_loader() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Edit > Hide Selected (H) and Unhide All (Shift+H): one step each, the
+/// brush's `hidden` key and the entity's `properties.hidden`, the selection
+/// cleared, the world's hidden flags following.
+#[test]
+fn hide_and_unhide_all() {
+    use fio_world::store::{brush_flags, thing_flags};
+    let mut ed = base();
+    let b = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let t = ObjectRef::Thing(ed.world.things.handle(0));
+    let before = level(&ed);
+    ed.set_selection([b, t]);
+    assert_eq!(ed.hide_selection(), 2);
+    assert!(ed.selection.is_empty());
+    assert_eq!(ed.history.undo_len(), 1);
+    let hidden = level(&ed);
+    assert!(hidden.contains(r#""hidden":true"#), "{hidden}");
+    assert!(ed.world.brushes.flags[0] & brush_flags::HIDDEN != 0);
+    assert!(ed.world.things.flags[0] & thing_flags::HIDDEN != 0);
+    assert!(ed.undo());
+    assert_eq!(level(&ed), before);
+    assert_eq!(ed.selection.len(), 2, "undo restores the selection");
+    assert!(ed.redo());
+    assert_eq!(level(&ed), hidden);
+    assert_eq!(ed.unhide_all(), 2);
+    assert_eq!(ed.world.brushes.flags[0] & brush_flags::HIDDEN, 0);
+    assert_eq!(ed.world.things.flags[0] & thing_flags::HIDDEN, 0);
+    let shown = level(&ed);
+    assert!(shown.contains(r#""hidden":false"#), "Python writes False, not a removal: {shown}");
+    assert_eq!(ed.unhide_all(), 0, "nothing hidden: no step");
+    assert_eq!(ed.history.undo_len(), 2);
+}

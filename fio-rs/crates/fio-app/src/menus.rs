@@ -1,0 +1,550 @@
+//! The menu bar as the Python editor builds it (`editor/ui.py`
+//! `create_menu_bar`, `_build_filter_menu`, `_build_curve_menu`,
+//! `_build_plugins_menu`): the same menus, items, order, shortcuts and
+//! tooltips, as one table. Items whose feature the native editor does not
+//! have yet are shown disabled, saying so; the shortcuts of the working
+//! ones are bound from the same table, so menu and keys cannot disagree.
+//!
+//! macOS will put this table in the system menu bar (the one platform
+//! difference allowed); elsewhere it is drawn in the window.
+
+use super::*;
+
+/// What an item does. `Todo` items are shown disabled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum A {
+    NewMap,
+    Open,
+    Save,
+    SaveAs,
+    Settings,
+    Exit,
+    Undo,
+    Redo,
+    Copy,
+    Paste,
+    Hide,
+    Unhide,
+    ObjectMode,
+    SaveLayout,
+    RestoreLayout,
+    ResetLayout,
+    Play,
+    DebugTables,
+    Keys,
+    About,
+    /// Not in the native editor yet.
+    Todo,
+}
+
+pub(super) enum Item {
+    Act { label: &'static str, key: &'static str, act: A, tip: &'static str, check: bool },
+    Sep,
+    Sub(&'static str, &'static [Item]),
+    /// File > Recent: the recent files.
+    Recent,
+    /// View: a check per dock.
+    Docks,
+}
+
+const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
+    Item::Act { label, key, act, tip, check: false }
+}
+const fn check(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
+    Item::Act { label, key, act, tip, check: true }
+}
+const fn todo(label: &'static str, key: &'static str) -> Item {
+    Item::Act { label, key, act: A::Todo, tip: "", check: false }
+}
+const fn todo_check(label: &'static str, key: &'static str) -> Item {
+    Item::Act { label, key, act: A::Todo, tip: "", check: true }
+}
+
+const FILE: &[Item] = &[
+    act("New Map", "Ctrl+N", A::NewMap, ""),
+    act("Open...", "Ctrl+O", A::Open, ""),
+    Item::Recent,
+    Item::Sep,
+    act("Save", "Ctrl+S", A::Save, ""),
+    act("Save As...", "", A::SaveAs, ""),
+    Item::Sep,
+    act("Settings...", "", A::Settings, ""),
+    Item::Sep,
+    act("Exit", "Ctrl+Q", A::Exit, ""),
+];
+
+const EDIT: &[Item] = &[
+    act("Undo", "Ctrl+Z", A::Undo, "Undo last action"),
+    act("Redo", "Ctrl+Y", A::Redo, "Redo last action"),
+    act("Copy", "Ctrl+C", A::Copy, "Copy the selected brush or objects"),
+    act("Paste", "Ctrl+V", A::Paste, "Paste the copied brush or objects"),
+    Item::Sep,
+    act("Hide Selected", "H", A::Hide, ""),
+    act("Unhide All", "Shift+H", A::Unhide, ""),
+    Item::Sep,
+    todo("Colours…", ""),
+];
+
+const SELECT: &[Item] = &[
+    check("Object Mode", "Shift+O", A::ObjectMode, ""),
+    todo_check("Vertex Mode", "Shift+V"),
+    todo_check("Edge Mode", "Shift+E"),
+    todo_check("Face Mode (geometry)", "Shift+F"),
+    Item::Sep,
+    todo("Surface Inspector…", "T"),
+    Item::Sep,
+    todo("Cycle Tool / Component Mode", "Q"),
+    Item::Sep,
+    todo("Select Touching", "Ctrl+T"),
+    todo("Select Inside", "Ctrl+I"),
+    todo("Select Partial Tall", "Ctrl+Shift+T"),
+    todo("Select Complete Tall", "Ctrl+Shift+I"),
+];
+
+const THUMBNAILS: &[Item] = &[todo_check("Medium", ""), todo_check("Small", ""), todo_check("Smallest", "")];
+
+const VIEW: &[Item] = &[
+    Item::Docks,
+    Item::Sep,
+    todo_check("HD preview", ""),
+    Item::Sep,
+    todo_check("Asset Browser", ""),
+    Item::Sub("Thumbnail Size", THUMBNAILS),
+    todo("Surface Inspector (T)", ""),
+    todo_check("Visgroups / Cordon", ""),
+    todo_check("Connection Links", "F1"),
+    todo_check("Show whole world", ""),
+    Item::Sep,
+    act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
+    act("Restore Layout", "", A::RestoreLayout, ""),
+    act("Reset Layout", "Ctrl+Shift+R", A::ResetLayout, ""),
+    Item::Sep,
+    todo_check("Opaque Triggers", ""),
+];
+
+/// `engine.view_filters.FILTERS`.
+const FILTER: &[Item] = &[
+    todo_check("World brushes", ""),
+    todo_check("Movers & doors", ""),
+    todo_check("Triggers", ""),
+    todo_check("Gravity volumes", ""),
+    todo_check("Water", ""),
+    todo_check("Glass", ""),
+    todo_check("Fog", ""),
+    todo_check("Terrain", ""),
+    todo_check("Lights", ""),
+    todo_check("Path nodes", ""),
+    todo_check("Monsters", ""),
+    todo_check("Props & models", ""),
+    todo_check("Effects", ""),
+    todo_check("Portals", ""),
+    todo_check("Logic entities", ""),
+    todo_check("Speakers", ""),
+    todo_check("Player starts", ""),
+    todo_check("Other entities", ""),
+    Item::Sep,
+    todo("Show All", ""),
+];
+
+const CURVE_INSERT: &[Item] = &[
+    todo("Insert (2) Columns", "Ctrl+Shift+Num++"),
+    todo("Add (2) Columns", ""),
+    todo("Insert (2) Rows", "Ctrl+Num++"),
+    todo("Add (2) Rows", ""),
+];
+const CURVE_DELETE: &[Item] = &[
+    todo("First (2) Columns", ""),
+    todo("Last (2) Columns", "Ctrl+Shift+Num+-"),
+    todo("First (2) Rows", ""),
+    todo("Last (2) Rows", "Ctrl+Num+-"),
+];
+const REDISPERSE: &[Item] = &[
+    todo("Rows", "Ctrl+E"),
+    todo("Columns", ""),
+    todo("Rows (Intermediate)", ""),
+    todo("Columns (Intermediate)", ""),
+];
+const MATRIX: &[Item] = &[
+    todo("Transpose", "Ctrl+Shift+M"),
+    Item::Sub("Redisperse", REDISPERSE),
+    todo("Space Columns Evenly", ""),
+    todo("Space Rows Evenly", ""),
+];
+
+/// `_build_curve_menu` (shape names from `engine.patch_tools.SHAPES`).
+const CURVE: &[Item] = &[
+    todo("Curves Panel...", ""),
+    Item::Sep,
+    todo("Cylinder", ""),
+    todo("Dense Cylinder", ""),
+    todo("Very Dense Cylinder", ""),
+    todo("Square Cylinder", ""),
+    Item::Sep,
+    todo("End Cap", ""),
+    todo("Bevel", ""),
+    todo("Square End Cap", ""),
+    todo("Square Bevel", ""),
+    Item::Sep,
+    todo("Cone", ""),
+    todo("Sphere", ""),
+    todo("Dome", ""),
+    todo("Arch", ""),
+    todo("Curved Wall", ""),
+    Item::Sep,
+    todo("Simple Patch Mesh...", ""),
+    Item::Sep,
+    Item::Sub("Insert", CURVE_INSERT),
+    Item::Sub("Delete", CURVE_DELETE),
+    Item::Sep,
+    todo("Invert", "Ctrl+I"),
+    Item::Sub("Matrix", MATRIX),
+    Item::Sep,
+    todo("Cap Selection", "Shift+C"),
+    todo("Cap Texture (flat)", "Ctrl+Shift+N"),
+    todo("Match Corner Texture", "Shift+6"),
+    todo("Thicken...", "Ctrl+T"),
+    todo("Bend Mode", "B"),
+];
+
+const TOOLS: &[Item] = &[
+    todo("GUI Editor", ""),
+    Item::Sep,
+    todo("Autocaulk", ""),
+    todo("Cutscenes...", "Ctrl+Shift+C"),
+    todo("Custom Items…", ""),
+    todo("Logic Graph Editor…", "Ctrl+L"),
+    todo("Logic Wizard…", "Ctrl+Shift+W"),
+    todo("HD Readiness Report...", ""),
+    Item::Sep,
+    todo("Terrain Generator…", ""),
+    todo("Procedural Map Generator…", ""),
+    todo_check("Decal Tool", ""),
+    Item::Sep,
+];
+
+const DEBUG: &[Item] = &[
+    act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
+    Item::Sep,
+    todo_check("Sysmon (F3)", "F3"),
+    todo("Position (Ctrl+P)", "Ctrl+P"),
+    todo("Project Overview…", ""),
+    todo("Validate All Connections…", ""),
+    Item::Sep,
+    act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
+];
+
+/// The plugins the Python editor ships (`plugins/*`), until the native
+/// plugin host is wired in.
+const PLUGIN: &[Item] = &[todo_check("Enabled", ""), Item::Sep, todo("About…", "")];
+const PLUGINS: &[Item] = &[Item::Sub("Big World", PLUGIN), Item::Sub("Deathmatch", PLUGIN), Item::Sub("Tidy", PLUGIN)];
+
+const HELP: &[Item] = &[
+    act("Keys...", "", A::Keys, "List every keyboard shortcut, including your own bindings"),
+    act("About", "", A::About, ""),
+];
+
+/// The menu bar, left to right (Plugins goes just before Help).
+pub(super) const MENUS: &[(&str, &[Item])] = &[
+    ("File", FILE),
+    ("Edit", EDIT),
+    ("Select", SELECT),
+    ("View", VIEW),
+    ("Filter", FILTER),
+    ("Curve", CURVE),
+    ("Tools", TOOLS),
+    ("Debug", DEBUG),
+    ("Plugins", PLUGINS),
+    ("Help", HELP),
+];
+
+const NOT_YET: &str = "Not in the native editor yet";
+
+/// A Qt key sequence ("Ctrl+Shift+R", "H", "F3") as egui's; `None` for
+/// what egui cannot name (Num+ keys, Shift+6).
+pub(super) fn parse_key(seq: &str) -> Option<(Modifiers, Key)> {
+    let mut m = Modifiers::NONE;
+    let mut key = None;
+    for part in seq.split('+') {
+        match part {
+            "Ctrl" => m |= Modifiers::COMMAND,
+            "Shift" => m |= Modifiers::SHIFT,
+            "Alt" => m |= Modifiers::ALT,
+            "" | "Num" => return None,
+            k => key = Some(Key::from_name(k)?),
+        }
+    }
+    key.map(|k| (m, k))
+}
+
+/// Every working item with a shortcut, for the key handler and Help > Keys.
+pub(super) fn bound() -> Vec<(&'static str, &'static str, A)> {
+    fn walk(items: &[Item], out: &mut Vec<(&'static str, &'static str, A)>) {
+        for it in items {
+            match it {
+                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo => out.push((label, key, *act)),
+                Item::Sub(_, sub) => walk(sub, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (_, items) in MENUS {
+        walk(items, &mut out);
+    }
+    // egui matches a key ignoring Shift and Alt the pattern does not name:
+    // the most specific sequences are tried first (Ctrl+Shift+S before Ctrl+S).
+    out.sort_by_key(|(_, k, _)| std::cmp::Reverse(k.matches('+').count()));
+    out
+}
+
+impl App {
+    pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            for (title, items) in MENUS {
+                ui.menu_button(*title, |ui| self.menu_items(ui, items));
+            }
+        });
+    }
+
+    fn menu_items(&mut self, ui: &mut egui::Ui, items: &'static [Item]) {
+        for it in items {
+            match it {
+                Item::Sep => {
+                    ui.separator();
+                }
+                Item::Sub(title, sub) => {
+                    ui.menu_button(*title, |ui| self.menu_items(ui, sub));
+                }
+                Item::Docks => self.dock_toggles(ui),
+                Item::Recent => {
+                    ui.menu_button("Recent", |ui| self.recent_menu(ui));
+                }
+                Item::Act { label, key, act, tip, check } => {
+                    let label = self.dynamic_label(*act, label);
+                    let enabled = self.enabled(*act);
+                    if *check {
+                        let mut on = self.checked(*act);
+                        let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, key)).inner;
+                        let resp = if *act == A::Todo { resp.on_disabled_hover_text(NOT_YET) } else { resp };
+                        if resp.clicked() {
+                            self.run(*act);
+                            ui.close();
+                        }
+                        continue;
+                    }
+                    let mut b = egui::Button::new(label);
+                    if !key.is_empty() {
+                        b = b.shortcut_text(*key);
+                    }
+                    let resp = ui.add_enabled(enabled, b);
+                    let resp = if *act == A::Todo {
+                        resp.on_disabled_hover_text(NOT_YET)
+                    } else if tip.is_empty() {
+                        resp
+                    } else {
+                        resp.on_hover_text(*tip)
+                    };
+                    if resp.clicked() {
+                        self.run(*act);
+                        ui.close();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Labels that follow the state (Play's is STOP while playing).
+    fn dynamic_label(&self, a: A, label: &str) -> String {
+        match a {
+            A::Play if self.playing() => "STOP".into(),
+            _ => label.into(),
+        }
+    }
+
+    fn enabled(&self, a: A) -> bool {
+        let playing = self.playing();
+        match a {
+            A::Todo => false,
+            A::Undo => !playing && self.ed.history.can_undo(),
+            A::Redo => !playing && self.ed.history.can_redo(),
+            A::Play | A::DebugTables | A::Keys | A::About | A::Exit | A::Settings => true,
+            A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
+            _ => !playing,
+        }
+    }
+
+    fn checked(&self, a: A) -> bool {
+        matches!(a, A::ObjectMode)
+    }
+
+    fn recent_menu(&mut self, ui: &mut egui::Ui) {
+        let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let files: Vec<String> = fio_app::settings::recent_files(&text)
+            .into_iter()
+            .filter(|p| std::path::Path::new(p).exists())
+            .collect();
+        if files.is_empty() {
+            ui.add_enabled(false, egui::Button::new("No recent files"));
+            return;
+        }
+        for p in files {
+            let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(p.clone());
+            if ui.button(name).on_hover_text(&p).clicked() {
+                self.guard_unsaved(Pending::Open(p.into()));
+                ui.close();
+            }
+        }
+    }
+
+    /// Carry out a menu action or its shortcut.
+    pub(super) fn run(&mut self, a: A) {
+        if !self.enabled(a) {
+            return;
+        }
+        match a {
+            A::NewMap => self.guard_unsaved(Pending::New),
+            A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
+            A::Save => self.save(),
+            A::SaveAs => {
+                let p = self.ed.path.clone().unwrap_or_else(|| self.root.join("maps/untitled.json"));
+                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into() };
+            }
+            A::Settings => self.open_settings(),
+            A::Exit => self.guard_unsaved(Pending::Exit),
+            A::Undo => self.undo(),
+            A::Redo => self.redo(),
+            A::Copy => {
+                let n = self.ed.copy_selection();
+                self.ui.status = format!("Copied {n}");
+            }
+            A::Paste => {
+                let n = self.ed.paste().len();
+                self.ui.status = format!("Pasted {n}");
+            }
+            A::Hide => {
+                self.ed.hide_selection();
+            }
+            A::Unhide => {
+                self.ed.unhide_all();
+            }
+            A::ObjectMode => {}
+            A::SaveLayout => {
+                self.save_layout();
+                self.ui.status = "Layout saved.".into();
+            }
+            A::RestoreLayout => {
+                let text = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+                if fio_app::settings::get_ini(&text, fio_app::docks::LAYOUT_SECTION, fio_app::docks::DOCKS_KEY).is_none() {
+                    self.ui.status = "No saved layout found. Save a layout first.".into();
+                } else {
+                    let mut d = fio_app::docks::Docks::new(self.ui.settings.layout);
+                    d.load_ini(&text);
+                    self.ui.docks = d;
+                    self.ui.framed = [false; 3];
+                    self.ui.status = "Layout restored.".into();
+                }
+            }
+            A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
+            A::Play => self.toggle_play(),
+            A::DebugTables => self.ui.show_tables = true,
+            A::Keys => self.ui.dialog = Dialog::Keys,
+            A::About => self.ui.dialog = Dialog::About,
+            A::Todo => {}
+        }
+    }
+
+    /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel
+    /// when the map has changes, else go ahead.
+    pub(super) fn guard_unsaved(&mut self, then: Pending) {
+        if self.ed.is_modified() {
+            self.ui.dialog = Dialog::Unsaved(then);
+        } else {
+            self.proceed(then);
+        }
+    }
+
+    pub(super) fn proceed(&mut self, then: Pending) {
+        match then {
+            Pending::New => {
+                if self.playing() {
+                    self.toggle_play();
+                }
+                match Editor::new_map(fio_editor::default_registry(Some(&self.root)), new_context()) {
+                    Ok(ed) => {
+                        self.ed = ed;
+                        self.after_load();
+                        self.ui.status = "New map".into();
+                    }
+                    Err(e) => self.ui.status = format!("New failed: {e:?}"),
+                }
+            }
+            Pending::Open(p) => self.open(&p),
+            Pending::Exit => self.ui.quit = true,
+        }
+    }
+
+    /// Note `path` in File > Recent (`add_recent_file`).
+    pub(super) fn note_recent(&mut self, path: &std::path::Path) {
+        let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let file = &self.ui.settings.path;
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let out = fio_app::settings::with_recent(&text, &abs.to_string_lossy());
+        if out != text {
+            let tmp = file.with_extension("ini.tmp");
+            if let Err(e) = std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, file)) {
+                eprintln!("fio-app: recent files not saved: {e}");
+            }
+        }
+    }
+
+    /// The table's shortcuts (working items only).
+    pub(super) fn menu_shortcuts(&mut self, ui: &mut egui::Ui) {
+        for (_, key, a) in bound() {
+            if let Some((m, k)) = parse_key(key) {
+                if ui.input_mut(|i| i.consume_key(m, k)) {
+                    self.run(a);
+                }
+            }
+        }
+    }
+}
+
+/// What waits on the unsaved-changes question.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Pending {
+    New,
+    Open(std::path::PathBuf),
+    Exit,
+}
+
+/// Help > Keys: the shortcuts the native editor answers to.
+pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
+    ("F5", "Play / Stop"),
+    ("P", "Show or hide Properties"),
+    ("Ctrl+Tab", "Next 2D view"),
+    ("Delete / Backspace", "Delete the selection"),
+    ("Shift+Space", "Clone the selection"),
+    ("[ / ]", "Grid smaller / larger"),
+    ("1 / 2", "Select tool / Brush tool"),
+    ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
+    ("Right drag + WASD/QE", "Fly the 3D view"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_working_shortcut_parses_and_none_repeats() {
+        let b = bound();
+        assert!(b.len() >= 10);
+        let mut seen = std::collections::HashSet::new();
+        for (label, key, _) in &b {
+            let k = parse_key(key).unwrap_or_else(|| panic!("{label}: {key}"));
+            assert!(seen.insert(k), "{key} bound twice");
+        }
+        assert_eq!(parse_key("Ctrl+Shift+R"), Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::R)));
+        assert_eq!(parse_key("F3"), Some((Modifiers::NONE, Key::F3)));
+        assert_eq!(parse_key("Ctrl+Num++"), None);
+    }
+}

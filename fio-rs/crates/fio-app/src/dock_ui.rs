@@ -354,20 +354,15 @@ impl App {
         }
     }
 
-    /// View menu: a check per dock, then Reset Layout.
-    pub(super) fn dock_menu(&mut self, ui: &mut egui::Ui) {
+    /// View menu: a check per dock (Qt's toggleViewActions).
+    pub(super) fn dock_toggles(&mut self, ui: &mut egui::Ui) {
         let ids: Vec<DockId> = self.ui.docks.docks.iter().map(|d| d.id).collect();
         for id in ids {
             let mut on = self.ui.docks.get(id).is_some_and(|d| d.visible);
-            let label = if id == DockId::Properties { "Properties/Console  P".to_string() } else { id.menu_name().to_string() };
-            if ui.checkbox(&mut on, label).changed() {
+            let label = id.menu_name();
+            if menu_check(ui, &mut on, label, if id == DockId::Properties { "P" } else { "" }).changed() {
                 self.ui.docks.set_visible(id, on);
             }
-        }
-        ui.separator();
-        if ui.button("Reset Layout  Ctrl+Shift+R").clicked() {
-            self.ui.dialog = Dialog::ResetLayout;
-            ui.close();
         }
     }
 
@@ -457,4 +452,18 @@ fn arrow(p: &egui::Painter, c: egui::Pos2, left: bool, col: Color32) {
 /// An id from a salt (`Id::new` is deprecated in this egui).
 fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> egui::Id {
     egui::Id::NULL.with(egui::IdSalt::new(salt))
+}
+
+/// A checkable menu item: egui's drawn check box (the UI font has no
+/// ballot-box glyphs), with the shortcut to its right.
+pub(super) fn menu_check(ui: &mut egui::Ui, on: &mut bool, label: &str, key: &str) -> egui::Response {
+    ui.horizontal(|ui| {
+        let r = ui.checkbox(on, label);
+        if !key.is_empty() {
+            ui.add_space(12.0);
+            ui.weak(key);
+        }
+        r
+    })
+    .inner
 }

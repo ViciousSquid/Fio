@@ -489,6 +489,10 @@ impl Scene {
                         &mut self.bounds,
                     )
                 }
+                Key::Thing(_) if world.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 => {
+                    // Hidden (Edit > Hide Selected): drawn nowhere.
+                    empty_item()
+                }
                 Key::Thing(_) => {
                     let p = world.things.pos[row];
                     derive_thing(&world.things.kind[row], [p.x, p.y, p.z])

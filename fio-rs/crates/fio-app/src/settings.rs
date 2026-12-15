@@ -194,6 +194,33 @@ impl Settings {
     }
 }
 
+/// File > Recent (`MainWindow.load_recent_files` / `add_recent_file`):
+/// `[History] recent_files`, a `json.dumps` list of absolute paths, newest
+/// first, at most five, with `%` doubled for configparser.
+pub const HISTORY_SECTION: &str = "History";
+pub const RECENT_KEY: &str = "recent_files";
+pub const RECENT_MAX: usize = 5;
+
+/// The recent files settings.ini lists (none if the value is not a list).
+pub fn recent_files(text: &str) -> Vec<String> {
+    let Some(raw) = get_ini(text, HISTORY_SECTION, RECENT_KEY) else { return Vec::new() };
+    match fio_json::parse(&raw.replace("%%", "%")) {
+        Ok(fio_json::Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// settings.ini's text with `path` first in the recent files.
+pub fn with_recent(text: &str, path: &str) -> String {
+    let mut list = recent_files(text);
+    list.retain(|p| p != path);
+    list.insert(0, path.to_string());
+    list.truncate(RECENT_MAX);
+    let v = fio_json::Value::Array(list.into_iter().map(fio_json::Value::Str).collect());
+    let json = fio_json::dumps(&v, &fio_json::DumpOptions::default());
+    set_ini(text, HISTORY_SECTION, RECENT_KEY, &json.replace('%', "%%"))
+}
+
 // ---------------------------------------------------------------------------
 // The Settings window (`editor/SettingsWindow.py`), as data: its tabs, their
 // groups and fields, each bound to the settings.ini key Python reads and
@@ -1262,5 +1289,20 @@ mod tests {
         let f2 = Form::load("[Editor]\nautosave_interval = 99\n[Display]\nui_scale = 33\n");
         assert_eq!(f2.get("Editor", "autosave_interval"), "60");
         assert_eq!(f2.get("Display", "ui_scale"), "auto");
+    }
+
+    #[test]
+    fn recent_files_as_python_writes_them() {
+        let t = "[History]\nrecent_files = [\"/m/a.json\", \"/m/100%% done/b.json\"]\n";
+        assert_eq!(recent_files(t), vec!["/m/a.json", "/m/100% done/b.json"]);
+        let t = with_recent(t, "/m/100% done/b.json");
+        assert_eq!(get_ini(&t, "History", "recent_files").unwrap(), r#"["/m/100%% done/b.json", "/m/a.json"]"#);
+        let mut t = t;
+        for i in 0..7 {
+            t = with_recent(&t, &format!("/m/{i}.json"));
+        }
+        assert_eq!(recent_files(&t).len(), RECENT_MAX);
+        assert_eq!(recent_files(&t)[0], "/m/6.json");
+        assert!(recent_files("[History]\nrecent_files = oops\n").is_empty());
     }
 }

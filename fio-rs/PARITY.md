@@ -77,7 +77,7 @@ keep running after Python is gone.
 | Area | Python | Rust | State | Evidence / gaps |
 |---|---|---|---|---|
 | Editor model (selection, undo, draw, drag, nudge, clone, place) | `editor_state.py`, `selection.py`, `placement.py`, `main_window.py` (parts) | `fio-editor` | partial | 8 diff scenarios; groups, resize handles, scale/rotate, vertex/face edit missing |
-| Main window, menus, shortcuts | `main_window.py` (8.2k), `ui.py`, `shortcuts*.py` | `fio-app::ui` | partial | most menus and actions missing |
+| Main window, menus, shortcuts | `main_window.py` (8.2k), `ui.py`, `shortcuts*.py` | `fio-app::ui`, `menus.rs` | partial | every Python menu and item in order with its shortcut (`menus.rs` table); working: File (New, Open, Recent, Save, Save As, Settings, Exit with the unsaved prompt), Edit (Undo, Redo, Copy, Paste, Hide Selected, Unhide All — diff fixture `hide_unhide`), View (docks, Save/Restore/Reset Layout), Debug (PLAY, Debug Tables), Help (Keys, About). Greyed: the rest, each tied to a row below. Toolbar not yet ported |
 | Docks | `ui.py`, `dock_floating.py`, `hierarchy_dock.py` | `fio-app::docks`, `dock_ui.rs` | done | 8 tests (model, ini round trip); xdotool: float, Shift-dock, re-dock, close/P, fold, Hammer, persistence |
 | Settings window | `SettingsWindow.py` | `settings_ui.rs` | done | screenshots vs Python, ini round trip |
 | 2D views | `view_2d.py` (6.8k) | `fio-app` + `fio-editor` | partial | draw, select, drag, marquee, zoom/pan; handles, clipping, vertex, measurement, entity icons, connection lines missing |

@@ -199,6 +199,21 @@ SCENARIOS = {
             {'op': 'place', 'class': 'LogicTimer', 'view': 'side', 'at': [-32, -8]},
         ],
     },
+    'hide_unhide': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'select', 'objects': [['brush', 0], ['thing', 0]]},
+            {'op': 'hide'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'select', 'objects': [['brush', 2]]},
+            {'op': 'hide'},
+            {'op': 'hide'},
+            {'op': 'unhide'},
+            {'op': 'unhide'},
+            {'op': 'undo'},
+        ],
+    },
     'office_floor_edit': {
         # The largest shipped map without world streaming (BigWorld maps edit
         # a resident window of the world in Python; not modelled yet).
@@ -380,6 +395,10 @@ def run_op(mw, op, monkeypatch):
         # the same way the view snaps it.
         snapped = view.snap_to_grid(QPointF(*w))
         rec['at'] = [snapped.x(), snapped.y()]
+    elif kind == 'hide':
+        mw.hide_selected_brush()
+    elif kind == 'unhide':
+        mw.unhide_all_brushes()
     elif kind == 'undo':
         mw.undo()
     elif kind == 'redo':

@@ -229,6 +229,12 @@ fn apply(ed: &mut Editor, op: &Value) {
             ed.redo();
         }
         "grid" => ed.grid.set(op.get("size").unwrap().as_f64().unwrap()),
+        "hide" => {
+            ed.hide_selection();
+        }
+        "unhide" => {
+            ed.unhide_all();
+        }
         other => panic!("unknown op {other}"),
     }
 }
