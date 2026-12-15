@@ -1,0 +1,552 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    2048,
+    16,
+    2048
+   ]
+  },
+  {
+   "name": "wall",
+   "pos": [
+    400,
+    100,
+    0
+   ],
+   "size": [
+    32,
+    200,
+    400
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -900.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -200,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Heavy",
+    "id": "00000000-0000-5000-8000-035901443099",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 400.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0,
+    20,
+    150
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Book",
+    "id": "00000000-0000-5000-8000-000242465215",
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     20,
+     35,
+     10
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    150,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Hidden",
+    "id": "00000000-0000-5000-8000-273714892658",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -100,
+    30,
+    -150
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Ghost",
+    "id": "00000000-0000-5000-8000-034422439867",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": true,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    100,
+    20,
+    -150
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Ball",
+    "id": "00000000-0000-5000-8000-000244659989",
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.5,
+    "rolls": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0,
+    60,
+    -300
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Lying",
+    "id": "00000000-0000-5000-8000-030582599705",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     90,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3,
+    "topples": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    250,
+    30,
+    200
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Low",
+    "id": "00000000-0000-5000-8000-000002056776",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    250,
+    110,
+    200
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "High",
+    "id": "00000000-0000-5000-8000-000235582874",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -250,
+    30,
+    260
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Turned",
+    "id": "00000000-0000-5000-8000-887942718896",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     35,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3,
+    "topples": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    350,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Near",
+    "id": "00000000-0000-5000-8000-000257960300",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 5.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  }
+ ]
+}

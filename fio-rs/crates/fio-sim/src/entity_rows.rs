@@ -781,6 +781,52 @@ pub fn model_matrix(class: &ClassFacts, props: &Map, turn: ModelTurn) -> [f32; 1
     out
 }
 
+/// `entity_table._turnable_scale`: the model's scale as three floats when
+/// its matrices are its `rotation` and that scale alone; `None` for an
+/// editor model, a model turned by Rotate, or a scale that cannot be
+/// inverted.
+pub fn turnable_scale(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Option<[f64; 3]> {
+    if class.is(isa::EDITOR_MODEL) || turn.angle != 0.0 {
+        return None;
+    }
+    let scale = match props.get("scale") {
+        None => [1.0; 3],
+        Some(Value::Int(i)) => [*i as f64; 3],
+        Some(Value::Float(f)) => [*f; 3],
+        Some(Value::Bool(b)) => [f64::from(u8::from(*b)); 3],
+        Some(Value::Array(items)) if items.len() >= 3 => {
+            let mut out = [0.0; 3];
+            for (slot, item) in out.iter_mut().zip(items) {
+                *slot = fio_geometry::py::num(item)?;
+            }
+            out
+        }
+        Some(_) => return None,
+    };
+    scale.iter().all(|v| v.abs() > 1e-9 && v.is_finite()).then_some(scale)
+}
+
+/// `logic_render._model_matrices` for one body: the model matrix of a
+/// model scaled by `scale` and turned by the unit quaternion `q`
+/// (`qmat(q) . S`, column-major, no translation).
+pub fn body_matrix(q: [f64; 4], scale: [f64; 3]) -> [f32; 16] {
+    let scale = scale.map(|v| if v.abs() > 1e-9 { v } else { 1.0 });
+    let [w, x, y, z] = q;
+    let rot = [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ];
+    let mut out = [0.0f32; 16];
+    for col in 0..3 {
+        for row in 0..3 {
+            out[4 * col + row] = (rot[row][col] * scale[col]) as f32;
+        }
+    }
+    out[15] = 1.0;
+    out
+}
+
 /// The `try` block of `_model_transform_columns`; `None` where it raises.
 fn model_mat4(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Option<Mat4> {
     let (rot, scale): ([f64; 3], [f64; 3]) = if class.is(isa::EDITOR_MODEL) {

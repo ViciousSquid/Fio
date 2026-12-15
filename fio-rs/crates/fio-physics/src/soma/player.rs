@@ -541,27 +541,6 @@ impl Soma {
         ([rd(p.x), rd(p.y), rd(p.z)], extent)
     }
 
-    /// `_rows_in_box(lo, hi)`: the solid, active body rows whose box
-    /// overlaps `lo..hi`, ascending, into `out` (cleared).
-    pub fn rows_in_box(&self, lo: [f64; 3], hi: [f64; 3], out: &mut Vec<usize>) {
-        out.clear();
-        for i in 0..self.len() {
-            if !(self.solid[i] && !self.inactive[i] && self.physics_enabled[i]) {
-                continue;
-            }
-            let (blo, bhi) = world_box(&self.rows, i);
-            if (0..3).all(|k| blo[k] <= hi[k] && bhi[k] >= lo[k]) {
-                out.push(i);
-            }
-        }
-    }
-
-    /// `_heavy_to_player(row)`: the player cannot move it -- heavy, carried
-    /// or held far away.
-    pub fn heavy_to_player(&self, row: usize) -> bool {
-        self.mass[row] >= rules::HEAVY_MASS || self.kinematic[row] || self.tier[row] >= TIER_DISTANT
-    }
-
     /// `_overlap_player(found, centre, extent, pad)` (see [`overlap_player`]).
     pub fn overlap_player(
         &mut self,
@@ -678,38 +657,6 @@ impl Soma {
         b.still[i] = 0.0;
         self.quiet[i] = false;
         asleep
-    }
-
-    /// `_topple_index(index, direction)`: knock a standing body that
-    /// topples over toward `direction`. Returns whether it was knocked.
-    pub fn topple(&mut self, i: usize, direction: [f64; 3]) -> bool {
-        if !self.pushable(i) || !self.topples[i] || self.tipped(i) {
-            return false;
-        }
-        let mut d = direction;
-        let (mut up, mut pull) = ([0.0, 1.0, 0.0], self.gravity.abs());
-        if let Some((own, p)) = self.own_up(i) {
-            up = own;
-            pull = p;
-            if pull < super::control::ZERO_G_PULL {
-                return false;
-            }
-            d = sub(d, mul(up, dot_blas(d, up)));
-        } else {
-            d[1] = 0.0;
-        }
-        let length = dot_blas(d, d).sqrt();
-        if !(length > 1e-9) {
-            return false;
-        }
-        d = [d[0] / length, d[1] / length, d[2] / length];
-        let half_height = self.rows.half[i][1];
-        let radius_ = self.rows.half[i][0];
-        let need = 2.5 * (pull * py_max(radius_, 1.0)).sqrt() / py_max(half_height, 1.0);
-        self.rows.spin[i] = add(self.rows.spin[i], mul(cross(up, d), py_max(need, 3.0)));
-        self.rows.velocity[i] = add(self.rows.velocity[i], mul(d, 30.0));
-        self.wake(i, None);
-        true
     }
 
     /// `_player_push(player)`: the player walks into the light bodies in
@@ -831,7 +778,7 @@ impl Soma {
     /// `_into_world(moved, shift)`: per body of `moved`, whether moving it
     /// by its `shift` would put any of its points deeper into the world than
     /// they are; into `s.walled`.
-    fn into_world(&self, grid: &SpatialGrid, moved: &[usize], shift: &[[f64; 3]], s: &mut PlayerScratch) {
+    fn player_into_world(&self, grid: &SpatialGrid, moved: &[usize], shift: &[[f64; 3]], s: &mut PlayerScratch) {
         let b = &self.rows;
         s.owner.clear();
         s.before.clear();
@@ -1011,7 +958,7 @@ impl Soma {
         }
         let moved = std::mem::take(&mut s.moved);
         let shift = std::mem::take(&mut s.shift);
-        self.into_world(grid, &moved, &shift, s);
+        self.player_into_world(grid, &moved, &shift, s);
         s.moved = moved;
         s.shift = shift;
         let mut kept = 0;
@@ -1082,7 +1029,7 @@ impl Soma {
         }
         let moved = std::mem::take(&mut s.moved);
         let shift = std::mem::take(&mut s.shift);
-        self.into_world(grid, &moved, &shift, s);
+        self.player_into_world(grid, &moved, &shift, s);
         s.moved = moved;
         s.shift = shift;
         let mut kept = 0;

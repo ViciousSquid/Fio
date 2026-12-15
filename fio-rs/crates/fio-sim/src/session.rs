@@ -450,7 +450,8 @@ impl PlaySession {
                 s.share_terrain();
             }
         }
-        s.props.prepare(&s.grid);
+        s.props.prepare(world, &s.grid);
+        s.props.prepare_recover(world, &mut s.write_log, &s.grid, Some(&s.gameplay.state.gravity));
         world.mode = Mode::Play;
         Some(s)
     }
@@ -731,12 +732,16 @@ impl PlaySession {
             self.pickups.tick(&mut cx, TICK_DT, use_key);
         }
         // `physics_world.step(delta, player)`, after the player and props.
-        if std::mem::take(&mut self.gameplay.state.things_touched) {
-            self.props.refresh_flags(world);
-        }
+        // (Soma reads the flags the journal names in each step itself.)
+        self.gameplay.state.things_touched = false;
         let _span = fio_prof::Scope::new("physics");
-        self.props.step(TICK_DT);
+        let field = Some(&self.gameplay.state.gravity);
+        self.props.step(world, &mut self.write_log, &self.grid, field, Some(&mut self.player), TICK_DT);
         drop(_span);
+        // `logic_thread`: a heavy body crushed the player.
+        if std::mem::take(&mut self.props.soma.player_crushed) {
+            self.monsters.combat.apply_player_damage(fio_physics::rules::CRUSH_DAMAGE as f64);
+        }
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line.
         let mut crossed = std::mem::take(&mut self.crossed);

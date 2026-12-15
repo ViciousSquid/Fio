@@ -51,10 +51,12 @@
 //! Columns that follow runtime state no Rust system owns yet resolve to
 //! their at-rest values: `render_alpha` (`Prop._respawn_fade_alpha`),
 //! `sprite_fixed_yaw` (`Prop._carry_sprite_yaw`, a monster's `_sprite_up`
-//! gravity code), the Rotate animation's turn in `model_base_matrix`
-//! (`Prop._rotate_angle`, `engine/prop_runtime.py`), and the physics
-//! bodies' blended poses written over `pos` / `model_base_matrix` between
-//! simulation steps (`logic_render.overlay_body_positions`).
+//! gravity code) and the Rotate animation's turn in `model_base_matrix`
+//! (`Prop._rotate_angle`, `engine/prop_runtime.py`) where no session is
+//! given. The physics bodies' blended poses written over `pos` /
+//! `model_base_matrix` between simulation steps
+//! (`logic_render.overlay_body_positions`) are
+//! `EntityTable::overlay_bodies`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -245,6 +247,11 @@ pub struct EntityTable {
     any_turned: bool,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
     prop_states: Vec<fio_world::Handle>,
+    /// The things drawn at a blended body pose last frame
+    /// (`overlay_body_positions`' `records`).
+    blended: Vec<Handle>,
+    /// Scratch for [`EntityTable::overlay_bodies`].
+    poses: Poses,
     any_collected: bool,
     /// `EntityTable._light_offsets`.
     light_offsets: bool,
@@ -294,6 +301,8 @@ impl Clone for EntityTable {
             turns: self.turns.clone(),
             any_turned: self.any_turned,
             prop_states: self.prop_states.clone(),
+            blended: self.blended.clone(),
+            poses: Poses::default(),
             any_collected: self.any_collected,
             light_offsets: self.light_offsets,
             sprites: self.sprites.clone(),
@@ -311,6 +320,15 @@ impl Clone for EntityTable {
             old_slots: HashMap::new(),
         }
     }
+}
+
+/// Scratch of [`EntityTable::overlay_bodies`].
+#[derive(Default)]
+struct Poses {
+    rows: Vec<usize>,
+    origins: Vec<[f64; 3]>,
+    turns: Vec<[f64; 4]>,
+    now: Vec<Handle>,
 }
 
 #[inline]
@@ -814,12 +832,89 @@ impl EntityTable {
         }
     }
 
+    /// `logic_render.overlay_body_positions`: each physics body that moved
+    /// in Soma's last step drawn where it is between that step and the next
+    /// (`Soma::render_poses`) -- `pos` and `model_base_matrix` only, never
+    /// the thing -- and the rows blended last frame and not this one put
+    /// back where their things are.
+    fn overlay_bodies(&mut self, world: &World, session: Option<&PlaySession>) {
+        let things = &world.things;
+        let mut poses = std::mem::take(&mut self.poses);
+        poses.now.clear();
+        match session {
+            Some(s) => {
+                let props = &s.props;
+                props.soma.render_poses(&mut poses.rows, &mut poses.origins, &mut poses.turns);
+                for k in 0..poses.rows.len() {
+                    let Some(&handle) = props.things.get(poses.rows[k]) else {
+                        continue;
+                    };
+                    let Some(row) = things.row(handle) else {
+                        continue;
+                    };
+                    poses.now.push(handle);
+                    let mut bytes = [0u8; 24];
+                    for (chunk, v) in bytes.chunks_exact_mut(8).zip(poses.origins[k]) {
+                        chunk.copy_from_slice(&v.to_le_bytes());
+                    }
+                    self.put(POS, row, bytes);
+                    let facts = &self.classes.facts[self.class_index[row] as usize];
+                    let scale = rows::turnable_scale(facts, &things.props[row], self.turns[row]);
+                    let matrix = rows::body_matrix(poses.turns[k], scale.unwrap_or([1.0; 3]));
+                    let mut bytes = [0u8; 64];
+                    for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
+                        chunk.copy_from_slice(&v.to_le_bytes());
+                    }
+                    self.put(MODEL_BASE_MATRIX, row, bytes);
+                }
+            }
+            None => {
+                poses.rows.clear();
+            }
+        }
+        for i in 0..self.blended.len() {
+            let handle = self.blended[i];
+            if poses.now.contains(&handle) {
+                continue;
+            }
+            let Some(row) = things.row(handle) else {
+                continue;
+            };
+            // `pos[slot] = entity.pos`, then `_model_transform_columns`.
+            let mut bytes = [0u8; 24];
+            for (chunk, v) in bytes.chunks_exact_mut(8).zip(things.pos[row].to_array()) {
+                chunk.copy_from_slice(&v.to_le_bytes());
+            }
+            self.put(POS, row, bytes);
+            let matrix = match rows::model_recipe(&self.classes.facts[self.class_index[row] as usize], &things.props[row]) {
+                Some(_) => rows::model_matrix(
+                    &self.classes.facts[self.class_index[row] as usize],
+                    &things.props[row],
+                    self.turns[row],
+                ),
+                None => {
+                    let mut cleared = [0.0f32; 16];
+                    cleared[15] = 1.0;
+                    cleared
+                }
+            };
+            let mut bytes = [0u8; 64];
+            for (chunk, v) in bytes.chunks_exact_mut(4).zip(matrix) {
+                chunk.copy_from_slice(&v.to_le_bytes());
+            }
+            self.put(MODEL_BASE_MATRIX, row, bytes);
+        }
+        std::mem::swap(&mut self.blended, &mut poses.now);
+        self.poses = poses;
+    }
+
     /// Whether Play has state the table draws that no thing holds (a
     /// Rotate animation turning, a Prop fading or carried), now or last
     /// frame: such a frame refreshes even with no thing changed.
     pub fn runtime_pending(&self, session: Option<&PlaySession>) -> bool {
         let busy = session.is_some_and(|s| !s.rotations.items().is_empty() || !s.pickups.render_states().is_empty());
-        busy || self.any_turned || !self.prop_states.is_empty()
+        let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
+        busy || bodies || self.any_turned || !self.prop_states.is_empty() || !self.blended.is_empty()
     }
 
     /// The runtime state's columns, then the visible slots.
@@ -869,6 +964,7 @@ impl EntityTable {
                 self.prop_states.push(state.handle);
             }
         }
+        self.overlay_bodies(world, session);
         if self.dirty & (1 << VISIBLE) != 0 {
             // `etable.all_slots`, or `things_without_collected` in Play.
             self.any_collected = self.collected.iter().any(|&c| c);

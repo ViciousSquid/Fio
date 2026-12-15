@@ -157,10 +157,29 @@ def body_rows(soma, things, brushes):
     return out
 
 
+def drums_as_cylinders():
+    """The owner's rule for Rust Fio: a body shaped as a cylinder (a drum)
+    meets other bodies as its cylinder, never as its model's mesh -- as
+    Python already meets a ball as its ball. Python is the reference and is
+    not edited: its Soma is held to the rule here, for these fixtures only."""
+    from engine.physics import soma as soma_mod
+    from engine.physics.rigid import CYLINDER
+    standing = soma_mod.Soma._standing_meshes
+
+    def _standing_meshes(self):
+        meshes = standing(self)
+        if meshes:
+            meshes = {i: m for i, m in meshes.items() if self._rows.kind[i] != CYLINDER} or None
+        return meshes
+
+    soma_mod.Soma._standing_meshes = _standing_meshes
+
+
 def main():
     from PyQt5.QtWidgets import QApplication
     from tests.helpers.session import FioTestSession
     app = QApplication.instance() or QApplication([])
+    drums_as_cylinders()
     os.makedirs(MAPS_OUT, exist_ok=True)
     os.makedirs(FIX_OUT, exist_ok=True)
     levels = []

@@ -9,6 +9,15 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Soma steps in Play (2026-12-15):** `fio-sim::props::PropPhysics::step`
+runs Soma's clock and `_fixed_step` (`fio-physics::soma::fixed`) every tick, in
+Python's order, with the player's push and crush; bodies are drawn between
+steps at Python's blended poses (`EntityTable::overlay_bodies`). Bit-exact on
+`soma_step` (drop, roll, topple, barrel on its side, a stack and a pile of
+drums), `soma_api`, `rigid_step`; trace parity unchanged. Owner rule: drums
+meet bodies as cylinders (and balls as spheres), never as mesh. Known gaps:
+`is_physics` brush bodies, one ulp of SVML `arccos`/`sin` in a held spin.
+
 | Crate | State | Evidence |
 |---|---|---|
 | `fio-json` | done | 13 tests; corpus: all 38 shipped maps (20 MB) parse and re-serialise byte-identically |

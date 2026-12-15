@@ -71,11 +71,10 @@ pub(crate) fn upright(q: Quat, up: Option<[f64; 3]>) -> Quat {
     }
 }
 
-/// `rigid._inv_inertia_apply` for one body: `R (inv_moments * (R^T v))`.
+/// `rigid._inv_inertia_apply` for one body: `R (inv_moments * (R^T v))`,
+/// in NumPy's einsum order (`soma::api::inv_inertia_np`).
 pub(crate) fn inv_inertia_apply(r: &rigid::Mat3, inv_moments: [f64; 3], v: [f64; 3]) -> [f64; 3] {
-    let local: [f64; 3] = std::array::from_fn(|i| r[0][i] * v[0] + r[1][i] * v[1] + r[2][i] * v[2]);
-    let l = [local[0] * inv_moments[0], local[1] * inv_moments[1], local[2] * inv_moments[2]];
-    std::array::from_fn(|i| r[i][0] * l[0] + r[i][1] * l[1] + r[i][2] * l[2])
+    super::api::inv_inertia_np(r, inv_moments, v)
 }
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -154,11 +153,12 @@ impl Soma {
             self.rows.velocity[row] = [0.0; 3];
             self.rows.spin[row] = [0.0; 3];
             self.rows.awake[row] = false;
+            self.forget_boxes();
             return;
         }
         self.rows.orientation[row] = q;
         self.origin[row] = origin;
-        let t = rigid::mat_vec(&rigid::qmat(q), self.offset[row]);
+        let t = super::query::gemv3(&rigid::qmat(q), self.offset[row]);
         self.rows.position[row] = [origin[0] + t[0], origin[1] + t[1], origin[2] + t[2]];
     }
 
@@ -202,6 +202,7 @@ impl Soma {
             self.rows.still[row] = 0.0;
         }
         self.take_placement(row, origin, rotation);
+        self.forget_boxes();
         written
     }
 
@@ -224,6 +225,7 @@ impl Soma {
         if taken {
             if self.kinematic[row] {
                 self.kinematic[row] = false;
+                self.forget_boxes();
             }
             let mut q = self.rows.orientation[row];
             self.hold_up[row] = None;
@@ -367,6 +369,9 @@ impl Soma {
             if v.iter().all(|x| x.is_finite()) {
                 self.rows.velocity[row] = v;
             }
+        }
+        if self.kinematic[row] {
+            self.forget_boxes();
         }
         self.kinematic[row] = false;
         self.quiet[row] = false;

@@ -201,12 +201,52 @@ pub struct Soma {
     pub own_g_on: bool,
     after_scratch: after::Scratch,
     gravity_scratch: gravity::Scratch,
+    // -- api, queries, monsters, stow (soma::api, soma::query, soma::monsters, soma::stow) --
+    // Every per-row column of Soma (and of `rows`) is listed, by exhaustive
+    // destructuring, in `soma::stow` (`retain_rows`, `push_row`): a column
+    // added anywhere must be added there too, or removal and parking would
+    // not carry it (the compiler says so).
+    /// `_pending_settle`: shown again or back from a park; lifted onto its
+    /// floor at the next step.
+    pub pending_settle: Vec<bool>,
+    /// In `_audit_reported`: reported by `audit_flags` already.
+    pub audited: Vec<bool>,
+    /// `_settle_due`: some row waits for `pending_settle`.
+    pub settle_due: bool,
+    /// `friction_scale`, `damping_scale`, `sleep_enabled` (the console's).
+    pub controls: api::Controls,
+    /// Steps since `_audit_flags` last looked (`AUDIT_FLAGS_EVERY -
+    /// _audit_in`).
+    pub audit_after: u32,
+    /// `_boxes`: every row's world box, kept until `forget_boxes` (Python's
+    /// `_boxes = None`). Whatever moves or turns rows where Python then
+    /// sets `_boxes = None` must call `forget_boxes`.
+    boxes_lo: Vec<[f64; 3]>,
+    boxes_hi: Vec<[f64; 3]>,
+    boxes_fresh: bool,
+    /// `_stowed`: parked bodies' rows, out of the arrays (`_stow`).
+    stash: Option<Box<Soma>>,
+    /// The last repack (removal or park): old row -> new row, or -1.
+    row_map: Vec<i64>,
+    // Scratch (reused; no per-call allocation once grown).
+    rot: Vec<rigid::Mat3>,
+    picked: Vec<usize>,
+    keep: Vec<bool>,
+    // -- the fixed step (soma::fixed) --
+    /// `last_contact_pairs`: the contacts the last step solved.
+    pub last_contact_pairs: usize,
+    fixed_scratch: fixed::FixedScratch,
 }
 
 pub mod control;
+pub mod api;
+pub mod query;
+pub mod monsters;
+pub mod stow;
 pub mod after;
 pub mod gravity;
 pub mod player;
+pub mod fixed;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -339,10 +379,18 @@ impl Soma {
         self.gravity_grace.push(0.0);
         self.gravity_lo.push([0.0; 3]);
         self.gravity_hi.push([0.0; 3]);
-        self.grounded.push(false);
-        self.was_tipped.push(false);
         self.recover.push(false);
         self.rest_callback.push(false);
+        // -- api, queries, monsters, stow (soma::api ...) --
+        // `_pack` for a fresh row: `_was_tipped` read, the boxes and the
+        // settle flag taken anew.
+        self.grounded.push(false);
+        self.pending_settle.push(false);
+        self.audited.push(false);
+        let tipped = self.tipped(self.rows.position.len() - 1);
+        self.was_tipped.push(tipped);
+        self.boxes_fresh = false;
+        self.settle_due = self.pending_settle.iter().any(|&p| p);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
     }
@@ -586,28 +634,6 @@ impl Soma {
             }
         }
     }
-
-    /// `step(delta, player)`: the fixed-step clock. The simulation of the
-    /// steps it counts is not ported (module docs).
-    pub fn step(&mut self, delta: f64) {
-        let delta = if delta > 0.0 { delta } else { 0.0 };
-        let dt = Self::FIXED_DT;
-        self.accumulator += delta;
-        let mut steps = 0;
-        while self.accumulator >= dt - 1e-9 {
-            if steps >= Self::MAX_CATCHUP_STEPS {
-                self.accumulator %= dt;
-                break;
-            }
-            self.physics_steps += 1;
-            self.accumulator -= dt;
-            steps += 1;
-        }
-        if self.accumulator < 0.0 {
-            self.accumulator = 0.0;
-        }
-        self.interpolation_alpha = (self.accumulator / dt).min(1.0);
-    }
 }
 
 #[cfg(test)]
@@ -692,12 +718,12 @@ mod tests {
     #[test]
     fn fixed_step_clock() {
         let mut s = Soma::new();
+        let mut steps = 0;
         for _ in 0..60 {
-            s.step(1.0 / 60.0);
+            steps += s.fixed_steps_due(1.0 / 60.0);
         }
-        assert_eq!(s.physics_steps, 30);
-        s.step(10.0);
-        assert_eq!(s.physics_steps, 32);
+        assert_eq!(steps, 30);
+        assert_eq!(s.fixed_steps_due(10.0), 2);
         assert!(s.interpolation_alpha < 1.0);
     }
 }
