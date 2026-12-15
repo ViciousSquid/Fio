@@ -26,7 +26,11 @@
 
 mod bench_suite;
 mod console_cmds;
+mod console_io;
+#[cfg(test)]
+mod console_tests;
 mod console_ui;
+mod console_view;
 mod props_ui;
 mod forms_ui;
 mod gfx;
@@ -641,6 +645,7 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_anisotropy(self.ui.settings.anisotropy);
+        gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
         self.view_ids = gfx.view_ids();
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
@@ -896,6 +901,64 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
         near: FLY_NEAR,
     };
     (cam, (ext as f32 / 10.0).clamp(50.0, 2000.0))
+}
+
+/// A window-less app for tests: `ed` as the open map, `root` the project
+/// folder (`logs/`, `saves/`), settings read from (and written to) a file
+/// in `root`. No renderer: what is drawn is not looked at.
+#[cfg(test)]
+pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
+    let scene = Scene::new();
+    let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
+    let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR };
+    App {
+        ed,
+        root,
+        scene,
+        ui: ui::UiState::new(settings),
+        session: None,
+        owner: owner::owner_thread(),
+        away_play: false,
+        spare: Some(owner::spare_editor()),
+        cmds: Vec::new(),
+        last_outcome: None,
+        sim_ticks: 0,
+        mouse: (0.0, 0.0),
+        shot: false,
+        last_views: Vec::new(),
+        suite: None,
+        audit: None,
+        hud: None,
+        play_cam: None,
+        cam,
+        fly_speed: 300.0,
+        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None },
+        frames: 0,
+        keys: HashSet::new(),
+        grabbed: false,
+        want_grab: false,
+        pause: None,
+        pause_fx: Default::default(),
+        freelook: false,
+        rmb_look: false,
+        raw_motion: false,
+        mods: ModifiersState::empty(),
+        last: Instant::now(),
+        window: None,
+        gfx: None,
+        render: render_thread::RenderThread::new(),
+        view_ids: [egui::TextureId::default(); 4],
+        view_sizes: [None; 4],
+        renderer: fio_app::renderers::Renderer::Classic,
+        egui_ctx: egui::Context::default(),
+        egui_state: None,
+        console_log: Default::default(),
+        console_focus: false,
+        tab_before_play: None,
+        page: Default::default(),
+        targets: Default::default(),
+        edits_applied: 0,
+    }
 }
 
 fn main() {

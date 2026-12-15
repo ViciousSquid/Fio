@@ -87,7 +87,33 @@ impl App {
             "trigger" => self.cmd_trigger(a),
             "hide" => self.cmd_hidden(a, true),
             "show" => self.cmd_hidden(a, false),
-            "connections" | "list_connections" => self.cmd_connections(a),
+            "connections" | "list_connections" => self.cmd_all_connections(),
+            "outputs" => self.cmd_io_names(a, true),
+            "inputs" => self.cmd_io_names(a, false),
+            "connect" => self.cmd_connect(a),
+            "disconnect" => self.cmd_disconnect(a),
+            "spawn" => self.cmd_spawn(a),
+            "delete" | "kill" => self.cmd_delete(a),
+            "tint" => self.cmd_tint(a),
+            "portal_list" => self.cmd_portal_list(),
+            "portal_create" => self.cmd_portal_create(a),
+            "portal_link" => self.cmd_portal_link(a),
+            "portal_color" => self.cmd_portal_color(a),
+            "portal_enable" => self.cmd_portal_active(a, true),
+            "portal_disable" => self.cmd_portal_active(a, false),
+            "portal_delete" => self.cmd_portal_delete(a),
+            "noclip" => self.cmd_noclip(),
+            "physics" => self.cmd_physics(a),
+            "saves" | "listsaves" => self.cmd_list_saves(),
+            "r_viewdistance" | "r_culldistance" | "r_cullfogdist" | "r_cullfogdistance" | "viewdistance"
+            | "culldistance" | "cullfogdist" | "cullfogdistance" | "farplane" => self.cmd_view_distance(a),
+            "r_distancefog" | "distancefog" => self.cmd_distance_fog(a),
+            "r_fogdistance" | "fogdistance" | "fogdist" => self.cmd_fog_distance(a),
+            "r_fogstart" | "fogstart" => self.cmd_fog_start(a),
+            "r_fogend" | "fogend" => self.cmd_fog_end(a),
+            "r_fogdensity" | "fogdensity" => self.cmd_fog_density(a),
+            "r_fogcolor" | "r_fogcolour" | "fogcolor" | "fogcolour" | "r_clearcolor" => self.cmd_fog_color(a),
+            "r_ambient" | "ambient" => self.cmd_ambient(a),
             "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
             "monster_revive" => self.cmd_monster_revive(a),
             "monster_revive_all" => self.cmd_monster_revive_all(),
@@ -95,10 +121,7 @@ impl App {
             "setpos" | "teleport" => self.cmd_setpos(a),
             "r_renderer" => self.cmd_renderer(a),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
-            "r_list" | "r_info" => {
-                let r = self.renderer.name();
-                self.log("Info", format!("Renderer: {r}"));
-            }
+            "r_list" | "r_info" => self.cmd_render_list(),
             _ => unreachable!("every accepted command is dispatched"),
         }
     }
@@ -120,7 +143,7 @@ impl App {
         }
     }
 
-    fn require_play(&mut self, name: &str) -> bool {
+    pub(crate) fn require_play(&mut self, name: &str) -> bool {
         if self.session.is_none() {
             self.log("Error", format!("Command '{name}' can only be used in Play Mode."));
             return false;
@@ -219,27 +242,11 @@ impl App {
     }
 
     /// The thing's or brush's record (its properties / its fields).
-    fn record_of(&self, o: ObjectRef) -> Option<&fio_json::Map> {
+    pub(crate) fn record_of(&self, o: ObjectRef) -> Option<&fio_json::Map> {
         let w = &self.ed.world;
         match o {
             ObjectRef::Brush(h) => w.brushes.row(h).map(|r| &w.brushes.records[r]),
             ObjectRef::Thing(h) => w.things.row(h).map(|r| &w.things.props[r]),
-        }
-    }
-
-    /// The I/O connections an object carries, as authored.
-    fn connections_of(&self, o: ObjectRef) -> Vec<Value> {
-        let w = &self.ed.world;
-        match o {
-            ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.io[r].clone()).unwrap_or_default(),
-            ObjectRef::Brush(h) => w
-                .brushes
-                .row(h)
-                .and_then(|r| {
-                    let rec = &w.brushes.records[r];
-                    rec.get("_io_connections").or_else(|| rec.get("io_connections")).and_then(Value::as_array).cloned()
-                })
-                .unwrap_or_default(),
         }
     }
 
@@ -264,12 +271,12 @@ impl App {
         let rec = self.record_of(o).cloned().unwrap_or_default();
         match o {
             ObjectRef::Brush(_) => {
-                for (k, v) in rec.iter().take(20) {
-                    if k.as_str() != "_io_connections" {
-                        lines.push(format!("  {k}: {}", py_str(v)));
-                    }
+                // The record's first 20 keys, without its links (Python
+                // holds them as `_io_connections`, here `io_connections`).
+                for (k, v) in rec.iter().filter(|(k, _)| !matches!(k.as_str(), "_io_connections" | "io_connections")).take(20) {
+                    lines.push(format!("  {k}: {}", py_str(v)));
                 }
-                let conns = self.connections_of(o);
+                let conns = self.connection_records(o);
                 if conns.is_empty() {
                     lines.push("  No I/O connections".into());
                 } else {
@@ -288,23 +295,6 @@ impl App {
         }
     }
 
-    fn cmd_connections(&mut self, a: &str) {
-        if a.is_empty() {
-            return self.log("Error", "Usage: connections <entity>");
-        }
-        let Some(o) = find_by_name(&self.ed.world, a) else {
-            return self.log("Error", format!("Entity '{a}' not found"));
-        };
-        let conns = self.connections_of(o);
-        if conns.is_empty() {
-            return self.log("Info", format!("{a}: no connections"));
-        }
-        self.log("Info", format!("Connections from {a}:"));
-        for l in Self::connection_lines(&conns) {
-            self.log("Info", l);
-        }
-    }
-
     fn cmd_get(&mut self, a: &str) {
         let parts: Vec<&str> = a.split_whitespace().collect();
         let [name, key] = parts[..] else {
@@ -318,18 +308,13 @@ impl App {
     }
 
     /// Write `key` on `o`: while editing, an undoable edit; in Play, the
-    /// running World.
-    fn write_prop(&mut self, o: ObjectRef, key: &str, value: Value) {
-        if self.session.is_some() {
-            let w = &mut self.ed.world;
-            match o {
-                ObjectRef::Brush(h) => {
-                    w.set_brush_field(h, key, value);
-                }
-                ObjectRef::Thing(h) => {
-                    w.set_thing_property(h, key, value);
-                }
-            }
+    /// running World through the session's write log, so Stop puts it back
+    /// as it puts back every other play-time write.
+    pub(crate) fn write_prop(&mut self, o: ObjectRef, key: &str, value: Value) {
+        if let Some(s) = self.session.as_mut() {
+            s.write_log_mut().write_keys(&mut self.ed.world, o, &[key], false, |r| {
+                r.insert(key, value);
+            });
             return;
         }
         let key = key.to_string();
@@ -402,7 +387,7 @@ impl App {
     }
 
     /// The object's UUID (`id`).
-    fn uuid_of(&self, o: ObjectRef) -> String {
+    pub(crate) fn uuid_of(&self, o: ObjectRef) -> String {
         let w = &self.ed.world;
         match o {
             ObjectRef::Brush(h) => w.brushes.row(h).map(|r| w.brushes.ids[r].to_string()),

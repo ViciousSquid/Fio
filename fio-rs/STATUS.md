@@ -1080,13 +1080,33 @@ commands (`editor/console_commands.py`), slice 1.
     (AI state dropped);
   - god, buddha, notarget (Play only; god and buddha exclude each other);
   - setpos/teleport;
-  - r_renderer, r_list, r_info.
+  - tint (set or clear); outputs, inputs; connect (the link carries its
+    target's UUID), disconnect (case-insensitive filters); connections (every
+    link, with a total);
+  - spawn prop|light|levelchanger|playerstart; delete/kill, and delete all
+    <type> after a "Delete all" Yes/No;
+  - portal_list/create/link/color/enable/disable/delete (linked portals share
+    one active state);
+  - noclip, physics (Play); saves/listsaves; skycycle (Play);
+  - r_renderer, r_list, r_info (full text); the view distance and far-plane
+    fog: r_viewdistance and its aliases, r_distancefog, r_fogdistance,
+    r_fogstart, r_fogend, r_fogdensity, r_fogcolor/r_clearcolor, ambient
+    (`fio_app::view_distance`, after `engine/view_distance.py`: the 3D
+    view's far plane, fog band and colour, which is also the clear colour,
+    and ambient; copied to the renderer only when a command changes them).
+
+  86 of Python's 141 command names (skycycle and r_skycycle from the sky cycle port). Tests: `console_tests.rs` (9, a
+  window-less app checking the exact log lines), `view_distance` (2),
+  fio-editor `operations` (2).
 
   A command Python has that is not ported yet says so ("'x' is not in this
   version of Fio yet"). Anything else is "Unknown command".
-- **Edits are commands.** While editing, set, hide, show, kill and revive go
-  through the editor's commands, so they are undoable. In Play they write the
-  running World, which Play's end restores.
+- **Edits are commands.** While editing, every change is one undoable
+  editor command (`SetConnections`, `RemoveObjects`, `AddEntities` among
+  them). In Play, property writes go through the session's write log, so
+  Stop restores them. spawn, delete, connect/disconnect and
+  portal_create/delete need the editor ("stop Play first"); Python also runs
+  them in Play.
 - **`ent_fire` delivers by UUID.** The name finds the object, then the input
   goes to that object's UUID (`target_id`), so two objects sharing a name
   are told apart. Test: `io_by_id::ent_fire_reaches_only_the_object_whose_uuid_it_carries`.
@@ -1107,12 +1127,19 @@ commands (`editor/console_commands.py`), slice 1.
     ent_fire in Edit, hide, monster_kill/revive, setpos in Edit, and condump
     (file read back);
   - in Play: the overlay, god, notarget, buddha, help, setpos (the player
-    moved), monster_kill.
+    moved), monster_kill;
+  - after the console port's second slice, on DevTest: r_fogcolor 200 40 40
+    (the 3D view's background went red), r_viewdistance 600, connections,
+    delete all light (the "Delete all" Yes/No, both lights gone, one Ctrl+Z
+    brought both back).
 - **Not yet:**
   - Python's toasts, entity links and the filter panel (Hide: …), font size
     buttons, "Filter Empty";
-  - the commands listed by help as not ported (spawn, delete, pick, connect,
-    outputs/inputs, bind, the r_* display toggles, cam, hudstyle, message, tip…);
+  - bind, pick, botdebug/monsterdebug, debugsounds, missing, pos, ss,
+    showglasses, the HUD and message commands, cam, phys_* and phys_mode,
+    vsync, fps, save/load/quicksave/quickload, r_wireframe, r_shadows,
+    r_waterquality, reflections, decalfade, hitboxes, sg, showcollision,
+    r_presentation, r_nativekiosk (each needs a subsystem the port lacks);
   - status-bar messages are not mirrored into the console.
 
 ## The World's owner in Edit: the editor acts by commands — 2026-12-15

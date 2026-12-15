@@ -703,7 +703,7 @@ fn changes(base: &Map, w: &Map) -> Edit {
 }
 
 /// Python's `IO_REGISTRY` (the built-in types), built once.
-fn io_registry() -> &'static fio_logic::registry::IoRegistry {
+pub(crate) fn io_registry() -> &'static fio_logic::registry::IoRegistry {
     static REG: std::sync::OnceLock<fio_logic::registry::IoRegistry> = std::sync::OnceLock::new();
     REG.get_or_init(fio_logic::registry::IoRegistry::with_defaults)
 }

@@ -22,3 +22,4 @@ pub mod scene;
 pub mod sprites;
 pub mod settings;
 pub mod view2d;
+pub mod view_distance;
