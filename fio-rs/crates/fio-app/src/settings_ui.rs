@@ -327,6 +327,7 @@ impl App {
     /// Python's `_restart_application`: the same program and arguments,
     /// started once this one is closing.
     fn restart(&mut self) {
+        self.save_layout();
         match std::env::current_exe().and_then(|exe| {
             std::process::Command::new(exe)
                 .args(std::env::args_os().skip(1))

@@ -193,6 +193,7 @@ impl App {
             self.grab(true);
         }
         if self.ui.quit {
+            self.save_layout();
             textures.clear();
             el.exit();
             return;
@@ -310,7 +311,10 @@ impl ApplicationHandler for App {
             }
         }
         match ev {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => {
+                self.save_layout();
+                el.exit()
+            }
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {
                     g.resize(s.width, s.height);

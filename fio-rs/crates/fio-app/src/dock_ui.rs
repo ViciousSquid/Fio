@@ -371,6 +371,28 @@ impl App {
         }
     }
 
+    /// Write the arrangement to settings.ini's `[Layout]` (on quit, as
+    /// Python's `closeEvent`; before a restart, so the new process reads
+    /// it). Other keys and sections are kept.
+    pub(crate) fn save_layout(&mut self) {
+        let path = &self.ui.settings.path;
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => {
+                eprintln!("fio-app: layout not saved: {e}");
+                return;
+            }
+        };
+        let out = self.ui.docks.store_ini(&text);
+        if out != text {
+            let tmp = path.with_extension("ini.tmp");
+            if let Err(e) = std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, path)) {
+                eprintln!("fio-app: layout not saved: {e}");
+            }
+        }
+    }
+
     /// View > Reset Layout, confirmed: the default arrangement.
     pub(super) fn reset_layout(&mut self) {
         self.ui.docks = Docks::new(self.ui.settings.layout);

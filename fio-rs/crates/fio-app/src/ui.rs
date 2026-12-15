@@ -100,7 +100,11 @@ impl UiState {
             outline: Outline::default(),
             uploaded: 0,
             views_drawn: 0,
-            docks: fio_app::docks::Docks::new(settings.layout),
+            docks: {
+                let mut d = fio_app::docks::Docks::new(settings.layout);
+                d.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
+                d
+            },
             title_drag: None,
             dock_full: Rect::NOTHING,
             labels: Default::default(),

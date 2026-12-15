@@ -1,0 +1,118 @@
+# Parity matrix: Python Fio → fio-rs
+
+The goal (owner, 2026-12-15): **delete Python Fio from the branch, leaving
+only the Rust version, once it has full parity and is faster.** This file is
+the gate. Python stays until every row below is **done**, because it is the
+oracle for the differential tests and the baseline for the benchmarks.
+
+States: **done** (ported, tested, parity evidence), **partial** (works, gaps
+listed), **missing** (not started). "Evidence" names the test or check that
+proves it. Line counts are the Python source (tests and tools excluded).
+
+## Deletion gate
+
+Python is deleted only when all of these hold:
+
+1. Every row below is **done**.
+2. `cargo test --workspace` passes, including every differential fixture.
+3. The differential fixtures cover: map load/save (all shipped maps),
+   entity classes, editor operations, Play traces (all `trace_play.py`
+   maps), physics, and the renderers (image diffs on a fixed scene set).
+4. The benchmark suite (after parity, not before) shows Rust faster on every
+   scenario: load, save, editor frame, 2D draw, Play tick, render frame.
+5. The shipped tools and plugins that the Python editor runs are ported or
+   explicitly retired by the owner.
+6. Docs (README, docs/) describe the Rust build.
+
+The fixtures Python emits (`diff/fixtures/**`) are committed, so the tests
+keep running after Python is gone.
+
+## Data and format
+
+| Area | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| JSON | stdlib | `fio-json` | done | 38 maps byte-identical round trip |
+| Map documents, `.fiopak`, migrations | `engine/level*`, `asset_archives.py`, `savegame.py` (1.6k) | `fio-format` | partial | 94 tests; savegame capture/restore, package asset discovery, bzip2/LZMA members missing |
+| Entity classes | `editor/things.py` (2.6k), plugin classes | `fio-entities` | done | 39 tests + diff fixtures over 14k entities |
+| Brush geometry, placement, kinds, faces | `brush_geometry.py`, `brush_placement.py`, `brush_kinds.py`, `brush_faces.py` (4.7k) | `fio-geometry` | partial | 184 tests; patches (`patch_geometry.py`, `patch_tools.py`, 1.8k) missing |
+| World store, journals | `entity_table.py`, `render_table.py`, `mover_table.py` (7.5k) | `fio-world` | partial | render-table publication missing |
+| Terrain | `terrain.py`, `terrain_table.py`, `terrain_style.py` (6.1k) | `fio-sim` (hook) | partial | collision/streaming only; editing, styles, GL missing |
+
+## Simulation (Play)
+
+| Area | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| Logic, I/O, triggers, timers | `logic_*.py`, `io_system.py` | `fio-logic`, `fio-sim` | done | 174 tests; trace parity |
+| Player movement | `player.py` (3k) | `fio-physics::player` | done | trace parity, 8 maps × 600 ticks |
+| Spatial grid, LOS | `spatial_grid.py` (2k) | `fio-physics::grid` | done | ported tests |
+| Movers, doors, rotate | `mover_table.py` | `fio-sim` | done | trace parity |
+| Monsters | `monster_*.py` (5.7k) | `fio-ai` | partial | crossfire, flyers, knockback untraced |
+| Combat | `logic_combat.py` (1.8k) | `fio-sim` | partial | armed fixture only |
+| Portals | `logic_portals.py` (1.4k) | `fio-sim` | partial | view roll, bodies, PortalSight, event drain missing |
+| Rigid bodies | `physics/rigid.py` (3.2k) | — | missing | |
+| Soma (soft) bodies | `physics/soma.py` (3.4k) | — | missing | start settling only |
+| Explosions | `explosions.py` (1.5k) | — | missing | |
+| Cutscenes | `cutscene_runtime.py` | `fio-sim` | partial | |
+| GUI screens | `gui_surface*.py` (3k) | — | missing | |
+| Gravity volumes / frames | `gravity_volumes.py`, `monster_gravity.py` | partial | partial | gravity frames missing |
+| Sound | `sounds`, audio | — | missing | |
+| Savegames | `savegame.py` | — | missing | |
+| World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | partial | overhead tiers, disk persistence |
+
+## Rendering
+
+| Area | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| Renderer contract | `renderer/api.py`, `core/*` (8k) | `fio-render` (data side), `fio-app::gfx` | partial | flat-shaded 3D only |
+| Classic (forward) | `renderer/forward/*` (9.5k) | — | missing | textures, lighting, decals, occlusion, portals, instancing |
+| HD_High | `renderer/hd_high/*` (17k) | — | missing | |
+| Shaders | `shaders.py` (4.8k) | — | missing | |
+| Models (GLB/OBJ) | `glb_loader.py`, `obj_loader.py` (1.9k) | — | missing | |
+| Materials, textures | `material_maps.py`, resources | — | missing | |
+| Sky, sky cycle | `sky_cycle.py`, `hd_sky_panel.py` | — | missing | |
+| HUD, gizmo, picking overlays | `view_hud.py`, `view_gizmo.py`, `view_picking.py` (3.1k) | `fio-app` | partial | 3D click picking only |
+
+## Editor
+
+| Area | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| Editor model (selection, undo, draw, drag, nudge, clone, place) | `editor_state.py`, `selection.py`, `placement.py`, `main_window.py` (parts) | `fio-editor` | partial | 8 diff scenarios; groups, resize handles, scale/rotate, vertex/face edit missing |
+| Main window, menus, shortcuts | `main_window.py` (8.2k), `ui.py`, `shortcuts*.py` | `fio-app::ui` | partial | most menus and actions missing |
+| Docks | `ui.py`, `dock_floating.py`, `hierarchy_dock.py` | `fio-app::docks`, `dock_ui.rs` | done | 8 tests (model, ini round trip); xdotool: float, Shift-dock, re-dock, close/P, fold, Hammer, persistence |
+| Settings window | `SettingsWindow.py` | `settings_ui.rs` | done | screenshots vs Python, ini round trip |
+| 2D views | `view_2d.py` (6.8k) | `fio-app` + `fio-editor` | partial | draw, select, drag, marquee, zoom/pan; handles, clipping, vertex, measurement, entity icons, connection lines missing |
+| 3D view in the editor | `qt_game_view.py` (4.1k) | `fio-app` | partial | fly, pick; gizmo, face pick, textured missing |
+| Property editor | `property_editor.py` (8.9k), `entity_inspector.py`, `component_edit.py` | `fio-app` inspector | partial | raw key/value only |
+| Scene hierarchy | `scene_hierarchy.py` (1.9k) | outliner | partial | flat filtered list only |
+| Asset browser | `asset_browser.py` (2.8k), thumbnails | — | missing | |
+| Debug console, console commands | `debug_console.py`, `console_commands.py` (5.8k) | — | missing | |
+| I/O editor, logic graph, logic wizard | `io_editor_widget.py`, `logic_graph_widget.py`, `logic_wizard.py` | — | missing | |
+| Terrain editor | `terrain_editor.py`, `terrain_brush_*.py` (3k) | — | missing | |
+| Cutscene wizard | `cutscene_wizard.py` (2k) | — | missing | |
+| GUI editor | `gui_editor.py` (1.9k) | — | missing | |
+| Face texture / surface inspector, decals | `face_texture.py`, `surface_inspector.py`, `decal_*.py` | — | missing | |
+| Brush groups, visgroups | `brush_groups.py`, `visgroups_window.py` | — | missing | |
+| Packages, export | `package_*.py`, `export_job.py` | — | missing | |
+| Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | `fio-plugin` | partial | untested, not wired in |
+| Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-plugin` (Tidy, Deathmatch) | partial | runtime, LAN, lobby missing |
+| Procedural buildings/foliage (owner request) | — (new) | — | missing | |
+| macOS native menu bar | Qt | — | missing | the one platform difference allowed |
+
+## Player (standalone runtime)
+
+| Area | Python | Rust | State | Evidence / gaps |
+|---|---|---|---|---|
+| Desktop/Android player | `player/` (11k) | — | missing | Android planned |
+
+## Order of work
+
+1. Editor shell parity: docks (done), menus and shortcuts, property editor,
+   scene hierarchy, debug console.
+2. Classic renderer (textures, lighting, models): the 3D view's look.
+3. 2D view tools: handles, vertex/face editing, clipping, groups.
+4. Asset browser, face texture tools.
+5. The remaining editors (I/O, terrain, cutscene, GUI, logic graph).
+6. Play gaps: rigid, Soma, explosions, sound, GUI screens, savegames.
+7. HD_High.
+8. Plugins, packages, player.
+9. Benchmarks, then the deletion gate.

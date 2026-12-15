@@ -220,8 +220,11 @@ without embedding a developer machine's absolute checkout path.
   first); P toggles Properties; Ctrl+Tab cycles the 2D tabs (Hammer: the 2D
   docks). A hidden or closed view is not rendered. Verified with xdotool:
   float, Shift-dock as a tab, double-click float and re-dock, close + P,
-  fold, Hammer with Side floated beside Top, Ctrl+Tab. Not saved between
-  runs yet (Python keeps Qt's state in `[Layout]`).
+  fold, Hammer with Side floated beside Top, Ctrl+Tab. Saved on quit (and
+  before Apply & Restart) in settings.ini `[Layout]`: Python's own
+  `scene_hierarchy_collapsed` / `scene_hierarchy_width`, plus `docks` (the
+  native arrangement; Python's Qt `state` is left alone); restored at start
+  (8 dock tests, incl. the ini round trip).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

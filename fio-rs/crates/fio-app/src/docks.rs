@@ -389,6 +389,129 @@ impl Docks {
     }
 }
 
+/// `[Layout]` keys: the Python editor's own two for the Scene dock, and
+/// the native editor's arrangement (`docks`; Python keeps Qt's opaque
+/// `state` there, which this leaves alone).
+pub const LAYOUT_SECTION: &str = "Layout";
+pub const SCENE_COLLAPSED_KEY: &str = "scene_hierarchy_collapsed";
+pub const SCENE_WIDTH_KEY: &str = "scene_hierarchy_width";
+pub const DOCKS_KEY: &str = "docks";
+
+impl DockId {
+    fn key(self) -> &'static str {
+        match self {
+            DockId::Scene => "scene",
+            DockId::View3D => "view3d",
+            DockId::Views2D => "views2d",
+            DockId::View2D(0) => "top",
+            DockId::View2D(1) => "front",
+            DockId::View2D(_) => "side",
+            DockId::Properties => "properties",
+        }
+    }
+
+    fn from_key(k: &str) -> Option<DockId> {
+        Some(match k {
+            "scene" => DockId::Scene,
+            "view3d" => DockId::View3D,
+            "views2d" => DockId::Views2D,
+            "top" => DockId::View2D(0),
+            "front" => DockId::View2D(1),
+            "side" => DockId::View2D(2),
+            "properties" => DockId::Properties,
+            _ => return None,
+        })
+    }
+}
+
+fn area_from(n: &str) -> Option<Area> {
+    AREAS.get(n.parse::<usize>().ok()?).copied()
+}
+
+impl Docks {
+    /// The arrangement as one `[Layout] docks` value:
+    /// `1|col_frac,row_frac|current per area|dock;dock...`, a dock being
+    /// `key,area,visible[,x,y,w,h]` (the rect while floating), in tab order.
+    pub fn to_value(&self) -> String {
+        let cur: Vec<&str> = self.current.iter().map(|c| c.map(DockId::key).unwrap_or("-")).collect();
+        let docks: Vec<String> = self
+            .docks
+            .iter()
+            .map(|d| {
+                let mut e = format!("{},{},{}", d.id.key(), d.area as usize, d.visible as u8);
+                if let Some(r) = d.floating {
+                    e += &format!(",{},{},{},{}", r.min.x.round(), r.min.y.round(), r.width().round(), r.height().round());
+                }
+                e
+            })
+            .collect();
+        format!("1|{},{}|{}|{}", self.col_frac, self.row_frac, cur.join(","), docks.join(";"))
+    }
+
+    /// Restore what [`Docks::to_value`] wrote, as far as it fits this
+    /// layout: docks the layout lacks are skipped, ones the value lacks
+    /// keep their defaults. A malformed value changes nothing.
+    pub fn apply_value(&mut self, v: &str) {
+        let parts: Vec<&str> = v.trim().split('|').collect();
+        if parts.len() != 4 || parts[0] != "1" {
+            return;
+        }
+        let fr: Vec<f32> = parts[1].split(',').filter_map(|x| x.parse().ok()).collect();
+        let mut restored = Vec::new();
+        for e in parts[3].split(';') {
+            let f: Vec<&str> = e.split(',').collect();
+            if f.len() != 3 && f.len() != 7 {
+                return;
+            }
+            let (Some(id), Some(area)) = (DockId::from_key(f[0]), area_from(f[1])) else { return };
+            let nums: Vec<f32> = f[3..].iter().filter_map(|x| x.parse().ok()).collect();
+            if nums.len() != f.len() - 3 {
+                return;
+            }
+            let floating = (nums.len() == 4).then(|| Rect::from_min_size(pos2(nums[0], nums[1]), egui::vec2(nums[2].max(1.0), nums[3].max(1.0))));
+            restored.push(Dock { id, area, visible: f[2] == "1", floating });
+        }
+        // The layout's docks, in the saved order, then any it did not save.
+        let mut docks: Vec<Dock> = restored.into_iter().filter(|d| self.get(d.id).is_some()).collect();
+        for d in &self.docks {
+            if !docks.iter().any(|x| x.id == d.id) {
+                docks.push(d.clone());
+            }
+        }
+        self.docks = docks;
+        if let [c, r] = fr[..] {
+            self.col_frac = c.clamp(0.1, 0.9);
+            self.row_frac = r.clamp(0.1, 0.9);
+        }
+        for (i, c) in parts[2].split(',').enumerate().take(4) {
+            self.current[i] = DockId::from_key(c).filter(|id| self.get(*id).is_some());
+        }
+    }
+
+    /// Read the `[Layout]` keys from settings.ini's text.
+    pub fn load_ini(&mut self, text: &str) {
+        use crate::settings::{get_ini, parse_bool};
+        if let Some(v) = get_ini(text, LAYOUT_SECTION, DOCKS_KEY) {
+            self.apply_value(&v);
+        }
+        if let Some(b) = get_ini(text, LAYOUT_SECTION, SCENE_COLLAPSED_KEY).and_then(|v| parse_bool(&v)) {
+            self.scene_collapsed = b;
+        }
+        if let Some(w) = get_ini(text, LAYOUT_SECTION, SCENE_WIDTH_KEY).and_then(|v| v.trim().parse::<f32>().ok()) {
+            self.scene_w = w.clamp(SCENE_MIN_W, SCENE_MAX_W);
+        }
+    }
+
+    /// settings.ini's text with the `[Layout]` keys written (Python's
+    /// spellings: `True`/`False`, a whole width).
+    pub fn store_ini(&self, text: &str) -> String {
+        use crate::settings::set_ini;
+        let t = set_ini(text, LAYOUT_SECTION, SCENE_COLLAPSED_KEY, if self.scene_collapsed { "True" } else { "False" });
+        let t = set_ini(&t, LAYOUT_SECTION, SCENE_WIDTH_KEY, &format!("{}", self.scene_w.round() as i64));
+        set_ini(&t, LAYOUT_SECTION, DOCKS_KEY, &self.to_value())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,5 +609,33 @@ mod tests {
         d.drag_handle(Handle::Rows, pos2(900.0, 400.0), full());
         let a = d.arrange(full());
         assert!((a.areas[2].unwrap().max.y - 400.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn layout_round_trips_through_settings_ini() {
+        let mut d = Docks::new(ViewLayout::Hammer);
+        d.float(DockId::View2D(2), Rect::from_min_size(pos2(300.0, 200.0), egui::vec2(500.0, 400.0)));
+        d.dock(DockId::View3D, Area::Left);
+        d.close(DockId::Properties);
+        d.col_frac = 0.4;
+        d.scene_collapsed = true;
+        d.scene_w = 260.0;
+        let text = d.store_ini("[Layout]\nstate = 00ff\n");
+        assert!(text.contains("state = 00ff"), "Python's Qt state is kept");
+        assert!(text.contains("scene_hierarchy_collapsed = True"));
+        assert!(text.contains("scene_hierarchy_width = 260"));
+        let mut back = Docks::new(ViewLayout::Hammer);
+        back.load_ini(&text);
+        assert_eq!(back, d);
+        // Another layout takes what fits: the shared docks.
+        let mut radiant = Docks::new(ViewLayout::Radiant);
+        radiant.load_ini(&text);
+        assert_eq!(radiant.get(DockId::View3D).unwrap().area, Area::Left);
+        assert!(radiant.get(DockId::Views2D).is_some());
+        assert!(!radiant.get(DockId::Properties).unwrap().visible);
+        // Garbage changes nothing.
+        let mut g = Docks::new(ViewLayout::Radiant);
+        g.apply_value("1|x|y|scene,9,1");
+        assert_eq!(g, Docks::new(ViewLayout::Radiant));
     }
 }
