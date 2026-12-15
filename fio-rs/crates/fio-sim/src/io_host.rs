@@ -81,6 +81,10 @@ pub struct GameState {
     pub console_commands: Vec<String>,
     /// How many inputs of unported systems were delivered (and dropped).
     pub unported_inputs: u64,
+    /// The explosions' inputs delivered (Effect `Explode`, Prop `Explode`
+    /// and `Damage`), run by the session's explosions as soon as the phase
+    /// that delivered them ends (`crate::explosions::Explosions::run_requests`).
+    pub explosion_requests: Vec<crate::explosions::Request>,
     /// `debug_log` lines, when a caller wants them (`Some`).
     pub log: Option<Vec<(String, String)>>,
     /// The player was moved by a teleport this tick
@@ -136,6 +140,21 @@ pub struct Parts<'a> {
     pub solver: &'a GeoCache,
     pub cutscene: &'a mut CutsceneRuntime,
     pub root: &'a Path,
+}
+
+impl Parts<'_> {
+    /// The same parts for a shorter borrow (one call of several).
+    pub fn reborrow(&mut self) -> Parts<'_> {
+        Parts {
+            world: &mut *self.world,
+            index: &mut *self.index,
+            writes: &mut *self.writes,
+            player: &mut *self.player,
+            solver: self.solver,
+            cutscene: &mut *self.cutscene,
+            root: self.root,
+        }
+    }
 }
 
 /// The cinematic's way into the I/O system (`logic.io_manager`): its
@@ -653,6 +672,32 @@ impl<'a> IoHost for Host<'a> {
             }
             ("logic_spawner", input) => {
                 self.spawner_input(io, target, input, call.parameter);
+                Ok(())
+            }
+            // `effect_explode`, `prop_explode`, `prop_damage`
+            // (`editor/io_handlers.py`).
+            ("effect", "explode") | ("prop", "explode") | ("prop", "damage") => {
+                use crate::explosions::Request;
+                let Some(h) = self.index.thing_handle(target) else {
+                    return Ok(());
+                };
+                let request = match call.input {
+                    "explode" if call.entity_type == "effect" => Request::ExplodeEffect(h),
+                    "explode" => Request::ExplodeProp(h),
+                    _ => {
+                        // `float(param) if str(param or '').strip() else 10.0`.
+                        let amount = if call.parameter.trim().is_empty() {
+                            10.0
+                        } else {
+                            match fio_logic::pystr::py_float_parse(call.parameter) {
+                                Some(v) => v,
+                                None => return Ok(()),
+                            }
+                        };
+                        Request::DamageProp(h, amount)
+                    }
+                };
+                self.state.explosion_requests.push(request);
                 Ok(())
             }
             _ => {

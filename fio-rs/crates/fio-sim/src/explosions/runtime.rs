@@ -1,0 +1,1577 @@
+//! `ExplosionRuntime`: explosive Props in a running game -- the damage they
+//! have taken, the barrels burning and the explosions waiting to go off,
+//! husks, debris and the projectiles' fireballs -- and the blast every
+//! exploding Effect applies.
+//!
+//! Python reference: `engine/explosions.py::ExplosionRuntime` (method by
+//! method, named in each doc comment) and the module functions
+//! `explode_effect`, `preview_explosion`, `finish_explosions`,
+//! `shake_for_explosion`, `queue_explosion_sound`.
+//!
+//! Python keys its dicts by `id(prop)`; here a [`Handle`]. Its dicts'
+//! insertion order is kept (small `Vec`s), because a saved game lists them
+//! in it and the blast walks them.
+//!
+//! Everything is per session: the authored records a barrel changes
+//! (`hidden`, `tint`, an Effect's `effect_type`) are written through the
+//! session's write log, so Stop puts them back, and the Effects and debris
+//! spawned are session things (`GameState::session_things`), removed at
+//! Stop. A map without explosive Props pays a length compare per call.
+
+use std::f64::consts::PI;
+
+use fio_ai::rng::PyRandom;
+use fio_entities::{EntityContext, EntityEnv, RandomIds, Registry};
+use fio_geometry::kinds::PASS_SHOTS;
+use fio_json::{Map, Value};
+use fio_logic::pystr::{py_float_of, py_str};
+use fio_physics::num::{py_hypot, v3};
+use fio_world::spatial::{PARKED_HIDDEN_KEY, SIM_TIER_KEY, TIER_DISTANT};
+use fio_world::{Handle, ObjectRef, World};
+
+use super::effects::{authored_type, EffectStore};
+use super::feedback::{Scorch, ShakeRuntime, Sound};
+use super::*;
+use crate::assets::Assets;
+use crate::io_host::Parts;
+use crate::obj_bounds::ModelBounds;
+
+/// A burning barrel (`burning[id(prop)] = [prop, when it goes, fire]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Burning {
+    pub prop: Handle,
+    /// When it explodes (the session clock).
+    pub when: f64,
+    /// Its fire Effect (`None` until [`Explosions::light_fires`] makes it).
+    pub fire: Option<Handle>,
+    /// Caught without `OnBurn` (a restored game).
+    quiet: bool,
+    /// Its fire's constructor draw is taken ([`Explosions::predraw`]).
+    drawn: bool,
+}
+
+/// A husk (`husks[id(prop)] = [prop, when it goes, tint before]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Husk {
+    pub prop: Handle,
+    pub when: f64,
+    pub tint: Option<Value>,
+}
+
+/// The entity classes spawned things are built with (`Effect(...)`,
+/// `prop_physics(...)`), made on the first spawn.
+struct Factory {
+    registry: Registry,
+    cx: EntityContext,
+}
+
+/// The session's explosions (`logic.explosion_runtime`), with the Effects'
+/// execution rows, the shake, the sounds and the scorch marks.
+pub struct Explosions {
+    /// `damage_taken`.
+    pub damage_taken: Vec<(Handle, f64)>,
+    /// `pending`: `(when, prop)`.
+    pub pending: Vec<(f64, Handle)>,
+    /// `exploded`: `(prop, hidden before)`.
+    pub exploded: Vec<(Handle, bool)>,
+    /// `burning`.
+    pub burning: Vec<Burning>,
+    /// `husks`.
+    pub husks: Vec<Husk>,
+    /// `tinted`: `(prop, tint before)`.
+    pub tinted: Vec<(Handle, Option<Value>)>,
+    /// `debris`: `(piece, when it goes)`.
+    pub debris: Vec<(Handle, f64)>,
+    /// `blame`.
+    pub blame: Vec<(Handle, Blame)>,
+    scald_due: Option<f64>,
+    clock: Option<f64>,
+    /// `_serial`: the debris', husks' and scorches' fixed sequence.
+    pub serial: u64,
+    /// `_explosives`: the thing count it was read at, and the standing ones.
+    standing: Option<(usize, Vec<Handle>)>,
+    /// `scans`, `sight_tests`.
+    pub scans: u64,
+    pub sight_tests: u64,
+    /// `transient`, `transient_due`.
+    pub transient: Vec<Handle>,
+    pub transient_due: Vec<(f64, Handle)>,
+    /// The Effects' execution rows (`session_runtime.effect_store`).
+    pub effects: EffectStore,
+    /// `logic.shake_runtime`.
+    pub shake: ShakeRuntime,
+    /// Sounds queued (`game_state.queue_sound`), for the audio layer to
+    /// drain.
+    pub sounds: Vec<Sound>,
+    /// Scorch marks (the combat decal table's scorch rows).
+    pub scorches: Vec<Scorch>,
+    /// `session_runtime.physics_enabled` (the setting is not Off).
+    pub physics_enabled: bool,
+    /// With `Some`, every output explosions fire is noted here
+    /// (`(source's name, output, value)`), for tests and tools.
+    pub outputs: Option<Vec<(String, &'static str, Option<String>)>>,
+    /// Barrels lit whose fire is still to be made (in the order they caught).
+    unlit: Vec<Handle>,
+    bounds: ModelBounds,
+    assets: Option<Assets>,
+    factory: Option<Box<Factory>>,
+}
+
+impl Default for Explosions {
+    fn default() -> Self {
+        Explosions {
+            damage_taken: Vec::new(),
+            pending: Vec::new(),
+            exploded: Vec::new(),
+            burning: Vec::new(),
+            husks: Vec::new(),
+            tinted: Vec::new(),
+            debris: Vec::new(),
+            blame: Vec::new(),
+            scald_due: None,
+            clock: None,
+            serial: 0,
+            standing: None,
+            scans: 0,
+            sight_tests: 0,
+            transient: Vec::new(),
+            transient_due: Vec::new(),
+            effects: EffectStore::default(),
+            shake: ShakeRuntime::default(),
+            sounds: Vec::new(),
+            scorches: Vec::new(),
+            physics_enabled: true,
+            outputs: None,
+            unlit: Vec::new(),
+            bounds: ModelBounds::default(),
+            assets: None,
+            factory: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for Explosions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Explosions")
+            .field("exploded", &self.exploded)
+            .field("burning", &self.burning)
+            .field("pending", &self.pending)
+            .finish_non_exhaustive()
+    }
+}
+
+fn props_of(world: &World, h: Handle) -> Option<&Map> {
+    world.things.row(h).map(|r| &world.things.props[r])
+}
+
+fn pos_of(world: &World, h: Handle) -> [f64; 3] {
+    world.things.row(h).map_or([0.0; 3], |r| world.things.pos[r].to_array())
+}
+
+fn truthy(p: &Map, key: &str) -> bool {
+    p.get(key).is_some_and(Value::truthy)
+}
+
+/// `tier_of(prop) >= TIER_DISTANT`.
+fn distant(world: &World, h: Handle) -> bool {
+    props_of(world, h)
+        .and_then(|p| p.get(SIM_TIER_KEY))
+        .and_then(py_float_of)
+        .is_some_and(|t| t as i64 >= TIER_DISTANT as i64)
+}
+
+/// One authored record written through the write log.
+fn edit(parts: &mut Parts<'_>, h: Handle, f: impl FnOnce(&mut Map)) {
+    let o = ObjectRef::Thing(h);
+    parts.writes.begin(parts.world, o, false);
+    if let Some(p) = parts.world.thing_props_mut(h) {
+        f(p);
+    }
+    parts.writes.flush_one(parts.world, o);
+}
+
+/// `set_authored_flag(prop, 'hidden', value)`: onto the stashed value of a
+/// streaming-parked Prop.
+fn set_hidden(parts: &mut Parts<'_>, h: Handle, value: bool) {
+    edit(parts, h, |p| {
+        let key = if p.contains_key(PARKED_HIDDEN_KEY) {
+            PARKED_HIDDEN_KEY
+        } else {
+            "hidden"
+        };
+        p.insert(key, Value::Bool(value));
+    });
+}
+
+/// `_set_tint(prop, tint)`.
+fn set_tint(parts: &mut Parts<'_>, h: Handle, tint: Option<Value>) {
+    edit(parts, h, |p| match tint {
+        None => {
+            p.remove("tint");
+        }
+        Some(t) => {
+            p.insert("tint", t);
+        }
+    });
+}
+
+impl Explosions {
+    // -- session ----------------------------------------------------------
+
+    /// `start()`, with what Play start does beside it: the Effects' rows
+    /// afresh (`effect_store.begin_session`) and no shake
+    /// (`shake_runtime.stop()`).
+    pub fn start(&mut self, world: &World, rng: &mut PyRandom) {
+        self.reset();
+        self.effects.begin_session(world, rng);
+        self.shake.stop();
+    }
+
+    /// `start()` itself: no barrel state.
+    fn reset(&mut self) {
+        self.damage_taken.clear();
+        self.pending.clear();
+        self.exploded.clear();
+        self.burning.clear();
+        self.husks.clear();
+        self.tinted.clear();
+        self.debris.clear();
+        self.blame.clear();
+        self.unlit.clear();
+        self.scald_due = None;
+        self.clock = None;
+        self.serial = 0;
+        self.standing = None;
+        self.transient.clear();
+        self.transient_due.clear();
+    }
+
+    /// `stop()`: the fires put out (their sounds stopped) and the state
+    /// dropped. The barrels' records come back with the write log
+    /// (`_set_tint`, `set_authored_flag` there), and the fires, fireballs
+    /// and debris with the session's things. Returns whether any changed.
+    pub fn stop(&mut self) -> bool {
+        let changed = !self.exploded.is_empty() || !self.burning.is_empty();
+        for b in std::mem::take(&mut self.burning) {
+            self.sounds.push(Sound::Stop { entity: b.prop });
+        }
+        self.reset();
+        self.shake.stop();
+        self.effects.clear();
+        changed
+    }
+
+    fn note_output(&mut self, world: &World, h: Handle, output: &'static str, value: Option<&str>) {
+        if let Some(o) = self.outputs.as_mut() {
+            let name = props_of(world, h)
+                .and_then(|p| p.get("name"))
+                .filter(|v| v.truthy())
+                .map(py_str)
+                .unwrap_or_default();
+            o.push((name, output, value.map(str::to_string)));
+        }
+    }
+
+    /// `io_manager.fire_output(thing, output, value)`; the explosions
+    /// inputs it delivers run at once, as Python's handlers do.
+    fn fire_output(&mut self, cx: &mut Cx<'_>, h: Handle, output: &'static str, value: Option<&str>) {
+        self.note_output(cx.parts.world, h, output, value);
+        cx.gameplay
+            .fire_thing_output_value(cx.parts.reborrow(), h, output, value);
+        self.run_requests(cx);
+    }
+
+    /// Run the explosions inputs the I/O host took, in the order they came:
+    /// `effect_explode` (`explode_effect`), `prop_explode` (an explosive
+    /// Prop not yet blown up goes now) and `prop_damage` (`damage_prop`).
+    pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
+        while !cx.gameplay.state.explosion_requests.is_empty() {
+            let request = cx.gameplay.state.explosion_requests.remove(0);
+            match request {
+                Request::ExplodeEffect(h) => {
+                    if cx.parts.world.things.row(h).is_some() {
+                        self.explode_effect(cx, h, None);
+                    }
+                }
+                Request::ExplodeProp(h) => {
+                    if thing_is_explosive(cx.parts.world, h) && !self.is_exploded(h) {
+                        self.explode_prop(cx, h);
+                    }
+                }
+                Request::DamageProp(h, amount) => {
+                    let now = cx.now;
+                    self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);
+                    self.light_fires(cx);
+                }
+            }
+        }
+    }
+
+    // -- which Props ------------------------------------------------------
+
+    /// `explosives()`: the explosive Props still standing, read again only
+    /// when the thing count changed.
+    pub fn explosives(&mut self, world: &World) -> &[Handle] {
+        let key = world.things.len();
+        if self.standing.as_ref().is_none_or(|s| s.0 != key) {
+            self.scans += 1;
+            let t = &world.things;
+            let standing = (0..t.len())
+                .filter(|&r| is_explosive(&t.kind[r], &t.props[r]))
+                .map(|r| t.handle(r))
+                .filter(|h| !self.exploded.iter().any(|e| e.0 == *h))
+                .collect();
+            self.standing = Some((key, standing));
+        }
+        &self.standing.as_ref().unwrap().1
+    }
+
+    /// Whether any explosive Prop stands (`bool(explosives())`).
+    pub fn any_standing(&mut self, world: &World) -> bool {
+        !self.explosives(world).is_empty()
+    }
+
+    /// `_after_membership(before, changed)`: the thing list changed by
+    /// things that are not explosive; the standing list carries over.
+    fn after_membership(&mut self, before: usize, now: usize) {
+        if let Some(s) = self.standing.as_mut() {
+            if s.0 == before {
+                s.0 = now;
+            }
+        }
+    }
+
+    /// `_drop_explosive(prop)`.
+    fn drop_explosive(&mut self, h: Handle) {
+        if let Some(s) = self.standing.as_mut() {
+            if let Some(i) = s.1.iter().position(|x| *x == h) {
+                s.1.remove(i);
+            }
+        }
+    }
+
+    /// `_model_box(prop)`: `(lo, hi, scale, pos, turn)`.
+    #[allow(clippy::type_complexity)]
+    fn model_box(
+        &mut self,
+        world: &World,
+        root: &std::path::Path,
+        h: Handle,
+    ) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3], Option<[[f64; 3]; 3]>) {
+        let empty = Map::new();
+        let props = props_of(world, h).unwrap_or(&empty);
+        let path = props.get("model_path").map(py_str).unwrap_or_default();
+        let assets = self.assets.get_or_insert_with(|| Assets::new(root));
+        let bounds = self.bounds.get(assets, &path);
+        let scale = match props.get("scale") {
+            None => [1.0; 3],
+            Some(v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) => {
+                let s = py_float_of(v).unwrap_or(1.0);
+                let s = if s == 0.0 { 1.0 } else { s };
+                [s; 3]
+            }
+            Some(Value::Array(a)) => {
+                let mut s = [1.0; 3];
+                for (k, v) in a.iter().take(3).enumerate() {
+                    let x = py_float_of(v).unwrap_or(1.0);
+                    s[k] = if x == 0.0 { 1.0 } else { x };
+                }
+                s
+            }
+            Some(_) => [1.0; 3],
+        };
+        let (lo, hi) = bounds.unwrap_or(([-32.0, 0.0, -32.0], [32.0, 64.0, 32.0]));
+        (lo, hi, scale, pos_of(world, h), turn(props.get("rotation")))
+    }
+
+    /// `box(prop)`: its world box, scaled and turned as it is drawn.
+    pub fn box_of(&mut self, world: &World, root: &std::path::Path, h: Handle) -> ([f64; 3], [f64; 3]) {
+        let (lo, hi, s, p, t) = self.model_box(world, root, h);
+        let Some(t) = t else {
+            return (
+                [p[0] + lo[0] * s[0], p[1] + lo[1] * s[1], p[2] + lo[2] * s[2]],
+                [p[0] + hi[0] * s[0], p[1] + hi[1] * s[1], p[2] + hi[2] * s[2]],
+            );
+        };
+        let mut corners = Vec::with_capacity(8);
+        for cx in [lo[0], hi[0]] {
+            for cy in [lo[1], hi[1]] {
+                for cz in [lo[2], hi[2]] {
+                    corners.push(rotate(&t, [cx * s[0], cy * s[1], cz * s[2]]));
+                }
+            }
+        }
+        let mut a = [0.0; 3];
+        let mut b = [0.0; 3];
+        for i in 0..3 {
+            let lo = corners.iter().map(|c| c[i]).fold(f64::INFINITY, |m, v| if v < m { v } else { m });
+            let hi = corners.iter().map(|c| c[i]).fold(f64::NEG_INFINITY, |m, v| if v > m { v } else { m });
+            a[i] = lo + p[i];
+            b[i] = hi + p[i];
+        }
+        (a, b)
+    }
+
+    /// `centre(prop)`.
+    pub fn centre(&mut self, world: &World, root: &std::path::Path, h: Handle) -> [f64; 3] {
+        let (lo, hi) = self.box_of(world, root, h);
+        [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5]
+    }
+
+    /// `_to_model(prop, point, direction)`: `(lo, hi, point, direction)`
+    /// in its model space.
+    #[allow(clippy::type_complexity)]
+    fn to_model(
+        &mut self,
+        world: &World,
+        root: &std::path::Path,
+        h: Handle,
+        point: [f64; 3],
+        direction: Option<[f64; 3]>,
+    ) -> ([f64; 3], [f64; 3], [f64; 3], Option<[f64; 3]>) {
+        let (lo, hi, s, p, t) = self.model_box(world, root, h);
+        let mut rel = [point[0] - p[0], point[1] - p[1], point[2] - p[2]];
+        if let Some(t) = &t {
+            rel = rotate_back(t, rel);
+        }
+        let local = [rel[0] / s[0], rel[1] / s[1], rel[2] / s[2]];
+        let d = direction.map(|d| {
+            let d = match &t {
+                Some(t) => rotate_back(t, d),
+                None => d,
+            };
+            [d[0] / s[0], d[1] / s[1], d[2] / s[2]]
+        });
+        (lo, hi, local, d)
+    }
+
+    // -- shots ------------------------------------------------------------
+
+    /// `trace(origin, direction, reach)`: the nearest explosive Prop a ray
+    /// meets within `reach`, `(prop, distance)`, against each model's own
+    /// box turned as it is drawn.
+    pub fn trace(
+        &mut self,
+        world: &World,
+        root: &std::path::Path,
+        origin: [f64; 3],
+        direction: [f64; 3],
+        reach: f64,
+    ) -> Option<(Handle, f64)> {
+        let standing = self.explosives(world).to_vec();
+        let mut best: Option<(Handle, f64)> = None;
+        for h in standing {
+            let (lo, hi, o, d) = self.to_model(world, root, h, origin, Some(direction));
+            let d = d.unwrap();
+            let (mut t0, mut t1) = (0.0f64, reach);
+            for axis in 0..3 {
+                if d[axis].abs() < 1e-12 {
+                    if o[axis] < lo[axis] || o[axis] > hi[axis] {
+                        t0 = t1 + 1.0;
+                        break;
+                    }
+                    continue;
+                }
+                let mut n = (lo[axis] - o[axis]) / d[axis];
+                let mut f = (hi[axis] - o[axis]) / d[axis];
+                if n > f {
+                    std::mem::swap(&mut n, &mut f);
+                }
+                t0 = if n > t0 { n } else { t0 };
+                t1 = if f < t1 { f } else { t1 };
+                if t0 > t1 {
+                    break;
+                }
+            }
+            if t0 <= t1 && best.is_none_or(|b| t0 < b.1) {
+                best = Some((h, t0));
+            }
+        }
+        best
+    }
+
+    /// `point_hit(x, y, z)`: the explosive Prop whose model box holds the
+    /// point.
+    pub fn point_hit(&mut self, world: &World, root: &std::path::Path, p: [f64; 3]) -> Option<Handle> {
+        let standing = self.explosives(world).to_vec();
+        standing.into_iter().find(|&h| {
+            let (lo, hi, q, _) = self.to_model(world, root, h, p, None);
+            (0..3).all(|i| lo[i] <= q[i] && q[i] <= hi[i])
+        })
+    }
+
+    // -- damage -----------------------------------------------------------
+
+    fn taken(&self, h: Handle) -> f64 {
+        self.damage_taken.iter().find(|e| e.0 == h).map_or(0.0, |e| e.1)
+    }
+
+    fn set_taken(&mut self, h: Handle, v: f64) {
+        match self.damage_taken.iter_mut().find(|e| e.0 == h) {
+            Some(e) => e.1 = v,
+            None => self.damage_taken.push((h, v)),
+        }
+    }
+
+    fn set_blame(&mut self, h: Handle, source: Blame) {
+        match self.blame.iter_mut().find(|e| e.0 == h) {
+            Some(e) => e.1 = source,
+            None => self.blame.push((h, source)),
+        }
+    }
+
+    fn take_blame(&mut self, h: Handle) -> Option<Blame> {
+        let i = self.blame.iter().position(|e| e.0 == h)?;
+        Some(self.blame.remove(i).1)
+    }
+
+    pub fn is_exploded(&self, h: Handle) -> bool {
+        self.exploded.iter().any(|e| e.0 == h)
+    }
+
+    fn burning_index(&self, h: Handle) -> Option<usize> {
+        self.burning.iter().position(|b| b.prop == h)
+    }
+
+    /// `damage_prop(prop, amount, delay, now, source)`: once it has taken
+    /// its `explosive_health` it explodes `delay` seconds from now (or
+    /// catches fire first). The state changes at once; a fire it catches is
+    /// made by the next [`Explosions::light_fires`].
+    pub fn damage_prop(
+        &mut self,
+        world: &World,
+        h: Handle,
+        amount: f64,
+        delay: f64,
+        now: f64,
+        source: Option<Blame>,
+    ) -> bool {
+        if self.is_exploded(h) || !thing_is_explosive(world, h) {
+            return false;
+        }
+        let props = props_of(world, h).unwrap();
+        let hurried = fuse_of(props) == "damage";
+        let health = number(props, "explosive_health").max(1e-6);
+        let burn = setting(props, "burn_time");
+        let burning = self.burning_index(h);
+        if burning.is_some() && !hurried {
+            return true; // already going: it goes when it goes
+        }
+        if let Some(source) = source {
+            self.set_blame(h, source);
+        }
+        let amount = finite(Some(&Value::Float(amount)), 0.0).max(0.0);
+        let taken = self.taken(h) + amount;
+        self.set_taken(h, taken);
+        let due = now + finite(Some(&Value::Float(delay)), 0.0).max(0.0);
+        if let Some(i) = burning {
+            // A hurried fuse: each hit takes its share of the health left
+            // off the burn; one of its whole health sets it off.
+            let entry = &mut self.burning[i];
+            if amount >= health {
+                entry.when = entry.when.min(due);
+            } else if amount > 0.0 {
+                entry.when -= burn * amount / (health * (1.0 - IGNITE_SHARE));
+            }
+            return true;
+        }
+        if self.pending.iter().any(|p| p.1 == h) {
+            return true;
+        }
+        if hurried && burn > 0.0 && amount < health {
+            if taken < health * IGNITE_SHARE {
+                return false;
+            }
+            let left = (health - taken) / (health * (1.0 - IGNITE_SHARE));
+            if left > 0.0 {
+                self.ignite(h, due + burn * left.min(1.0), false);
+                return true;
+            }
+        } else if taken < health {
+            return false;
+        } else if burn > 0.0 && !hurried {
+            self.ignite(h, due + burn, false);
+            return true;
+        }
+        self.pending.push((due, h));
+        true
+    }
+
+    /// `_impact(prop, speed, other)`: a hard knock's damage.
+    pub fn impact(&mut self, world: &World, h: Handle, speed: f64, now: f64) {
+        if speed <= IMPACT_MIN_SPEED || self.is_exploded(h) {
+            return;
+        }
+        let share = ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
+        let health = props_of(world, h).map_or(20.0, |p| number(p, "explosive_health"));
+        self.damage_prop(world, h, share * health, 0.0, now, None);
+    }
+
+    // -- burning ----------------------------------------------------------
+
+    /// `_ignite(prop, when, quiet)`'s state: it is burning from now on.
+    fn ignite(&mut self, h: Handle, when: f64, quiet: bool) {
+        self.burning.push(Burning {
+            prop: h,
+            when,
+            fire: None,
+            quiet,
+            drawn: false,
+        });
+        self.unlit.push(h);
+    }
+
+    /// The draw of `random.random()` each fire still to be made takes as
+    /// it is made (`Effect(...)`), taken now: a barrel set burning where
+    /// the fire cannot be made at once (a monster's shot, inside the AI's
+    /// step) draws in Python's order.
+    pub fn predraw(&mut self, rng: &mut PyRandom) {
+        for h in &self.unlit {
+            if let Some(b) = self.burning.iter_mut().find(|b| b.prop == *h && !b.drawn) {
+                rng.random();
+                b.drawn = true;
+            }
+        }
+    }
+
+    /// The rest of `_ignite` for every barrel that caught since the last
+    /// call: a FIRE Effect on its top, following it, the fire's loop from
+    /// there, and `OnBurn` (unless quiet).
+    pub fn light_fires(&mut self, cx: &mut Cx<'_>) {
+        for h in std::mem::take(&mut self.unlit) {
+            let Some(i) = self.burning_index(h) else { continue };
+            if self.burning[i].fire.is_some() {
+                continue;
+            }
+            let (quiet, drawn) = (self.burning[i].quiet, self.burning[i].drawn);
+            let world = &*cx.parts.world;
+            let props = burn_fire_props(props_of(world, h).and_then(|p| p.get("name")));
+            let top = self.fire_spot(world, cx.parts.root, h);
+            let fire = self.spawn(cx, "Effect", top, props, !drawn);
+            if let Some(i) = self.burning_index(h) {
+                self.burning[i].fire = Some(fire);
+            }
+            self.sounds.push(Sound::Play {
+                file: FIRE_LOOP_SOUND,
+                volume: 0.8,
+                position: top,
+                looping: true,
+                entity: Some(h),
+                radius: Some(512.0),
+            });
+            if !quiet {
+                self.fire_output(cx, h, "OnBurn", None);
+            }
+        }
+    }
+
+    /// `_fire_spot(prop)`: its fire's foot on the barrel's highest point as
+    /// it is now, over its middle.
+    fn fire_spot(&mut self, world: &World, root: &std::path::Path, h: Handle) -> [f64; 3] {
+        let (lo, hi) = self.box_of(world, root, h);
+        let rise = BURN_FIRE_HEIGHT * 0.5 - BURN_FIRE_SINK;
+        [(lo[0] + hi[0]) * 0.5, hi[1] + rise, (lo[2] + hi[2]) * 0.5]
+    }
+
+    /// `_put_out(key)`: its fire and its sound stop.
+    fn put_out(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        let Some(i) = self.burning_index(h) else { return };
+        let entry = self.burning.remove(i);
+        self.unlit.retain(|u| *u != h);
+        if let Some(fire) = entry.fire {
+            self.remove_session_things(cx, &[fire]);
+        }
+        self.sounds.push(Sound::Stop { entity: h });
+    }
+
+    // -- session things ---------------------------------------------------
+
+    /// `Effect(pos, properties)` / `prop_physics(...)` added to the running
+    /// world for this session (`add_session_thing`). An Effect's
+    /// constructor draws Python's `random.random()` once (its animation
+    /// phase).
+    fn add_session_thing(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map) -> Handle {
+        self.spawn(cx, class, pos, props, true)
+    }
+
+    /// [`Explosions::add_session_thing`], an Effect drawing its phase only
+    /// with `draw`.
+    fn spawn(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map, draw: bool) -> Handle {
+        if draw && class == "Effect" {
+            cx.monsters.combat.rng.random();
+        }
+        let rec = self.build(cx, class, pos, props);
+        let world = &mut *cx.parts.world;
+        let before = world.things.len();
+        let h = world.add_thing_record(&rec);
+        self.after_membership(before, world.things.len());
+        cx.gameplay.state.session_things.push(h);
+        cx.gameplay.state.things_touched = true;
+        // `world_runtime.add_things`: indexed, so an output may name it.
+        cx.parts.index.rebuild(cx.parts.world);
+        h
+    }
+
+    fn build(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map) -> Map {
+        let root = cx.parts.root;
+        let f = self.factory.get_or_insert_with(|| {
+            let mut registry = Registry::core(EntityEnv::from_project_root(root));
+            let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
+            Box::new(Factory {
+                registry,
+                cx: EntityContext::new(Box::new(RandomIds::new())),
+            })
+        });
+        let at = Value::Array(pos.iter().map(|v| Value::Float(*v)).collect());
+        match f.registry.construct(class, Some(&at), Some(props.clone()), &mut f.cx) {
+            Ok(t) => match t.to_dict() {
+                Value::Object(rec) => rec,
+                _ => bare_record(class, pos, props),
+            },
+            Err(_) => bare_record(class, pos, props),
+        }
+    }
+
+    /// `_remove_session_things(gone)`.
+    fn remove_session_things(&mut self, cx: &mut Cx<'_>, gone: &[Handle]) {
+        if gone.is_empty() {
+            return;
+        }
+        let world = &mut *cx.parts.world;
+        let before = world.things.len();
+        for &h in gone {
+            world.remove_thing(h);
+        }
+        cx.gameplay.state.session_things.retain(|t| !gone.contains(t));
+        self.after_membership(before, world.things.len());
+        cx.parts.index.rebuild(cx.parts.world);
+    }
+
+    fn physics<'b>(&self, cx: &'b mut Cx<'_>) -> Option<&'b mut dyn BlastPush> {
+        if self.physics_enabled {
+            Some(&mut *cx.physics)
+        } else {
+            None
+        }
+    }
+
+    // -- the tick ---------------------------------------------------------
+
+    /// `update(now)`: every explosion that is due goes off; burning
+    /// barrels, husks and debris go on (once a tick).
+    pub fn update(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let last = self.clock.replace(now);
+        if !self.burning.is_empty() {
+            let elapsed = last.map_or(0.0, |l| (now - l).max(0.0));
+            self.burn(cx, elapsed);
+        }
+        if !self.burning.is_empty() {
+            self.scald(cx);
+        } else {
+            self.scald_due = None;
+        }
+        if !self.husks.is_empty() || !self.debris.is_empty() {
+            self.clear_wrecks(cx);
+        }
+        if !self.transient_due.is_empty() {
+            self.clear_transient(cx);
+        }
+        if self.pending.is_empty() || !self.pending.iter().any(|p| p.0 <= now) {
+            return;
+        }
+        let due: Vec<(f64, Handle)> = self.pending.iter().copied().filter(|p| p.0 <= now).collect();
+        self.pending.retain(|p| p.0 > now);
+        for (_, h) in due {
+            if !self.is_exploded(h) {
+                self.explode_prop(cx, h);
+            }
+        }
+    }
+
+    /// `_burn(now, elapsed)`: each burning barrel's fire follows its
+    /// highest point; a distant one holds its time; one whose time is up
+    /// explodes.
+    fn burn(&mut self, cx: &mut Cx<'_>, elapsed: f64) {
+        let now = cx.now;
+        let snapshot: Vec<Handle> = self.burning.iter().map(|b| b.prop).collect();
+        for h in snapshot {
+            let Some(i) = self.burning_index(h) else { continue };
+            if distant(cx.parts.world, h) {
+                self.burning[i].when += elapsed;
+                continue;
+            }
+            if self.burning[i].when <= now {
+                self.explode_prop(cx, h);
+                continue;
+            }
+            let Some(fire) = self.burning[i].fire else { continue };
+            let spot = self.fire_spot(cx.parts.world, cx.parts.root, h);
+            let at = pos_of(cx.parts.world, fire);
+            if (0..3).any(|k| (spot[k] - at[k]).abs() > 0.5) {
+                cx.parts.world.set_thing_pos(fire, fio_math::DVec3::from_array(spot));
+                self.effects.set_position(fire, spot);
+            }
+        }
+    }
+
+    /// `_scald(now)`: every `BURN_PULSE` seconds each flame burns the player
+    /// and the monsters touching it, blamed on whoever lit its barrel.
+    fn scald(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let Some(due) = self.scald_due else {
+            self.scald_due = Some(now + BURN_PULSE);
+            return;
+        };
+        if now < due {
+            return;
+        }
+        self.scald_due = Some(now + BURN_PULSE);
+        let fires: Vec<(Handle, Handle)> = self
+            .burning
+            .iter()
+            .filter_map(|b| b.fire.map(|f| (b.prop, f)))
+            .collect();
+        for (h, fire) in fires {
+            let world = &*cx.parts.world;
+            if distant(world, h) {
+                continue;
+            }
+            let [fx, fy, fz] = pos_of(world, fire);
+            let fp = props_of(world, fire);
+            let height = fp.and_then(|p| p.get("height")).and_then(py_float_of).unwrap_or(BURN_FIRE_HEIGHT);
+            let reach = fp.and_then(|p| p.get("width")).and_then(py_float_of).unwrap_or(BURN_FIRE_WIDTH) * BURN_REACH;
+            let (foot, crown) = (fy - height * 0.5, fy + height * 0.5);
+            let source = self.blame.iter().find(|e| e.0 == h).map(|e| e.1);
+            if !cx.monsters.combat.dead {
+                let p = cx.parts.player.pos;
+                let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
+                let half = cx.parts.player.height * 0.5;
+                let side = cx.parts.player.width * 0.5;
+                if (px - fx).abs() <= reach + side
+                    && (pz - fz).abs() <= reach + side
+                    && py - half <= crown
+                    && py + half >= foot
+                {
+                    cx.monsters.combat.apply_player_damage(BURN_DAMAGE as f64);
+                }
+            }
+            let parts = cx.parts.reborrow();
+            cx.monsters.with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
+                for m in fio_ai::host::monster_handles(ax.world) {
+                    let Some(r) = ax.world.things.row(m) else { continue };
+                    let mp = &ax.world.things.props[r];
+                    if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                        continue;
+                    }
+                    let ([mx, my, mz], rad) = crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
+                    if py_hypot(mx - fx, mz - fz) <= reach + rad && my - rad <= crown && my + rad >= foot {
+                        hurt_monster(ai, ax, m, BURN_DAMAGE, source);
+                    }
+                }
+            });
+        }
+    }
+
+    /// `_clear_wrecks(now)`: husks and debris whose time is up go.
+    fn clear_wrecks(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let mut hidden = Vec::new();
+        let mut kept = Vec::new();
+        for husk in std::mem::take(&mut self.husks) {
+            if husk.when <= now {
+                set_hidden(&mut cx.parts, husk.prop, true);
+                hidden.push(husk.prop);
+            } else {
+                kept.push(husk);
+            }
+        }
+        self.husks = kept;
+        let mut expired = Vec::new();
+        if self.debris.iter().any(|d| d.1 <= now) {
+            let (gone, left): (Vec<(Handle, f64)>, Vec<(Handle, f64)>) =
+                self.debris.iter().partition(|d| d.1 <= now);
+            expired = gone.into_iter().map(|d| d.0).collect();
+            self.debris = left;
+            self.remove_session_things(cx, &expired);
+        }
+        if !hidden.is_empty() {
+            cx.gameplay.state.things_touched = true;
+        }
+        if !hidden.is_empty() || !expired.is_empty() {
+            cx.physics.sync_bodies(&hidden, &expired);
+        }
+    }
+
+    // -- wrecks -----------------------------------------------------------
+
+    /// `_husk(prop, physics, now)`: the barrel stays, scorched, knocked
+    /// over or launched. True when it is a husk now (it has a body).
+    fn husk(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+        let Some(body) = self.physics(cx).and_then(|p| p.body(h)) else {
+            return false;
+        };
+        let props = props_of(cx.parts.world, h).unwrap();
+        let tint = props.get("tint").cloned();
+        let launched = wreck_of(props) == "launched";
+        let launch = setting(props, "husk_launch");
+        let when = cx.now + setting(props, "husk_time").max(0.0);
+        self.husks.push(Husk {
+            prop: h,
+            when,
+            tint: tint.clone(),
+        });
+        match self.tinted.iter_mut().find(|t| t.0 == h) {
+            Some(t) => t.1 = tint,
+            None => self.tinted.push((h, tint)),
+        }
+        let husk_tint = Value::Array(HUSK_TINT.iter().map(|v| Value::Float(*v)).collect());
+        set_tint(&mut cx.parts, h, Some(husk_tint));
+        cx.gameplay.state.things_touched = true;
+        if launched {
+            self.throw(cx, h, body, launch, HUSK_TUMBLE);
+        } else {
+            self.throw(cx, h, body, HUSK_KNOCK, HUSK_KNOCK_TUMBLE);
+        }
+        true
+    }
+
+    /// `_throw(prop, body, physics, strength, tumble)`.
+    fn throw(&mut self, cx: &mut Cx<'_>, h: Handle, body: BodyPose, strength: f64, tumble: f64) {
+        let m = if body.mass != 0.0 { body.mass } else { STANDARD_MASS };
+        let mass = (m / STANDARD_MASS).max(1.0);
+        self.serial += 1;
+        let a = (self.serial as f64 * 0.61803398875) % 1.0;
+        let b = (self.serial as f64 * 0.75487766625) % 1.0;
+        let turn = 2.0 * PI * a;
+        let [w, x, y, z] = body.orientation;
+        let [cx_, cy, cz] = body.centre;
+        let radius = body.half_extents[0].max(1.0);
+        let up = [
+            2.0 * (x * y - w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + w * x),
+        ];
+        let standing = up[1].abs().min(1.0);
+        let mut side = (turn.cos(), turn.sin());
+        let flat = py_hypot(up[0], up[2]);
+        if standing < 0.7 && flat > 1e-6 {
+            let sign = if b < 0.5 { 1.0 } else { -1.0 };
+            side = (sign * up[0] / flat, sign * up[2] / flat);
+        }
+        let mut rise = standing * self.headroom(cx, cx_, cy, cz);
+        if let Some(away) = self.away_from_walls(cx, cx_, cy, cz, radius + HUSK_WALL_REACH) {
+            side = away;
+            rise *= 0.5;
+        }
+        let lean = 0.35 + 0.65 * (1.0 - rise);
+        let lift = 0.2 + 0.8 * rise;
+        let velocity = [
+            side.0 * strength * lean / mass,
+            strength * lift / mass.powf(0.5),
+            side.1 * strength * lean / mass,
+        ];
+        let spin = [side.1 * tumble, b * 2.0, -side.0 * tumble];
+        if let Some(p) = self.physics(cx) {
+            p.wake(h, velocity, Some(spin));
+        }
+    }
+
+    fn sight(&self, cx: &Cx<'_>, a: [f64; 3], b: [f64; 3]) -> bool {
+        cx.grid
+            .has_line_of_sight(v3(a[0], a[1], a[2]), v3(b[0], b[1], b[2]), true)
+    }
+
+    /// `_headroom(cx, cy, cz)`.
+    fn headroom(&self, cx: &Cx<'_>, x: f64, y: f64, z: f64) -> f64 {
+        if self.sight(cx, [x, y, z], [x, y + HUSK_HEADROOM, z]) {
+            1.0
+        } else if self.sight(cx, [x, y, z], [x, y + HUSK_HEADROOM / 3.0, z]) {
+            0.4
+        } else {
+            0.1
+        }
+    }
+
+    /// `_away_from_walls(cx, cy, cz, reach)`.
+    fn away_from_walls(&self, cx: &Cx<'_>, x: f64, y: f64, z: f64, reach: f64) -> Option<(f64, f64)> {
+        let (mut ax, mut az) = (0.0, 0.0);
+        let mut hit = false;
+        for k in 0..8 {
+            let t = k as f64 * PI / 4.0;
+            let (dx, dz) = (t.cos(), t.sin());
+            if !self.sight(cx, [x, y, z], [x + dx * reach, y, z + dz * reach]) {
+                ax -= dx;
+                az -= dz;
+                hit = true;
+            }
+        }
+        let length = py_hypot(ax, az);
+        if !hit || length < 1e-6 {
+            return None;
+        }
+        Some((ax / length, az / length))
+    }
+
+    /// `_throw_debris(prop, centre, count, physics, now)`.
+    fn throw_debris(&mut self, cx: &mut Cx<'_>, h: Handle, centre: [f64; 3], count: i64) -> Vec<Handle> {
+        if self.physics(cx).is_none() || count <= 0 {
+            return Vec::new();
+        }
+        let now = cx.now;
+        let name = match props_of(cx.parts.world, h).and_then(|p| p.get("name")) {
+            Some(v) if v.truthy() => py_str(v),
+            _ => "barrel".into(),
+        };
+        let mut pieces = Vec::new();
+        for k in 0..(count as usize).min(DEBRIS_MAX) {
+            self.serial += 1;
+            let s = self.serial as f64;
+            let (a, b, c) = ((s * 0.61803398875) % 1.0, (s * 0.75487766625) % 1.0, (s * 0.56984029099) % 1.0);
+            let turn = 2.0 * PI * (k as f64 + a) / count.max(1) as f64;
+            let mut props = Map::new();
+            props.insert("name", Value::Str(format!("{name}_debris{k}")));
+            props.insert("model_path", Value::Str(DEBRIS_MODEL_PATH.into()));
+            props.insert("physics_enabled", Value::Bool(true));
+            props.insert("no_collision", Value::Bool(false));
+            props.insert("collision_shape", Value::Str("aabb".into()));
+            props.insert("carry_enabled", Value::Bool(false));
+            props.insert("mass", Value::Float(STANDARD_MASS));
+            props.insert("bounciness", Value::Float(0.25));
+            props.insert(
+                "rotation",
+                Value::Array(vec![Value::Float(0.0), Value::Float(turn * (180.0 / PI)), Value::Float(0.0)]),
+            );
+            props.insert("is_debris", Value::Bool(true));
+            let offset = 14.0;
+            let pos = [
+                centre[0] + turn.cos() * offset,
+                centre[1] + (b - 0.5) * 20.0,
+                centre[2] + turn.sin() * offset,
+            ];
+            let piece = self.add_session_thing(cx, "prop_physics", pos, props);
+            pieces.push((piece, turn, b, c));
+        }
+        let made: Vec<Handle> = pieces.iter().map(|p| p.0).collect();
+        cx.physics.sync_bodies(&made, &[]);
+        for (piece, turn, b, c) in pieces {
+            let speed = DEBRIS_SPEED * (0.6 + 0.6 * c);
+            let velocity = [turn.cos() * speed, DEBRIS_SPEED * (0.5 + 0.7 * b), turn.sin() * speed];
+            let spin = [(b - 0.5) * 24.0, (c - 0.5) * 12.0, (0.5 - c) * 24.0];
+            cx.physics.wake(piece, velocity, Some(spin));
+            self.debris.push((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)));
+        }
+        made
+    }
+
+    /// `_scorch(prop, base, radius, now)`: a burn mark on the floor under
+    /// where it stood.
+    fn scorch(&mut self, cx: &mut Cx<'_>, base: [f64; 3], radius: f64) -> Option<usize> {
+        // `layer_of(SCORCH_IMAGE)`: the image is in the decal folder.
+        let image = cx.parts.root.join("assets/textures/decals").join(SCORCH_IMAGE);
+        if !image.is_file() {
+            return None;
+        }
+        let found = cx.grid.raycast_down(base[0], base[2], base[1] + 16.0, PASS_SHOTS)?;
+        if base[1] - found > 96.0 {
+            return None; // nothing under it near enough to mark
+        }
+        self.serial += 1;
+        let turn = ((self.serial as f64 * 0.61803398875) % 1.0) * 2.0 * PI;
+        let width = (radius * SCORCH_FRACTION).max(48.0);
+        self.scorches.push(Scorch {
+            centre: [base[0], found, base[2]],
+            forward: [0.0, -1.0, 0.0],
+            width,
+            depth: 48.0,
+            image: SCORCH_IMAGE,
+            born: cx.now,
+            roll: turn,
+        });
+        Some(self.scorches.len() - 1)
+    }
+
+    // -- going off --------------------------------------------------------
+
+    /// `explode_prop(prop, now)`: the model is removed (or left a husk)
+    /// and, at the same moment, an EXPLOSION Effect is spawned where it was
+    /// and explodes. Returns the Effect.
+    pub fn explode_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> Option<Handle> {
+        let world = &*cx.parts.world;
+        let props = props_of(world, h)?.clone();
+        let root = cx.parts.root;
+        let centre = self.centre(world, root, h);
+        let (lo, _) = self.box_of(world, root, h);
+        self.put_out(cx, h);
+        self.exploded.push((h, truthy(&props, "hidden")));
+        self.damage_taken.retain(|e| e.0 != h);
+        self.drop_explosive(h);
+        let wreck = wreck_of(&props);
+        if !(wreck != "pieces" && self.husk(cx, h)) {
+            set_hidden(&mut cx.parts, h, true);
+            cx.gameplay.state.things_touched = true;
+            cx.physics.sync_bodies(&[h], &[]);
+        }
+        let hi = self.box_of(cx.parts.world, root, h).1;
+        let base = [centre[0], lo[1], centre[2]];
+        let size = ((hi[0] - lo[0]).max(hi[2] - lo[2]), hi[1] - lo[1]);
+        let effect_props = barrel_effect_props(&props, size);
+        let effect = self.add_session_thing(cx, "Effect", base, effect_props);
+        self.fire_output(cx, h, "OnExplode", None);
+        let blame = self.take_blame(h);
+        self.explode_effect(cx, effect, blame);
+        if wreck == "pieces" {
+            let count = setting(&props, "debris") as i64;
+            self.throw_debris(cx, h, centre, count);
+        }
+        if flag(props.get("scorch"), true) {
+            self.scorch(cx, base, number(&props, "explosion_radius"));
+        }
+        Some(effect)
+    }
+
+    /// `explode_effect(effect, logic, now, source)`: play the Effect's
+    /// explosion and sound, shake, the noise monsters hear, `OnExplode`
+    /// (and `OnChanged` if it became an EXPLOSION for good), and its blast.
+    /// Returns the type it will go back to.
+    pub fn explode_effect(&mut self, cx: &mut Cx<'_>, effect: Handle, source: Option<Blame>) -> String {
+        let now = cx.now;
+        let Some(props) = props_of(cx.parts.world, effect).cloned() else {
+            return "EXPLOSION".into();
+        };
+        let current = authored_type(&props).trim().to_uppercase();
+        let mut became = false;
+        let return_to = if current != "EXPLOSION" && returns_after_explosion(&props) {
+            current
+        } else {
+            let turn_into = current != "EXPLOSION";
+            edit(&mut cx.parts, effect, |p| {
+                if turn_into {
+                    p.insert("effect_type", Value::Str("EXPLOSION".into()));
+                }
+                p.insert("preview", Value::Bool(false));
+            });
+            became = turn_into;
+            "EXPLOSION".into()
+        };
+        let world = &*cx.parts.world;
+        self.effects
+            .trigger_explosion(world, effect, now, Some(&return_to), &mut cx.monsters.combat.rng);
+        let props = props_of(world, effect).cloned().unwrap_or_default();
+        let pos = pos_of(world, effect);
+        self.queue_explosion_sound(pos, &props);
+        let centre = blast_centre(pos, &props);
+        let (damage, radius, force) = blast_settings(&props);
+        self.shake_for_explosion(cx, centre, radius, explosion_shake(&props));
+        cx.monsters
+            .combat
+            .noise
+            .emit(centre, "explosion", EXPLOSION_LOUDNESS, now);
+        self.fire_output(cx, effect, "OnExplode", None);
+        if became {
+            self.fire_output(cx, effect, "OnChanged", Some("EXPLOSION"));
+        }
+        if radius > 0.0 && (damage > 0.0 || force > 0.0) {
+            self.blast(cx, centre, radius, damage, force, source, false);
+        }
+        return_to
+    }
+
+    /// `queue_explosion_sound(game_state, effect)`.
+    fn queue_explosion_sound(&mut self, pos: [f64; 3], props: &Map) {
+        let volume = explosion_volume(props);
+        if volume <= 0.0 {
+            return;
+        }
+        self.sounds.push(Sound::Play {
+            file: EXPLOSION_SOUND,
+            volume,
+            position: pos,
+            looping: false,
+            entity: None,
+            radius: None,
+        });
+    }
+
+    /// `shake_for_explosion(logic, centre, radius, strength, now)`: the
+    /// intensity started (0: none).
+    pub fn shake_for_explosion(&mut self, cx: &Cx<'_>, centre: [f64; 3], radius: f64, strength: f64) -> f64 {
+        if strength <= 0.0 {
+            return 0.0;
+        }
+        let p = cx.parts.player.pos;
+        let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
+        let [cx_, cy, cz] = centre;
+        let reach = (radius * SHAKE_REACH_RADII).max(SHAKE_MIN_REACH);
+        let d = ((px - cx_) * (px - cx_) + (py - cy) * (py - cy) + (pz - cz) * (pz - cz)).powf(0.5);
+        if !(d < reach) {
+            return 0.0;
+        }
+        let near = 1.0 - d / reach;
+        let intensity = f64::min(1.0, strength * near * near);
+        if intensity <= 0.0 {
+            return 0.0;
+        }
+        let (lo, hi) = SHAKE_DURATION;
+        self.shake.start(intensity, lo + (hi - lo) * intensity, cx.now);
+        intensity
+    }
+
+    /// `preview_explosion(effect, effect_store, game_state, now)`: the
+    /// editor's play of an Effect's explosion -- the row alone, back to
+    /// the authored type when it has played; no output fires.
+    pub fn preview_explosion(&mut self, world: &World, effect: Handle, now: f64, rng: &mut PyRandom) {
+        let Some(props) = props_of(world, effect) else { return };
+        let authored = authored_type(props);
+        self.effects.trigger_explosion(world, effect, now, Some(&authored), rng);
+        let pos = pos_of(world, effect);
+        let props = props.clone();
+        self.queue_explosion_sound(pos, &props);
+    }
+
+    /// `finish_explosions(logic, now)`: every explosion that has played
+    /// goes back to its type, each firing `OnExplodeFinished`; a
+    /// projectile's fireball is due to go `TRANSIENT_LINGER` later.
+    pub fn finish_explosions(&mut self, cx: &mut Cx<'_>) -> Vec<(Handle, String)> {
+        if !self.effects.has_returns() {
+            return Vec::new();
+        }
+        let now = cx.now;
+        let finished = self
+            .effects
+            .finish_explosions(cx.parts.world, now, &mut cx.monsters.combat.rng);
+        for (h, _) in &finished {
+            self.fire_output(cx, *h, "OnExplodeFinished", None);
+        }
+        if !finished.is_empty() && !self.transient.is_empty() {
+            // `spent(finished, now)`.
+            for (h, _) in &finished {
+                if self.transient.contains(h) {
+                    self.transient_due.push((now + TRANSIENT_LINGER, *h));
+                }
+            }
+        }
+        finished
+    }
+
+    /// `_clear_transient(now)`.
+    fn clear_transient(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let due: Vec<Handle> = self.transient_due.iter().filter(|e| e.0 <= now).map(|e| e.1).collect();
+        if due.is_empty() {
+            return;
+        }
+        self.transient_due.retain(|e| e.0 > now);
+        self.transient.retain(|h| !due.contains(h));
+        self.remove_session_things(cx, &due);
+    }
+
+    /// `explode_at(centre, damage, radius, force, now, source)`: a
+    /// projectile's explosion -- the EXPLOSION Effect, its blast falling
+    /// off with distance, a scorch. Returns the Effect.
+    pub fn explode_at(
+        &mut self,
+        cx: &mut Cx<'_>,
+        centre: [f64; 3],
+        damage: f64,
+        radius: f64,
+        force: f64,
+        source: Option<Blame>,
+    ) -> Handle {
+        self.serial += 1;
+        let name = format!("projectile_explosion_{}", self.serial);
+        let (base, props) = projectile_effect(centre, radius, &name);
+        let effect = self.add_session_thing(cx, "Effect", base, props);
+        self.transient.push(effect);
+        self.explode_effect(cx, effect, source);
+        if radius > 0.0 && (damage > 0.0 || force > 0.0) {
+            self.blast(cx, centre, radius, damage, force, source, true);
+        }
+        self.scorch(cx, centre, radius);
+        effect
+    }
+
+    /// `blast(centre, radius, damage, force, now, source, damage_falloff)`:
+    /// damage and push everything within `radius` of `centre` that the
+    /// blast can see.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blast(
+        &mut self,
+        cx: &mut Cx<'_>,
+        centre: [f64; 3],
+        radius: f64,
+        damage: f64,
+        force: f64,
+        source: Option<Blame>,
+        damage_falloff: bool,
+    ) {
+        let now = cx.now;
+        let [cx_, cy, cz] = centre;
+        let grid = cx.grid;
+        let seen = |x: f64, y: f64, z: f64| grid.has_line_of_sight(v3(cx_, cy, cz), v3(x, y, z), true);
+        let falloff = |d: f64| f64::max(0.0, 1.0 - d / radius);
+        let hurt = |d: f64| if damage_falloff { damage * falloff(d) } else { damage };
+
+        // The player.
+        if !cx.monsters.combat.dead {
+            let p = cx.parts.player.pos;
+            let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
+            let half = cx.parts.player.height * 0.5;
+            let ny = f64::min(f64::max(cy, py - half), py + half);
+            let d = ((px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz)).powf(0.5);
+            if d <= radius && seen(px, ny, pz) {
+                if hurt(d) > 0.0 {
+                    cx.monsters.combat.apply_player_damage(hurt(d));
+                }
+                let push = force * ACTOR_PUSH * falloff(d);
+                if push > 0.0 {
+                    let (hx, hz) = (px - cx_, pz - cz);
+                    let flat = (hx * hx + hz * hz).powf(0.5);
+                    let v = &mut cx.parts.player.velocity;
+                    if flat > 1e-3 {
+                        v.x = (v.x as f64 + hx / flat * push) as f32;
+                        v.z = (v.z as f64 + hz / flat * push) as f32;
+                    }
+                    v.y = f64::max(v.y as f64, push * PLAYER_LIFT) as f32;
+                }
+            }
+        }
+
+        // Monsters.
+        let parts = cx.parts.reborrow();
+        cx.monsters.with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
+            for m in fio_ai::host::monster_handles(ax.world) {
+                let Some(r) = ax.world.things.row(m) else { continue };
+                let mp = &ax.world.things.props[r];
+                if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                    continue;
+                }
+                let ([mx, my, mz], rad) = crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
+                let d = f64::max(
+                    ((mx - cx_) * (mx - cx_) + (my - cy) * (my - cy) + (mz - cz) * (mz - cz)).powf(0.5) - rad,
+                    0.0,
+                );
+                if d > radius || !seen(mx, my, mz) {
+                    continue;
+                }
+                let amount = hurt(d);
+                if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
+                    hurt_monster(ai, ax, m, py_round(amount), source);
+                }
+                // By momentum: the push is the speed it gives the standard
+                // 20 kg body.
+                let mass = mass_of(ai, ax.world, m);
+                let push = force * ACTOR_PUSH * falloff(d) * STANDARD_MASS / mass.max(1e-6);
+                if push > 0.0 {
+                    ai.knock_back(m, mx - cx_, mz - cz, push);
+                }
+            }
+        });
+
+        // Other explosive Props: they go off in turn.
+        let root = cx.parts.root;
+        let others = self.explosives(cx.parts.world).to_vec();
+        for other in others {
+            if self.pending.iter().any(|p| p.1 == other) {
+                continue;
+            }
+            let (lo, hi) = self.box_of(cx.parts.world, root, other);
+            let (ox, oy, oz) = ((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5);
+            let reach = f64::max(hi[0] - lo[0], hi[2] - lo[2]) * 0.5;
+            let d = f64::max(
+                ((ox - cx_) * (ox - cx_) + (oy - cy) * (oy - cy) + (oz - cz) * (oz - cz)).powf(0.5) - reach,
+                0.0,
+            );
+            if d > radius {
+                continue;
+            }
+            // Its own box would hide its centre: look at the near side.
+            if d > 0.0 {
+                let k = reach / f64::max(d + reach, 1e-6);
+                let (tx, ty, tz) = (ox + (cx_ - ox) * k, oy + (cy - oy) * k, oz + (cz - oz) * k);
+                self.sight_tests += 1;
+                if !seen(tx, ty, tz) {
+                    continue;
+                }
+            }
+            self.damage_prop(cx.parts.world, other, hurt(d), CHAIN_DELAY, now, source);
+            self.light_fires(cx);
+        }
+
+        // Physics Props are shoved -- solid or not -- and only those.
+        if !self.physics_enabled || force <= 0.0 {
+            return;
+        }
+        let mut near_props = Vec::new();
+        cx.pickups.props_within(cx_, cz, radius, &mut near_props);
+        for prop in near_props {
+            let world = &*cx.parts.world;
+            let Some(pp) = props_of(world, prop) else { continue };
+            if !flag(pp.get("physics_enabled"), false) {
+                continue;
+            }
+            if self.is_exploded(prop) || truthy(pp, "hidden") {
+                continue;
+            }
+            let [bx, by, bz] = self.centre(world, root, prop);
+            let (hx, hy, hz) = (bx - cx_, by - cy, bz - cz);
+            let d = (hx * hx + hy * hy + hz * hz).powf(0.5);
+            if d >= radius {
+                continue;
+            }
+            let push = force * falloff(d) * STANDARD_MASS;
+            let vec = if d > 1e-3 {
+                [hx / d * push, f64::max(hy / d, 0.25) * push, hz / d * push]
+            } else {
+                [0.0, push, 0.0]
+            };
+            // At the side nearest the blast: kicked over and spun as well
+            // as thrown.
+            let (lo, hi) = self.box_of(world, root, prop);
+            let mut near = [0.0; 3];
+            for i in 0..3 {
+                near[i] = f64::min(f64::max(centre[i], lo[i]), hi[i]);
+            }
+            cx.physics.impulse(prop, vec, Some(near));
+            if source == Some(Blame::Player) {
+                cx.physics.blame_player(prop);
+            }
+        }
+    }
+
+    // -- saved games ------------------------------------------------------
+
+    /// `capture(now)`: damage taken, barrels burning (seconds left), blown
+    /// up (hidden before), husks (seconds left, tint before), by entity id.
+    pub fn capture(&mut self, world: &World, now: f64) -> Value {
+        let ident = |h: Handle| -> String {
+            props_of(world, h)
+                .and_then(|p| p.get("id"))
+                .filter(|v| v.truthy())
+                .map(py_str)
+                .unwrap_or_default()
+        };
+        let standing = self.explosives(world).to_vec();
+        let mut damage = Map::new();
+        for &(h, taken) in &self.damage_taken {
+            if standing.contains(&h) && !ident(h).is_empty() {
+                damage.insert(ident(h).as_str(), Value::Float(taken));
+            }
+        }
+        let mut burning = Map::new();
+        for b in &self.burning {
+            if !ident(b.prop).is_empty() {
+                burning.insert(ident(b.prop).as_str(), Value::Float((b.when - now).max(0.0)));
+            }
+        }
+        let mut exploded = Map::new();
+        for &(h, was) in &self.exploded {
+            if !ident(h).is_empty() {
+                exploded.insert(ident(h).as_str(), Value::Bool(was));
+            }
+        }
+        let mut husks = Map::new();
+        for husk in &self.husks {
+            if !ident(husk.prop).is_empty() {
+                let mut m = Map::new();
+                m.insert("left", Value::Float((husk.when - now).max(0.0)));
+                m.insert("tint", husk.tint.clone().unwrap_or(Value::Null));
+                husks.insert(ident(husk.prop).as_str(), Value::Object(m));
+            }
+        }
+        let mut out = Map::new();
+        out.insert("damage", Value::Object(damage));
+        out.insert("burning", Value::Object(burning));
+        out.insert("exploded", Value::Object(exploded));
+        out.insert("husks", Value::Object(husks));
+        Value::Object(out)
+    }
+
+    /// `restore(data, now)`: what [`Explosions::capture`] kept, onto the
+    /// restored world. Burning barrels catch again, quietly.
+    pub fn restore(&mut self, cx: &mut Cx<'_>, data: &Value) {
+        let Some(data) = data.as_object() else { return };
+        let now = cx.now;
+        let lit: Vec<Handle> = self.burning.iter().map(|b| b.prop).collect();
+        for h in lit {
+            self.put_out(cx, h);
+        }
+        self.reset();
+        let world = &*cx.parts.world;
+        let by_id = |ident: &str| -> Option<Handle> {
+            let t = &world.things;
+            (0..t.len())
+                .find(|&r| t.props[r].get("id").filter(|v| v.truthy()).map(py_str).as_deref() == Some(ident))
+                .map(|r| t.handle(r))
+        };
+        let items = |name: &str| -> Vec<(String, Value)> {
+            match data.get(name) {
+                Some(Value::Object(m)) => m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+                _ => Vec::new(),
+            }
+        };
+        for (ident, was) in items("exploded") {
+            if let Some(h) = by_id(&ident) {
+                self.exploded.push((h, was.truthy()));
+            }
+        }
+        for (ident, saved) in items("husks") {
+            if let (Some(h), Some(saved)) = (by_id(&ident), saved.as_object()) {
+                let tint = saved.get("tint").cloned().filter(|v| !matches!(v, Value::Null));
+                self.husks.push(Husk {
+                    prop: h,
+                    when: now + finite(saved.get("left"), 0.0),
+                    tint: tint.clone(),
+                });
+                self.tinted.push((h, tint));
+            }
+        }
+        for (ident, taken) in items("damage") {
+            if let Some(h) = by_id(&ident) {
+                self.set_taken(h, finite(Some(&taken), 0.0));
+            }
+        }
+        for (ident, left) in items("burning") {
+            if let Some(h) = by_id(&ident) {
+                if !self.is_exploded(h) {
+                    self.ignite(h, now + finite(Some(&left), 0.0), true);
+                }
+            }
+        }
+        self.standing = None;
+        self.light_fires(cx);
+    }
+}
+
+/// A thing record when the class registry cannot build one.
+fn bare_record(class: &str, pos: [f64; 3], props: Map) -> Map {
+    let kind = if class == "Effect" { "effect" } else { "prop_physics" };
+    let mut rec = Map::new();
+    rec.insert("type", Value::Str(kind.into()));
+    rec.insert("pos", Value::Array(pos.iter().map(|v| Value::Float(*v)).collect()));
+    rec.insert("properties", Value::Object(props));
+    rec
+}
+
+/// `monster_ai.mass_of(monster)`: its table row's mass, else its type's.
+fn mass_of(ai: &fio_ai::MonsterAi, world: &World, m: Handle) -> f64 {
+    let t = &ai.table;
+    match t.row_of.get(&m) {
+        Some(&r) if r < t.count && t.monsters[r] == m => t.mass[r],
+        _ => props_of(world, m).map_or(85.0, fio_ai::constants::monster_mass),
+    }
+}
+
+/// `_hurt_monster(monster, damage, source)`: it turns on the monster to
+/// blame, or on the player; a monster is not angry with itself.
+fn hurt_monster(ai: &mut fio_ai::MonsterAi, ax: &mut fio_ai::Cx<'_>, m: Handle, damage: i64, source: Option<Blame>) {
+    let attacker = match source {
+        Some(Blame::Monster(a)) if a != m => Some(a),
+        _ => None,
+    };
+    ai.apply_monster_damage(ax, m, damage, attacker, None);
+    if source == Some(Blame::Player) && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
+        ax.world.remove_thing_property(m, "_aggro_target");
+        ax.world.set_thing_property(m, "awake", Value::Bool(true));
+    }
+}

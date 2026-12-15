@@ -1579,9 +1579,8 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
 * Not ported (each a named gap, none reached by a committed trace):
   carrying through a
   portal (`_hands_through_portal`); a dropped Prop inside a gravity volume
-  (`_fall_along`); explosions (`engine/explosions.py`: explosive Props never
-  take a shot, a rocket flies and stops but sets off no blast and carries no
-  light -- `Arms::unported_blasts`); projectiles through portals; blood
+  (`_fall_along`); a rocket's light (`projectile_light_*`; its blast is
+  ported, see Explosions below); projectiles through portals; blood
   decals and sounds (render / audio only); model collision proxies in the
   hitscan world (`build_model_collision_brushes`: a shot passes through a
   solid model Prop); the `sprite_wound` column (it folds `id(thing)`, not
@@ -1596,3 +1595,57 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
   hits and landed points reuse scratch columns. Projectile flight is
   O(projectiles x brushes) as Python's scalar path is.
 
+
+## Explosions (`fio-sim/src/explosions/`) — 2026-12-15
+
+A port of `engine/explosions.py` with `effect_table.py`'s `EffectStore`
+(`effects.rs`) and `shake.py` (`feedback.rs`), wired into `PlaySession`
+and `combat.rs` / `monsters.rs` where Python calls it.
+
+* Done: explosive Props (barrels) take damage from the player's hitscan
+  (traced against the barrels' boxes, turned as they lie), a monster's
+  hitscan (`_shot_hits_barrel`), a projectile's hit and the Prop `Damage`
+  input; the damage fuse and the fixed fuse (`burn_time`, hurried by more
+  damage), the fire Effect on top, its loop sound, `OnBurn`, scalding;
+  `explode_prop` (blast, chain with `CHAIN_DELAY` and the near-side sight
+  test, hide, wreck -- husk tint and debris pieces as session things --
+  scorch decal, fireball Effect, sound, shake, noise, `OnExplode`); the
+  blast on the player (damage, f32 velocity push and lift) and monsters
+  (hit spheres, `int(round())` damage with falloff, knock-back, blame and
+  anger); Effect explosions (`explode_effect`, `finish_explosions` with
+  `OnExplodeFinished`, `preview_explosion`, returning Effects);
+  `explode_at` for rockets (`_spend_armed`, `_set_off_blasts`); the saved
+  game's `explosions` record (`capture` / `restore`, by id); Stop restores
+  every authored write and removes the session things.
+* Bit-exact: `fio-diff/tests/explosions.rs` replays five scenarios from
+  `diff/python/emit_explosion_fixtures.py` (`diff/fixtures/explosions/`:
+  barrel_shot, barrel_chain, effect_explode, rocket, barrel_fuse) and
+  compares every tick exactly: the shared generator's next draw, the
+  player's health / armour / position / velocity, each monster's health
+  and position, each barrel's damage / fuse / fire / exploded / hidden, the
+  pending explosions, every Effect row (family, spawn time, phase,
+  lifetime, position, return), the shakes, the session things, the
+  noises, the sounds, outputs and scorch marks, and the saved record. Unit
+  tests in `explosions/tests.rs` (8).
+* Physics: every push of a body (the blast's on `prop_physics`, a shot's
+  `_jolt`, a husk's throw, debris) goes through one seam,
+  `explosions/seam.rs` (`trait BlastPush`, `impl BlastPush for
+  PropPhysics`): it reads bodies, and its `impulse` / `wake` /
+  `blame_player` / `sync_bodies` are stubs marked `SEAM` until Soma steps
+  (`Soma::impulse`, `impulse_radial`). The fixtures are emitted with
+  Python's `Soma.step` a no-op to match (the impulses are given; no body
+  moves), so the body push itself is not held to Python yet.
+* Not ported: impact damage (Soma reports no impacts; `Explosions::impact`
+  is ready for the caller), brushes made `prop_physics`, a `.glb` model's
+  bounds (the 64-unit fallback box), `runtime.damage_source` (the HUD's hurt
+  direction), the rocket's light. Two orderings differ from Python's with
+  the same numbers: a barrel a monster's shot sets burning catches fire
+  after the AI step, and one the player's shot sets burning after the
+  shot's rays.
+* For the renderer: the fireball and fire are `EffectStore` rows
+  (`Explosions::effects`: family, spawn time, lifetime, phase, the
+  Effect's `explosion_skip` / `heat_haze` / `light_radius` /
+  `light_intensity` for the flash); scorch decals in
+  `Explosions::scorches`; `shake.wobble(now)` each frame (it also prunes
+  spent shakes); `Explosions::sounds` is a queue of plays and stops to
+  drain.
