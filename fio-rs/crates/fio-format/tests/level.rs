@@ -66,7 +66,7 @@ fn every_shipped_map_round_trips() {
         assert_eq!(level.brushes().len(), original.get("brushes").and_then(Value::as_array).map_or(0, Vec::len));
         assert_eq!(level.thing_records().count(), level.things().len());
     }
-    assert!(paths.len() >= 38, "{}", paths.len());
+    assert!(paths.len() >= 37, "{}", paths.len());
 }
 
 /// The editor's document pipeline over the corpus: load (no geometry

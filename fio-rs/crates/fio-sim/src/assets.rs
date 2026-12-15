@@ -67,6 +67,22 @@ struct Archive {
     folded: HashMap<String, String>,
 }
 
+/// An asset's bytes, read but perhaps not yet inflated.
+pub enum Deferred {
+    Ready(Vec<u8>),
+    Member(fio_format::zip::RawMember),
+}
+
+impl Deferred {
+    /// The bytes [`Assets::bytes`] would have given.
+    pub fn finish(self) -> Option<Vec<u8>> {
+        match self {
+            Deferred::Ready(b) => Some(b),
+            Deferred::Member(m) => m.finish().ok(),
+        }
+    }
+}
+
 /// The project's assets (`<root>/assets`).
 pub struct Assets {
     root: PathBuf,
@@ -167,6 +183,32 @@ impl Assets {
                 .cloned();
             if let Some(member) = member {
                 return a.zip.read(&member).ok();
+            }
+        }
+        None
+    }
+
+    /// [`Assets::bytes`] in two halves: the file access now, and the rest
+    /// ([`Deferred::finish`]: inflating an archive member and checking it)
+    /// wherever the caller likes -- many at once on many threads.
+    pub fn bytes_deferred(&mut self, rel: &str) -> Option<Deferred> {
+        let full = self.root.join(rel);
+        if full.is_file() {
+            return std::fs::read(full).ok().map(Deferred::Ready);
+        }
+        if !rel.starts_with("assets/") {
+            return None;
+        }
+        let key = rel.to_lowercase();
+        self.index();
+        for a in self.archives.iter_mut().flatten() {
+            let member = a
+                .members
+                .get(rel)
+                .or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)))
+                .cloned();
+            if let Some(member) = member {
+                return a.zip.read_raw_named(&member).ok().map(Deferred::Member);
             }
         }
         None

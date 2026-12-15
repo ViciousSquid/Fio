@@ -1,0 +1,60 @@
+//! Where opening a map and pressing F5 spend their time (Rust only; not a
+//! comparison with Python). Ignored by default: run with
+//! `cargo test --release -p fio-app --test load_cost -- --ignored --nocapture`.
+
+use fio_app::scene::Scene;
+use fio_editor::Editor;
+use fio_entities::EntityContext;
+use std::time::Instant;
+
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1000.0
+}
+
+#[test]
+#[ignore]
+fn load_cost_per_map() {
+    let root = format!("{}/../../..", env!("CARGO_MANIFEST_DIR"));
+    let mut maps: Vec<_> = std::fs::read_dir(format!("{root}/maps"))
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    maps.sort();
+    println!(
+        "{:<32} {:>7} {:>7} {:>9} {:>9} {:>9} {:>9}",
+        "map", "brushes", "things", "open ms", "scene ms", "ents ms", "F5 ms"
+    );
+    for map in maps {
+        let registry = fio_editor::default_registry(Some(std::path::Path::new(&root)));
+        let t = Instant::now();
+        let Ok(mut ed) = Editor::open(&map, registry, EntityContext::deterministic()) else {
+            continue;
+        };
+        let open = ms(t);
+        let mut scene = Scene::new();
+        scene.textures = Some(fio_app::textures::Textures::new(std::path::Path::new(&root)));
+        let t = Instant::now();
+        scene.sync(&mut ed.world, &ed.selection);
+        let build = ms(t);
+        let t = Instant::now();
+        scene.sync_entities(&ed.world, None, [0.0; 3]);
+        let ents = ms(t);
+        let t = Instant::now();
+        let s = fio_sim::PlaySession::start(&mut ed.world);
+        let f5 = ms(t);
+        if let Some(s) = s {
+            s.stop(&mut ed.world);
+        }
+        println!(
+            "{:<32} {:>7} {:>7} {:>9.1} {:>9.1} {:>9.1} {:>9.1}",
+            map.file_stem().unwrap().to_string_lossy(),
+            ed.world.brushes.len(),
+            ed.world.things.len(),
+            open,
+            build,
+            ents,
+            f5
+        );
+    }
+}

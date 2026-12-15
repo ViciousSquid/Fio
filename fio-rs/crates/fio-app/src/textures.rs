@@ -16,8 +16,8 @@
 //! as Python's 1 x 1 fallback.
 //!
 //! A map's textures are decoded together before its brushes are built
-//! ([`Textures::preload`]): read in turn, then decoded, scaled and
-//! mip-mapped on every core. Later ones (an edit naming a new texture) load
+//! ([`Textures::preload`]): read in turn, then inflated, decoded, scaled
+//! and mip-mapped on every core. Later ones (an edit naming a new texture) load
 //! on first use. The table is append-only and journalled by `uploaded`: the
 //! renderer uploads only the layers added since the last frame.
 
@@ -131,12 +131,46 @@ impl Textures {
         if todo.is_empty() {
             return;
         }
-        // Reading shares the open archives; decoding is independent.
-        let bytes: Vec<Option<Vec<u8>>> = todo.iter().map(|n| self.read(n)).collect();
-        let decoded = decode_all(&bytes);
+        // Reading shares the open archives (in turn); inflating, checking
+        // and decoding are independent (on every core).
+        let raw: Vec<_> = todo
+            .iter()
+            .map(|n| asset_path(n).and_then(|p| self.assets.bytes_deferred(&p)))
+            .collect();
+        let decoded = decode_all(raw);
         for (name, d) in todo.into_iter().zip(decoded) {
             self.add(name, d);
         }
+    }
+
+    /// [`Textures::resolve_path`] for many images at once (a map's sprites),
+    /// decoded on every core; later calls for them are lookups.
+    pub fn preload_paths<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
+        let todo: Vec<&str> = paths
+            .into_iter()
+            .filter(|p| !self.by_path.contains_key(*p))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        let raw: Vec<_> = todo.iter().map(|p| self.assets.bytes_deferred(p)).collect();
+        let decoded = decode_all(raw);
+        for (path, d) in todo.into_iter().zip(decoded) {
+            let id = match d {
+                Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.push(d)),
+                _ => None,
+            };
+            self.by_path.insert(path.to_string(), id);
+        }
+    }
+
+    /// The texture of a name already loaded (`resolve` without loading):
+    /// what the brushes look up once [`Textures::preload`] has run.
+    pub fn lookup(&self, name: &str) -> Option<(u32, (u32, u32))> {
+        let id = *self.by_name.get(name)?;
+        Some((id, self.sizes[&id]))
     }
 
     fn read(&mut self, name: &str) -> Option<Vec<u8>> {
@@ -162,32 +196,9 @@ impl Textures {
     }
 }
 
-/// Decode `bytes` (None stays None) on every core, in order.
-fn decode_all(bytes: &[Option<Vec<u8>>]) -> Vec<Option<Decoded>> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(bytes.len().max(1));
-    let next = AtomicUsize::new(0);
-    let done: Vec<(usize, Option<Decoded>)> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut got = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(b) = bytes.get(i) else { break };
-                        got.push((i, b.as_deref().and_then(decode)));
-                    }
-                    got
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-    });
-    let mut out: Vec<Option<Decoded>> = (0..bytes.len()).map(|_| None).collect();
-    for (i, d) in done {
-        out[i] = d;
-    }
-    out
+/// Inflate and decode `raw` (None stays None) on every core, in order.
+fn decode_all(raw: Vec<Option<fio_sim::assets::Deferred>>) -> Vec<Option<Decoded>> {
+    crate::par::map_owned(raw, 2, |r| r.and_then(|r| r.finish()).and_then(|b| decode(&b)))
 }
 
 /// The bucket of a `w` x `h` texture: the power of two nearest its larger

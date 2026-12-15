@@ -508,6 +508,43 @@ without embedding a developer machine's absolute checkout path.
   browser, tool strip, debug console or status-bar combos; egui fonts and
   widgets, not Qt's; no plugin UI.
 
+## Where Play and loading spend their time, and the cores (2026-12-15)
+
+Rust-only profiles (not comparisons with Python), kept as ignored tests:
+`fio-diff/tests/tick_cost.rs` (per-map tick cost, 600 ticks walking) and
+`fio-app/tests/load_cost.rs` (open, scene build, entity table + sprites, F5).
+
+* **Ticks are microseconds.** Mean tick 0.0003-0.1 ms on every shipped map;
+  the monster AI step at most 0.008 ms. Splitting a tick across cores would
+  cost more in hand-offs (tens of microseconds) than it could save, so the
+  tick stays on the one simulation thread; row-parallel AI waits for maps
+  with hundreds of awake monsters.
+* **The one hitch: BigWorld streaming on Office_1970s.** Crossing a cell
+  edge parks or unparks ~1,700 objects in one tick: 19-21 ms. Two causes,
+  both in `WriteLog`, both fixed: `record_change` scanned the session's
+  whole first-write list (`order.contains`) on every write (quadratic over
+  a session), and the first write of an object copied its record twice
+  more than needed. Now 7-9 ms. What remains is allocation: every write
+  snapshots the whole JSON record (malloc/free are ~40% of the profile);
+  cheaper record clones (shared keys) are the next step, an optimisation
+  candidate rather than threading.
+* **Loading uses every core** (`fio_app::par`, results in input order, so
+  the output is identical whatever the core count):
+  * textures: archive members are read in turn and then inflated,
+    CRC-checked, decoded and mip-mapped on every core (`RawMember::finish`,
+    `Assets::bytes_deferred`; inflating used to be in the serial read);
+  * brushes: each brush's mesh and 2D outlines are derived on every core,
+    then written to the pools in row order (scene tests compare against the
+    serial whole-map mesh);
+  * sprites: every new recipe's first image is decoded together
+    (`Sprites::pending_images`, `Textures::preload_paths`): MonsterTest
+    213 -> 67 ms, _SHOWCASE 298 -> 76 ms, Simple_Map_Test_Extended
+    289 -> 71 ms, gravity_test 280 -> 80 ms.
+* **Still waiting on the UI thread:** decoding Office_1970s's 132 textures
+  (213 MB of mips) takes ~800 ms even on 4 cores. Next: decode in the
+  background, with logical texture ids (PNG headers give the sizes the UVs
+  need at once) mapped to white until each texture's layer is uploaded.
+
 ## Simulation thread (`fio-sim/src/runner.rs`) — 2026-12-15
 
 * Play's ticks run on their own thread (`fio-sim`). Ownership moves, nothing

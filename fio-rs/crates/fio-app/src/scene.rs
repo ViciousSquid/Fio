@@ -558,8 +558,40 @@ impl Scene {
                 .collect();
             t.preload(names.iter().map(String::as_str));
         }
-        for row in 0..world.brushes.len() {
-            self.update(world, Key::Brush(world.brushes.handle(row).slot), true);
+        // Every brush's mesh and 2D outlines are derived on every core, each
+        // from its own record (textures are looked up: all loaded above),
+        // then written to the pools in row order, as the serial loop wrote
+        // them: the same bytes whatever the number of cores.
+        let tex = self.textures.as_ref();
+        let rows: Vec<usize> = (0..world.brushes.len()).collect();
+        let derived = crate::par::map(&rows, 64, |&row| {
+            let rec = &world.brushes.records[row];
+            let mut bounds = ([f64::MAX; 3], [f64::MIN; 3]);
+            let mut missed = false;
+            let mut look = |n: &str| match tex.and_then(|t| t.lookup(n)) {
+                Some(found) => found,
+                None => {
+                    missed = true;
+                    (crate::textures::MISSING, (1, 1))
+                }
+            };
+            let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
+            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf);
+            // A name the preload did not load: derived again here, loading it.
+            (!missed).then(|| {
+                it.group = crate::filters::brush_group(rec);
+                (it, bounds)
+            })
+        });
+        for (row, d) in derived.into_iter().enumerate() {
+            let pre = d.map(|(it, b)| {
+                for a in 0..3 {
+                    self.bounds.0[a] = self.bounds.0[a].min(b.0[a]);
+                    self.bounds.1[a] = self.bounds.1[a].max(b.1[a]);
+                }
+                it
+            });
+            self.update_with(world, Key::Brush(world.brushes.handle(row).slot), true, pre);
         }
         for row in 0..world.things.len() {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
@@ -571,6 +603,12 @@ impl Scene {
     /// Re-derive one object (or drop it when its slot is free) and write
     /// it; with `geometry` false and the same object cached, only re-tint.
     fn update(&mut self, world: &World, k: Key, geometry: bool) {
+        self.update_with(world, k, geometry, None);
+    }
+
+    /// `update`, with the brush's item already derived (`rebuild_all`
+    /// derives them on every core).
+    fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
         let live = match k {
             Key::Brush(s) => world
                 .brushes
@@ -619,6 +657,10 @@ impl Scene {
             table[i].take().unwrap()
         } else {
             let mut fresh = match k {
+                Key::Brush(_) if pre.is_some() => {
+                    self.rebuilt_last += 1;
+                    pre.unwrap()
+                }
                 Key::Brush(_) => {
                     self.rebuilt_last += 1;
                     let rec = &world.brushes.records[row];
@@ -711,6 +753,12 @@ impl Scene {
         self.thing_changes.clear();
         self.entities_play = Some(play);
         let textures = &mut self.textures;
+        if let Some(t) = textures.as_mut() {
+            let images = self.sprites.pending_images(&self.entities);
+            if !images.is_empty() {
+                t.preload_paths(images.iter().map(String::as_str));
+            }
+        }
         self.sprites
             .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p))
     }

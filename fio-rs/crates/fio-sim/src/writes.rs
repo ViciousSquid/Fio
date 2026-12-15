@@ -127,9 +127,8 @@ impl WriteLog {
             if *after == before {
                 continue;
             }
-            let after = after.clone();
-            self.record_change(o, &before, &after, internal);
-            let flags = change_flags(&before, &after);
+            let flags = change_flags(&before, after);
+            self.record_change_owned(o, before, after, internal);
             match o {
                 ObjectRef::Brush(h) => world.commit_brush(h, flags),
                 ObjectRef::Thing(h) => world.commit_thing(h, flags),
@@ -170,9 +169,8 @@ impl WriteLog {
         if *after == before {
             return false;
         }
-        let after = after.clone();
-        self.record_change(o, &before, &after, internal);
-        let flags = change_flags(&before, &after);
+        let flags = change_flags(&before, after);
+        self.record_change_owned(o, before, after, internal);
         match o {
             ObjectRef::Brush(h) => world.commit_brush(h, flags),
             ObjectRef::Thing(h) => world.commit_thing(h, flags),
@@ -181,39 +179,30 @@ impl WriteLog {
     }
 
     fn record_change(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) {
-        let entry = self.objects.entry(o).or_insert_with(|| ObjectWrites {
-            before: before.clone(),
+        match self.objects.get_mut(&o) {
+            Some(w) => diff_keys(&mut w.keys, before, after, internal),
+            None => self.record_new(o, before.clone(), after, internal),
+        }
+    }
+
+    /// As `record_change`, taking the snapshot `begin` made: the first write
+    /// of an object keeps it as its `before` instead of copying it again.
+    fn record_change_owned(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
+        match self.objects.get_mut(&o) {
+            Some(w) => diff_keys(&mut w.keys, &before, after, internal),
+            None => self.record_new(o, before, after, internal),
+        }
+    }
+
+    /// `o`'s first write: `order` holds exactly the objects in `objects`,
+    /// in first-write order, so a new entry is a push (no scan).
+    fn record_new(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
+        self.order.push(o);
+        let w = self.objects.entry(o).or_insert(ObjectWrites {
+            before,
             keys: Vec::new(),
         });
-        if !self.order.contains(&o) {
-            self.order.push(o);
-        }
-        let mut keys: Vec<&String> = before.keys().collect();
-        for k in after.keys() {
-            if !before.contains_key(k) {
-                keys.push(k);
-            }
-        }
-        for k in keys {
-            let (b, a) = (before.get(k), after.get(k));
-            if b == a {
-                continue;
-            }
-            match entry.keys.iter_mut().find(|(n, _)| n == k) {
-                Some((_, w)) => {
-                    w.last = a.cloned();
-                    w.internal &= internal;
-                }
-                None => entry.keys.push((
-                    k.clone(),
-                    KeyWrite {
-                        original: b.cloned(),
-                        last: a.cloned(),
-                        internal,
-                    },
-                )),
-            }
-        }
+        diff_keys(&mut w.keys, &w.before, after, internal);
     }
 
     /// The session moves a thing (a carried entity): journalled, logged.
@@ -323,5 +312,32 @@ impl WriteLog {
             }
         }
         self.positions.clear();
+    }
+}
+
+/// Note in `keys` every key whose value differs between `before` and
+/// `after`: its first original and its latest value.
+fn diff_keys(keys: &mut Vec<(String, KeyWrite)>, before: &Map, after: &Map, internal: bool) {
+    let changed = before
+        .iter()
+        .filter(|(k, b)| after.get(*k) != Some(*b))
+        .map(|(k, _)| k)
+        .chain(after.keys().filter(|k| !before.contains_key(*k)));
+    for k in changed {
+        let (b, a) = (before.get(k), after.get(k));
+        match keys.iter_mut().find(|(n, _)| n == k) {
+            Some((_, w)) => {
+                w.last = a.cloned();
+                w.internal &= internal;
+            }
+            None => keys.push((
+                k.clone(),
+                KeyWrite {
+                    original: b.cloned(),
+                    last: a.cloned(),
+                    internal,
+                },
+            )),
+        }
     }
 }

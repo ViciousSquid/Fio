@@ -162,6 +162,26 @@ impl Sprites {
         false
     }
 
+    /// The image each recipe not resolved yet tries first: decoded together
+    /// (`Textures::preload_paths`, every core) before `update` resolves
+    /// them, which then finds them loaded. Empty once all are resolved.
+    pub fn pending_images(&self, table: &EntityTable) -> Vec<String> {
+        let recipes = table.sprite_recipes();
+        recipes
+            .get(self.tex_by_recipe.len()..)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|recipe| {
+                let (key, name, folder, _) = recipe.first()?;
+                KEYED
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, f)| format!("assets/sprites/{f}"))
+                    .or_else(|| sprite_path(name, folder))
+            })
+            .collect()
+    }
+
     /// `classify_slots` over the visible rows.
     fn split(&mut self, table: &EntityTable, play: bool) {
         self.sprite_rows.clear();

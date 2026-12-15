@@ -467,6 +467,24 @@ impl<R: Read + Seek> ZipArchive<R> {
 
     /// Read one entry (`ZipFile.open` + `ZipExtFile.read()`).
     pub fn read_entry(&mut self, e: &ZipEntry) -> Result<Vec<u8>, ZipError> {
+        self.read_raw(e)?.finish()
+    }
+
+    /// `read(name)` in two halves: this one reads the member's stored bytes
+    /// (the file access, checked as `read` checks it); [`RawMember::finish`]
+    /// inflates and CRC-checks them, needing no archive, so many members
+    /// read in turn can be finished on many threads.
+    pub fn read_raw_named(&mut self, name: &str) -> Result<RawMember, ZipError> {
+        let i = *self
+            .by_name
+            .get(name)
+            .ok_or_else(|| ZipError::BadZip(format!("There is no item named {name:?} in the archive")))?;
+        let e = self.entries[i].clone();
+        self.read_raw(&e)
+    }
+
+    /// The stored bytes of `e` (see [`ZipArchive::read_raw_named`]).
+    pub fn read_raw(&mut self, e: &ZipEntry) -> Result<RawMember, ZipError> {
         let fh = read_at(&mut self.reader, e.header_offset, SIZE_LOCAL)?;
         if fh.len() != SIZE_LOCAL {
             return Err(ZipError::BadZip("Truncated file header".into()));
@@ -514,32 +532,59 @@ impl<R: Read + Seek> ZipArchive<R> {
         }
         let available = self.len.saturating_sub(data_start).min(e.compressed_size);
         let raw = read_at(&mut self.reader, data_start, available as usize)?;
-        let limit = usize::try_from(e.file_size).unwrap_or(usize::MAX);
-        let out = if e.method == STORED {
-            let need = e.compressed_size.min(e.file_size);
-            if (raw.len() as u64) < need {
-                return Err(ZipError::Eof);
-            }
-            raw[..need as usize].to_vec()
-        } else {
-            let out = inflate_limited(&raw, limit)?;
-            if out.len() < limit && (raw.len() as u64) < e.compressed_size {
-                return Err(ZipError::Eof);
-            }
-            out
-        };
-        if crc32::crc32(&out) != e.crc32 {
-            return Err(ZipError::BadZip(format!(
-                "Bad CRC-32 for file {}",
-                crate::pycompat::str_repr(&e.name)
-            )));
-        }
-        Ok(out)
+        Ok(RawMember {
+            raw,
+            method: e.method,
+            compressed_size: e.compressed_size,
+            file_size: e.file_size,
+            crc32: e.crc32,
+            name: e.name.clone(),
+        })
     }
 
     /// Give the reader back.
     pub fn into_inner(self) -> R {
         self.reader
+    }
+}
+
+/// A member's stored bytes, read but not yet inflated or checked.
+pub struct RawMember {
+    raw: Vec<u8>,
+    method: u16,
+    compressed_size: u64,
+    file_size: u64,
+    crc32: u32,
+    name: String,
+}
+
+impl RawMember {
+    /// Inflate (or copy) and CRC-check: the rest of `read`.
+    pub fn finish(self) -> Result<Vec<u8>, ZipError> {
+        let RawMember { raw, method, compressed_size, file_size, crc32: want, name } = self;
+        let limit = usize::try_from(file_size).unwrap_or(usize::MAX);
+        let out = if method == STORED {
+            let need = compressed_size.min(file_size);
+            if (raw.len() as u64) < need {
+                return Err(ZipError::Eof);
+            }
+            let mut raw = raw;
+            raw.truncate(need as usize);
+            raw
+        } else {
+            let out = inflate_limited(&raw, limit)?;
+            if out.len() < limit && (raw.len() as u64) < compressed_size {
+                return Err(ZipError::Eof);
+            }
+            out
+        };
+        if crc32::crc32(&out) != want {
+            return Err(ZipError::BadZip(format!(
+                "Bad CRC-32 for file {}",
+                crate::pycompat::str_repr(&name)
+            )));
+        }
+        Ok(out)
     }
 }
 
