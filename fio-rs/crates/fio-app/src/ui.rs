@@ -32,6 +32,9 @@ pub(crate) enum Dialog {
     Keys,
     /// Help > About.
     About,
+    /// The console's `delete all <type>` (`_confirm_bulk_delete`): what
+    /// would go, the type as typed, and the question.
+    DeleteAll { objects: Vec<fio_world::ObjectRef>, type_name: String, question: String },
 }
 pub(crate) struct UiState {
     pub tool: Tool,
@@ -45,7 +48,7 @@ pub(crate) struct UiState {
     menu_at: [[f64; 2]; 3],
     pub status: String,
     filter: String,
-    dialog: Dialog,
+    pub(crate) dialog: Dialog,
     pub quit: bool,
     pub frame_ms: f64,
     /// Play: wall time of the last batch of ticks on the simulation thread.
@@ -91,6 +94,10 @@ pub(crate) struct UiState {
     pub console_tab: bool,
     /// Play's console overlay (the key below Esc) is open.
     pub console_overlay: bool,
+    /// The 3D view's view distance and far-plane fog (the console's
+    /// `r_viewdistance`, `r_fog*`, `ambient`); the renderer is given a copy
+    /// when it changes.
+    pub view_distance: fio_app::view_distance::ViewDistance,
 }
 
 impl UiState {
@@ -136,8 +143,15 @@ impl UiState {
             console: Default::default(),
             console_tab: false,
             console_overlay: false,
+            view_distance: Default::default(),
             settings,
         }
+    }
+
+    /// Ask the console's "Delete all" question (the answer runs
+    /// `App::delete_all_answered`).
+    pub fn ask_delete_all(&mut self, objects: Vec<fio_world::ObjectRef>, type_name: String, question: String) {
+        self.dialog = Dialog::DeleteAll { objects, type_name, question };
     }
 }
 
@@ -1068,6 +1082,30 @@ impl App {
                             }
                         });
                     });
+            }
+            Dialog::DeleteAll { question, .. } => {
+                // `QMessageBox.question(..., "Delete all", ...)`, No by default.
+                let mut answer = None;
+                egui::Window::new("Delete all")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show(ctx, |ui| {
+                        ui.label(question.as_str());
+                        ui.horizontal(|ui| {
+                            if ui.button("Yes").clicked() {
+                                answer = Some(true);
+                            }
+                            if ui.button("No").clicked() {
+                                answer = Some(false);
+                            }
+                        });
+                    });
+                if let Some(yes) = answer {
+                    if let Dialog::DeleteAll { objects, type_name, .. } = std::mem::replace(&mut self.ui.dialog, Dialog::None) {
+                        self.delete_all_answered(objects, &type_name, yes);
+                    }
+                }
             }
         }
         if let Some(p) = open {

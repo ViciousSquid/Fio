@@ -81,6 +81,8 @@ pub struct Console {
     pub filter: Option<String>,
     /// Whether the history should scroll to its end when next drawn.
     pub scroll_to_end: bool,
+    /// `ConsoleCommandHandler._spawn_counter`: spawned names stay unique.
+    pub spawn_counter: u64,
 }
 
 impl Console {
@@ -199,6 +201,16 @@ pub const ACCEPTED: &[&str] = &[
     "get", "getprop", "set", "setprop", "fire", "ent_fire", "send", "toggle", "trigger", "hide", "show",
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
     "god", "buddha", "notarget", "setpos", "teleport", "r_renderer", "r_list", "r_info",
+    // Entities and I/O (`console_io.rs`).
+    "outputs", "inputs", "connect", "disconnect", "spawn", "delete", "kill", "tint",
+    "portal_list", "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable",
+    "portal_delete",
+    // Play, saves, view distance and fog (`console_view.rs`).
+    "noclip", "physics", "saves", "listsaves",
+    "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
+    "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
+    "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
+    "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
 ];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.

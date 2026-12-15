@@ -517,12 +517,9 @@ pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
 /// Lights the shader takes (`MAX_LIGHTS`).
 pub const MAX_LIGHTS: usize = 128;
 
-/// Classic's view-distance defaults (`engine/view_distance.py`): fog on,
-/// this colour (also the 3D view's clear colour, so geometry dissolves
-/// into the background), from 0.60 to 0.92 of the view distance (4096),
-/// no density, no ambient.
-pub const FOG_COLOUR: [f32; 3] = [0.10, 0.10, 0.15];
-pub const VIEW_DISTANCE: f32 = 4096.0;
+// The view distance and its fog: `fio_app::view_distance` (defaults: fog on,
+// [0.10, 0.10, 0.15], also the 3D view's clear colour, from 0.60 to 0.92 of
+// 4096, no density, no ambient).
 
 /// The 2D views: a grid computed per pixel, translucent silhouette fills
 /// and instanced segments (outlines; a == b gives a square marker),
@@ -1038,7 +1035,10 @@ pub struct Gfx {
     grid_params: [f32; 8],
     cull: Cull,
     cluster_buf: wgpu::Buffer,
-    pub far: f32,
+    /// The view distance and its fog (`engine/view_distance.py`), as the
+    /// console last set them: the far plane, the fog band and colour (also
+    /// the clear colour) and the ambient light. Copied in only when changed.
+    pub fog: fio_app::view_distance::FogUniform,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
     pub hide_nodraw: bool,
     /// Bytes uploaded / views rendered by the last frame (status bar).
@@ -1754,7 +1754,7 @@ impl Gfx {
             cull,
             cluster_buf,
             // Classic's far plane is the view distance (fog is full by then).
-            far: VIEW_DISTANCE,
+            fog: Default::default(),
             hide_nodraw: false,
             uploaded_last: 0,
             views_drawn_last: 0,
@@ -2038,18 +2038,19 @@ impl Gfx {
                 ViewJob::D3(cam) => {
                     (self.sprite_seen, self.textures.map_seen).hash(&mut h);
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
-                    let mut u = cam.view_proj(aspect, self.far).to_vec();
-                    let [r, g, b] = FOG_COLOUR;
+                    let fu = self.fog;
+                    let mut u = cam.view_proj(aspect, fu.far).to_vec();
+                    let [r, g, b] = fu.color;
                     u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
-                    u.extend([0.60 * VIEW_DISTANCE, 0.92 * VIEW_DISTANCE, 0.0, 1.0]);
+                    u.extend(fu.fog);
                     u.extend([r, g, b, self.light_count as f32]);
-                    u.extend([0.0, 0.0, 0.0, 0.0]);
+                    u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], 0.0]);
                     u.extend(self.grid_params);
                     // HD_High: the exposure, what an indoor reflection finds,
                     // the defaults of a surface without a material map, and
                     // the fog colour as scene light.
                     let e = self.hd_exposure;
-                    let fog = fio_app::hd::display_to_scene(FOG_COLOUR.map(f64::from), e);
+                    let fog = fio_app::hd::display_to_scene(fu.color.map(f64::from), e);
                     u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground([0.0; 3]) as f32, fio_app::hd::ROUGHNESS]);
                     u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
                     let (_, right, up) = cam.basis();
