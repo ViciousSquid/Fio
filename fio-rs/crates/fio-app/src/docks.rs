@@ -1,0 +1,490 @@
+//! The editor's dock windows, as the Python editor's `QMainWindow` docks
+//! them (`editor/ui.py`): Scene Hierarchy on the left; the 3D View; beside
+//! it the 2D views over Properties (3D : 2D 50:50, 2D : Properties
+//! 600:300). Every dock can float in its own window and dock again
+//! (`editor/dock_floating.py`: a floating dock stays where it is dropped;
+//! dragged with Shift held it docks where it is let go; a double click on
+//! its title bar puts it back), be closed, and be shown again from View.
+//! Docks in one area are tabbed (Qt's tabified docks).
+//!
+//! Settings > Editor > Layout chooses the 2D docks: "Radiant-inspired",
+//! one 2D Views dock whose tabs switch Top, Side and Front (Python's);
+//! "Hammer-inspired", Top, Side and Front each their own dock (docked as
+//! tabs of the 2D area, so one shows at a time until one is floated).
+//!
+//! This is the state and the geometry, without drawing (`dock_ui.rs` in
+//! the binary draws it), so it is tested headless.
+
+use crate::settings::ViewLayout;
+use egui::{pos2, Rect};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DockId {
+    Scene,
+    View3D,
+    /// Radiant: the tabbed 2D Views dock.
+    Views2D,
+    /// Hammer: one 2D view each (index into `ViewKind::ALL`: Top 0,
+    /// Front 1, Side 2).
+    View2D(usize),
+    Properties,
+}
+
+impl DockId {
+    /// The title bar's text (Python: "Scene", "3D View", "2D Views"; the
+    /// Properties dock's title is a space).
+    pub fn title(self) -> &'static str {
+        match self {
+            DockId::Scene => "Scene",
+            DockId::View3D => "3D View",
+            DockId::Views2D => "2D Views",
+            DockId::View2D(0) => "Top (XZ)",
+            DockId::View2D(1) => "Front (XY)",
+            DockId::View2D(_) => "Side (YZ)",
+            DockId::Properties => " ",
+        }
+    }
+
+    /// The View menu's name for it.
+    pub fn menu_name(self) -> &'static str {
+        match self {
+            DockId::Scene => "Scene Hierarchy",
+            DockId::Properties => "Properties/Console",
+            d => d.title(),
+        }
+    }
+}
+
+/// Where a dock docks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Area {
+    Left = 0,
+    /// The 3D view's column.
+    Centre = 1,
+    /// The 2D views, top of the right column.
+    Right = 2,
+    /// Properties, under the 2D views.
+    Below = 3,
+}
+
+pub const AREAS: [Area; 4] = [Area::Left, Area::Centre, Area::Right, Area::Below];
+
+/// The 2D docks' tab order: Top, Side, Front (Python's `right_tabs`).
+pub const TAB_ORDER: [usize; 3] = [0, 2, 1];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dock {
+    pub id: DockId,
+    pub area: Area,
+    pub visible: bool,
+    /// Its window's rect while floating.
+    pub floating: Option<Rect>,
+}
+
+/// A separator between areas, dragged to resize them (4 px, as Qt's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    /// Scene | the rest.
+    Left,
+    /// 3D | 2D column.
+    Columns,
+    /// 2D | Properties.
+    Rows,
+}
+
+pub const SEPARATOR: f32 = 4.0;
+/// `SceneHierarchyDock`: default, least and most width; collapsed strip.
+pub const SCENE_W: f32 = 200.0;
+pub const SCENE_MIN_W: f32 = 140.0;
+pub const SCENE_MAX_W: f32 = 400.0;
+pub const STRIP_W: f32 = 28.0;
+const MIN_AREA: f32 = 120.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Docks {
+    pub layout: ViewLayout,
+    /// Tab order within each area.
+    pub docks: Vec<Dock>,
+    /// The shown dock of each area (others are its tabs).
+    pub current: [Option<DockId>; 4],
+    pub scene_w: f32,
+    pub scene_collapsed: bool,
+    /// 3D column's share of the width right of Scene.
+    pub col_frac: f32,
+    /// 2D area's share of the right column's height.
+    pub row_frac: f32,
+}
+
+/// Where each area and separator is, for one window size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arranged {
+    pub areas: [Option<Rect>; 4],
+    pub handles: Vec<(Handle, Rect)>,
+}
+
+impl Docks {
+    /// `ui.py`'s arrangement for this layout.
+    pub fn new(layout: ViewLayout) -> Docks {
+        let mut docks = vec![
+            Dock { id: DockId::Scene, area: Area::Left, visible: true, floating: None },
+            Dock { id: DockId::View3D, area: Area::Centre, visible: true, floating: None },
+        ];
+        match layout {
+            ViewLayout::Radiant => docks.push(Dock { id: DockId::Views2D, area: Area::Right, visible: true, floating: None }),
+            ViewLayout::Hammer => {
+                for v in TAB_ORDER {
+                    docks.push(Dock { id: DockId::View2D(v), area: Area::Right, visible: true, floating: None });
+                }
+            }
+        }
+        docks.push(Dock { id: DockId::Properties, area: Area::Below, visible: true, floating: None });
+        let mut d = Docks {
+            layout,
+            docks,
+            current: [None; 4],
+            scene_w: SCENE_W,
+            scene_collapsed: false,
+            col_frac: 0.5,
+            row_frac: 600.0 / 900.0,
+        };
+        for a in AREAS {
+            d.current[a as usize] = d.tabs(a).first().copied();
+        }
+        d
+    }
+
+    /// Change the 2D docks (Settings > Layout), keeping the rest as it is.
+    pub fn set_layout(&mut self, layout: ViewLayout) {
+        if layout == self.layout {
+            return;
+        }
+        let fresh = Docks::new(layout);
+        let keep: Vec<Dock> = self.docks.iter().filter(|d| !matches!(d.id, DockId::Views2D | DockId::View2D(_))).cloned().collect();
+        let mut docks = Vec::new();
+        for d in fresh.docks {
+            match d.id {
+                DockId::Views2D | DockId::View2D(_) => docks.push(d),
+                id => docks.push(keep.iter().find(|k| k.id == id).cloned().unwrap_or(d)),
+            }
+        }
+        self.docks = docks;
+        self.layout = layout;
+        let right = self.tabs(Area::Right).first().copied();
+        self.current[Area::Right as usize] = right;
+    }
+
+    pub fn get(&self, id: DockId) -> Option<&Dock> {
+        self.docks.iter().find(|d| d.id == id)
+    }
+
+    fn get_mut(&mut self, id: DockId) -> Option<&mut Dock> {
+        self.docks.iter_mut().find(|d| d.id == id)
+    }
+
+    /// The docks docked (visible, not floating) in `area`, in tab order.
+    pub fn tabs(&self, area: Area) -> Vec<DockId> {
+        self.docks.iter().filter(|d| d.area == area && d.visible && d.floating.is_none()).map(|d| d.id).collect()
+    }
+
+    /// The dock `area` shows.
+    pub fn shown(&self, area: Area) -> Option<DockId> {
+        let tabs = self.tabs(area);
+        match self.current[area as usize] {
+            Some(c) if tabs.contains(&c) => Some(c),
+            _ => tabs.first().copied(),
+        }
+    }
+
+    /// The floating docks, in drawing order.
+    pub fn floating(&self) -> Vec<(DockId, Rect)> {
+        self.docks.iter().filter(|d| d.visible).filter_map(|d| d.floating.map(|r| (d.id, r))).collect()
+    }
+
+    /// Whether the dock is on screen (docked and its area's shown tab, or
+    /// floating).
+    pub fn is_showing(&self, id: DockId) -> bool {
+        match self.get(id) {
+            Some(d) if d.visible => d.floating.is_some() || self.shown(d.area) == Some(id),
+            _ => false,
+        }
+    }
+
+    pub fn select(&mut self, id: DockId) {
+        if let Some(d) = self.get(id) {
+            self.current[d.area as usize] = Some(id);
+        }
+    }
+
+    /// Float in its own window at `rect`.
+    pub fn float(&mut self, id: DockId, rect: Rect) {
+        if let Some(d) = self.get_mut(id) {
+            d.floating = Some(rect);
+            d.visible = true;
+        }
+    }
+
+    /// Dock into `area` as its shown tab.
+    pub fn dock(&mut self, id: DockId, area: Area) {
+        let Some(i) = self.docks.iter().position(|d| d.id == id) else { return };
+        let mut d = self.docks.remove(i);
+        if d.area != area {
+            // Last of the new area's tabs.
+            d.area = area;
+            let at = self.docks.iter().rposition(|o| o.area == area).map(|p| p + 1).unwrap_or(self.docks.len());
+            self.docks.insert(at, d);
+        } else {
+            self.docks.insert(i, d);
+        }
+        let d = self.get_mut(id).unwrap();
+        d.floating = None;
+        d.visible = true;
+        self.current[area as usize] = Some(id);
+    }
+
+    /// The float button / a double click on the title bar: a docked dock
+    /// floats at `rect`, a floating one docks back where it was.
+    pub fn toggle_float(&mut self, id: DockId, rect: Rect) {
+        match self.get(id) {
+            Some(d) if d.floating.is_some() => {
+                let area = d.area;
+                self.dock(id, area);
+            }
+            Some(_) => self.float(id, rect),
+            None => {}
+        }
+    }
+
+    pub fn close(&mut self, id: DockId) {
+        if let Some(d) = self.get_mut(id) {
+            d.visible = false;
+        }
+    }
+
+    /// View menu: show or hide.
+    pub fn set_visible(&mut self, id: DockId, on: bool) {
+        if on {
+            if let Some(d) = self.get_mut(id) {
+                d.visible = true;
+                let (area, floating) = (d.area, d.floating.is_some());
+                if !floating {
+                    self.current[area as usize] = Some(id);
+                }
+            }
+        } else {
+            self.close(id);
+        }
+    }
+
+    /// Ctrl+Tab (Hammer): the 2D area's next tab, Top, Side, Front.
+    pub fn cycle_2d(&mut self) {
+        let tabs = self.tabs(Area::Right);
+        if tabs.is_empty() {
+            return;
+        }
+        let i = self.shown(Area::Right).and_then(|s| tabs.iter().position(|t| *t == s)).unwrap_or(0);
+        self.current[Area::Right as usize] = Some(tabs[(i + 1) % tabs.len()]);
+    }
+
+    pub fn scene_width(&self) -> f32 {
+        if self.scene_collapsed {
+            STRIP_W
+        } else {
+            self.scene_w
+        }
+    }
+
+    /// Lay the docked areas out in `full`: Scene, then the 3D column and
+    /// the right column (2D over Properties). An empty area gives its room
+    /// to its neighbour.
+    pub fn arrange(&self, full: Rect) -> Arranged {
+        let mut areas = [None; 4];
+        let mut handles = Vec::new();
+        let has = |a: Area| !self.tabs(a).is_empty();
+        let mut x0 = full.min.x;
+        if has(Area::Left) {
+            let w = self.scene_width().min(full.width() * 0.5);
+            areas[Area::Left as usize] = Some(Rect::from_min_max(full.min, pos2(x0 + w, full.max.y)));
+            if !self.scene_collapsed {
+                handles.push((Handle::Left, Rect::from_min_max(pos2(x0 + w, full.min.y), pos2(x0 + w + SEPARATOR, full.max.y))));
+            }
+            x0 += w + SEPARATOR;
+        }
+        let rest = Rect::from_min_max(pos2(x0, full.min.y), full.max);
+        let right_col = has(Area::Right) || has(Area::Below);
+        let (centre, right) = match (has(Area::Centre), right_col) {
+            (true, true) => {
+                let w = (rest.width() - SEPARATOR).max(0.0);
+                let a = (w * self.col_frac).clamp(MIN_AREA.min(w * 0.5), (w - MIN_AREA).max(w * 0.5));
+                let split = rest.min.x + a;
+                handles.push((Handle::Columns, Rect::from_min_max(pos2(split, rest.min.y), pos2(split + SEPARATOR, rest.max.y))));
+                (
+                    Some(Rect::from_min_max(rest.min, pos2(split, rest.max.y))),
+                    Some(Rect::from_min_max(pos2(split + SEPARATOR, rest.min.y), rest.max)),
+                )
+            }
+            (true, false) => (Some(rest), None),
+            (false, true) => (None, Some(rest)),
+            (false, false) => (None, None),
+        };
+        areas[Area::Centre as usize] = centre;
+        if let Some(col) = right {
+            match (has(Area::Right), has(Area::Below)) {
+                (true, true) => {
+                    let h = (col.height() - SEPARATOR).max(0.0);
+                    let a = (h * self.row_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
+                    let split = col.min.y + a;
+                    handles.push((Handle::Rows, Rect::from_min_max(pos2(col.min.x, split), pos2(col.max.x, split + SEPARATOR))));
+                    areas[Area::Right as usize] = Some(Rect::from_min_max(col.min, pos2(col.max.x, split)));
+                    areas[Area::Below as usize] = Some(Rect::from_min_max(pos2(col.min.x, split + SEPARATOR), col.max));
+                }
+                (true, false) => areas[Area::Right as usize] = Some(col),
+                (false, true) => areas[Area::Below as usize] = Some(col),
+                (false, false) => {}
+            }
+        }
+        Arranged { areas, handles }
+    }
+
+    /// A separator dragged to `at` (the pointer), within `full`.
+    pub fn drag_handle(&mut self, h: Handle, at: egui::Pos2, full: Rect) {
+        let arr = self.arrange(full);
+        match h {
+            Handle::Left => self.scene_w = (at.x - full.min.x).clamp(SCENE_MIN_W, SCENE_MAX_W),
+            Handle::Columns => {
+                if let (Some(c), Some(r)) = (arr.areas[1], arr.areas[2].or(arr.areas[3])) {
+                    let w = r.max.x - c.min.x - SEPARATOR;
+                    if w > 0.0 {
+                        self.col_frac = ((at.x - c.min.x) / w).clamp(0.1, 0.9);
+                    }
+                }
+            }
+            Handle::Rows => {
+                if let (Some(t), Some(b)) = (arr.areas[2], arr.areas[3]) {
+                    let h = b.max.y - t.min.y - SEPARATOR;
+                    if h > 0.0 {
+                        self.row_frac = ((at.y - t.min.y) / h).clamp(0.1, 0.9);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The docked area under `p` (Shift-drag docking).
+    pub fn area_at(&self, full: Rect, p: egui::Pos2) -> Option<Area> {
+        let arr = self.arrange(full);
+        if let Some(a) = AREAS.into_iter().find(|a| arr.areas[*a as usize].is_some_and(|r| r.contains(p))) {
+            return Some(a);
+        }
+        // An empty area is a target too: its home edge of the window.
+        let edge = 60.0;
+        if p.x < full.min.x + edge {
+            Some(Area::Left)
+        } else if p.x > full.max.x - edge && p.y > full.center().y {
+            Some(Area::Below)
+        } else if p.x > full.max.x - edge {
+            Some(Area::Right)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn full() -> Rect {
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1204.0, 804.0))
+    }
+
+    #[test]
+    fn radiant_is_python_s_arrangement() {
+        let d = Docks::new(ViewLayout::Radiant);
+        assert_eq!(d.tabs(Area::Right), vec![DockId::Views2D]);
+        let a = d.arrange(full());
+        let [l, c, r, b] = a.areas.map(Option::unwrap);
+        assert_eq!(l.width(), SCENE_W);
+        // 3D : 2D 50:50; 2D : Properties 600:300.
+        assert!((c.width() - r.width()).abs() < 1.0);
+        assert!((r.height() / b.height() - 2.0).abs() < 0.02);
+        assert_eq!(r.max.y + SEPARATOR, b.min.y);
+        assert_eq!(a.handles.len(), 3);
+    }
+
+    #[test]
+    fn hammer_tabs_each_view_and_floats_one() {
+        let mut d = Docks::new(ViewLayout::Hammer);
+        assert_eq!(d.tabs(Area::Right), vec![DockId::View2D(0), DockId::View2D(2), DockId::View2D(1)]);
+        // One at a time while docked.
+        assert!(d.is_showing(DockId::View2D(0)));
+        assert!(!d.is_showing(DockId::View2D(1)));
+        d.cycle_2d();
+        assert_eq!(d.shown(Area::Right), Some(DockId::View2D(2)));
+        // Front floats: shown beside the docked tab.
+        let r = Rect::from_min_size(pos2(100.0, 100.0), egui::vec2(400.0, 300.0));
+        d.toggle_float(DockId::View2D(1), r);
+        assert!(d.is_showing(DockId::View2D(1)) && d.is_showing(DockId::View2D(2)));
+        assert_eq!(d.floating(), vec![(DockId::View2D(1), r)]);
+        // Back where it was docked.
+        d.toggle_float(DockId::View2D(1), r);
+        assert!(d.floating().is_empty());
+        assert_eq!(d.shown(Area::Right), Some(DockId::View2D(1)));
+    }
+
+    #[test]
+    fn floating_the_shown_tab_shows_the_next() {
+        let mut d = Docks::new(ViewLayout::Hammer);
+        d.float(DockId::View2D(0), full());
+        assert_eq!(d.shown(Area::Right), Some(DockId::View2D(2)));
+    }
+
+    #[test]
+    fn empty_areas_give_room_and_closed_docks_come_back() {
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.close(DockId::Properties);
+        let a = d.arrange(full());
+        assert!(a.areas[Area::Below as usize].is_none());
+        assert_eq!(a.areas[Area::Right as usize].unwrap().height(), full().height());
+        d.float(DockId::View3D, full());
+        let a = d.arrange(full());
+        assert!(a.areas[Area::Centre as usize].is_none());
+        assert_eq!(a.areas[Area::Right as usize].unwrap().min.x, SCENE_W + SEPARATOR);
+        d.set_visible(DockId::Properties, true);
+        assert!(d.is_showing(DockId::Properties));
+    }
+
+    #[test]
+    fn shift_dock_moves_a_dock_to_another_area() {
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.float(DockId::Properties, full());
+        let a = d.arrange(full());
+        let target = d.area_at(full(), a.areas[Area::Centre as usize].unwrap().center()).unwrap();
+        d.dock(DockId::Properties, target);
+        assert_eq!(d.tabs(Area::Centre), vec![DockId::View3D, DockId::Properties]);
+        assert_eq!(d.shown(Area::Centre), Some(DockId::Properties));
+        assert!(d.tabs(Area::Below).is_empty());
+    }
+
+    #[test]
+    fn layout_change_keeps_the_other_docks() {
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.float(DockId::Properties, full());
+        d.scene_collapsed = true;
+        d.set_layout(ViewLayout::Hammer);
+        assert!(d.get(DockId::Views2D).is_none());
+        assert_eq!(d.tabs(Area::Right).len(), 3);
+        assert!(d.get(DockId::Properties).unwrap().floating.is_some());
+        assert!(d.scene_collapsed);
+        assert_eq!(d.arrange(full()).areas[0].unwrap().width(), STRIP_W);
+    }
+
+    #[test]
+    fn handles_resize_within_limits() {
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.drag_handle(Handle::Left, pos2(1000.0, 10.0), full());
+        assert_eq!(d.scene_w, SCENE_MAX_W);
+        d.drag_handle(Handle::Rows, pos2(900.0, 400.0), full());
+        let a = d.arrange(full());
+        assert!((a.areas[2].unwrap().max.y - 400.0).abs() < 1.0);
+    }
+}

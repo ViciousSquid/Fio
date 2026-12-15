@@ -25,3 +25,7 @@ fio-editor = { path = "../fio-editor" }
 egui = { version = "0.38", features = ["default_fonts"] }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }
+
+# Settings > Advanced: the CPU's name (shaders._arm_cpu_name reads the registry).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }

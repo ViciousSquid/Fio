@@ -3,9 +3,11 @@
 //! keys and leaves every other line of the file exactly as it was, so the
 //! Python Settings dialog and this app can share one file.
 //!
-//! `[View] layout_2d`: `tabbed` (default: one 2D view at a time in a tab
-//! strip, as `editor/ui.py` lays out its "2D Views" dock) or `three_panes`
-//! (Top, Front and Side at once beside the 3D view).
+//! `[View] layout_2d`: `radiant` (default: one "2D Views" dock whose tabs
+//! show Top, Side or Front, as `editor/ui.py` lays it out) or `hammer`
+//! (Top, Side and Front each its own dock, docked as tabs of one area and
+//! each free to float on its own). Earlier spellings (`tabbed`,
+//! `three_panes`) still read.
 
 use std::path::{Path, PathBuf};
 
@@ -14,24 +16,25 @@ pub const LAYOUT_KEY: &str = "layout_2d";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ViewLayout {
-    /// The Python editor's layout: 3D view beside one tabbed 2D view.
+    /// "Radiant-inspired" (the Python editor's): one 2D Views dock, its
+    /// tabs switching between Top, Side and Front.
     #[default]
-    Tabbed,
-    /// 3D, Top, Front and Side in a 2x2 grid.
-    ThreePanes,
+    Radiant,
+    /// "Hammer-inspired": each 2D view its own dock.
+    Hammer,
 }
 
 impl ViewLayout {
     pub fn as_str(self) -> &'static str {
         match self {
-            ViewLayout::Tabbed => "tabbed",
-            ViewLayout::ThreePanes => "three_panes",
+            ViewLayout::Radiant => "radiant",
+            ViewLayout::Hammer => "hammer",
         }
     }
     pub fn parse(s: &str) -> Option<ViewLayout> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "tabbed" | "tabs" => Some(ViewLayout::Tabbed),
-            "three_panes" | "three-panes" | "threepanes" | "3" => Some(ViewLayout::ThreePanes),
+            "radiant" | "tabbed" | "tabs" => Some(ViewLayout::Radiant),
+            "hammer" | "three_panes" | "three-panes" | "threepanes" | "3" => Some(ViewLayout::Hammer),
             _ => None,
         }
     }
@@ -1012,24 +1015,85 @@ pub fn size_text(count: u64) -> String {
     format!("{count} B")
 }
 
+/// `shaders._FAST_ARM_MARKERS`: ARM parts with desktop-class GPUs.
+const FAST_ARM_MARKERS: [&str; 8] = ["x elite", "x1e", "x plus", "x1p", "oryon", "ampere", "graviton", "neoverse"];
+
+/// `shaders._arm_cpu_name`: the CPU's model name, as specifically as the
+/// OS gives it (Windows: the registry's ProcessorNameString, since
+/// PROCESSOR_IDENTIFIER is generic on ARM; Linux: /proc/cpuinfo). Empty
+/// when unknown.
+pub fn cpu_name() -> String {
+    #[cfg(windows)]
+    {
+        if let Some(n) = windows_cpu_name() {
+            return n;
+        }
+        return std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        return cpuinfo_name(&text);
+    }
+    #[allow(unreachable_code)]
+    String::new()
+}
+
+/// The fields of /proc/cpuinfo that name the part, joined.
+pub fn cpuinfo_name(text: &str) -> String {
+    let mut fields = Vec::new();
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            if ["model name", "hardware", "cpu part", "cpu implementer"].contains(&k.trim().to_ascii_lowercase().as_str()) {
+                fields.push(v.trim().to_string());
+            }
+        }
+    }
+    fields.join(" ")
+}
+
+#[cfg(windows)]
+fn windows_cpu_name() -> Option<String> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (key, value) = (wide("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), wide("ProcessorNameString"));
+    let mut buf = [0u16; 256];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: the strings are NUL-terminated and `buf` holds `len` bytes.
+    let err = unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len)
+    };
+    if err != 0 {
+        return None;
+    }
+    let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    let s = String::from_utf16_lossy(&buf[..n]);
+    (!s.trim().is_empty()).then_some(s)
+}
+
 /// `shaders.detect_low_power_arm`: (is_low_power, reason).
 pub fn detect_low_power() -> (bool, &'static str) {
-    match std::env::var("FIO_ARM_MODE")
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    let forced = std::env::var("FIO_ARM_MODE").unwrap_or_default();
+    let arm = std::env::consts::ARCH.contains("arm") || std::env::consts::ARCH.contains("aarch");
+    low_power_rule(&forced, arm, cfg!(target_os = "macos"), &if arm { cpu_name() } else { String::new() })
+}
+
+/// The rule of `detect_low_power_arm`, from its inputs.
+pub fn low_power_rule(forced: &str, arm: bool, macos: bool, cpu: &str) -> (bool, &'static str) {
+    match forced.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => return (true, "forced by FIO_ARM_MODE"),
         "0" | "false" | "no" | "off" => return (false, "disabled by FIO_ARM_MODE"),
         _ => {}
     }
-    let arch = std::env::consts::ARCH;
-    if !(arch.contains("arm") || arch.contains("aarch")) {
+    if !arm {
         return (false, "x64/x86 processor detected");
     }
-    if cfg!(target_os = "macos") {
+    if macos {
         return (false, "Apple Silicon detected - desktop-class GPU");
+    }
+    let name = cpu.to_ascii_lowercase();
+    if FAST_ARM_MARKERS.iter().any(|m| name.contains(m)) {
+        return (false, "high-performance ARM detected - desktop-class GPU");
     }
     (true, "low-power ARM detected")
 }
@@ -1090,11 +1154,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.ini");
         std::fs::write(&p, PY).unwrap();
-        assert_eq!(Settings::load(&p).layout, ViewLayout::Tabbed);
+        assert_eq!(Settings::load(&p).layout, ViewLayout::Radiant);
         let mut s = Settings::load(&p);
-        s.layout = ViewLayout::ThreePanes;
+        s.layout = ViewLayout::Hammer;
         s.save().unwrap();
-        assert_eq!(Settings::load(&p).layout, ViewLayout::ThreePanes);
+        assert_eq!(Settings::load(&p).layout, ViewLayout::Hammer);
         assert!(std::fs::read_to_string(&p).unwrap().starts_with(PY));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1139,6 +1203,19 @@ mod tests {
     }
 
     #[test]
+    fn low_power_rule_as_python() {
+        assert_eq!(low_power_rule("", false, false, "").1, "x64/x86 processor detected");
+        assert_eq!(low_power_rule("", true, true, "").1, "Apple Silicon detected - desktop-class GPU");
+        // Windows on ARM: a Snapdragon X Elite is desktop-class.
+        assert_eq!(low_power_rule("", true, false, "Snapdragon(R) X Elite - X1E78100 - Qualcomm(R) Oryon(TM) CPU"), (false, "high-performance ARM detected - desktop-class GPU"));
+        assert_eq!(low_power_rule("", true, false, "Raspberry Pi 4 0xd08 0x41"), (true, "low-power ARM detected"));
+        assert_eq!(low_power_rule(" ON", false, false, ""), (true, "forced by FIO_ARM_MODE"));
+        assert_eq!(low_power_rule("0", true, false, ""), (false, "disabled by FIO_ARM_MODE"));
+        let info = "processor\t: 0\nmodel name\t: Neoverse-N1\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n";
+        assert_eq!(cpuinfo_name(info), "Neoverse-N1 0x41 0xd0c");
+    }
+
+    #[test]
     fn size_text_as_python() {
         assert_eq!(size_text(0), "0 B");
         assert_eq!(size_text(12 * 1024), "12 KB");
@@ -1156,7 +1233,7 @@ mod tests {
         form.set_checked(&f, true);
         form.set("Settings", "physics_mode", "off".into());
         form.tooltips = 3;
-        form.layout = ViewLayout::ThreePanes;
+        form.layout = ViewLayout::Hammer;
         let out = form.apply("[AssetBrowser]\nHideFiopakTextures = True\n");
         assert_eq!(
             get_ini(&out, "AssetBrowser", "hidefiopaktextures").as_deref(),
@@ -1176,8 +1253,11 @@ mod tests {
         );
         assert_eq!(
             get_ini(&out, "View", "layout_2d").as_deref(),
-            Some("three_panes")
+            Some("hammer")
         );
+        // Earlier spellings still read.
+        assert_eq!(ViewLayout::parse("three_panes"), Some(ViewLayout::Hammer));
+        assert_eq!(ViewLayout::parse(" Tabbed"), Some(ViewLayout::Radiant));
         // Out-of-range and unknown values fall back as Python's widgets do.
         let f2 = Form::load("[Editor]\nautosave_interval = 99\n[Display]\nui_scale = 33\n");
         assert_eq!(f2.get("Editor", "autosave_interval"), "60");

@@ -200,10 +200,10 @@ without embedding a developer machine's absolute checkout path.
 * Layout (File > Settings... > Layout: two thumbnail cards, click to choose;
   applied live and saved in the project's `settings.ini` as
   `[View] layout_2d = tabbed | three_panes`; `fio_app::settings`, 4 tests):
-  **More like Radiant** (tabbed, default, the Python editor's: the 3D view
+  **Radiant-inspired** (tabbed, default, the Python editor's: the 3D view
   beside the "2D Views" tabs Top (XZ) / Side (YZ) / Front (XY), styled as
   `right_tabs`, Ctrl+Tab cycles, the inspector under them at 600:300) or
-  **More like Hammer** (three panes: 3D, Top, Front, Side in a 2x2 grid,
+  **Hammer-inspired** (three panes: 3D, Top, Front, Side in a 2x2 grid,
   inspector in a side panel).
 * Drawing follows the Python editor's shape — a thin driver over dense tables —
   with the tables on the GPU (`fio_app::scene`, `gfx.rs`): the 3D triangles and,

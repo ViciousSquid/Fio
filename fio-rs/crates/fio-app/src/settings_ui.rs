@@ -2,7 +2,7 @@
 //! (`editor/SettingsWindow.py`): the same six tabs, group boxes, controls,
 //! keys and buttons, laid out as its Qt layouts lay them out, drawn with
 //! `qt`'s look-alike widgets. One addition, in the Editor tab: Layout
-//! ("More like Hammer" / "More like Radiant"). Values are edited in a
+//! ("Hammer-inspired" / "Radiant-inspired"). Values are edited in a
 //! `Form` and written to settings.ini only by OK or Apply & Restart.
 
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
@@ -494,14 +494,14 @@ impl App {
         for (r, layout, title, detail) in [
             (
                 hammer,
-                ViewLayout::ThreePanes,
-                "More like Hammer",
+                ViewLayout::Hammer,
+                "Hammer-inspired",
                 "Each 2D view in its own window",
             ),
             (
                 radiant,
-                ViewLayout::Tabbed,
-                "More like Radiant",
+                ViewLayout::Radiant,
+                "Radiant-inspired",
                 "One 2D view: Top, Side, Front tabs",
             ),
         ] {
@@ -604,7 +604,7 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
     let left = Rect::from_min_max(r.min, pos2(cx - gap, r.max.y));
     let right = Rect::from_min_max(pos2(cx + gap, r.min.y), r.max);
     match layout {
-        ViewLayout::ThreePanes => {
+        ViewLayout::Hammer => {
             // Docked: 3D and Top, each with its own title bar.
             for (i, w) in [left, right].into_iter().enumerate() {
                 p.rect_filled(
@@ -639,7 +639,7 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
                 StrokeKind::Outside,
             );
         }
-        ViewLayout::Tabbed => {
+        ViewLayout::Radiant => {
             p.rect_filled(left, 0.0, view3d);
             let tabs_h = 6.0;
             let split = right.min.y + right.height() * 2.0 / 3.0;

@@ -235,7 +235,7 @@ impl App {
             });
         // Three panes keep the inspector in a side panel; the tabbed layout
         // (the Python editor's) puts it under the 2D view.
-        if self.ui.settings.layout == ViewLayout::ThreePanes || playing {
+        if self.ui.settings.layout == ViewLayout::Hammer || playing {
             egui::Panel::right("inspector")
                 .default_size(280.0)
                 .show(ui, |ui| {
@@ -846,7 +846,7 @@ impl App {
         let gap = 2.0;
         let (cx, cy) = (full.center().x, full.center().y);
         match self.ui.settings.layout {
-            ViewLayout::ThreePanes => {
+            ViewLayout::Hammer => {
                 let quads = [
                     Rect::from_min_max(full.min, pos2(cx - gap, cy - gap)),
                     Rect::from_min_max(pos2(cx + gap, full.min.y), pos2(full.max.x, cy - gap)),
@@ -858,7 +858,7 @@ impl App {
                     self.view2d(ui, quads[v + 1], v);
                 }
             }
-            ViewLayout::Tabbed => {
+            ViewLayout::Radiant => {
                 // The Python editor: the 3D view beside the "2D Views" tabs
                 // (Top, Side, Front; one shown), the properties under them
                 // (3D : right column 1:1; 2D : properties 600:300).
