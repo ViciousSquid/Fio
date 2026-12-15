@@ -62,6 +62,9 @@ pub(crate) struct UiState {
     pub frame_ms: f64,
     /// Play: wall time of the last batch of ticks on the simulation thread.
     pub sim_ms: f64,
+    /// What the last frame cost the render thread (recording, submission
+    /// and the GPU wait), in ms.
+    pub render_ms: f64,
     /// When F11 last switched the renderer.
     pub renderer_cycled: Option<std::time::Instant>,
     pub dt: f32,
@@ -112,6 +115,7 @@ impl UiState {
             quit: false,
             frame_ms: 0.0,
             sim_ms: 0.0,
+            render_ms: 0.0,
             renderer_cycled: None,
             dt: 0.016,
             flying: false,
@@ -321,7 +325,7 @@ impl App {
             let now = std::time::Instant::now();
             if self.ui.renderer_cycled.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
                 self.ui.renderer_cycled = Some(now);
-                let next = self.gfx.as_ref().map(|g| g.renderer()).unwrap_or(self.ui.settings.renderer).next();
+                let next = self.renderer.next();
                 self.choose_renderer(next);
             }
         }
@@ -497,7 +501,7 @@ impl App {
             // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
             // renderer` and switched at once.
             ui.label("Renderer:");
-            let now = self.gfx.as_ref().map(|g| g.renderer()).unwrap_or(self.ui.settings.renderer);
+            let now = self.renderer;
             let mut pick = now;
             egui::ComboBox::from_id_salt("bar-renderer")
                 .selected_text(now.name())
@@ -523,9 +527,7 @@ impl App {
     /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
     /// (the bottom bar's box, F11; what Settings > Display shows).
     pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
-        if let Some(g) = self.gfx.as_mut() {
-            g.set_renderer(r);
-        }
+        self.set_renderer(r, None);
         match self.ui.settings.save_renderer(r) {
             Ok(()) => self.ui.status = format!("Renderer: {}", r.name()),
             Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),
@@ -833,6 +835,7 @@ impl App {
                     let rows = [
                         ("frame time (ms)", format!("{:.1}", self.ui.frame_ms)),
                         ("simulation (ms, own thread)", format!("{:.2}", self.ui.sim_ms)),
+                        ("render (ms, own thread)", format!("{:.2}", self.ui.render_ms)),
                         ("scene generation", self.scene.generation.to_string()),
                         ("objects filtered out", self.scene.filtered.len().to_string()),
                         (
@@ -890,8 +893,7 @@ impl App {
 
     fn view3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let ppp = ui.ctx().pixels_per_point();
-        let Some(g) = self.gfx.as_mut() else { return };
-        let tex = g.view_texture(0, (rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
+        let tex = self.view_texture(0, (rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let painter = ui.painter_at(rect);
         crate::qt::paint_view(&painter, tex, rect);
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
@@ -984,9 +986,9 @@ impl App {
         // The scene is drawn on the GPU from the scene's 2D pools (re-drawn
         // only when this camera or the scene changes); here only the image
         // and the gesture overlay.
-        if let Some(g) = self.gfx.as_mut() {
+        {
             let ppp = ui.ctx().pixels_per_point();
-            let tex = g.view_texture(
+            let tex = self.view_texture(
                 1 + idx,
                 (rect.width() * ppp).round() as u32,
                 (rect.height() * ppp).round() as u32,

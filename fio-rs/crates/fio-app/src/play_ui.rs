@@ -130,7 +130,7 @@ impl App {
     }
 
     fn grab_backdrop(&mut self) -> Option<egui::TextureHandle> {
-        let cap = self.gfx.as_ref()?.read_target(0)?;
+        let cap = self.gfx_home()?.read_target(0)?;
         let (rgba, w, h) =
             pause_menu::blurred_backdrop(&cap.rgba, cap.width, cap.height, pause_menu::BLUR_FACTOR);
         let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);

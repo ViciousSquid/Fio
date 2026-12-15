@@ -86,7 +86,7 @@ Dependency direction is strictly downward in the table above; no cycles.
      it is not.
   Where it stands is tracked in STATUS.md; the steps below are the order.
   Done: simulation thread for Play; worker pool; background texture
-  decode with logical texture ids. Next: renderer thread; the simulation
+  decode with logical texture ids; render thread. Next: the simulation
   thread owning the World in Edit (editor by commands); geometry, physics
   and AI stages on the pool.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz

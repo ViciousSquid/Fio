@@ -522,6 +522,30 @@ without embedding a developer machine's absolute checkout path.
 * Loading (textures, brushes, sprites) uses it; `fio_app::par` (threads
   spawned per call) is gone.
 
+## Render thread (`fio-app/src/render_thread.rs`) — 2026-12-15
+
+* Frames are recorded, submitted and presented on `fio-render`. The `Gfx`
+  moves there with the frame's jobs (views, egui primitives, texture
+  changes, target sizes) and comes back when the UI thread next needs the
+  GPU: after it has handled input, run the simulation hand-off, built and
+  tessellated the next egui frame. Pipelined one frame deep; nothing is
+  locked.
+* The UI no longer touches the renderer while it builds a frame: each view
+  target's egui texture id is made at start-up (`Gfx::view_ids`), the UI
+  records the size it wants, and the render thread resizes the target
+  before drawing. The bottom bar reads `App::renderer`; settings, F11,
+  resizes and the pause backdrop take the renderer home first
+  (`App::gfx_home`).
+* A panicking frame is caught there; the renderer comes back and the status
+  bar says so. `--frames`/`--screenshot` collect the last frame at once:
+  screenshots byte-identical to before (MonsterTest, conference_room);
+  `--play --walk --frames 90` ends at the same tick and position.
+* Measured (Xvfb, software GPU, ms per frame): recording a frame is
+  0.05–0.1; the UI thread's own work is 1.2 (editor) to 2.2 (Play); the
+  rest of its frame is waiting for the previous frame's GPU work, which on
+  this machine is the rasteriser itself (7 ms editor, 26 ms Play at
+  1280x800). Debug > work shows "render (ms, own thread)".
+
 ## Textures load in the background (`fio-app/src/textures.rs`) — 2026-12-15
 
 * Brushes and sprites name a **logical texture id**; `Textures::map[id]`

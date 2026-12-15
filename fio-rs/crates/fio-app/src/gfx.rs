@@ -1714,7 +1714,7 @@ impl Gfx {
         let segs = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let sprite_buf = buffer(&device, 32, wgpu::BufferUsages::VERTEX);
-        Self {
+        let mut g = Self {
             surface,
             device,
             queue,
@@ -1758,7 +1758,19 @@ impl Gfx {
             uploaded_last: 0,
             views_drawn_last: 0,
             adapter_info: adapter.get_info(),
+        };
+        // Every view target has its egui texture id from the start, so the
+        // UI can place a view without the renderer (on the render thread);
+        // the frame resizes the target to what the UI asked for.
+        for slot in 0..4 {
+            g.view_texture(slot, 1, 1);
         }
+        g
+    }
+
+    /// The egui texture of each view target (0: 3D; 1..=3: the 2D views).
+    pub fn view_ids(&self) -> [egui::TextureId; 4] {
+        std::array::from_fn(|i| self.targets[i].as_ref().expect("made in new").id)
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {

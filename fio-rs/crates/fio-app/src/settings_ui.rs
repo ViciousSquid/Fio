@@ -311,11 +311,8 @@ impl App {
                     if self.ui.settings.layout != layout_was {
                         self.layout_changed();
                     }
-                    if let Some(g) = self.gfx.as_mut() {
-                        // `apply_renderer_setting`, then the anisotropy.
-                        g.set_renderer(self.ui.settings.renderer);
-                        g.set_anisotropy(self.ui.settings.anisotropy);
-                    }
+                    // `apply_renderer_setting`, then the anisotropy.
+                    self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
                 }
                 Err(e) => self.ui.status = format!("Settings not saved: {e}"),
             }

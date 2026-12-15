@@ -27,6 +27,7 @@
 mod gfx;
 mod play_ui;
 mod qt;
+mod render_thread;
 mod settings_ui;
 mod ui;
 
@@ -101,7 +102,16 @@ pub(crate) struct App {
     mods: ModifiersState,
     last: Instant,
     window: Option<Arc<Window>>,
+    /// The renderer, here between frames; on the render thread (`render`)
+    /// while a frame is drawn. `gfx_home` takes it back.
     pub(crate) gfx: Option<Gfx>,
+    render: render_thread::RenderThread,
+    /// Each view target's egui texture (fixed for the run) and the size the
+    /// UI asked for this frame.
+    view_ids: [egui::TextureId; 4],
+    view_sizes: [Option<[u32; 2]>; 4],
+    /// The renderer the 3D view draws with (what the bottom bar shows).
+    pub(crate) renderer: fio_app::renderers::Renderer,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
 }
@@ -217,6 +227,43 @@ impl App {
     /// Take the World and session back from the simulation thread (waiting
     /// for its ticks if they are still running). Everything that reads or
     /// edits the World outside the frame's own hand-off calls this first.
+    /// Take the renderer back from the render thread (waiting for the frame
+    /// sent last, if it is still drawing) and return it. Called where the
+    /// GPU is needed outside the frame: uploads, resizes, settings, reads.
+    pub(crate) fn gfx_home(&mut self) -> Option<&mut Gfx> {
+        self.render_home();
+        self.gfx.as_mut()
+    }
+
+    fn render_home(&mut self) -> Option<gfx::Capture> {
+        let done = self.render.collect()?;
+        self.gfx = Some(done.gfx);
+        self.ui.render_ms = done.ms;
+        if let Some(msg) = done.panic {
+            eprintln!("fio-app: a render frame failed: {msg}");
+            self.ui.status = format!("A render frame failed: {msg}");
+        }
+        done.capture
+    }
+
+    /// The egui texture of view target `slot`, drawn at `w`x`h` pixels this
+    /// frame (the renderer sizes the target before it draws).
+    pub(crate) fn view_texture(&mut self, slot: usize, w: u32, h: u32) -> egui::TextureId {
+        self.view_sizes[slot] = Some([w.max(1), h.max(1)]);
+        self.view_ids[slot]
+    }
+
+    /// Switch the 3D view's renderer (and its anisotropy) at once.
+    pub(crate) fn set_renderer(&mut self, r: fio_app::renderers::Renderer, anisotropy: Option<u16>) {
+        self.renderer = r;
+        if let Some(g) = self.gfx_home() {
+            g.set_renderer(r);
+            if let Some(a) = anisotropy {
+                g.set_anisotropy(a);
+            }
+        }
+    }
+
     pub(crate) fn sim_home(&mut self) {
         let Some(done) = self.sim.collect() else { return };
         self.ed.world = done.world;
@@ -386,6 +433,7 @@ impl App {
             return;
         };
         if let Some((n, w, h)) = self.opts.bench {
+            self.render_home();
             self.sync_scene();
             self.run_bench(n, w, h);
             el.exit();
@@ -397,10 +445,6 @@ impl App {
         self.ui.frame_ms = elapsed * 1000.0;
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
-        }
-        if let Some(g) = self.gfx.as_mut() {
-            self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
-            self.ui.views_drawn = g.views_drawn_last;
         }
         // Play (the pause menu stops the world and banks none of its time)
         // publishes inside `play_frame`; the editor syncs here.
@@ -429,18 +473,22 @@ impl App {
         }
         if self.ui.quit {
             self.sim_home();
+            self.render_home();
             self.save_layout();
             textures.clear();
             el.exit();
             return;
         }
+        let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
+        // Everything up to here ran while the render thread drew the last
+        // frame; the renderer comes back now, for this frame's uploads.
+        self.render_home();
         // Edits made by this frame's UI reach the GPU in the same frame.
         self.sync_scene();
         let cam = match self.play_cam.filter(|_| self.playing()) {
             Some(c) => c,
             None => self.cam,
         };
-        let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
         self.frames += 1;
         let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
         let mut views = std::mem::take(&mut self.ui.jobs);
@@ -448,16 +496,24 @@ impl App {
             views.push(ViewJob::D3(cam));
         }
         let generation = self.scene.generation;
-        let capture = self.gfx.as_mut().and_then(|g| {
-            g.frame(
-                &views,
+        let mut capture = None;
+        if let Some(mut g) = self.gfx.take() {
+            self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
+            self.ui.views_drawn = g.views_drawn_last;
+            let frame = render_thread::FrameJob {
+                views,
+                sizes: std::mem::take(&mut self.view_sizes),
                 generation,
-                &jobs,
-                std::mem::take(&mut textures),
-                full.pixels_per_point,
-                last,
-            )
-        });
+                prims: jobs,
+                textures: std::mem::take(&mut textures),
+                ppp: full.pixels_per_point,
+                capture: last,
+            };
+            self.render.send(g, frame);
+            if last {
+                capture = self.render_home();
+            }
+        }
         textures.clear(); // no-op unless there was no renderer
         if last {
             if let Some(c) = &capture {
@@ -514,6 +570,8 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_anisotropy(self.ui.settings.anisotropy);
+        self.renderer = gfx.renderer();
+        self.view_ids = gfx.view_ids();
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
             self.egui_ctx.clone(),
@@ -598,7 +656,7 @@ impl ApplicationHandler for App {
                 window.request_redraw();
             }
             WindowEvent::Resized(s) => {
-                if let Some(g) = self.gfx.as_mut() {
+                if let Some(g) = self.gfx_home() {
                     g.resize(s.width, s.height);
                 }
                 window.request_redraw();
@@ -881,6 +939,10 @@ fn main() {
         last: Instant::now(),
         window: None,
         gfx: None,
+        render: render_thread::RenderThread::new(),
+        view_ids: [egui::TextureId::default(); 4],
+        view_sizes: [None; 4],
+        renderer: fio_app::renderers::Renderer::Classic,
         egui_ctx,
         egui_state: None,
     };
