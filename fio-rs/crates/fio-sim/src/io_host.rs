@@ -106,6 +106,8 @@ pub struct GameState {
     /// A portal's target changed (`SetTarget`): the portal runtime
     /// resolves its pairs again before its next update.
     pub portal_relink: bool,
+    /// Gravity volumes' live state (`logic.gravity_runtime`).
+    pub gravity: fio_physics::GravityVolumes,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 

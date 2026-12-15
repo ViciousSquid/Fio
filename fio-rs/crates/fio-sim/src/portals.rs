@@ -904,6 +904,7 @@ impl Portals {
             let ex = Extras {
                 holes: &self.holes,
                 meshes,
+                frame: None,
             };
             if !hole.touches(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
                 || Player::box_fits(scene, &ex, lo, hi)
@@ -922,6 +923,13 @@ impl Portals {
                 self.prev_player_pos = None;
             }
         }
+        &self.holes
+    }
+
+    /// The holes the portals cut this tick (what the latest
+    /// [`release_player_from_closed_holes`](Self::release_player_from_closed_holes)
+    /// answered).
+    pub fn holes(&self) -> &[PortalHole] {
         &self.holes
     }
 
@@ -1082,6 +1090,7 @@ impl Portals {
         let ex = Extras {
             holes: &self.holes,
             meshes,
+            frame: None,
         };
         let fits = |c: P3| {
             Player::box_fits(

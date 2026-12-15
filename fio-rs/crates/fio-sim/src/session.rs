@@ -22,7 +22,10 @@ use crate::publish::Frame;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
-use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
+use fio_physics::gravity_frame;
+use fio_physics::gravity_volumes::AFFECTS_PLAYER;
+use fio_physics::rules::SV_GRAVITY;
+use fio_physics::{GravityState, MoveInput, Player, Scene, SpatialGrid, Still};
 use fio_world::{Handle, Mode, World};
 
 pub const TICK_HZ: f64 = 60.0;
@@ -378,6 +381,9 @@ impl PlaySession {
             gui_views: Default::default(),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
+        // The volumes the grid filed, live from here on: spawn I/O (below)
+        // finds them playing (`gravity_runtime.sync(spatial_grid)`).
+        s.gameplay.state.gravity.sync(&s.grid, world, &s.solver);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
         // idempotent, so running it as Play starts gives the loaded state.
         crate::portals::normalize_portal_groups(world);
@@ -510,7 +516,7 @@ impl PlaySession {
 
     /// The player's input and movement (`update_primary`); `head` also runs
     /// the Rotate animations, for the callers that have no tick head.
-    fn player_phase(&mut self, world: &World, head: bool) {
+    fn player_phase(&mut self, world: &mut World, head: bool) {
         let input = self.input.consume_tick();
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
@@ -538,6 +544,44 @@ impl PlaySession {
         if head {
             self.rotations.update(world, TICK_DT);
         }
+        {
+            let scene = Scene {
+                world,
+                grid: Some(&self.grid),
+                movers: &self.movers,
+                doors: &self.doors,
+                runtime: &self.gameplay.state.movers,
+                terrain: self.terrain.as_ref().map(|t| t as _),
+                solver: &self.solver,
+                gravity: None,
+                zero_g: false,
+            };
+            self.portals.update_parented(&scene);
+            self.portals.release_player_from_closed_holes(
+                world,
+                &mut self.player,
+                &scene,
+                Some(&self.meshes),
+            );
+        }
+        // `_update_player`: the player's own path where no gravity volume
+        // pulls it (as always), else the framed one (`_update_in_gravity`).
+        let volumes = &self.gameplay.state.gravity;
+        let framed = (volumes.active && volumes.affects & AFFECTS_PLAYER != 0)
+            || gravity_frame::has_view_basis(&self.player);
+        let state = if !framed {
+            None
+        } else if !volumes.active {
+            Some(GravityState::WORLD)
+        } else {
+            let p = self.player.pos;
+            let at = [p.x as f64, p.y as f64, p.z as f64];
+            let (state, left, entered) = self.gameplay.state.gravity.player_gravity(&self.grid, at, TICK_DT);
+            if left.is_some() || entered.is_some() {
+                self.gameplay.gravity_player_outputs(parts!(self, world), left, entered);
+            }
+            Some(state)
+        };
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -549,19 +593,23 @@ impl PlaySession {
             gravity: None,
             zero_g: false,
         };
-        self.portals.update_parented(&scene);
-        let holes = self.portals.release_player_from_closed_holes(
-            world,
-            &mut self.player,
-            &scene,
-            Some(&self.meshes),
-        );
         let extras = fio_physics::Extras {
-            holes,
+            holes: self.portals.holes(),
             meshes: Some(&self.meshes),
+            frame: None,
         };
-        self.player
-            .update_with(TICK_DT, held.to_move(), &scene, &extras);
+        match state {
+            None => self.player.update_with(TICK_DT, held.to_move(), &scene, &extras),
+            Some(state) => gravity_frame::step_player_with(
+                &mut self.player,
+                &state,
+                TICK_DT,
+                -SV_GRAVITY,
+                held.to_move(),
+                &scene,
+                &extras,
+            ),
+        }
         self.ticks += 1;
         self.clock += TICK_DT;
     }
@@ -582,7 +630,7 @@ impl PlaySession {
         self.gameplay.head(parts!(self, world));
         self.rotations.update(world, TICK_DT);
         // The I/O system's delayed events, the logic timers, light fades.
-        let free = self.gameplay.timers(parts!(self, world));
+        let free = self.gameplay.timers(parts!(self, world), &self.grid);
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);

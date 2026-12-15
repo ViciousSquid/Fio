@@ -79,7 +79,9 @@ impl Player {
             .iter()
             .filter_map(|&h| Self::collider_of(scene, h))
             .collect();
-        let g = Self::gather(&colliders, &moving, scene, ex);
+        // World space: the portal's box is a world box.
+        let world = Extras { frame: None, ..*ex };
+        let g = Self::gather(&colliders, &moving, scene, &world, &mut Default::default());
         let skin = SAFE_EXIT_SKIN;
         for c in &g.aabb {
             let b = &c.aabb;

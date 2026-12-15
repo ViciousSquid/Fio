@@ -805,6 +805,19 @@ impl SpatialGrid {
         }
         self.gravity_index.cell(cell_of_point(x, z, self.cell_size)).iter().map(|&i| self.gravity_handles[i as usize]).collect()
     }
+    /// `grid.gravity_volumes`: every gravity volume filed, in filing order.
+    pub fn gravity_volumes(&self) -> &[Handle] {
+        &self.gravity_handles
+    }
+    /// [`gravity_volumes_at`](Self::gravity_volumes_at) without a list: the
+    /// point's bucket as indices into [`gravity_volumes`](Self::gravity_volumes).
+    #[inline]
+    pub fn gravity_bucket_at(&self, x: f64, z: f64) -> &[u32] {
+        if self.gravity_index.cells.is_empty() {
+            return &[];
+        }
+        self.gravity_index.cell(cell_of_point(x, z, self.cell_size))
+    }
     /// `gravity_volume_cells()`.
     pub fn gravity_volume_cells(&self) -> HashMap<Cell, Vec<Handle>> {
         self.gravity_index
