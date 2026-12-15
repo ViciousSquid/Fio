@@ -83,7 +83,7 @@ pub fn classic_anisotropy(setting: u16) -> u16 {
     (if setting == 0 { 2 } else { setting }).min(4)
 }
 
-/// HD_High's (`ResourcesMixin.ANISOTROPY_DEFAULT` 8, `_CEILING` 16).
+/// Advanced's (`ResourcesMixin.ANISOTROPY_DEFAULT` 8, `_CEILING` 16).
 pub fn hd_anisotropy(setting: u16) -> u16 {
     (if setting == 0 { 8 } else { setting }).min(16)
 }
@@ -768,7 +768,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     key: "anisotropy",
                     default: "0",
                     options: &[
-                        ("0", "Default (Classic 2x, HD_High 8x)"),
+                        ("0", "Default (Classic 2x, Advanced 8x)"),
                         ("2", "2x"),
                         ("4", "4x"),
                         ("8", "8x"),
@@ -827,7 +827,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     default: "Classic",
                     options: &[
                         ("Classic", "Classic (Forward renderer, low-power targets)"),
-                        ("HD_High", "HD_High (Forward+ with advanced lighting)"),
+                        ("Advanced", "Advanced (Forward+ with advanced lighting)"),
                     ],
                 }],
             ),

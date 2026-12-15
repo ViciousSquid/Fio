@@ -1,0 +1,145 @@
+//! The 3D view's scene passes: everything drawn besides the world's
+//! surfaces, one feature to a file (`passes/*.rs`).
+//!
+//! A pass is a [`ScenePass`]. The renderer (`gfx.rs`) owns the list
+//! ([`all`]); each frame it
+//!
+//! 1. hands every pass the scene to take what changed from ([`ScenePass::sync`]);
+//!    a pass uploads only what moved, so an idle frame uploads nothing;
+//! 2. folds every pass's [`ScenePass::key`] into the 3D view's redraw key:
+//!    a view is drawn again only when something it shows changed;
+//! 3. for a view it draws, lets each pass render offscreen first
+//!    ([`ScenePass::prepare`]: shadow maps, portal views);
+//! 4. calls [`ScenePass::draw`] at each [`Stage`] of the view's pass, in
+//!    Python's draw order (`renderer/forward/renderer.py::render_scene`;
+//!    Advanced's is the same outline), passes of one stage in list order.
+//!
+//! Both renderers draw through the same passes: a pass draws Classic into
+//! the scene target and Advanced into the HDR target (`View::hd`), building
+//! one pipeline per target format ([`Build`]).
+
+use fio_app::scene::Scene;
+
+use crate::gfx::Camera;
+
+mod sprites;
+
+/// Where in the 3D view's pass a pass draws, in draw order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stage {
+    /// After the world's opaque surfaces: terrain, glow brushes, models.
+    Opaque,
+    /// The sky and backgrounds, behind what the opaque passes left uncovered
+    /// (`_draw_background_image(behind=True)`).
+    Sky,
+    /// On the opaque world, before the sprites: decals, effects.
+    Decals,
+    /// The sprites, back to front (`draw_sprites`).
+    Sprites,
+    /// After the sprites: transparent brushes, water, glass, fog volumes.
+    Translucent,
+    /// Over everything, after the GUI screens: editor overlays.
+    Overlay,
+}
+
+/// What a pass builds its pipelines from (once, at start).
+#[allow(dead_code)] // `queue`: for passes that upload at start (models, sky images).
+pub struct Build<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    /// The 3D view's bind group layouts: 0 the view's uniform (`U`), 1 the
+    /// brush texture array (`texel`), 2 the lights and their grid.
+    pub groups: [&'a wgpu::BindGroupLayout; 3],
+    /// The 3D shader's WGSL (`U`, `texel`, `fio_light`, fog, the HD
+    /// helpers): a pass's module is this plus its own entry points.
+    pub prelude: &'a str,
+    /// Classic's target, Advanced's, and the depth buffer's.
+    pub scene_format: wgpu::TextureFormat,
+    pub hdr_format: wgpu::TextureFormat,
+    pub depth_format: wgpu::TextureFormat,
+}
+
+impl Build<'_> {
+    /// The pass's shader module: the prelude and `wgsl`.
+    pub fn module(&self, label: &str, wgsl: &str) -> wgpu::ShaderModule {
+        self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
+        })
+    }
+
+    /// A pipeline layout of the view's three groups and the pass's own.
+    pub fn layout(&self, label: &str, own: &[&wgpu::BindGroupLayout]) -> wgpu::PipelineLayout {
+        let mut groups: Vec<Option<&wgpu::BindGroupLayout>> = self.groups.iter().map(|g| Some(*g)).collect();
+        groups.extend(own.iter().map(|g| Some(*g)));
+        self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &groups,
+            immediate_size: 0,
+        })
+    }
+
+    /// The depth state of an opaque pass (tests and writes) or a blended one
+    /// (tests only).
+    pub fn depth(&self, write: bool) -> wgpu::DepthStencilState {
+        wgpu::DepthStencilState {
+            format: self.depth_format,
+            depth_write_enabled: Some(write),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }
+    }
+}
+
+/// What a pass takes its data from each frame.
+pub struct Sync<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub scene: &'a mut Scene,
+    /// Bytes uploaded this frame (the status bar's count): add yours.
+    pub uploaded: usize,
+}
+
+/// One view a pass draws into.
+#[allow(dead_code)] // `cam`, `size`, `groups`: for the offscreen passes (shadows, portals).
+pub struct View<'a> {
+    /// Advanced (the HDR target) or Classic (the scene target).
+    pub hd: bool,
+    pub cam: &'a Camera,
+    /// The target's size in pixels.
+    pub size: [u32; 2],
+    /// The view's bind groups 0..2 (as [`Build::groups`]).
+    pub groups: [&'a wgpu::BindGroup; 3],
+}
+
+/// One feature of the 3D view.
+pub trait ScenePass: Send {
+    /// For the profiler and logs.
+    fn name(&self) -> &'static str;
+
+    /// Take what changed from the scene and upload it. Called every frame:
+    /// compare versions, and do nothing when nothing moved.
+    fn sync(&mut self, s: &mut Sync<'_>);
+
+    /// What this pass's pixels depend on beyond the camera, the target and
+    /// the scene's lights and look (already in the view's key): a version
+    /// that moves whenever what it draws changes.
+    fn key(&self) -> u64;
+
+    /// Offscreen work before the view's pass, for a view that is drawn.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>) {}
+
+    /// The stages it draws at.
+    fn stages(&self) -> &'static [Stage];
+
+    /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
+    /// that binds its own groups from 3 up leaves 0..2 as they are.
+    fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
+}
+
+/// Every pass, in draw order within each stage. A new feature adds its
+/// constructor here.
+pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
+    vec![Box::new(sprites::Sprites::new(b))]
+}

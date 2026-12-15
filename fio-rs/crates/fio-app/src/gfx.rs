@@ -37,7 +37,7 @@ const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SHADER: &str = r#"
 struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32>,
            grid0: vec4<f32>, grid1: vec4<f32>,
-           // HD_High: x base exposure, y 1 / it, z what a reflection finds
+           // Advanced: x base exposure, y 1 / it, z what a reflection finds
            // indoors, w default roughness; then the fog in scene light
            // (linear) and the default metalness.
            hd: vec4<f32>, hd_fog: vec4<f32>,
@@ -56,7 +56,7 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 @group(1) @binding(9) var<storage, read> tex_map: array<u32>;
 // Six rows a light (`gpu_light_row`): the four of `scene::LightRow`, then
 // derived once when the lights change: the box's half size floored at 1
-// and the radius squared; HD_High's radiance factor and whether it is
+// and the radius squared; Advanced's radiance factor and whether it is
 // constant (a volume's level is: it is lit from a point 0.001 away).
 struct Lights { l: array<vec4<f32>, 768> };
 @group(2) @binding(0) var<uniform> lights: Lights;
@@ -174,7 +174,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
     }
     return vec4<f32>(mix(r, u.fog_col.rgb, f), t.a);
 }
-// ---- HD_High (engine/renderer/hd_high/surface.py, hdr.py) ----
+// ---- Advanced (engine/renderer/hd_high/surface.py, hdr.py) ----
 // The physically shaded frame: written gamma-encoded and unclamped into a
 // floating-point target, tone-mapped by the compose pass (POST_SHADER).
 const POINT_LIGHT_GAIN: f32 = 3.0;
@@ -348,67 +348,6 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     // pow calls are left out (the same picture, to rounding).
     return vec4<f32>(max(result, vec3<f32>(0.0)), 1.0);
 }
-// The sprite pass (`sprite.vert` / `sprite.frag`, instanced): a quad about
-// the row's centre, sized by its `sprite_size`, facing the camera or
-// turned to its fixed yaw (or stood along another up: a monster in a
-// gravity volume, -20001 - k). Python flips images for GL (v up); these
-// are stored top row first, so v runs down. Texels under 0.1 alpha are
-// discarded; the rest are fogged and blended at the row's opacity.
-struct SO {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-    @location(1) @interpolate(flat) tex_id: u32,
-    @location(2) wp: vec3<f32>,
-    @location(3) @interpolate(flat) alpha: f32,
-};
-@vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
-                     @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32) -> SO {
-    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
-    var right = u.right.xyz;
-    var up = u.up.xyz;
-    if (yaw > -9999.0) {
-        right = vec3<f32>(cos(yaw), 0.0, -sin(yaw));
-        up = vec3<f32>(0.0, 1.0, 0.0);
-    }
-    if (yaw < -20000.5) {
-        let k = -20001.0 - yaw;
-        var local_up = vec3<f32>(-1.0, 0.0, 0.0);
-        if (k < 0.5) { local_up = vec3<f32>(0.0, 1.0, 0.0); }
-        else if (k < 1.5) { local_up = vec3<f32>(0.0, -1.0, 0.0); }
-        else if (k < 2.5) { local_up = vec3<f32>(0.0, 0.0, 1.0); }
-        else if (k < 3.5) { local_up = vec3<f32>(0.0, 0.0, -1.0); }
-        else if (k < 4.5) { local_up = vec3<f32>(1.0, 0.0, 0.0); }
-        let back = cross(u.right.xyz, u.up.xyz);
-        let upright = local_up - back * dot(local_up, back);
-        if (dot(upright, upright) > 1e-4) {
-            up = normalize(upright);
-            right = normalize(cross(up, back));
-        }
-    }
-    let wp = c + right * a.x * size.x + up * a.y * size.y;
-    var o: SO;
-    o.pos = u.vp * vec4<f32>(wp, 1.0);
-    o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
-    o.tex_id = tex_map[tex];
-    o.wp = wp;
-    o.alpha = alpha;
-    return o;
-}
-fn sprite_texel(i: SO) -> vec4<f32> {
-    let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));
-    if (t.a < 0.1) { discard; }
-    return t;
-}
-@fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_texel(i);
-    return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a * i.alpha);
-}
-// HD_High: the sprite's display colour as scene light (the HDR target
-// holds linear light), fogged with the scene-light fog.
-@fragment fn sprite_fs_hd(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_texel(i);
-    return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
-}
 "#;
 
 
@@ -426,7 +365,7 @@ const TINT_SHADER: &str = r#"
 }
 "#;
 
-/// HD_High's finish (`postfx.py`): COMPOSE_FRAG (exposure, the tone curve,
+/// Advanced's finish (`postfx.py`): COMPOSE_FRAG (exposure, the tone curve,
 /// contrast, saturation, vignette, grain; luma in alpha) into a display
 /// target, then FXAA_FRAG into the view.
 const POST_SHADER: &str = r#"
@@ -509,7 +448,7 @@ fn shader_3d(subgroups: bool) -> String {
 
 /// A light's six shader rows: its four table rows, then what the shaders
 /// would otherwise derive per fragment: the box half size floored at 1 and
-/// the radius squared (as the shader would round them); HD_High's decoded
+/// the radius squared (as the shader would round them); Advanced's decoded
 /// colour times POINT_LIGHT_GAIN, and for a volume also its constant level
 /// `(intensity * (1 - 0.001 / radius)^2)^2.2` (it is lit from 0.001 away).
 pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
@@ -783,12 +722,12 @@ struct Target {
     id: egui::TextureId,
     /// What the target holds (a hash of camera, size and scene generation).
     drawn: Option<u64>,
-    /// HD_High's frame targets for this view (3D only, made on its first
+    /// Advanced's frame targets for this view (3D only, made on its first
     /// HD frame at this size).
     hd: Option<HdTarget>,
 }
 
-/// HD_High's frame (`postfx.py`): the floating-point scene, the display
+/// Advanced's frame (`postfx.py`): the floating-point scene, the display
 /// picture the compose pass writes, and the passes' bind groups.
 struct HdTarget {
     hdr: wgpu::TextureView,
@@ -797,7 +736,7 @@ struct HdTarget {
     fxaa: wgpu::BindGroup,
 }
 
-/// HD_High's full-screen passes and what they share.
+/// Advanced's full-screen passes and what they share.
 struct Post {
     layout: wgpu::BindGroupLayout,
     compose: wgpu::RenderPipeline,
@@ -1026,21 +965,16 @@ pub struct Gfx {
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
     pipeline: wgpu::RenderPipeline,
-    /// HD_High: its surface pipeline and its finishing passes.
+    /// Advanced: its surface pipeline and its finishing passes.
     pipeline_hd: wgpu::RenderPipeline,
-    /// The sprite pass (Classic, HD_High) and its instances.
-    sprite_pipe: wgpu::RenderPipeline,
-    sprite_pipe_hd: wgpu::RenderPipeline,
-    sprite_buf: wgpu::Buffer,
-    sprite_count: u32,
-    /// `scene.sprites.version` uploaded.
-    sprite_seen: Option<u64>,
     /// The GUI screens' pass (gui_gfx.rs).
     gui: crate::gui_gfx::GuiPass,
+    /// The scene passes (passes.rs), in draw order within each stage.
+    passes: Vec<Box<dyn crate::passes::ScenePass>>,
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
-    /// HD_High's exposure: the base (`hd_graphics.base_exposure`, indoor,
+    /// Advanced's exposure: the base (`hd_graphics.base_exposure`, indoor,
     /// worked out when the lights change) times `2 ** EV` of the look.
     hd_exposure: f64,
     hd_base_exposure: f64,
@@ -1620,7 +1554,7 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        // HD_High's surfaces: the same vertices, into the HDR target.
+        // Advanced's surfaces: the same vertices, into the HDR target.
         let pipeline_hd = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map hd"),
             layout: Some(&layout3d),
@@ -1652,47 +1586,6 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        // The sprite pass: one instanced strip, back to front, blended,
-        // depth-tested without depth writes (`draw_sprites_instanced`).
-        let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32];
-        let sprite_pipe_for = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("sprites"),
-                layout: Some(&layout3d),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("sprite_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &sprite_attrs,
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let sprite_pipe = sprite_pipe_for("sprite_fs", SCENE_FORMAT);
         let tint_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
@@ -1745,7 +1638,6 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        let sprite_pipe_hd = sprite_pipe_for("sprite_fs_hd", HDR_FORMAT);
         let gui = crate::gui_gfx::GuiPass::new(
             &device,
             &shader,
@@ -1754,6 +1646,17 @@ impl Gfx {
             HDR_FORMAT,
             DEPTH_FORMAT,
         );
+        // The scene passes (passes.rs), built on the same groups and prelude.
+        let prelude = shader_3d(subgroups);
+        let passes = crate::passes::all(&crate::passes::Build {
+            device: &device,
+            queue: &queue,
+            groups: [&bgl, &tex_layout, &light_layout],
+            prelude: &prelude,
+            scene_format: SCENE_FORMAT,
+            hdr_format: HDR_FORMAT,
+            depth_format: DEPTH_FORMAT,
+        });
         let post = Post::new(&device, &queue);
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
@@ -1819,8 +1722,8 @@ impl Gfx {
         let fills = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let segs = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
-        let sprite_buf = buffer(&device, 32, wgpu::BufferUsages::VERTEX);
         let mut g = Self {
+            passes,
             surface,
             device,
             queue,
@@ -1828,11 +1731,6 @@ impl Gfx {
             egui,
             pipeline,
             pipeline_hd,
-            sprite_pipe,
-            sprite_pipe_hd,
-            sprite_buf,
-            sprite_count: 0,
-            sprite_seen: None,
             gui,
             post,
             renderer: Default::default(),
@@ -1924,7 +1822,7 @@ impl Gfx {
             self.lights_seen = Some(scene.lights_version);
             let packed: Vec<f32> = scene.lights.iter().flatten().take(MAX_LIGHTS).flatten().copied().collect();
             self.light_count = packed.len() / 16;
-            // HD_High's indoor exposure, from every lamp of the map
+            // Advanced's indoor exposure, from every lamp of the map
             // (`_env_lamps`: the light table's slots) and its ambient.
             let lamps = scene.lights.iter().flatten().map(|r| {
                 let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
@@ -1957,25 +1855,17 @@ impl Gfx {
                 n += rows.len() * 4;
             }
         }
-        // The sprite instances, when they changed (an edit, or the eye
-        // moved and the back-to-front order with it).
-        if self.sprite_seen != Some(scene.sprites.version) {
-            self.sprite_seen = Some(scene.sprites.version);
-            let data: &[u8] = bytemuck::cast_slice(&scene.sprites.instances);
-            if data.len() as u64 > self.sprite_buf.size() {
-                self.sprite_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::VERTEX);
-            }
-            if !data.is_empty() {
-                q.write_buffer(&self.sprite_buf, 0, data);
-            }
-            self.sprite_count = scene.sprites.instances.len() as u32;
-            n += data.len();
-        }
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
             n += self.segs[v].sync(d, q, &mut p.segs[v]);
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, uploaded: 0 };
+        for pass in &mut self.passes {
+            fio_prof::scope!(pass.name());
+            pass.sync(&mut s);
+        }
+        n += s.uploaded;
         self.uploaded_last += n;
     }
 
@@ -2034,7 +1924,7 @@ impl Gfx {
         self.anisotropy_setting = setting;
         let a = match self.renderer {
             fio_app::renderers::Renderer::Classic => fio_app::settings::classic_anisotropy(setting),
-            fio_app::renderers::Renderer::HdHigh => fio_app::settings::hd_anisotropy(setting),
+            fio_app::renderers::Renderer::Advanced => fio_app::settings::hd_anisotropy(setting),
         };
         let t = &mut self.textures;
         if t.anisotropy != a {
@@ -2054,7 +1944,7 @@ impl Gfx {
     pub fn set_renderer(&mut self, r: fio_app::renderers::Renderer) {
         if self.renderer != r {
             self.renderer = r;
-            // Each renderer's own anisotropy (Classic 2x..4x, HD_High 8x..16x).
+            // Each renderer's own anisotropy (Classic 2x..4x, Advanced 8x..16x).
             self.set_anisotropy(self.anisotropy_setting);
         }
     }
@@ -2158,7 +2048,10 @@ impl Gfx {
             (generation, t.size, self.lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
-                    (self.sprite_seen, self.textures.map_seen, self.gui.version).hash(&mut h);
+                    (self.textures.map_seen, self.gui.version).hash(&mut h);
+                    for p in &self.passes {
+                        p.key().hash(&mut h);
+                    }
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let fu = self.fog;
                     let mut u = cam.view_proj(aspect, fu.far).to_vec();
@@ -2168,7 +2061,7 @@ impl Gfx {
                     u.extend([r, g, b, self.light_count as f32]);
                     u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], if self.playing { 1.0 } else { 0.0 }]);
                     u.extend(self.grid_params);
-                    // HD_High: the exposure, what an indoor reflection finds,
+                    // Advanced: the exposure, what an indoor reflection finds,
                     // the defaults of a surface without a material map, and
                     // the fog colour as scene light.
                     let e = self.hd_exposure;
@@ -2178,7 +2071,7 @@ impl Gfx {
                     let (_, right, up) = cam.basis();
                     u.extend([right[0], right[1], right[2], 0.0]);
                     u.extend([up[0], up[1], up[2], 0.0]);
-                    let clear = if self.renderer == fio_app::renderers::Renderer::HdHigh {
+                    let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
                         // The clear colour is a display colour too, held as
                         // linear light like the rest of the HDR frame.
                         let c = fog.map(|v| v.max(0.0));
@@ -2231,7 +2124,7 @@ impl Gfx {
                     self.cull.record(&self.queue, enc, &vp);
                 }
             }
-            let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::HdHigh;
+            let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
             if hd {
                 let t = self.targets[slot].as_mut().expect("target");
                 if t.hd.is_none() {
@@ -2248,6 +2141,19 @@ impl Gfx {
                     1.0 / t.size[0] as f32, 1.0 / t.size[1] as f32, 1.0, 0.0,
                 ];
                 self.queue.write_buffer(&self.post.ubuf, 0, bytes(&p));
+            }
+            if let ViewJob::D3(cam) = job {
+                let size = self.targets[slot].as_ref().expect("target").size;
+                let view = crate::passes::View {
+                    hd,
+                    cam,
+                    size,
+                    groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                };
+                for p in &mut self.passes {
+                    fio_prof::scope!(p.name());
+                    p.prepare(enc, &view);
+                }
             }
             let t = self.targets[slot].as_ref().expect("target");
             let colour_view = match (&t.hd, hd) {
@@ -2281,24 +2187,38 @@ impl Gfx {
             });
             pass.set_bind_group(0, &self.binds[slot], &[]);
             match job {
-                ViewJob::D3(_) => {
+                ViewJob::D3(cam) => {
+                    use crate::passes::Stage;
+                    let view = crate::passes::View {
+                        hd,
+                        cam,
+                        size: t.size,
+                        groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                    };
+                    let passes = &self.passes;
+                    let stage = |pass: &mut wgpu::RenderPass<'_>, stage: Stage| {
+                        for p in passes.iter().filter(|p| p.stages().contains(&stage)) {
+                            p.draw(stage, pass, &view);
+                        }
+                    };
+                    // Groups 1 and 2 for every pass of the view, the world's
+                    // surfaces or not.
+                    pass.set_bind_group(1, &self.textures.bind, &[]);
+                    pass.set_bind_group(2, &self.light_bind, &[]);
                     if self.tris.len > 0 {
                         pass.set_pipeline(if hd { &self.pipeline_hd } else { &self.pipeline });
-                        pass.set_bind_group(1, &self.textures.bind, &[]);
-                        pass.set_bind_group(2, &self.light_bind, &[]);
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         // The chunks the culling pass kept, in pool order.
                         pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
                     }
-                    // Sprites after the opaque world (no water or glass
-                    // passes yet: `draw_sprites`' place).
-                    if self.sprite_count > 0 {
-                        pass.set_pipeline(if hd { &self.sprite_pipe_hd } else { &self.sprite_pipe });
-                        pass.set_bind_group(1, &self.textures.bind, &[]);
-                        pass.set_bind_group(2, &self.light_bind, &[]);
-                        pass.set_vertex_buffer(0, self.sprite_buf.slice(..));
-                        pass.draw(0..4, 0..self.sprite_count);
-                    }
+                    // Python's order (`render_scene`): the opaque passes, the
+                    // sky behind them, decals and effects, the sprites, then
+                    // what is seen through.
+                    stage(&mut pass, Stage::Opaque);
+                    stage(&mut pass, Stage::Sky);
+                    stage(&mut pass, Stage::Decals);
+                    stage(&mut pass, Stage::Sprites);
+                    stage(&mut pass, Stage::Translucent);
                     // Classic's grade of the sky cycle's moment, after the
                     // scene (`_draw_classic_tint`, Forward only); nothing is
                     // drawn without one.
@@ -2309,6 +2229,7 @@ impl Gfx {
                     }
                     // The GUI screens over the scene (`_draw_gui_surfaces`).
                     self.gui.draw(&mut pass, hd, &self.textures.bind, &self.light_bind);
+                    stage(&mut pass, Stage::Overlay);
                 }
                 ViewJob::D2 { pool, u, .. } => {
                     if u.grid > 0.0 {

@@ -221,7 +221,7 @@ fn the_gui_pass_draws_a_screen_with_its_hover_and_cursor() {
     assert!((lit[2] - want).abs() < 0.03 && lit[0] > 0.15, "{lit:?} want blue {want}");
     let dot = at(&px, 128, 128);
     assert!(dot[0] > 0.95 && dot[1] > 0.95 && dot[2] > 0.95, "{dot:?}");
-    // HD_High: the same screen, as scene light (blue the strongest).
+    // Advanced: the same screen, as scene light (blue the strongest).
     let hd = draw(&s, true);
     let c = at(&hd, 80, 80);
     assert!(c[2] > c[0] && c[2] > 0.0, "{c:?}");

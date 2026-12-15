@@ -163,10 +163,13 @@ impl Bound<'_> {
         let Field::Choice { options, .. } = *field(section, key) else {
             unreachable!()
         };
-        let mut i = options
-            .iter()
-            .position(|(o, _)| *o == self.form.get(section, key))
-            .unwrap_or(0);
+        let mut stored = self.form.get(section, key).to_string();
+        // A renderer stored under another name (Advanced's old `HD_High`,
+        // Classic's `Forward`) shows as the renderer it names.
+        if (section, key) == ("Renderer", "renderer") {
+            stored = fio_app::renderers::normalise(&stored).name().to_string();
+        }
+        let mut i = options.iter().position(|(o, _)| *o == stored).unwrap_or(0);
         let labels: Vec<&str> = options.iter().map(|o| o.1).collect();
         let id = self.id(section, key);
         if qt::combo(self.ui, r, id, &mut i, &labels) {

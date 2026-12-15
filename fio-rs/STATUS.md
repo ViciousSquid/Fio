@@ -3,6 +3,12 @@
 A subsystem is **done** only when it compiles and has meaningful tests,
 including parity evidence against the Python reference.
 
+**Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
+**Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
+`[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
+or written before the rename) still load as Advanced. Older entries below
+keep the old name.
+
 | Crate | State | Evidence |
 |---|---|---|
 | `fio-json` | done | 13 tests; corpus: all 38 shipped maps (20 MB) parse and re-serialise byte-identically |
@@ -17,7 +23,7 @@ including parity evidence against the Python reference.
 | `fio-ai` | integrated | MonsterTable + monster AI (dense pass, chase, patrol, alert, doors), MT19937 parity; verified end to end on MonsterTest, BigWorld and the armed combat fixture. Ported but untraced: investigations beyond the BigWorld case, crossfire, flyers, knockback |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
 | `fio-plugin` | scaffolding, untested | `PluginManager`, `EditorApi`, registrations, generators whose `regenerate` is one undo step; Tidy and Deathmatch ported but not tested or wired into the editor. World streaming is **core** (switch entity `BigWorld`), not a plugin |
-| `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
+| `fio-render` | planned (wave 3) | contract first, then Classic, then Advanced |
 | `fio-editor` | in progress (editor model at parity on 8 scenarios) | Editor model over the one `World`, GPU/UI-free: checkpoint undo/redo (49 steps, selection restore by id then row, no empty steps), selection gestures (click, Shift toggle, Alt cycle, marquee/enclose with Python's strict intersect), Brush draw, drag (one step), nudge (per-view key map, snap), clone/copy/paste/delete, entity placement (Python `pos_3d` + `place_thing_clear`), PlayerStart settling + sky ownership, inspector defaults (`show_in_panel`), save with backup. 6 unit + 12 operation tests; **differential**: `tests/editor_fixtures.rs` replays 8 scenarios (90 steps) recorded from the real Qt editor driven headless (`diff/python/test_emit_editor_fixtures.py`) — saved level text and selection identical at every step. Gaps below |
 | `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Tabbed (Python) or three-pane layout (File > Settings > View). Journal-driven GPU pools for 3D and the 2D views (`scene.rs`, 2 tests: every pool equals a full rebuild after draw/nudge/select/undo/redo, idle frames upload and render nothing); Debug > Debug Tables. Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
 | `fio-diff` | done (harness) | Replays `diff/fixtures/trace` (itemised `tools/trace_play.py`, emitted by `diff/python/emit_trace_fixtures.py`) through `fio-sim`; per-component first-divergence report (`cargo run -p fio-diff`); ratchet `diff/trace_parity.json`; extra exact fixtures for movers, Soma start, streaming far-walk, terrain, armed combat |

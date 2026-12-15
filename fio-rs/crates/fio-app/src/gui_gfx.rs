@@ -5,8 +5,8 @@
 //! button, a terminal's inverse video and scanlines, and the cursor come
 //! from the screen's uniforms, so moving the aim costs no bake.
 //!
-//! Drawn in the view's own pass after the sprites, in Classic and HD_High
-//! (HD_High's frame holds scene light: the screen's display colour goes in
+//! Drawn in the view's own pass after the sprites, in Classic and Advanced
+//! (Advanced's frame holds scene light: the screen's display colour goes in
 //! through `display_to_scene`, as the sprites' do; Python draws the screens
 //! after its finishing passes, so here the grade touches them too).
 //!
@@ -78,7 +78,7 @@ fn gui_colour(i: GO) -> vec4<f32> {
 @fragment fn gui_fs(i: GO) -> @location(0) vec4<f32> {
     return gui_colour(i);
 }
-// HD_High: the screen's display colour as scene light.
+// Advanced: the screen's display colour as scene light.
 @fragment fn gui_fs_hd(i: GO) -> @location(0) vec4<f32> {
     let c = gui_colour(i);
     return vec4<f32>(display_to_scene(c.rgb), c.a);

@@ -1,5 +1,5 @@
 //! The light grid: world-space light clusters for the 3D view's lighting,
-//! as HD_High's Forward+ grid (`engine/renderer/hd_high/environment.py`,
+//! as Advanced's Forward+ grid (`engine/renderer/hd_high/environment.py`,
 //! `light_grid`): boxes of the world, `CELLS` x `CELLS` over the floor plan
 //! in `LAYERS` layers of height, each listing the lights whose reach
 //! touches it. A fragment walks its cell's lights instead of every light.

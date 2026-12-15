@@ -916,7 +916,7 @@ pub const TRIGGER: &[Field] = &[
                 label: "Dolly zoom while walking through",
                 default: false,
                 invert: false,
-                tip: "The player's view widens as they walk towards the wall ahead,\nin the trigger's Direction, while they look down it; they keep\ncontrol. Once: the first walk through only. Multiple: every time.\nClassic and HD_High both draw it.",
+                tip: "The player's view widens as they walk towards the wall ahead,\nin the trigger's Direction, while they look down it; they keep\ncontrol. Once: the first walk through only. Multiple: every time.\nClassic and Advanced both draw it.",
             },
             Field::When {
                 cond: Cond::On("dolly_zoom", false),

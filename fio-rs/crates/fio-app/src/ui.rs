@@ -183,7 +183,7 @@ const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
 
 /// The Renderer box's tooltip (`editor/ui.py`).
 const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
-original renderer; HD_High is physically based (sun, sky, HDR);\n\
+original renderer; Advanced is physically based (sun, sky, HDR);\n\
 any other renderer added to Fio is listed here too.\n\
 Changes at once; a renderer that cannot start or draw leaves the \
 current one drawing.\nLow-power Mode always draws with Classic.\n\

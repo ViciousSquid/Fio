@@ -17,7 +17,7 @@
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
-//! ticks and print the player's state), `--renderer Classic|HD_High` (this
+//! ticks and print the player's state), `--renderer Classic|Advanced` (this
 //! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames).
 
 // A built Fio on Windows opens no console window (the flags' output, for
@@ -41,6 +41,7 @@ mod gui_zoom;
 mod key_hud;
 mod profiler;
 mod owner;
+mod passes;
 mod play_ui;
 mod qt;
 mod render_thread;

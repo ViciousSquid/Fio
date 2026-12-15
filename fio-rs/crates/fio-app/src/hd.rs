@@ -1,4 +1,4 @@
-//! HD_High's numbers that are data, not GPU work: the tone curve, the
+//! Advanced's numbers that are data, not GPU work: the tone curve, the
 //! exposure an indoor frame is given, a display colour as the scene value
 //! the tone curve brings back to it. Ports of `engine/hd_graphics.py` and
 //! `engine/renderer/hd_high/hdr.py` (`display_to_scene`), checked against
