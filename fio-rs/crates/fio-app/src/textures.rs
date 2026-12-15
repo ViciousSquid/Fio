@@ -1,104 +1,197 @@
-//! Brush textures for the renderer: a face's texture name to a layer of one
+//! Brush textures for the renderer: a face's texture name to a layer of a
 //! texture array, decoded once per name per session.
 //!
-//! Every texture becomes one `LAYER` x `LAYER` RGBA8 layer with its own
-//! mip chain, so the whole world draws in one call (the vertex carries the
-//! layer). A texture keeps its own pixel size for the UV maths (natural
-//! scale), so a non-square or larger texture only loses detail, never
-//! placement. Names resolve as Python's `_resolve_face_texture` does, under
-//! `assets/textures` (loose files or `.fiopak` archives). A name that does
-//! not load draws the missing-texture layer.
+//! Textures are grouped by size: each goes into the array of its size class
+//! ([`BUCKETS`], 64 to 2048 pixels square, the power of two nearest its
+//! larger side), so a 1024 px texture keeps its detail and a 128 px one
+//! costs a 128 px layer. Most shipped textures are already a power-of-two
+//! square and are stored as they are. A texture keeps its own pixel size
+//! for the UV maths (natural scale), so the square layer never moves its
+//! placement. The world still draws in one call: the vertex carries the
+//! texture id (bucket in the high bits, layer in the low 16) and the shader
+//! picks the array.
 //!
-//! The table is append-only and journalled by `uploaded`: the renderer
-//! uploads only the layers added since the last frame.
+//! Names resolve as Python's `load_texture` does, under `assets/textures`
+//! (loose files or `.fiopak` archives). A name that does not load is white,
+//! as Python's 1 x 1 fallback.
+//!
+//! A map's textures are decoded together before its brushes are built
+//! ([`Textures::preload`]): read in turn, then decoded, scaled and
+//! mip-mapped on every core. Later ones (an edit naming a new texture) load
+//! on first use. The table is append-only and journalled by `uploaded`: the
+//! renderer uploads only the layers added since the last frame.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-/// Side of one layer, in pixels.
-pub const LAYER: u32 = 512;
-/// Mip levels of a layer (512 .. 1).
-pub const MIPS: u32 = 10;
-/// Layers the array holds; a map using more draws the rest as missing.
+/// The size classes, in pixels (one texture array each).
+pub const BUCKETS: [u32; 6] = [64, 128, 256, 512, 1024, 2048];
+/// Layers one bucket's array may hold (wgpu's default array-layer limit).
 pub const MAX_LAYERS: u32 = 256;
+
+/// The texture id of `layer` in `bucket`.
+pub fn texture_id(bucket: usize, layer: u32) -> u32 {
+    ((bucket as u32) << 16) | layer
+}
+
+/// Mip levels of a `side` x `side` layer (down to 1 x 1).
+pub fn mips_of(side: u32) -> u32 {
+    32 - side.leading_zeros()
+}
 
 /// One decoded texture.
 pub struct Layer {
-    /// Each mip level's RGBA8 pixels, level 0 first.
+    pub bucket: usize,
+    /// Its layer in its bucket's array.
+    pub index: u32,
+    /// Each mip level's RGBA8 pixels, level 0 first (emptied once uploaded).
     pub mips: Vec<Vec<u8>>,
 }
 
 pub struct Textures {
     assets: fio_sim::assets::Assets,
-    /// Texture name (as the face names it) -> layer.
+    /// Texture name (as the face names it) -> texture id.
     by_name: HashMap<String, u32>,
-    /// Each layer's source pixel size (`_texture_pixel_size`).
-    pub sizes: Vec<(u32, u32)>,
+    /// Texture id -> source pixel size (`_texture_pixel_size`).
+    sizes: HashMap<u32, (u32, u32)>,
+    /// Layers per bucket so far.
+    counts: [u32; BUCKETS.len()],
+    /// Every layer, in the order added.
     pub layers: Vec<Layer>,
     /// Layers `..uploaded` are on the GPU.
     pub uploaded: usize,
 }
 
-/// Layer 0: white. Python draws a texture that does not load white (its
-/// 1 x 1 fallback), and an untextured brush is its colour on white.
+/// The white layer (id 0). Python draws a texture that does not load white
+/// (its 1 x 1 fallback), and an untextured brush is its colour on white.
 pub const MISSING: u32 = 0;
+
+/// A decoded texture before it has a layer.
+struct Decoded {
+    bucket: usize,
+    mips: Vec<Vec<u8>>,
+    size: (u32, u32),
+}
 
 impl Textures {
     pub fn new(root: &std::path::Path) -> Textures {
         let mut t = Textures {
             assets: fio_sim::assets::Assets::new(root),
             by_name: HashMap::new(),
-            sizes: Vec::new(),
+            sizes: HashMap::new(),
+            counts: [0; BUCKETS.len()],
             layers: Vec::new(),
             uploaded: 0,
         };
-        t.push(vec![255; (LAYER * LAYER * 4) as usize], crate::mapview::UNLOADED_SIZE);
+        let side = BUCKETS[0];
+        let white = Decoded { bucket: 0, mips: mip_chain(vec![255; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
+        t.push(white);
         t
     }
 
-    /// `(layer, source pixel size)` of texture `name`, loading it on first
-    /// use.
+    /// `(texture id, source pixel size)` of texture `name`, loading it on
+    /// first use.
     pub fn resolve(&mut self, name: &str) -> (u32, (u32, u32)) {
-        let l = self.layer(name);
-        (l, self.size(l))
+        let id = match self.by_name.get(name) {
+            Some(&id) => id,
+            None => {
+                let decoded = self.read(name).and_then(|b| decode(&b));
+                self.add(name, decoded)
+            }
+        };
+        (id, self.sizes[&id])
     }
 
-    /// The layer of texture `name`, loading it on first use.
-    pub fn layer(&mut self, name: &str) -> u32 {
-        if let Some(&l) = self.by_name.get(name) {
-            return l;
+    /// Decode every one of `names` not loaded yet, on every core.
+    pub fn preload<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        let todo: Vec<&str> = names
+            .into_iter()
+            .filter(|n| !self.by_name.contains_key(*n))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if todo.is_empty() {
+            return;
         }
-        let l = match self.load(name) {
-            Some((rgba, size)) if (self.layers.len() as u32) < MAX_LAYERS => self.push(rgba, size),
+        // Reading shares the open archives; decoding is independent.
+        let bytes: Vec<Option<Vec<u8>>> = todo.iter().map(|n| self.read(n)).collect();
+        let decoded = decode_all(&bytes);
+        for (name, d) in todo.into_iter().zip(decoded) {
+            self.add(name, d);
+        }
+    }
+
+    fn read(&mut self, name: &str) -> Option<Vec<u8>> {
+        self.assets.bytes(&asset_path(name)?)
+    }
+
+    fn add(&mut self, name: &str, d: Option<Decoded>) -> u32 {
+        let id = match d {
+            Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.push(d),
             _ => MISSING,
         };
-        self.by_name.insert(name.to_string(), l);
-        l
+        self.by_name.insert(name.to_string(), id);
+        id
     }
 
-    /// The source pixel size of `layer`.
-    pub fn size(&self, layer: u32) -> (u32, u32) {
-        self.sizes[layer as usize]
+    fn push(&mut self, d: Decoded) -> u32 {
+        let index = self.counts[d.bucket];
+        self.counts[d.bucket] += 1;
+        let id = texture_id(d.bucket, index);
+        self.layers.push(Layer { bucket: d.bucket, index, mips: d.mips });
+        self.sizes.insert(id, d.size);
+        id
     }
+}
 
-    fn push(&mut self, rgba: Vec<u8>, size: (u32, u32)) -> u32 {
-        self.layers.push(Layer { mips: mip_chain(rgba) });
-        self.sizes.push(size);
-        (self.layers.len() - 1) as u32
+/// Decode `bytes` (None stays None) on every core, in order.
+fn decode_all(bytes: &[Option<Vec<u8>>]) -> Vec<Option<Decoded>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(bytes.len().max(1));
+    let next = AtomicUsize::new(0);
+    let done: Vec<(usize, Option<Decoded>)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut got = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(b) = bytes.get(i) else { break };
+                        got.push((i, b.as_deref().and_then(decode)));
+                    }
+                    got
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    let mut out: Vec<Option<Decoded>> = (0..bytes.len()).map(|_| None).collect();
+    for (i, d) in done {
+        out[i] = d;
     }
+    out
+}
 
-    /// Decode `name` and scale it to one layer.
-    fn load(&mut self, name: &str) -> Option<(Vec<u8>, (u32, u32))> {
-        let rel = asset_path(name)?;
-        let bytes = self.assets.bytes(&rel)?;
-        let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
-        let size = img.dimensions();
-        let img = if size == (LAYER, LAYER) {
-            img
-        } else {
-            image::imageops::resize(&img, LAYER, LAYER, image::imageops::FilterType::Triangle)
-        };
-        Some((img.into_raw(), size))
-    }
+/// The bucket of a `w` x `h` texture: the power of two nearest its larger
+/// side, within [`BUCKETS`].
+pub fn bucket_of(w: u32, h: u32) -> usize {
+    let side = w.max(h).max(1) as f64;
+    let exp = side.log2().round() as i32;
+    let first = BUCKETS[0].trailing_zeros() as i32;
+    (exp - first).clamp(0, BUCKETS.len() as i32 - 1) as usize
+}
+
+/// Decode one image into its bucket's square, with mips.
+fn decode(bytes: &[u8]) -> Option<Decoded> {
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let size = img.dimensions();
+    let bucket = bucket_of(size.0, size.1);
+    let side = BUCKETS[bucket];
+    let img = if size == (side, side) {
+        img
+    } else {
+        image::imageops::resize(&img, side, side, image::imageops::FilterType::Triangle)
+    };
+    Some(Decoded { bucket, mips: mip_chain(img.into_raw(), side), size })
 }
 
 /// `assets/textures/<name>` for a face's texture name (leading `/`, `./`,
@@ -115,20 +208,23 @@ pub fn asset_path(name: &str) -> Option<String> {
     (!n.is_empty()).then(|| format!("assets/textures/{n}"))
 }
 
-/// Level 0 and each box-filtered half below it, down to 1 x 1.
-fn mip_chain(level0: Vec<u8>) -> Vec<Vec<u8>> {
+/// Level 0 (`side` square) and each box-filtered half below it, down to
+/// 1 x 1.
+fn mip_chain(level0: Vec<u8>, side: u32) -> Vec<Vec<u8>> {
     let mut out = vec![level0];
-    let mut side = LAYER;
+    let mut side = side as usize;
     while side > 1 {
         let prev = out.last().unwrap();
         let half = side / 2;
-        let mut next = vec![0u8; (half * half * 4) as usize];
-        for y in 0..half {
-            for x in 0..half {
+        let mut next = vec![0u8; half * half * 4];
+        for (y, row) in next.chunks_exact_mut(half * 4).enumerate() {
+            let a = &prev[2 * y * side * 4..(2 * y + 1) * side * 4];
+            let b = &prev[(2 * y + 1) * side * 4..(2 * y + 2) * side * 4];
+            for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                let i = 2 * x * 4;
                 for c in 0..4 {
-                    let at = |xx: u32, yy: u32| prev[((yy * side + xx) * 4 + c) as usize] as u32;
-                    let s = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
-                    next[((y * half + x) * 4 + c) as usize] = ((s + 2) / 4) as u8;
+                    let s = a[i + c] as u32 + a[i + 4 + c] as u32 + b[i + c] as u32 + b[i + 4 + c] as u32;
+                    px[c] = ((s + 2) / 4) as u8;
                 }
             }
         }
@@ -152,8 +248,41 @@ mod tests {
 
     #[test]
     fn mips_reach_one_pixel() {
-        let m = mip_chain(vec![255; (LAYER * LAYER * 4) as usize]);
-        assert_eq!(m.len() as u32, MIPS);
+        let m = mip_chain(vec![255; 512 * 512 * 4], 512);
+        assert_eq!(m.len() as u32, mips_of(512));
+        assert_eq!(mips_of(512), 10);
         assert_eq!(m.last().unwrap(), &vec![255; 4]);
+        // A 2 x 2 checker averages to grey.
+        let m = mip_chain(vec![0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0], 2);
+        assert_eq!(m[1], vec![128, 128, 128, 128]);
+    }
+
+    #[test]
+    fn buckets_are_the_nearest_power_of_two() {
+        assert_eq!(BUCKETS[bucket_of(512, 512)], 512);
+        assert_eq!(BUCKETS[bucket_of(384, 576)], 512);
+        assert_eq!(BUCKETS[bucket_of(1254, 1254)], 1024);
+        assert_eq!(BUCKETS[bucket_of(100, 96)], 128);
+        assert_eq!(BUCKETS[bucket_of(1, 1)], 64);
+        assert_eq!(BUCKETS[bucket_of(8192, 8192)], 2048);
+        assert_eq!(texture_id(3, 7), 3 << 16 | 7);
+    }
+
+    #[test]
+    fn preload_matches_lazy_loading() {
+        let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
+        let names = ["Dev/256.jpg", "tools/nodraw.jpg", "default.png", "no/such.png", "Dev/256.jpg"];
+        let mut a = Textures::new(&root);
+        a.preload(names);
+        let mut b = Textures::new(&root);
+        for n in names {
+            let (ia, sa) = a.resolve(n);
+            let (ib, sb) = b.resolve(n);
+            assert_eq!(sa, sb, "{n}");
+            assert_eq!(ia == MISSING, ib == MISSING, "{n}");
+        }
+        assert_eq!(a.resolve("no/such.png"), (MISSING, crate::mapview::UNLOADED_SIZE));
+        assert_eq!(a.resolve("Dev/256.jpg").1, (256, 256));
+        assert_eq!(a.layers.len(), b.layers.len());
     }
 }

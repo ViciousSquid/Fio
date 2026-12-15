@@ -58,7 +58,9 @@ fn user_member_name(member: &str) -> Option<String> {
 }
 
 struct Archive {
-    path: PathBuf,
+    /// Kept open: a read seeks to its member instead of reopening the file
+    /// and parsing the central directory again.
+    zip: ZipArchive<std::io::BufReader<std::fs::File>>,
     /// asset path -> archive member name.
     members: HashMap<String, String>,
     /// case-folded asset path -> asset path.
@@ -136,7 +138,7 @@ impl Assets {
                     members.insert(asset, name.to_string());
                 }
                 archives.push(Archive {
-                    path,
+                    zip,
                     members,
                     folded,
                 });
@@ -156,15 +158,15 @@ impl Assets {
             return None;
         }
         let key = rel.to_lowercase();
-        for a in self.index() {
+        self.index();
+        for a in self.archives.iter_mut().flatten() {
             let member = a
                 .members
                 .get(rel)
-                .or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)));
+                .or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)))
+                .cloned();
             if let Some(member) = member {
-                let file = std::fs::File::open(&a.path).ok()?;
-                let mut zip = ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-                return zip.read(member).ok();
+                return a.zip.read(&member).ok();
             }
         }
         None

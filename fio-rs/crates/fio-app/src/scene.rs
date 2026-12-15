@@ -521,6 +521,18 @@ impl Scene {
             self.filtered.clear();
             self.filtered_version += 1;
         }
+        // Every texture the brushes name, decoded together on every core
+        // before the brushes are built (they then only look them up).
+        if let Some(t) = self.textures.as_mut() {
+            let names: Vec<String> = world
+                .brushes
+                .records
+                .iter()
+                .filter(|r| fio_geometry::faces::is_textured(r))
+                .flat_map(fio_geometry::faces::face_textures)
+                .collect();
+            t.preload(names.iter().map(String::as_str));
+        }
         for row in 0..world.brushes.len() {
             self.update(world, Key::Brush(world.brushes.handle(row).slot), true);
         }

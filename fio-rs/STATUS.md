@@ -282,9 +282,16 @@ without embedding a developer machine's absolute checkout path.
 * Textured worlds: the one renderer (editor 3D view and Play) draws brushes
   as Classic's textured pass does (`textures.rs`, `mapview::brush_mesh`,
   `gfx.rs`). Textures load from `assets/textures` (loose or `.fiopak`;
-  PNG, JPEG, WebP) once per name per session into one 512 x 512 RGBA
-  texture-array layer each, with mips, repeat wrap, trilinear and 16x
-  anisotropic filtering, so the world is one draw call; the array grows by
+  PNG, JPEG, WebP) once per name per session. A map's textures are read
+  from the open archives (each `.fiopak` is opened and indexed once, not
+  per read) and decoded, scaled and mip-mapped on every core before its
+  brushes are built (Office_1970s opened in 15 s before, 6.3 s after, in
+  a debug build on 4 cores). Each goes into the texture array of its size
+  class (64 to 2048 px, the power of two nearest its larger side: most
+  shipped textures are stored as they are, a 1024 px one keeps its
+  detail), with mips, repeat wrap, trilinear and 16x anisotropic
+  filtering; the vertex carries bucket and layer, so the world is still
+  one draw call. An array is made when its first texture arrives, grows by
   doubling (GPU copy) and each layer is uploaded once (CPU copy dropped).
   A texture that does not load is white, as Python's fallback. UVs are
   Python's: a box face's fixed cube coordinates (the X faces' Z-by-Y extent
@@ -309,7 +316,7 @@ without embedding a developer machine's absolute checkout path.
   plane. Compared with Python captures of conference_room and Office_1970s:
   same framing, textures and light. Not yet: emissive decals and effect
   lights, cookies, caustics, shadows, sky, models, map fog / ambient
-  settings, Display modes. Textures over 512 px are scaled down.
+  settings, Display modes.
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

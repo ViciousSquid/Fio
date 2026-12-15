@@ -37,8 +37,13 @@ const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const SHADER: &str = r#"
 struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
-@group(1) @binding(0) var tex: texture_2d_array<f32>;
-@group(1) @binding(1) var samp: sampler;
+@group(1) @binding(0) var tex64: texture_2d_array<f32>;
+@group(1) @binding(1) var tex128: texture_2d_array<f32>;
+@group(1) @binding(2) var tex256: texture_2d_array<f32>;
+@group(1) @binding(3) var tex512: texture_2d_array<f32>;
+@group(1) @binding(4) var tex1024: texture_2d_array<f32>;
+@group(1) @binding(5) var tex2048: texture_2d_array<f32>;
+@group(1) @binding(8) var samp: sampler;
 struct Lights { l: array<vec4<f32>, 512> };
 @group(2) @binding(0) var<uniform> lights: Lights;
 struct VO {
@@ -46,7 +51,7 @@ struct VO {
     @location(0) n: vec3<f32>,
     @location(1) c: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    @location(3) @interpolate(flat) layer: i32,
+    @location(3) @interpolate(flat) tex_id: u32,
     @location(4) @interpolate(flat) unlit: u32,
     @location(5) wp: vec3<f32>,
 };
@@ -54,13 +59,26 @@ struct VO {
               @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
     var o: VO;
     o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
-    o.layer = i32(layer + 0.5);
+    o.tex_id = u32(layer + 0.5);
     o.unlit = select(0u, 1u, bits > 1.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> {
-    let t = textureSample(tex, samp, i.uv, i.layer);
+    // The texture id: its size class (bucket) and layer. Gradients are
+    // taken here, in uniform control flow, for the per-bucket samples.
+    let dx = dpdx(i.uv);
+    let dy = dpdy(i.uv);
+    let l = i32(i.tex_id & 0xffffu);
+    var t: vec4<f32>;
+    switch (i.tex_id >> 16u) {
+        case 0u: { t = textureSampleGrad(tex64, samp, i.uv, l, dx, dy); }
+        case 1u: { t = textureSampleGrad(tex128, samp, i.uv, l, dx, dy); }
+        case 2u: { t = textureSampleGrad(tex256, samp, i.uv, l, dx, dy); }
+        case 3u: { t = textureSampleGrad(tex512, samp, i.uv, l, dx, dy); }
+        case 4u: { t = textureSampleGrad(tex1024, samp, i.uv, l, dx, dy); }
+        default: { t = textureSampleGrad(tex2048, samp, i.uv, l, dx, dy); }
+    }
     if (i.unlit == 1u) { return vec4<f32>(i.c, 1.0); }
     if (t.a < 0.1) { discard; }
     let base = t.rgb * i.c;
@@ -444,62 +462,22 @@ pub struct Gfx {
     pub views_drawn_last: usize,
 }
 
-/// The brush textures on the GPU: one RGBA8 2D array, `textures::LAYER`
-/// square with a full mip chain, a layer per texture. It grows by doubling
-/// (old layers copied on the GPU); layers are uploaded once, as the
-/// texture table adds them, and their CPU copies dropped.
-pub struct TexArray {
+/// One size class of brush textures on the GPU: an RGBA8 2D array of
+/// `side`-square layers with full mip chains, grown by doubling (old layers
+/// copied on the GPU).
+struct Bucket {
     tex: wgpu::Texture,
-    pub bind: wgpu::BindGroup,
+    view: wgpu::TextureView,
     capacity: u32,
-    sampler: wgpu::Sampler,
+    side: u32,
 }
 
-impl TexArray {
-    fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("textures"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        })
-    }
-
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: u32) -> TexArray {
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("brush textures"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 16,
-            ..Default::default()
-        });
-        Self::with(device, layout, capacity, sampler)
-    }
-
-    fn with(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, capacity: u32, sampler: wgpu::Sampler) -> TexArray {
-        use fio_app::textures::{LAYER, MIPS};
+impl Bucket {
+    fn new(device: &wgpu::Device, side: u32, capacity: u32) -> Bucket {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("brush textures"),
-            size: wgpu::Extent3d { width: LAYER, height: LAYER, depth_or_array_layers: capacity },
-            mip_level_count: MIPS,
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: capacity },
+            mip_level_count: fio_app::textures::mips_of(side),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: TEXTURE_FORMAT,
@@ -510,49 +488,128 @@ impl TexArray {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("textures"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
+        Bucket { tex, view, capacity, side }
+    }
+}
+
+/// The brush textures on the GPU: one array per size class
+/// (`textures::BUCKETS`), each made when its first texture arrives (an
+/// unused class binds a 1 x 1 placeholder). Layers are uploaded once, as
+/// the texture table adds them, and their CPU copies dropped.
+pub struct TexArray {
+    buckets: Vec<Option<Bucket>>,
+    placeholder: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    pub bind: wgpu::BindGroup,
+}
+
+impl TexArray {
+    fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        let mut entries: Vec<wgpu::BindGroupLayoutEntry> = (0..fio_app::textures::BUCKETS.len() as u32)
+            .map(|b| wgpu::BindGroupLayoutEntry {
+                binding: b,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            })
+            .collect();
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: SAMPLER_BINDING,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
         });
-        TexArray { tex, bind, capacity, sampler }
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("textures"), entries: &entries })
     }
 
-    /// Upload the layers `t` added since the last call, growing first if
-    /// they do not fit. Returns the bytes uploaded.
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("brush textures"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+        let placeholder = Bucket::new(device, 1, 1).view;
+        let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len()).map(|_| None).collect();
+        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler);
+        TexArray { buckets, placeholder, sampler, bind }
+    }
+
+    fn bind_group(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        buckets: &[Option<Bucket>],
+        placeholder: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let mut entries: Vec<wgpu::BindGroupEntry> = buckets
+            .iter()
+            .enumerate()
+            .map(|(i, b)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: wgpu::BindingResource::TextureView(b.as_ref().map_or(placeholder, |b| &b.view)),
+            })
+            .collect();
+        entries.push(wgpu::BindGroupEntry { binding: SAMPLER_BINDING, resource: wgpu::BindingResource::Sampler(sampler) });
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("textures"), layout, entries: &entries })
+    }
+
+    /// Upload the layers `t` added since the last call, making or growing
+    /// their buckets first. Returns the bytes uploaded.
     fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
-        use fio_app::textures::{LAYER, MIPS};
-        let need = t.layers.len() as u32;
-        if t.uploaded as u32 == need {
+        use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
+        if t.uploaded == t.layers.len() {
             return 0;
         }
-        if need > self.capacity {
-            let cap = need.next_power_of_two().min(fio_app::textures::MAX_LAYERS);
-            let grown = Self::with(device, layout, cap, self.sampler.clone());
-            let mut enc = device.create_command_encoder(&Default::default());
-            for mip in 0..MIPS {
-                let side = (LAYER >> mip).max(1);
-                enc.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: t.uploaded as u32 },
-                );
+        // How many layers each bucket needs, then make room once.
+        let mut need = vec![0u32; BUCKETS.len()];
+        for l in &t.layers[t.uploaded..] {
+            need[l.bucket] = need[l.bucket].max(l.index + 1);
+        }
+        let mut rebound = false;
+        let mut enc: Option<wgpu::CommandEncoder> = None;
+        for (b, &n) in need.iter().enumerate() {
+            let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
+            if n <= have {
+                continue;
             }
-            queue.submit([enc.finish()]);
-            *self = grown;
+            let cap = n.next_power_of_two().clamp(4, MAX_LAYERS);
+            let grown = Bucket::new(device, BUCKETS[b], cap);
+            if let Some(old) = &self.buckets[b] {
+                let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+                for mip in 0..mips_of(old.side) {
+                    let side = (old.side >> mip).max(1);
+                    e.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                        wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                        wgpu::Extent3d { width: side, height: side, depth_or_array_layers: old.capacity },
+                    );
+                }
+            }
+            self.buckets[b] = Some(grown);
+            rebound = true;
+        }
+        if let Some(e) = enc {
+            queue.submit([e.finish()]);
         }
         let mut bytes = 0;
-        for l in t.uploaded..need as usize {
-            for (mip, px) in t.layers[l].mips.iter().enumerate() {
-                let side = (LAYER >> mip).max(1);
+        for l in &mut t.layers[t.uploaded..] {
+            let bucket = self.buckets[l.bucket].as_ref().expect("made above");
+            for (mip, px) in l.mips.iter().enumerate() {
+                let side = (bucket.side >> mip).max(1);
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
-                        texture: &self.tex,
+                        texture: &bucket.tex,
                         mip_level: mip as u32,
-                        origin: wgpu::Origin3d { x: 0, y: 0, z: l as u32 },
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: l.index },
                         aspect: wgpu::TextureAspect::All,
                     },
                     px,
@@ -561,13 +618,19 @@ impl TexArray {
                 );
                 bytes += px.len();
             }
-            // On the GPU now; the copy for a growth is made there too.
-            t.layers[l].mips = Vec::new();
+            // On the GPU now; a growth copies it there.
+            l.mips = Vec::new();
         }
-        t.uploaded = need as usize;
+        t.uploaded = t.layers.len();
+        if rebound {
+            self.bind = Self::bind_group(device, layout, &self.buckets, &self.placeholder, &self.sampler);
+        }
         bytes
     }
 }
+
+/// The texture bind group's sampler binding (after the buckets').
+const SAMPLER_BINDING: u32 = 8;
 
 fn make_tex(
     device: &wgpu::Device,
@@ -667,7 +730,7 @@ impl Gfx {
         });
         // The 3D view also binds the brush textures (group 1).
         let tex_layout = TexArray::layout(&device);
-        let textures = TexArray::new(&device, &tex_layout, 8);
+        let textures = TexArray::new(&device, &tex_layout);
         // ... and the point lights (group 2).
         let light_buf = buffer(&device, (MAX_LIGHTS * 64) as u64, wgpu::BufferUsages::UNIFORM);
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
