@@ -173,6 +173,11 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
         let p = defs.families[&FontFamily::Proportional].clone();
         defs.families.insert(FontFamily::Name("bold".into()), p);
     }
+    // The console's "Fio Mono" (IBM Plex Mono) is egui's monospace.
+    if let Some(mono) = read("FioMono-Regular.ttf") {
+        defs.font_data.insert("Fio Mono".into(), std::sync::Arc::new(egui::FontData::from_owned(mono)));
+        defs.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "Fio Mono".into());
+    }
     ctx.set_fonts(defs);
     let px = points * 96.0 / 72.0;
     ctx.all_styles_mut(|s| {

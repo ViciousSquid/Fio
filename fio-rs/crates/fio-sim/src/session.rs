@@ -630,6 +630,18 @@ impl PlaySession {
             .input(parts!(self, world), target, input, parameter);
     }
 
+    /// [`PlaySession::fire_input`] to exactly the object with UUID
+    /// `target_id` (`ent_fire`: the name found it; two objects may share it).
+    pub fn fire_input_to(&mut self, world: &mut World, target: &str, target_id: &str, input: &str, parameter: &str) {
+        self.gameplay.input_to(parts!(self, world), target, target_id, input, parameter);
+    }
+
+    /// `io_manager.fire_output(thing, output)` from outside a tick (the
+    /// console's `monster_kill`).
+    pub fn fire_thing_output(&mut self, world: &mut World, source: Handle, output: &str) {
+        self.gameplay.fire_thing_output(parts!(self, world), source, output);
+    }
+
     /// `FioTestSession.step`'s tail: after the logic tick and its frame
     /// projection, the monster AI runs every other tick with two ticks'
     /// worth of time. Call it after [`PlaySession::publish`].

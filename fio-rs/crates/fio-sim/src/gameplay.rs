@@ -166,9 +166,15 @@ impl Gameplay {
     /// `io_manager._execute_input(target, input, parameter, ...)`: deliver
     /// an input now, as the console and the tests do.
     pub fn input(&mut self, parts: Parts<'_>, target: &str, input: &str, parameter: &str) {
+        self.input_to(parts, target, "", input, parameter);
+    }
+
+    /// [`Gameplay::input`] to the object with UUID `target_id` (named
+    /// `target`), as the console's `ent_fire` delivers it.
+    pub fn input_to(&mut self, parts: Parts<'_>, target: &str, target_id: &str, input: &str, parameter: &str) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
-        io.execute_input(&mut host, target, input, parameter, "", "", None, "", "");
+        io.execute_input(&mut host, target, input, parameter, "console", target_id, None, "", "");
         host.flush();
     }
 

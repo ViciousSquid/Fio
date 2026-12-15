@@ -735,6 +735,81 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
 * Play's left click now queues a shot (it was only scripted before):
   checked under Xvfb with a pistol start, three clicks gave three shots.
 
+## Debug console (`fio-app/src/console*.rs`) — 2026-12-15
+
+A port of Python's Debug Console (`editor/debug_console.py`) and its
+commands (`editor/console_commands.py`), slice 1.
+
+- **Where it is.** The Properties dock has Python's two tabs, "Properties" and
+  "Debug Console" (selected tab orange). The console has "Filter:" with
+  "All" and the 14 categories, Clear (the message count in its tooltip), the
+  log, and the command line ("Enter Command (or type help)").
+  - The log uses Python's background (#1a1a1a) and the Fio Mono font, now
+    egui's monospace.
+  - Each message is in its category's colour. A typed command shows as
+    orange `] cmd` with a blank line above it.
+  - The log keeps the last 1,000 messages and is laid out once per change,
+    not per frame.
+  - Up/Down walk the command history.
+- **The console key.** The key below Escape (Backquote; on a Mac's ISO
+  keyboard, the Section key; any key that types `` ` ~ § ±``) is taken before
+  egui, so it is never typed into a field.
+  - Editing: it shows the console tab, or the properties again.
+  - Play: it opens Python's overlay at the foot of the 3D view: one command
+    line over `rgba(10,10,10,220)` with a 2 px orange line above it. Enter
+    runs the line and closes it; Esc closes it.
+  - The overlay frees the mouse and takes it back on close.
+  - Play fills the window, so the latest 8 messages (at most 12 lines) show
+    above the overlay while it is open. This is an addition; Python shows
+    them in the dock.
+  - Entering Play shows the console tab, and leaving Play restores the
+    earlier tab (`_store_and_switch_to_debug_console`).
+- **Commands** (Python's text throughout):
+  - help, clear, condump [N] (to `logs/console.txt`, never overwritten);
+  - play, stop, quit, map (inside `maps/` only);
+  - list/ents/ls/entities, ent/info, connections;
+  - get/getprop, set/setprop (true/false become a bool on a flag);
+  - fire/ent_fire, send, toggle, trigger;
+  - hide, show;
+  - monster_kill (OnDeath fired in Play), monster_revive, monster_revive_all
+    (AI state dropped);
+  - god, buddha, notarget (Play only; god and buddha exclude each other);
+  - setpos/teleport;
+  - r_renderer, r_list, r_info.
+
+  A command Python has that is not ported yet says so ("'x' is not in this
+  version of Fio yet"). Anything else is "Unknown command".
+- **Edits are commands.** While editing, set, hide, show, kill and revive go
+  through the editor's commands, so they are undoable. In Play they write the
+  running World, which Play's end restores.
+- **`ent_fire` delivers by UUID.** The name finds the object, then the input
+  goes to that object's UUID (`target_id`), so two objects sharing a name
+  are told apart. Test: `io_by_id::ent_fire_reaches_only_the_object_whose_uuid_it_carries`.
+- **Map logic's commands.** A `logic_command`'s `RunCommand` is queued by the
+  logic, and the app runs it at the next Play frame with the World home.
+  - The user-only commands (bind, r_renderer, quit, condump, play, stop,
+    pick, …) are refused: "'x' cannot be run by map logic."
+  - The logic's `debug_log` lines (I/O, triggers, errors) go to the console
+    too.
+  - On MonsterTest, Play start logs "Notarget set to ON".
+- **`notarget` is real.** `Combat::notarget` feeds the AI's `PlayerView`,
+  which already honoured it. Tests in `console_cheats`: MonsterTest's map
+  queues `notarget`; awake monsters beside the player hurt it without the
+  cheat and never with it.
+- **Verified** under Xvfb with xdotool:
+  - typed help, list, get/set, notarget (Edit: refused), r_renderer (list,
+    switch, unknown), an unknown command, a Python-only command, info,
+    ent_fire in Edit, hide, monster_kill/revive, setpos in Edit, and condump
+    (file read back);
+  - in Play: the overlay, god, notarget, buddha, help, setpos (the player
+    moved), monster_kill.
+- **Not yet:**
+  - Python's toasts, entity links and the filter panel (Hide: …), font size
+    buttons, "Filter Empty";
+  - the commands listed by help as not ported (spawn, delete, pick, connect,
+    outputs/inputs, bind, the r_* display toggles, cam, hudstyle, message, tip…);
+  - status-bar messages are not mirrored into the console.
+
 ## The World's owner in Edit: the editor acts by commands — 2026-12-15
 
 * `fio_editor::Command` is every edit the app makes: selection, 2D press /

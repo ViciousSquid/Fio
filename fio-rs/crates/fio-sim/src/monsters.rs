@@ -62,6 +62,9 @@ pub struct Combat {
     pub armor: f64,
     pub god_mode: bool,
     pub buddha_mode: bool,
+    /// `player_runtime.notarget` (console `notarget`): monsters ignore the
+    /// player.
+    pub notarget: bool,
     /// `player_dead`: set when a monster tick ends with no health left.
     pub dead: bool,
     /// Python's module-level `random`.
@@ -84,6 +87,7 @@ impl Combat {
             armor: 0.0,
             god_mode: false,
             buddha_mode: false,
+            notarget: false,
             dead: false,
             rng: PyRandom::new(TRACE_SEED),
             noise: NoiseLog::default(),
@@ -333,7 +337,7 @@ impl Monsters {
         let view = PlayerView {
             pos: player.pos,
             camera_height: player.camera_height,
-            notarget: false,
+            notarget: self.combat.notarget,
             dead: self.combat.dead,
         };
         let mut host = Host {
@@ -382,7 +386,7 @@ impl Monsters {
         let view = PlayerView {
             pos: player.pos,
             camera_height: player.camera_height,
-            notarget: false,
+            notarget: self.combat.notarget,
             dead: self.combat.dead,
         };
         let mut host = Host {

@@ -206,3 +206,25 @@ fn respawn_without_a_parameter_restores_the_health_recorded_by_uuid() {
     play.fire_input(&mut w, &name, "Respawn", "40");
     assert_eq!(health(&w), Some(Value::Int(40)));
 }
+
+#[test]
+fn ent_fire_reaches_only_the_object_whose_uuid_it_carries() {
+    // Two lights named alike; the console finds one and fires by its id.
+    let light = |id: &str| {
+        obj(&[
+            ("type", s("light")),
+            ("pos", Value::Array(vec![Value::Int(0), Value::Int(64), Value::Int(0)])),
+            ("properties", obj(&[("name", s("twin")), ("id", s(id))])),
+        ])
+    };
+    let doc = with_things(vec![light("aaaa-1"), light("bbbb-2")]);
+    let mut w = load_world_doc(&doc).unwrap();
+    let mut play = PlaySession::start(&mut w).unwrap();
+    let hidden = |w: &World, id: &str| {
+        let r = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).unwrap();
+        w.things.props[r].get("hidden").is_some_and(Value::truthy)
+    };
+    play.fire_input_to(&mut w, "twin", "bbbb-2", "Hide", "");
+    assert!(hidden(&w, "bbbb-2"));
+    assert!(!hidden(&w, "aaaa-1"), "the other 'twin' was hidden too");
+}

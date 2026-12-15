@@ -97,6 +97,12 @@ pub(crate) struct UiState {
     tool_drag: Option<toolbar::GripDrag>,
     /// The scene's `filtered_version` the editor's pick set was copied at.
     pub filtered_seen: Option<u64>,
+    /// The Debug Console's log, history and input line (`console.rs`).
+    pub console: fio_app::console::Console,
+    /// The Properties dock's shown tab: the properties, else the console.
+    pub console_tab: bool,
+    /// Play's console overlay (the key below Esc) is open.
+    pub console_overlay: bool,
 }
 
 impl UiState {
@@ -140,6 +146,9 @@ impl UiState {
             icons: Default::default(),
             tool_drag: None,
             filtered_seen: None,
+            console: Default::default(),
+            console_tab: false,
+            console_overlay: false,
             settings,
         }
     }
@@ -422,7 +431,7 @@ impl App {
         self.edit_now(Command::Save);
     }
 
-    fn open(&mut self, path: &std::path::Path) {
+    pub(crate) fn open(&mut self, path: &std::path::Path) {
         self.sim_home();
         if self.playing() {
             self.toggle_play();
@@ -637,7 +646,7 @@ impl App {
         self.ui.insp = insp;
     }
 
-    fn inspector(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn inspector(&mut self, ui: &mut egui::Ui) {
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_inspector(focus_free);
         let Some((o, _)) = self.ui.insp.target else {
@@ -907,10 +916,11 @@ impl App {
                     Color32::from_gray(220),
                 );
             }
-            if self.pause.is_none() && resp.clicked() {
+            if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
                 // The mouse was freed (focus went elsewhere): take it back.
                 self.want_grab = true;
             }
+            self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;
         }

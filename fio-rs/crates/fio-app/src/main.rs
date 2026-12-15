@@ -25,6 +25,8 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod bench_suite;
+mod console_cmds;
+mod console_ui;
 mod gfx;
 mod owner;
 mod play_ui;
@@ -133,6 +135,12 @@ pub(crate) struct App {
     pub(crate) renderer: fio_app::renderers::Renderer,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
+    /// The Debug Console's log, laid out once per change.
+    console_log: console_ui::LogCache,
+    /// The console's command line takes the keyboard next frame.
+    console_focus: bool,
+    /// The Properties dock's tab before Play showed the console.
+    tab_before_play: Option<bool>,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -287,6 +295,9 @@ impl App {
     /// Otherwise (mouse free, so menus and dialogs may act) they run here.
     fn play_frame(&mut self, elapsed: f64) {
         self.sim_home();
+        // What map logic queued for the console (`RunCommand`) runs here,
+        // with the World home, as Python's main thread runs it.
+        self.run_map_commands();
         let Some(mut s) = self.session.take() else {
             self.play_cam = None;
             self.hud = None;
@@ -327,6 +338,10 @@ impl App {
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
             self.drop_pause();
+            self.ui.console_overlay = false;
+            if let Some(t) = self.tab_before_play.take() {
+                self.ui.console_tab = t;
+            }
             self.grab(false);
             self.edit(fio_editor::Command::PruneSelection);
             self.ui.status = "Play stopped: the world is back as authored".into();
@@ -341,8 +356,15 @@ impl App {
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
             };
             self.keys.clear();
-            // As Python, Play takes the mouse at once for looking.
+            // As Python, Play takes the mouse at once for looking, and the
+            // Properties dock shows the console (`_store_and_switch_to_debug_console`).
             self.want_grab = self.session.is_some();
+            if let Some(s) = self.session.as_mut() {
+                // The logic's `debug_log` lines go to the console.
+                s.gameplay.state.log = Some(Vec::new());
+                self.tab_before_play = Some(self.ui.console_tab);
+                self.ui.console_tab = true;
+            }
         }
     }
 
@@ -624,6 +646,15 @@ impl ApplicationHandler for App {
         // Keys the app takes before egui: Play's Esc and pause-menu keys,
         // Z (editor look) and Esc ending it.
         if let WindowEvent::KeyboardInput { event, .. } = &ev {
+            // The key below Escape toggles the console in both modes, and is
+            // never typed into a field (`ConsoleShortcutFilter`).
+            if console_ui::is_console_key(event) && self.pause.is_none() {
+                if event.state == ElementState::Pressed && !event.repeat {
+                    self.toggle_console();
+                }
+                window.request_redraw();
+                return;
+            }
             if let PhysicalKey::Code(k) = event.physical_key {
                 if event.state == ElementState::Pressed && self.app_key(k, event.repeat) {
                     window.request_redraw();
@@ -694,7 +725,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(true) => {
-                if self.playing() && self.pause.is_none() {
+                if self.playing() && self.pause.is_none() && !self.ui.console_overlay {
                     self.want_grab = true;
                     window.request_redraw();
                 }
@@ -753,6 +784,13 @@ impl ApplicationHandler for App {
 impl App {
     /// A key press the app handles before egui; true when it was used.
     fn app_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        if self.playing() && self.ui.console_overlay {
+            if k == KeyCode::Escape {
+                self.close_console_overlay();
+                return true;
+            }
+            return false;
+        }
         if self.playing() {
             return self.pause_key(k, repeat);
         }
@@ -1020,6 +1058,9 @@ fn main() {
         renderer: fio_app::renderers::Renderer::Classic,
         egui_ctx,
         egui_state: None,
+        console_log: Default::default(),
+        console_focus: false,
+        tab_before_play: None,
     };
     if play {
         app.toggle_play();

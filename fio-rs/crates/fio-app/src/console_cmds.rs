@@ -1,0 +1,601 @@
+//! The console's commands (`editor/console_commands.py`,
+//! `ConsoleCommandHandler`): what a line typed into the Debug Console, or
+//! queued by map logic (a `logic_command`), does. Messages are Python's.
+//!
+//! Edits while editing go through the editor's commands (undoable, as
+//! Python's `save_state` makes them); in Play they write the running World,
+//! which Play's end restores. A command Python has and this console does
+//! not yet says so, rather than "Unknown command".
+
+use crate::App;
+use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED, PYTHON_COMMANDS};
+use fio_editor::Command;
+use fio_json::Value;
+use fio_logic::pystr::py_str;
+use fio_world::ObjectRef;
+
+
+impl App {
+    /// Log to the Debug Console (`debug_log`).
+    pub(crate) fn log(&mut self, category: &str, message: impl Into<String>) {
+        self.ui.console.log(category, message);
+    }
+
+    /// A line typed into a console: echoed, kept in the history, run.
+    pub(crate) fn console_submit(&mut self, line: &str) {
+        let line = line.trim().to_string();
+        if line.is_empty() {
+            return;
+        }
+        self.ui.console.add_history(&line);
+        self.ui.console.echo(&line);
+        self.console_command(&line, false);
+    }
+
+    /// `handle_command(line, from_map)`.
+    pub(crate) fn console_command(&mut self, line: &str, from_map: bool) {
+        let Some((cmd, args)) = parse(line) else { return };
+        if from_map && user_only(&cmd) {
+            self.log("Error", format!("'{cmd}' cannot be run by map logic."));
+            return;
+        }
+        if !ACCEPTED.contains(&cmd.as_str()) {
+            if PYTHON_COMMANDS.contains(&cmd.as_str()) {
+                self.log("Warning", format!("'{cmd}' is not in this version of Fio yet."));
+            } else {
+                self.log("Error", format!("Unknown command: {cmd}. Type 'help' for list."));
+            }
+            return;
+        }
+        // The World is read or changed below: bring it home, queued edits
+        // applied.
+        self.sim_home();
+        let a = args.as_str();
+        match cmd.as_str() {
+            "help" => self.log("Info", help_text(ACCEPTED)),
+            "clear" => self.ui.console.clear(),
+            "condump" => self.cmd_condump(a),
+            "play" => {
+                if self.playing() {
+                    self.log("Info", "Already playing ('stop' returns to the editor)");
+                } else {
+                    self.toggle_play();
+                }
+            }
+            "stop" => {
+                if !self.playing() {
+                    self.log("Info", "Not playing ('play' starts a Play)");
+                } else {
+                    self.toggle_play();
+                }
+            }
+            "quit" => self.ui.quit = true,
+            "map" => self.cmd_map(a),
+            "list" | "ents" | "ls" | "entities" => self.cmd_list(),
+            "ent" | "info" => self.cmd_info(a),
+            "get" | "getprop" => self.cmd_get(a),
+            "set" | "setprop" => self.cmd_set(a),
+            "fire" | "ent_fire" => self.cmd_fire(a),
+            "send" => self.cmd_send(a),
+            "toggle" => {
+                if a.is_empty() {
+                    self.log("Error", "Usage: toggle <entity>");
+                } else {
+                    self.cmd_send(&format!("{a} Toggle"));
+                }
+            }
+            "trigger" => self.cmd_trigger(a),
+            "hide" => self.cmd_hidden(a, true),
+            "show" => self.cmd_hidden(a, false),
+            "connections" | "list_connections" => self.cmd_connections(a),
+            "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
+            "monster_revive" => self.cmd_monster_revive(a),
+            "monster_revive_all" => self.cmd_monster_revive_all(),
+            "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
+            "setpos" | "teleport" => self.cmd_setpos(a),
+            "r_renderer" => self.cmd_renderer(a),
+            "r_list" | "r_info" => {
+                let r = self.renderer.name();
+                self.log("Info", format!("Renderer: {r}"));
+            }
+            _ => unreachable!("every accepted command is dispatched"),
+        }
+    }
+
+    /// The console commands map logic queued while Play ran (`RunCommand`
+    /// on a `logic_command`), run as Python's main thread does.
+    pub(crate) fn run_map_commands(&mut self) {
+        let Some(s) = self.session.as_mut() else { return };
+        // The logic's `debug_log` lines first: they came before.
+        if let Some(lines) = s.gameplay.state.log.as_mut() {
+            for (category, text) in lines.drain(..) {
+                self.ui.console.log(&category, text);
+            }
+        }
+        let Some(s) = self.session.as_mut() else { return };
+        let queued = std::mem::take(&mut s.gameplay.state.console_commands);
+        for line in queued {
+            self.console_command(&line, true);
+        }
+    }
+
+    fn require_play(&mut self, name: &str) -> bool {
+        if self.session.is_none() {
+            self.log("Error", format!("Command '{name}' can only be used in Play Mode."));
+            return false;
+        }
+        true
+    }
+
+    fn cmd_condump(&mut self, a: &str) {
+        let usage = "Usage: condump [N]  (N: how many of the latest messages, a whole number above 0)";
+        let last = if a.is_empty() {
+            None
+        } else {
+            match a.parse::<usize>() {
+                Ok(n) if n > 0 && a.split_whitespace().count() == 1 => Some(n),
+                _ => return self.log("Error", usage),
+            }
+        };
+        let entries = self.ui.console.dump_entries(last);
+        if entries.is_empty() {
+            return self.log("Warning", "condump: the console history is empty; nothing written.");
+        }
+        let dir = self.root.join("logs");
+        match console::write_dump(&dir, &entries) {
+            Err(e) => self.log("Error", format!("condump: could not write the console log: {e}")),
+            Ok(path) => {
+                let count = entries.len();
+                let noun = if count == 1 { "message" } else { "messages" };
+                let note = match last {
+                    Some(n) if n > count => format!(" (asked for {n}; the history held only {count})"),
+                    None if self.ui.console.entries().len() >= console::HISTORY_LIMIT => {
+                        format!(" (the console keeps only its last {} messages)", console::HISTORY_LIMIT)
+                    }
+                    _ => String::new(),
+                };
+                self.log("Info", format!("Dumped {count} console {noun} to {}{note}", path.display()));
+            }
+        }
+    }
+
+    fn cmd_map(&mut self, a: &str) {
+        if a.is_empty() {
+            return self.log("Warning", "Usage: map <mapname>");
+        }
+        let mut name = a.to_string();
+        if !name.ends_with(".json") {
+            name.push_str(".json");
+        }
+        let maps = self.root.join("maps");
+        let maps_real = std::fs::canonicalize(&maps).unwrap_or(maps.clone());
+        let path = maps.join(&name);
+        // Maps can queue console commands, so the name is not trusted: a
+        // file outside maps/ would become the next Save's target.
+        let inside = std::fs::canonicalize(&path).map(|p| p.starts_with(&maps_real)).unwrap_or(false);
+        if !inside {
+            if std::path::Path::new(&name).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return self.log("Error", format!("map: '{name}' is outside the maps folder"));
+            }
+            return self.log("Error", format!("map: '{name}' not found"));
+        }
+        if self.playing() {
+            self.toggle_play();
+        }
+        self.open(&path);
+    }
+
+    fn cmd_list(&mut self) {
+        let w = &self.ed.world;
+        let mut lines = vec![format!("--- BRUSHES ({}) ---", w.brushes.len())];
+        for r in 0..w.brushes.len() {
+            let b = &w.brushes.records[r];
+            let name = b.get("name").map(py_str).unwrap_or_else(|| format!("unnamed_brush_{r}"));
+            let flag = |k: &str| b.get(k).is_some_and(Value::truthy);
+            let typ = if flag("is_gravity_volume") {
+                "Gravity Volume"
+            } else if flag("is_trigger") {
+                "Trigger"
+            } else if flag("is_mover") {
+                "Mover"
+            } else if flag("is_door") {
+                "Door"
+            } else {
+                "Brush"
+            };
+            lines.push(format!("  {name}  [{typ}]"));
+        }
+        lines.push(format!("--- THINGS ({}) ---", w.things.len()));
+        for r in 0..w.things.len() {
+            let p = &w.things.props[r];
+            let name = p.get("name").map(py_str).unwrap_or_else(|| "unnamed".into());
+            let typ = p.get("type").map(py_str).unwrap_or_else(|| "unknown".into());
+            lines.push(format!("  {name}  (type={typ})"));
+        }
+        for l in lines {
+            self.log("Info", l);
+        }
+    }
+
+    /// The thing's or brush's record (its properties / its fields).
+    fn record_of(&self, o: ObjectRef) -> Option<&fio_json::Map> {
+        let w = &self.ed.world;
+        match o {
+            ObjectRef::Brush(h) => w.brushes.row(h).map(|r| &w.brushes.records[r]),
+            ObjectRef::Thing(h) => w.things.row(h).map(|r| &w.things.props[r]),
+        }
+    }
+
+    /// The I/O connections an object carries, as authored.
+    fn connections_of(&self, o: ObjectRef) -> Vec<Value> {
+        let w = &self.ed.world;
+        match o {
+            ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.io[r].clone()).unwrap_or_default(),
+            ObjectRef::Brush(h) => w
+                .brushes
+                .row(h)
+                .and_then(|r| {
+                    let rec = &w.brushes.records[r];
+                    rec.get("_io_connections").or_else(|| rec.get("io_connections")).and_then(Value::as_array).cloned()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    fn connection_lines(conns: &[Value]) -> Vec<String> {
+        conns
+            .iter()
+            .map(|c| {
+                let f = |k: &str| c.get(k).map(py_str).unwrap_or_default();
+                format!("    {} → {}.{}", f("output"), f("target"), f("input"))
+            })
+            .collect()
+    }
+
+    fn cmd_info(&mut self, a: &str) {
+        if a.is_empty() {
+            return self.log("Error", "Usage: ent <n>");
+        }
+        let Some(o) = find_by_name(&self.ed.world, a) else {
+            return self.log("Error", format!("Entity '{a}' not found"));
+        };
+        let mut lines = vec![format!("─── INFO: {a} ───")];
+        let rec = self.record_of(o).cloned().unwrap_or_default();
+        match o {
+            ObjectRef::Brush(_) => {
+                for (k, v) in rec.iter().take(20) {
+                    if k.as_str() != "_io_connections" {
+                        lines.push(format!("  {k}: {}", py_str(v)));
+                    }
+                }
+                let conns = self.connections_of(o);
+                if conns.is_empty() {
+                    lines.push("  No I/O connections".into());
+                } else {
+                    lines.push("  I/O Connections:".into());
+                    lines.extend(Self::connection_lines(&conns));
+                }
+            }
+            ObjectRef::Thing(_) => {
+                for (k, v) in rec.iter() {
+                    lines.push(format!("  {k}: {}", py_str(v)));
+                }
+            }
+        }
+        for l in lines {
+            self.log("Info", l);
+        }
+    }
+
+    fn cmd_connections(&mut self, a: &str) {
+        if a.is_empty() {
+            return self.log("Error", "Usage: connections <entity>");
+        }
+        let Some(o) = find_by_name(&self.ed.world, a) else {
+            return self.log("Error", format!("Entity '{a}' not found"));
+        };
+        let conns = self.connections_of(o);
+        if conns.is_empty() {
+            return self.log("Info", format!("{a}: no connections"));
+        }
+        self.log("Info", format!("Connections from {a}:"));
+        for l in Self::connection_lines(&conns) {
+            self.log("Info", l);
+        }
+    }
+
+    fn cmd_get(&mut self, a: &str) {
+        let parts: Vec<&str> = a.split_whitespace().collect();
+        let [name, key] = parts[..] else {
+            return self.log("Error", "Usage: getprop <entity> <key>");
+        };
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            return self.log("Error", format!("Entity '{name}' not found"));
+        };
+        let val = self.record_of(o).and_then(|r| r.get(key)).map(py_str).unwrap_or_else(|| "<not found>".into());
+        self.log("Info", format!("{name}.{key} = {val}"));
+    }
+
+    /// Write `key` on `o`: while editing, an undoable edit; in Play, the
+    /// running World.
+    fn write_prop(&mut self, o: ObjectRef, key: &str, value: Value) {
+        if self.session.is_some() {
+            let w = &mut self.ed.world;
+            match o {
+                ObjectRef::Brush(h) => {
+                    w.set_brush_field(h, key, value);
+                }
+                ObjectRef::Thing(h) => {
+                    w.set_thing_property(h, key, value);
+                }
+            }
+            return;
+        }
+        let key = key.to_string();
+        match o {
+            ObjectRef::Brush(brush) => self.edit(Command::SetBrushField { brush, key, value }),
+            ObjectRef::Thing(thing) => self.edit(Command::SetThingProperty { thing, key, value }),
+        }
+        self.sim_home();
+    }
+
+    fn cmd_set(&mut self, a: &str) {
+        let mut it = a.splitn(3, char::is_whitespace).filter(|s| !s.is_empty());
+        let (Some(name), Some(key), Some(value)) = (it.next(), it.next(), it.next()) else {
+            return self.log("Error", "Usage: setprop <entity> <key> <value>");
+        };
+        let value = value.trim();
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            return self.log("Error", format!("Entity '{name}' not found"));
+        };
+        // The console hands over text; a flag (absent or a bool) takes
+        // true/false as a bool, else `bool("false")` would hide it.
+        let current = self.record_of(o).and_then(|r| r.get(key)).cloned();
+        let lower = value.to_lowercase();
+        let v = if matches!(current, None | Some(Value::Bool(_))) && (lower == "true" || lower == "false") {
+            Value::Bool(lower == "true")
+        } else {
+            Value::Str(value.to_string())
+        };
+        let shown = py_str(&v);
+        self.write_prop(o, key, v);
+        self.log("Info", format!("Set {name}.{key} = {shown}"));
+    }
+
+    fn cmd_hidden(&mut self, a: &str, hidden: bool) {
+        let usage = if hidden { "Usage: hide <entity_name>" } else { "Usage: show <entity_name>" };
+        let name = a.trim();
+        if name.is_empty() {
+            return self.log("Error", usage);
+        }
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            return self.log("Error", format!("Entity '{name}' not found"));
+        };
+        self.write_prop(o, "hidden", Value::Bool(hidden));
+        let now = if hidden { "hidden" } else { "visible" };
+        self.log("Info", format!("'{name}' is now {now}"));
+    }
+
+    fn cmd_fire(&mut self, a: &str) {
+        let parts: Vec<&str> = a.split_whitespace().collect();
+        if parts.len() < 2 {
+            return self.log("Error", "Usage: ent_fire <entity_name> <input_name> [parameter]");
+        }
+        let (name, input, param) = (parts[0], parts[1], parts[2..].join(" "));
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            return self.log("Error", format!("Entity '{name}' not found."));
+        };
+        self.log("Info", format!("[ent_fire] {name}.{input}({param})"));
+        // To exactly the object the name found, by its UUID.
+        let id = self.uuid_of(o);
+        match self.session.as_mut() {
+            Some(s) => {
+                s.fire_input_to(&mut self.ed.world, name, &id, input, &param);
+                self.log("Info", format!("✓ Fired input '{input}' on '{name}'"));
+            }
+            None => self.log(
+                "Warning",
+                format!("'{name}' inputs require Play Mode (no active I/O manager in the editor)."),
+            ),
+        }
+    }
+
+    /// The object's UUID (`id`).
+    fn uuid_of(&self, o: ObjectRef) -> String {
+        let w = &self.ed.world;
+        match o {
+            ObjectRef::Brush(h) => w.brushes.row(h).map(|r| w.brushes.ids[r].to_string()),
+            ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.ids[r].to_string()),
+        }
+        .unwrap_or_default()
+    }
+
+    fn cmd_send(&mut self, a: &str) {
+        let parts: Vec<&str> = a.split_whitespace().collect();
+        if parts.len() < 2 {
+            return self.log("Error", "Usage: send <entity> <input> [param]");
+        }
+        let (name, input, param) = (parts[0], parts[1], parts[2..].join(" "));
+        if find_by_name(&self.ed.world, name).is_none() {
+            return self.log("Error", format!("Entity '{name}' not found"));
+        }
+        if let Some(s) = self.session.as_mut() {
+            s.fire_input(&mut self.ed.world, name, input, &param);
+        }
+        self.log("Info", format!("Sent input '{input}' to {name}"));
+    }
+
+    fn cmd_trigger(&mut self, a: &str) {
+        let name = a.trim();
+        if name.is_empty() {
+            return self.log("Error", "Usage: trigger <entity>");
+        }
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            return self.log("Error", format!("Entity '{name}' not found"));
+        };
+        let door_or_mover = matches!(o, ObjectRef::Brush(_))
+            && self.record_of(o).is_some_and(|r| {
+                r.get("is_door").is_some_and(Value::truthy) || r.get("is_mover").is_some_and(Value::truthy)
+            });
+        if door_or_mover {
+            self.log("Info", format!("🔄 Toggling {name}"));
+            if let Some(s) = self.session.as_mut() {
+                s.fire_input(&mut self.ed.world, name, "Toggle", "");
+            }
+            return;
+        }
+        self.log("Info", format!("Triggering {name}"));
+        self.cmd_fire(&format!("{name} Trigger"));
+    }
+
+    /// The named monster, or why not.
+    fn monster(&mut self, a: &str, usage: &str) -> Option<(String, fio_world::Handle)> {
+        let name = a.trim();
+        if name.is_empty() {
+            self.log("Error", usage.to_string());
+            return None;
+        }
+        let Some(o) = find_by_name(&self.ed.world, name) else {
+            self.log("Error", format!("Entity '{name}' not found"));
+            return None;
+        };
+        let w = &self.ed.world;
+        match o {
+            ObjectRef::Thing(h) if w.things.row(h).is_some_and(|r| &*w.things.kind[r] == "monster") => {
+                Some((name.to_string(), h))
+            }
+            ObjectRef::Thing(h) => {
+                let kind = w.things.row(h).map(|r| w.things.kind[r].to_string()).unwrap_or_default();
+                self.log("Error", format!("Entity '{name}' is not a Monster (type: {kind})"));
+                None
+            }
+            ObjectRef::Brush(_) => {
+                self.log("Error", format!("Entity '{name}' is not a Monster (type: dict)"));
+                None
+            }
+        }
+    }
+
+    fn cmd_monster_kill(&mut self, a: &str) {
+        let Some((name, h)) = self.monster(a, "Usage: monster_kill <monster_name>") else { return };
+        self.write_prop(ObjectRef::Thing(h), "health", Value::Int(0));
+        self.write_prop(ObjectRef::Thing(h), "dead", Value::Bool(true));
+        if let Some(s) = self.session.as_mut() {
+            s.fire_thing_output(&mut self.ed.world, h, "OnDeath");
+        }
+        self.log("Info", format!("Monster '{name}' killed (health set to 0, dead=True)"));
+    }
+
+    /// `_revive_monster`: full health (its own if positive, else 100),
+    /// alive, shown, asleep, not mid-shot.
+    fn revive(&mut self, h: fio_world::Handle) {
+        let o = ObjectRef::Thing(h);
+        // `int(health)`, 0 when that fails.
+        let current = match self.record_of(o).and_then(|r| r.get("health")) {
+            Some(Value::Int(i)) => *i,
+            Some(Value::Float(f)) if f.is_finite() => f.trunc() as i64,
+            Some(Value::Bool(b)) => *b as i64,
+            Some(Value::Str(s)) => s.trim().parse().unwrap_or(0),
+            _ => 0,
+        };
+        let health = if current > 0 { current } else { 100 };
+        self.write_prop(o, "health", Value::Int(health));
+        self.write_prop(o, "dead", Value::Bool(false));
+        self.write_prop(o, "hidden", Value::Bool(false));
+        self.write_prop(o, "awake", Value::Bool(false));
+        if let Some(s) = self.session.as_mut() {
+            if let Some(p) = self.ed.world.thing_props_mut(h) {
+                p.remove("is_shooting");
+            }
+            // No stale shoot timer or animation from before it died.
+            s.monsters.ai.states.remove(&h);
+        }
+    }
+
+    fn cmd_monster_revive(&mut self, a: &str) {
+        let Some((name, h)) = self.monster(a, "Usage: monster_revive <monster_name>") else { return };
+        self.revive(h);
+        self.log("Info", format!("Monster '{name}' revived"));
+    }
+
+    fn cmd_monster_revive_all(&mut self) {
+        let w = &self.ed.world;
+        let monsters: Vec<_> = (0..w.things.len()).filter(|&r| &*w.things.kind[r] == "monster").map(|r| w.things.handle(r)).collect();
+        if monsters.is_empty() {
+            return self.log("Info", "No monsters found in the level");
+        }
+        for &h in &monsters {
+            self.revive(h);
+        }
+        self.log("Info", format!("Revived {} monster(s)", monsters.len()));
+    }
+
+    fn cmd_cheat(&mut self, cmd: &str) {
+        if !self.require_play(cmd) {
+            return;
+        }
+        let c = &mut self.session.as_mut().unwrap().monsters.combat;
+        let (label, on) = match cmd {
+            "god" => {
+                c.god_mode = !c.god_mode;
+                if c.god_mode {
+                    c.buddha_mode = false; // god turns buddha off
+                }
+                ("God mode", c.god_mode)
+            }
+            "buddha" => {
+                c.buddha_mode = !c.buddha_mode;
+                if c.buddha_mode {
+                    c.god_mode = false;
+                }
+                ("Buddha mode", c.buddha_mode)
+            }
+            _ => {
+                c.notarget = !c.notarget;
+                ("Notarget", c.notarget)
+            }
+        };
+        let state = if on { "ON" } else { "OFF" };
+        self.ui.status = format!("{label}: {state}");
+        self.log("Info", format!("{label} set to {state}"));
+    }
+
+    fn cmd_setpos(&mut self, a: &str) {
+        if !self.require_play("setpos") {
+            return;
+        }
+        let xyz: Vec<f64> = a.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        if a.split_whitespace().count() != 3 || xyz.len() != 3 || !xyz.iter().all(|c| c.is_finite()) {
+            return self.log("Error", "Usage: setpos x y z   (example: setpos 0 50 100)");
+        }
+        let s = self.session.as_mut().unwrap();
+        s.player.pos = fio_math::Vec3::new(xyz[0] as f32, xyz[1] as f32, xyz[2] as f32);
+        s.player.velocity = fio_math::Vec3::ZERO;
+        self.log("Info", format!("Player teleported to [{:.1}, {:.1}, {:.1}]", xyz[0], xyz[1], xyz[2]));
+        self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
+    }
+
+    fn cmd_renderer(&mut self, a: &str) {
+        use fio_app::renderers::{Renderer, RENDERERS};
+        let names: Vec<&str> = RENDERERS.iter().map(|r| r.name()).collect();
+        let Some(wanted) = a.split_whitespace().next() else {
+            let listing: Vec<String> = RENDERERS
+                .iter()
+                .map(|&r| if r == self.renderer { format!("{} (active)", r.name()) } else { r.name().to_string() })
+                .collect();
+            return self.log("Info", format!("Renderers: {}", listing.join(", ")));
+        };
+        // A renderer's other name counts too: Classic is Forward.
+        let wanted = if wanted.eq_ignore_ascii_case("forward") { "Classic" } else { wanted };
+        let Some(&r) = RENDERERS.iter().find(|r| r.name().eq_ignore_ascii_case(wanted)) else {
+            return self.log(
+                "Warning",
+                format!("No renderer '{wanted}'. Registered: {}; also Forward (Classic)", names.join(", ")),
+            );
+        };
+        let _: Renderer = r;
+        self.choose_renderer(r);
+        let now = self.renderer.name();
+        self.log("Info", format!("Renderer: {now}"));
+    }
+}

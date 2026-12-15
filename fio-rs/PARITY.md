@@ -111,7 +111,7 @@ keep running after Python is gone.
 | Property editor | `property_editor.py` (8.9k), `entity_inspector.py`, `component_edit.py` | `fio-app` inspector | partial | raw key/value only |
 | Scene hierarchy | `scene_hierarchy.py` (1.9k) | outliner | partial | flat filtered list only |
 | Asset browser | `asset_browser.py` (2.8k), thumbnails | — | missing | |
-| Debug console, console commands | `debug_console.py`, `console_commands.py` (5.8k) | — | missing | |
+| Debug console, console commands | `debug_console.py`, `console_commands.py` (5.8k) | `fio-app::console`, `console_cmds.rs`, `console_ui.rs` | partial | Properties / Debug Console tabs, category filter, Clear, history, the key below Esc, Play overlay, map logic's queued commands (user-only refused) and log lines; 38 command names (help, clear, condump, play, stop, quit, map, list, info, connections, get/set, fire/ent_fire, send, toggle, trigger, hide/show, monster_kill/revive/revive_all, god/buddha/notarget, setpos, r_renderer…); 6 unit tests, `console_cheats` (2), xdotool check. Missing: toasts, entity links, filter panel, font buttons, and the other ~100 commands (each says it is not ported yet) |
 | I/O editor, logic graph, logic wizard | `io_editor_widget.py`, `logic_graph_widget.py`, `logic_wizard.py` | — | missing | |
 | Terrain editor | `terrain_editor.py`, `terrain_brush_*.py` (3k) | — | missing | |
 | Cutscene wizard | `cutscene_wizard.py` (2k) | — | missing | |
@@ -155,7 +155,7 @@ is equivalent within a session and also catches stale references.
 | BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `World::subset` (no merge) | missing | the editor holds the whole world |
 | Render mesh cache keyed by `(owner UUID, surface)` | `render_table.py` | per handle | partial | a move or undo re-derives the brush mesh (correct, slower) |
 | Pickup spin phase from `crc32(UUID)` | `pickup_look.py` | — | missing | no pickup spin |
-| Console `ent_fire` / `pick` by UUID | `console_commands.py` | — | missing | no editor console |
+| Console `ent_fire` / `pick` by UUID | `console_commands.py` | `console_cmds.rs`, `PlaySession::fire_input_to` | partial | `ent_fire` delivers to the found object's UUID (`io_by_id::ent_fire_reaches_only_the_object_whose_uuid_it_carries`); `pick` not ported |
 
 ## Player (standalone runtime)
 

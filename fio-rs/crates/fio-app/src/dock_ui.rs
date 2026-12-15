@@ -326,13 +326,7 @@ impl App {
                 self.view2d(ui, view, TAB_VIEWS[self.ui.tab]);
             }
             DockId::View2D(v) => self.view2d(ui, body, v),
-            DockId::Properties => {
-                ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(10.0)), |ui| {
-                    ui.add_enabled_ui(!playing, |ui| {
-                        egui::ScrollArea::vertical().id_salt(("props", id)).auto_shrink(false).show(ui, |ui| self.inspector(ui));
-                    });
-                });
-            }
+            DockId::Properties => self.properties_dock(ui, body, playing),
         }
     }
 
