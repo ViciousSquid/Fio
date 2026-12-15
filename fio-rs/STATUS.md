@@ -932,6 +932,35 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   Screen (no `gui_models`), the Collision tab's Show, status line and
   Edit / Save / Discard (`collision_edit`), the Rotate Preview, and a
   prop_physics' own groups below.
+- **prop_physics**: Python's page. General: Interaction (Carryable,
+  Collectible) and Collection above Representation, shown while
+  Collectible: Collect as, Item (the map's item names), Key and Collect on,
+  or Amount and Sprite (Choose... / Clear) for health, then Respawn after n
+  sec and Lit by world. A collectible shows its kind's sprite and switches
+  to Sprite; the Sprite Path row hides while a collection type owns the
+  sprite. After the I/O note, Explodes: ticking writes out
+  `EXPLOSIVE_DEFAULTS`, and the Explosive section shows Health, Damage,
+  Radius, Push, Volume, Shake, Heat haze, Wreck, Launch strength, Husk
+  time, Debris, Burn time, Fuse, Scorch and Hard knocks, greyed as
+  `_barrel_wreck_rows` does. A Physics tab in place of Collision: Solid,
+  Mass, Gravity, damping, Friction, Rolls, Falls over (ticks Solid),
+  Bounciness, Collision Shape (Simplified, greyed) and Collision Size (all
+  zero takes it off). `update_object_prop`'s selection rules: a plain
+  Prop takes no physics or collection edit, a prop_physics stays
+  Simplified and rescales its own mass, a float stays a float; multi-key
+  Prop edits reach the rest of the selection. No "Other Properties" on any
+  page now. Tests: `a_physics_props_*`,
+  `a_selections_plain_props_take_no_physics_or_collection_edit`,
+  `explodes_writes_its_settings_and_the_wreck_rows_follow`,
+  `collect_kind_is_what_normalise_collect_type_makes_it` (collection and
+  explosion helpers checked against Python's on the same inputs). Checked
+  under Xvfb on DevTest's grey barrel: tabs and rows, Explodes and its
+  defaults then one Ctrl+Z, Collectible (Pistol sprite, no Sprite Path)
+  and back to the model, the Physics tab, Falls over ticking Solid. Not
+  yet: Leaves flames behind / Select fire spawner / Fires (an entity plus
+  its I/O in one step), the Radius eye (2D blast preview), the collision
+  Show / status / Edit rows (so the section counts 11 where Python's
+  counts 14).
 - **One "Properties".** An entity's first tab is titled General, not
   Python's "Properties", so the dock's name never shows twice (by
   decision; a brush's first tab was already General).
@@ -942,8 +971,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   button, the I/O tab; Brush 0's General tab, Trigger on (Trigger and I/O
   tabs appear), Ctrl+Z.
 - **Not yet ported.**
-  - Python's dedicated groups still to come: the prop_physics Interaction,
-    Collection, Explosive and Physics groups; the monster's sight preview
+  - Python's dedicated groups still to come: the monster's sight preview
     and Customise Sprites, the path node's radius toggle button and the
     Shake's Test.
   - The I/O connection editor; Mover and Door preview buttons; the door's
