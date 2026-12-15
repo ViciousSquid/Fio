@@ -65,7 +65,7 @@ keep running after Python is gone.
 |---|---|---|---|---|
 | Renderer contract | `renderer/api.py`, `core/*` (8k) | `fio-render` (data side), `fio-app::gfx` | partial | flat-shaded 3D only |
 | Classic (forward) | `renderer/forward/*` (9.5k) | `fio-app::gfx`, `textures`, `mapview::brush_mesh` | partial | done: textured brushes (Python's box and angled-face UVs, natural scale, turn/scale/shift; `.fiopak` textures; white fallback), untextured brushes in their colour, Glow colour, caulk skipped, nodraw editor-only, point lights and light volumes as `textured.frag` (first 128), distance fog and clear colour, back-face culling, Python's start camera; checked against Python captures. Missing: sky/backgrounds, glass/water/fog passes, models/props, decals, shadows, cookies, caustics, emissive decal/effect lights, translucent triggers and clip brushes, 3D overlay icons/wireframes, Solid Lit/Wireframe modes, occlusion, portals |
-| HD_High | `renderer/hd_high/*` (17k) | — | missing | |
+| HD_High | `renderer/hd_high/*` (17k) | `fio-app::hd`, `gfx` (`fs_hd`, `POST_SHADER`), `renderers` | partial | done: live switching (bottom bar, F11, Settings, `--renderer`), HDR target, `fioShade` lamps/volumes/GGX/ambient/indoor ground/fog, indoor exposure (tested against Python), compose (tone, grade, vignette, grain), FXAA, 8x/16x anisotropy. Missing: material maps, normal/parallax, bloom, AO, SSR, sky/sun/shadows, generated maps, `hd_*` properties, exact grain noise |
 | Shaders | `shaders.py` (4.8k) | — | missing | |
 | Models (GLB/OBJ) | `glb_loader.py`, `obj_loader.py` (1.9k) | — | missing | |
 | Materials, textures | `material_maps.py`, resources | — | missing | |

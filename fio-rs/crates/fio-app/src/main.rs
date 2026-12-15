@@ -16,7 +16,8 @@
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
-//! ticks and print the player's state).
+//! ticks and print the player's state), `--renderer Classic|HD_High` (this
+//! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames).
 
 mod gfx;
 mod qt;
@@ -54,6 +55,8 @@ pub(crate) struct Opts {
     /// `--bench N [--bench-size WxH]`: render the 3D view N times along
     /// a camera path, report the frame times and exit.
     bench: Option<(u32, u32, u32)>,
+    /// `--renderer NAME`: draw with it this run, leaving settings.ini alone.
+    renderer: Option<fio_app::renderers::Renderer>,
 }
 
 pub(crate) struct App {
@@ -180,7 +183,13 @@ impl App {
     fn run_bench(&mut self, n: u32, w: u32, h: u32) {
         let Some(g) = self.gfx.as_mut() else { return };
         let info = &g.adapter_info;
-        println!("fio-app: bench on {} ({:?}, {:?})", info.name, info.device_type, info.backend);
+        println!(
+            "fio-app: bench on {} ({:?}, {:?}), renderer {}",
+            info.name,
+            info.device_type,
+            info.backend,
+            g.renderer().name()
+        );
         let n = n.max(1);
         let cams: Vec<gfx::Camera> = (0..n)
             .map(|i| {
@@ -340,6 +349,8 @@ impl ApplicationHandler for App {
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         let mut gfx = Gfx::new(window.clone());
+        // `[Renderer] renderer`, or --renderer for this run only.
+        gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_anisotropy(self.ui.settings.anisotropy);
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
@@ -489,6 +500,7 @@ fn main() {
     let mut screenshot = None;
     let mut select_brush: Option<usize> = None;
     let mut bench: Option<u32> = None;
+    let mut renderer = None;
     let mut bench_size = (1280u32, 720u32);
     let root = fio_sim::assets::default_project_root();
     let mut map = root
@@ -515,6 +527,9 @@ fn main() {
                 let v = args.next().expect("--bench-size needs WxH");
                 let (w, h) = v.split_once('x').expect("--bench-size needs WxH");
                 bench_size = (w.parse().expect("width"), h.parse().expect("height"));
+            }
+            "--renderer" => {
+                renderer = Some(fio_app::renderers::normalise(&args.next().expect("--renderer needs a name")))
             }
             "--walk" => walk = true,
             "--play" => play = true,
@@ -590,6 +605,7 @@ fn main() {
             screenshot,
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
+            renderer,
         },
         frames: 0,
         keys: HashSet::new(),

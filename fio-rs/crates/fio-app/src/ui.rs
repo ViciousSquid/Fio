@@ -60,6 +60,8 @@ pub(crate) struct UiState {
     insp: Inspector,
     pub quit: bool,
     pub frame_ms: f64,
+    /// When F11 last switched the renderer.
+    pub renderer_cycled: Option<std::time::Instant>,
     pub dt: f32,
     pub flying: bool,
     pub scene_visible: bool,
@@ -107,6 +109,7 @@ impl UiState {
             insp: Inspector::default(),
             quit: false,
             frame_ms: 0.0,
+            renderer_cycled: None,
             dt: 0.016,
             flying: false,
             scene_visible: true,
@@ -150,6 +153,14 @@ const GRID_BG: [f32; 4] = hex(0x1b, 0x21, 0x2b);
 const GRID_MINOR: [f32; 4] = hex(0x29, 0x31, 0x3e);
 const GRID_MAJOR: [f32; 4] = hex(0x3a, 0x44, 0x55);
 const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
+
+/// The Renderer box's tooltip (`editor/ui.py`).
+const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
+original renderer; HD_High is physically based (sun, sky, HDR);\n\
+any other renderer added to Fio is listed here too.\n\
+Changes at once; a renderer that cannot start or draw leaves the \
+current one drawing.\nLow-power Mode always draws with Classic.\n\
+F11 switches to the next one.";
 
 /// The outliner's rows and labels, rebuilt only when the journals report a
 /// structural or naming change (STATE: adds, removes, field writes) or the
@@ -299,6 +310,17 @@ impl App {
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         if k(Modifiers::NONE, Key::F5) {
             self.toggle_play();
+        }
+        // F11 (`key_cycle_renderer`, `cycle_renderer`): the next renderer,
+        // in the editor and in Play; presses closer than half a second
+        // apart are ignored.
+        if k(Modifiers::NONE, Key::F11) {
+            let now = std::time::Instant::now();
+            if self.ui.renderer_cycled.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+                self.ui.renderer_cycled = Some(now);
+                let next = self.gfx.as_ref().map(|g| g.renderer()).unwrap_or(self.ui.settings.renderer).next();
+                self.choose_renderer(next);
+            }
         }
         if self.playing() {
             return;
@@ -467,13 +489,42 @@ impl App {
             };
             combo(ui, "Display:", "bar-display", "Textured");
             combo(ui, "Cam:", "bar-cam", "First Person");
-            combo(ui, "Renderer:", "bar-renderer", "Classic");
+            // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
+            // renderer` and switched at once.
+            ui.label("Renderer:");
+            let now = self.gfx.as_ref().map(|g| g.renderer()).unwrap_or(self.ui.settings.renderer);
+            let mut pick = now;
+            egui::ComboBox::from_id_salt("bar-renderer")
+                .selected_text(now.name())
+                .show_ui(ui, |ui| {
+                    for r in fio_app::renderers::RENDERERS {
+                        ui.selectable_value(&mut pick, r, r.name());
+                    }
+                })
+                .response
+                .on_hover_text(RENDERER_TIP);
+            if pick != now {
+                self.choose_renderer(pick);
+            }
+            ui.add_space(8.0);
             ui.add_space(20.0);
             // The notification area: the rest of the bar, centred.
             ui.centered_and_justified(|ui| {
                 ui.add(egui::Label::new(&self.ui.status).truncate());
             });
         });
+    }
+
+    /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
+    /// (the bottom bar's box, F11; what Settings > Display shows).
+    pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
+        if let Some(g) = self.gfx.as_mut() {
+            g.set_renderer(r);
+        }
+        match self.ui.settings.save_renderer(r) {
+            Ok(()) => self.ui.status = format!("Renderer: {}", r.name()),
+            Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),
+        }
     }
 
     fn outliner(&mut self, ui: &mut egui::Ui) {

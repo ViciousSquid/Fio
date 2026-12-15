@@ -343,8 +343,35 @@ without embedding a developer machine's absolute checkout path.
   `texture_filtering.read_anisotropy`), Default 2x, never more than 4x
   (`ForwardRenderer.ANISOTROPY_DEFAULT` / `_CEILING`); applied on Save
   (a new sampler, nothing else rebuilt). It was 16x, HD_High's ceiling.
-  HD_High (not ported yet) takes 8x by default, up to 16x. (No speed
-  change on llvmpipe; a parity fix.)
+  HD_High takes 8x by default, up to 16x (`settings::hd_anisotropy`).
+  (No speed change on llvmpipe; a parity fix.)
+* Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
+  HD_High. The bottom bar's Renderer box (Python's tooltip) and F11 (the
+  next one; presses within 0.5 s ignored) switch the 3D view at once and
+  save `[Renderer] renderer`; Settings > Display > Renderer is the default
+  and applies on Save; Low-power Mode reads as Classic. `fio-app --renderer
+  NAME` draws with NAME for one run without touching settings.ini. A
+  switch re-picks the pipeline and sampler only: the tables, light grid and
+  culling are shared, nothing is rebuilt.
+* HD_High, slice 1 (`hd.rs` ports `hd_graphics` / `hdr`; `fs_hd` and
+  `POST_SHADER` in `gfx.rs` port `surface.py` and the compose / FXAA
+  passes): the scene is drawn into an Rgba16Float target with `fioShade`
+  (lamp radiance `to_lin(colour) * (intensity * att)^2.2 * 3`, volumes'
+  gamma-corrected box falloff, GGX at the default roughness 0.82 /
+  metalness 0, ambient `to_lin(0.1 + ambient)`, the indoor ground
+  reflection on rough surfaces, fog towards the scene-linear fog colour);
+  the indoor exposure (`indoor_exposure`, clamped to Classic's within
+  1.25x, `hd::tests::matches_python` checks it against Python's numbers)
+  is recomputed only when the lights change. Compose: exposure, extended
+  Reinhard, gamma, contrast 1.05, saturation 1.04, vignette 0.22, grain
+  0.012, luma in alpha; then FXAA. Office_1970s at 1280x720 on llvmpipe:
+  HD_High 65 ms median, Classic 42 ms. Compared by eye with a Python
+  HD_High capture of conference_room: same brightness and tone on the
+  brick and floor. Not yet: material maps (`_n` / `_m` / `.mat.json`,
+  normal and parallax mapping), bloom, AO, SSR (the polished floor's
+  reflections), sky, sun and shadows, generated material maps, the
+  PlayerStart `hd_*` properties; the grain noise is a seeded LCG, not
+  NumPy's `default_rng(20261123)`.
 * Tried and measured, not kept (llvmpipe, 1280x720, Office_1970s): a depth
   pre-pass with an equal-depth, first-fragment stencil colour pass
   (pixel-identical, but 40 -> 90 ms: back-face culling leaves little
@@ -399,7 +426,7 @@ without embedding a developer machine's absolute checkout path.
   sky, glass/water/fog passes, models, decals, shadows, translucent
   triggers and clip brushes, the 3D overlay icons and wireframes, Solid Lit
   / Wireframe modes; entity markers are still boxes, also in Play; no
-  HD_High; 2D: entity icons, model
+  HD_High beyond slice 1 (above); 2D: entity icons, model
   wireframes, labels, type labels, dashed pens, resize handles, curve wires,
   light volumes, I/O links not drawn (entities are square markers); no asset
   browser, tool strip, debug console or status-bar combos; egui fonts and

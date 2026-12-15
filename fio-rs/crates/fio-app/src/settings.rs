@@ -56,6 +56,9 @@ pub struct Settings {
     /// `[Renderer] anisotropy` (`engine/texture_filtering.read_anisotropy`):
     /// 0 for the renderer's default, else 2, 4, 8 or 16.
     pub anisotropy: u16,
+    /// `[Renderer] renderer` (`hd_graphics.renderer_from`): the renderer the
+    /// 3D view draws with.
+    pub renderer: crate::renderers::Renderer,
 }
 
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
@@ -76,6 +79,11 @@ pub fn read_anisotropy(text: &str) -> u16 {
 /// setting, or 2 for Default, never more than 4.
 pub fn classic_anisotropy(setting: u16) -> u16 {
     (if setting == 0 { 2 } else { setting }).min(4)
+}
+
+/// HD_High's (`ResourcesMixin.ANISOTROPY_DEFAULT` 8, `_CEILING` 16).
+pub fn hd_anisotropy(setting: u16) -> u16 {
+    (if setting == 0 { 8 } else { setting }).min(16)
 }
 
 /// `[Display] locked_not_selectable_2d`, as `config.getboolean(..., fallback=False)`.
@@ -220,7 +228,24 @@ impl Settings {
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             anisotropy: read_anisotropy(&text),
+            renderer: crate::renderers::from_settings(&text),
         }
+    }
+
+    /// The bottom bar's Renderer box (`set_renderer_from_bar`): save `r` as
+    /// `[Renderer] renderer`, keeping the rest of the file.
+    pub fn save_renderer(&mut self, r: crate::renderers::Renderer) -> std::io::Result<()> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let out = set_ini(&text, "Renderer", "renderer", r.name());
+        let tmp = self.path.with_extension("ini.tmp");
+        std::fs::write(&tmp, &out)?;
+        std::fs::rename(&tmp, &self.path)?;
+        self.renderer = crate::renderers::from_settings(&out);
+        Ok(())
     }
 
     /// Write the native editor's keys back, keeping the rest of the file.
@@ -993,6 +1018,7 @@ impl Settings {
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.anisotropy = read_anisotropy(&out);
+        self.renderer = crate::renderers::from_settings(&out);
         Ok(())
     }
 }
@@ -1187,6 +1213,7 @@ mod tests {
             assert_eq!(read_anisotropy(&ini(v)), want, "{v}");
         }
         assert_eq!([0, 2, 4, 8, 16].map(classic_anisotropy), [2, 2, 4, 4, 4]);
+        assert_eq!([0, 2, 4, 8, 16].map(hd_anisotropy), [8, 2, 4, 8, 16]);
     }
 
     #[test]

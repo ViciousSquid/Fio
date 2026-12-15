@@ -312,6 +312,8 @@ impl App {
                         self.layout_changed();
                     }
                     if let Some(g) = self.gfx.as_mut() {
+                        // `apply_renderer_setting`, then the anisotropy.
+                        g.set_renderer(self.ui.settings.renderer);
                         g.set_anisotropy(self.ui.settings.anisotropy);
                     }
                 }
