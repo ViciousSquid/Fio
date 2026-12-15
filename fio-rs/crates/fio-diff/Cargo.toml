@@ -15,5 +15,6 @@ fio-sim = { path = "../fio-sim" }
 fio-editor = { path = "../fio-editor" }
 
 [dev-dependencies]
+fio-geometry = { path = "../fio-geometry" }
 fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
