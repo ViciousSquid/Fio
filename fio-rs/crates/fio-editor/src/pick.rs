@@ -104,8 +104,7 @@ pub fn candidates_2d(world: &World, view: ViewKind, p: [f64; 2], tol: f64) -> Ve
         {
             continue;
         }
-        let q = world.things.pos[r];
-        if (q[i1] - p[0]).abs() <= tol && (q[i2] - p[1]).abs() <= tol {
+        if thing_hit_2d(world, r, (i1, i2), p, tol) {
             out.push(ObjectRef::Thing(world.things.handle(r)));
         }
     }
@@ -203,6 +202,60 @@ pub fn ray_meets_box(o: DVec3, d: DVec3, lo: [f64; 3], hi: [f64; 3], pad: f64) -
     true
 }
 
+/// The 2D view's light-volume pick sizes, in pixels (`View2D`
+/// `LIGHT_SOURCE_MARKER_PIXELS`, `LIGHT_VOLUME_PICK_PIXELS`).
+const LIGHT_SOURCE_MARKER_PX: f64 = 12.0;
+const LIGHT_VOLUME_PICK_PX: f64 = 6.0;
+/// The entity square's half side in pixels (`hit_half`); `tol` is this in
+/// world units, so one pixel is `tol / THING_HALF_PX`.
+const THING_HALF_PX: f64 = 12.0;
+
+fn vec3_prop(props: &fio_json::Map, key: &str, default: [f64; 3]) -> [f64; 3] {
+    // `LightVolume._vec3`: three finite numbers, else the default.
+    match props.get(key) {
+        Some(Value::Array(a)) if a.len() >= 3 => {
+            let v: Option<Vec<f64>> = a[..3].iter().map(Value::as_f64).collect();
+            match v {
+                Some(v) if v.iter().all(|x| x.is_finite()) => [v[0], v[1], v[2]],
+                _ => default,
+            }
+        }
+        _ => default,
+    }
+}
+
+/// Whether a 2D click at `p` (view axes `ax`) hits entity row `r`.
+/// A LightVolume is hit by its box outline or its light source, never its
+/// inside (`View2D._light_volume_hit_test`), so a brush within the box
+/// stays clickable; anything else by its icon square.
+fn thing_hit_2d(world: &World, r: usize, ax: (usize, usize), p: [f64; 2], tol: f64) -> bool {
+    let (i1, i2) = ax;
+    let q = world.things.pos[r];
+    if &*world.things.kind[r] != "lightvolume" {
+        // A PathNode draws as a 20 px square (half 10); the rest 12.
+        let half = if &*world.things.kind[r] == "pathnode" { tol * 10.0 / THING_HALF_PX } else { tol };
+        return (q[i1] - p[0]).abs() <= half && (q[i2] - p[1]).abs() <= half;
+    }
+    let px = tol / THING_HALF_PX;
+    let props = &world.things.props[r];
+    let off = vec3_prop(props, "source_offset", [0.0; 3]);
+    let src = [q[i1] + off[i1], q[i2] + off[i2]];
+    let marker = LIGHT_SOURCE_MARKER_PX * 0.75 * px;
+    if (src[0] - p[0]).abs() <= marker && (src[1] - p[1]).abs() <= marker {
+        return true;
+    }
+    // `get_volume_size`: each extent at least MIN_SIZE (8).
+    let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
+    let (u0, u1) = (q[i1] - size[i1] / 2.0, q[i1] + size[i1] / 2.0);
+    let (v0, v1) = (q[i2] - size[i2] / 2.0, q[i2] + size[i2] / 2.0);
+    let pad = LIGHT_VOLUME_PICK_PX * px;
+    let within = |lo: f64, hi: f64, x: f64| lo <= x && x <= hi;
+    let outer = within(u0 - pad, u1 + pad, p[0]) && within(v0 - pad, v1 + pad, p[1]);
+    let inner_valid = u1 - u0 > 2.0 * pad && v1 - v0 > 2.0 * pad;
+    let inner = inner_valid && within(u0 + pad, u1 - pad, p[0]) && within(v0 + pad, v1 - pad, p[1]);
+    outer && !inner
+}
+
 /// [`pick_ray`] with a bounds broad phase: a brush whose cached bounds the
 /// ray misses cannot be entered, so its shape is not solved. Same result.
 /// `skip` leaves objects out of the search itself (the view filters), so
@@ -267,8 +320,7 @@ pub fn candidates_2d_indexed(
         {
             continue;
         }
-        let q = world.things.pos[r];
-        if (q[i1] - p[0]).abs() <= tol && (q[i2] - p[1]).abs() <= tol {
+        if thing_hit_2d(world, r, (i1, i2), p, tol) {
             out.push(ObjectRef::Thing(world.things.handle(r)));
         }
     }

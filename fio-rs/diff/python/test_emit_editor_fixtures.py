@@ -240,6 +240,12 @@ SCENARIOS = {
         'map': 'maps/conference_room.json',
         'ops': [
             {'op': 'click', 'view': 'top', 'at': [-50, -425]},
+            # On a light volume's outline (its box, not its icon).
+            {'op': 'click', 'view': 'top', 'at': [-290, -962]},
+            # Inside that box, away from its outline: the brush under it.
+            {'op': 'click', 'view': 'top', 'at': [-380, -900]},
+            # Its light source.
+            {'op': 'click', 'view': 'front', 'at': [-380, 116]},
             {'op': 'marquee', 'view': 'top', 'a': [-700, -1100], 'b': [100, -400]},
             {'op': 'locked', 'on': True},
             {'op': 'click', 'view': 'top', 'at': [-50, -425]},
