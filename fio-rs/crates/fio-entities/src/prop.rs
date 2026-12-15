@@ -95,11 +95,15 @@ const PHYSICS_SETTINGS_EXTRA: [&str; 20] = [
 
 /// `is_physics_setting(key)`.
 pub fn is_physics_setting(key: &str) -> bool {
-    PHYSICS_SETTINGS_EXTRA.contains(&key)
-        || physics_setting_defaults().iter().any(|(k, _)| *k == key)
-        || key.starts_with("carry_")
+    // The defaults' names, made once (this runs for every key of every
+    // Prop at load).
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| physics_setting_defaults().into_iter().map(|(k, _)| k).collect());
+    key.starts_with("carry_")
         || key.starts_with("collect_")
         || key.starts_with("drop_")
+        || PHYSICS_SETTINGS_EXTRA.contains(&key)
+        || names.contains(&key)
 }
 
 /// `strip_physics_settings(properties)`.

@@ -88,39 +88,43 @@ impl World {
     /// Version migration and validation are `fio-format`'s job; this only
     /// takes the document apart losslessly.
     pub fn from_level(level: &Value) -> Result<World, LoadError> {
-        let doc = level.as_object().ok_or(LoadError::NotAnObject)?;
+        Self::from_level_owned(level.clone())
+    }
+
+    /// [`World::from_level`] taking the document: its records move into
+    /// the stores instead of being copied (loading a map).
+    pub fn from_level_owned(level: Value) -> Result<World, LoadError> {
+        let Value::Object(doc) = level else {
+            return Err(LoadError::NotAnObject);
+        };
         let mut w = World::new();
-        for (k, v) in doc.iter() {
+        let list = |v: Value, key: &'static str| match v {
+            Value::Null => Ok(Vec::new()),
+            Value::Array(a) => Ok(a),
+            _ => Err(LoadError::BadList(key)),
+        };
+        for (k, v) in doc {
             match k.as_str() {
                 BRUSHES => {
-                    let list = if v.is_null() {
-                        &[][..]
-                    } else {
-                        v.as_array().ok_or(LoadError::BadList(BRUSHES))?.as_slice()
-                    };
-                    for (i, b) in list.iter().enumerate() {
-                        let rec = b
-                            .as_object()
-                            .ok_or(LoadError::BadRecord(BRUSHES, i))?
-                            .clone();
+                    for (i, b) in list(v, BRUSHES)?.into_iter().enumerate() {
+                        let Value::Object(rec) = b else {
+                            return Err(LoadError::BadRecord(BRUSHES, i));
+                        };
                         w.add_brush(rec);
                     }
                     w.level_extra.insert(BRUSHES, Value::Null);
                 }
                 THINGS => {
-                    let list = if v.is_null() {
-                        &[][..]
-                    } else {
-                        v.as_array().ok_or(LoadError::BadList(THINGS))?.as_slice()
-                    };
-                    for (i, t) in list.iter().enumerate() {
-                        let rec = t.as_object().ok_or(LoadError::BadRecord(THINGS, i))?;
-                        w.add_thing_record(rec);
+                    for (i, t) in list(v, THINGS)?.into_iter().enumerate() {
+                        let Value::Object(rec) = t else {
+                            return Err(LoadError::BadRecord(THINGS, i));
+                        };
+                        w.add_thing_record(&rec);
                     }
                     w.level_extra.insert(THINGS, Value::Null);
                 }
                 _ => {
-                    w.level_extra.insert(k.clone(), v.clone());
+                    w.level_extra.insert(k, v);
                 }
             }
         }

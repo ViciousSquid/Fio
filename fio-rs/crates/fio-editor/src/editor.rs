@@ -185,11 +185,22 @@ impl Editor {
     pub fn load_doc(
         doc: &Value,
         registry: Registry,
+        cx: EntityContext,
+        now: impl FnOnce() -> String,
+    ) -> Result<Self, EditorError> {
+        Self::load_doc_owned(doc.clone(), registry, cx, now)
+    }
+
+    /// [`Editor::load_doc`] taking the document (its records move into the
+    /// World).
+    pub fn load_doc_owned(
+        doc: Value,
+        registry: Registry,
         mut cx: EntityContext,
         now: impl FnOnce() -> String,
     ) -> Result<Self, EditorError> {
         let mut ids = fio_format::ids::OsUuids;
-        let (world, report) = fio_world::load::load_map(doc, &registry, &mut cx, &mut ids, now)
+        let (world, report) = fio_world::load::load_map_owned(doc, &registry, &mut cx, &mut ids, now)
             .map_err(|e| EditorError::Load(format!("{e:?}")))?;
         for w in report.warnings.iter().take(5) {
             eprintln!("map warning: {w}");
@@ -208,7 +219,8 @@ impl Editor {
             std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
-        let mut ed = Editor::load_doc(&doc, registry, cx, now_iso)?;
+        drop(bytes);
+        let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
         ed.path = Some(path.to_path_buf());
         Ok(ed)
     }

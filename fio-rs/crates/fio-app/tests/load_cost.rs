@@ -58,3 +58,16 @@ fn load_cost_per_map() {
         );
     }
 }
+
+/// Opening the biggest shipped map alone (for a profiler:
+/// `valgrind --tool=callgrind --toggle-collect='*open_big_map*'`).
+#[test]
+#[ignore]
+fn open_big_map() {
+    let root = format!("{}/../../..", env!("CARGO_MANIFEST_DIR"));
+    let map = format!("{root}/maps/Office_1970s.json");
+    let registry = fio_editor::default_registry(Some(std::path::Path::new(&root)));
+    let t = Instant::now();
+    let ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
+    println!("open {:.1} ms, {} brushes", ms(t), ed.world.brushes.len());
+}

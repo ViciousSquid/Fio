@@ -270,28 +270,31 @@ impl<'a> Ctor<'a> {
 /// non-string, non-None default for that key. Returns the healed map and the
 /// keys that became Python tuples (key, in-memory list, saved `str()`).
 pub fn heal_legacy_strings(defaults: &Map, props: &Map) -> (Map, Vec<(String, Value, String)>) {
+    heal_legacy_strings_owned(defaults, props.clone())
+}
+
+/// [`heal_legacy_strings`] in place: the values are healed where they are
+/// (keys and their order unchanged), nothing copied.
+pub fn heal_legacy_strings_owned(defaults: &Map, mut props: Map) -> (Map, Vec<(String, Value, String)>) {
     let mut tuples = Vec::new();
-    let mut out = Map::with_capacity(props.len());
-    for (k, v) in props.iter() {
-        let mut v = v.clone();
-        if let Value::Str(s) = &v {
-            if defaults
-                .get(k)
-                .is_some_and(|d| !matches!(d, Value::Null | Value::Str(_)))
-            {
-                match heal_string(s) {
-                    Healed::Unchanged => {}
-                    Healed::Value(x) => v = x,
-                    Healed::Tuple(x, repr) => {
-                        tuples.push((k.clone(), x.clone(), repr));
-                        v = x;
-                    }
-                }
+    for (k, v) in props.iter_mut() {
+        let Value::Str(s) = &*v else { continue };
+        if !defaults
+            .get(k)
+            .is_some_and(|d| !matches!(d, Value::Null | Value::Str(_)))
+        {
+            continue;
+        }
+        match heal_string(s) {
+            Healed::Unchanged => {}
+            Healed::Value(x) => *v = x,
+            Healed::Tuple(x, repr) => {
+                tuples.push((k.clone(), x.clone(), repr));
+                *v = x;
             }
         }
-        out.insert(k.clone(), v);
     }
-    (out, tuples)
+    (props, tuples)
 }
 
 /// `TrackedPosition.__set__`: a list is kept as it is (ints stay ints);
@@ -695,7 +698,7 @@ impl Registry {
         let Some(class) = matched else {
             return self.unresolved(m, Map::new(), None, cx).map(Some);
         };
-        let (healed, tuples) = heal_legacy_strings(&class.defaults, &props);
+        let (healed, tuples) = heal_legacy_strings_owned(&class.defaults, props);
         let pos = normalise_pos(m.get("pos"))?;
         let (mut thing, raw_io) = self.build(&class, pos, healed, tuples, cx)?;
         thing.legacy_model = legacy_model;

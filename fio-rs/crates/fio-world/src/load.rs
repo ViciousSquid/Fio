@@ -10,7 +10,7 @@
 
 use crate::World;
 use fio_entities::{EntityContext, Registry};
-use fio_format::level::{load_level_data, BrushMigrator, LayoutFlags, LoadError as FormatError};
+use fio_format::level::{load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError};
 use fio_format::UuidSource;
 use fio_geometry::load::{migrate_loaded_brush, Layout};
 use fio_json::{Map, Value};
@@ -65,20 +65,32 @@ pub fn load_map(
     brush_uuids: &mut dyn UuidSource,
     now: impl FnOnce() -> String,
 ) -> Result<(World, LoadReport), MapLoadError> {
+    load_map_owned(doc.clone(), registry, cx, brush_uuids, now)
+}
+
+/// [`load_map`] taking the document: records move from it into the World
+/// instead of being copied (opening a map file).
+pub fn load_map_owned(
+    doc: Value,
+    registry: &Registry,
+    cx: &mut EntityContext,
+    brush_uuids: &mut dyn UuidSource,
+    now: impl FnOnce() -> String,
+) -> Result<(World, LoadReport), MapLoadError> {
     // Document-level id backfill/dedupe and geometric migration share the
     // caller's id source so tests stay deterministic.
     let shared = RefCell::new(brush_uuids);
     let mut loaded = {
         let mut geo = Geometry { uuids: SharedIds(&shared) };
         let mut doc_ids = SharedIds(&shared);
-        load_level_data(doc, false, &mut doc_ids, &mut geo).map_err(MapLoadError::Format)?
+        load_level_data_owned(doc, false, &mut doc_ids, &mut geo).map_err(MapLoadError::Format)?
     };
     let mut report = LoadReport { warnings: std::mem::take(&mut loaded.warnings), ..Default::default() };
 
     // Entities through their classes: defaults, healing, legacy retargeting.
     let mut things = Vec::with_capacity(loaded.things.len());
-    for (i, rec) in loaded.things.iter().enumerate() {
-        match registry.from_dict(&Value::Object(rec.clone()), cx) {
+    for (i, rec) in std::mem::take(&mut loaded.things).into_iter().enumerate() {
+        match registry.from_dict(&Value::Object(rec), cx) {
             Ok(Some(thing)) => match thing.to_dict() {
                 Value::Object(m) => things.push(m),
                 _ => return Err(MapLoadError::Entity(i, "to_dict did not return an object".into())),
@@ -90,7 +102,7 @@ pub fn load_map(
     loaded.things = things;
 
     let canonical = loaded.to_level_data(now);
-    let world = World::from_level(&Value::Object(canonical)).map_err(MapLoadError::World)?;
+    let world = World::from_level_owned(Value::Object(canonical)).map_err(MapLoadError::World)?;
     Ok((world, report))
 }
 

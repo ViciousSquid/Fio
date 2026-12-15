@@ -605,6 +605,17 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
   keyed writes. Commits no longer copy an object's id and name unless they
   changed. Left: the entity index (20 ms), the spatial grid (10 ms), Soma's
   first `prepare` (~13 ms in the tail).
+* **Opening Office_1970s: ~560 -> ~335 ms** (`load_cost` `open_big_map`,
+  profiled with callgrind). The parsed document's records were copied three
+  times on the way into the World (`load_level_data`, each thing's
+  `from_dict`, `World::from_level`) and every copy dropped again; opening a
+  file now moves them (`Editor::load_doc_owned` -> `load_map_owned` ->
+  `load_level_data_owned` -> `World::from_level_owned`; the borrowing
+  versions clone once and call these, so there is one code path). Legacy
+  string healing and `Thing::base_to_dict` work in place instead of
+  rebuilding each property map with quadratic inserts, and
+  `is_physics_setting` no longer builds the 22 physics defaults for every
+  key of every Prop. Left: JSON parsing (~25% of the rest, serial).
 * **Loading uses every core** (`fio_par`, results in input order, so
   the output is identical whatever the core count):
   * textures: archive members are read in turn and then inflated,

@@ -69,20 +69,21 @@ impl Thing {
 
     /// `Thing.to_dict` (the base implementation; `super().to_dict()`).
     pub fn base_to_dict(&self) -> Value {
-        let (healed, tuples) = heal_legacy_strings(&self.class.defaults, &self.properties);
-        let mut props = Map::with_capacity(healed.len());
-        for (k, v) in healed.into_iter_entries() {
-            let original = self.properties.get(&k);
-            // A string healed into a tuple now, or a tuple held since load
-            // (unchanged since), is written as its str().
-            let v = if let Some((_, _, repr)) = tuples.iter().find(|(tk, _, _)| *tk == k) {
-                Value::Str(repr.clone())
-            } else if let Some((_, held, repr)) = self.tuples.iter().find(|(tk, _, _)| *tk == k) {
-                if original == Some(held) { Value::Str(repr.clone()) } else { v }
-            } else {
-                v
-            };
-            props.insert(k, v);
+        let (mut props, tuples) = heal_legacy_strings(&self.class.defaults, &self.properties);
+        // In place (keys and order are the properties'): only a tuple's
+        // value is replaced.
+        if !tuples.is_empty() || !self.tuples.is_empty() {
+            for (k, v) in props.iter_mut() {
+                // A string healed into a tuple now, or a tuple held since
+                // load (unchanged since), is written as its str().
+                if let Some((_, _, repr)) = tuples.iter().find(|(tk, _, _)| tk == k) {
+                    *v = Value::Str(repr.clone());
+                } else if let Some((_, held, repr)) = self.tuples.iter().find(|(tk, _, _)| tk == k) {
+                    if self.properties.get(k) == Some(held) {
+                        *v = Value::Str(repr.clone());
+                    }
+                }
+            }
         }
         let mut out = Map::new();
         out.insert("type", self.properties.get("type").cloned().unwrap_or(Value::Null));
@@ -193,11 +194,3 @@ pub(crate) fn unresolved_after_duplicate(t: &mut Thing) {
     }
 }
 
-trait IntoEntries {
-    fn into_iter_entries(self) -> std::vec::IntoIter<(String, Value)>;
-}
-impl IntoEntries for Map {
-    fn into_iter_entries(self) -> std::vec::IntoIter<(String, Value)> {
-        self.into_entries().into_iter()
-    }
-}

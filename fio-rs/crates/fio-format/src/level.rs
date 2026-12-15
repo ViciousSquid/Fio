@@ -604,8 +604,19 @@ pub fn load_level_data(
     uuids: &mut dyn UuidSource,
     migrator: &mut dyn BrushMigrator,
 ) -> Result<LoadedLevel, LoadError> {
+    load_level_data_owned(level.clone(), validated, uuids, migrator)
+}
+
+/// [`load_level_data`] taking the document: the brush and thing records
+/// move out of it instead of being copied (opening a map file).
+pub fn load_level_data_owned(
+    mut level: Value,
+    validated: bool,
+    uuids: &mut dyn UuidSource,
+    migrator: &mut dyn BrushMigrator,
+) -> Result<LoadedLevel, LoadError> {
     if !validated {
-        validate_level_data(level).map_err(LoadError::Invalid)?;
+        validate_level_data(&level).map_err(LoadError::Invalid)?;
     }
     let Some(doc) = level.as_object() else {
         return Err(LoadError::Invalid(ValidationError::value("a map must be a JSON object")));
@@ -613,18 +624,30 @@ pub fn load_level_data(
     let flags = LayoutFlags {
         legacy_faces: is_legacy_face_layout(doc).map_err(LoadError::Version)?,
         world_planes: is_world_plane_layout(doc).map_err(LoadError::Version)?,
-        legacy_mass: !masses_are_kg(level),
+        legacy_mass: !masses_are_kg(&level),
     };
-    let list = |key: &str| -> Vec<Value> {
-        match doc.get(key).filter(|v| v.truthy()) {
-            Some(Value::Array(a)) => a.clone(),
+    // The two record lists move out (nothing below reads them from the
+    // document again).
+    let mut take = |key: &str| -> Vec<Value> {
+        let Some(v) = level.as_object_mut().and_then(|d| d.get_mut(key)) else {
+            return Vec::new();
+        };
+        if !v.truthy() || !matches!(v, Value::Array(_)) {
+            return Vec::new();
+        }
+        match std::mem::replace(v, Value::Array(Vec::new())) {
+            Value::Array(a) => a,
             _ => Vec::new(),
         }
     };
+    let brush_list = take("brushes");
+    let thing_list = take("things");
+    let level = &level;
+    let doc = level.as_object().expect("checked above");
 
     let mut warnings = Vec::new();
     let mut brushes = Vec::new();
-    for b in list("brushes") {
+    for b in brush_list {
         let Value::Object(mut brush) = b else { continue };
         if !brush.contains_key("id") {
             brush.insert("id", Value::Str(uuids.uuid4()));
@@ -638,7 +661,7 @@ pub fn load_level_data(
         brushes.push(LoadedBrush { record: brush, io_connections: io });
     }
     let mut things = Vec::new();
-    for t in list("things") {
+    for t in thing_list {
         let t = if flags.legacy_mass { legacy_record_in_kg(&t) } else { t };
         if let Value::Object(m) = t {
             things.push(m);
