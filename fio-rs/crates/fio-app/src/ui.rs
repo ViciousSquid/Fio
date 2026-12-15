@@ -700,6 +700,9 @@ impl App {
                     Color32::from_gray(220),
                 );
             }
+            if self.pause.is_none() {
+                self.gui_play.draw_prompt(&painter, rect);
+            }
             if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
                 // The mouse was freed (focus went elsewhere): take it back.
                 self.want_grab = true;

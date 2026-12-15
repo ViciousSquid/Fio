@@ -1,0 +1,669 @@
+//! The GUI screens the 3D view draws: each GUI face of a brush and each
+//! screen of a Prop's model, its picture and how it is lit by the aim.
+//!
+//! Python reference: `engine/gui_surface_gl.py` (`collect`,
+//! `GuiSurfaceRenderer.draw`, `_draw_face`, `_draw_shared`,
+//! `_layout_uniforms`, `_polygon`, `LIFT`) and `engine/play_passes.py`
+//! (`GuiScreens.draw`, `GUI_DRAW_DISTANCE`).
+//!
+//! Data-oriented and change-driven: the screens (frames, layouts, their
+//! triangles) are worked out again only for the carriers the world's
+//! journals name; a picture is baked again only when its layout or the
+//! values it shows changed (`GuiViews` hands out a new `Arc` then). Per
+//! frame: which screens face the eye and are near enough to show their GUI,
+//! and the aimed-at screen's hover and cursor. `version` moves only when
+//! any of that changed, so a still view is not drawn again.
+//!
+//! Moving brushes: the 3D view draws brushes where they were authored
+//! (movers are not moved in the view yet), so the screens are placed there
+//! too; a Prop's Rotate turn is not applied either (see STATUS).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use fio_json::{Map, Value};
+use fio_sim::gui::{self, ElementView, FaceFrame};
+use fio_sim::gui_models::{self, ModelScreens};
+use fio_sim::gui_runtime::{GuiViews, Published};
+use fio_sim::PlaySession;
+use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::{ObjectRef, World};
+
+use crate::gui_bake::{self, Baker, Picture};
+
+/// `play_passes.GUI_DRAW_DISTANCE`: a screen further than this from the eye
+/// shows the blank picture every such screen shares.
+pub const GUI_DRAW_DISTANCE: f64 = 1024.0;
+/// `GuiSurfaceRenderer.LIFT`: off its face towards the viewer, so the
+/// screen wins the depth test against the face it lies on.
+pub const LIFT: f64 = 0.05;
+/// Bakes one sync may spend (`BAKES_PER_DRAW`, as time: Python's PIL bake
+/// is a frame's worth on its own; these are quicker). At least one picture
+/// is baked a sync; the nearest first.
+const BAKE_BUDGET: Duration = Duration::from_millis(6);
+
+/// `gui_models.dark_layout()` (dumped from the Python): what a model
+/// screen with no GUI shows in Play, and a far screen's blank picture.
+const DARK_LAYOUT: &str = r#"{"size": [16, 16], "background": "", "background_colour": [22, 26, 32], "border": [90, 160, 210], "border_width": 0, "rotation": 0, "cursor": false, "enabled": false, "params": {}, "style": "modern", "phosphor": "green", "columns": 48, "bezel": true, "bezel_colour": [40, 38, 35], "pages": [], "page": "", "elements": []}"#;
+
+/// `gui_models._terminal_picture()` (dumped from the Python): the
+/// built-in picture `screen_picture: terminal` names.
+const TERMINAL_LAYOUT: &str = r#"{"size": [640, 480], "background": "", "background_colour": [22, 26, 32], "border": [90, 160, 210], "border_width": 0, "rotation": 0, "cursor": false, "enabled": true, "params": {}, "style": "terminal", "phosphor": "green", "columns": 80, "bezel": false, "bezel_colour": [40, 38, 35], "pages": [], "page": "", "elements": [{"type": "text", "name": "Title", "visible": true, "rect": [8.0, 0.0, 624.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "HCMAIL V2.3   HALVERSON-CREE                           MESSAGE 1 OF 4", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": true, "large": false}, {"type": "text", "name": "Page", "visible": true, "rect": [16.0, 40.0, 608.0, 180.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "Date:    26 Oct 1978 0914-BST\nFrom:    ADMIN at HQ\nTo:      ALL STAFF\nSubject: WEEKLY BULLETIN\n----------------------------------------------------------------------------\nPlease note the canteen will close early on Friday.\nTimesheets are due with section heads by noon.\nThe lift in the north core is out of service.", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": false, "large": false}, {"type": "text", "name": "Commands", "visible": true, "rect": [8.0, 440.0, 624.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": " N=NEXT  P=PREV  R=REPLY  F=FORWARD  D=DELETE  Q=QUIT", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": true, "large": false}, {"type": "text", "name": "Prompt", "visible": true, "rect": [16.0, 460.0, 608.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "MAIL> _", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": false, "large": false}]}"#;
+
+fn parse_layout(text: &str) -> Arc<Map> {
+    Arc::new(fio_json::parse(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default())
+}
+
+/// One corner of a screen's triangles: where it is and its place on the
+/// picture (0..1, v down).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GuiVertex {
+    pub pos: [f32; 3],
+    pub uv: [f32; 2],
+}
+
+/// `_FRAG`'s uniforms for one screen (`_draw_face`, `_layout_uniforms`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ScreenUniform {
+    /// `hover`: the lit rectangle (u0, v0, u1, v1), x < 0 for none.
+    pub hover: [f32; 4],
+    /// `hover_cut` (corner code, size in canvas pixels), `pressed`,
+    /// `brightness`.
+    pub cut: [f32; 4],
+    /// `cursor`: (u, v, on).
+    pub cursor: [f32; 4],
+    /// `canvas` (w, h), `lines` (a terminal's scanlines).
+    pub canvas: [f32; 4],
+    /// `term`: the phosphor and whether it is a terminal.
+    pub term: [f32; 4],
+    /// `glass`: (u0, v0, u1, v1).
+    pub glass: [f32; 4],
+}
+
+/// Which picture a screen shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PictureKey {
+    /// Its own GUI.
+    Face(ObjectRef, String),
+    /// The switched-off picture far screens and bare model screens share.
+    Dark,
+    /// `screen_picture: terminal`.
+    Terminal,
+}
+
+/// One screen to draw: its picture, its triangles in [`GuiScreens::verts`]
+/// and its uniforms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draw {
+    pub picture: PictureKey,
+    pub first: u32,
+    pub count: u32,
+    pub uniform: ScreenUniform,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shows {
+    Own,
+    Terminal,
+    Dark,
+}
+
+struct Face {
+    carrier: ObjectRef,
+    face: String,
+    shows: Shows,
+    /// The layout as the face was derived (its own GUI only).
+    layout: Option<Arc<Map>>,
+    frame: FaceFrame,
+    /// Its triangles in `verts`: first vertex, count.
+    range: (u32, u32),
+}
+
+/// A carrier's key in the journals: store and slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Slot {
+    Brush(u32),
+    Thing(u32),
+}
+
+/// The 3D view's GUI screens (see the module doc).
+pub struct GuiScreens {
+    brush_cursor: Option<Cursor>,
+    thing_cursor: Option<Cursor>,
+    /// Whether the faces were derived for Play (bare model screens dark).
+    play: bool,
+    solver: fio_geometry::brush::GeoCache,
+    assets: fio_sim::assets::Assets,
+    models: ModelScreens,
+    carriers: HashMap<Slot, Vec<Face>>,
+    /// Draw order of the carriers (stable between rebuilds).
+    order: Vec<Slot>,
+    /// Every screen's triangles; `verts_version` moves when they change.
+    pub verts: Vec<GuiVertex>,
+    pub verts_version: u64,
+    /// The editor's values (authored stores); Play's come from the session.
+    editor_views: GuiViews,
+    baker: Baker,
+    dark: Arc<Map>,
+    terminal: Arc<Map>,
+    empty: Arc<Vec<ElementView>>,
+    /// What each held picture was baked from.
+    baked: HashMap<PictureKey, (Arc<Map>, Arc<Vec<ElementView>>)>,
+    /// Pictures baked since the renderer last took them.
+    pub uploads: Vec<(PictureKey, Picture)>,
+    /// Pictures no screen shows any more, for the renderer to free.
+    pub forget: Vec<PictureKey>,
+    /// This frame's screens.
+    pub draws: Vec<Draw>,
+    /// Moves when anything drawn changed.
+    pub version: u64,
+}
+
+impl GuiScreens {
+    pub fn new(root: &std::path::Path) -> GuiScreens {
+        GuiScreens {
+            brush_cursor: None,
+            thing_cursor: None,
+            play: false,
+            solver: Default::default(),
+            assets: fio_sim::assets::Assets::new(root),
+            models: ModelScreens::default(),
+            carriers: HashMap::new(),
+            order: Vec::new(),
+            verts: Vec::new(),
+            verts_version: 0,
+            editor_views: GuiViews::default(),
+            baker: Baker::new(root),
+            dark: parse_layout(DARK_LAYOUT),
+            terminal: parse_layout(TERMINAL_LAYOUT),
+            empty: Arc::new(Vec::new()),
+            baked: HashMap::new(),
+            uploads: Vec::new(),
+            forget: Vec::new(),
+            draws: Vec::new(),
+            version: 0,
+        }
+    }
+
+    /// `gui_models.screen_names(thing)`: the GUI materials of the model a
+    /// Prop shows, in file order (its OBJ read once, then cached).
+    pub fn model_screen_names(&mut self, props: &Map) -> Vec<String> {
+        let path = gui_models::model_path_of(props);
+        if path.is_empty() {
+            return Vec::new();
+        }
+        self.models.get(&mut self.assets, &path).iter().map(|s| s.material.clone()).collect()
+    }
+
+    /// `collect` for one carrier: its screens and where they are.
+    fn derive(&mut self, world: &World, carrier: ObjectRef) -> Vec<Face> {
+        let mut out = Vec::new();
+        match carrier {
+            ObjectRef::Brush(h) => {
+                let Some(rec) = world.brushes.record(h) else { return out };
+                if !gui::carries_layouts(rec) || rec.get("hidden").is_some_and(Value::truthy) {
+                    return out;
+                }
+                for face in gui::brush_gui_faces(rec) {
+                    let layout = gui::layout_for(rec, &face);
+                    let Some(frame) = gui::brush_face_frame(rec, &face, layout, &self.solver, None) else {
+                        continue;
+                    };
+                    let layout = layout.map(|l| Arc::new(l.clone()));
+                    out.push(Face { carrier, face, shows: Shows::Own, layout, frame, range: (0, 0) });
+                }
+            }
+            ObjectRef::Thing(h) => {
+                let Some(r) = world.things.row(h) else { return out };
+                let props = &world.things.props[r];
+                if props.get("hidden").is_some_and(Value::truthy) {
+                    return out;
+                }
+                let path = gui_models::model_path_of(props);
+                if path.is_empty() {
+                    return out;
+                }
+                let screens = self.models.get(&mut self.assets, &path);
+                if screens.is_empty() {
+                    return out;
+                }
+                let held = gui::layouts(props);
+                // `shared_screen(thing)`: only `terminal` is built in.
+                let terminal = props
+                    .get(gui_models_shared_key())
+                    .filter(|v| v.truthy())
+                    .is_some_and(|v| fio_geometry::py::py_str(v).trim().to_lowercase() == "terminal");
+                let (basis, pos) = gui_models::placement_of(props, world.things.pos[r].to_array(), Default::default());
+                for s in screens.iter() {
+                    let layout = held.and_then(|m| m.get(&s.material)).and_then(Value::as_object);
+                    let shows = match (layout, terminal, self.play) {
+                        (Some(_), _, _) => Shows::Own,
+                        (None, true, _) => Shows::Terminal,
+                        (None, false, true) => Shows::Dark,
+                        (None, false, false) => continue,
+                    };
+                    let Some(frame) = gui_models::screen_frame(s, basis, pos, layout) else {
+                        continue;
+                    };
+                    let layout = layout.map(|l| Arc::new(l.clone()));
+                    out.push(Face { carrier, face: s.material.clone(), shows, layout, frame, range: (0, 0) });
+                }
+            }
+        }
+        out
+    }
+
+    /// Follow the world's journals: re-derive the carriers that changed.
+    /// Returns whether any screen changed.
+    fn follow(&mut self, world: &mut World, play: bool) -> bool {
+        let mut full = play != self.play;
+        self.play = play;
+        let mut touched: Vec<Slot> = Vec::new();
+        match self.brush_cursor {
+            None => {
+                self.brush_cursor = Some(world.subscribe_brushes(ALL));
+                full = true;
+            }
+            Some(c) => match world.drain_brushes(c) {
+                Drained::Overflow => full = true,
+                Drained::Rows(rows) => touched.extend(rows.into_iter().map(|(s, _)| Slot::Brush(s))),
+            },
+        }
+        match self.thing_cursor {
+            None => {
+                self.thing_cursor = Some(world.subscribe_things(ALL));
+                full = true;
+            }
+            Some(c) => match world.drain_things(c) {
+                Drained::Overflow => full = true,
+                Drained::Rows(rows) => touched.extend(rows.into_iter().map(|(s, _)| Slot::Thing(s))),
+            },
+        }
+        let refs = |world: &World, slot: Slot| match slot {
+            Slot::Brush(s) => world.brushes.slot_row(s).map(|r| ObjectRef::Brush(world.brushes.handle(r))),
+            Slot::Thing(s) => world.things.slot_row(s).map(|r| ObjectRef::Thing(world.things.handle(r))),
+        };
+        if full {
+            self.carriers.clear();
+            let slots: Vec<Slot> = (0..world.brushes.len())
+                .map(|r| Slot::Brush(world.brushes.handle(r).slot))
+                .chain((0..world.things.len()).map(|r| Slot::Thing(world.things.handle(r).slot)))
+                .collect();
+            for slot in slots {
+                let Some(carrier) = refs(world, slot) else { continue };
+                let faces = self.derive(world, carrier);
+                if !faces.is_empty() {
+                    self.carriers.insert(slot, faces);
+                }
+            }
+        } else if touched.is_empty() {
+            return false;
+        } else {
+            let mut changed = false;
+            for slot in touched {
+                let before = self.carriers.remove(&slot);
+                let faces = match refs(world, slot) {
+                    Some(carrier) => self.derive(world, carrier),
+                    None => Vec::new(),
+                };
+                changed |= before.is_some() || !faces.is_empty();
+                if !faces.is_empty() {
+                    self.carriers.insert(slot, faces);
+                }
+            }
+            if !changed {
+                return false;
+            }
+        }
+        // The triangles, carriers in a stable order.
+        self.order.retain(|s| self.carriers.contains_key(s));
+        for s in self.carriers.keys() {
+            if !self.order.contains(s) {
+                self.order.push(*s);
+            }
+        }
+        self.verts.clear();
+        for slot in &self.order {
+            for f in self.carriers.get_mut(slot).into_iter().flatten() {
+                let first = self.verts.len() as u32;
+                push_fan(&mut self.verts, &f.frame);
+                f.range = (first, self.verts.len() as u32 - first);
+            }
+        }
+        self.verts_version += 1;
+        true
+    }
+
+    /// How many screens there are (drawn or not).
+    pub fn len(&self) -> usize {
+        self.faces().count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every screen's picture key and the centre and normal of its face.
+    pub fn screens(&self) -> Vec<(PictureKey, [f64; 3], [f64; 3])> {
+        self.faces()
+            .map(|f| {
+                let key = match f.shows {
+                    Shows::Own => PictureKey::Face(f.carrier, f.face.clone()),
+                    Shows::Terminal => PictureKey::Terminal,
+                    Shows::Dark => PictureKey::Dark,
+                };
+                (key, f.frame.centre(), f.frame.normal)
+            })
+            .collect()
+    }
+
+    fn faces(&self) -> impl Iterator<Item = &Face> {
+        self.order.iter().filter_map(|s| self.carriers.get(s)).flatten()
+    }
+
+    /// Bring the screens up to date for a frame seen from `eye`: in Play
+    /// with `session` (its values and its aim), else as the editor shows
+    /// them. `near`: [`GUI_DRAW_DISTANCE`] (0 or less: every screen shows
+    /// its GUI).
+    pub fn sync(&mut self, world: &mut World, session: Option<&mut PlaySession>, eye: [f64; 3], near: f64) {
+        let play = session.is_some();
+        let changed = self.follow(world, play);
+        let world: &World = world;
+        let own: Vec<(ObjectRef, String)> =
+            self.faces().filter(|f| f.shows == Shows::Own).map(|f| (f.carrier, f.face.clone())).collect();
+        let (views, focus): (&GuiViews, Option<Published>) = match session {
+            Some(s) => {
+                let focus = s.gui_focus();
+                (s.refresh_gui_views(world), focus)
+            }
+            None => {
+                if changed {
+                    let lookup = gui::WorldLookup {
+                        world,
+                        stores: None,
+                        names: None,
+                        live: &gui::Authored,
+                        solver: &self.solver,
+                    };
+                    self.editor_views.refresh(world, &own, &lookup);
+                }
+                (&self.editor_views, None)
+            }
+        };
+        // Which screens show, and what.
+        struct Shown {
+            key: PictureKey,
+            layout: Arc<Map>,
+            views: Arc<Vec<ElementView>>,
+            range: (u32, u32),
+            facing: bool,
+            focused: bool,
+            distance2: f64,
+        }
+        let mut list: Vec<Shown> = Vec::new();
+        for f in self.faces() {
+            let fr = &f.frame;
+            let facing = dot(sub(eye, fr.origin), fr.normal) > 0.0;
+            let d = sub(fr.centre(), eye);
+            let distance2 = dot(d, d);
+            let (key, layout, views) = match f.shows {
+                Shows::Dark => (PictureKey::Dark, self.dark.clone(), self.empty.clone()),
+                Shows::Terminal => (PictureKey::Terminal, self.terminal.clone(), self.empty.clone()),
+                Shows::Own => {
+                    let reach = near + 0.5 * (fr.width + fr.height);
+                    if near > 0.0 && distance2 > reach * reach {
+                        (PictureKey::Dark, self.dark.clone(), self.empty.clone())
+                    } else {
+                        let Some(layout) = f.layout.clone() else { continue };
+                        let v = views
+                            .faces
+                            .get(&(f.carrier, f.face.clone()))
+                            .map(|v| v.views.clone())
+                            .unwrap_or_else(|| self.empty.clone());
+                        (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
+                    }
+                }
+            };
+            let focused = matches!(key, PictureKey::Face(..))
+                && focus.as_ref().is_some_and(|p| p.carrier == f.carrier && p.face == f.face);
+            list.push(Shown { key, layout, views, range: f.range, facing, focused, distance2 });
+        }
+        // Bake what is drawn and changed (`collect` leaves out the faces
+        // turned away; their pictures are kept), the nearest first, within
+        // the budget. A stale picture is drawn until its new one is baked.
+        let mut order: Vec<usize> = (0..list.len()).filter(|&i| list[i].facing).collect();
+        order.sort_by(|&a, &b| list[a].distance2.total_cmp(&list[b].distance2));
+        let started = Instant::now();
+        let mut baked_any = false;
+        for i in order {
+            let w = &list[i];
+            let fresh = self
+                .baked
+                .get(&w.key)
+                .is_some_and(|(l, v)| Arc::ptr_eq(l, &w.layout) && Arc::ptr_eq(v, &w.views));
+            if fresh {
+                continue;
+            }
+            if baked_any && started.elapsed() >= BAKE_BUDGET {
+                break;
+            }
+            let picture = self.baker.bake(&w.layout, &w.views);
+            self.uploads.retain(|(k, _)| *k != w.key);
+            self.uploads.push((w.key.clone(), picture));
+            self.baked.insert(w.key.clone(), (w.layout.clone(), w.views.clone()));
+            baked_any = true;
+        }
+        let mut draws: Vec<Draw> = Vec::new();
+        let mut shown: std::collections::HashSet<PictureKey> = std::collections::HashSet::new();
+        for w in &list {
+            // Kept while in range, facing or not (`collect`'s `culled`).
+            shown.insert(w.key.clone());
+            if !w.facing || !self.baked.contains_key(&w.key) {
+                continue;
+            }
+            let uniform = screen_uniform(&w.layout, &w.views, if w.focused { focus.as_ref() } else { None });
+            draws.push(Draw { picture: w.key.clone(), first: w.range.0, count: w.range.1, uniform });
+        }
+        // Pictures nothing in range shows any more.
+        let gone: Vec<PictureKey> = self.baked.keys().filter(|k| !shown.contains(*k)).cloned().collect();
+        for k in gone {
+            self.baked.remove(&k);
+            self.uploads.retain(|(u, _)| *u != k);
+            self.forget.push(k);
+        }
+        if changed || baked_any || draws != self.draws || !self.forget.is_empty() {
+            self.draws = draws;
+            self.version += 1;
+        }
+    }
+}
+
+/// `gui_models.SHARED_SCREEN_KEY`.
+fn gui_models_shared_key() -> &'static str {
+    "screen_picture"
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `_polygon(frame)` as triangles: the face's fan, lifted off it.
+fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame) {
+    let n = frame.polygon.len();
+    if n < 3 || frame.uv.len() != n {
+        return;
+    }
+    let lift = [frame.normal[0] * LIFT, frame.normal[1] * LIFT, frame.normal[2] * LIFT];
+    let v = |i: usize| {
+        let p = frame.polygon[i];
+        GuiVertex {
+            pos: [(p[0] + lift[0]) as f32, (p[1] + lift[1]) as f32, (p[2] + lift[2]) as f32],
+            uv: [frame.uv[i][0] as f32, frame.uv[i][1] as f32],
+        }
+    };
+    for i in 1..n - 1 {
+        out.push(v(0));
+        out.push(v(i));
+        out.push(v(i + 1));
+    }
+}
+
+/// `highlight_rect(layout, hit, lookup)` with the element's enabled state
+/// as resolved (`views`).
+fn hover_rect(layout: &Map, hit: Option<gui::Hit>, views: &[ElementView]) -> Option<(f64, f64, f64, f64)> {
+    let (index, row) = hit?;
+    let e = gui::elements(layout).get(index)?.as_object()?;
+    if !views.get(index).is_some_and(|v| v.enabled) {
+        return None;
+    }
+    let (x, y, w, h) = gui::element_rect(e);
+    if gui::kind_of(e) == "list" {
+        if row < 0 {
+            return None;
+        }
+        let rh = gui::list_row_height(e, Some(layout));
+        return Some((x + 2.0, y + gui::list_top(e, Some(layout)) + row as f64 * rh, (w - 4.0).max(0.0), rh));
+    }
+    Some((x, y, w, h))
+}
+
+/// `_draw_face`'s and `_layout_uniforms`' values for a screen showing
+/// `layout`; `focus` when it is the aimed-at one.
+pub fn screen_uniform(layout: &Map, views: &[ElementView], focus: Option<&Published>) -> ScreenUniform {
+    let (cw, ch) = gui::canvas_size(layout);
+    let (cw, ch) = (cw as f64, ch as f64);
+    let mut u = ScreenUniform {
+        hover: [-1.0; 4],
+        cut: [0.0, 0.0, 0.0, 1.0],
+        cursor: [0.0; 4],
+        canvas: [cw as f32, ch as f32, 0.0, 0.0],
+        term: [0.0; 4],
+        glass: [0.0; 4],
+    };
+    if gui::is_terminal(layout) {
+        let (ink, _) = Baker::phosphor(layout);
+        let (gx, gy, gw, gh) = gui_bake::glass_rect(layout);
+        u.term = [ink[0] as f32 / 255.0, ink[1] as f32 / 255.0, ink[2] as f32 / 255.0, 1.0];
+        u.glass = [(gx / cw) as f32, (gy / ch) as f32, ((gx + gw) / cw) as f32, ((gy + gh) / ch) as f32];
+        u.canvas[2] = (ch / gui_bake::SCANLINE_PERIOD) as f32;
+    }
+    // A still GUI, or one switched off: drawn as it is.
+    let on = layout.get("enabled").map_or(true, Value::truthy) && gui::is_interactive(layout);
+    let Some(p) = focus.filter(|_| on) else {
+        return u;
+    };
+    if let Some((x, y, w, h)) = hover_rect(layout, p.hit, views) {
+        u.hover = [(x / cw) as f32, (y / ch) as f32, ((x + w) / cw) as f32, ((y + h) / ch) as f32];
+        if let Some((index, -1)) = p.hit {
+            if let Some(e) = gui::elements(layout).get(index).and_then(Value::as_object) {
+                let (code, size) = gui::cut_corner_size(e);
+                u.cut[0] = code as f32;
+                u.cut[1] = size as f32;
+            }
+        }
+        u.cut[2] = if p.pressed { 1.0 } else { 0.0 };
+    }
+    if layout.get("cursor").map_or(true, Value::truthy) {
+        u.cursor = [p.u as f32, p.v as f32, 1.0, 0.0];
+    }
+    u
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(text: &str) -> World {
+        World::from_level(&fio_json::parse(text).unwrap()).unwrap()
+    }
+
+    const PANEL: &str = r#"{"brushes": [
+        {"id": "panel", "pos": [0, 100, 0], "size": [160, 120, 4], "textures": {"north": "tools/gui.png"},
+         "gui_faces": {"north": {"size": [512, 384], "elements": [
+            {"type": "button", "name": "Go", "rect": [100, 100, 200, 100], "text": "Go"}]}}}
+    ], "things": []}"#;
+
+    #[test]
+    fn a_screen_is_drawn_facing_the_eye_and_baked_once() {
+        let root = fio_sim::assets::default_project_root();
+        let mut w = world(PANEL);
+        let mut s = GuiScreens::new(&root);
+        assert!(s.follow(&mut w, false));
+        let faces: Vec<&Face> = s.faces().collect();
+        assert_eq!(faces.len(), 1);
+        let n = faces[0].frame.normal;
+        let front = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
+        let back = [-n[0] * 300.0, 100.0 - n[1] * 300.0, -n[2] * 300.0];
+        let v0 = s.version;
+        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE);
+        assert_eq!(s.draws.len(), 1, "drawn from the front");
+        assert_eq!(s.draws[0].count, 6, "a quad: two triangles");
+        assert!(s.version > v0);
+        let baked = s.uploads.len();
+        assert_eq!(baked, 1);
+        assert_eq!(s.uploads[0].1.w, 512);
+        s.uploads.clear();
+        // Nothing changed: nothing baked, nothing moves.
+        let v1 = s.version;
+        s.sync(&mut w, None, front, GUI_DRAW_DISTANCE);
+        assert_eq!(s.version, v1);
+        assert!(s.uploads.is_empty());
+        // From behind: not drawn, still held.
+        s.sync(&mut w, None, back, GUI_DRAW_DISTANCE);
+        assert!(s.draws.is_empty());
+        assert!(s.forget.is_empty());
+        // Far away: the shared blank picture.
+        let far = [n[0] * 5000.0, 100.0 + n[1] * 5000.0, n[2] * 5000.0];
+        s.sync(&mut w, None, far, GUI_DRAW_DISTANCE);
+        assert_eq!(s.draws.len(), 1);
+        assert_eq!(s.draws[0].picture, PictureKey::Dark);
+        assert_eq!(s.forget.len(), 1, "its own picture let go");
+        // The vertices lie LIFT in front of the face.
+        let p = s.verts[0].pos;
+        let o = faces_origin(&s);
+        let off = (p[0] as f64 - o[0]) * n[0] + (p[1] as f64 - o[1]) * n[1] + (p[2] as f64 - o[2]) * n[2];
+        assert!((off - LIFT).abs() < 1e-3, "{off}");
+    }
+
+    fn faces_origin(s: &GuiScreens) -> [f64; 3] {
+        s.faces().next().unwrap().frame.origin
+    }
+
+    #[test]
+    fn the_aimed_at_button_is_lit_with_the_cursor_over_it() {
+        let layout = fio_json::parse(
+            r#"{"size": [512, 384], "elements": [
+                {"type": "button", "name": "Go", "rect": [100, 100, 200, 100], "cut_corner": "top_left"}]}"#,
+        )
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .clone();
+        let views = gui::resolve(&layout, &gui::NoLookup);
+        let p = Published {
+            carrier: ObjectRef::Brush(fio_world::Handle { slot: 0, gen: 0 }),
+            face: "north".into(),
+            u: 0.25,
+            v: 0.5,
+            hit: Some((0, -1)),
+            pressed: true,
+        };
+        let u = screen_uniform(&layout, &views, Some(&p));
+        assert_eq!(u.hover, [100.0 / 512.0, 100.0 / 384.0, 300.0 / 512.0, 200.0 / 384.0]);
+        assert_eq!(u.cut[0], 1.0);
+        assert_eq!(u.cut[2], 1.0);
+        assert_eq!(u.cursor, [0.25, 0.5, 1.0, 0.0]);
+        assert_eq!(u.canvas[..2], [512.0, 384.0]);
+        // Not aimed at: nothing lit.
+        let still = screen_uniform(&layout, &views, None);
+        assert_eq!(still.hover[0], -1.0);
+        assert_eq!(still.cursor[2], 0.0);
+    }
+}

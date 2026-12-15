@@ -29,7 +29,7 @@ use crate::assets::Assets;
 pub type Bounds = ([f64; 3], [f64; 3]);
 
 /// `up_axis_tag(comment)`.
-fn up_axis_tag(comment: &str) -> Option<char> {
+pub(crate) fn up_axis_tag(comment: &str) -> Option<char> {
     let text: String = comment
         .trim_start_matches('#')
         .trim()
@@ -40,7 +40,7 @@ fn up_axis_tag(comment: &str) -> Option<char> {
 }
 
 /// `scale_tag(comment)`: `[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?` at the start.
-fn scale_tag(comment: &str) -> Option<f64> {
+pub(crate) fn scale_tag(comment: &str) -> Option<f64> {
     let text: String = comment
         .trim_start_matches('#')
         .trim()

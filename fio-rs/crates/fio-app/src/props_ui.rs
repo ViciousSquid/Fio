@@ -112,7 +112,10 @@ impl App {
         ui.add_space(6.0);
         let tab = self.page.tab;
         match (o, tab) {
-            (ObjectRef::Brush(_), "General") => self.general_tab(ui, &mut edits),
+            (ObjectRef::Brush(_), "General") => {
+                self.general_tab(ui, &mut edits);
+                self.gui_rows(ui, o);
+            }
             (ObjectRef::Brush(_), _) if tab != "I/O" => {
                 let kind = self.page.tabs.iter().position(|t| *t == tab).and_then(|i| self.page.kinds.get(i).copied());
                 if let (Some(kind), Some(b)) = (kind, self.page.brush.as_mut()) {
@@ -171,6 +174,9 @@ impl App {
                     if let Some(p) = self.page.brush.as_mut() {
                         crate::forms_ui::draw(ui, "groups", groups, p, &mut self.page.form);
                     }
+                }
+                if tab == "General" {
+                    self.gui_rows(ui, o);
                 }
                 if tab == "General" && !self.page.other.is_empty() {
                     ui.add_space(8.0);

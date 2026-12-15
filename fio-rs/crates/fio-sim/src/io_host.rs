@@ -480,6 +480,79 @@ impl<'a> IoHost for Host<'a> {
         Some(b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5])
     }
 
+    /// `_gui_entity_io`'s outputs: one per button and list of the GUIs.
+    fn entity_extra_outputs(&self, e: EntityRef) -> Vec<String> {
+        let Some(rec) = self.props(e) else {
+            return Vec::new();
+        };
+        let faces = gui_layouts_of(self.index.object(e), rec);
+        let held: Vec<&Map> = faces.iter().filter_map(|f| crate::gui::layout_for(rec, f)).collect();
+        crate::gui::outputs_of(&held)
+    }
+
+    /// `_gui_entity_input`: a GUI input on a brush with GUI faces or a Prop
+    /// with GUI screens (`apply_input`; `PressElement` presses and fires
+    /// what the press fires, in this chain).
+    fn entity_input(&mut self, io: &mut IoManager, e: EntityRef, input_lower: &str, parameter: &str) -> Result<bool, String> {
+        if !crate::gui::is_gui_input(input_lower) {
+            return Ok(false);
+        }
+        let Some(rec) = self.props(e) else {
+            return Ok(false);
+        };
+        if !crate::gui::carries_layouts(rec) {
+            return Ok(false);
+        }
+        let faces = gui_layouts_of(self.index.object(e), rec);
+        let mut layouts: Vec<(String, Map)> = faces
+            .into_iter()
+            .filter_map(|f| crate::gui::layout_for(rec, &f).cloned().map(|l| (f, l)))
+            .collect();
+        let before: Vec<Map> = layouts.iter().map(|(_, l)| l.clone()).collect();
+        let mut fired = Vec::new();
+        if input_lower == "presselement" {
+            let live = crate::gui_runtime::Live {
+                movers: &self.state.movers,
+                portals: None,
+                combat: None,
+                keys: Some(&self.state.collected_keys),
+                player: Some(&*self.player),
+            };
+            let lookup = crate::gui::WorldLookup {
+                world: &*self.world,
+                stores: Some(&self.index.registry),
+                names: Some(&*self.index),
+                live: &live,
+                solver: self.solver,
+            };
+            for (_, layout) in layouts.iter_mut() {
+                fired.extend(crate::gui::press_named(layout, parameter, &lookup));
+            }
+        } else {
+            for (_, layout) in layouts.iter_mut() {
+                crate::gui::apply_input(layout, input_lower, parameter);
+            }
+        }
+        if layouts.iter().zip(&before).any(|((_, a), b)| a != b) {
+            if let Some(held) = self
+                .props_mut(e)
+                .and_then(|r| r.get_mut(crate::gui::LAYOUTS_KEY))
+                .and_then(Value::as_object_mut)
+            {
+                for (face, layout) in layouts {
+                    held.insert(face.as_str(), Value::Object(layout));
+                }
+            }
+            self.touch(e);
+        }
+        for (output, value) in fired {
+            if !output.is_empty() {
+                io.fire_output(self, e, &output, value.as_deref(), None);
+            }
+        }
+        Ok(true)
+    }
+
     fn handle_input(&mut self, io: &mut IoManager, call: &HostInput<'_>) -> Result<(), String> {
         let target = call.target;
         match (call.entity_type, call.input) {
@@ -564,6 +637,25 @@ impl<'a> IoHost for Host<'a> {
                 Ok(())
             }
         }
+    }
+}
+
+/// `gui_faces(entity)`'s keys for I/O: a brush's faces painted with the
+/// GUI texture; for a Prop every material it holds a layout for (the I/O
+/// host has no model reader: a layout kept for a material the model no
+/// longer has is written too, harmlessly, as it is never shown).
+fn gui_layouts_of(o: Option<ObjectRef>, rec: &Map) -> Vec<String> {
+    match o {
+        Some(ObjectRef::Brush(_)) => crate::gui::brush_gui_faces(rec),
+        Some(ObjectRef::Thing(_)) => crate::gui::layouts(rec)
+            .map(|held| {
+                held.iter()
+                    .filter(|(_, l)| l.as_object().is_some())
+                    .map(|(k, _)| k.to_string())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        None => Vec::new(),
     }
 }
 

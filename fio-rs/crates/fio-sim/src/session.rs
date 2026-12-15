@@ -240,6 +240,10 @@ pub struct PlaySession {
     /// The map's sky cycle (`logic.sky_cycle_runtime`): the time of day,
     /// the lights it drives and the frame a view reads.
     pub sky_cycle: crate::sky_cycle::SkyCycleRuntime,
+    /// GUI screens: aim, presses, Zoom (`logic.gui_runtime`).
+    pub gui: crate::gui_runtime::GuiRuntime,
+    /// What each GUI screen shows now, for the renderer.
+    pub gui_views: crate::gui_runtime::GuiViews,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -254,6 +258,27 @@ pub struct PlaySession {
 /// -- so every comparison is the one a Python session started within 17
 /// minutes of boot makes (or between 52 minutes and 8.8 hours after it).
 pub const CLOCK_START: f64 = 1024.0;
+
+/// The session's fields the GUI borrows for one phase.
+macro_rules! gui_cx {
+    ($s:expr, $world:expr) => {
+        crate::gui_runtime::Cx {
+            world: &mut *$world,
+            index: &mut $s.index,
+            writes: &mut $s.write_log,
+            player: &mut $s.player,
+            solver: &$s.solver,
+            cutscene: &mut $s.cutscene,
+            root: &$s.root,
+            gameplay: &mut $s.gameplay,
+            portals: &$s.portals,
+            meshes: &$s.meshes,
+            rotations: &$s.rotations,
+            combat: &$s.monsters.combat,
+            now: $s.clock,
+        }
+    };
+}
 
 /// The session's fields the gameplay systems borrow for one phase.
 macro_rules! parts {
@@ -349,6 +374,8 @@ impl PlaySession {
             streaming: None,
             terrain: crate::terrain::Terrain::from_level(world),
             sky_cycle,
+            gui: crate::gui_runtime::GuiRuntime::new(root),
+            gui_views: Default::default(),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
@@ -485,10 +512,17 @@ impl PlaySession {
         self.last_shot = input.shoot;
         self.last_slots.clear();
         self.last_slots.extend_from_slice(&input.weapon_slots);
-        let held = Held::from_keys(input.keys);
+        let mut held = Held::from_keys(input.keys);
         let p = &mut self.player;
-        p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
-        p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        if self.gui.holds_player() {
+            // A Zoom screen holds the player: no walking, and the mouse
+            // moves the screen's cursor, not the view.
+            held = Held::default();
+            self.gui.add_cursor_motion(input.mouse.0, input.mouse.1);
+        } else {
+            p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
+            p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        }
         p.kill_height = self.kill_height;
         p.respawn_point = Some(self.start.pos);
         self.prev_eye_pos = self.eye_now().pos;
@@ -565,6 +599,11 @@ impl PlaySession {
         // The cinematic, then the player's death, then the level-complete
         // screen, freeze the player.
         if self.cutscene.active() || self.monsters.combat.dead || !free {
+            // A Zoom screen lets go of the player at once.
+            if self.gui.holds_player() {
+                let mut cx = gui_cx!(self, world);
+                self.gui.drop_zoom(&mut cx);
+            }
             self.input.consume_tick();
             self.ticks += 1;
             self.clock += TICK_DT;
@@ -573,8 +612,14 @@ impl PlaySession {
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         self.player_phase(world, false);
-        self.gameplay
-            .interact(parts!(self, world), self.last_use_key);
+        // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
+        // before doors do.
+        let use_key = {
+            let mut cx = gui_cx!(self, world);
+            let taken = self.gui.tick(&mut cx, self.last_use_key);
+            self.last_use_key && !taken
+        };
+        self.gameplay.interact(parts!(self, world), use_key);
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             let mut cx = crate::pickups::Cx {
@@ -586,15 +631,14 @@ impl PlaySession {
                 kill_height: self.kill_height,
                 bodies: &self.props.things,
             };
-            self.pickups.tick(&mut cx, TICK_DT, self.last_use_key);
+            self.pickups.tick(&mut cx, TICK_DT, use_key);
         }
         // `physics_world.step(delta, player)`, after the player and props.
         if std::mem::take(&mut self.gameplay.state.things_touched) {
             self.props.refresh_flags(world);
         }
         self.props.step(TICK_DT);
-        self.gameplay
-            .triggers(parts!(self, world), self.last_use_key);
+        self.gameplay.triggers(parts!(self, world), use_key);
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
             self.monsters.combat.apply_player_damage(damage as f64);
@@ -613,10 +657,21 @@ impl PlaySession {
         self.portals.flush(world, &mut self.write_log);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         self.arms.advance_switch(TICK_DT);
-        self.arms
-            .advance_gui_lower(TICK_DT, self.pickups.held.is_some());
+        self.arms.advance_gui_lower(
+            TICK_DT,
+            self.gui.focus.is_some() || self.pickups.held.is_some(),
+        );
         for i in 0..self.last_slots.len() {
             self.arms.select_slot(self.last_slots[i]);
+        }
+        // Aimed at a screen, the fire button presses it (no shot); a Zoom
+        // screen holding the player takes it whatever it is on.
+        let mut shot = self.last_shot;
+        if shot {
+            let mut cx = gui_cx!(self, world);
+            if self.gui.press(&mut cx) || self.gui.holds_player() {
+                shot = false;
+            }
         }
         let now = self.clock;
         let mut cx = crate::combat::Cx {
@@ -630,7 +685,7 @@ impl PlaySession {
         // (`prop_runtime.throw()` throws a held *body*; this port holds
         // none -- see `crate::pickups` -- so the button is always a shot,
         // which a lowered weapon then refuses.)
-        if self.last_shot {
+        if shot {
             self.arms.handle_shooting(&mut cx);
         }
         self.arms.update_bullet_marks(now);
@@ -763,6 +818,68 @@ impl PlaySession {
         let pitch =
             (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
         Eye { pos, angle, pitch }
+    }
+
+    /// The window the Zoom pose is fitted to and mouse motion is counted in
+    /// (the app sets it as the view changes size).
+    pub fn set_gui_view(&mut self, shape: crate::gui_runtime::ViewShape) {
+        self.gui.view = shape;
+    }
+
+    /// Tab: leave the engaged Zoom screen.
+    pub fn leave_gui(&mut self) {
+        self.gui.request_leave();
+    }
+
+    /// The HUD's use prompt while a Zoom screen is aimed at.
+    pub fn gui_prompt(&self) -> Option<&'static str> {
+        self.gui.prompt()
+    }
+
+    /// Whether a Zoom screen holds the player (the app then draws through
+    /// [`PlaySession::gui_camera`] and does not invert the mouse).
+    pub fn gui_holds_player(&self) -> bool {
+        self.gui.holds_player()
+    }
+
+    /// The camera while a Zoom screen holds the player, or `None`.
+    pub fn gui_camera(&self) -> Option<Eye> {
+        let t = (self.accumulator / TICK_DT).clamp(0.0, 1.0);
+        self.gui.camera(self.render_eye(), t)
+    }
+
+    /// `published_focus()`: the focused screen's cursor, hover and press.
+    pub fn gui_focus(&self) -> Option<crate::gui_runtime::Published> {
+        self.gui.published_focus(self.clock)
+    }
+
+    /// What every GUI screen shows now, resolved against the session's
+    /// stores and live state (only screens that read values, or changed,
+    /// are worked out again).
+    pub fn refresh_gui_views(&mut self, world: &World) -> &crate::gui_runtime::GuiViews {
+        let carriers = self.gui.carriers(world).to_vec();
+        let mut faces = Vec::new();
+        for c in carriers {
+            for f in self.gui.gui_faces(world, c) {
+                faces.push((c, f));
+            }
+        }
+        let live = crate::gui_runtime::Live {
+            movers: &self.gameplay.state.movers,
+            portals: Some(&self.portals),
+            combat: Some(&self.monsters.combat),
+            keys: Some(&self.gameplay.state.collected_keys),
+            player: Some(&self.player),
+        };
+        let lookup = crate::gui::WorldLookup {
+            world,
+            stores: Some(&self.index.registry),
+            names: Some(&self.index),
+            live: &live,
+            solver: &self.solver,
+        };
+        self.gui_views.refresh(world, &faces, &lookup);
+        &self.gui_views
     }
 
     /// Feet height (bottom of the hull).

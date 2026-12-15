@@ -35,6 +35,9 @@ mod io_ui;
 mod props_ui;
 mod forms_ui;
 mod gfx;
+mod gui_gfx;
+mod gui_props_ui;
+mod gui_zoom;
 mod owner;
 mod play_ui;
 mod qt;
@@ -112,6 +115,10 @@ pub(crate) struct App {
     /// tick, and the camera, taken when it was last home.
     pub(crate) hud: Option<(f64, u64)>,
     play_cam: Option<Camera>,
+    /// Play's GUI screens: E, Tab, the use prompt (`gui_zoom.rs`).
+    pub(crate) gui_play: gui_zoom::PlayGui,
+    /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
+    gui_screens: fio_app::gui_screens::GuiScreens,
     pub(crate) cam: Camera,
     pub(crate) fly_speed: f32,
     opts: Opts,
@@ -232,8 +239,9 @@ impl App {
         if !self.grabbed || self.window.as_ref().is_some_and(|w| !w.has_focus()) {
             return;
         }
-        // [Controls] invert_mouse: forward looks down (Play and editor look).
-        if self.ui.settings.invert_mouse {
+        // [Controls] invert_mouse: forward looks down (Play and editor look);
+        // not the cursor of a zoomed GUI screen.
+        if self.ui.settings.invert_mouse && !(self.playing() && self.gui_play.holds) {
             dy = -dy;
         }
         if self.playing() {
@@ -327,6 +335,7 @@ impl App {
             if std::mem::take(&mut self.shot) {
                 s.queue_shot();
             }
+            self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
         let away = run && self.grabbed;
         if run && !away {
@@ -336,7 +345,9 @@ impl App {
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
         let s = self.session.as_ref().unwrap();
-        self.play_cam = Some(camera_from_eye(&s.render_eye()));
+        // A zoomed GUI screen takes the camera.
+        self.play_cam = Some(camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.render_eye())));
+        self.gui_play.read(s);
         self.hud = Some((s.player_health(), s.ticks));
         if away {
             let session = self.session.take().unwrap();
@@ -348,6 +359,7 @@ impl App {
     pub(crate) fn toggle_play(&mut self) {
         self.sim_home();
         self.mouse = (0.0, 0.0);
+        self.gui_play.clear();
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
             self.drop_pause();
@@ -423,20 +435,29 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        // The GUI screens: the carriers the journals name derived again, a
+        // picture baked when its values changed, the aim's hover per frame.
+        let gui_eye = match self.session.as_ref() {
+            Some(s) => s.gui_camera().unwrap_or_else(|| s.render_eye()).pos,
+            None => eye,
+        };
+        let near = fio_app::gui_screens::GUI_DRAW_DISTANCE;
+        self.gui_screens.sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near);
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
         self.upload_scene();
     }
 
-    /// Upload what the scene changed, if the renderer is home (in Play the
-    /// scene is synced before the renderer comes back, so the frame's
-    /// second call does it). Pending uploads include the first build, which
-    /// may predate the renderer; with nothing pending this is a few flag
-    /// checks.
+    /// Upload what the scene and the GUI screens changed, if the renderer is
+    /// home (in Play the scene is synced before the renderer comes back, so
+    /// the frame's second call does it). Pending uploads include the first
+    /// build, which may predate the renderer; with nothing pending this is a
+    /// few flag checks.
     fn upload_scene(&mut self) {
         if let Some(g) = self.gfx.as_mut() {
             g.apply(&mut self.scene);
+            g.apply_gui(&mut self.gui_screens);
         }
     }
 
@@ -766,9 +787,9 @@ impl ApplicationHandler for App {
             // shot goes with the next ticks, and the tick decides what it
             // does: the weapon fires if `shot_ready`; dead or in a cutscene,
             // the player's input is not read. The input holds at most one
-            // shot, so clicks cannot pile up behind a cooldown. (Python
-            // first hands a click to an in-world screen in focus; the port
-            // has no screen focus yet: STATUS, Known deviations.)
+            // shot, so clicks cannot pile up behind a cooldown. A GUI
+            // screen in focus (or zoomed) takes the click first, in the
+            // tick (`fio_sim::gui_runtime`).
             WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
                 if play_look =>
             {
@@ -797,6 +818,9 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
+                        if play_look && !event.repeat && self.gui_play.key(k) {
+                            // E (use) and Tab (leave a zoomed screen).
+                        }
                         if play_look && k == KeyCode::F5 && !event.repeat {
                             self.toggle_play();
                         } else if play_look || edit_look {
@@ -912,6 +936,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let scene = Scene::new();
     let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
     let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR };
+    let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     App {
         ed,
         root,
@@ -931,6 +956,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         audit: None,
         hud: None,
         play_cam: None,
+        gui_play: Default::default(),
+        gui_screens,
         cam,
         fly_speed: 300.0,
         opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None },
@@ -1101,6 +1128,7 @@ fn main() {
             rss_loaded,
         })
     });
+    let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let mut app = App {
         ed,
         root,
@@ -1120,6 +1148,8 @@ fn main() {
         audit,
         hud: None,
         play_cam: None,
+        gui_play: Default::default(),
+        gui_screens,
         cam,
         fly_speed,
         opts: Opts {
