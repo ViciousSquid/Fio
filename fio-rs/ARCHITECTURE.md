@@ -84,6 +84,22 @@ Dependency direction is strictly downward in the table above; no cycles.
      per call), with a size threshold below which a stage runs inline, so
      tick-rate work can use it when the load is there and pays nothing when
      it is not.
+  4. *Soma on cores (from Gustafsson, "Parallelizing the physics solver",
+     BSC 2025).* Soma's contact solve is Jacobi, not Gauss-Seidel: every
+     contact in a pass reads the same velocities and the impulses are
+     summed per body afterwards (scaled by `SHARE_POWER`). So it needs no
+     graph colouring: a pass is two parallel loops, contacts then bodies,
+     each body summing its contacts in contact order (bit-identical to the
+     serial sum). Contact generation (bodies against the grid, pairs) has
+     no dependencies at all and goes first. Fio's loads are small (tens to
+     hundreds of awake props; Python's loop beats NumPy below 80
+     contacts) while a sleeping worker takes tens of microseconds to wake,
+     so the solve stays inline below a measured contact count; the 20
+     passes of 2 loops are 40 barriers a step, which is where wake latency
+     would show. Order: the port bit-exact first, then a timeline
+     profiler, then contact generation on the pool, then parallel passes
+     above the threshold, then (only if the timeline shows gaps between
+     loops) workers kept spinning for the length of a solve.
   Where it stands is tracked in STATUS.md; the steps below are the order.
   Done: one owner thread for the World in Edit and Play (the editor acts
   only by commands); worker pool; background texture decode with logical
