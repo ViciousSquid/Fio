@@ -636,9 +636,12 @@ impl PlaySession {
     /// schedule of `_tick_play_mode`. Every entry point (`step`, `tick`,
     /// `advance`) runs exactly this.
     fn run_tick(&mut self, world: &mut World) {
+        fio_prof::scope!("tick");
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
+        let _span = fio_prof::Scope::new("movers");
         self.gameplay.head(parts!(self, world));
+        drop(_span);
         self.rotations.update(world, TICK_DT);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
@@ -677,7 +680,9 @@ impl PlaySession {
         }
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
+        let _span = fio_prof::Scope::new("player");
         self.player_phase(world, false);
+        drop(_span);
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
         // before doors do.
         let use_key = {
@@ -703,7 +708,9 @@ impl PlaySession {
         if std::mem::take(&mut self.gameplay.state.things_touched) {
             self.props.refresh_flags(world);
         }
+        let _span = fio_prof::Scope::new("physics");
         self.props.step(TICK_DT);
+        drop(_span);
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line.
         let mut crossed = std::mem::take(&mut self.crossed);
@@ -712,7 +719,9 @@ impl PlaySession {
             self.pickups.refile(world, &crossed);
         }
         self.crossed = crossed;
+        let _span = fio_prof::Scope::new("triggers");
         self.gameplay.triggers(parts!(self, world), use_key);
+        drop(_span);
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
             self.monsters.combat.apply_player_damage(damage as f64);
@@ -727,7 +736,9 @@ impl PlaySession {
             }
         }
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
+        let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
+        drop(_span);
         self.portals.flush(world, &mut self.write_log);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
         self.arms.advance_switch(TICK_DT);
@@ -805,6 +816,7 @@ impl PlaySession {
     /// projection, the monster AI runs every other tick with two ticks'
     /// worth of time. Call it after [`PlaySession::publish`].
     pub fn step_monster_ai(&mut self, world: &mut World) {
+        fio_prof::scope!("monster ai");
         if self.ticks == 0 || (self.ticks - 1) % 2 != 0 {
             return;
         }

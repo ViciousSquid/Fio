@@ -31,6 +31,7 @@ pub(super) enum A {
     ResetLayout,
     Play,
     DebugTables,
+    Profiler,
     Visgroups,
     Keys,
     About,
@@ -246,6 +247,7 @@ const DEBUG: &[Item] = &[
     todo("Validate All Connections…", ""),
     Item::Sep,
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
+    act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
 /// The plugins the Python editor ships (`plugins/*`), until the native
@@ -382,7 +384,7 @@ impl App {
             A::Todo => false,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
-            A::Play | A::DebugTables | A::Keys | A::About | A::Exit | A::Settings => true,
+            A::Play | A::DebugTables | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
@@ -461,6 +463,7 @@ impl App {
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
             A::Play => self.toggle_play(),
             A::DebugTables => self.ui.show_tables = true,
+            A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,

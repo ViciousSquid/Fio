@@ -39,6 +39,7 @@ mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
 mod key_hud;
+mod profiler;
 mod owner;
 mod play_ui;
 mod qt;
@@ -542,6 +543,7 @@ impl App {
             el.exit();
             return;
         }
+        fio_prof::scope!("frame");
         let now = Instant::now();
         self.audit_input();
         let elapsed = (now - self.last).as_secs_f64();
@@ -565,7 +567,9 @@ impl App {
             .as_mut()
             .expect("egui state")
             .take_egui_input(&window);
+        let ui_span = fio_prof::Scope::new("ui");
         let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
+        drop(ui_span);
         let mut textures = std::mem::take(&mut full.textures_delta);
         self.egui_state
             .as_mut()
@@ -586,7 +590,10 @@ impl App {
         // This frame's edits go to the World's owner, applied there while
         // this thread tessellates and takes the renderer back.
         self.send_edits();
-        let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
+        let jobs = {
+            fio_prof::scope!("tessellate");
+            ctx.tessellate(full.shapes, full.pixels_per_point)
+        };
         // Everything up to here ran while the render thread drew the last
         // frame; the renderer comes back now, for this frame's uploads.
         self.render_home();

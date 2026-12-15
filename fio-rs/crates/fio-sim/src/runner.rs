@@ -106,6 +106,7 @@ impl<S: Send + 'static, W: Send + 'static, R: Send + 'static> Drop for Owner<S, 
 /// Do `work` on `state` as the thread does (panics caught): also what an
 /// app calls to do the same work inline.
 pub fn work_on<S, W, R>(mut state: S, work: W, run: fn(&mut S, W) -> R) -> Back<S, R> {
+    fio_prof::scope!("owner work");
     let t0 = Instant::now();
     let result = catch_unwind(AssertUnwindSafe(|| run(&mut state, work)));
     let seconds = t0.elapsed().as_secs_f64();

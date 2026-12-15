@@ -717,6 +717,7 @@ dependencies = [
  "fio-math",
  "fio-par",
  "fio-physics",
+ "fio-prof",
  "fio-sim",
  "fio-world",
  "image",
@@ -805,6 +806,7 @@ version = "0.1.0"
 name = "fio-par"
 version = "0.1.0"
 dependencies = [
+ "fio-prof",
  "rayon",
 ]
 
@@ -833,6 +835,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fio-prof"
+version = "0.1.0"
+
+[[package]]
 name = "fio-render"
 version = "0.1.0"
 dependencies = [
@@ -856,6 +862,7 @@ dependencies = [
  "fio-math",
  "fio-par",
  "fio-physics",
+ "fio-prof",
  "fio-world",
 ]
 

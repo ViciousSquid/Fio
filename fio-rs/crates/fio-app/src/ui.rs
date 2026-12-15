@@ -70,6 +70,8 @@ pub(crate) struct UiState {
     pub settings: Settings,
     pub(crate) settings_win: Option<crate::settings_ui::SettingsWin>,
     show_tables: bool,
+    /// Debug > Profiler.
+    pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
     pub outline: Outline,
@@ -130,6 +132,7 @@ impl UiState {
             tab: 0,
             settings_win: None,
             show_tables: false,
+            profiler: Default::default(),
             visgroups: Default::default(),
             outline: Outline::default(),
             uploaded: 0,
@@ -286,6 +289,7 @@ impl App {
         self.dialogs(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
+        self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
     }
 
@@ -657,6 +661,24 @@ impl App {
                 });
             });
         self.ui.show_tables = open;
+    }
+
+    /// Debug > Profiler (`crate::profiler`).
+    fn profiler_window(&mut self, ctx: &egui::Context) {
+        if !self.ui.profiler.is_open() {
+            return;
+        }
+        self.ui.profiler.collect();
+        let mut open = true;
+        egui::Window::new("Profiler")
+            .open(&mut open)
+            .default_width(760.0)
+            .show_dialog(ctx, |ui| self.ui.profiler.ui(ui));
+        if !open {
+            self.ui.profiler.set_open(false);
+        }
+        // Keep drawing while it records, so the timeline moves.
+        ctx.request_repaint();
     }
 
     /// File > Settings...: the View section (2D layout), saved to the

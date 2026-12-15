@@ -1,0 +1,9 @@
+[package]
+name = "fio-prof"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "A timeline profiler: named spans per thread, drawn as Fio's Profiler window"
+
+[dependencies]

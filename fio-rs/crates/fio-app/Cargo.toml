@@ -11,6 +11,7 @@ license.workspace = true
 packaged = []
 
 [dependencies]
+fio-prof = { path = "../fio-prof" }
 # Font family names for a decal's Font list (`decal_text._other_fonts`).
 ttf-parser = "0.25"
 # In-world GUI screens: their text rasterised from the project's fonts, as

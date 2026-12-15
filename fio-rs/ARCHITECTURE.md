@@ -100,6 +100,11 @@ Dependency direction is strictly downward in the table above; no cycles.
      profiler, then contact generation on the pool, then parallel passes
      above the threshold, then (only if the timeline shows gaps between
      loops) workers kept spinning for the length of a solve.
+     The profiler is `fio-prof` (std only; puffin_egui needs an older
+     egui): `fio_prof::scope!("name")` spans per thread, `fio_par`'s
+     workers named after the stage that handed them work, drawn by
+     Debug > Profiler. Instrumented: the UI frame, tessellation, the render
+     thread, the World owner's work, the Play tick's stages, monster AI.
   Where it stands is tracked in STATUS.md; the steps below are the order.
   Done: one owner thread for the World in Edit and Play (the editor acts
   only by commands); worker pool; background texture decode with logical

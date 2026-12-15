@@ -20,13 +20,30 @@
 
 use rayon::prelude::*;
 
+/// The name a worker's spans go under: the scope open where the work was
+/// handed out (fio_prof), so a timeline reads as the stages.
+#[inline]
+fn stage() -> &'static str {
+    match fio_prof::innermost() {
+        "" => "fio_par",
+        name => name,
+    }
+}
+
 /// `f` over `items`, `out[i] = f(&items[i])`. Inline below `min_parallel`
 /// items (or on a one-thread pool).
 pub fn map<T: Sync, R: Send>(items: &[T], min_parallel: usize, f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
     if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
         return items.iter().map(f).collect();
     }
-    items.par_iter().map(f).collect()
+    let stage = stage();
+    items
+        .par_iter()
+        .map(|t| {
+            fio_prof::scope!(stage);
+            f(t)
+        })
+        .collect()
 }
 
 /// `f` over owned `items`, in input order.
@@ -34,7 +51,14 @@ pub fn map_owned<T: Send, R: Send>(items: Vec<T>, min_parallel: usize, f: impl F
     if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
         return items.into_iter().map(f).collect();
     }
-    items.into_par_iter().map(f).collect()
+    let stage = stage();
+    items
+        .into_par_iter()
+        .map(|t| {
+            fio_prof::scope!(stage);
+            f(t)
+        })
+        .collect()
 }
 
 /// `f(i, &mut items[i])` for every row; each row is touched by one call.
@@ -43,7 +67,11 @@ pub fn for_each_mut<T: Send>(items: &mut [T], min_parallel: usize, f: impl Fn(us
         items.iter_mut().enumerate().for_each(|(i, t)| f(i, t));
         return;
     }
-    items.par_iter_mut().enumerate().for_each(|(i, t)| f(i, t));
+    let stage = stage();
+    items.par_iter_mut().enumerate().for_each(|(i, t)| {
+        fio_prof::scope!(stage);
+        f(i, t)
+    });
 }
 
 /// `f(i)` for `0..n`, collected in index order.
@@ -51,7 +79,14 @@ pub fn map_range<R: Send>(n: usize, min_parallel: usize, f: impl Fn(usize) -> R 
     if n < min_parallel.max(2) || rayon::current_num_threads() == 1 {
         return (0..n).map(f).collect();
     }
-    (0..n).into_par_iter().map(f).collect()
+    let stage = stage();
+    (0..n)
+        .into_par_iter()
+        .map(|i| {
+            fio_prof::scope!(stage);
+            f(i)
+        })
+        .collect()
 }
 
 /// Run `f` on the background pool: a second pool, separate from the one

@@ -64,6 +64,7 @@ impl RenderThread {
             .name("fio-render".into())
             .spawn(move || {
                 for Job { mut gfx, frame } in rx {
+                    fio_prof::scope!("render");
                     let t0 = std::time::Instant::now();
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(&mut gfx, frame)));
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
