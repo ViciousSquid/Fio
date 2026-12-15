@@ -92,16 +92,16 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
             let w = arr::<3>(b.get("w").unwrap());
             let awake = b.get("awake").and_then(Value::as_bool).unwrap();
             let fields = [
-                ("x", same(soma.position[i], x), gap(soma.position[i], x)),
-                ("q", same(soma.orientation[i], q), gap(soma.orientation[i], q)),
-                ("v", same(soma.velocity[i], v), gap(soma.velocity[i], v)),
-                ("w", same(soma.spin[i], w), gap(soma.spin[i], w)),
-                ("awake", soma.awake[i] == awake, f64::from(u8::from(soma.awake[i] != awake))),
+                ("x", same(soma.rows.position[i], x), gap(soma.rows.position[i], x)),
+                ("q", same(soma.rows.orientation[i], q), gap(soma.rows.orientation[i], q)),
+                ("v", same(soma.rows.velocity[i], v), gap(soma.rows.velocity[i], v)),
+                ("w", same(soma.rows.spin[i], w), gap(soma.rows.spin[i], w)),
+                ("awake", soma.rows.awake[i] == awake, f64::from(u8::from(soma.rows.awake[i] != awake))),
             ];
             if let Some((name, _, g)) = fields.iter().find(|f| !f.1) {
                 return Some(format!(
                     "{level}: tick {t} body {i} {name} differs by {g:e} (x {:?} vs {:?}, awake {} vs {})",
-                    soma.position[i], x, soma.awake[i], awake
+                    soma.rows.position[i], x, soma.rows.awake[i], awake
                 ));
             }
         }

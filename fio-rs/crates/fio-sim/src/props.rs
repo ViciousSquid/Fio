@@ -365,7 +365,7 @@ mod tests {
         );
         let (p, _) = started(&mut world);
         assert_eq!(p.things, [world.things.handle(4)]);
-        assert_eq!(p.soma.half[0], [4.0; 3]);
+        assert_eq!(p.soma.rows.half[0], [4.0; 3]);
         // In the air: not lifted, not written.
         assert_eq!(world.things.pos[4].to_array(), [64.0, 40.0, 0.0]);
     }
@@ -380,7 +380,7 @@ mod tests {
         );
         let authored = world.to_level();
         let (p, mut log) = started(&mut world);
-        assert_eq!(p.soma.position[0], [0.0, 4.0, 0.0]);
+        assert_eq!(p.soma.rows.position[0], [0.0, 4.0, 0.0]);
         assert_eq!(world.things.pos[0].to_array(), [0.0, 4.0, 0.0]);
         let turn = world.things.props[0]
             .get("rotation")

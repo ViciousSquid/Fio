@@ -49,24 +49,24 @@ fn soma_start_matches_python() {
                 "{level}: body {i}'s thing"
             );
             assert_eq!(
-                soma.kind[i] as f64,
+                soma.rows.kind[i] as f64,
                 b.get("kind").and_then(Value::as_f64).unwrap(),
                 "{level}: body {i} kind"
             );
             assert_eq!(
-                soma.half[i],
+                soma.rows.half[i],
                 vec3(b.get("half").unwrap()),
                 "{level}: body {i} half"
             );
             assert_eq!(
-                soma.position[i],
+                soma.rows.position[i],
                 vec3(b.get("position").unwrap()),
                 "{level}: body {i} position"
             );
             let q = b.get("orientation").and_then(Value::as_array).unwrap();
             let q: Vec<f64> = q.iter().map(|v| v.as_f64().unwrap()).collect();
             assert_eq!(
-                soma.orientation[i].to_vec(),
+                soma.rows.orientation[i].to_vec(),
                 q,
                 "{level}: body {i} orientation"
             );
@@ -74,7 +74,7 @@ fn soma_start_matches_python() {
             // session does not deliver yet; where it agrees, so must the rest.
             if soma.inactive[i] == b.get("inactive").and_then(Value::as_bool).unwrap() {
                 assert_eq!(
-                    soma.awake[i],
+                    soma.rows.awake[i],
                     b.get("awake").and_then(Value::as_bool).unwrap(),
                     "{level}: body {i} awake"
                 );
@@ -97,7 +97,7 @@ fn soma_start_matches_python() {
             .map(|p| [p[0] + 0.0, p[1] + 1.0, p[2] + 0.0])
             .collect();
         let per = points.len() / soma.len().max(1);
-        let centres: Vec<[f64; 3]> = (0..points.len()).map(|k| soma.position[k / per]).collect();
+        let centres: Vec<[f64; 3]> = (0..points.len()).map(|k| soma.rows.position[k / per]).collect();
         let mut out = WorldContacts::default();
         for (centres, depth, normal) in [
             (None, "depth", "normal"),

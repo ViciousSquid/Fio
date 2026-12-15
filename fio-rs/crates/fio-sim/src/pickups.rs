@@ -920,7 +920,7 @@ impl Pickups {
     fn carry_extent(cx: &Cx<'_>, h: Handle) -> f64 {
         match cx.physics.row_of(h) {
             Some(row) => {
-                let half = cx.physics.soma.half[row];
+                let half = cx.physics.soma.rows.half[row];
                 half[0].max(half[2])
             }
             None => 0.0,
@@ -1137,7 +1137,7 @@ impl Pickups {
                 .unwrap_or(0.0);
             if drop != 0.0 {
                 if let Some(row) = row {
-                    let v = cx.physics.soma.velocity[row];
+                    let v = cx.physics.soma.rows.velocity[row];
                     cx.physics.soma.wake(row, Some([v[0], v[1] + drop, v[2]]));
                 }
             }
@@ -1770,7 +1770,7 @@ mod tests {
             assert!(!s.props.soma.kinematic[row], "held as a body, not kinematic");
             step(&mut s, &mut w, false);
             assert!(s.props.soma.is_held(row));
-            assert!(s.props.soma.awake[row]);
+            assert!(s.props.soma.rows.awake[row]);
             assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Drop");
             let gap = s.props.soma.hold_gap(row).unwrap();
             assert!(gap < HOLD_BREAK, "{gap}");
@@ -1778,7 +1778,7 @@ mod tests {
                 s.step(&mut w, &TickInput { shoot: true, ..Default::default() });
                 assert_eq!(s.pickups.held, None);
                 assert!(!s.props.soma.is_held(row));
-                let v = s.props.soma.velocity[row];
+                let v = s.props.soma.rows.velocity[row];
                 let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
                 assert!((speed - THROW_SPEED).abs() < 1e-6, "{v:?}");
                 assert!(v[2] < -0.9 * THROW_SPEED, "thrown along the view: {v:?}");
@@ -1786,7 +1786,7 @@ mod tests {
                 step(&mut s, &mut w, true);
                 assert_eq!(s.pickups.held, None);
                 assert!(!s.props.soma.is_held(row));
-                let v = s.props.soma.velocity[row];
+                let v = s.props.soma.rows.velocity[row];
                 assert!((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() <= fio_physics::soma::Soma::DROP_SPEED + 1e-9);
             }
             s.stop(&mut w);

@@ -94,12 +94,12 @@ impl Soma {
     /// (or from its gravity's; in zero-g nothing is lying).
     pub fn tipped(&self, row: usize) -> bool {
         if let Some((up, pull)) = self.own_up(row) {
-            let r = rigid::qmat(self.orientation[row]);
+            let r = rigid::qmat(self.rows.orientation[row]);
             let axis = [r[0][1], r[1][1], r[2][1]];
             let dot = axis[0] * up[0] + axis[1] * up[1] + axis[2] * up[2];
             return dot < 0.5f64.sqrt() && pull >= ZERO_G_PULL;
         }
-        let q = self.orientation[row];
+        let q = self.rows.orientation[row];
         let up = 1.0 - 2.0 * (q[1] * q[1] + q[3] * q[3]);
         up < 0.5f64.sqrt()
     }
@@ -119,7 +119,7 @@ impl Soma {
             let above: Vec<bool> = (0..n)
                 .map(|i| {
                     let s = self.support[i];
-                    s >= 0 && frontier[s as usize] && !self.awake[i] && !self.kinematic[i]
+                    s >= 0 && frontier[s as usize] && !self.rows.awake[i] && !self.kinematic[i]
                 })
                 .collect();
             if !above.iter().any(|&a| a) {
@@ -127,8 +127,8 @@ impl Soma {
             }
             for i in 0..n {
                 if above[i] {
-                    self.awake[i] = true;
-                    self.still[i] = 0.0;
+                    self.rows.awake[i] = true;
+                    self.rows.still[i] = 0.0;
                     self.support[i] = -1;
                 }
             }
@@ -145,16 +145,16 @@ impl Soma {
             .unwrap_or(rigid::UNTURNED);
         let origin = origin.unwrap_or([0.0; 3]);
         if !origin.iter().all(|v| v.is_finite()) {
-            self.position[row] = [f64::NAN; 3];
-            self.velocity[row] = [0.0; 3];
-            self.spin[row] = [0.0; 3];
-            self.awake[row] = false;
+            self.rows.position[row] = [f64::NAN; 3];
+            self.rows.velocity[row] = [0.0; 3];
+            self.rows.spin[row] = [0.0; 3];
+            self.rows.awake[row] = false;
             return;
         }
-        self.orientation[row] = q;
+        self.rows.orientation[row] = q;
         self.origin[row] = origin;
         let t = rigid::mat_vec(&rigid::qmat(q), self.offset[row]);
-        self.position[row] = [origin[0] + t[0], origin[1] + t[1], origin[2] + t[2]];
+        self.rows.position[row] = [origin[0] + t[0], origin[1] + t[1], origin[2] + t[2]];
     }
 
     /// `_set_kinematic_index(row, value)`. Carried (kinematic): where the
@@ -175,26 +175,26 @@ impl Soma {
         let mut written = None;
         if value {
             if !self.kinematic[row] {
-                self.velocity[row] = [0.0; 3];
+                self.rows.velocity[row] = [0.0; 3];
                 if self.topples[row] && self.tipped(row) {
                     let up = self.own_up(row).map(|(up, _)| up);
-                    let q = upright(self.orientation[row], up);
+                    let q = upright(self.rows.orientation[row], up);
                     let r = rigid::rotation_from_quat(q);
                     written = Some(r);
                     rotation = Some(r);
                 }
             }
             self.wake_dependents(&[row]);
-            self.spin[row] = [0.0; 3];
-            self.awake[row] = false;
+            self.rows.spin[row] = [0.0; 3];
+            self.rows.awake[row] = false;
             self.kinematic[row] = true;
         } else {
             if self.kinematic[row] {
-                self.spin[row] = self.drop_spin[row];
+                self.rows.spin[row] = self.drop_spin[row];
             }
             self.kinematic[row] = false;
-            self.awake[row] = true;
-            self.still[row] = 0.0;
+            self.rows.awake[row] = true;
+            self.rows.still[row] = 0.0;
         }
         self.take_placement(row, origin, rotation);
         written
@@ -220,7 +220,7 @@ impl Soma {
             if self.kinematic[row] {
                 self.kinematic[row] = false;
             }
-            let mut q = self.orientation[row];
+            let mut q = self.rows.orientation[row];
             self.hold_up[row] = None;
             if self.topples[row] {
                 let own = self.own_up(row);
@@ -252,9 +252,9 @@ impl Soma {
         self.hold_q[row] = q;
         let t = rigid::mat_vec(&rigid::qmat(q), self.offset[row]);
         self.hold_at[row] = [origin[0] + t[0], origin[1] + t[1], origin[2] + t[2]];
-        if !self.awake[row] {
-            self.awake[row] = true;
-            self.still[row] = 0.0;
+        if !self.rows.awake[row] {
+            self.rows.awake[row] = true;
+            self.rows.still[row] = 0.0;
         }
         Some(taken)
     }
@@ -271,20 +271,20 @@ impl Soma {
         match velocity {
             Some(v) => {
                 if v.iter().all(|x| x.is_finite()) {
-                    self.velocity[row] = v;
+                    self.rows.velocity[row] = v;
                 }
             }
             None => {
-                let speed = norm(self.velocity[row]);
+                let speed = norm(self.rows.velocity[row]);
                 if speed > Self::DROP_SPEED {
                     let k = Self::DROP_SPEED / speed;
-                    self.velocity[row] = self.velocity[row].map(|x| x * k);
+                    self.rows.velocity[row] = self.rows.velocity[row].map(|x| x * k);
                 }
-                self.spin[row] = self.drop_spin[row];
+                self.rows.spin[row] = self.drop_spin[row];
             }
         }
-        self.awake[row] = true;
-        self.still[row] = 0.0;
+        self.rows.awake[row] = true;
+        self.rows.still[row] = 0.0;
     }
 
     /// `is_held(entity)`.
@@ -298,7 +298,7 @@ impl Soma {
         if !self.is_held(row) {
             return None;
         }
-        let p = self.position[row];
+        let p = self.rows.position[row];
         let a = self.hold_at[row];
         Some(norm([p[0] - a[0], p[1] - a[1], p[2] - a[2]]))
     }
@@ -325,16 +325,16 @@ impl Soma {
                 }
             });
             self.hold_was[i] = at;
-            let p = self.position[i];
+            let p = self.rows.position[i];
             let want: [f64; 3] = std::array::from_fn(|k| follow[k] + (at[k] - p[k]) / Self::HOLD_TIME);
             let want = capped(want, Self::HOLD_SPEED * weight);
-            let v = self.velocity[i];
+            let v = self.rows.velocity[i];
             let change = capped(
                 [want[0] - v[0], want[1] - v[1], want[2] - v[2]],
                 Self::HOLD_ACCEL * weight * dt,
             );
-            self.velocity[i] = [v[0] + change[0], v[1] + change[1], v[2] + change[2]];
-            let q = self.orientation[i];
+            self.rows.velocity[i] = [v[0] + change[0], v[1] + change[1], v[2] + change[2]];
+            let q = self.rows.orientation[i];
             let mut error = rigid::qmul(self.hold_q[i], [q[0] * 1.0, q[1] * -1.0, q[2] * -1.0, q[3] * -1.0]);
             let sign = if error[0] < 0.0 { -1.0 } else { 1.0 };
             error = error.map(|x| x * sign);
@@ -347,9 +347,9 @@ impl Soma {
                 [0.0; 3]
             };
             let rate = 2.0 * half / Self::HOLD_TURN_TIME;
-            self.spin[i] = capped([axis[0] * rate, axis[1] * rate, axis[2] * rate], Self::HOLD_SPIN * weight);
-            self.awake[i] = true;
-            self.still[i] = 0.0;
+            self.rows.spin[i] = capped([axis[0] * rate, axis[1] * rate, axis[2] * rate], Self::HOLD_SPIN * weight);
+            self.rows.awake[i] = true;
+            self.rows.still[i] = 0.0;
         }
     }
 
@@ -360,14 +360,14 @@ impl Soma {
         }
         if let Some(v) = velocity {
             if v.iter().all(|x| x.is_finite()) {
-                self.velocity[row] = v;
+                self.rows.velocity[row] = v;
             }
         }
         self.kinematic[row] = false;
         self.quiet[row] = false;
-        if !self.awake[row] {
-            self.awake[row] = true;
-            self.still[row] = 0.0;
+        if !self.rows.awake[row] {
+            self.rows.awake[row] = true;
+            self.rows.still[row] = 0.0;
             self.wake_dependents(&[row]);
         }
     }
@@ -380,21 +380,21 @@ impl Soma {
     /// `_apply([row], impulse, point)`: the velocity changed by
     /// `impulse / mass` and, met at `point`, the spin by its turn.
     pub fn apply_impulse(&mut self, row: usize, impulse: [f64; 3], point: Option<[f64; 3]>) {
-        let m = self.inv_mass[row];
-        let v = self.velocity[row];
-        self.velocity[row] = [v[0] + impulse[0] * m, v[1] + impulse[1] * m, v[2] + impulse[2] * m];
+        let m = self.rows.inv_mass[row];
+        let v = self.rows.velocity[row];
+        self.rows.velocity[row] = [v[0] + impulse[0] * m, v[1] + impulse[1] * m, v[2] + impulse[2] * m];
         if let Some(at) = point {
-            let p = self.position[row];
+            let p = self.rows.position[row];
             let arm = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
             let turn = cross(arm, impulse);
-            let r = rigid::qmat(self.orientation[row]);
-            let d = inv_inertia_apply(&r, self.inv_moments[row], turn);
-            let w = self.spin[row];
-            self.spin[row] = [w[0] + d[0], w[1] + d[1], w[2] + d[2]];
+            let r = rigid::qmat(self.rows.orientation[row]);
+            let d = inv_inertia_apply(&r, self.rows.inv_moments[row], turn);
+            let w = self.rows.spin[row];
+            self.rows.spin[row] = [w[0] + d[0], w[1] + d[1], w[2] + d[2]];
         }
-        let asleep = !self.awake[row];
-        self.awake[row] = true;
-        self.still[row] = 0.0;
+        let asleep = !self.rows.awake[row];
+        self.rows.awake[row] = true;
+        self.rows.still[row] = 0.0;
         self.quiet[row] = false;
         if asleep {
             self.wake_dependents(&[row]);
@@ -432,17 +432,17 @@ mod tests {
         let mut soma = one(false, [0.0; 3]);
         assert_eq!(soma.hold(0, [100.0, 30.0, 0.0], 0.0), Some(true));
         assert_eq!(soma.hold(0, [100.0, 30.0, 0.0], 0.0), Some(false));
-        assert!(soma.awake[0] && soma.blame[0] && soma.is_held(0));
+        assert!(soma.rows.awake[0] && soma.blame[0] && soma.is_held(0));
         assert_eq!(soma.hold_gap(0), Some(100.0));
         soma.steer_held();
         // Wants 1000 u/s; changes by at most HOLD_ACCEL * dt = 400.
-        assert!((soma.velocity[0][0] - 400.0).abs() < 1e-9, "{:?}", soma.velocity[0]);
-        assert_eq!(soma.velocity[0][1], 0.0);
+        assert!((soma.rows.velocity[0][0] - 400.0).abs() < 1e-9, "{:?}", soma.rows.velocity[0]);
+        assert_eq!(soma.rows.velocity[0][1], 0.0);
         soma.let_go(0, None);
         assert!(!soma.is_held(0));
-        assert!((norm(soma.velocity[0]) - Soma::DROP_SPEED).abs() < 1e-9);
+        assert!((norm(soma.rows.velocity[0]) - Soma::DROP_SPEED).abs() < 1e-9);
         soma.let_go(0, Some([1.0, 2.0, 3.0]));
-        assert_eq!(soma.velocity[0][0], 150.0, "not held: nothing to let go");
+        assert_eq!(soma.rows.velocity[0][0], 150.0, "not held: nothing to let go");
     }
 
     /// A turn of NaN or inf is no turn: the body is steered as with 0 and
@@ -456,8 +456,8 @@ mod tests {
             good.hold(0, [100.0, 30.0, 0.0], 0.0);
             soma.steer_held();
             good.steer_held();
-            assert_eq!((soma.hold_q[0], soma.velocity[0], soma.spin[0]), (good.hold_q[0], good.velocity[0], good.spin[0]));
-            assert!(soma.velocity[0].iter().chain(soma.spin[0].iter()).all(|v| v.is_finite()));
+            assert_eq!((soma.hold_q[0], soma.rows.velocity[0], soma.rows.spin[0]), (good.hold_q[0], good.rows.velocity[0], good.rows.spin[0]));
+            assert!(soma.rows.velocity[0].iter().chain(soma.rows.spin[0].iter()).all(|v| v.is_finite()));
         }
     }
 
@@ -479,12 +479,12 @@ mod tests {
     fn an_impulse_pushes_and_turns() {
         let mut soma = one(false, [0.0; 3]);
         assert!(soma.impulse(0, [200.0, 0.0, 0.0], Some([0.0, 40.0, 0.0])));
-        assert!((soma.velocity[0][0] - 10.0).abs() < 1e-12);
-        assert!(soma.spin[0][2] < 0.0, "pushed above the centre: tips over -z");
-        assert!(soma.awake[0]);
+        assert!((soma.rows.velocity[0][0] - 10.0).abs() < 1e-12);
+        assert!(soma.rows.spin[0][2] < 0.0, "pushed above the centre: tips over -z");
+        assert!(soma.rows.awake[0]);
         let written = soma.set_kinematic(0, true, Some([0.0, 30.0, 0.0]), Some([0.0; 3]));
         assert_eq!(written, None);
-        assert!(soma.kinematic[0] && !soma.awake[0]);
+        assert!(soma.kinematic[0] && !soma.rows.awake[0]);
         assert!(!soma.impulse(0, [200.0, 0.0, 0.0], None));
     }
 
@@ -498,7 +498,7 @@ mod tests {
         assert!(!soma.tipped(0));
         assert_eq!(soma.origin[0], [5.0, 30.0, 0.0]);
         soma.set_kinematic(0, false, Some([5.0, 30.0, 0.0]), Some(written));
-        assert!(!soma.kinematic[0] && soma.awake[0]);
+        assert!(!soma.kinematic[0] && soma.rows.awake[0]);
     }
 
     /// Waking a body wakes what rests on it, and what rests on that.
@@ -511,7 +511,7 @@ mod tests {
         soma.support[1] = 0;
         soma.support[2] = 1;
         soma.wake(0, None);
-        assert!(soma.awake.iter().all(|&a| a));
+        assert!(soma.rows.awake.iter().all(|&a| a));
         assert_eq!(soma.support, vec![-1, -1, -1]);
     }
 }

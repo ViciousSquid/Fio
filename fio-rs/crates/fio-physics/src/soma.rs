@@ -86,21 +86,8 @@ pub struct SyncWrite {
 /// The physics world of one play session.
 #[derive(Debug, Default)]
 pub struct Soma {
-    // -- rigid's rows --
-    pub position: Vec<[f64; 3]>,
-    pub orientation: Vec<Quat>,
-    pub velocity: Vec<[f64; 3]>,
-    pub spin: Vec<[f64; 3]>,
-    pub still: Vec<f64>,
-    pub awake: Vec<bool>,
-    pub kind: Vec<u8>,
-    pub half: Vec<[f64; 3]>,
-    pub inv_mass: Vec<f64>,
-    pub inv_moments: Vec<[f64; 3]>,
-    pub restitution: Vec<f64>,
-    pub falls: Vec<bool>,
-    pub coarse: Vec<bool>,
-    pub spin_damping: Vec<f64>,
+    // -- rigid's rows (`_rows`): what `rigid::step` reads and writes --
+    pub rows: rigid::bodies::Bodies,
     // -- Soma's own --
     pub drop_spin: Vec<[f64; 3]>,
     pub offset: Vec<[f64; 3]>,
@@ -182,11 +169,11 @@ impl Soma {
 
     /// Bodies registered.
     pub fn len(&self) -> usize {
-        self.position.len()
+        self.rows.position.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.position.is_empty()
+        self.rows.position.is_empty()
     }
 
     /// `_shape_of`: `(kind, half)` of a body's own shape.
@@ -231,26 +218,34 @@ impl Soma {
                 0.0
             }
         });
-        self.position.push(centre);
-        self.orientation.push(q);
-        self.velocity.push([0.0; 3]);
-        self.spin.push(spin);
-        self.still.push(0.0);
-        self.awake.push(false);
-        self.kind.push(kind);
-        self.half.push(half);
-        self.inv_mass.push(1.0 / mass);
-        self.inv_moments
+        self.rows.position.push(centre);
+        self.rows.orientation.push(q);
+        self.rows.velocity.push([0.0; 3]);
+        self.rows.spin.push(spin);
+        self.rows.still.push(0.0);
+        self.rows.awake.push(false);
+        self.rows.kind.push(kind);
+        self.rows.half.push(half);
+        self.rows.inv_mass.push(1.0 / mass);
+        self.rows.inv_moments
             .push([1.0 / moments[0], 1.0 / moments[1], 1.0 / moments[2]]);
-        self.restitution.push(if d.bounciness != 0.0 {
+        self.rows.restitution.push(if d.bounciness != 0.0 {
             rules::restitution(d.bounciness, mass)
         } else {
             0.0
         });
-        self.falls.push(d.falls);
-        self.coarse.push(d.coarse);
-        self.spin_damping
+        self.rows.falls.push(d.falls);
+        self.rows.coarse.push(d.coarse);
+        self.rows.spin_damping
             .push(rigid::ANGULAR_DAMPING.max(d.angular_damping));
+        // Set from Soma's own columns at each fixed step (`_fixed_step`);
+        // `_allocate`'s defaults until then.
+        self.rows.friction.push(0.0);
+        self.rows.damping.push(0.0);
+        self.rows.moves.push(false);
+        self.rows.solid.push(false);
+        self.rows.fixed.push(false);
+        self.rows.gravity.push([f64::NAN; 3]);
         self.drop_spin.push(spin);
         self.offset.push(d.local_centre);
         self.origin.push(d.origin);
@@ -276,7 +271,7 @@ impl Soma {
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
         self.wake_floating_pending = true;
-        self.position.len() - 1
+        self.rows.position.len() - 1
     }
 
     /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`
@@ -288,9 +283,9 @@ impl Soma {
     /// `_reach_down` along the world's up.
     fn reach_down(&self, row: usize) -> f64 {
         rigid::extent(
-            self.kind[row],
-            self.half[row],
-            &rigid::qmat(self.orientation[row]),
+            self.rows.kind[row],
+            self.rows.half[row],
+            &rigid::qmat(self.rows.orientation[row]),
             [0.0, 1.0, 0.0],
         )
     }
@@ -306,9 +301,9 @@ impl Soma {
         for i in 0..self.len() {
             if self.physics_enabled[i] && self.solid[i] && !self.inactive[i] {
                 self.found.push(i);
-                self.sx.push(self.position[i][0]);
-                self.sz.push(self.position[i][2]);
-                self.sy.push(self.position[i][1]);
+                self.sx.push(self.rows.position[i][0]);
+                self.sz.push(self.rows.position[i][2]);
+                self.sy.push(self.rows.position[i][1]);
             }
         }
         if self.found.is_empty() {
@@ -341,7 +336,7 @@ impl Soma {
             };
             let bottom = self.sy[k] - self.reach_down(i);
             if floor > bottom && floor <= self.sy[k] {
-                self.position[i][1] += floor - bottom;
+                self.rows.position[i][1] += floor - bottom;
                 self.found[lifted] = i;
                 lifted += 1;
             }
@@ -365,8 +360,8 @@ impl Soma {
     ) {
         for &i in rows {
             // `_placed_small`.
-            let [w, x, y, z] = self.orientation[i];
-            let [px, py, pz] = self.position[i];
+            let [w, x, y, z] = self.rows.orientation[i];
+            let [px, py, pz] = self.rows.position[i];
             let [ox, oy, oz] = self.offset[i];
             let r = rigid::qmat([w, x, y, z]);
             let origin = [
@@ -410,9 +405,9 @@ impl Soma {
 
     /// Each body's box in the world as it stands (`_world_boxes` for one row).
     pub fn world_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
-        let r = rigid::qmat(self.orientation[i]);
-        let h = self.half[i];
-        let half = match self.kind[i] {
+        let r = rigid::qmat(self.rows.orientation[i]);
+        let h = self.rows.half[i];
+        let half = match self.rows.kind[i] {
             BOX => [
                 r[0][0].abs() * h[0] + r[0][1].abs() * h[1] + r[0][2].abs() * h[2],
                 r[1][0].abs() * h[0] + r[1][1].abs() * h[1] + r[1][2].abs() * h[2],
@@ -424,7 +419,7 @@ impl Soma {
             }
             _ => [h[0]; 3],
         };
-        let p = self.position[i];
+        let p = self.rows.position[i];
         (
             [p[0] - half[0], p[1] - half[1], p[2] - half[2]],
             [p[0] + half[0], p[1] + half[1], p[2] + half[2]],
@@ -457,7 +452,7 @@ impl Soma {
             self.physics_enabled[i]
                 && self.solid[i]
                 && !self.kinematic[i]
-                && !self.awake[i]
+                && !self.rows.awake[i]
                 && !self.inactive[i]
                 && self.tier[i] == TIER_NEAR
         }));
@@ -468,16 +463,16 @@ impl Soma {
         self.owner.clear();
         self.local.clear();
         for &i in &self.found {
-            let rotation = rigid::qmat(self.orientation[i]);
+            let rotation = rigid::qmat(self.rows.orientation[i]);
             self.local.clear();
             rigid::world::points(
-                self.kind[i],
-                self.half[i],
+                self.rows.kind[i],
+                self.rows.half[i],
                 &rotation,
                 [0.0, 1.0, 0.0],
                 &mut self.local,
             );
-            let p = self.position[i];
+            let p = self.rows.position[i];
             for l in &self.local {
                 let w = rigid::mat_vec(&rotation, *l);
                 self.points
@@ -512,7 +507,7 @@ impl Soma {
             match beneath {
                 Some(o) => self.support[i] = o as i64,
                 None => {
-                    self.awake[i] = true;
+                    self.rows.awake[i] = true;
                     self.quiet[i] = false;
                 }
             }
@@ -607,14 +602,14 @@ mod tests {
             }]
         );
         w.clear();
-        s.position[i][1] += 1e-4;
+        s.rows.position[i][1] += 1e-4;
         s.sync(&[i], |_| (true, true), &mut w);
         assert!(w.is_empty());
         s.sync(&[i], |_| (false, true), &mut w);
         assert_eq!(w.len(), 1);
         assert!(w[0].pos.is_some() && w[0].turn.is_none());
         w.clear();
-        s.position[i][1] += 1.0;
+        s.rows.position[i][1] += 1.0;
         s.sync(&[i], |_| (true, true), &mut w);
         assert_eq!(w[0].pos, Some([1.0, 3.0001, 3.0]));
     }
