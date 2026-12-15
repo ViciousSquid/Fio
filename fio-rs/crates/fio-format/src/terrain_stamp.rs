@@ -86,7 +86,7 @@ pub fn paint_file(terrain: &Map) -> Result<Map, StampError> {
                 // Iterating a dict yields its keys; dict(key) fails unless
                 // the key is empty.
                 for k in m.keys() {
-                    stamps.push(dict_of(&Value::Str(k.clone()))?);
+                    stamps.push(dict_of(&Value::Str(k.to_string()))?);
                 }
             }
             Value::Str(s) => {

@@ -549,7 +549,7 @@ fn load_visgroups(level: &Map, uuids: &mut dyn UuidSource) -> Vec<Visgroup> {
         let Some(name) = d.get("name").filter(|v| v.truthy()) else { continue };
         let mut ids: Vec<String> = match d.get("ids").filter(|v| v.truthy()) {
             Some(Value::Array(a)) => a.iter().filter(|v| v.truthy()).map(pycompat::str_of).collect(),
-            Some(Value::Object(m)) => m.keys().filter(|k| !k.is_empty()).cloned().collect(),
+            Some(Value::Object(m)) => m.keys().filter(|k| !k.is_empty()).map(|k| k.to_string()).collect(),
             Some(Value::Str(s)) => s.chars().map(|c| c.to_string()).collect(),
             _ => Vec::new(),
         };
@@ -578,7 +578,7 @@ fn load_cordon(level: &Map) -> Cordon {
             None => Some(vec![if key == "min" { -512.0 } else { 512.0 }; 3]),
             Some(Value::Array(a)) => a.iter().map(|v| py_float(v).ok()).collect(),
             Some(Value::Str(s)) => s.chars().map(|c| py_float(&Value::Str(c.to_string())).ok()).collect(),
-            Some(Value::Object(m)) => m.keys().map(|k| py_float(&Value::Str(k.clone())).ok()).collect(),
+            Some(Value::Object(m)) => m.keys().map(|k| py_float(&Value::Str(k.to_string())).ok()).collect(),
             Some(_) => None,
         }
     };

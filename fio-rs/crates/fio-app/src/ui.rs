@@ -627,7 +627,7 @@ impl App {
                         continue;
                     }
                     let (t, was) = text_of(v);
-                    insp.fields.push((k.clone(), t, was));
+                    insp.fields.push((k.to_string(), t, was));
                 }
             }
             Some(ObjectRef::Thing(h)) => {
@@ -639,7 +639,7 @@ impl App {
                         continue;
                     }
                     let (t, was) = text_of(v);
-                    insp.fields.push((k.clone(), t, was));
+                    insp.fields.push((k.to_string(), t, was));
                 }
             }
             None => {}

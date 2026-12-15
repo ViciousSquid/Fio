@@ -9,8 +9,8 @@
 //!   scripted input), reporting the CPU each thread used and the memory, as
 //!   `tools/audit_play.py --loop` reports Python's.
 //!
-//! `fio-rs/bench/README.md` defines every number. Linux only: thread CPU
-//! and memory are read from `/proc`.
+//! `fio-rs/bench/README.md` defines every number. Thread CPU and memory
+//! come from `/proc` on Linux and from Mach on macOS (`probe`).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -65,42 +65,159 @@ pub(crate) fn script(frame: u64) -> (bool, f64, bool) {
     (left, dx, frame % 20 == 0)
 }
 
-/// CPU seconds the calling thread has used (`/proc/thread-self/schedstat`:
-/// nanoseconds on the CPU).
-pub(crate) fn thread_cpu_s() -> f64 {
-    std::fs::read_to_string("/proc/thread-self/schedstat")
-        .ok()
-        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
-        .map_or(0.0, |ns| ns / 1e9)
-}
+pub(crate) use probe::{mem_mb, thread_cpu_s, threads_cpu};
 
-/// Every thread of the process: (id, name, CPU seconds).
-pub(crate) fn threads_cpu() -> Vec<(u32, String, f64)> {
-    let mut out = Vec::new();
-    let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return out };
-    for e in dir.flatten() {
-        let Some(tid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-        let base = e.path();
-        let name = std::fs::read_to_string(base.join("comm")).unwrap_or_default().trim().to_string();
-        let ns = std::fs::read_to_string(base.join("schedstat"))
+/// What the process and its threads use, per platform: Linux reads
+/// `/proc`; macOS asks Mach (`task_threads`, `thread_info`, `task_info`);
+/// elsewhere the numbers are zero (the timings still stand).
+#[cfg(target_os = "linux")]
+mod probe {
+    /// CPU seconds the calling thread has used (`/proc/thread-self/schedstat`:
+    /// nanoseconds on the CPU).
+    pub(crate) fn thread_cpu_s() -> f64 {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
             .ok()
             .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
-            .unwrap_or(0.0);
-        out.push((tid, name, ns / 1e9));
+            .map_or(0.0, |ns| ns / 1e9)
     }
-    out
+
+    /// Every thread of the process: (id, name, CPU seconds).
+    pub(crate) fn threads_cpu() -> Vec<(u32, String, f64)> {
+        let mut out = Vec::new();
+        let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return out };
+        for e in dir.flatten() {
+            let Some(tid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let base = e.path();
+            let name = std::fs::read_to_string(base.join("comm")).unwrap_or_default().trim().to_string();
+            let ns = std::fs::read_to_string(base.join("schedstat"))
+                .ok()
+                .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            out.push((tid, name, ns / 1e9));
+        }
+        out
+    }
+
+    /// (resident, peak resident) in MB, from `/proc/self/status`.
+    pub(crate) fn mem_mb() -> (f64, f64) {
+        let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let kb = |key: &str| {
+            text.lines()
+                .find_map(|l| l.strip_prefix(key))
+                .and_then(|v| v.split_whitespace().next()?.parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
+        (kb("VmRSS:") / 1024.0, kb("VmHWM:") / 1024.0)
+    }
 }
 
-/// (resident, peak resident) in MB, from `/proc/self/status`.
-pub(crate) fn mem_mb() -> (f64, f64) {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let kb = |key: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(key))
-            .and_then(|v| v.split_whitespace().next()?.parse::<f64>().ok())
-            .unwrap_or(0.0)
-    };
-    (kb("VmRSS:") / 1024.0, kb("VmHWM:") / 1024.0)
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc's Mach bindings point at the mach2 crate
+mod probe {
+    extern "C" {
+        // <mach/mach_port.h>; not in libc.
+        fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> libc::kern_return_t;
+    }
+
+    fn secs(t: libc::time_value_t) -> f64 {
+        t.seconds as f64 + t.microseconds as f64 / 1e6
+    }
+
+    /// CPU seconds the calling thread has used.
+    pub(crate) fn thread_cpu_s() -> f64 {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: a valid out-pointer for the calling thread's clock.
+        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } != 0 {
+            return 0.0;
+        }
+        ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9
+    }
+
+    /// Every thread of the process: (Mach port, name, CPU seconds). The
+    /// main thread is unnamed on macOS: it is named after the process, as
+    /// Linux names it.
+    pub(crate) fn threads_cpu() -> Vec<(u32, String, f64)> {
+        let mut out = Vec::new();
+        // SAFETY: Mach calls on this task with out-pointers they fill; the
+        // thread array and its ports are released after use.
+        unsafe {
+            let task = libc::mach_task_self();
+            let mut list: libc::thread_act_array_t = std::ptr::null_mut();
+            let mut n: libc::mach_msg_type_number_t = 0;
+            if libc::task_threads(task, &mut list, &mut n) != libc::KERN_SUCCESS {
+                return out;
+            }
+            for i in 0..n as usize {
+                let port = *list.add(i);
+                let mut info: libc::thread_basic_info = std::mem::zeroed();
+                let mut count = libc::THREAD_BASIC_INFO_COUNT;
+                let ok = libc::thread_info(
+                    port,
+                    libc::THREAD_BASIC_INFO as libc::thread_flavor_t,
+                    &mut info as *mut _ as libc::thread_info_t,
+                    &mut count,
+                ) == libc::KERN_SUCCESS;
+                let mut name = String::new();
+                let pt = libc::pthread_from_mach_thread_np(port);
+                if pt != 0 as libc::pthread_t {
+                    let mut buf = [0 as libc::c_char; 64];
+                    if libc::pthread_getname_np(pt, buf.as_mut_ptr(), buf.len()) == 0 {
+                        name = std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned();
+                    }
+                }
+                if name.is_empty() && i == 0 {
+                    name = "fio-app".into();
+                }
+                if ok {
+                    out.push((port, name, secs(info.user_time) + secs(info.system_time)));
+                }
+                mach_port_deallocate(task, port);
+            }
+            libc::vm_deallocate(
+                task,
+                list as libc::vm_address_t,
+                n as libc::vm_size_t * std::mem::size_of::<libc::thread_act_t>() as libc::vm_size_t,
+            );
+        }
+        out
+    }
+
+    /// (resident, peak resident) in MB (`task_info`, `getrusage`: bytes).
+    pub(crate) fn mem_mb() -> (f64, f64) {
+        // SAFETY: out-pointers sized as the calls expect.
+        unsafe {
+            let mut info: libc::mach_task_basic_info = std::mem::zeroed();
+            let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+            let rss = if libc::task_info(
+                libc::mach_task_self(),
+                libc::MACH_TASK_BASIC_INFO,
+                &mut info as *mut _ as libc::task_info_t,
+                &mut count,
+            ) == libc::KERN_SUCCESS
+            {
+                info.resident_size as f64
+            } else {
+                0.0
+            };
+            let mut ru: libc::rusage = std::mem::zeroed();
+            libc::getrusage(libc::RUSAGE_SELF, &mut ru);
+            let mb = 1024.0 * 1024.0;
+            (rss / mb, (ru.ru_maxrss as f64 / mb).max(rss / mb))
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+mod probe {
+    pub(crate) fn thread_cpu_s() -> f64 {
+        0.0
+    }
+    pub(crate) fn threads_cpu() -> Vec<(u32, String, f64)> {
+        Vec::new()
+    }
+    pub(crate) fn mem_mb() -> (f64, f64) {
+        (0.0, 0.0)
+    }
 }
 
 fn ms(t: Instant) -> f64 {

@@ -15,12 +15,15 @@
 //!
 //! Objects are a `Vec` of pairs, not a hash map: Fio's records are small
 //! (a brush has ~10-40 keys), linear scans over contiguous memory beat hashing
-//! at that size, and order comes for free.
+//! at that size, and order comes for free. Keys are [`Key`]s: one shared
+//! copy of each name, so a record's copy allocates nothing for its keys.
 
+mod key;
 mod parse;
 mod pyfloat;
 mod write;
 
+pub use key::Key;
 pub use parse::{parse, parse_bytes, ParseError};
 pub use pyfloat::py_float_repr;
 pub use write::{dumps, dumps_compact, dumps_indent, try_dumps, DumpOptions};
@@ -51,7 +54,7 @@ impl Default for Value {
 /// An insertion-ordered JSON object.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
-    entries: Vec<(String, Value)>,
+    entries: Vec<(Key, Value)>,
 }
 
 impl Map {
@@ -79,9 +82,9 @@ impl Map {
         self.entries.iter().any(|(k, _)| k == key)
     }
     /// Python `d[key] = value`: replaces in place, else appends.
-    pub fn insert(&mut self, key: impl Into<String>, value: Value) -> Option<Value> {
+    pub fn insert(&mut self, key: impl Into<Key>, value: Value) -> Option<Value> {
         let key = key.into();
-        if let Some(slot) = self.get_mut(&key) {
+        if let Some(slot) = self.entries.iter_mut().find(|(k, _)| *k == key).map(|(_, v)| v) {
             return Some(std::mem::replace(slot, value));
         }
         self.entries.push((key, value));
@@ -92,13 +95,13 @@ impl Map {
         let i = self.entries.iter().position(|(k, _)| k == key)?;
         Some(self.entries.remove(i).1)
     }
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&String, &Value)> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Key, &Value)> {
         self.entries.iter().map(|(k, v)| (k, v))
     }
-    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&String, &mut Value)> {
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&Key, &mut Value)> {
         self.entries.iter_mut().map(|(k, v)| (&*k, v))
     }
-    pub fn keys(&self) -> impl ExactSizeIterator<Item = &String> {
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = &Key> {
         self.entries.iter().map(|(k, _)| k)
     }
     pub fn values(&self) -> impl ExactSizeIterator<Item = &Value> {
@@ -108,7 +111,7 @@ impl Map {
         match self.entries.iter().position(|(k, _)| k == key) {
             Some(i) => &mut self.entries[i].1,
             None => {
-                self.entries.push((key.to_string(), f()));
+                self.entries.push((Key::new(key), f()));
                 &mut self.entries.last_mut().unwrap().1
             }
         }
@@ -119,16 +122,16 @@ impl Map {
     pub fn sort_keys(&mut self) {
         self.entries.sort_by(|a, b| py_str_cmp(&a.0, &b.0));
     }
-    pub fn into_entries(self) -> Vec<(String, Value)> {
+    pub fn into_entries(self) -> Vec<(Key, Value)> {
         self.entries
     }
-    pub(crate) fn entries(&self) -> &[(String, Value)] {
+    pub(crate) fn entries(&self) -> &[(Key, Value)] {
         &self.entries
     }
 }
 
-impl FromIterator<(String, Value)> for Map {
-    fn from_iter<I: IntoIterator<Item = (String, Value)>>(iter: I) -> Self {
+impl<K: Into<Key>> FromIterator<(K, Value)> for Map {
+    fn from_iter<I: IntoIterator<Item = (K, Value)>>(iter: I) -> Self {
         let mut m = Map::new();
         for (k, v) in iter {
             m.insert(k, v);
@@ -139,16 +142,16 @@ impl FromIterator<(String, Value)> for Map {
 
 /// The entries by value, in order (moves them out: no clones).
 impl IntoIterator for Map {
-    type Item = (String, Value);
-    type IntoIter = std::vec::IntoIter<(String, Value)>;
+    type Item = (Key, Value);
+    type IntoIter = std::vec::IntoIter<(Key, Value)>;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.into_iter()
     }
 }
 
 impl<'a> IntoIterator for &'a Map {
-    type Item = (&'a String, &'a Value);
-    type IntoIter = std::iter::Map<std::slice::Iter<'a, (String, Value)>, fn(&'a (String, Value)) -> (&'a String, &'a Value)>;
+    type Item = (&'a Key, &'a Value);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (Key, Value)>, fn(&'a (Key, Value)) -> (&'a Key, &'a Value)>;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.iter().map(|(k, v)| (k, v))
     }

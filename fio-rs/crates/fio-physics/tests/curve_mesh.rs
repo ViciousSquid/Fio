@@ -32,7 +32,7 @@ fn curve_collision_triangles_match_python() {
     let fx = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
     let mut curves = 0;
     for (map, want) in fx.as_object().unwrap().iter() {
-        let bytes = std::fs::read(root().join("..").join(map)).unwrap();
+        let bytes = std::fs::read(root().join("..").join(map.as_str())).unwrap();
         let doc = fio_json::parse_bytes(&bytes).unwrap();
         let mut reg = Registry::core(EntityEnv::default());
         fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();

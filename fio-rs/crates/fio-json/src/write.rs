@@ -1,7 +1,7 @@
 //! A writer with `json.dumps` semantics.
 
 use crate::pyfloat::py_float_repr;
-use crate::{py_str_cmp, Value};
+use crate::{py_str_cmp, Key, Value};
 
 /// The `json.dumps` keyword arguments Fio uses.
 #[derive(Clone, Debug)]
@@ -97,7 +97,7 @@ impl Writer<'_> {
                     return Ok(());
                 }
                 self.out.push('{');
-                let mut entries: Vec<&(String, Value)> = m.entries().iter().collect();
+                let mut entries: Vec<&(Key, Value)> = m.entries().iter().collect();
                 if self.opts.sort_keys {
                     entries.sort_by(|a, b| py_str_cmp(&a.0, &b.0));
                 }

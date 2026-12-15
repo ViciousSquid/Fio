@@ -85,6 +85,35 @@ def _call_count(profile):
     return sum(entry[1] for entry in stats.stats.values())
 
 
+def make_app(swap_interval=0):
+    """The QApplication, set up as ``main.py`` sets it up before it exists:
+    Fio's OpenGL 3.3 core format as the default (macOS gives a legacy 2.1
+    context otherwise, and the editor's windows cannot share with the 3D
+    view's), and the asset archives indexed. Message boxes print instead of
+    waiting for a click: an unattended run must never stop on a dialog."""
+    from PyQt5.QtWidgets import QApplication, QMessageBox
+    if QApplication.instance() is None:
+        from engine.gl_format import set_default_surface_format
+        set_default_surface_format(swap_interval)
+        try:
+            from engine.asset_archives import prepare_asset_archives
+            prepare_asset_archives(ROOT)
+        except Exception as exc:  # noqa: BLE001 - as main.py: never fatal
+            print("bench: asset archives: %s" % exc, flush=True)
+
+    def said(kind, answer):
+        def show(parent, title, text, *args, **kwargs):
+            print("bench: [%s dialog] %s: %s" % (kind, title, text), flush=True)
+            return answer
+        return staticmethod(show)
+
+    QMessageBox.warning = said("warning", QMessageBox.Ok)
+    QMessageBox.critical = said("critical", QMessageBox.Ok)
+    QMessageBox.information = said("information", QMessageBox.Ok)
+    QMessageBox.question = said("question", QMessageBox.No)
+    return QApplication.instance() or QApplication(sys.argv[:1])
+
+
 class Bench:
     def __init__(self, app, window_size=(640, 360)):
         from editor.main_window import MainWindow
@@ -348,8 +377,7 @@ def main(argv=None):
 
 
 def _run(args):
-    from PyQt5.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app = make_app()
     if args.terrain_updates is not None:
         from engine.terrain import Terrain
         Terrain.MAX_UPDATES_PER_FRAME = args.terrain_updates

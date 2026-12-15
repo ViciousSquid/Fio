@@ -15,6 +15,7 @@ number means and where the two engines' work differs.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import gc
 import json
 import os
@@ -39,15 +40,21 @@ def stats(values):
 
 
 def mem_mb():
-    """(VmRSS, VmHWM) of this process, in MB."""
-    rss = hwm = 0.0
-    with open("/proc/self/status") as f:
-        for line in f:
-            if line.startswith("VmRSS:"):
-                rss = int(line.split()[1]) / 1024.0
-            elif line.startswith("VmHWM:"):
-                hwm = int(line.split()[1]) / 1024.0
-    return round(rss, 1), round(hwm, 1)
+    """(resident, peak resident) of this process, in MB (tools/proc_stats.py:
+    /proc on Linux, Mach on macOS)."""
+    import proc_stats
+    return round(proc_stats.rss_mb(), 1), round(proc_stats.peak_rss_mb(), 1)
+
+
+#: Seconds a phase may take before the run is taken for hung: every thread's
+#: stack is printed and the process exits (a dialog waiting for a click, a
+#: GL context that never came).
+PHASE_LIMIT = 300
+
+
+def phase(name):
+    print("bench: %s" % name, flush=True)
+    faulthandler.dump_traceback_later(PHASE_LIMIT, exit=True)
 
 
 def frame_view(view, lo, hi, size):
@@ -77,12 +84,12 @@ def brush_bounds(brushes):
 def run(map_path, out_path, frames):
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QImage
-    from PyQt5.QtWidgets import QApplication
     from OpenGL import GL
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import bench_compare as bc
 
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    phase("starting the editor")
+    app = bc.make_app(0)
     bench = bc.Bench(app)
     window, view = bench.window, bench.view
     logic = bench._halt_logic_thread()
@@ -96,6 +103,7 @@ def run(map_path, out_path, frames):
     except Exception:  # noqa: BLE001 - informational only
         out["adapter"] = "?"
 
+    phase("map loading")
     # Map loading: the file to the editor's state and render tables
     # (textures were preloaded when the editor started).
     load = []
@@ -112,6 +120,7 @@ def run(map_path, out_path, frames):
     out["things"] = len(window.state.things)
     out["load_ms"] = stats(load)
 
+    phase("map saving")
     # Map saving: encoded as the editor saves (indented JSON and the paint
     # file), written atomically, without the backup an explicit save keeps.
     from engine import terrain_stamp
@@ -129,6 +138,7 @@ def run(map_path, out_path, frames):
             os.remove(path)
     out["save_ms"] = stats(save)
 
+    phase("editor frame")
     # The editor frame: the whole window repainted (UI, 2D views, 3D view)
     # with the map open and nothing changing.
     wall, cpu = [], []
@@ -145,6 +155,7 @@ def run(map_path, out_path, frames):
     out["editor_frame_ms"] = stats(wall)
     out["editor_frame_cpu_ms"] = stats(cpu)
 
+    phase("2D drawing")
     # 2D drawing: Top, Front, Side at 640x480, framed on the whole map,
     # each panned (+2, +1 world units) and painted again every frame.
     lo, hi = brush_bounds(window.state.brushes)
@@ -176,10 +187,12 @@ def run(map_path, out_path, frames):
         v.setMaximumSize(16777215, 16777215)
     app.processEvents()
 
+    phase("play")
     # Play, stepped one tick a frame (bench_compare): the tick (logic, the
     # monster AI every other tick), then the frame (publication, the 3D
     # view painted at 640x360 and finished).
-    window.enter_play_mode()
+    if window.state.resolve_player_start() is not None:
+        window.enter_play_mode()
     played = bool(view.play_mode)
     ticks, renders = [], []
     if played:
@@ -221,6 +234,7 @@ def run(map_path, out_path, frames):
     rss, peak = mem_mb()
     out["rss_end_mb"] = rss
     out["rss_peak_mb"] = peak
+    faulthandler.cancel_dump_traceback_later()
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
     print(json.dumps(out))
@@ -233,6 +247,8 @@ def main():
     ap.add_argument("--frames", type=int, default=300)
     args = ap.parse_args()
     map_path = os.path.abspath(args.map)
+    if not os.path.isfile(map_path):
+        sys.exit("python_fio.py: no such map: %s" % map_path)
     out_path = os.path.abspath(args.out)
     os.chdir(ROOT)
     sys.path.insert(0, ROOT)
@@ -243,13 +259,22 @@ def main():
     settings = os.path.join(ROOT, "settings.ini")
     with open(settings, "rb") as f:
         saved = f.read()
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    code = 0
     try:
         run(map_path, out_path, args.frames)
+    except BaseException:  # noqa: BLE001 - reported, then a non-zero exit
+        import traceback
+        traceback.print_exc()
+        code = 1
     finally:
         with open(settings, "wb") as f:
             f.write(saved)
-    # Qt and the engine's threads can hang an orderly exit; the report is out.
-    os._exit(0)
+        sys.stdout.flush()
+        sys.stderr.flush()
+    # Qt and the engine's threads would keep the process alive after a
+    # failure (and can hang an orderly exit after success): leave now.
+    os._exit(code)
 
 
 if __name__ == "__main__":

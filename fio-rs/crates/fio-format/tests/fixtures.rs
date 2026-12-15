@@ -132,7 +132,7 @@ fn fiopak_matches_python() {
         check("required_plugins", strs(pak.required_plugins()));
         check("start_map", result_of(pak.start_map_path().map(Value::Str).map_err(|e| e.0)));
         check("load_start_map", result_of(pak.load_start_map().map(Value::Object).map_err(|e| e.0)));
-        let queries: Vec<String> = case.get("resolve").unwrap().as_object().unwrap().keys().cloned().collect();
+        let queries: Vec<String> = case.get("resolve").unwrap().as_object().unwrap().keys().map(|k| k.to_string()).collect();
         let mut resolve = Map::new();
         let mut has = Map::new();
         let mut read = Map::new();

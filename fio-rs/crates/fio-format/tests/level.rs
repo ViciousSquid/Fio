@@ -97,7 +97,7 @@ fn editor_pipeline_over_the_corpus() {
         if Value::Object(saved.clone()) == v {
             identical += 1;
         } else {
-            let diff: Vec<&String> = saved
+            let diff: Vec<&fio_json::Key> = saved
                 .keys()
                 .chain(orig.keys())
                 .filter(|k| saved.get(k) != orig.get(k))

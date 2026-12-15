@@ -19,12 +19,12 @@ use fio_json::{Map, Value};
 pub enum Field {
     /// `key` was `before` and became `after` (`None`: absent).
     Set {
-        key: String,
+        key: fio_json::Key,
         before: Option<Value>,
         after: Option<Value>,
     },
     /// `key` holds an object on both sides; `delta` changes it.
-    Nested { key: String, delta: Delta },
+    Nested { key: fio_json::Key, delta: Delta },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

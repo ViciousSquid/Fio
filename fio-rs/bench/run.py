@@ -3,8 +3,10 @@
     python fio-rs/bench/run.py [--maps M ...] [--frames 300] [--seconds 12]
                                [--out DIR] [--skip-python] [--skip-rust]
 
-Every run is a fresh process on this machine, under ``$DISPLAY`` (start one
-with ``Xvfb :99 &`` and ``DISPLAY=:99``). For each map:
+Every run is a fresh process on this machine. On macOS and Windows the runs
+open their windows on the desktop; on Linux they need ``$DISPLAY`` (a
+desktop, or ``Xvfb :99 &`` and ``DISPLAY=:99``). Each run's output is shown
+as it comes and kept in ``--out`` as ``MAP.RENDERER.RUN.log``. For each map:
 
 1. ``fio-rs/bench/python_fio.py``: Python Fio's suite (load, save, editor
    frame, 2D drawing, the Play tick and render frame, memory);
@@ -27,6 +29,7 @@ import platform
 import re
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,14 +51,40 @@ SUITE_ROWS = [
 ]
 
 
-def run(cmd, timeout, env=None):
+def run(cmd, timeout, env=None, log=None, quiet=False):
+    """Run *cmd*, its output shown as it comes (indented) and kept in *log*.
+    Raises RuntimeError on a non-zero exit or after *timeout* seconds."""
     started = time.perf_counter()
-    proc = subprocess.run(cmd, cwd=ROOT, env=env, timeout=timeout,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = []
+    with open(log or os.devnull, "w", encoding="utf-8") as sink:
+        proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace")
+
+        def pump():
+            for line in proc.stdout:
+                sink.write(line)
+                tail.append(line.rstrip("\n"))
+                del tail[:-40]
+                if not quiet:
+                    print("    " + line.rstrip("\n"), flush=True)
+
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        try:
+            code = proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            reader.join(5)
+            raise RuntimeError("%s timed out after %.0fs:\n%s" % (
+                os.path.basename(cmd[1] if cmd[0] == sys.executable else cmd[0]),
+                timeout, "\n".join(tail[-20:])))
+        reader.join(5)
     took = time.perf_counter() - started
-    if proc.returncode != 0:
-        tail = "\n".join(proc.stdout.splitlines()[-20:])
-        raise RuntimeError("%s exited %d after %.1fs:\n%s" % (cmd[1], proc.returncode, took, tail))
+    if code != 0:
+        raise RuntimeError("%s exited %d after %.1fs:\n%s" % (
+            os.path.basename(cmd[1] if cmd[0] == sys.executable else cmd[0]),
+            code, took, "\n".join(tail[-20:])))
     return took
 
 
@@ -193,17 +222,24 @@ def main():
     ap.add_argument("--skip-python", action="store_true")
     ap.add_argument("--skip-rust", action="store_true")
     ap.add_argument("--skip-audit", action="store_true")
+    ap.add_argument("--timeout", type=float, default=900.0,
+                    help="seconds a run may take before it is stopped (plus 2x --seconds)")
+    ap.add_argument("--quiet", action="store_true",
+                    help="do not echo each run's output (it is still in the logs)")
     args = ap.parse_args()
-    if "DISPLAY" not in os.environ:
+    if sys.platform.startswith("linux") and "DISPLAY" not in os.environ:
         sys.exit("run.py: set DISPLAY (for example Xvfb :99 & export DISPLAY=:99)")
     if not args.skip_rust and not os.path.exists(RUST):
         sys.exit("run.py: build Rust Fio first (cargo build --release -p fio-app)")
+    missing = [m for m in args.maps if not os.path.isfile(os.path.join(ROOT, "maps", m))]
+    if missing:
+        sys.exit("run.py: not in maps/: %s" % ", ".join(missing))
     os.makedirs(args.out, exist_ok=True)
     before = snapshot()
     env = dict(os.environ)
     env.setdefault("PYOPENGL_ERROR_CHECKING", "0")
     py = sys.executable
-    limit = 600 + 2 * args.seconds
+    limit = args.timeout + 2 * args.seconds
     report = {"machine": machine(), "frames": args.frames, "seconds": args.seconds, "maps": {}}
     try:
         runs = [(n, r) for r in args.renderers for n in args.maps]
@@ -231,12 +267,13 @@ def main():
                                             "--audit-json", out("rust_audit")]))
             entry = {"errors": {}}
             for key, cmd in jobs:
-                print("%s [%s]: %s ..." % (name, renderer, key), flush=True)
+                print("%s [%s]: %s" % (name, renderer, key), flush=True)
                 target = out(key)
                 if os.path.exists(target):
                     os.remove(target)
                 try:
-                    entry[key + "_s"] = round(run(cmd, limit, env), 1)
+                    log = os.path.join(args.out, "%s.%s.log" % (stem, key))
+                    entry[key + "_s"] = round(run(cmd, limit, env, log, args.quiet), 1)
                     entry[key] = load(target)
                 except (RuntimeError, subprocess.TimeoutExpired, OSError, ValueError) as e:
                     entry["errors"][key] = str(e)

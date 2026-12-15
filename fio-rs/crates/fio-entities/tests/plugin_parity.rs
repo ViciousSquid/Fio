@@ -45,7 +45,7 @@ fn keys(v: &Value) -> Vec<String> {
     v.as_object()
         .unwrap()
         .iter()
-        .map(|(k, _)| k.clone())
+        .map(|(k, _)| k.to_string())
         .collect()
 }
 

@@ -587,7 +587,7 @@ fn tags_on_planes(brush: &Map) -> Vec<String> {
 
 fn has_tag_copies(brush: &Map, tags: &[String]) -> bool {
     FIELDS.iter().any(|f| match brush.get(tag_dict(f)) {
-        Some(Value::Object(m)) => m.keys().any(|k| tags.contains(k)),
+        Some(Value::Object(m)) => m.keys().any(|k| tags.iter().any(|t| t == k.as_str())),
         _ => false,
     })
 }

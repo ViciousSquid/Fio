@@ -259,7 +259,7 @@ fn section<'a>(definition: &'a Map, key: &str, known: &[&str]) -> Check<Option<&
         Some(Value::Object(m)) => {
             let mut unknown: Vec<&str> = m
                 .keys()
-                .map(String::as_str)
+                .map(|k| k.as_str())
                 .filter(|k| !known.contains(k))
                 .collect();
             if !unknown.is_empty() {
@@ -322,7 +322,7 @@ pub fn compile_definition(slot: usize, definition: &Map) -> Check<Item> {
     ];
     let mut unknown: Vec<&str> = definition
         .keys()
-        .map(String::as_str)
+        .map(|k| k.as_str())
         .filter(|k| !KNOWN.contains(k))
         .collect();
     if !unknown.is_empty() {

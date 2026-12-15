@@ -147,7 +147,7 @@ pub fn non_finite_at(value: &Value) -> Option<String> {
                     }
                 }
                 for (k, v) in m {
-                    let p = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+                    let p = if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
                     if let Some(found) = walk(v, p) {
                         return Some(found);
                     }

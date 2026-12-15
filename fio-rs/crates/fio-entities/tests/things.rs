@@ -23,7 +23,7 @@ fn props(v: &Value) -> &Map {
     v.get("properties").unwrap().as_object().unwrap()
 }
 fn keys(m: &Map) -> Vec<&str> {
-    m.keys().map(String::as_str).collect()
+    m.keys().map(|k| k.as_str()).collect()
 }
 
 // tests/persistence/test_unknown_entity_preservation.py

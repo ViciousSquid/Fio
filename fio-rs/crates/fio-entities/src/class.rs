@@ -289,7 +289,7 @@ pub fn heal_legacy_strings_owned(defaults: &Map, mut props: Map) -> (Map, Vec<(S
             Healed::Unchanged => {}
             Healed::Value(x) => *v = x,
             Healed::Tuple(x, repr) => {
-                tuples.push((k.clone(), x.clone(), repr));
+                tuples.push((k.to_string(), x.clone(), repr));
                 *v = x;
             }
         }

@@ -7,13 +7,27 @@ process on the same machine, and writes one report.
 cd fio-rs && cargo build --release -p fio-app && cd ..
 ```
 
+On macOS (or a Linux desktop), from the repository root:
+
+```bash
+python3 fio-rs/bench/run.py --renderers Classic HD_High --frames 300 --seconds 12
+```
+
+Each run opens its own window; leave them alone (and the machine awake)
+until the report is written. On a Linux machine without a desktop, start a
+virtual display first and run under it:
+
 ```bash
 Xvfb :99 &
 ```
 
 ```bash
-DISPLAY=:99 python fio-rs/bench/run.py --frames 300 --seconds 12
+DISPLAY=:99 python3 fio-rs/bench/run.py --frames 300 --seconds 12
 ```
+
+Every run's output is shown as it comes (`--quiet` hides it) and kept
+beside the results as `MAP.RENDERER.RUN.log`. A run that fails or passes
+`--timeout` (default 900 s) is reported and the next one starts.
 
 Results go to `fio-rs/bench/results/` (git-ignored):
 
@@ -77,6 +91,9 @@ Play runs 30 warm-up frames, then `--frames` measured frames.
 
 ## Caveats
 
+- **Platforms.** CPU per thread and memory come from `/proc` on Linux and
+  from Mach on macOS (`tools/proc_stats.py`, `bench_suite::probe`). On
+  Windows the timings stand but CPU and memory read zero.
 - **Software rendering.** In a container without a GPU, both engines draw
   with llvmpipe: Python through OpenGL, Rust through Vulkan. Render frame,
   2D drawing and the audits' paint rates then mostly measure llvmpipe. Most

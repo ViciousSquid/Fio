@@ -36,8 +36,8 @@ struct KeyWrite {
 struct ObjectWrites {
     /// The record's keys, in order, before the session's first write (what
     /// Stop restores the order from; the values are in `keys`).
-    order: Vec<String>,
-    keys: Vec<(String, KeyWrite)>,
+    order: Vec<fio_json::Key>,
+    keys: Vec<(fio_json::Key, KeyWrite)>,
 }
 
 #[derive(Clone, Debug)]
@@ -267,7 +267,7 @@ impl WriteLog {
                     kw.internal &= internal;
                 }
                 None => w.keys.push((
-                    k.to_string(),
+                    fio_json::Key::new(k),
                     KeyWrite {
                         original: b,
                         last: a,
@@ -399,7 +399,7 @@ impl WriteLog {
 
 /// Note in `keys` every key whose value differs between `before` and
 /// `after`: its first original and its latest value.
-fn diff_keys(keys: &mut Vec<(String, KeyWrite)>, before: &Map, after: &Map, internal: bool) {
+fn diff_keys(keys: &mut Vec<(fio_json::Key, KeyWrite)>, before: &Map, after: &Map, internal: bool) {
     let changed = before
         .iter()
         .filter(|(k, b)| after.get(*k) != Some(*b))

@@ -66,31 +66,14 @@ tree = os.path.abspath(args.tree)
 os.chdir(tree)
 sys.path[:0] = [tree, os.path.join(tree, 'tools')]
 os.environ.setdefault('PYOPENGL_ERROR_CHECKING', '0')
-os.environ.setdefault('QT_QPA_PLATFORM', 'xcb')
+if sys.platform.startswith('linux'):
+    os.environ.setdefault('QT_QPA_PLATFORM', 'xcb')
 settings = os.path.join(tree, 'settings.ini')
 saved = open(settings, 'rb').read()
 
 
-def rss_mb():
-    with open('/proc/self/statm') as f:
-        return int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 2**20
-
-
-def thread_cpu():
-    """native thread id -> (name, CPU seconds), from /proc (Linux)."""
-    names = {t.native_id: t.name for t in threading.enumerate()}
-    tick = os.sysconf('SC_CLK_TCK')
-    out = {}
-    for tid in os.listdir('/proc/self/task'):
-        try:
-            with open('/proc/self/task/%s/stat' % tid) as f:
-                parts = f.read().rsplit(')', 1)[1].split()
-            with open('/proc/self/task/%s/comm' % tid) as f:
-                comm = f.read().strip()
-        except OSError:
-            continue
-        out[int(tid)] = (names.get(int(tid), comm), (int(parts[11]) + int(parts[12])) / tick)
-    return out
+# Memory and CPU per thread: /proc on Linux, Mach on macOS (tools/proc_stats.py).
+from proc_stats import rss_mb, thread_cpu  # noqa: E402
 
 
 def pct(values, q):
@@ -100,9 +83,13 @@ def pct(values, q):
 
 rss_start = rss_mb()
 from PyQt5.QtCore import Qt                                   # noqa: E402
-from PyQt5.QtWidgets import QApplication                      # noqa: E402
-app = QApplication.instance() or QApplication([])
 import bench_compare as bc                                    # noqa: E402
+# As main.py: the GL format before the QApplication (vsync as settings.ini
+# says), the asset archives indexed; and no dialog can stop the run.
+from editor.settings_file import SettingsParser, read_settings  # noqa: E402
+_config = SettingsParser()
+read_settings(_config, settings)
+app = bc.make_app(1 if _config.getboolean('Display', 'vsync', fallback=True) else 0)
 import engine.logic_thread as lt                              # noqa: E402
 
 ticks = []
@@ -184,6 +171,10 @@ def gc_watch(phase, info):
         collections.append((info['generation'], (time.perf_counter_ns() - gc_started['t']) / 1e6))
 
 
+# A run that stops (a dialog waiting for a click, a GL context that never
+# came) prints every thread's stack and exits instead of hanging.
+import faulthandler                                           # noqa: E402
+faulthandler.dump_traceback_later(args.seconds + 300, exit=True)
 try:
     bench = bc.Bench(app)
     window, view = bench.window, bench.view
@@ -326,6 +317,15 @@ try:
     if args.json:
         with open(args.json, 'w') as f:
             f.write(text)
+except BaseException:
+    # The editor's threads would keep a failed run alive: report and leave.
+    import traceback
+    traceback.print_exc()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with open(settings, 'wb') as f:
+        f.write(saved)
+    os._exit(1)
 finally:
     with open(settings, 'wb') as f:
         f.write(saved)

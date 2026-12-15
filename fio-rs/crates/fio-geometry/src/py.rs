@@ -269,7 +269,7 @@ pub fn size_of(m: &Map) -> DVec3 {
 pub fn list_copy(v: &Value) -> Value {
     match v {
         Value::Str(s) => Value::Array(s.chars().map(|c| Value::Str(c.to_string())).collect()),
-        Value::Object(m) => Value::Array(m.keys().map(|k| Value::Str(k.clone())).collect()),
+        Value::Object(m) => Value::Array(m.keys().map(|k| Value::Str(k.to_string())).collect()),
         other => other.clone(),
     }
 }

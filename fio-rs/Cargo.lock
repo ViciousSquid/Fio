@@ -716,6 +716,7 @@ dependencies = [
  "fio-sim",
  "fio-world",
  "image",
+ "libc",
  "png",
  "pollster",
  "wgpu",

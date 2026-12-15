@@ -71,3 +71,40 @@ fn open_big_map() {
     let ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
     println!("open {:.1} ms, {} brushes", ms(t), ed.world.brushes.len());
 }
+
+fn rss_mb() -> f64 {
+    let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    s.lines()
+        .find(|l| l.starts_with("VmRSS:"))
+        .and_then(|l| l.split_whitespace().nth(1)?.parse::<f64>().ok())
+        .map_or(0.0, |kb| kb / 1024.0)
+}
+
+/// What the big map's records cost to hold and to copy: resident memory
+/// after opening it, then a copy of every record (undo snapshots, Play's
+/// authored state and saves copy records) and the level built for a save.
+#[test]
+#[ignore]
+fn big_map_records_memory() {
+    let root = format!("{}/../../..", env!("CARGO_MANIFEST_DIR"));
+    let map = format!("{root}/maps/Office_1970s.json");
+    let before = rss_mb();
+    let registry = fio_editor::default_registry(Some(std::path::Path::new(&root)));
+    let ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
+    let opened = rss_mb();
+    let t = Instant::now();
+    let copy = (ed.world.brushes.records.clone(), ed.world.things.props.clone(), ed.world.things.shape.clone());
+    let clone_ms = ms(t);
+    let copied = rss_mb();
+    let t = Instant::now();
+    let level = ed.world.to_level();
+    let level_ms = ms(t);
+    println!(
+        "open +{:.1} MB; copy of every record {:.1} ms, +{:.1} MB; to_level {:.1} ms",
+        opened - before,
+        clone_ms,
+        copied - opened,
+        level_ms
+    );
+    drop((copy, level));
+}

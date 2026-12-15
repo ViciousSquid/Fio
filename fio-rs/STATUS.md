@@ -636,6 +636,17 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
   on 4 cores) is off the UI thread now: see "Textures load in the
   background".
 
+## Shared object keys (`fio-json::Key`) — 2026-12-15
+
+* Object keys are `Key`s: one interned copy of each name (keys up to 48
+  bytes, at most 65536 distinct; past either a key holds its own copy, and
+  the two kinds compare, hash and order alike). The parser looks a key
+  without escapes up straight from the source; copying a record copies
+  pointers for its keys. Office_1970s has 480k keys and 207 distinct ones.
+* Opening Office_1970s: resident memory +133.8 -> +104.1 MB; copying every
+  record ~34-47 -> ~24-37 ms; `to_level` ~51-67 -> ~36-48 ms (ignored test
+  `load_cost::big_map_records_memory`). Workspace tests: 906 passed.
+
 ## Comparative benchmark suite (`fio-rs/bench/`) — 2026-12-15
 
 * `bench/run.py` runs Python Fio and Rust Fio on the same maps, each run a
@@ -654,6 +665,14 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
   results, every result records the renderer it ran with, and
   `settings.ini` and `maps/` are left unchanged. No comparison is quoted
   before parity (PARITY.md gate 4).
+* Runs on macOS: thread CPU and memory from Mach there (`probe` in
+  `bench_suite.rs`, `tools/proc_stats.py`); the Python tools set Fio's GL
+  3.3 core format before the QApplication as `main.py` does
+  (`bench_compare.make_app`; without it macOS gives a legacy context),
+  print message boxes instead of waiting on them, and a stalled phase dumps
+  every thread's stack and exits (`faulthandler`). A failed run exits non-
+  zero at once (it used to keep the process alive on the editor's threads).
+  `run.py` streams each run's output and keeps it in a log.
 * Play's left click now queues a shot (it was only scripted before):
   checked under Xvfb with a pistol start, three clicks gave three shots.
 

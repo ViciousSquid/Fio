@@ -259,7 +259,7 @@ fn unresolved_init(c: &mut Ctor<'_>) {
         .unwrap_or_else(|| iv(&[0, 0, 0]));
     c.pos = match source {
         Value::Str(st) => Value::Array(st.chars().map(|ch| Value::Str(ch.to_string())).collect()),
-        Value::Object(m) => Value::Array(m.keys().map(|k| Value::Str(k.clone())).collect()),
+        Value::Object(m) => Value::Array(m.keys().map(|k| Value::Str(k.to_string())).collect()),
         other => other, // a list; a scalar is refused by the caller
     };
     c.super_init();

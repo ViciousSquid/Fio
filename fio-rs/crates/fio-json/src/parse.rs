@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
             if self.peek() != Some(b'"') {
                 return Err(self.err("Expecting property name enclosed in double quotes"));
             }
-            let k = self.string()?;
+            let k = self.key()?;
             self.ws();
             if self.peek() != Some(b':') {
                 return Err(self.err("Expecting ':' delimiter"));
@@ -241,6 +241,24 @@ impl<'a> Parser<'a> {
         }
         self.i += 4;
         Ok(v)
+    }
+
+    /// An object key: shared ([`crate::Key`]); one without escapes is
+    /// looked up straight from the source, with no `String` made for it.
+    fn key(&mut self) -> Result<crate::Key, ParseError> {
+        let start = self.i + 1;
+        let mut j = start;
+        while let Some(&c) = self.s.get(j) {
+            if c == b'"' {
+                self.i = j + 1;
+                return Ok(crate::Key::new(&self.src[start..j]));
+            }
+            if c == b'\\' || c < 0x20 {
+                break;
+            }
+            j += 1;
+        }
+        self.string().map(crate::Key::from)
     }
 
     fn string(&mut self) -> Result<String, ParseError> {

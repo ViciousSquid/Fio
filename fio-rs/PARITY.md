@@ -59,7 +59,7 @@ keep running after Python is gone.
 | Map documents, `.fiopak`, migrations | `engine/level*`, `asset_archives.py`, `savegame.py` (1.6k) | `fio-format` | partial | 94 tests; savegame capture/restore, package asset discovery, bzip2/LZMA members missing |
 | Entity classes | `editor/things.py` (2.6k), plugin classes | `fio-entities` | done | 39 tests + diff fixtures over 14k entities |
 | Brush geometry, placement, kinds, faces | `brush_geometry.py`, `brush_placement.py`, `brush_kinds.py`, `brush_faces.py` (4.7k) | `fio-geometry` | partial | 184 tests; patches (`patch_geometry.py`, `patch_tools.py`, 1.8k) missing |
-| World store, journals | `entity_table.py`, `render_table.py`, `mover_table.py` (7.5k) | `fio-world` | partial | entity table published to the renderer from the things journal (only named rows read; Play's Rotate animations and Prop fades/carry while running); brush render table publication missing |
+| World store, journals | `entity_table.py`, `render_table.py`, `mover_table.py` (7.5k) | `fio-world` | partial | entity table published to the renderer from the things journal (only named rows read; Play's Rotate animations and Prop fades/carry while running); brush render table (`fio-sim::brush_table`, incremental) |
 | Terrain | `terrain.py`, `terrain_table.py`, `terrain_style.py` (6.1k) | `fio-sim` (hook) | partial | collision/streaming only; editing, styles, GL missing |
 
 ## Simulation (Play)
@@ -73,8 +73,8 @@ keep running after Python is gone.
 | Monsters | `monster_*.py` (5.7k) | `fio-ai` | partial | crossfire, flyers, knockback untraced |
 | Combat | `logic_combat.py` (1.8k) | `fio-sim` | partial | armed fixture only |
 | Portals | `logic_portals.py` (1.4k) | `fio-sim` | partial | view roll, bodies, PortalSight, event drain missing |
-| Rigid bodies | `physics/rigid.py` (3.2k) | — | missing | |
-| Soma (soft) bodies | `physics/soma.py` (3.4k) | — | missing | start settling only |
+| Rigid bodies | `physics/rigid.py` (3.2k) | `fio-physics::rigid` | partial | body rows, shapes, registration, `world_contacts` (box path, bit-exact fixture); `rigid.step` (contacts, solver, rest, substeps) missing, so woken bodies do not move |
+| Soma (soft) bodies | `physics/soma.py` (3.4k) | `fio-physics::soma` | partial | start settling only (fixture `soma_start`); stepping, holding/throwing (`prop_runtime.py`) missing |
 | Explosions | `explosions.py` (1.5k) | — | missing | |
 | Cutscenes | `cutscene_runtime.py` | `fio-sim` | partial | |
 | GUI screens | `gui_surface*.py` (3k) | — | missing | |

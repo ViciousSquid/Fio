@@ -70,7 +70,7 @@ pub fn normalise_tint(v: Option<&Value>) -> Value {
     let items: Vec<Value> = match v {
         Some(Value::Array(a)) => a.iter().take(3).cloned().collect(),
         Some(Value::Str(st)) => st.chars().take(3).map(|c| Value::Str(c.to_string())).collect(),
-        Some(Value::Object(m)) => m.keys().take(3).map(|k| Value::Str(k.clone())).collect(),
+        Some(Value::Object(m)) => m.keys().take(3).map(|k| Value::Str(k.to_string())).collect(),
         _ => return white(),
     };
     let mut out = Vec::new();
@@ -104,7 +104,7 @@ pub(crate) fn effect_init(c: &mut Ctor<'_>) {
     c.set("type", s("effect"));
     c.remove("size");
     c.remove("scale");
-    let supplied: Vec<String> = c.props.keys().cloned().collect();
+    let supplied: Vec<String> = c.props.keys().map(|k| k.to_string()).collect();
     let was = |k: &str| supplied.iter().any(|x| x == k);
     for (k, v) in effect_defaults() {
         c.setdefault(k, v);
