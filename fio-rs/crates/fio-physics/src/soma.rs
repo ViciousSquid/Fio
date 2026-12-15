@@ -142,9 +142,55 @@ pub struct Soma {
     local: Vec<[f64; 3]>,
     floor_held: Vec<bool>,
     contacts: rigid::world::WorldContacts,
+    // -- after the step and gravity (soma::after, soma::gravity) --
+    /// `_gravity_known`: asked since the volumes were last read.
+    pub gravity_known: Vec<bool>,
+    /// `_gravity_grace`: how long a volume it left still pulls.
+    pub gravity_grace: Vec<f64>,
+    /// `_gravity_lo`, `_gravity_hi`: the box its answer holds in.
+    pub gravity_lo: Vec<[f64; 3]>,
+    pub gravity_hi: Vec<[f64; 3]>,
+    /// `_grounded`: standing on something after the last step.
+    pub grounded: Vec<bool>,
+    /// `_was_tipped`: lying over after the last step (`toppled` events).
+    pub was_tipped: Vec<bool>,
+    /// `_recover_rows` as a mask; `recover_all` is its `None` (every row).
+    pub recover: Vec<bool>,
+    pub recover_all: bool,
+    /// `body.rest_callback is not None` (the engine's one slot, OnRest).
+    pub rest_callback: Vec<bool>,
+    /// `body.rest_listeners` / `body.impact_listeners` of every body, as
+    /// `(row, listener)` in the order they were added.
+    pub rest_listeners: Vec<(u32, u32)>,
+    pub impact_listeners: Vec<(u32, u32)>,
+    /// `events_wanted`, `_events` (drained by `drain_events`) and the
+    /// listener calls `_after_step` makes, in order (`drain_notices`).
+    pub events_wanted: bool,
+    pub events: Vec<after::Event>,
+    pub notices: Vec<after::Notice>,
+    /// `_prev_position` / `_prev_orientation` (`prev_valid` false: None)
+    /// and `_stepped`, for `render_poses`.
+    pub prev_position: Vec<[f64; 3]>,
+    pub prev_orientation: Vec<Quat>,
+    pub prev_valid: bool,
+    pub stepped: Vec<usize>,
+    /// The rows the last `recover` moved (for the glue's `_publish`).
+    pub recovered: Vec<usize>,
+    /// `_gravity_live()` is not None (as last asked), its token
+    /// (`GravityVolumes::reads`) and `_volume_downs` (volume -> its pull).
+    pub gravity_on: bool,
+    pub gravity_token: Option<u64>,
+    pub volume_downs: Vec<(fio_world::Handle, [f64; 3])>,
+    /// `_own_g`: every row's gravity this step (`own_g_on` false: None).
+    pub own_g: Vec<[f64; 3]>,
+    pub own_g_on: bool,
+    after_scratch: after::Scratch,
+    gravity_scratch: gravity::Scratch,
 }
 
 pub mod control;
+pub mod after;
+pub mod gravity;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -270,6 +316,15 @@ impl Soma {
         self.blame.push(false);
         self.synced_pos.push([f64::NAN; 3]);
         self.synced_turn.push([f64::NAN; 3]);
+        // -- after the step and gravity (soma::after, soma::gravity) --
+        self.gravity_known.push(false);
+        self.gravity_grace.push(0.0);
+        self.gravity_lo.push([0.0; 3]);
+        self.gravity_hi.push([0.0; 3]);
+        self.grounded.push(false);
+        self.was_tipped.push(false);
+        self.recover.push(false);
+        self.rest_callback.push(false);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
     }

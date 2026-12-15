@@ -401,6 +401,10 @@ pub struct GravityVolumes {
     /// Volumes whose gravity changed this tick.
     pub changed: Vec<Handle>,
     touched: Vec<Handle>,
+    /// Bumped each time the volumes are read anew ([`sync`](Self::sync),
+    /// [`clear`](Self::clear)): Python's new `volumes` list, whose `id` is
+    /// the token `Soma._gravity_live` asks every body anew on.
+    pub reads: u64,
 }
 
 impl GravityVolumes {
@@ -434,6 +438,7 @@ impl GravityVolumes {
         }
         self.reindex();
         self.version += 1;
+        self.reads += 1;
     }
 
     fn reindex(&mut self) {
@@ -447,7 +452,7 @@ impl GravityVolumes {
 
     /// `clear()`.
     pub fn clear(&mut self) {
-        *self = GravityVolumes { version: self.version, ..Default::default() };
+        *self = GravityVolumes { version: self.version, reads: self.reads + 1, ..Default::default() };
     }
 
     /// `volume_of(brush)`.

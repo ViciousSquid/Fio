@@ -21,9 +21,9 @@
 //! vectorised forms compute each element, so the results are the same
 //! bits.
 //!
-//! A body's own gravity (a gravity volume's) is asked through
-//! [`Soma::own_up`], which says "the world's" until bodies' gravity is
-//! wired to the volumes.
+//! A body's own gravity (a gravity volume's) is read through
+//! [`Soma::own_up`]; whoever calls `hold`, `set_kinematic` or `tipped`
+//! runs [`Soma::gravity_ready`] for the row first (`soma::gravity`).
 
 use super::Soma;
 use crate::rigid::{self, Quat};
@@ -83,11 +83,16 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 impl Soma {
-    /// `_ups([row])`: the body's own gravity's `(up, pull)`, or `None`: it
-    /// falls the world's way. Bodies' own gravity is not wired to the
-    /// volumes yet, so always the world's.
-    pub(crate) fn own_up(&self, _row: usize) -> Option<([f64; 3], f64)> {
-        None
+    /// `_ups([row])`: the body's own gravity's `(up, pull)`, or `None`: no
+    /// volume is in play for bodies, or it falls the world's way. The
+    /// reading half of `_ups`: what [`Soma::gravity_ready`] last asked
+    /// (`soma::gravity`), which the caller runs first for this row.
+    pub(crate) fn own_up(&self, row: usize) -> Option<([f64; 3], f64)> {
+        let g = self.rows.gravity[row];
+        if !self.gravity_on || g[0].is_nan() {
+            return None;
+        }
+        Some(rigid::roll::up_of(g))
     }
 
     /// `_tipped([row])`: its own up more than 45 degrees from the world's
@@ -96,7 +101,7 @@ impl Soma {
         if let Some((up, pull)) = self.own_up(row) {
             let r = rigid::qmat(self.rows.orientation[row]);
             let axis = [r[0][1], r[1][1], r[2][1]];
-            let dot = axis[0] * up[0] + axis[1] * up[1] + axis[2] * up[2];
+            let dot = rigid::bodies::dot_c(axis, up);
             return dot < 0.5f64.sqrt() && pull >= ZERO_G_PULL;
         }
         let q = self.rows.orientation[row];
