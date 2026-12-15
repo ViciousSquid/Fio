@@ -345,7 +345,10 @@ impl Soma {
             let mut error = rigid::qmul(self.hold_q[i], [q[0] * 1.0, q[1] * -1.0, q[2] * -1.0, q[3] * -1.0]);
             let sign = if error[0] < 0.0 { -1.0 } else { 1.0 };
             error = error.map(|x| x * sign);
-            let half = error[0].min(1.0).max(-1.0).acos();
+            // np.clip keeps a NaN; np.arccos of an array is SVML's
+            // (rigid::svml::acos); np.sin of one is libm's.
+            let w = if error[0].is_nan() { error[0] } else { error[0].min(1.0).max(-1.0) };
+            let half = rigid::svml::acos(w);
             let s = half.sin();
             let axis: [f64; 3] = if s > 1e-9 {
                 let d = s.max(1e-9);

@@ -1,30 +1,38 @@
-//! NumPy's float64 `exp`, `arctan2` and `arcsin` on an AVX-512 machine, one
-//! element.
+//! NumPy's float64 `exp`, `arctan2`, `arcsin` and `arccos` on an AVX-512
+//! machine, one element.
 //!
 //! NumPy (2.x, built with SVML, run on a CPU with AVX512_SKX) computes
-//! `np.exp`, `np.arctan2` and `np.arcsin` of float64 arrays with Intel's
-//! SVML kernels `__svml_exp8_ha`, `__svml_atan28_ha` and `__svml_asin8_ha`
+//! `np.exp`, `np.arctan2`, `np.arcsin` and `np.arccos` of float64 arrays
+//! with Intel's SVML kernels `__svml_exp8_ha`, `__svml_atan28_ha`,
+//! `__svml_asin8_ha` and `__svml_acos8_ha`
 //! (`loops_exponent_log` and `loops_umath_fp` in NumPy's sources; the
 //! kernels are the assembly of the `numpy/SVML` repository,
-//! `svml_z0_exp_d_ha.s`, `svml_z0_atan2_d_ha.s`, `svml_z0_asin_d_ha.s`).
+//! `svml_z0_exp_d_ha.s`, `svml_z0_atan2_d_ha.s`, `svml_z0_asin_d_ha.s`,
+//! `svml_z0_acos_d_ha.s`).
 //! They are not libm's: each differs from glibc in the last bit for a few
 //! percent of arguments, so `rigid.step` (which damps by `np.exp`),
 //! `_points` (a tilted cylinder's rim phase by `np.arctan2`) and `_square`
-//! (the turn onto level by `np.arcsin`) depend on them. Here the kernels'
-//! main paths are written
-//! out operation for operation (each `vfmadd` a [`f64::mul_add`], the
-//! tables and coefficients copied bit for bit), checked against NumPy on
-//! millions of arguments (`diff/python/emit_rigid_step_fixtures.py` records
+//! (the turn onto level by `np.arcsin`) depend on them, and so does Soma's
+//! `_steer_held` (a held body's turn to go, by `np.arccos`). `np.sin` and
+//! `np.cos` of float64 agree with libm on this machine (checked on
+//! millions of arguments), so they stay `f64::sin` / `f64::cos`. Here the
+//! kernels' main paths are written out operation for operation (each
+//! `vfmadd` a [`f64::mul_add`], the tables and coefficients copied bit for
+//! bit), checked against NumPy on millions of arguments (`diff/python/emit_rigid_step_fixtures.py` records
 //! a sample in the fixture, compared by `fio-diff/tests/rigid_step.rs`).
 //!
 //! What is not written out: the kernels' rare paths (`exp` of `|x| >=
 //! 707.7`, NaN or infinite; `arctan2` with a NaN, an infinite, a denormal
 //! or a huge argument; `arcsin` past 1 or NaN), which run a scalar routine;
 //! libm stands in there (none of them reaches a body's step). A zero
-//! argument of `arctan2` gives the IEEE value, as libm's does.
+//! argument of `arctan2` gives the IEEE value, as libm's does. `arccos`
+//! past 1 gives x86's invalid-operation NaN (negative), as NumPy's does;
+//! its NaN goes through the main path, as the kernel's does (the sign
+//! flipped).
 //!
 //! `arctan2` starts from `vrcp14pd`, a 14-bit reciprocal estimate, and
-//! `arcsin` (from 1/2 up) from `vrsqrt14pd`, whose low bits are the CPU's;
+//! `arcsin` and `arccos` (from 1/2 up) from `vrsqrt14pd`, whose low bits
+//! are the CPU's;
 //! the Newton steps after make the results nearly, not quite, independent
 //! of them (about one `arctan2` in 150,000 differs in the last bit). On an
 //! x86-64 CPU with AVX-512 the instructions themselves are used; on any
@@ -357,6 +365,69 @@ pub fn asin(x: f64) -> f64 {
     let base = if big { top } else { head };
     let res = base + t;
     f64::from_bits(res.to_bits() ^ (x.to_bits() & (1 << 63)))
+}
+
+/// `pi` in two parts, as `__svml_dacos_ha_data_internal` has it (its low
+/// part is not `atan2`'s).
+const ACOS_PI_HI: f64 = f(0x400921fb54442d18);
+const ACOS_PI_LO: f64 = f(0x3ca1a62633145c07);
+
+/// `np.arccos(x)` for one float64 (`__svml_acos8_ha`). Its polynomials
+/// and `2 sqrt` correction are `arcsin`'s ([`ASIN_S`], [`ASIN_C`]); below
+/// 1/2 `acos(x) = pi/2 - x - x p(x^2)`, from 1/2 up `2 sqrt(Y) (1 + p(Y))`
+/// with `Y = (1 - |x|) / 2`, taken from `pi` when `x` is negative.
+pub fn acos(x: f64) -> f64 {
+    let sign = x.to_bits() & (1 << 63);
+    let nx = f64::from_bits(x.to_bits() | (1 << 63)); // -|x|
+    if nx < -1.0 {
+        return f(0xfff8000000000000); // the callout (see the module docs)
+    }
+    let y = nx.mul_add(0.5, 0.5);
+    let x2 = nx * nx;
+    let mut r = rsqrt14(y);
+    if y < ASIN_TINY {
+        r = 0.0;
+    }
+    let z = if x2 < y { x2 } else { y }; // vminpd
+    let y2 = y + y;
+    let big = !(z < y);
+    let neg = !(z < x);
+    let sh = r * y2;
+    let e = (r * r).mul_add(y2, -2.0);
+    let sl0 = r.mul_add(y2, -sh);
+    let mut c = ASIN_S[0].mul_add(e, ASIN_S[1]);
+    let she = sh * e;
+    c = e.mul_add(c, ASIN_S[2]);
+    c = e.mul_add(c, ASIN_S[3]);
+    let q9 = ASIN_C[2].mul_add(z, ASIN_C[3]);
+    let sl = she.mul_add(c, -sl0);
+    let mut q = ASIN_C[0].mul_add(z, ASIN_C[1]);
+    let q10 = ASIN_C[8].mul_add(z, ASIN_C[9]);
+    let z2 = z * z;
+    let mut q8 = ASIN_C[4].mul_add(z, ASIN_C[5]);
+    q = z2.mul_add(q, q9);
+    let z4 = z2 * z2;
+    let q11 = ASIN_C[6].mul_add(z, ASIN_C[7]);
+    q8 = z2.mul_add(q8, q11);
+    q = z4.mul_add(q, q8);
+    q = z2.mul_add(q, q10);
+    let sl = if big { sl } else { 0.0 };
+    q = z.mul_add(q, ASIN_C[10]);
+    q = z.mul_add(q, ASIN_C[11]);
+    let poly = q * z;
+    let (hi, lo) = if !big {
+        (HALF_PI_HI, HALF_PI_LO)
+    } else if neg {
+        (ACOS_PI_HI, ACOS_PI_LO)
+    } else {
+        (0.0, 0.0)
+    };
+    let lo = f64::from_bits(lo.to_bits() ^ sign);
+    let base = if big { sh } else { nx };
+    let tail = lo - sl;
+    let head = base - sl;
+    let res = head.mul_add(poly, tail) + base;
+    f64::from_bits(res.to_bits() ^ sign) + hi
 }
 
 #[cfg(test)]

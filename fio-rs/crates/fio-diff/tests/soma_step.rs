@@ -113,7 +113,6 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
 /// other scene must be the same bit for bit.
 const KNOWN: &[(&str, &str)] = &[
     ("gravity_test", "is_physics brushes are not Soma bodies yet (brush_body.py)"),
-    ("soma_hold", "one ulp in a held body's spin at tick 72"),
 ];
 
 #[test]
