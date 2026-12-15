@@ -247,6 +247,16 @@ without embedding a developer machine's absolute checkout path.
   locked_not_selectable_2d` (fallback False, as Python reads it) now keeps
   locked objects out of 2D clicks, the marquee and the area selections.
   Diff fixtures `area_select` (16 steps) and `locked_2d` (11 steps) match.
+* Tool strip and status bar as Python's (`toolbar.rs`, `create_tool_toolbar`,
+  `create_status_bar`): the vertical strip on the right (Select, Brush,
+  Vertex/Edge/Face, Room, Hollow, Clone, Subtract, Scissor, Cutscenes,
+  Procedural Tools, Curves, Visgroups, 3D Grid, then Play turned a quarter
+  turn), icons decoded once from `assets/` / `editor.fiopak`, 26 px (40 px
+  with Large Toolbar Buttons). One look: a toggled tool's strip is the
+  accent, the others neutral. Tools not ported yet are dimmed with a
+  tooltip. The bottom bar is Python's: Grid Size, Cull Dist, Display, Cam,
+  Renderer (disabled until their features land), then the message. The
+  frame counters moved to Debug Tables.
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

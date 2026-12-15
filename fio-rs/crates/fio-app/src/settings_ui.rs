@@ -97,7 +97,7 @@ fn group_h(content: f32) -> f32 {
     GROUP_TOP + content + GROUP_BOTTOM
 }
 
-fn png_rgba(bytes: &[u8]) -> Option<egui::ColorImage> {
+pub(crate) fn png_rgba(bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().ok()?;

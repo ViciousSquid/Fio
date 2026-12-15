@@ -50,13 +50,19 @@ pub struct Settings {
     /// fallback False): locked objects are left out of 2D picking, the
     /// marquee and the area selections.
     pub locked_not_selectable_2d: bool,
+    /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
+    /// icon size and Play length.
+    pub big_toolbar_buttons: bool,
 }
 
 /// `[Display] locked_not_selectable_2d`, as `config.getboolean(..., fallback=False)`.
 pub fn locked_not_selectable_2d(text: &str) -> bool {
-    get_ini(text, "Display", "locked_not_selectable_2d")
-        .and_then(|v| parse_bool(&v))
-        .unwrap_or(false)
+    display_bool(text, "locked_not_selectable_2d")
+}
+
+/// `config.getboolean('Display', key, fallback=False)`.
+pub fn display_bool(text: &str, key: &str) -> bool {
+    get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -189,6 +195,7 @@ impl Settings {
             layout,
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
+            big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
         }
     }
 
@@ -960,6 +967,7 @@ impl Settings {
         std::fs::rename(&tmp, &self.path)?;
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
+        self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         Ok(())
     }
 }

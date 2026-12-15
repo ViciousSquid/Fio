@@ -17,6 +17,8 @@ use fio_world::ObjectRef;
 mod dock_ui;
 #[path = "menus.rs"]
 mod menus;
+#[path = "toolbar.rs"]
+mod toolbar;
 
 pub(crate) enum Dialog {
     None,
@@ -82,6 +84,8 @@ pub(crate) struct UiState {
     labels: [(i64, String); 3],
     /// The Filter menu's groups (edit only; Play shows everything).
     pub view_filters: fio_app::filters::ViewFilters,
+    /// The tool strip's icons, decoded once.
+    icons: toolbar::Icons,
     /// The scene's `filtered_version` the editor's pick set was copied at.
     pub filtered_seen: Option<u64>,
 }
@@ -121,6 +125,7 @@ impl UiState {
             dock_full: Rect::NOTHING,
             labels: Default::default(),
             view_filters: Default::default(),
+            icons: Default::default(),
             filtered_seen: None,
             settings,
         }
@@ -262,8 +267,16 @@ impl App {
         ui.ctx().layer_painter(egui::LayerId::background()).rect_filled(screen, 0.0, crate::qt::p().backdrop);
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
-        bar(egui::Panel::top("toolbar")).show(ui, |ui| self.toolbar(ui));
+        // Qt's order: the status bar spans the window; the tool strip runs
+        // down the right between the menu and it.
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
+        let w = self.tool_strip_width();
+        egui::Panel::right("tools")
+            .frame(egui::Frame::NONE.fill(crate::qt::p().backdrop))
+            .exact_size(w)
+            .resizable(false)
+            .show_separator_line(false)
+            .show(ui, |ui| self.tool_strip(ui));
         egui::CentralPanel::no_frame().show(ui, |ui| self.dock_area(ui));
         self.dialogs(ui.ctx());
         self.settings_window(ui.ctx());
@@ -318,6 +331,13 @@ impl App {
             self.ui.tool = Tool::Select;
         }
         if k(Modifiers::NONE, Key::Num2) {
+            self.ui.tool = Tool::Brush;
+        }
+        // The tool strip's shortcuts (Shift+S is the Surface Inspector's).
+        if k(Modifiers::SHIFT, Key::A) {
+            self.ui.tool = Tool::Select;
+        }
+        if k(Modifiers::SHIFT, Key::B) {
             self.ui.tool = Tool::Brush;
         }
         if let Some(v) = self.ui.hovered_view {
@@ -414,90 +434,38 @@ impl App {
         self.ui.outline = Outline::default();
     }
 
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let playing = self.playing();
-        ui.add_enabled_ui(!playing, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.ui.tool, Tool::Select, "Select (1)");
-                ui.selectable_value(&mut self.ui.tool, Tool::Brush, "Brush (2)");
-                ui.separator();
-                ui.label("Grid");
-                if ui
-                    .small_button("−")
-                    .on_hover_text("Halve grid  [")
-                    .clicked()
-                {
-                    self.ed.grid.halve();
-                }
-                ui.monospace(format!("{:>3}", self.ed.grid.size));
-                if ui
-                    .small_button("+")
-                    .on_hover_text("Double grid  ]")
-                    .clicked()
-                {
-                    self.ed.grid.double();
-                }
-                ui.checkbox(&mut self.ed.grid.snap, "Snap");
-                ui.separator();
-                let can_undo = self.ed.history.can_undo();
-                if ui
-                    .add_enabled(can_undo, egui::Button::new("Undo"))
-                    .clicked()
-                {
-                    self.undo();
-                }
-                let can_redo = self.ed.history.can_redo();
-                if ui
-                    .add_enabled(can_redo, egui::Button::new("Redo"))
-                    .clicked()
-                {
-                    self.redo();
-                }
-            });
-        });
-    }
-
+    /// The status bar as Python's (`create_status_bar`): Grid Size (the
+    /// world size), Cull Dist, Display, Cam and Renderer, then the message.
+    /// The controls the native editor does not drive yet are shown disabled
+    /// at Python's defaults; the frame counters are in Debug Tables.
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let path = self
-                .ed
-                .path
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "untitled".into());
-            let star = if self.ed.is_modified() { " *" } else { "" };
-            ui.label(format!("{path}{star}"));
-            ui.separator();
-            ui.label(format!(
-                "{} brushes · {} things · {} selected · undo {} / redo {}",
-                self.ed.world.brushes.len(),
-                self.ed.world.things.len(),
-                self.ed.selection.len(),
-                self.ed.history.undo_len(),
-                self.ed.history.redo_len()
-            ));
-            if let Some((v, w)) = self.ui.pointer_world {
-                ui.separator();
-                ui.monospace(format!("{} {:.0}, {:.0}", v.name(), w[0], w[1]));
-            }
-            ui.separator();
-            let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 5.0, Color32::from_rgb(0x3f, 0xb9, 0x50));
-            // The frame stats on the right; the message takes what is
-            // left (elided).
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.monospace(format!(
-                    "{:.1} ms · rebuilt {}/{} · uploaded {} B · views drawn {}",
-                    self.ui.frame_ms,
-                    self.scene.rebuilt_last,
-                    self.scene.rebuilt_total,
-                    self.ui.uploaded,
-                    self.ui.views_drawn
-                ));
-                ui.separator();
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(&self.ui.status).truncate());
-                });
+            ui.add_space(8.0);
+            let not_yet = "Not in the native editor yet";
+            let spin = |ui: &mut egui::Ui, label: &str, v: i64, tip: &str| {
+                ui.label(label);
+                let mut v = v;
+                ui.add_enabled(false, egui::DragValue::new(&mut v)).on_disabled_hover_text(format!("{tip}\n\n{not_yet}"));
+                ui.add_space(8.0);
+            };
+            spin(ui, "Grid Size:", 1024, "The 2D views' world size");
+            spin(ui, "Cull Dist:", 4096, "Maximum render distance");
+            let combo = |ui: &mut egui::Ui, label: &str, id: &str, text: &str| {
+                ui.label(label);
+                ui.add_enabled_ui(false, |ui| {
+                    egui::ComboBox::from_id_salt(id).selected_text(text).show_ui(ui, |_| {});
+                })
+                .response
+                .on_disabled_hover_text(not_yet);
+                ui.add_space(8.0);
+            };
+            combo(ui, "Display:", "bar-display", "Textured");
+            combo(ui, "Cam:", "bar-cam", "First Person");
+            combo(ui, "Renderer:", "bar-renderer", "Classic");
+            ui.add_space(20.0);
+            // The notification area: the rest of the bar, centred.
+            ui.centered_and_justified(|ui| {
+                ui.add(egui::Label::new(&self.ui.status).truncate());
             });
         });
     }
@@ -801,7 +769,9 @@ impl App {
                 ui.separator();
                 egui::Grid::new("work").num_columns(2).show(ui, |ui| {
                     let rows = [
+                        ("frame time (ms)", format!("{:.1}", self.ui.frame_ms)),
                         ("scene generation", self.scene.generation.to_string()),
+                        ("objects filtered out", self.scene.filtered.len().to_string()),
                         (
                             "objects re-derived (last / total)",
                             format!("{} / {}", self.scene.rebuilt_last, self.scene.rebuilt_total),
