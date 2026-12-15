@@ -22,7 +22,10 @@ use crate::publish::Frame;
 use crate::writes::{StopPolicy, WriteLog};
 use fio_geometry::GeoCache;
 use fio_json::Value;
-use fio_physics::{MoveInput, Player, Scene, SpatialGrid, Still};
+use fio_physics::gravity_frame;
+use fio_physics::gravity_volumes::AFFECTS_PLAYER;
+use fio_physics::rules::SV_GRAVITY;
+use fio_physics::{GravityState, MoveInput, Player, Scene, SpatialGrid, Still};
 use fio_world::{Handle, Mode, World};
 
 pub const TICK_HZ: f64 = 60.0;
@@ -170,11 +173,19 @@ pub struct Eye {
     /// Game angle (radians; direction `(sin a, cos a)` on XZ).
     pub angle: f64,
     pub pitch: f64,
+    /// `(forward, up)` in world space when the view is not the world's
+    /// (`gravity_frame.view_basis`: a gravity frame, or a roll easing
+    /// back); `None` on the world's path, where angle and pitch say it all.
+    pub basis: Option<[[f64; 3]; 2]>,
 }
 
 impl Eye {
-    /// `get_view_matrix`'s direction: `(sin a·cos p, sin p, cos a·cos p)`.
+    /// `get_view_matrix`'s direction: `(sin a·cos p, sin p, cos a·cos p)`,
+    /// or the basis's forward.
     pub fn dir(&self) -> [f64; 3] {
+        if let Some([forward, _]) = self.basis {
+            return forward;
+        }
         [
             self.angle.sin() * self.pitch.cos(),
             self.pitch.sin(),
@@ -381,6 +392,9 @@ impl PlaySession {
             gui_views: Default::default(),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
+        // The volumes the grid filed, live from here on: spawn I/O (below)
+        // finds them playing (`gravity_runtime.sync(spatial_grid)`).
+        s.gameplay.state.gravity.sync(&s.grid, world, &s.solver);
         // The load-time step of `EditorState` (`normalize_portal_groups`):
         // idempotent, so running it as Play starts gives the loaded state.
         crate::portals::normalize_portal_groups(world);
@@ -513,7 +527,7 @@ impl PlaySession {
 
     /// The player's input and movement (`update_primary`); `head` also runs
     /// the Rotate animations, for the callers that have no tick head.
-    fn player_phase(&mut self, world: &World, head: bool) {
+    fn player_phase(&mut self, world: &mut World, head: bool) {
         let input = self.input.consume_tick();
         if input.use_key || input.shoot || !input.weapon_slots.is_empty() {
             self.pending_actions.push_back(input.clone());
@@ -541,6 +555,44 @@ impl PlaySession {
         if head {
             self.rotations.update(world, TICK_DT);
         }
+        {
+            let scene = Scene {
+                world,
+                grid: Some(&self.grid),
+                movers: &self.movers,
+                doors: &self.doors,
+                runtime: &self.gameplay.state.movers,
+                terrain: self.terrain.as_ref().map(|t| t as _),
+                solver: &self.solver,
+                gravity: None,
+                zero_g: false,
+            };
+            self.portals.update_parented(&scene);
+            self.portals.release_player_from_closed_holes(
+                world,
+                &mut self.player,
+                &scene,
+                Some(&self.meshes),
+            );
+        }
+        // `_update_player`: the player's own path where no gravity volume
+        // pulls it (as always), else the framed one (`_update_in_gravity`).
+        let volumes = &self.gameplay.state.gravity;
+        let framed = (volumes.active && volumes.affects & AFFECTS_PLAYER != 0)
+            || gravity_frame::has_view_basis(&self.player);
+        let state = if !framed {
+            None
+        } else if !volumes.active {
+            Some(GravityState::WORLD)
+        } else {
+            let p = self.player.pos;
+            let at = [p.x as f64, p.y as f64, p.z as f64];
+            let (state, left, entered) = self.gameplay.state.gravity.player_gravity(&self.grid, at, TICK_DT);
+            if left.is_some() || entered.is_some() {
+                self.gameplay.gravity_player_outputs(parts!(self, world), left, entered);
+            }
+            Some(state)
+        };
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -552,19 +604,23 @@ impl PlaySession {
             gravity: None,
             zero_g: false,
         };
-        self.portals.update_parented(&scene);
-        let holes = self.portals.release_player_from_closed_holes(
-            world,
-            &mut self.player,
-            &scene,
-            Some(&self.meshes),
-        );
         let extras = fio_physics::Extras {
-            holes,
+            holes: self.portals.holes(),
             meshes: Some(&self.meshes),
+            frame: None,
         };
-        self.player
-            .update_with(TICK_DT, held.to_move(), &scene, &extras);
+        match state {
+            None => self.player.update_with(TICK_DT, held.to_move(), &scene, &extras),
+            Some(state) => gravity_frame::step_player_with(
+                &mut self.player,
+                &state,
+                TICK_DT,
+                -SV_GRAVITY,
+                held.to_move(),
+                &scene,
+                &extras,
+            ),
+        }
         self.ticks += 1;
         self.clock += TICK_DT;
     }
@@ -585,7 +641,7 @@ impl PlaySession {
         self.gameplay.head(parts!(self, world));
         self.rotations.update(world, TICK_DT);
         // The I/O system's delayed events, the logic timers, light fades.
-        let free = self.gameplay.timers(parts!(self, world));
+        let free = self.gameplay.timers(parts!(self, world), &self.grid);
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
@@ -820,6 +876,18 @@ impl PlaySession {
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
         let p = &self.player;
+        if gravity_frame::has_view_basis(p) {
+            let (eye, fwd, up) = gravity_frame::view_basis(p);
+            return Eye {
+                pos: [eye.x as f64, eye.y as f64, eye.z as f64],
+                angle: p.angle,
+                pitch: p.pitch,
+                basis: Some([
+                    [fwd.x as f64, fwd.y as f64, fwd.z as f64],
+                    [up.x as f64, up.y as f64, up.z as f64],
+                ]),
+            };
+        }
         let pos = [
             p.pos.x as f64,
             p.pos.y as f64 + p.view_height(),
@@ -829,6 +897,7 @@ impl PlaySession {
             pos,
             angle: p.angle,
             pitch: p.pitch,
+            basis: None,
         }
     }
 
@@ -847,7 +916,12 @@ impl PlaySession {
         let angle = now.angle - pending_mouse.0 * MOUSE_SENSITIVITY;
         let pitch =
             (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-        Eye { pos, angle, pitch }
+        // In a gravity frame the look turns about the frame's up.
+        let basis = now.basis.map(|_| {
+            let (_, f, u) = gravity_frame::view_basis_looking(&self.player, angle, pitch);
+            [[f.x as f64, f.y as f64, f.z as f64], [u.x as f64, u.y as f64, u.z as f64]]
+        });
+        Eye { pos, angle, pitch, basis }
     }
 
     /// The window the Zoom pose is fitted to and mouse motion is counted in
@@ -1113,6 +1187,7 @@ mod tests {
             pos: [0.0; 3],
             angle: 0.0,
             pitch: 0.0,
+            basis: None,
         };
         let d = e.dir();
         assert!((d[2] - 1.0).abs() < 1e-12 && d[0].abs() < 1e-12);

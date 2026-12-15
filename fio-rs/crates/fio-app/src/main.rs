@@ -175,6 +175,9 @@ pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
         pitch: e.pitch as f32,
         fov_y: PLAY_FOV,
         near: PLAY_NEAR,
+        view: e.basis.map(|[f, u]| {
+            [[f[0] as f32, f[1] as f32, f[2] as f32], [u[0] as f32, u[1] as f32, u[2] as f32]]
+        }),
     }
 }
 
@@ -906,6 +909,7 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
             pitch: 0.0,
             fov_y: FLY_FOV,
             near: FLY_NEAR,
+            view: None,
         },
         None => Camera {
             pos: [0.0, 150.0, 400.0],
@@ -913,6 +917,7 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
             pitch: (-20.0f32).to_radians(),
             fov_y: FLY_FOV,
             near: FLY_NEAR,
+            view: None,
         },
     };
     (cam, speed)
@@ -939,6 +944,7 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
         pitch: look[1].asin() as f32,
         fov_y: FLY_FOV,
         near: FLY_NEAR,
+        view: None,
     };
     (cam, (ext as f32 / 10.0).clamp(50.0, 2000.0))
 }
@@ -950,7 +956,7 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
 pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let scene = Scene::new();
     let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
-    let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR };
+    let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR, view: None };
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     App {
         ed,

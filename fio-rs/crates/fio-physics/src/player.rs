@@ -19,10 +19,15 @@
 //! `player/mesh_passes.rs`. Portal holes ([`Extras::holes`]) are cut out of
 //! every gather (`crate::portal_holes`).
 //!
+//! Inside a gravity volume the tick runs in the volume's frame
+//! ([`Extras::frame`], `update(..., frame=)`): the passes see turned copies
+//! of the colliders (`crate::gravity_frame`), water and terrain are not met,
+//! and the caller (`gravity_frame::step_player`) carries the player in and
+//! out.
+//!
 //! Not ported (deferred, see `STATUS.md`): Prop model meshes as proxies
 //! (carried/turning `is_mover` meshes), physics-body colliders (Soma's
-//! `player_colliders`), gravity frames (`engine.gravity_frame`), and the
-//! editor-preview `overridden` movers.
+//! `player_colliders`), and the editor-preview `overridden` movers.
 
 mod mesh_passes;
 mod portal_fit;
@@ -34,6 +39,7 @@ use fio_world::{Handle, World};
 
 use crate::classify;
 use crate::constants::*;
+use crate::gravity_frame::{FrameCache, GravityFrame, ShapeCache};
 use crate::grid::{collider_from_record, Collider, Shape, SpatialGrid};
 use crate::inputs::{MoverRuntime, Terrain};
 use crate::mesh::{MeshProxy, MeshWorld};
@@ -94,6 +100,8 @@ pub struct Extras<'a> {
     pub holes: &'a [PortalHole],
     /// The session's triangle-mesh proxies (solid curves).
     pub meshes: Option<&'a MeshWorld>,
+    /// The gravity frame the tick runs in (`frame=`; `None`: the world).
+    pub frame: Option<GravityFrame>,
 }
 
 /// `_Reach`: what the tick's mover broad phase covers.
@@ -182,6 +190,15 @@ pub struct Player {
     pub respawn_point: Option<[f64; 3]>,
     /// What the player meant to move at this tick, before collision.
     pub push_velocity: Vec3,
+    /// The gravity frame the player stands in (`None`: the world's).
+    pub gravity_frame: Option<GravityFrame>,
+    /// The up its view shows while it rolls round to a new one (`None`:
+    /// the frame's own).
+    pub view_up: Option<[f64; 3]>,
+    /// That roll: where it started and how far it has come (0..1).
+    pub gravity_roll: Option<([f64; 3], f64)>,
+    /// Turned copies of what the player collides with, per frame.
+    pub frame_cache: FrameCache,
 }
 
 /// The mover broad phase's room (`MOVER_ROOM`).
@@ -239,6 +256,10 @@ impl Player {
             kill_height: KILL_HEIGHT_DEFAULT,
             respawn_point: None,
             push_velocity: Vec3::ZERO,
+            gravity_frame: None,
+            view_up: None,
+            gravity_roll: None,
+            frame_cache: FrameCache::default(),
         }
     }
 
@@ -375,7 +396,7 @@ impl Player {
         out
     }
 
-    fn collider_of(scene: &Scene<'_>, h: Handle) -> Option<Collider> {
+    pub(crate) fn collider_of(scene: &Scene<'_>, h: Handle) -> Option<Collider> {
         if let Some(grid) = scene.grid {
             if let Some(row) = grid.row_of(h) {
                 return Some(grid.collider(row));
@@ -398,6 +419,7 @@ impl Player {
         moving: &[Collider],
         scene: &Scene<'_>,
         ex: &Extras<'_>,
+        cache: &mut ShapeCache,
     ) -> Gathered {
         let mut g = Gathered::default();
         let mut held: Vec<Handle> = Vec::new();
@@ -426,6 +448,11 @@ impl Player {
             );
             g.aabb = aabb;
             g.mesh = mesh;
+        }
+        if let Some(frame) = &ex.frame {
+            // In the gravity frame: copies of the world's colliders.
+            cache.localise(frame, &mut g.aabb);
+            cache.localise(frame, &mut g.mesh);
         }
         g
     }
@@ -525,8 +552,25 @@ impl Player {
         scene: &Scene<'_>,
         ex: &Extras<'_>,
     ) {
+        let mut cache = std::mem::take(&mut self.frame_cache);
+        self.update_in(delta, input, scene, ex, &mut cache);
+        self.frame_cache = cache;
+    }
+
+    fn update_in(
+        &mut self,
+        delta: f64,
+        input: MoveInput,
+        scene: &Scene<'_>,
+        ex: &Extras<'_>,
+        cache: &mut FrameCache,
+    ) {
+        let frame = ex.frame;
         self.settle_view(delta);
-        self.leave_void();
+        // Before anything queries the world with a position that is not one.
+        if frame.is_none() {
+            self.leave_void();
+        }
         let gravity = scene.gravity.unwrap_or(-SV_GRAVITY);
         self.gravity = gravity;
         self.mesh_support_snap_distance = py_max(0.25, gravity.abs() * delta * delta + 1e-3);
@@ -547,8 +591,11 @@ impl Player {
                         * delta
                         + 32.0;
                 let pad = v3(pad_x, pad_y, pad_z);
-                let lo = self.pos - self.half - pad;
-                let hi = self.pos + self.half + pad;
+                let mut lo = self.pos - self.half - pad;
+                let mut hi = self.pos + self.half + pad;
+                if let Some(f) = &frame {
+                    (lo, hi) = f.box_to_world(lo, hi);
+                }
                 if let Some(w) = ex.meshes {
                     w.potential(lo, hi, &mut model_ids);
                 }
@@ -578,10 +625,16 @@ impl Player {
                     .collect()
             }
         };
-        let models: Vec<&MeshProxy> = match ex.meshes {
-            Some(w) => model_ids.iter().map(|&i| &w.proxies[i as usize]).collect(),
-            None => Vec::new(),
+        if let (Some(f), Some(w)) = (&frame, ex.meshes) {
+            cache.prepare_models(f, w, &model_ids);
+        }
+        let (shape_cache, model_cache) = cache.split();
+        let models: Vec<&MeshProxy> = match (ex.meshes, &frame) {
+            (Some(w), None) => model_ids.iter().map(|&i| &w.proxies[i as usize]).collect(),
+            (Some(_), Some(f)) => model_ids.iter().filter_map(|&i| model_cache.model(f, i)).collect(),
+            (None, _) => Vec::new(),
         };
+        let shape_cache = std::cell::RefCell::new(shape_cache);
         let moving_handles = Self::canonical(scene.movers, scene.doors);
         let full_moving: Vec<Collider> = moving_handles
             .iter()
@@ -589,7 +642,7 @@ impl Player {
             .collect();
         let mut cover: Option<Reach> = None;
         let mut g =
-            if let (Some(grid), true) = (scene.grid, moving_handles.len() >= MOVER_NEAR_FROM) {
+            if let (Some(grid), true, true) = (scene.grid, moving_handles.len() >= MOVER_NEAR_FROM, frame.is_none()) {
                 match self.near_movers(grid, &moving_handles) {
                     Some((reach, near)) => {
                         cover = Some(reach);
@@ -598,20 +651,22 @@ impl Player {
                             .filter(|c| near.contains(&c.handle))
                             .cloned()
                             .collect();
-                        Self::gather(&colliders, &near_c, scene, ex)
+                        Self::gather(&colliders, &near_c, scene, ex, &mut shape_cache.borrow_mut())
                     }
-                    None => Self::gather(&colliders, &full_moving, scene, ex),
+                    None => Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut()),
                 }
             } else {
-                Self::gather(&colliders, &full_moving, scene, ex)
+                Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut())
             };
         let full = |cover: &mut Option<Reach>, g: &mut Gathered| {
             *cover = None;
-            *g = Self::gather(&colliders, &full_moving, scene, ex);
+            *g = Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut());
         };
 
         // --- water ---------------------------------------------------------
         let water: Vec<WaterView> = match scene.grid {
+            // Water is a world-down thing: not met in a turned frame.
+            _ if frame.is_some() => Vec::new(),
             Some(grid) => grid
                 .water()
                 .iter()
@@ -812,7 +867,7 @@ impl Player {
             }
         }
 
-        let terrain = scene.terrain;
+        let terrain = if frame.is_some() { None } else { scene.terrain };
         if self.resolve_mesh_capsule(
             &g.mesh,
             &models,
@@ -846,7 +901,9 @@ impl Player {
             };
         }
 
-        self.leave_void();
+        if frame.is_none() {
+            self.leave_void();
+        }
     }
 
     // ------------------------------------------------------------------

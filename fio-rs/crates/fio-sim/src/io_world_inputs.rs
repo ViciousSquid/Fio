@@ -6,16 +6,15 @@
 //! authored values back; a spawned thing is a session thing, taken out of
 //! the world again at Stop (`logic_session.add_session_thing`).
 //!
-//! Gravity volumes have no runtime in Play yet (nothing is pulled by them),
-//! so a gravity input acts as the runtime's would once its blend settles:
-//! the volume's settings are read from the brush, changed, fired on
-//! (OnEnabled / OnDisabled / OnGravityChanged) and written back.
+//! A gravity input goes to the session's live volumes
+//! (`fio_physics::gravity_volumes`): they blend, answer what to fire, and
+//! their state is written back onto the brush through the write log.
 
 use std::fmt;
 
 use fio_ai::rng::PyRandom;
 use fio_entities::{EntityContext, EntityEnv, RandomIds, Registry};
-use fio_geometry::gravity::{self, MAX_BLEND_TIME, MAX_STRENGTH};
+use fio_physics::gravity_volumes::InputOutcome;
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::{IoHost, IoManager};
@@ -197,101 +196,43 @@ impl Host<'_> {
         }
     }
 
-    /// `GravityVolumes.handle_input(brush, name, param)`.
+    /// The gravity input handler (`editor/io_handlers.py` `_gravity_input`):
+    /// the live volume takes it (`GravityVolumes.handle_input`: it blends,
+    /// fires and keeps the setting on the brush); a brush with no live
+    /// volume keeps the setting alone (`_edit_brush`).
     pub(crate) fn gravity_input(&mut self, io: &mut IoManager, target: EntityRef, input: &str, param: &str) {
         let Some(h) = self.index.brush_handle(target) else { return };
-        let Some(rec) = self.world.brushes.record(h) else { return };
-        let key = input.trim().to_lowercase();
-        let o = ObjectRef::Brush(h);
-        if !rec.get("is_gravity_volume").is_some_and(Value::truthy) {
-            // `_edit_brush`: not a volume, the setting is kept on the brush.
-            let rec = rec.clone();
-            let write: Option<(&str, Value)> = match key.as_str() {
-                "enable" => Some(("gravity_enabled", Value::Bool(true))),
-                "disable" => Some(("gravity_enabled", Value::Bool(false))),
-                "toggle" => Some(("gravity_enabled", Value::Bool(!gravity::flag(rec.get("gravity_enabled"), true)))),
-                "setgravity" => gravity::parse_direction(Some(&Value::Str(param.into())))
-                    .map(|d| ("gravity_direction", Value::Str(gravity::direction_name(d).into()))),
-                "flipgravity" => {
-                    let d = gravity::parse_direction(Some(rec.get("gravity_direction").unwrap_or(&Value::Str("down".into()))))
-                        .unwrap_or([0.0, -1.0, 0.0]);
-                    Some(("gravity_direction", Value::Str(gravity::direction_name([-d[0], -d[1], -d[2]]).into())))
+        let rec = self.world.brushes.record(h);
+        match self.state.gravity.handle_input(h, input, param, rec) {
+            InputOutcome::EditBrush(Some((k, v))) => self.edit_object(ObjectRef::Brush(h), |p| {
+                p.insert(k, v);
+            }),
+            InputOutcome::EditBrush(None) | InputOutcome::Unknown => self.state.unported_inputs += 1,
+            InputOutcome::Ignored => {}
+            InputOutcome::Taken { fire } => {
+                // Python fires inside the input, then `write_back()`.
+                if let Some((output, value)) = fire {
+                    io.fire_output(self, target, output, value, None);
                 }
-                "setstrength" => Some((
-                    "gravity_strength",
-                    Value::Float(gravity::finite(Some(&Value::Str(param.into())), 1.0, 0.0, MAX_STRENGTH)),
-                )),
-                "setblendtime" => Some((
-                    "gravity_blend_time",
-                    Value::Float(gravity::finite(Some(&Value::Str(param.into())), 0.5, 0.0, MAX_BLEND_TIME)),
-                )),
-                _ => {
-                    self.state.unported_inputs += 1;
-                    None
+                if let Some(keys) = self.state.gravity.write_back(h) {
+                    self.edit_object(ObjectRef::Brush(h), |p| {
+                        for (k, v) in keys {
+                            p.insert(k, v);
+                        }
+                    });
                 }
-            };
-            if let Some((k, v)) = write {
-                self.edit_object(o, |p| {
-                    p.insert(k, v);
-                });
-            }
-            return;
-        }
-        // The volume as `Volume.__init__` reads it, settled.
-        let mut enabled = gravity::flag(rec.get("gravity_enabled"), true);
-        let mut down = gravity::parse_direction(Some(rec.get("gravity_direction").unwrap_or(&Value::Str("down".into()))))
-            .unwrap_or([0.0, -1.0, 0.0]);
-        let mut strength = gravity::finite(rec.get("gravity_strength"), 1.0, 0.0, MAX_STRENGTH);
-        let mut blend = gravity::finite(rec.get("gravity_blend_time"), 0.5, 0.0, MAX_BLEND_TIME);
-        let mut fire: Option<(&str, Option<&'static str>)> = None;
-        let key = if key == "toggle" { if enabled { "disable".into() } else { "enable".into() } } else { key };
-        match key.as_str() {
-            "enable" => {
-                if !enabled {
-                    enabled = true;
-                    fire = Some(("OnEnabled", None));
-                }
-            }
-            "disable" => {
-                if enabled {
-                    enabled = false;
-                    fire = Some(("OnDisabled", None));
-                }
-            }
-            "setgravity" => {
-                let Some(d) = gravity::parse_direction(Some(&Value::Str(param.into()))) else { return };
-                if d != down {
-                    down = d;
-                    fire = Some(("OnGravityChanged", Some(gravity::direction_name(d))));
-                }
-            }
-            "flipgravity" => {
-                down = [-down[0], -down[1], -down[2]];
-                fire = Some(("OnGravityChanged", Some(gravity::direction_name(down))));
-            }
-            "setstrength" => {
-                let s = if param.trim().is_empty() { Value::Float(1.0) } else { Value::Str(param.into()) };
-                let s = gravity::finite(Some(&s), strength, 0.0, MAX_STRENGTH);
-                if s != strength {
-                    strength = s;
-                    fire = Some(("OnGravityChanged", Some(gravity::direction_name(down))));
-                }
-            }
-            "setblendtime" => blend = gravity::finite(Some(&Value::Str(param.into())), blend, 0.0, MAX_BLEND_TIME),
-            _ => {
-                self.state.unported_inputs += 1;
-                return;
             }
         }
-        // `Volume.write_back()`.
-        self.edit_object(o, |p| {
-            p.insert("gravity_enabled", Value::Bool(enabled));
-            p.insert("gravity_direction", Value::Str(gravity::direction_name(down).into()));
-            p.insert("gravity_strength", Value::Float(strength));
-            p.insert("gravity_blend_time", Value::Float(blend));
-        });
-        if let Some((output, value)) = fire {
-            io.fire_output(self, target, output, value, None);
+    }
+
+    /// The primary player went out of `left` and into `entered` this tick
+    /// (`player_gravity`'s OnPlayerLeave, then OnPlayerEnter).
+    pub(crate) fn gravity_player_outputs(&mut self, io: &mut IoManager, left: Option<Handle>, entered: Option<Handle>) {
+        for (h, output) in [(left, "OnPlayerLeave"), (entered, "OnPlayerEnter")] {
+            if let Some(h) = h {
+                let e = self.brush_ref(h);
+                io.fire_output(self, e, output, None, None);
+            }
         }
     }
 
@@ -488,6 +429,77 @@ mod tests {
         assert_eq!(z.get("gravity_enabled"), Some(&Value::Bool(false)));
         s.stop(&mut w);
         assert_eq!(w.to_level(), authored);
+    }
+
+    /// The player start's `OnPlayerSpawn` wired to the zone's `input`.
+    fn spawn_wired(input: &str, parameter: &str) -> String {
+        format!(
+            r#"{{"type":"playerstart","pos":[0,2,-40],"properties":{{"name":"PlayerStart","primary":true,"angle":0}},"io_connections":[{{"output":"OnPlayerSpawn","target":"zone","input":"{input}","parameter":"{parameter}","delay":0.0,"fire_once":false}}]}}"#
+        )
+    }
+
+    fn world_spawn(brushes: &[&str], start: &str) -> World {
+        let mut b = vec![FLOOR, GATE];
+        b.extend_from_slice(brushes);
+        let text = format!(r#"{{"version":5,"brushes":[{}],"things":[{start}]}}"#, b.join(","));
+        World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_spawn_disable_runs_the_live_input_and_fires_on_disabled() {
+        // test_gravity_session.py: spawn I/O finds the volumes playing.
+        let zone = format!(
+            r#"{{"name":"zone","pos":[0,250,0],"size":[1000,500,1000],"is_gravity_volume":true,"gravity_direction":"down","gravity_blend_time":0.0,{}}}"#,
+            opens_gate("OnDisabled")
+        );
+        let mut w = world_spawn(&[&zone], &spawn_wired("Disable", ""));
+        let authored = w.to_level();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert!(gate_moved(&s), "OnDisabled fired at spawn");
+        assert!(!s.gameplay.state.gravity.volumes[0].enabled);
+        step(&mut s, &mut w);
+        assert!(s.player.gravity_frame.is_none(), "a disabled volume does not pull");
+        // And Stop puts back what the designer authored.
+        s.stop(&mut w);
+        assert_eq!(w.to_level(), authored);
+    }
+
+    #[test]
+    fn a_spawn_set_gravity_blends_and_fires_on_gravity_changed() {
+        let zone = format!(
+            r#"{{"name":"zone","pos":[0,250,0],"size":[1000,500,1000],"is_gravity_volume":true,"gravity_direction":"down","gravity_blend_time":0.5,{}}}"#,
+            opens_gate("OnGravityChanged")
+        );
+        let mut w = world_spawn(&[&zone], &spawn_wired("SetGravity", "up"));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert!(gate_moved(&s), "OnGravityChanged fired at spawn");
+        let v = &s.gameplay.state.gravity.volumes[0];
+        assert!(v.blending() && v.down == [0.0, -1.0, 0.0]);
+        for _ in 0..40 {
+            step(&mut s, &mut w);
+        }
+        let v = &s.gameplay.state.gravity.volumes[0];
+        assert!(v.down == [0.0, 1.0, 0.0] && !v.blending());
+        // The player, standing in it, now stands on the ceiling.
+        assert_eq!(s.player.gravity_frame.map(|f| f.down), Some([0.0, 1.0, 0.0]));
+        // Its eye hangs below its feet and the view is drawn by its basis.
+        let eye = s.eye_now();
+        assert!(eye.basis.is_some() && eye.pos[1] < s.player.pos.y as f64);
+        assert_eq!(s.render_eye().basis.is_some(), true);
+    }
+
+    #[test]
+    fn a_map_without_volumes_keeps_the_worlds_path() {
+        let mut w = world(&[], &[]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let version = s.gameplay.state.gravity.version;
+        for _ in 0..30 {
+            step(&mut s, &mut w);
+        }
+        let g = &s.gameplay.state.gravity;
+        assert!(g.volumes.is_empty() && !g.active, "nothing to ask");
+        assert_eq!(g.version, version, "and nothing re-read per tick");
+        assert!(s.player.gravity_frame.is_none() && s.player.view_up.is_none());
     }
 
     #[test]

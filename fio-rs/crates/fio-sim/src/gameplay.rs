@@ -123,7 +123,7 @@ impl Gameplay {
 
     /// `io_manager.update`, `update_logic_timers`, `update_light_fades`.
     /// Returns whether the level-complete screen leaves the player free.
-    pub fn timers(&mut self, parts: Parts<'_>) -> bool {
+    pub fn timers(&mut self, parts: Parts<'_>, grid: &fio_physics::SpatialGrid) -> bool {
         let Gameplay {
             io,
             state,
@@ -132,11 +132,23 @@ impl Gameplay {
         } = self;
         let mut host = Host::new(parts, state);
         io.update(&mut host, TICK_DT);
+        // Gravity volumes' blends, after the I/O that changes them and
+        // before anything that falls (one compare on a map without volumes).
+        host.state.gravity.update(TICK_DT, grid, host.world, host.solver);
         io.update_logic_timers(&mut host, timer_things, TICK_DT);
         io.update_light_fades(&mut host, TICK_DT);
         host.flush();
         host.sync_movers();
         host.state.interaction.level_complete_ui.is_none()
+    }
+
+    /// The gravity volumes' player outputs (`player_gravity`): OnPlayerLeave
+    /// on the volume the player went out of, then OnPlayerEnter.
+    pub fn gravity_player_outputs(&mut self, parts: Parts<'_>, left: Option<Handle>, entered: Option<Handle>) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        host.gravity_player_outputs(io, left, entered);
+        host.flush();
     }
 
     /// `interaction_runtime.handle(use_key)`, after the player has moved.

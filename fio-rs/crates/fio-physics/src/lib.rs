@@ -37,6 +37,8 @@
 pub mod brush_body;
 pub mod classify;
 pub mod constants;
+pub mod gravity_frame;
+pub mod gravity_volumes;
 pub mod grid;
 pub mod inputs;
 pub mod mesh;
@@ -49,6 +51,8 @@ pub mod setting;
 pub mod soma;
 pub mod travel;
 
+pub use gravity_frame::{frame_for, GravityFrame};
+pub use gravity_volumes::{GravityState, GravityVolumes};
 pub use grid::{Collider, GridOptions, Shape, SpatialGrid};
 pub use inputs::{FlatTerrain, MoverRuntime, RuntimeTable, Still, Terrain};
 pub use mesh::{MeshProxy, MeshWorld};

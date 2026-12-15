@@ -15,8 +15,7 @@ fio-sim = { path = "../fio-sim" }
 fio-editor = { path = "../fio-editor" }
 
 [dev-dependencies]
-fio-geometry = { path = "../fio-geometry" }
 fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
-# The Solve brush solver, to file test brushes in a grid (rigid_solver).
+# Brush solving, to file test brushes in a grid (rigid_world, rigid_solver).
 fio-geometry = { path = "../fio-geometry" }
