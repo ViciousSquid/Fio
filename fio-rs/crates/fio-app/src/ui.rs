@@ -891,7 +891,9 @@ impl App {
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
         let label = if playing {
-            "Play  (click to look · Esc frees the mouse · F5 stops)"
+            "Play  (Esc: pause menu · F5 stops)"
+        } else if self.looking() {
+            "3D  (looking: WASD, Space, C · Shift runs · Z or Esc ends)"
         } else {
             "3D"
         };
@@ -906,43 +908,20 @@ impl App {
                     Color32::from_gray(220),
                 );
             }
-            if resp.clicked() {
+            if self.pause.is_none() && resp.clicked() {
+                // The mouse was freed (focus went elsewhere): take it back.
                 self.want_grab = true;
             }
+            self.pause_overlay(ui, rect);
             return;
         }
-        self.ui.flying = false;
-        if resp.dragged_by(PointerButton::Secondary) {
-            let d = resp.drag_delta();
-            self.cam.yaw += d.x * 0.005;
-            self.cam.pitch = (self.cam.pitch - d.y * 0.005).clamp(-1.55, 1.55);
-            let (f, s, _) = self.cam.basis();
-            let dt = self.ui.dt;
-            let speed = self.fly_speed
-                * if ui.input(|i| i.modifiers.shift) {
-                    3.0
-                } else {
-                    1.0
-                };
-            let keys = ui
-                .input(|i| [Key::W, Key::S, Key::A, Key::D, Key::E, Key::Q].map(|k| i.key_down(k)));
-            let dirs = [
-                f,
-                f.map(|v| -v),
-                s.map(|v| -v),
-                s,
-                [0.0, 1.0, 0.0],
-                [0.0, -1.0, 0.0],
-            ];
-            for (down, d) in keys.iter().zip(dirs) {
-                if *down {
-                    for k in 0..3 {
-                        self.cam.pos[k] += d[k] * speed * dt;
-                    }
-                    self.ui.flying = true;
-                }
-            }
+        // A right drag in the view looks about while the button is held
+        // (`_editor_right_mouse_held`); WASD, Space and C then move.
+        if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look {
+            self.rmb_look = true;
+            self.sync_look();
         }
+        self.ui.flying = self.looking();
         if resp.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {

@@ -1772,7 +1772,7 @@ impl Gfx {
     }
 
     /// Read view target `slot` back (RGBA8).
-    fn read_target(&self, slot: usize) -> Option<Capture> {
+    pub(crate) fn read_target(&self, slot: usize) -> Option<Capture> {
         let t = self.targets[slot].as_ref()?;
         let [w, h] = t.size;
         let bpr = (w * 4 + 255) / 256 * 256;

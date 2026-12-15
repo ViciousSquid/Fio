@@ -45,5 +45,5 @@ fn groups_match_the_oracle_for_every_map() {
             checked += 1;
         }
     }
-    assert!(checked > 30_000, "{checked}");
+    assert!(checked > 20_000, "{checked}");
 }

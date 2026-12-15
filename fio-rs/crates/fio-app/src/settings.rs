@@ -59,6 +59,8 @@ pub struct Settings {
     /// `[Renderer] renderer` (`hd_graphics.renderer_from`): the renderer the
     /// 3D view draws with.
     pub renderer: crate::renderers::Renderer,
+    /// `[Controls] invert_mouse`: Play's mouse look turns up for down.
+    pub invert_mouse: bool,
 }
 
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
@@ -231,7 +233,54 @@ impl Settings {
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             anisotropy: read_anisotropy(&text),
             renderer: crate::renderers::from_settings(&text),
+            invert_mouse: get_ini(&text, "Controls", "invert_mouse")
+                .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
         }
+    }
+
+    /// The pause menu's window modes (`KIOSK_WINDOW_MODES`).
+    pub const KIOSK_WINDOW_MODES: [&'static str; 3] = ["Fullscreen", "Borderless", "Windowed"];
+
+    fn read_text(&self) -> String {
+        std::fs::read_to_string(&self.path).unwrap_or_default()
+    }
+
+    /// Write `[section] key = value`, keeping the rest of the file.
+    pub fn save_key(&self, section: &str, key: &str, value: &str) -> std::io::Result<()> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let out = set_ini(&text, section, key, value);
+        if out == text {
+            return Ok(());
+        }
+        let tmp = self.path.with_extension("ini.tmp");
+        std::fs::write(&tmp, &out)?;
+        std::fs::rename(&tmp, &self.path)
+    }
+
+    /// `_audio_volume`: `[Audio] key`, 0-100 (100 when missing or bad).
+    pub fn audio_volume(&self, key: &str) -> i32 {
+        get_ini(&self.read_text(), "Audio", key)
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(100)
+            .clamp(0, 100)
+    }
+
+    /// `_set_audio_volume`.
+    pub fn set_audio_volume(&self, key: &str, percent: i32) -> std::io::Result<()> {
+        self.save_key("Audio", key, &percent.clamp(0, 100).to_string())
+    }
+
+    /// `kiosk_window_mode`: `[Kiosk] window_mode`, Fullscreen when unknown.
+    pub fn kiosk_window_mode(&self) -> &'static str {
+        let v = get_ini(&self.read_text(), "Kiosk", "window_mode").unwrap_or_default();
+        Self::KIOSK_WINDOW_MODES
+            .into_iter()
+            .find(|m| *m == v.trim())
+            .unwrap_or("Fullscreen")
     }
 
     /// The bottom bar's Renderer box (`set_renderer_from_bar`): save `r` as

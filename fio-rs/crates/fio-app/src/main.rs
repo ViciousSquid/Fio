@@ -9,9 +9,10 @@
 //! toggle); Brush tool (2) draws boxes. Right-click a 2D view to add an
 //! entity. Ctrl+Z/Y undo/redo, Ctrl+C/V copy/paste, Shift+Space clone,
 //! Delete, arrows nudge (in the hovered 2D view), [ ] grid, Ctrl+S save.
-//! 3D view: right-drag to look, WASD (with right button) to fly, wheel to
-//! dolly, click to select. F5: Play / Stop (Play: WASD, mouse, Space, C,
-//! Shift; Esc releases the mouse).
+//! 3D view: Z (or a right drag) looks about with the mouse, WASD, Space and
+//! C move (Shift runs), Z or Esc ends it; wheel to dolly, click to select.
+//! F5: Play / Stop (Play takes the mouse: WASD, mouse, Space, C, Shift; Esc
+//! opens the pause menu).
 //!
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
@@ -24,6 +25,7 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod gfx;
+mod play_ui;
 mod qt;
 mod settings_ui;
 mod ui;
@@ -40,7 +42,7 @@ use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{CursorGrabMode, Theme, Window, WindowId};
 
 /// Classic Play's vertical field of view and near plane
@@ -76,6 +78,16 @@ pub(crate) struct App {
     keys: HashSet<KeyCode>,
     grabbed: bool,
     pub(crate) want_grab: bool,
+    /// Play's pause menu (Esc), open while `Some`; the world waits.
+    pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
+    pub(crate) pause_fx: play_ui::PauseFx,
+    /// Editor mouse look: latched by Z, or while the right button is held
+    /// after a drag began in the 3D view.
+    pub(crate) freelook: bool,
+    pub(crate) rmb_look: bool,
+    /// Raw mouse motion has arrived (else the cursor is re-centred to look).
+    raw_motion: bool,
+    mods: ModifiersState,
     last: Instant,
     window: Option<Arc<Window>>,
     pub(crate) gfx: Option<Gfx>,
@@ -115,6 +127,64 @@ impl App {
         }
     }
 
+    pub(crate) fn request_redraw(&self) {
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    /// Editor mouse look is on (Z's latch or a held right button).
+    pub(crate) fn looking(&self) -> bool {
+        !self.playing() && (self.freelook || self.rmb_look)
+    }
+
+    /// `_sync_editor_mouselook`: the mouse is taken while the look is on.
+    pub(crate) fn sync_look(&mut self) {
+        let on = self.looking();
+        if on != self.grabbed {
+            self.grab(on);
+            if !on {
+                self.keys.clear();
+            }
+        }
+        self.request_redraw();
+    }
+
+    /// `set_editor_freelook` (Z).
+    pub(crate) fn set_freelook(&mut self, on: bool) {
+        if self.playing() {
+            return;
+        }
+        self.freelook = on;
+        self.sync_look();
+    }
+
+    /// `stop_editor_mouselook` (Esc, focus lost).
+    pub(crate) fn stop_look(&mut self) {
+        self.freelook = false;
+        self.rmb_look = false;
+        self.sync_look();
+    }
+
+    /// A mouse move while the mouse is taken: Play's look, or the editor's.
+    fn look_delta(&mut self, dx: f64, mut dy: f64) {
+        if !self.grabbed || self.window.as_ref().is_some_and(|w| !w.has_focus()) {
+            return;
+        }
+        // [Controls] invert_mouse: forward looks down (Play and editor look).
+        if self.ui.settings.invert_mouse {
+            dy = -dy;
+        }
+        if let Some(s) = self.session.as_mut() {
+            if self.pause.is_none() {
+                s.add_mouse(dx, dy);
+            }
+        } else if self.looking() {
+            self.editor_look_turn(dx, dy);
+            self.request_redraw();
+        }
+    }
+
     fn held(&self) -> Held {
         let k = |c| self.keys.contains(&c);
         Held {
@@ -136,18 +206,23 @@ impl App {
     pub(crate) fn toggle_play(&mut self) {
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
+            self.drop_pause();
             self.grab(false);
             self.ed.prune_selection();
             self.ui.status = "Play stopped: the world is back as authored".into();
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
+            self.freelook = false;
+            self.rmb_look = false;
             self.session = PlaySession::start(&mut self.ed.world);
             self.ui.status = match &self.session {
-                Some(s) => format!("Playing from PlayerStart {:?} (click the view to look; Esc frees the mouse; F5 stops)", s.start.pos),
+                Some(s) => format!("Playing from PlayerStart {:?} (Esc: pause menu; F5 stops)", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
             };
             self.keys.clear();
+            // As Python, Play takes the mouse at once for looking.
+            self.want_grab = self.session.is_some();
         }
     }
 
@@ -242,7 +317,11 @@ impl App {
         self.last = now;
         self.ui.frame_ms = elapsed * 1000.0;
         let held = self.held();
-        if let Some(s) = self.session.as_mut() {
+        if self.looking() {
+            self.editor_look_move(elapsed.min(0.1) as f32);
+        }
+        // The pause menu stops the world (and banks none of its time).
+        if let Some(s) = self.session.as_mut().filter(|_| self.pause.is_none()) {
             // --frames runs advance one tick per frame so the scripted
             // result does not depend on the GPU's pace.
             let dt = if self.opts.max_frames.is_some() {
@@ -330,6 +409,8 @@ impl App {
             return;
         }
         let again = self.playing()
+            || self.looking()
+            || self.pause_fx.fading()
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || full
@@ -373,12 +454,8 @@ impl ApplicationHandler for App {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta: (dx, dy) } = ev {
-            if !self.grabbed || self.window.as_ref().is_some_and(|w| !w.has_focus()) {
-                return;
-            }
-            if let Some(s) = self.session.as_mut() {
-                s.add_mouse(dx, dy);
-            }
+            self.raw_motion = true;
+            self.look_delta(dx, dy);
         }
     }
 
@@ -386,9 +463,49 @@ impl ApplicationHandler for App {
         let Some(window) = self.window.clone() else {
             return;
         };
-        // While Play has the mouse, the game gets the input, not egui.
-        let to_game = self.playing() && self.grabbed;
-        if !to_game {
+        // Keys the app takes before egui: Play's Esc and pause-menu keys,
+        // Z (editor look) and Esc ending it.
+        if let WindowEvent::KeyboardInput { event, .. } = &ev {
+            if let PhysicalKey::Code(k) = event.physical_key {
+                if event.state == ElementState::Pressed && self.app_key(k, event.repeat) {
+                    window.request_redraw();
+                    return;
+                }
+            }
+        }
+        if let WindowEvent::ModifiersChanged(m) = &ev {
+            self.mods = m.state();
+        }
+        // While the mouse is taken for looking, the game (or the editor's
+        // look) gets the input, not egui: no hover, clicks or keys reach
+        // the panels under the hidden cursor. A button's release always
+        // does (egui saw its press), and in the editor's look so does a key
+        // that does not drive the camera (Ctrl+S still saves).
+        let play_look = self.playing() && self.grabbed && self.pause.is_none();
+        let edit_look = self.looking();
+        let to_egui = match &ev {
+            WindowEvent::MouseInput { state: ElementState::Released, .. } => true,
+            WindowEvent::KeyboardInput { event, .. } => {
+                let drive = matches!(event.physical_key, PhysicalKey::Code(k) if play_ui::drive_key(k))
+                    && (self.mods.is_empty() || self.mods == ModifiersState::SHIFT);
+                if self.pause.is_some() {
+                    // Every key is the menu's while it is open.
+                    event.state == ElementState::Released
+                } else if play_look {
+                    false
+                } else if edit_look {
+                    !drive
+                } else {
+                    true
+                }
+            }
+            WindowEvent::CursorMoved { .. }
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Ime(_) => !(play_look || edit_look),
+            _ => true,
+        };
+        if to_egui {
             if let Some(st) = self.egui_state.as_mut() {
                 let r = st.on_window_event(&window, &ev);
                 if r.repaint {
@@ -410,20 +527,47 @@ impl ApplicationHandler for App {
                 window.request_redraw();
             }
             WindowEvent::Focused(false) => {
+                // Released on any focus loss; Play takes it back on return.
                 self.keys.clear();
-                self.grab(false);
+                if self.looking() {
+                    self.stop_look();
+                } else {
+                    self.grab(false);
+                }
+            }
+            WindowEvent::Focused(true) => {
+                if self.playing() && self.pause.is_none() {
+                    self.want_grab = true;
+                    window.request_redraw();
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button: winit::event::MouseButton::Right, .. } => {
+                if self.rmb_look {
+                    self.rmb_look = false;
+                    self.sync_look();
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // No raw motion on this platform: look by re-centring the
+                // cursor (as Python's polling does) while the mouse is taken.
+                if !self.raw_motion && self.grabbed && (play_look || edit_look) {
+                    let size = window.inner_size();
+                    let c = winit::dpi::PhysicalPosition::new(size.width as f64 / 2.0, size.height as f64 / 2.0);
+                    let (dx, dy) = (position.x - c.x, position.y - c.y);
+                    if dx != 0.0 || dy != 0.0 {
+                        let _ = window.set_cursor_position(c);
+                        self.look_delta(dx, dy);
+                    }
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
-                        if to_game {
-                            match k {
-                                KeyCode::Escape => self.grab(false),
-                                KeyCode::F5 if !event.repeat => self.toggle_play(),
-                                _ => {}
-                            }
+                        if play_look && k == KeyCode::F5 && !event.repeat {
+                            self.toggle_play();
+                        } else if play_look || edit_look {
+                            self.keys.insert(k);
                         }
-                        self.keys.insert(k);
                     } else {
                         self.keys.remove(&k);
                     }
@@ -432,6 +576,30 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => self.redraw(el),
             _ => {}
         }
+    }
+}
+
+impl App {
+    /// A key press the app handles before egui; true when it was used.
+    fn app_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        if self.playing() {
+            return self.pause_key(k, repeat);
+        }
+        if self.looking() && k == KeyCode::Escape {
+            self.stop_look();
+            return true;
+        }
+        // Z (no modifiers) latches editor mouse look on or off, unless a
+        // text field has the keyboard.
+        if k == KeyCode::KeyZ && self.mods.is_empty() {
+            if self.looking() || !self.egui_ctx.egui_wants_keyboard_input() {
+                if !repeat {
+                    self.set_freelook(!self.freelook);
+                }
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -615,6 +783,12 @@ fn main() {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        pause: None,
+        pause_fx: Default::default(),
+        freelook: false,
+        rmb_look: false,
+        raw_motion: false,
+        mods: ModifiersState::empty(),
         last: Instant::now(),
         window: None,
         gfx: None,

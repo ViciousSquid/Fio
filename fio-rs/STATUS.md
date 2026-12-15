@@ -7,8 +7,8 @@ including parity evidence against the Python reference.
 |---|---|---|
 | `fio-json` | done | 13 tests; corpus: all 38 shipped maps (20 MB) parse and re-serialise byte-identically |
 | `fio-math` | foundation | 4 unit tests; grows as consumers need |
-| `fio-world` | in progress (lead) | `spatial` (cell convention, `CellIndex`, `cells_within` both paths vs brute force), `journal` (change tracking with overflow), `slots` (generational handles over packed rows), `store`/`world` (authored records + hot SoA columns, id index, single write path): 17 tests; every shipped map loads into `World` and re-exports to an identical document; `load::load_map` runs the full editor pipeline (format validation/migration → geometry load steps → entity classes → canonical document) and all 38 maps are a load→save fixed point. Not yet: play overlays, render/entity table publication |
-| `fio-format` | done (document layer) | 94 tests: validation (exact Python messages), `.fiopak` ZIP reader/writer (own ZIP + CRC32, `miniz_oxide` for deflate; all 14 shipped archives read with valid CRCs), `Level`, load/save key order, mass migration, id dedupe, `.fiosave` schema, atomic writer. All 38 maps validate and round-trip. Deferred: geometry migrations (hook `BrushMigrator`), savegame capture/restore, package asset discovery, bzip2/LZMA members |
+| `fio-world` | in progress (lead) | `spatial` (cell convention, `CellIndex`, `cells_within` both paths vs brute force), `journal` (change tracking with overflow), `slots` (generational handles over packed rows), `store`/`world` (authored records + hot SoA columns, id index, single write path): 17 tests; every shipped map loads into `World` and re-exports to an identical document; `load::load_map` runs the full editor pipeline (format validation/migration → geometry load steps → entity classes → canonical document) and all 37 maps are a load→save fixed point. Not yet: play overlays, render/entity table publication |
+| `fio-format` | done (document layer) | 94 tests: validation (exact Python messages), `.fiopak` ZIP reader/writer (own ZIP + CRC32, `miniz_oxide` for deflate; all 14 shipped archives read with valid CRCs), `Level`, load/save key order, mass migration, id dedupe, `.fiosave` schema, atomic writer. All 37 maps validate and round-trip. Deferred: geometry migrations (hook `BrushMigrator`), savegame capture/restore, package asset discovery, bzip2/LZMA members |
 | `fio-entities` | done (load/save) | 39 tests: 24 core entity classes + shipped plugin classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
@@ -236,7 +236,7 @@ without embedding a developer machine's absolute checkout path.
   behind a filtered one is still found); the selection is kept, as in
   Python. Edit only: Play shows everything. Oracle fixture
   `diff/fixtures/filters/groups.json`: the group of every brush and thing
-  in all 38 maps (30k+ objects) matches Python's. Not yet: the Terrain
+  in all 37 maps (25k+ objects) matches Python's. Not yet: the Terrain
   group (no terrain in the editor yet), visgroups and the cordon.
   Two filters are the native editor's own (asked for by the owner), after
   World brushes. **Tool brushes**: would-be world brushes with clip,
@@ -363,6 +363,32 @@ without embedding a developer machine's absolute checkout path.
   editor and writes `~/.local/share/Fio/settings.ini`, nothing in the
   install. Not yet: saving a map shipped inside the install (Python offers
   `Documents/Fio/maps`).
+* Play input and the pause menu (`pause_menu.rs` ports
+  `engine/pause_menu.py`; `play_ui.rs` ports `view_pause.py` and
+  `pause_menu_window.py`): F5 takes the mouse at once (raw motion; without
+  it, the cursor is re-centred as Python's poll), `[Controls] invert_mouse`
+  honoured; focus loss frees it, focus back takes it again. Esc opens the
+  menu: the world waits (no time banked), the mouse is freed, the frame on
+  screen becomes the backdrop (read back once, 16x block means, smoothed
+  to a quarter, drawn stretched; fades 1 s in and out, dimmed 110/170).
+  Python's pages (Paused / Save Game / Load Game / Options / Video), keys
+  (Up/W, Down/S, Left/A, Right/D, Enter/Space/E, Esc back or close),
+  mouse (hover selects, click runs, press and drag on a slider), window
+  (title bar drags, arrow collapses, [X] resumes, position kept) and
+  metrics/colours. Exit to Editor stops Play; a dead player's Esc leaves
+  Play. Sliders write `[Audio]`, Video writes `[Kiosk] window_mode`. Save
+  and Load slots are shown disabled with a notice: no session
+  capture/restore yet. Checked under Xvfb with xdotool (look without a
+  click, menu, Options, sliders, Esc back/close/reopen, Exit).
+* Editor mouse look (`set_editor_freelook`, `LogicEditor`): Z latches it
+  (no modifiers, not on auto-repeat, not while a text field has the
+  keyboard), a right drag in the 3D view holds it until release; Esc or Z
+  ends it. 0.15 deg a pixel (pitch within 89 deg), W/S along the ground,
+  A/D across, Space up, C down, 300 units/s, Shift x2.5. While it is on,
+  the drive keys (alone or with Shift) never reach egui shortcuts; other
+  keys still do. (The old right-drag used 0.005 rad/px, E/Q and the map's
+  fly speed.) Checked with xdotool. The wheel still dollies; Python's
+  changes the FOV.
 * Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
   HD_High. The bottom bar's Renderer box (Python's tooltip) and F11 (the
   next one; presses within 0.5 s ignored) switch the 3D view at once and
