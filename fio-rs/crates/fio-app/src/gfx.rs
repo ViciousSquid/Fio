@@ -393,6 +393,9 @@ struct GpuPool {
     buf: wgpu::Buffer,
     len: u32,
     usage: wgpu::BufferUsages,
+    /// The element ranges the last sync wrote (the whole pool on a full
+    /// upload).
+    changed: Vec<std::ops::Range<usize>>,
 }
 
 impl GpuPool {
@@ -401,6 +404,7 @@ impl GpuPool {
             buf: buffer(device, 4, usage),
             len: 0,
             usage,
+            changed: Vec::new(),
         }
     }
 
@@ -414,6 +418,7 @@ impl GpuPool {
         pool: &mut Pool<T>,
     ) -> usize {
         let elem = std::mem::size_of::<T>();
+        self.changed.clear();
         let ups = pool.take_uploads();
         if ups == Uploads::None {
             return 0;
@@ -430,6 +435,7 @@ impl GpuPool {
             if !all.is_empty() {
                 queue.write_buffer(&self.buf, 0, all);
             }
+            self.changed.push(0..pool.data.len());
             return all.len();
         }
         let mut n = 0;
@@ -438,6 +444,7 @@ impl GpuPool {
                 let (a, b) = (r.start * elem, r.end * elem);
                 // write_buffer wants 4-byte multiples: every element is.
                 queue.write_buffer(&self.buf, a as u64, &all[a..b]);
+                self.changed.push(r);
                 n += b - a;
             }
         }
@@ -476,6 +483,7 @@ pub struct Gfx {
     /// The light grid's uniform rows and its cells (built when the lights
     /// change, never per frame).
     grid_params: [f32; 8],
+    cull: Cull,
     cluster_buf: wgpu::Buffer,
     pub far: f32,
     /// Drop nodraw faces in the 3D view (Play, or Filter > Nodraw off).
@@ -485,6 +493,115 @@ pub struct Gfx {
     pub views_drawn_last: usize,
     /// The adapter in use (`--bench` reports it).
     pub adapter_info: wgpu::AdapterInfo,
+}
+
+/// GPU chunk culling of the triangle table (`fio_app::cull`).
+struct Cull {
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    planes: wgpu::Buffer,
+    bounds: wgpu::Buffer,
+    args: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    cpu: fio_app::cull::ChunkBounds,
+    /// Chunks the buffers hold room for.
+    capacity: usize,
+}
+
+impl Cull {
+    fn new(device: &wgpu::Device) -> Cull {
+        let entry = |binding: u32, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cull"),
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform),
+                entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
+                entry(2, wgpu::BufferBindingType::Storage { read_only: false }),
+            ],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("cull"),
+            source: wgpu::ShaderSource::Wgsl(fio_app::cull::CULL_SHADER.into()),
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cull"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("cull"),
+            layout: Some(&pl),
+            module: &module,
+            entry_point: Some("cull"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let planes = buffer(device, 112, wgpu::BufferUsages::UNIFORM);
+        let (bounds, args, bind) = Self::buffers(device, &layout, &planes, 64);
+        Cull { pipeline, layout, planes, bounds, args, bind, cpu: Default::default(), capacity: 64 }
+    }
+
+    fn buffers(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        planes: &wgpu::Buffer,
+        chunks: usize,
+    ) -> (wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup) {
+        let bounds = buffer(device, (chunks * 32) as u64, wgpu::BufferUsages::STORAGE);
+        let args = buffer(device, (chunks * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT);
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cull"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: planes.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: bounds.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: args.as_entire_binding() },
+            ],
+        });
+        (bounds, args, bind)
+    }
+
+    /// Re-derive the boxes of the chunks the triangle table's last sync
+    /// wrote, and upload them. Returns the bytes written.
+    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[fio_app::mapview::Vertex], changed: &[std::ops::Range<usize>]) -> usize {
+        if changed.is_empty() && data.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len() {
+            return 0;
+        }
+        let mut dirty = self.cpu.update(data, changed);
+        let n = self.cpu.rows.len();
+        if n > self.capacity {
+            self.capacity = n.next_power_of_two();
+            (self.bounds, self.args, self.bind) = Self::buffers(device, &self.layout, &self.planes, self.capacity);
+            dirty = 0..n;
+        }
+        if dirty.is_empty() {
+            return 0;
+        }
+        let bytes: &[u8] = bytemuck::cast_slice(&self.cpu.rows[dirty.clone()]);
+        queue.write_buffer(&self.bounds, (dirty.start * 32) as u64, bytes);
+        bytes.len()
+    }
+
+    fn chunks(&self) -> u32 {
+        self.cpu.rows.len() as u32
+    }
+
+    /// Record the culling pass for view-projection `vp`.
+    fn record(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, vp: &[f32; 16]) {
+        let n = self.chunks();
+        let mut u: Vec<f32> = fio_app::cull::planes_of(vp).iter().flatten().copied().collect();
+        u.extend([f32::from_bits(n), 0.0, 0.0, 0.0]);
+        queue.write_buffer(&self.planes, 0, bytes(&u));
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull"), timestamp_writes: None });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.dispatch_workgroups(n.div_ceil(64), 1, 1);
+    }
 }
 
 /// One size class of brush textures on the GPU: an RGBA8 2D array of
@@ -800,6 +917,7 @@ impl Gfx {
             ],
         });
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
+        let cull = Cull::new(&device);
         let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf);
         let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -938,6 +1056,7 @@ impl Gfx {
             light_count: 0,
             light_layout,
             grid_params: fio_app::lightgrid::LightGrid::default().params(),
+            cull,
             cluster_buf,
             // Classic's far plane is the view distance (fog is full by then).
             far: VIEW_DISTANCE,
@@ -963,6 +1082,7 @@ impl Gfx {
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
+        n += self.cull.sync(d, q, &p.tris.data, &self.tris.changed);
         if let Some(t) = scene.textures.as_mut() {
             n += self.textures.sync(d, q, &self.tex_layout, t);
         }
@@ -1165,6 +1285,13 @@ impl Gfx {
             self.views_drawn_last += 1;
 
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
+            if let ViewJob::D3(_) = job {
+                if self.tris.len > 0 {
+                    let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+                    self.cull.record(&self.queue, enc, &vp);
+                }
+            }
+            let t = self.targets[slot].as_ref().expect("target");
             let depth = t
                 .depth
                 .as_ref()
@@ -1198,7 +1325,8 @@ impl Gfx {
                         pass.set_bind_group(1, &self.textures.bind, &[]);
                         pass.set_bind_group(2, &self.light_bind, &[]);
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
-                        pass.draw(0..self.tris.len, 0..1);
+                        // The chunks the culling pass kept, in pool order.
+                        pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
                     }
                 }
                 ViewJob::D2 { pool, u, .. } => {

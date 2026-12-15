@@ -330,6 +330,14 @@ without embedding a developer machine's absolute checkout path.
   frame times (on this container's llvmpipe, 1280x720, release:
   Office_1970s, 226k triangles, 128 lights, 238 ms -> 61 ms median;
   conference_room, 20 lights, 36 ms either way).
+* GPU culling (`cull.rs`): the triangle table is cut into 192-vertex
+  chunks, each with a box re-derived only from the pool's own dirty ranges
+  (an edit re-derives the chunks it wrote; an idle frame nothing). When the
+  3D view is redrawn a compute pass tests every box against the frustum
+  and writes each chunk's indirect draw; one `multi_draw_indirect` draws
+  the kept chunks in pool order. No per-chunk CPU work in a frame; pixels
+  byte-identical. Office_1970s 61 ms -> 40 ms median at 1280x720 (its
+  geometry alone, at 64x36: 28.5 ms -> 8.4 ms).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

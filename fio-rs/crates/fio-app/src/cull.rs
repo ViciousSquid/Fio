@@ -1,0 +1,182 @@
+//! GPU frustum culling of the 3D view's triangle table, by chunk.
+//!
+//! The triangle pool (`scene::Pools::tris`) is cut into fixed chunks of
+//! `CHUNK_VERTS` vertices; each has a box (`ChunkBounds`), kept up to date
+//! from the pool's own dirty ranges: an edit re-derives the chunks it
+//! touched, nothing else, and a frame with no edit re-derives nothing.
+//! When the 3D view is redrawn a compute pass tests every chunk's box
+//! against the view's six frustum planes and writes each chunk's indirect
+//! draw (its vertices, one instance or none); one `multi_draw_indirect`
+//! then draws the chunks in pool order. The CPU does no per-chunk work in a
+//! frame. A chunk wholly outside the frustum puts no fragment on screen,
+//! and the order is the pool's, so the pixels are those of drawing it all.
+
+use crate::mapview::Vertex;
+use std::ops::Range;
+
+/// Vertices a chunk holds (64 triangles).
+pub const CHUNK_VERTS: usize = 192;
+
+/// Per chunk: `[min x, min y, min z, vertex count, max x, max y, max z, 0]`
+/// (the compute shader's two `vec4`s). A chunk of retired (null) vertices
+/// only has count 0 and is never drawn.
+#[derive(Default)]
+pub struct ChunkBounds {
+    pub rows: Vec<[f32; 8]>,
+}
+
+/// A null (retired) vertex: the pool's filler, all zeros (no real vertex
+/// has a zero normal).
+fn is_null(v: &Vertex) -> bool {
+    v[3] == 0.0 && v[4] == 0.0 && v[5] == 0.0
+}
+
+impl ChunkBounds {
+    /// Re-derive the chunks `changed` (vertex ranges) touch, for a pool of
+    /// `data`; returns the chunk range to upload (empty when none).
+    pub fn update(&mut self, data: &[Vertex], changed: &[Range<usize>]) -> Range<usize> {
+        let n = data.len().div_ceil(CHUNK_VERTS);
+        let old = self.rows.len();
+        self.rows.resize(n, [0.0; 8]);
+        let (mut lo, mut hi) = (usize::MAX, 0usize);
+        // A pool that grew or shrank: the chunks past the old end, and the
+        // old last chunk (it may have filled up), are new.
+        let mut spans: Vec<Range<usize>> = changed
+            .iter()
+            .filter(|r| !r.is_empty())
+            .map(|r| r.start / CHUNK_VERTS..(r.end - 1) / CHUNK_VERTS + 1)
+            .collect();
+        if n != old {
+            spans.push(old.saturating_sub(1).min(n)..n);
+        }
+        for s in spans {
+            let s = s.start.min(n)..s.end.min(n);
+            for c in s.clone() {
+                self.rows[c] = Self::derive(&data[c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(data.len())]);
+            }
+            if !s.is_empty() {
+                lo = lo.min(s.start);
+                hi = hi.max(s.end);
+            }
+        }
+        if lo < hi { lo..hi } else { 0..0 }
+    }
+
+    fn derive(verts: &[Vertex]) -> [f32; 8] {
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        let mut any = false;
+        for v in verts.iter().filter(|v| !is_null(v)) {
+            any = true;
+            for k in 0..3 {
+                lo[k] = lo[k].min(v[k]);
+                hi[k] = hi[k].max(v[k]);
+            }
+        }
+        if !any {
+            return [0.0; 8];
+        }
+        [lo[0], lo[1], lo[2], verts.len() as f32, hi[0], hi[1], hi[2], 0.0]
+    }
+}
+
+/// The six frustum planes `(n, d)` of a column-major view-projection with
+/// depth 0..1 (`dot(n, p) + d >= 0` inside): left, right, bottom, top,
+/// near, far. Not normalised (the sign is all the test uses).
+pub fn planes_of(vp: &[f32; 16]) -> [[f32; 4]; 6] {
+    let row = |r: usize| [vp[r], vp[4 + r], vp[8 + r], vp[12 + r]];
+    let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
+    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
+    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+}
+
+/// The compute shader's test, on the CPU (tests): a chunk is drawn unless
+/// its box lies wholly outside one plane, with a little slack.
+pub fn visible(row: &[f32; 8], planes: &[[f32; 4]; 6]) -> bool {
+    if row[3] <= 0.0 {
+        return false;
+    }
+    planes.iter().all(|p| {
+        let v = [0, 1, 2].map(|k| if p[k] >= 0.0 { row[4 + k] } else { row[k] });
+        let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        p[0] * v[0] + p[1] * v[1] + p[2] * v[2] + p[3] >= -1e-3 * len.max(1e-6) - 1e-4 * p[3].abs()
+    })
+}
+
+/// The compute shader (`fio_app::cull`'s test, per chunk).
+pub const CULL_SHADER: &str = r#"
+struct Planes { p: array<vec4<f32>, 6>, n: vec4<u32> };
+@group(0) @binding(0) var<uniform> pl: Planes;
+@group(0) @binding(1) var<storage, read> bounds: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
+const CHUNK: u32 = 192u;
+@compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= pl.n.x) { return; }
+    let lo = bounds[2u * i];
+    let hi = bounds[2u * i + 1u];
+    var vis = lo.w > 0.0;
+    for (var k = 0; k < 6; k++) {
+        let p = pl.p[k];
+        let v = select(lo.xyz, hi.xyz, p.xyz >= vec3<f32>(0.0));
+        if (dot(p.xyz, v) + p.w < -1e-3 * max(length(p.xyz), 1e-6) - 1e-4 * abs(p.w)) { vis = false; }
+    }
+    args[i] = vec4<u32>(u32(lo.w), select(0u, 1u, vis), i * CHUNK, 0u);
+}
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vert(p: [f32; 3]) -> Vertex {
+        let mut v = [0.0; 13];
+        v[..3].copy_from_slice(&p);
+        v[4] = 1.0;
+        v
+    }
+
+    #[test]
+    fn chunks_follow_dirty_ranges() {
+        let mut data: Vec<Vertex> = (0..CHUNK_VERTS * 3 - 10).map(|i| vert([i as f32, 0.0, 0.0])).collect();
+        let mut b = ChunkBounds::default();
+        assert_eq!(b.update(&data, &[0..data.len()]), 0..3);
+        assert_eq!(b.rows[1][0], CHUNK_VERTS as f32);
+        assert_eq!(b.rows[2][3], (CHUNK_VERTS - 10) as f32);
+        // An edit inside chunk 1 re-derives chunk 1 only.
+        data[CHUNK_VERTS + 5] = vert([-50.0, 0.0, 0.0]);
+        assert_eq!(b.update(&data, &[CHUNK_VERTS + 5..CHUNK_VERTS + 6]), 1..2);
+        assert_eq!(b.rows[1][0], -50.0);
+        // Retired vertices are left out; a chunk of nothing but is empty.
+        for v in &mut data[..CHUNK_VERTS] {
+            *v = [0.0; 13];
+        }
+        assert_eq!(b.update(&data, &[0..CHUNK_VERTS]), 0..1);
+        assert_eq!(b.rows[0], [0.0; 8]);
+        // Growth adds the new chunks and the old last one.
+        data.extend((0..20).map(|_| vert([1.0, 2.0, 3.0])));
+        assert_eq!(b.update(&data, &[]), 2..4);
+        assert_eq!(b.rows.len(), 4);
+        assert_eq!(b.update(&data, &[]), 0..0);
+    }
+
+    #[test]
+    fn frustum_keeps_what_is_in_view() {
+        // At the origin looking down -Z, 90 degrees, near 0.1, far 4096.
+        let (near, far) = (0.1f32, 4096.0f32);
+        let vp = [
+            1.0, 0.0, 0.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
+            0.0, 0.0, far / (near - far), -1.0, //
+            0.0, 0.0, near * far / (near - far), 0.0,
+        ];
+        let pl = planes_of(&vp);
+        let boxed = |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
+        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl));
+        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl)); // behind
+        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl)); // off to the right
+        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl)); // past far
+        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl)); // around the eye
+        assert!(!visible(&[0.0; 8], &pl)); // empty
+    }
+}
