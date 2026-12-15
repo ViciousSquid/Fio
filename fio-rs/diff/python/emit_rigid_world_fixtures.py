@@ -7,7 +7,14 @@ Per map, on the grid a Play session gives Soma (``soma.spatial_grid``),
 ``_seconds`` on deterministic pseudo-random inputs: points on, under,
 beside and between the map's brushes (seams, just under tops, corners,
 fast moves through walls), and bodies set on and over them. Also a check
-of the order NumPy sums small products in (``numerics``).
+of the order NumPy sums small products in (``numerics``); the columns of
+the angled brushes Play bakes to Mesh collision (``SpatialGrid.columns``
+through ``engine.mesh_columns``); on a terrain map, the batch height query
+(``get_heights_at_safe``: NumPy float32) of the map's terrain and of
+variants of it (mountains, sculpt packed and not, cutters, a resized
+rectangle, gain and bias); and Mesh bodies meeting others
+(``_pair_contacts`` with ``meshes``, ``_mesh_meet``,
+``Soma._standing_meshes``).
 
     QT_QPA_PLATFORM=offscreen python fio-rs/diff/python/emit_rigid_world_fixtures.py
 
@@ -59,6 +66,206 @@ def numerics(np, rng):
             'rt_v': np.einsum('nji,nj->ni', r, a).tolist(),
             'np_hypot': np.hypot(a[:, 0], a[:, 2]).tolist(),
             'py_hypot': [math.hypot(x, z) for x, z in zip(a[:, 0].tolist(), a[:, 2].tolist())]}
+
+
+def baked_columns(np, grid, rows, r, lo, hi, rnd):
+    """``SpatialGrid.columns`` of mesh-baked row *r* at points over and
+    about its box, its vertices' corners and edges among them."""
+    u = rnd.uniform
+    brush = rows.brushes[r]
+    pts = []
+    tris = [t[0] for t in brush.get('_mesh_triangles') or ()]
+    for _ in range(60):
+        pts.append((u(lo[0] - 2, hi[0] + 2), u(lo[2] - 2, hi[2] + 2)))
+    for tri in tris[:24]:
+        a, b = tri[0], tri[1 + rnd.randrange(2)]
+        t = rnd.random()
+        pts.append((a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t))
+        pts.append((a[0], a[2]))
+    x = np.array([p[0] for p in pts])
+    z = np.array([p[1] for p in pts])
+    bottom, top = grid.columns(rows, np.full(len(x), r), x[:, None], z[:, None])
+    nan = lambda v: None if math.isnan(v) else v
+    return {'x': x.tolist(), 'z': z.tolist(), 'bottom': [nan(v) for v in bottom[:, 0].tolist()],
+            'top': [nan(v) for v in top[:, 0].tolist()]}
+
+
+def terrain_batch(np, terrain, rnd):
+    """The batch height query of the session's terrain and of variants of
+    its record, at points across and beyond each."""
+    from engine.terrain import Terrain
+    u = rnd.uniform
+    base = {'seed': terrain.seed, 'custom_biome': terrain.biome.to_dict(),
+            'min_chunk_x': terrain.min_chunk_x, 'max_chunk_x': terrain.max_chunk_x,
+            'min_chunk_z': terrain.min_chunk_z, 'max_chunk_z': terrain.max_chunk_z,
+            'chunk_size': terrain.chunk_size, 'offset_x': terrain.offset_x,
+            'offset_y': terrain.offset_y, 'offset_z': terrain.offset_z}
+    mountains = dict(base['custom_biome'], mountains_enabled=True, mountains_intensity=1.3,
+                     mountains_sharpness=0.4, valleys_enabled=True, plateaus_enabled=True)
+    sculpt = [[gx, gz, round(u(-40, 60), 3) + 0.1 * u(0, 1)]
+              for gx in range(-12, 13, 2) for gz in range(-9, 14, 3)]
+    variants = [
+        ('session', None),
+        ('mountains', dict(base, custom_biome=mountains, seed=77)),
+        ('sculpt_dense', dict(base, sculpt_offsets=sculpt, sculpt_grid_resolution=8.0)),
+        ('sculpt_sparse', dict(base, sculpt_offsets=sculpt + [[9000, 9000, 5.0]],
+                               sculpt_grid_resolution=8.0)),
+        ('cutters', dict(base, csg_subtractions=[[-200.0, -500.0, -150.0, 120.0, 90.5, 160.0],
+                                                 [30.0, 20.0, 40.0, 400.0, 300.0, 220.0]])),
+        ('resized', dict(base, height_rect=[-300.0, 250.0, -200.0, 310.0], height_gain=1.37,
+                         height_bias=-12.25, mesh_scale=1.5, offset_x=33.5, offset_z=-17.25)),
+    ]
+    out = []
+    for name, data in variants:
+        if data is None:
+            t, record = terrain, dict(base)
+        else:
+            t = Terrain()
+            t.from_dict(data)
+            record = data
+        (x0, x1), (z0, z1) = t.get_terrain_bounds()
+        xs, zs = [], []
+        for _ in range(500):
+            xs.append(u(x0 - 40, x1 + 40))
+            zs.append(u(z0 - 40, z1 + 40))
+        for _ in range(100):          # on sculpt cells and cutter faces
+            xs.append(rnd.choice((-96.0, -8.0, 0.0, 30.0, 120.0, 400.0)) + rnd.choice((0.0, 1e-4, u(-4, 4))))
+            zs.append(rnd.choice((-72.0, -150.0, 0.0, 40.0, 220.0)) + rnd.choice((0.0, 1e-4, u(-4, 4))))
+        h = t.get_heights_at_safe(np.array(xs), np.array(zs))
+        out.append({'name': name, 'record': record, 'x': xs, 'z': zs,
+                    'heights': [None if math.isnan(v) else v for v in h.tolist()]})
+    return out
+
+
+def _model(np, rnd, half, shape):
+    """A Mesh body's model inside its box ``half`` (its own frame): a ramp,
+    a pyramid or a stepped block, as triangles."""
+    hx, hy, hz = half
+    if shape == 0:      # a ramp rising along +x
+        v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz),
+             (hx, hy, -hz), (hx, hy, hz)]
+        faces = [(0, 2, 1), (0, 3, 2), (0, 4, 5), (0, 5, 3), (1, 4, 0), (2, 5, 4), (2, 4, 1),
+                 (3, 5, 2)]
+    elif shape == 1:    # a pyramid
+        v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz), (0.0, hy, 0.0)]
+        faces = [(0, 2, 1), (0, 3, 2), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
+    else:               # a block with a lower step at -x
+        m = rnd.uniform(-0.5, 0.5) * hx
+        low = rnd.uniform(-0.6, 0.4) * hy
+        v = [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz),
+             (-hx, low, -hz), (m, low, -hz), (m, low, hz), (-hx, low, hz),
+             (m, hy, -hz), (hx, hy, -hz), (hx, hy, hz), (m, hy, hz)]
+        faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (8, 9, 10), (8, 10, 11),
+                 (5, 8, 11), (5, 11, 6), (0, 1, 9), (0, 9, 4), (2, 3, 7), (2, 7, 10)]
+    return [[v[i] for i in f] for f in faces]
+
+
+def mesh_pairs(np, rnd):
+    """Bodies meeting Mesh bodies: ``_pair_contacts`` with ``meshes`` as
+    ``rigid._substep`` asks it, ``_mesh_meet`` on loose points, and which
+    Mesh bodies stand (``Soma._standing_meshes``)."""
+    import types
+    from engine import mesh_columns
+    from engine.physics import rigid
+    from engine.physics.soma import Soma
+    u = rnd.uniform
+    cases = []
+    for case in range(14):
+        count = (2, 2, 3, 3, 4, 5, 6, 8, 2, 3, 4, 6, 10, 12)[case]
+        kind, half, x, quat, models = [], [], [], [], []
+        for i in range(count):
+            mesh_body = i == 0 or rnd.random() < 0.45
+            k = 0 if mesh_body and rnd.random() < 0.7 else rnd.choice((0, 0, 1, 2))
+            if k == 2:
+                r = u(4, 14)
+                h = [r, r, r]
+            elif k == 1:
+                r = u(4, 14)
+                h = [r, u(6, 20), r]
+            else:
+                h = [u(4, 24), u(4, 18), u(4, 24)]
+            yaw = rnd.choice((0.0, u(-math.pi, math.pi)))
+            tilt = rnd.choice((0.0, u(-0.1, 0.1), u(-0.3, 0.3)))
+            qy = np.array([math.cos(yaw / 2), 0.0, math.sin(yaw / 2), 0.0])
+            qx = np.array([math.cos(tilt / 2), math.sin(tilt / 2), 0.0, 0.0])
+            q = rigid.qmul(qy, qx)
+            q = q / math.sqrt(float(q @ q))
+            if i == 0:
+                c = [u(-5, 5), u(0, 5), u(-5, 5)]
+            else:
+                o = x[rnd.randrange(len(x))]
+                c = [o[0] + u(-30, 30), o[1] + u(-12, 30), o[2] + u(-30, 30)]
+            model = None
+            if mesh_body:
+                # Placed somewhat elsewhere and turned otherwise: the model
+                # goes where the body goes.
+                placed_q = rigid.qmul(q, np.array([math.cos(0.5 * u(-0.25, 0.25)), 0.0,
+                                                   math.sin(0.5 * u(-0.25, 0.25)), 0.0]))
+                placed_q = placed_q / math.sqrt(float(placed_q @ placed_q))
+                placed = rigid.qmat(placed_q[None])[0]
+                centre = np.array([u(-300, 300), u(-50, 50), u(-300, 300)])
+                local = _model(np, rnd, h, rnd.randrange(3))
+                tris = [[(centre + placed @ np.array(p)).tolist() for p in t] for t in local]
+                models.append({'row': i, 'triangles': tris, 'centre': centre.tolist(),
+                               'placed': placed.reshape(-1).tolist()})
+                model = (mesh_columns.prepare(np.array(tris)), centre, placed)
+            kind.append(k); half.append(h); x.append(c); quat.append(q.tolist())
+            if model is not None:
+                models[-1]['_prepared'] = model
+        kind = np.array(kind); half = np.array(half, dtype=np.float64)
+        x = np.array(x, dtype=np.float64); quat = np.array(quat)
+        rotation = rigid.qmat(quat)
+        # Soma._standing_meshes on a stand-in Soma.
+        bodies = {}
+        entities = []
+        meshed = np.zeros(count, dtype=bool)
+        for m in models:
+            ent = object()
+            entities.append(ent)
+            bodies[id(ent)] = types.SimpleNamespace(_mesh=m['_prepared'][0],
+                                                    _mesh_frame=(m['_prepared'][1],
+                                                                 m['_prepared'][2]))
+            meshed[m['row']] = True
+        ents = [None] * count
+        for m, ent in zip(models, entities):
+            ents[m['row']] = ent
+        fake = types.SimpleNamespace(_meshed=meshed, _rows=types.SimpleNamespace(
+            kind=kind, orientation=quat), bodies=bodies, _entities=ents,
+            MESH_TILT=Soma.MESH_TILT)
+        meshes = Soma._standing_meshes(fake)
+        # As _substep asks: the pairs of overlapping reach boxes.
+        radius = np.linalg.norm(half, axis=1)
+        a, b = rigid.body_pairs(x - radius[:, None], x + radius[:, None],
+                                np.ones(count, bool), np.ones(count, bool))
+        everyone = np.unique(np.concatenate((a, b))) if len(a) else np.arange(count)
+        owner, local = rigid._points(kind, half, rotation, everyone)
+        world = x[owner] + np.einsum('nij,nj->ni', rotation[owner], local)
+        cb, co, cp, cn, cd = rigid._pair_contacts(kind, half, x, rotation, owner, world, a, b,
+                                                  meshes)
+        # _mesh_meet on loose points about the standing ones.
+        meet = None
+        if meshes:
+            rows_m = sorted(meshes)
+            mo, mp = [], []
+            for _ in range(rnd.choice((1, 2, 5, 30))):
+                r = rnd.choice(rows_m)
+                d = [u(-1, 1) * half[r][0], u(-1, 1) * half[r][1], u(-1, 1) * half[r][2]]
+                mo.append(r)
+                mp.append((x[r] + rotation[r] @ np.array(d)).tolist())
+            ins, dep, nrm = rigid._mesh_meet(meshes, x, rotation, np.array(mo), np.array(mp))
+            meet = {'owner': mo, 'points': mp, 'inside': ins.tolist(), 'depth': dep.tolist(),
+                    'normal': nrm.tolist()}
+        for m in models:
+            m.pop('_prepared')
+        cases.append({'kind': kind.tolist(), 'half': half.tolist(), 'x': x.tolist(),
+                      'quat': quat.tolist(), 'rotation': rotation.reshape(count, 9).tolist(),
+                      'models': models,
+                      'standing': sorted(meshes) if meshes else [],
+                      'a': a.tolist(), 'b': b.tolist(), 'owner': owner.tolist(),
+                      'world': world.tolist(),
+                      'contacts': [cb.tolist(), co.tolist(), cp.tolist(), cn.tolist(), cd.tolist()],
+                      'meet': meet})
+    return cases
 
 
 def main():
@@ -114,6 +321,7 @@ def main():
         from engine.spatial_grid import _world_planes
         from engine.brush_placement import collision_shape
         shaped = []
+        crnd = random.Random(seed + 1)
         for r in ids:
             if not rows.shaped[r] or rows.curves[r]:
                 continue
@@ -127,6 +335,8 @@ def main():
             frame = shape[3] if shape else None
             shaped.append({
                 'lo': rows.lo[r].tolist(), 'hi': rows.hi[r].tolist(), 'mesh': mesh,
+                'columns': baked_columns(np, grid, rows, r, rows.lo[r].tolist(),
+                                         rows.hi[r].tolist(), crnd) if mesh else None,
                 'local': [list(map(float, p)) for p in shape[0]] if shape else [],
                 'frame': None if frame is None else {
                     'a': [frame.ax, frame.ay, frame.az], 'p': [frame.px, frame.py, frame.pz],
@@ -309,6 +519,9 @@ def main():
                 'tangent': [tp.tolist(), td.tolist(), tk.tolist()],
                 'edges': edges})
         doc['terrain_heights'] = [[x_, z_, h_] for (x_, z_), h_ in heights_asked.items()]
+        trnd = random.Random(seed + 2)
+        doc['terrain_batch'] = terrain_batch(np, terrain, trnd) if terrain is not None else []
+        doc['mesh_pairs'] = mesh_pairs(np, random.Random(seed + 3))
         name = os.path.splitext(os.path.basename(level))[0] + '.json'
         with open(os.path.join(OUT, name), 'w', encoding='utf-8', newline='\n') as f:
             json.dump(doc, f, allow_nan=False)
@@ -318,6 +531,9 @@ def main():
         edge_n = sum(len(e['result'][0]) for b in doc['bodies'] for e in b['edges'] if e['result'])
         vec = sum(1 for b in doc['bodies'] for e in b['edges'] if e['result'] and not e['small'])
         seconds = sum(len(c['second']) for c in doc['contacts'] if c['second'] is not None)
+        mesh_contacts = sum(len(c['contacts'][0]) for c in doc['mesh_pairs'])
+        print(level, 'mesh pair contacts', mesh_contacts, 'standing',
+              sum(len(c['standing']) for c in doc['mesh_pairs']), flush=True)
         print(level, 'rows', len(boxes), 'terrain', terrain is not None, 'touching', touching,
               'seconds', seconds, 'swept', swept, 'ledges', ledges, 'edge contacts', edge_n,
               'numpy edge calls with result', vec, flush=True)

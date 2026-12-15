@@ -249,7 +249,9 @@ pub struct PlaySession {
     /// World streaming, when the map has a `BigWorld` entity.
     pub streaming: Option<crate::streaming::Streaming>,
     /// The map's terrain as collision sees it (`world_runtime.terrain`).
-    pub terrain: Option<crate::terrain::Terrain>,
+    /// Shared with the grid (`spatial_grid.set_terrain`), which answers
+    /// physics' batch queries from it.
+    pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
     /// The map's sky cycle (`logic.sky_cycle_runtime`): the time of day,
     /// the lights it drives and the frame a view reads.
     pub sky_cycle: crate::sky_cycle::SkyCycleRuntime,
@@ -326,7 +328,10 @@ impl PlaySession {
         let start = pick_start(world)?;
         let solver = GeoCache::new();
         let mut grid = SpatialGrid::new();
+        // `prepare_angled_brush_collision` runs before the grid is filled:
+        // the solid angled brushes collide as Mesh from here on.
         grid.populate(world, &Still, &solver);
+        grid.bake_angled(world, &solver);
         let store = &world.brushes;
         let flag = |r: usize, k: &str| store.records[r].get(k).is_some_and(Value::truthy);
         let movers = (0..store.len())
@@ -386,12 +391,20 @@ impl PlaySession {
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
-            terrain: crate::terrain::Terrain::from_level(world),
+            terrain: crate::terrain::Terrain::from_level(world).map(std::sync::Arc::new),
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
         };
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
+        // The solid curves' proxies are rows of Python's grid (`curves`):
+        // physics meets them triangle by triangle.
+        s.grid.set_curves(Some(std::sync::Arc::new(
+            fio_physics::rigid::curves::CurveRows::from_meshes(&s.meshes),
+        )));
+        // `spatial_grid.set_terrain(lambda: world_runtime.terrain)`, before
+        // the physics world is built (bodies settle onto it).
+        s.share_terrain();
         // The volumes the grid filed, live from here on: spawn I/O (below)
         // finds them playing (`gravity_runtime.sync(spatial_grid)`).
         s.gameplay.state.gravity.sync(&s.grid, world, &s.solver);
@@ -431,12 +444,25 @@ impl PlaySession {
             // `_setup_terrain()`: the terrain filled over the streamed world.
             if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut())
             {
-                terrain.set_world_extent(extent[0], extent[1], extent[2], extent[3]);
+                std::sync::Arc::make_mut(terrain)
+                    .set_world_extent(extent[0], extent[1], extent[2], extent[3]);
+                // The grid asks for the terrain as it is now.
+                s.share_terrain();
             }
         }
         s.props.prepare(&s.grid);
         world.mode = Mode::Play;
         Some(s)
+    }
+
+    /// Hand the grid the session's terrain as it is now (Python's grid asks
+    /// `world_runtime.terrain` each time).
+    fn share_terrain(&mut self) {
+        let terrain = self
+            .terrain
+            .clone()
+            .map(|t| t as std::sync::Arc<dyn fio_physics::Terrain>);
+        self.grid.set_terrain(terrain);
     }
 
     /// Leave Play and restore runtime-authored fields written through the
@@ -562,7 +588,7 @@ impl PlaySession {
                 movers: &self.movers,
                 doors: &self.doors,
                 runtime: &self.gameplay.state.movers,
-                terrain: self.terrain.as_ref().map(|t| t as _),
+                terrain: self.terrain.as_deref().map(|t| t as _),
                 solver: &self.solver,
                 gravity: None,
                 zero_g: false,
@@ -599,7 +625,7 @@ impl PlaySession {
             movers: &self.movers,
             doors: &self.doors,
             runtime: &self.gameplay.state.movers,
-            terrain: self.terrain.as_ref().map(|t| t as _),
+            terrain: self.terrain.as_deref().map(|t| t as _),
             solver: &self.solver,
             gravity: None,
             zero_g: false,

@@ -1433,8 +1433,15 @@ trace up to the first monster divergence (tick 1891, not this area).
 `crates/fio-diff/tests/soma_start.rs` compares the bodies after Play start and
 `world_contacts` at 2646 lattice points (686 touching) with Python, bit for bit
 (`diff/python/emit_soma_fixtures.py` -> `diff/fixtures/soma/`). Only the box path
-of `world_contacts` is covered by that fixture: its shaped-column and terrain
-paths are ported but not yet checked against Python.
+of `world_contacts` is covered by that fixture; `crates/fio-diff/tests/rigid_world.rs`
+(`diff/python/emit_rigid_world_fixtures.py`) covers the rest bit for bit on six maps,
+on the Play session's own grid: shaped columns, solid angled brushes baked to Mesh
+collision at Play start (`SpatialGrid::bake_angled`, `mesh_columns`), curves
+(`PlaySession` sets the grid's curve rows) and the terrain (shared with the grid as
+Python's `set_terrain`, asked through the batch query: NumPy `float32` arithmetic,
+SVML's `powf` emulated in `fio-sim::terrain::svml`), plus Mesh bodies meeting others
+(`rigid::pairs::pair_contacts_meshed`, `mesh_meet`, `MeshBodies::stand`). Soma does
+not yet fill `Bodies::meshes` (models' triangles at `register_body`).
 
 **Not ported.** `rigid.step` and all under it (body contacts, solver, separation,
 rest, substeps), so `Soma::step` keeps the 30 Hz clock and moves nothing: a body
@@ -1442,8 +1449,8 @@ that wakes diverges from its first fixed step. No committed trace steps physics
 (the showcase cutscene holds the tick for 1200 ticks; the other seven maps have no
 bodies). Also: `_recover`, the player's push/clearance/crush, holding and throwing
 and the rest of `engine/prop_runtime.py`, gravity volumes and own-gravity bodies,
-tiers' stowing, brushes made `prop_physics`, mesh-collision triangles, curve
-contacts, `sides=True` contacts, scenery-model collision boxes in the grid, `.glb`
+tiers' stowing, brushes made `prop_physics`, Mesh bodies' model triangles (their
+contacts are ported), scenery-model collision boxes in the grid, `.glb`
 bounds. Cutscene: spawned actors, `fight` and `image` events, packaged cutscenes.
 
 **Stand-ins replaced.** The session owns an `fio_logic::IoManager` (`gameplay.rs`): PlayerStart's

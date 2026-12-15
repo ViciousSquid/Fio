@@ -4,10 +4,17 @@
 //! `diff/python/emit_rigid_world_fixtures.py` calls, on the grid a Play
 //! session gives Soma, `engine/physics/rigid.py`'s `world_contacts` (plain,
 //! with centres, with sides and centres before; through boxes, shaped
-//! columns, curves and terrain), `sweep`, `_world_ledges`, `_world_edges`
-//! (its loop and its NumPy path), `_tangent` and `_seconds`, and records
-//! NumPy's small sums (`numerics`). Every float is compared bit for bit
-//! (`to_bits`, the sign of a zero included).
+//! columns -- angled brushes baked to Mesh collision among them --, curves
+//! and terrain), `sweep`, `_world_ledges`, `_world_edges` (its loop and its
+//! NumPy path), `_tangent` and `_seconds`, and records NumPy's small sums
+//! (`numerics`); also the baked brushes' columns (`engine/mesh_columns.py`),
+//! the terrain's batch height query (NumPy `float32`, `get_heights_at_safe`)
+//! for the map's terrain and variants of its record, and Mesh bodies
+//! meeting others (`_pair_contacts` with `meshes`, `_mesh_meet`,
+//! `Soma._standing_meshes`). The grid, its terrain and curves are the Play
+//! session's own (`PlaySession::start_in`). Every float is compared bit for
+//! bit (`to_bits`, the sign of a zero included; NaN where Python wrote
+//! `null`).
 
 use std::sync::Arc;
 
@@ -16,7 +23,9 @@ use fio_json::Value;
 use fio_geometry::placement::Frame;
 use fio_physics::grid::world_plane;
 use fio_physics::num::py_hypot;
-use fio_physics::rigid::curves::CurveRows;
+use fio_physics::mesh_columns::MeshColumns;
+use fio_physics::rigid::bodies::{Contacts, MeshBodies, MeshModel};
+use fio_physics::rigid::pairs::{mesh_meet, pair_contacts_meshed, MeshMeet, PairScratch};
 use fio_physics::rigid::edges::{world_edges, WorldEdges};
 use fio_physics::rigid::ledges::{world_ledges, WorldLedges};
 use fio_physics::rigid::sweep::{sweep, Sweep};
@@ -25,7 +34,7 @@ use fio_physics::rigid::world::{
     dot_np, mat_t_vec, mat_vec_np, norm_rows, world_contacts_with, Query, WorldContacts,
 };
 use fio_physics::rigid::Mat3;
-use fio_physics::{MeshWorld, Terrain};
+use fio_physics::rigid::qmat;
 use fio_sim::PlaySession;
 
 fn f(v: &Value) -> f64 {
@@ -64,35 +73,17 @@ fn opt<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
 }
 
 /// Differences found, by what was compared.
-///
-/// `near` marks values that depend on a shaped brush whose local planes
-/// the geometry crate derives differently from Python in the last bits
-/// (`collision_shape`: upstream of this port). Those are held to a
-/// relative 1e-9 instead of the bit, and counted apart.
 #[derive(Default)]
 struct Tally {
     checked: usize,
     bad: Vec<String>,
-    near: bool,
-    upstream_close: usize,
-    upstream_apart: Vec<String>,
 }
 
 impl Tally {
     fn eq(&mut self, what: &str, got: f64, want: f64) {
         self.checked += 1;
-        if got.to_bits() == want.to_bits() {
-            return;
-        }
-        let msg = format!("{what}: rust {got:?} python {want:?}");
-        if self.near {
-            if (got - want).abs() <= 1e-9 * want.abs().max(1.0) {
-                self.upstream_close += 1;
-            } else {
-                self.upstream_apart.push(msg);
-            }
-        } else {
-            self.bad.push(msg);
+        if got.to_bits() != want.to_bits() {
+            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
         }
     }
     fn eq3(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
@@ -100,83 +91,56 @@ impl Tally {
             self.eq(&format!("{what}[{k}]"), got[k], want[k]);
         }
     }
+    /// A float Python wrote as `null` for NaN.
+    fn eq_nan(&mut self, what: &str, got: f64, want: &Value) {
+        self.checked += 1;
+        let same = if want.is_null() { got.is_nan() } else { got.to_bits() == f(want).to_bits() };
+        if !same {
+            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
+        }
+    }
     fn same<T: PartialEq + std::fmt::Debug>(&mut self, what: &str, got: T, want: T) {
         self.checked += 1;
         if got != want {
-            let msg = format!("{what}: rust {got:?} python {want:?}");
-            if self.near {
-                self.upstream_apart.push(msg);
-            } else {
-                self.bad.push(msg);
-            }
-        }
-    }
-}
-
-/// Shaped rows whose local planes differ from Python's: their boxes.
-#[derive(Default)]
-struct Upstream {
-    boxes: Vec<([f64; 3], [f64; 3])>,
-    mesh: usize,
-}
-
-impl Upstream {
-    /// Whether `p` is within `pad` of one of them.
-    fn near(&self, p: [f64; 3], pad: f64) -> bool {
-        self.boxes
-            .iter()
-            .any(|(lo, hi)| (0..3).all(|k| p[k] >= lo[k] - pad && p[k] <= hi[k] + pad))
-    }
-}
-
-/// A terrain answering the heights Python's grid answered
-/// (`terrain_heights`, recorded by the emitter).
-struct Recorded {
-    heights: std::collections::HashMap<(u64, u64), Option<f64>>,
-    missing: std::sync::atomic::AtomicUsize,
-}
-
-impl Terrain for Recorded {
-    fn is_solid(&self) -> bool {
-        true
-    }
-    fn height_at(&self, x: f64, z: f64) -> Option<f64> {
-        match self.heights.get(&(x.to_bits(), z.to_bits())) {
-            Some(h) => *h,
-            None => {
-                self.missing.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                None
-            }
+            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
         }
     }
 }
 
 /// The shaped rows: the Rust grid's local planes and frame against
-/// Python's; where they agree, `_world_planes` (BLAS-rounded) must agree
-/// to the bit.
-fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> Upstream {
-    let mut up = Upstream::default();
+/// Python's, and `_world_planes` (BLAS-rounded), to the bit. A row Python
+/// baked to Mesh collision at Play start must be baked here too, and its
+/// columns (`SpatialGrid.columns` through `mesh_columns.column`) the same.
+/// Returns how many rows were baked.
+fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
     let grid = &session.grid;
+    let mut baked = 0;
     for row in arr(doc) {
         let (lo, hi) = (vec3(get(row, "lo")), vec3(get(row, "hi")));
-        if get(row, "mesh").as_bool().unwrap() {
-            // Baked to Mesh collision at Play start in Python: its columns
-            // are its triangles' (`mesh_columns`), which the grid does not
-            // have yet (STATUS: mesh-collision triangles).
-            up.boxes.push((lo, hi));
-            up.mesh += 1;
-            continue;
-        }
         let r = (0..grid.len() as u32).find(|&r| {
             let b = grid.row_bounds(r);
             [b[0], b[1], b[2]] == lo && [b[3], b[4], b[5]] == hi
         });
         let Some(r) = r else {
-            up.boxes.push((lo, hi));
+            t.same(&format!("shaped row at {lo:?}..{hi:?}"), "missing", "filed");
             continue;
         };
+        let mesh = get(row, "mesh").as_bool().unwrap();
+        t.same(&format!("row at {lo:?} baked to Mesh collision"), grid.row_baked(r), mesh);
+        if mesh {
+            baked += 1;
+            let c = get(row, "columns");
+            let (x, z) = (floats(get(c, "x")), floats(get(c, "z")));
+            let (bottom, top) = (arr(get(c, "bottom")), arr(get(c, "top")));
+            for k in 0..x.len() {
+                let (b, tp) = grid.column(r, x[k], z[k]);
+                t.eq_nan(&format!("baked bottom at {}, {}", x[k], z[k]), b, &bottom[k]);
+                t.eq_nan(&format!("baked top at {}, {}", x[k], z[k]), tp, &top[k]);
+            }
+            continue;
+        }
         let Some(shape) = grid.row_shape(r) else {
-            up.boxes.push((lo, hi));
+            t.same(&format!("row at {lo:?} shape"), "none", "planes");
             continue;
         };
         let local: Vec<Vec<f64>> = arr(get(row, "local")).iter().map(floats).collect();
@@ -198,10 +162,7 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> Upstream {
             }
             _ => same = false,
         }
-        if !same {
-            up.boxes.push((lo, hi));
-            continue;
-        }
+        t.same(&format!("row at {lo:?} local planes and frame"), same, true);
         let world: Vec<Vec<f64>> = arr(get(row, "world")).iter().map(floats).collect();
         let ours = fio_physics::grid::world_planes(shape);
         for (a, b) in ours.iter().zip(&world) {
@@ -210,25 +171,15 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> Upstream {
             }
         }
     }
-    up
+    baked
 }
 
-/// The session's grid with what Python's Soma grid holds besides the
-/// brushes: the terrain and the solid curves' meshes.
+/// The Play session: its grid holds what Python's Soma grid holds (the
+/// angled brushes baked, the terrain, the solid curves' meshes).
 fn session_for(level: &str) -> PlaySession {
     let root = workspace_root();
     let mut world = load_world(&root.join("..").join(level)).unwrap();
-    let mut session = PlaySession::start_in(&mut world, &root.join("..")).unwrap();
-    let terrain = session
-        .terrain
-        .clone()
-        .map(|t| Arc::new(t) as Arc<dyn Terrain>);
-    session.grid.set_terrain(terrain);
-    let meshes = MeshWorld::from_curves(&world, session.grid.cell_size);
-    session
-        .grid
-        .set_curves(Some(Arc::new(CurveRows::from_meshes(&meshes))));
-    session
+    PlaySession::start_in(&mut world, &root.join("..")).unwrap()
 }
 
 fn numerics(doc: &Value, t: &mut Tally) {
@@ -268,7 +219,6 @@ fn numerics(doc: &Value, t: &mut Tally) {
 
 fn contacts(
     session: &PlaySession,
-    up: &Upstream,
     case: &Value,
     out: &mut WorldContacts,
     t: &mut Tally,
@@ -293,9 +243,7 @@ fn contacts(
     );
     let depth = floats(get(case, "depth"));
     let normal = vecs(get(case, "normal"));
-    let any_near = points.iter().any(|p| up.near(*p, 8.0));
     for k in 0..points.len() {
-        t.near = up.near(points[k], 8.0);
         t.eq(&format!("{mode} depth {k} at {:?}", points[k]), out.depth[k], depth[k]);
         t.eq3(&format!("{mode} normal {k} at {:?}", points[k]), out.normal[k], normal[k]);
         if depth[k] > 0.0 {
@@ -307,7 +255,6 @@ fn contacts(
             }
         }
     }
-    t.near = any_near;
     if sides {
         let second = idx(get(case, "second"));
         t.same(&format!("{mode} second"), &out.second, &second);
@@ -321,7 +268,6 @@ fn contacts(
             stats[2] += second.len();
         }
     }
-    t.near = false;
 }
 
 fn sweeps(session: &PlaySession, case: &Value, out: &mut Sweep, t: &mut Tally, stats: &mut [usize; 4]) {
@@ -349,7 +295,6 @@ struct Scratch {
 
 fn bodies(
     session: &PlaySession,
-    up: &Upstream,
     case: &Value,
     s: &mut Scratch,
     t: &mut Tally,
@@ -366,14 +311,6 @@ fn bodies(
     let before = vecs(get(case, "before"));
     let depth = floats(get(case, "depth"));
     let normal = vecs(get(case, "normal"));
-    // Near a mesh-baked row: a body within its own reach (and a seam).
-    let body_near: Vec<bool> = x
-        .iter()
-        .zip(&half)
-        .map(|(c, h)| up.near(*c, 2.0 * norm_rows(*h) + 8.0))
-        .collect();
-    let any_near = body_near.iter().any(|b| *b);
-
     // The contacts a substep asks for.
     let centres: Vec<[f64; 3]> = owner.iter().map(|&o| x[o]).collect();
     let centres_b: Vec<[f64; 3]> = owner.iter().map(|&o| x_before[o]).collect();
@@ -389,11 +326,9 @@ fn bodies(
         &mut s.contacts,
     );
     for k in 0..world.len() {
-        t.near = body_near[owner[k]];
         t.eq("body depth", s.contacts.depth[k], depth[k]);
         t.eq3("body normal", s.contacts.normal[k], normal[k]);
     }
-    t.near = any_near;
     t.same("body second", &s.contacts.second, &idx(get(case, "second")));
 
     // _world_ledges.
@@ -407,13 +342,11 @@ fn bodies(
             if s.ledges.body == body {
                 let (p, n, d) = (vecs(&l[1]), vecs(&l[2]), floats(&l[3]));
                 for i in 0..body.len() {
-                    t.near = body_near[body[i]];
                     t.eq3("ledge point", s.ledges.point[i], p[i]);
                     t.eq3("ledge normal", s.ledges.normal[i], n[i]);
                     t.eq("ledge depth", s.ledges.depth[i], d[i]);
                 }
                 counts[0] += body.len();
-                t.near = any_near;
             }
         }
     }
@@ -439,14 +372,12 @@ fn bodies(
     let (tp, td) = (vecs(&tg[0]), floats(&tg[1]));
     let tk: Vec<bool> = arr(&tg[2]).iter().map(|v| v.as_bool().unwrap()).collect();
     for i in 0..hit.len() {
-        t.near = body_near[h_owner[i]];
         t.eq3("tangent point", s.tangent.point[i], tp[i]);
         t.eq("tangent depth", s.tangent.depth[i], td[i]);
         if tp[i] != world[hit[i]] {
             counts[1] += 1;
         }
     }
-    t.near = any_near;
     t.same("tangent keep", &s.tangent.keep, &tk);
 
     // _world_edges, one body at a time and all together.
@@ -464,18 +395,141 @@ fn bodies(
                     let (p, n, d) = (vecs(&r[1]), vecs(&r[2]), floats(&r[3]));
                     let path = if small { "loop" } else { "numpy" };
                     for i in 0..body.len() {
-                        t.near = body_near[body[i]];
                         t.eq3(&format!("edge point ({path})"), s.edges.point[i], p[i]);
                         t.eq3(&format!("edge normal ({path})"), s.edges.normal[i], n[i]);
                         t.eq(&format!("edge depth ({path})"), s.edges.depth[i], d[i]);
                     }
                     counts[if small { 2 } else { 3 }] += body.len();
-                    t.near = any_near;
                 }
             }
         }
     }
-    t.near = false;
+}
+
+/// The terrain's batch query (`get_heights_at_safe`): the session's terrain
+/// and terrains built from variants of its record.
+fn terrain_batch(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
+    let mut n = 0;
+    for v in arr(doc) {
+        let name = get(v, "name").as_str().unwrap();
+        let built;
+        let terrain = if name == "session" {
+            session.terrain.as_deref().expect("the session's terrain")
+        } else {
+            built = fio_sim::terrain::Terrain::from_dict(get(v, "record").as_object().unwrap())
+                .expect("a terrain from the record");
+            &built
+        };
+        let (x, z) = (floats(get(v, "x")), floats(get(v, "z")));
+        let h = arr(get(v, "heights"));
+        for k in 0..x.len() {
+            let what = format!("terrain {name} at {}, {}", x[k], z[k]);
+            t.eq_nan(&what, terrain.height_in_batch(x[k], z[k]), &h[k]);
+        }
+        n += x.len();
+    }
+    n
+}
+
+fn u32s(v: &Value) -> Vec<u32> {
+    idx(v).iter().map(|&i| i as u32).collect()
+}
+
+/// Bodies meeting Mesh bodies: which stand (`Soma._standing_meshes`),
+/// `_pair_contacts` with `meshes`, `_mesh_meet`. Returns `(contacts,
+/// standing, met)`.
+fn mesh_pairs(doc: &Value, t: &mut Tally) -> [usize; 3] {
+    let mut counts = [0usize; 3];
+    let mut s = PairScratch::default();
+    let mut c = Contacts::default();
+    let mut meet = MeshMeet::default();
+    for (ci, case) in arr(doc).iter().enumerate() {
+        let kind: Vec<u8> = idx(get(case, "kind")).iter().map(|&k| k as u8).collect();
+        let half = vecs(get(case, "half"));
+        let x = vecs(get(case, "x"));
+        let quat: Vec<[f64; 4]> = arr(get(case, "quat"))
+            .iter()
+            .map(|q| {
+                let a = floats(q);
+                [a[0], a[1], a[2], a[3]]
+            })
+            .collect();
+        let rotation = mats(get(case, "rotation"));
+        for (i, q) in quat.iter().enumerate() {
+            let m = qmat(*q);
+            for r in 0..3 {
+                t.eq3(&format!("case {ci} qmat {i} row {r}"), m[r], rotation[i][r]);
+            }
+        }
+        let mut meshes = MeshBodies {
+            model: vec![None; x.len()],
+            standing: Vec::new(),
+        };
+        for m in arr(get(case, "models")) {
+            let tris: Vec<[[f64; 3]; 3]> = arr(get(m, "triangles"))
+                .iter()
+                .map(|tr| {
+                    let v = vecs(tr);
+                    [v[0], v[1], v[2]]
+                })
+                .collect();
+            let p = floats(get(m, "placed"));
+            meshes.model[f(get(m, "row")) as usize] = Some(Arc::new(MeshModel {
+                mesh: Arc::new(MeshColumns::prepare(tris.iter()).expect("a model")),
+                centre: vec3(get(m, "centre")),
+                placed: [[p[0], p[1], p[2]], [p[3], p[4], p[5]], [p[6], p[7], p[8]]],
+            }));
+        }
+        let any = meshes.stand(&kind, &quat);
+        let standing: Vec<usize> = (0..x.len()).filter(|&i| meshes.standing[i]).collect();
+        let want = idx(get(case, "standing"));
+        t.same(&format!("case {ci} standing"), &standing, &want);
+        t.same(&format!("case {ci} any standing"), any, !want.is_empty());
+        counts[1] += standing.len();
+        let (owner, world) = (u32s(get(case, "owner")), vecs(get(case, "world")));
+        let (a, b) = (u32s(get(case, "a")), u32s(get(case, "b")));
+        c.clear();
+        pair_contacts_meshed(
+            &kind,
+            &half,
+            &x,
+            &rotation,
+            &owner,
+            &world,
+            &a,
+            &b,
+            any.then_some(&meshes),
+            &mut s,
+            &mut c,
+        );
+        let w = arr(get(case, "contacts"));
+        let cb = u32s(&w[0]);
+        let co: Vec<i32> = idx(&w[1]).iter().map(|&i| i as i32).collect();
+        let (cp, cn, cd) = (vecs(&w[2]), vecs(&w[3]), floats(&w[4]));
+        t.same(&format!("case {ci} pair contact bodies"), &c.body, &cb);
+        t.same(&format!("case {ci} pair contact others"), &c.other, &co);
+        if c.body == cb && c.other == co {
+            for k in 0..cb.len() {
+                t.eq3(&format!("case {ci} pair point {k}"), c.point[k], cp[k]);
+                t.eq3(&format!("case {ci} pair normal {k}"), c.normal[k], cn[k]);
+                t.eq(&format!("case {ci} pair depth {k}"), c.depth[k], cd[k]);
+            }
+        }
+        counts[0] += cb.len();
+        if let Some(m) = opt(case, "meet") {
+            let (mo, mp) = (u32s(get(m, "owner")), vecs(get(m, "points")));
+            mesh_meet(&meshes, &x, &rotation, &mo, &mp, &mut meet);
+            let inside: Vec<bool> = arr(get(m, "inside")).iter().map(|v| v.as_bool().unwrap()).collect();
+            t.same(&format!("case {ci} _mesh_meet inside"), &meet.inside, &inside);
+            let (d, n) = (floats(get(m, "depth")), vecs(get(m, "normal")));
+            for k in 0..mp.len() {
+                t.eq(&format!("case {ci} _mesh_meet depth {k}"), meet.depth[k], d[k]);
+                t.eq3(&format!("case {ci} _mesh_meet normal {k}"), meet.normal[k], n[k]);
+            }
+            counts[2] += inside.iter().filter(|v| **v).count();
+        }
+    }
+    counts
 }
 
 #[test]
@@ -492,65 +546,43 @@ fn rigid_world_matches_python() {
     for file in files {
         let doc = fio_json::parse_bytes(&std::fs::read(&file).unwrap()).unwrap();
         let level = get(&doc, "level").as_str().unwrap().to_string();
-        let mut session = session_for(&level);
+        let session = session_for(&level);
         let mut t = Tally::default();
         numerics(get(&doc, "numerics"), &mut t);
-        let up = shaped_rows(&session, get(&doc, "shaped"), &mut t);
-        // Python's terrain heights (its batch query), for the arithmetic
-        // on them; how the terrain port's own heights compare is reported.
+        let baked = shaped_rows(&session, get(&doc, "shaped"), &mut t);
+        // Every height world_contacts asked of Python's terrain: the
+        // session's terrain, on the grid, answers the same batch query.
         let asked = arr(get(&doc, "terrain_heights"));
-        let mut recorded = None;
         if !asked.is_empty() {
-            let mut heights = std::collections::HashMap::new();
-            let mut off = 0usize;
+            let terrain = session.grid.terrain().expect("the grid has the session's terrain");
             for e in asked {
                 let e = arr(e);
                 let (x, z) = (f(&e[0]), f(&e[1]));
-                let h = if e[2].is_null() { None } else { Some(f(&e[2])) };
-                let ours = session.grid.terrain().and_then(|tr| tr.height_at(x, z));
-                if ours.map(f64::to_bits) != h.map(f64::to_bits) {
-                    off += 1;
-                }
-                heights.insert((x.to_bits(), z.to_bits()), h);
+                t.eq_nan(&format!("terrain height asked at {x}, {z}"), terrain.height_in_batch(x, z), &e[2]);
             }
-            eprintln!(
-                "{level}: terrain port's heights differ from Python's batch query at {off} of {} points",
-                asked.len()
-            );
-            let r = Arc::new(Recorded {
-                heights,
-                missing: Default::default(),
-            });
-            recorded = Some(r.clone());
-            session.grid.set_terrain(Some(r));
         }
+        let batch = terrain_batch(&session, get(&doc, "terrain_batch"), &mut t);
+        let meshed = mesh_pairs(get(&doc, "mesh_pairs"), &mut t);
         let mut s = Scratch::default();
         let mut stats = [0usize; 4];
         for case in arr(get(&doc, "contacts")) {
-            contacts(&session, &up, case, &mut s.contacts, &mut t, &mut stats);
+            contacts(&session, case, &mut s.contacts, &mut t, &mut stats);
         }
         for case in arr(get(&doc, "sweeps")) {
             sweeps(&session, case, &mut s.sweep, &mut t, &mut stats);
         }
         let mut counts = [0usize; 5];
         for case in arr(get(&doc, "bodies")) {
-            bodies(&session, &up, case, &mut s, &mut t, &mut counts);
-        }
-        if let Some(r) = recorded {
-            let missing = r.missing.load(std::sync::atomic::Ordering::Relaxed);
-            assert_eq!(missing, 0, "{level}: terrain heights asked that Python did not ask");
+            bodies(&session, case, &mut s, &mut t, &mut counts);
         }
         eprintln!(
-            "{level}: shaped rows Python meets as a mesh: {}, with other local planes: {}; near \
-             them {} values within 1e-9, {} further",
-            up.mesh,
-            up.boxes.len() - up.mesh,
-            t.upstream_close,
-            t.upstream_apart.len()
+            "{level}: baked rows {baked}, terrain heights asked {}, terrain batch points {batch}, \
+             Mesh pair contacts {} (standing {}, points met {})",
+            asked.len(),
+            meshed[0],
+            meshed[1],
+            meshed[2]
         );
-        for m in t.upstream_apart.iter().take(4) {
-            eprintln!("  upstream: {m}");
-        }
         eprintln!(
             "{level}: {} values compared, {} differ; contacts {} (off-axis {}), seconds {}, swept {}, \
              ledges {}, tangent moves {}, edge contacts loop {} numpy {}",

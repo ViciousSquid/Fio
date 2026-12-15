@@ -10,6 +10,23 @@
 //!
 //! All arithmetic is Python's: scalar `float` (f64), in its order.
 //!
+//! # The batch query
+//!
+//! Physics asks for heights in bulk (`SpatialGrid.terrain_heights` ->
+//! `get_heights_at_safe`), and where no chunk is built Python answers that
+//! from the height function evaluated in NumPy **`float32`**
+//! (`_get_heights_batch` on the points cast to `float32`): every array
+//! operation rounds to `float32`, every Python scalar is cast to `float32`
+//! first (NumPy 2's weak scalars, comparisons included), a `float32` minus
+//! an `int32` is `float64` (the sculpt weights), and `np.power` on
+//! `float32` is Intel SVML's `__svml_powf16` (NumPy's AVX-512 kernel).
+//! [`Terrain::height_in_batch`] is one point of that query, operation for
+//! operation; the noise is [`PerlinNoise::noise2d_f32`] and the power
+//! [`svml_powf`], an emulation of the SVML kernel's arithmetic (its
+//! directed roundings included) that equals NumPy on every `float32` input
+//! it was checked on (11.9 million, every mantissa of one binade among
+//! them). The scalar query (the player's) stays `float64`.
+//!
 //! # Not ported
 //!
 //! * The built surface (`TerrainTable.height_at`): where a renderer has
@@ -25,6 +42,8 @@
 //! * Rendering, grass, paint, streaming of chunks, editing.
 
 use std::collections::HashMap;
+
+pub use self::svml::svml_powf;
 
 use fio_json::{Map, Value};
 use fio_world::World;
@@ -177,6 +196,65 @@ impl PerlinNoise {
         total / max_value
     }
 
+    /// `noise2d_batch` for one `float32` point.
+    pub fn noise2d_f32(&self, x: f32, y: f32) -> f32 {
+        let (floor_x, floor_y) = (x.floor(), y.floor());
+        // `floor.astype(np.int32) & 255`.
+        let xi = (floor_x as i32 & 255) as usize;
+        let yi = (floor_y as i32 & 255) as usize;
+        let (xf, yf) = (x - floor_x, y - floor_y);
+        let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        let (u, v) = (fade(xf), fade(yf));
+        let p = &self.perm;
+        let aa = p[p[xi] as usize + yi];
+        let ab = p[p[xi] as usize + yi + 1];
+        let ba = p[p[xi + 1] as usize + yi];
+        let bb = p[p[xi + 1] as usize + yi + 1];
+        // `_grad`: the low two bits pick each coordinate's sign.
+        let grad = |h: u16, x: f32, y: f32| {
+            let gx = if h & 1 != 0 { -x } else { x };
+            let gy = if h & 2 != 0 { -y } else { y };
+            gx + gy
+        };
+        let g_aa = grad(aa, xf, yf);
+        let g_ba = grad(ba, xf - 1.0, yf);
+        let g_ab = grad(ab, xf, yf - 1.0);
+        let g_bb = grad(bb, xf - 1.0, yf - 1.0);
+        let x1 = g_aa + u * (g_ba - g_aa);
+        let x2 = g_ab + u * (g_bb - g_ab);
+        x1 + v * (x2 - x1)
+    }
+
+    /// `fbm_batch` for one `float32` point (the Python-float amplitude,
+    /// frequency and their sum cast to `float32` where they meet the
+    /// array).
+    pub fn fbm_f32(&self, x: f32, y: f32, octaves: u32, persistence: f64, lacunarity: f64) -> f32 {
+        let (mut total, mut amplitude, mut frequency, mut max_value) = (0.0f32, 1.0f64, 1.0f64, 0.0f64);
+        for _ in 0..octaves {
+            let f = frequency as f32;
+            total += self.noise2d_f32(x * f, y * f) * amplitude as f32;
+            max_value += amplitude;
+            amplitude *= persistence;
+            frequency *= lacunarity;
+        }
+        total / max_value as f32
+    }
+
+    /// `ridge_batch` for one `float32` point.
+    pub fn ridge_f32(&self, x: f32, y: f32, octaves: u32, persistence: f64, lacunarity: f64) -> f32 {
+        let (mut total, mut amplitude, mut frequency, mut max_value) = (0.0f32, 1.0f64, 1.0f64, 0.0f64);
+        for _ in 0..octaves {
+            let f = frequency as f32;
+            let n = 1.0 - self.noise2d_f32(x * f, y * f).abs();
+            let n = n * n;
+            total += n * amplitude as f32;
+            max_value += amplitude;
+            amplitude *= persistence;
+            frequency *= lacunarity;
+        }
+        total / max_value as f32
+    }
+
     /// `ridge_scalar(x, y, octaves, persistence, lacunarity)`.
     pub fn ridge(&self, x: f64, y: f64, octaves: u32, persistence: f64, lacunarity: f64) -> f64 {
         let (mut total, mut amplitude, mut frequency, mut max_value) = (0.0, 1.0, 1.0, 0.0);
@@ -189,6 +267,21 @@ impl PerlinNoise {
             frequency *= lacunarity;
         }
         total / max_value
+    }
+}
+
+/// `np.clip(v, lo, hi)` on `float32`: `minimum(maximum(v, lo), hi)`, a
+/// NaN kept.
+#[inline]
+fn np_clip_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v.is_nan() {
+        return v;
+    }
+    let v = if v < lo { lo } else { v };
+    if v > hi {
+        hi
+    } else {
+        v
     }
 }
 
@@ -257,6 +350,54 @@ impl Features {
         let valley = 1.0 - valley.abs();
         let valley = valley.powf(3.0);
         -valley * depth
+    }
+
+    /// `get_rolling_hills_batch` for one point.
+    fn rolling_hills_f32(&self, x: f32, z: f32, scale: f64) -> f32 {
+        let s = scale as f32;
+        let hills = self.noise.fbm_f32(x * s, z * s, 2, 0.4, 2.0);
+        let big_hills = self.noise.fbm_f32(x * s * 0.3, z * s * 0.3, 1, 0.5, 2.0);
+        hills * 0.7 + big_hills * 0.3
+    }
+
+    /// `get_mountains_batch` for one point.
+    fn mountains_f32(&self, x: f32, z: f32, scale: f64, sharpness: f64) -> f32 {
+        let s = scale as f32;
+        let mask_value = self.feature_noise.fbm_f32(x * s * 0.5, z * s * 0.5, 2, 0.5, 2.0);
+        let mask = np_clip_f32((mask_value - 0.1) * 2.0, 0.0, f32::INFINITY);
+        let mask = svml_powf(mask, 1.5);
+        let mask = np_clip_f32(mask, 0.0, 1.0);
+        let ridge = self.noise.ridge_f32(x * s, z * s, 3, 0.5, 2.2);
+        let detail = self.noise.fbm_f32(x * s * 2.0, z * s * 2.0, 2, 0.4, 2.0);
+        let sh = sharpness as f32;
+        let mountain_height =
+            ridge * 0.8 + detail * 0.2 * (1.0 - sharpness) as f32 + ridge * sh * 0.2;
+        mountain_height * mask
+    }
+
+    /// `get_valleys_batch` for one point.
+    fn valleys_f32(&self, x: f32, z: f32, scale: f64, depth: f64) -> f32 {
+        let s = scale as f32;
+        let valley = self.valley_noise.fbm_f32(x * s, z * s, 2, 0.4, 2.0);
+        let valley = 1.0 - valley.abs();
+        let valley = svml_powf(valley, 3.0);
+        -valley * depth as f32
+    }
+
+    /// `get_plateaus_batch` for one point.
+    fn plateaus_f32(&self, x: f32, z: f32, scale: f64, flatness: f64) -> f32 {
+        let s = scale as f32;
+        let mask_value = self
+            .feature_noise
+            .fbm_f32(x * s * 0.4 + 50.0, z * s * 0.4 + 50.0, 2, 0.5, 2.0);
+        let mask = np_clip_f32((mask_value - 0.2) * 2.5, 0.0, 1.0);
+        let base = self.noise.fbm_f32(x * s, z * s, 1, 0.5, 2.0);
+        let plateau_height = if base > 0.3 {
+            0.3 + (base - 0.3) * (1.0 - flatness) as f32
+        } else {
+            base
+        };
+        plateau_height * mask
     }
 
     fn plateaus(&self, x: f64, z: f64, scale: f64, flatness: f64) -> f64 {
@@ -495,6 +636,10 @@ pub struct Terrain {
     pub max_chunk_z: i64,
     pub sculpt_grid_resolution: f64,
     sculpt_offsets: HashMap<(i64, i64), f64>,
+    /// Whether `_dense_sculpt` packs the offsets into a `float32` grid
+    /// (their bounding box at most `MAX_DENSE_SCULPT_CELLS`): the batch
+    /// query then reads them rounded to `float32`.
+    sculpt_dense: bool,
     /// `[min_x, min_y, min_z, max_x, max_y, max_z]` cutters.
     csg_subtractions: Vec<[f64; 6]>,
     features: Features,
@@ -633,6 +778,7 @@ impl Terrain {
                 csg_subtractions.push([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
             }
         }
+        let sculpt_dense = dense_sculpt(&sculpt_offsets);
         Some(Terrain {
             enabled: flag(data.get("enabled"), true),
             solid: flag(data.get("solid"), true),
@@ -657,6 +803,7 @@ impl Terrain {
                 4096.0,
             ),
             sculpt_offsets,
+            sculpt_dense,
             csg_subtractions,
             features: Features::new(seed),
         })
@@ -751,6 +898,116 @@ impl Terrain {
         base
     }
 
+    /// `_sample_sculpt_batch` for one `float32` point.
+    fn sample_sculpt_f32(&self, world_x: f32, world_z: f32) -> f32 {
+        if self.sculpt_offsets.is_empty() {
+            return 0.0;
+        }
+        let res = self.sculpt_grid_resolution as f32;
+        let (gx_f, gz_f) = (world_x / res, world_z / res);
+        // `np.floor(...).astype(np.int32)`; `float32 - int32` is float64.
+        let (gx0, gz0) = (gx_f.floor() as i32, gz_f.floor() as i32);
+        let fx = gx_f as f64 - gx0 as f64;
+        let fz = gz_f as f64 - gz0 as f64;
+        let key = |dx: i32, dz: i32| (gx0 as i64 + dx as i64, gz0 as i64 + dz as i64);
+        if self.sculpt_dense {
+            // The packed grid: offsets as float32, their differences too.
+            let at = |dx, dz| self.sculpt_offsets.get(&key(dx, dz)).map_or(0.0, |v| *v as f32);
+            let (h00, h10, h01, h11) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+            let top = h00 as f64 + fx * (h10 - h00) as f64;
+            let bot = h01 as f64 + fx * (h11 - h01) as f64;
+            return (top + fz * (bot - top)) as f32;
+        }
+        // The per-point loop over the dict (Python floats).
+        let at = |dx, dz| self.sculpt_offsets.get(&key(dx, dz)).copied().unwrap_or(0.0);
+        let (h00, h10, h01, h11) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+        let top = h00 + fx * (h10 - h00);
+        let bot = h01 + fx * (h11 - h01);
+        (top + fz * (bot - top)) as f32
+    }
+
+    /// `_get_heights_batch(world_x, world_z)` (terracing `none`) for one
+    /// point already cast to `float32`: `_surface_heights_batch` (no
+    /// heightmap, no weld) then `_apply_csg_subtractions_batch`.
+    pub fn height_f32(&self, world_x: f32, world_z: f32) -> f32 {
+        let (surface_x, surface_z) = match self.height_rect {
+            None => (world_x, world_z),
+            Some(r) => (
+                np_clip_f32(world_x, r[0] as f32, r[1] as f32),
+                np_clip_f32(world_z, r[2] as f32, r[3] as f32),
+            ),
+        };
+        let (ox, oz, ms) = (self.offset_x as f32, self.offset_z as f32, self.mesh_scale as f32);
+        let x = (surface_x - ox) / ms;
+        let z = (surface_z - oz) / ms;
+        let b = &self.biome;
+        let mut height = self.features.rolling_hills_f32(x, z, b.hills_scale);
+        height = height * b.hills_intensity as f32;
+        if b.mountains_enabled {
+            let m = self
+                .features
+                .mountains_f32(x, z, b.mountains_scale, b.mountains_sharpness);
+            height = height + m * b.mountains_intensity as f32;
+        }
+        if b.valleys_enabled {
+            height = height + self.features.valleys_f32(x, z, b.valleys_scale, b.valleys_depth);
+        }
+        if b.plateaus_enabled {
+            let p = self
+                .features
+                .plateaus_f32(x, z, b.plateaus_scale, b.plateaus_flatness);
+            height = height + p * b.plateaus_intensity as f32;
+        }
+        height = (height + 1.0) * 0.5;
+        height = np_clip_f32(height, 0.0, 1.0);
+        let mut result = b.base_height as f32 + height * b.height_scale as f32 + self.offset_y as f32;
+        // `_sample_heightmap_batch`: no heightmap, float32 zeros (which
+        // still make a -0.0 +0.0).
+        result = result + 0.0;
+        result = result + self.sample_sculpt_f32(world_x, world_z);
+        result = result * ms;
+        if self.height_gain != 1.0 || self.height_bias != 0.0 {
+            result = self.height_bias as f32 + result * self.height_gain as f32;
+        }
+        for c in &self.csg_subtractions {
+            let c = c.map(|v| v as f32);
+            if world_x >= c[0]
+                && world_x <= c[3]
+                && world_z >= c[2]
+                && world_z <= c[5]
+                && result > c[1]
+                && result < c[4]
+            {
+                // `np.minimum(result, np.float32(min_y))`.
+                result = if result < c[1] || result.is_nan() { result } else { c[1] };
+            }
+        }
+        result
+    }
+
+    /// One point of `get_heights_at_safe(world_x, world_z)` (the batch
+    /// query): NaN outside the terrain or with it off; inside, no chunk
+    /// being built here, [`height_f32`](Self::height_f32) of the point cast
+    /// to `float32`, as `float64`.
+    pub fn height_in_batch(&self, world_x: f64, world_z: f64) -> f64 {
+        if !self.enabled {
+            return f64::NAN;
+        }
+        let cs = self.chunk_size;
+        let min_world_x = self.min_chunk_x as f64 * cs + self.offset_x;
+        let max_world_x = (self.max_chunk_x + 1) as f64 * cs + self.offset_x;
+        let min_world_z = self.min_chunk_z as f64 * cs + self.offset_z;
+        let max_world_z = (self.max_chunk_z + 1) as f64 * cs + self.offset_z;
+        let outside = world_x < min_world_x
+            || world_x > max_world_x
+            || world_z < min_world_z
+            || world_z > max_world_z;
+        if outside {
+            return f64::NAN;
+        }
+        self.height_f32(world_x as f32, world_z as f32) as f64
+    }
+
     /// `get_height_at_safe(world_x, world_z)`.
     pub fn height_at_safe(&self, world_x: f64, world_z: f64) -> Option<f64> {
         if !self.enabled {
@@ -779,6 +1036,182 @@ impl fio_physics::Terrain for Terrain {
 
     fn height_at(&self, x: f64, z: f64) -> Option<f64> {
         self.height_at_safe(x, z)
+    }
+
+    fn height_in_batch(&self, x: f64, z: f64) -> f64 {
+        Terrain::height_in_batch(self, x, z)
+    }
+}
+
+/// `Terrain.MAX_DENSE_SCULPT_CELLS`.
+const MAX_DENSE_SCULPT_CELLS: i64 = 16 * 1024 * 1024;
+
+/// Whether `_dense_sculpt` packs `offsets` into a grid: their bounding box
+/// has at most [`MAX_DENSE_SCULPT_CELLS`] cells.
+fn dense_sculpt(offsets: &HashMap<(i64, i64), f64>) -> bool {
+    let mut it = offsets.keys();
+    let Some(&(x, z)) = it.next() else {
+        return false;
+    };
+    let (mut lo, mut hi) = ((x, z), (x, z));
+    for &(x, z) in it {
+        lo = (lo.0.min(x), lo.1.min(z));
+        hi = (hi.0.max(x), hi.1.max(z));
+    }
+    let (w, h) = ((hi.0 - lo.0 + 1) as i128, (hi.1 - lo.1 + 1) as i128);
+    w * h <= MAX_DENSE_SCULPT_CELLS as i128
+}
+
+/// NumPy's `float32` `np.power` on an AVX-512 machine: Intel SVML's
+/// `__svml_powf16` (`svml_z0_pow_s_la.s`, BSD-3-Clause, shipped in NumPy),
+/// its arithmetic emulated lane by lane.
+mod svml {
+    /// `log2` of the reciprocal table: high parts, then low parts.
+    const LOG_HI: [u32; 32] = [
+        0x00000000, 0xbd35d000, 0xbdb32000, 0xbe046400, 0xbe2e0000, 0xbe567c00, 0xbe7de000,
+        0xbe922000, 0xbea4d400, 0xbeb71200, 0xbec8de00, 0xbeda4000, 0xbeeb3a00, 0xbefbd400,
+        0xbf060800, 0xbf0dfa00, 0x3ed48000, 0x3ec54400, 0x3eb65800, 0x3ea7b800, 0x3e996000,
+        0x3e8b4e00, 0x3e7b0000, 0x3e5fe400, 0x3e454400, 0x3e2b2000, 0x3e116c00, 0x3df05800,
+        0x3dbeb000, 0x3d8dd800, 0x3d3ba000, 0x3cba2000,
+    ];
+    const LOG_LO: [u32; 32] = [
+        0x00000000, 0xb6d3758f, 0x3510536f, 0x369dcc96, 0xb651cfdf, 0x3687492c, 0xb635c813,
+        0xb5f561c1, 0x35f6865d, 0x36f19318, 0x35aedc1d, 0x36a0463c, 0xb69f0197, 0xb5ad1961,
+        0xb6201ac7, 0x36ee16a3, 0xb5d1cfdf, 0x36c055fe, 0x3676865d, 0xb589a627, 0xb48e4789,
+        0x33a6c7e3, 0xb69d5be7, 0xb642c000, 0x364055fe, 0xb68f5801, 0x36b70aad, 0x35d74798,
+        0x3492d9f7, 0x364a9801, 0xb6566c4d, 0xb48bcf06,
+    ];
+    /// `2^(j/16)`.
+    const EXP2: [u32; 16] = [
+        0x3f800000, 0x3f85aac3, 0x3f8b95c2, 0x3f91c3d3, 0x3f9837f0, 0x3f9ef532, 0x3fa5fed7,
+        0x3fad583f, 0x3fb504f3, 0x3fbd08a4, 0x3fc5672a, 0x3fce248c, 0x3fd744fd, 0x3fe0ccdf,
+        0x3feac0c7, 0x3ff5257d,
+    ];
+
+    #[inline]
+    fn f(bits: u32) -> f32 {
+        f32::from_bits(bits)
+    }
+
+    /// `(s, e)` with `s + e == a + b` exactly (Knuth's two-sum).
+    #[inline]
+    fn two_sum(a: f64, b: f64) -> (f64, f64) {
+        let s = a + b;
+        let bb = s - a;
+        (s, (a - (s - bb)) + (b - bb))
+    }
+
+    /// The exact value `s + e` (`s` nearest it in `f64`) rounded to `f32`
+    /// toward zero, or (`zero` false) down.
+    fn round_directed(s: f64, e: f64, zero: bool) -> f32 {
+        let r = s as f32;
+        let d = s - r as f64;
+        let (below, above) = if d != 0.0 { (d < 0.0, d > 0.0) } else { (e < 0.0, e > 0.0) };
+        if !below && !above {
+            return r;
+        }
+        let toward_zero = |r: f32| f32::from_bits(r.to_bits() - 1);
+        if zero {
+            if (r > 0.0 && below) || (r < 0.0 && above) {
+                toward_zero(r)
+            } else {
+                r
+            }
+        } else if below {
+            if r > 0.0 {
+                toward_zero(r)
+            } else if r == 0.0 {
+                -f32::from_bits(1)
+            } else {
+                f32::from_bits(r.to_bits() + 1)
+            }
+        } else {
+            r
+        }
+    }
+
+    /// `vmulps {rz-sae}`.
+    #[inline]
+    fn mul_rz(a: f32, b: f32) -> f32 {
+        round_directed(a as f64 * b as f64, 0.0, true)
+    }
+    /// `vfmadd {rz-sae}`: `a * b + c`.
+    #[inline]
+    fn fma_rz(a: f32, b: f32, c: f32) -> f32 {
+        let (s, e) = two_sum(a as f64 * b as f64, c as f64);
+        round_directed(s, e, true)
+    }
+    /// `vaddps {rz-sae}` / `{rd-sae}`.
+    #[inline]
+    fn add_dir(a: f32, b: f32, zero: bool) -> f32 {
+        let (s, e) = two_sum(a as f64, b as f64);
+        round_directed(s, e, zero)
+    }
+
+    /// `np.power(x, y)` for `float32` `x`, `y` as NumPy computes it on an
+    /// AVX-512 machine. The kernel's main path: `log2(x)` from
+    /// `getexp`/`getmant`, a 32-entry table indexed by the reciprocal of
+    /// the mantissa rounded to 1/32 and a polynomial, in high and low
+    /// parts; times `y` rounded toward zero; `2^z` from a 16-entry table, a
+    /// polynomial and the exponent. The reciprocal is exact here where the
+    /// kernel uses `vrcp14ps`: rounded to 1/32 they agree (checked on every
+    /// mantissa). Its rare cases -- `x <= 0`, an infinity or NaN, `|y
+    /// log2 x| > 125.5` -- go to a scalar routine in SVML; here the
+    /// correctly rounded `float64` power stands in (`0^y` is `0`).
+    pub fn svml_powf(x: f32, y: f32) -> f32 {
+        let bits = x.to_bits();
+        if !(x > 0.0) || !x.is_finite() || !y.is_finite() {
+            return (x as f64).powf(y as f64) as f32;
+        }
+        // getexp / getmant to [0.5, 1): x = mant * 2^(expon + 1).
+        let (expon, mant) = if bits >> 23 == 0 {
+            let shift = bits.leading_zeros() - 8;
+            let b = bits << shift;
+            (-126.0 - shift as f32, f((b & 0x007f_ffff) | 0x3f00_0000))
+        } else {
+            (((bits >> 23) as i32 - 127) as f32, f((bits & 0x007f_ffff) | 0x3f00_0000))
+        };
+        // The reciprocal to 5 fractional bits; R = rcp * mant - 1 (exact).
+        let rcp = ((1.0 / mant) * 32.0).round_ties_even() / 32.0;
+        let r = rcp.mul_add(mant, -1.0);
+        let e = if rcp < 1.5 { expon + 1.0 } else { expon };
+        let idx = ((rcp.to_bits() >> 18) & 31) as usize;
+        let (th, tl) = (f(LOG_HI[idx]), f(LOG_LO[idx]));
+        let mut p = f(0x3e93c705).mul_add(r, f(0xbeb8b3ed));
+        p = p.mul_add(r, f(0x3ef6384f));
+        p = p.mul_add(r, f(0xbf38aa3b));
+        let poly_low = p.mul_add(r, f(0x32a570cc));
+        let th_e = e + th;
+        let c1h = f(0x3fb8aa3b);
+        let high1 = c1h.mul_add(r, th_e);
+        let tl2 = poly_low.mul_add(r, tl);
+        let rc_high = high1 - th_e;
+        let high = high1 + tl2;
+        let rc_low = c1h.mul_add(r, -rc_high);
+        // z = y * log2(x), high and low, toward zero.
+        let zh = mul_rz(y, high);
+        let tlh = high - high1;
+        let yh_low = fma_rz(y, high, -zh);
+        let tll = (tl2 - tlh) + rc_low;
+        let zl = fma_rz(y, tll, yh_low);
+        let z = add_dir(zh, zl, true);
+        if !(z.abs() <= 125.5) {
+            return (x as f64).powf(y as f64) as f32;
+        }
+        let zz = z - zh;
+        // The shifter: the integer and four fractional bits of z, down.
+        let shifted = add_dir(z, f(0x494007f0), false);
+        // vreduceps (round down): z less z floored to 1/16, rounded down.
+        let floor16 = (z * 16.0).floor() / 16.0;
+        let (rs, re) = two_sum(z as f64, -(floor16 as f64));
+        let red = round_directed(rs, re, false);
+        let rr = f((red + (zl - zz)).to_bits() & 0xbfff_ffff);
+        let the = f(EXP2[(shifted.to_bits() & 15) as usize]);
+        let scale = f((shifted.to_bits() << 19) & 0x7f80_0000);
+        let r_the = rr * the;
+        let mut q = f(0x3d6854cb).mul_add(rr, f(0x3e75f16c));
+        q = rr.mul_add(q, f(0x3f317222));
+        scale * r_the.mul_add(q, the)
     }
 }
 

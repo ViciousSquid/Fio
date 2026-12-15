@@ -41,8 +41,10 @@
 //! are dispatch-cost optimisations whose answers equal the scalar paths;
 //! only the scalar paths exist here. Parked ("asleep") movers are answered
 //! by the [`MoverRuntime`], which always knows where a brush is. Model mesh
-//! proxies (`_collision_mode == 'mesh'`) and physics-ball proxies are
-//! entity runtime objects, not world brushes, and are not filed.
+//! proxies (models with `_collision_mode == 'mesh'`) and physics-ball
+//! proxies are entity runtime objects, not world brushes, and are not
+//! filed. Solid angled brushes baked to Mesh collision at Play start are
+//! world brushes and are ported ([`SpatialGrid::bake_angled`]).
 
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
@@ -59,6 +61,7 @@ use fio_world::{Handle, World};
 
 use crate::classify::{self, Filing};
 use crate::inputs::{MoverRuntime, Terrain};
+use crate::mesh_columns::MeshColumns;
 use crate::num::{floor_i, glm_length, rd, vdiv};
 use crate::travel::{travel_range, Travel};
 
@@ -83,6 +86,10 @@ pub mod kind {
     pub const MOVER_KEY: u8 = 16;
     /// May be other than its box (`_CellRows.shaped`).
     pub const SHAPED: u8 = 32;
+    /// An angled brush baked to Mesh collision at Play start
+    /// ([`SpatialGrid::bake_angled`]): its column is its triangles', or
+    /// its box when none is usable.
+    pub const BAKED: u8 = 64;
 }
 
 /// Live bits, re-derived when the journal says the row changed.
@@ -309,6 +316,12 @@ pub struct SpatialGrid {
     /// The solid curves' collision meshes: Python's rows flagged `curves`
     /// (met triangle by triangle by `rigid::curves`, never by their boxes).
     curves: Option<Arc<crate::rigid::curves::CurveRows>>,
+    /// The angled brushes baked to Mesh collision at Play start
+    /// (`prepare_angled_brush_collision`), by handle: their triangles'
+    /// columns as baked (`None`: no usable triangle, its box).
+    baked: HashMap<Handle, Option<Arc<MeshColumns>>>,
+    /// Per row: a baked brush's columns (`_mesh_columns`).
+    row_mesh: Vec<Option<Arc<MeshColumns>>>,
     // -- change tracking ----------------------------------------------------
     cursor: Option<Cursor>,
     world_epoch: u64,
@@ -355,6 +368,7 @@ impl SpatialGrid {
         self.bounds.clear();
         self.aabb.clear();
         self.shape.clear();
+        self.row_mesh.clear();
         self.kinds.clear();
         self.passes.clear();
         self.live.clear();
@@ -378,7 +392,15 @@ impl SpatialGrid {
         self.bounds.push(c.bounds);
         self.aabb.push(c.aabb);
         self.shape.push(c.shape);
-        self.kinds.push(c.kind);
+        let mut k = c.kind;
+        match self.baked.get(&h) {
+            Some(mesh) => {
+                k |= kind::BAKED;
+                self.row_mesh.push(mesh.clone());
+            }
+            None => self.row_mesh.push(None),
+        }
+        self.kinds.push(k);
         self.passes.push(passes as u8);
         self.live.push(if classify::blocks_player(rec, passes) { live::BLOCKS_PLAYER } else { 0 });
         self.row_of_slot.insert(h.slot, row);
@@ -823,6 +845,54 @@ impl SpatialGrid {
         }
         (i64::MAX, i64::MAX, row as usize)
     }
+    /// `LogicCollision.prepare_angled_brush_collision` (with
+    /// `angled_brush_is_solid` and `build_collision_mesh`), as Play starts:
+    /// every solid angled brush of `world` (not hidden, fog, water,
+    /// subtractive, a mover or door, a trigger or gravity volume, or a
+    /// curve) whose shape is valid is baked to Mesh collision -- its
+    /// world-space faces' triangles (`get_convex(...).collision_triangles()`),
+    /// prepared once (`mesh_columns.prepare`). From then on the grid's
+    /// columns of that brush are its triangles' (`SpatialGrid.columns`),
+    /// for as long as the grid lives (Python strips the keys at Stop), also
+    /// when the brush is filed again later. Returns how many were baked.
+    ///
+    /// Python's player and the grid's other queries are not changed by the
+    /// bake here: only `columns` reads `_collision_mode`. The record is not
+    /// written.
+    pub fn bake_angled(&mut self, world: &World, solver: &dyn Solver) -> usize {
+        self.baked.clear();
+        let store = &world.brushes;
+        for r in 0..store.len() {
+            let rec = &store.records[r];
+            if !fio_geometry::brush::brush_has_geometry(rec) || !angled_brush_is_solid(rec) {
+                continue;
+            }
+            let Some(convex) = fio_geometry::brush::get_convex(rec, solver).filter(|c| c.is_valid()) else {
+                continue;
+            };
+            let tris = convex.collision_triangles();
+            let corners: Vec<[[f64; 3]; 3]> =
+                tris.iter().map(|(v, _)| [v[0].to_array(), v[1].to_array(), v[2].to_array()]).collect();
+            self.baked.insert(store.handle(r), MeshColumns::prepare(corners.iter()).map(Arc::new));
+        }
+        for r in 0..self.handles.len() {
+            match self.baked.get(&self.handles[r]) {
+                Some(mesh) => {
+                    self.kinds[r] |= kind::BAKED;
+                    self.row_mesh[r] = mesh.clone();
+                }
+                None => {
+                    self.kinds[r] &= !kind::BAKED;
+                    self.row_mesh[r] = None;
+                }
+            }
+        }
+        self.baked.len()
+    }
+    /// Whether `row` is a baked angled brush ([`bake_angled`](Self::bake_angled)).
+    pub fn row_baked(&self, row: u32) -> bool {
+        self.kinds[row as usize] & kind::BAKED != 0
+    }
     /// The curve rows (`build_curve_collision_brushes`' proxies), or `None`.
     pub fn set_curves(&mut self, curves: Option<Arc<crate::rigid::curves::CurveRows>>) {
         self.curves = curves.filter(|c| !c.is_empty());
@@ -1207,6 +1277,14 @@ impl SpatialGrid {
         if self.kinds[r] & kind::SHAPED == 0 {
             return (bottom, top);
         }
+        if self.kinds[r] & kind::BAKED != 0 {
+            // `_collision_mode == 'mesh'`: its triangles (mesh_columns), or
+            // its box when none is usable. A baked brush never moves.
+            return match &self.row_mesh[r] {
+                Some(mesh) => mesh.column(x, z, [0.0; 3]),
+                None => (bottom, top),
+            };
+        }
         let Some(shape) = &self.shape[r] else { return (bottom, top) };
         if shape.planes.is_empty() {
             return (bottom, top);
@@ -1492,6 +1570,22 @@ fn slab_blocks(b: &[f64; 6], o: [f64; 3], d: [f64; 3], limit: f64) -> bool {
         }
     }
     t_min < limit
+}
+
+/// `LogicCollision.angled_brush_is_solid(brush)`: which angled brushes
+/// are baked to Mesh collision at Play start.
+fn angled_brush_is_solid(rec: &Map) -> bool {
+    let t = |k: &str| rec.get(k).is_some_and(Value::truthy);
+    if t("hidden") || t("is_fog") || kinds::is_water_brush(rec) {
+        return false;
+    }
+    if rec.get("operation").and_then(Value::as_str) == Some("subtract") {
+        return false;
+    }
+    if t("is_mover") || t("is_door") || t("is_trigger") || t("is_gravity_volume") {
+        return false;
+    }
+    !classify::is_curve(rec)
 }
 
 fn water_tint(rec: &Map) -> Option<Vec<f64>> {
