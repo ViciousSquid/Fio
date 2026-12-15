@@ -65,8 +65,8 @@ pub enum Command {
     /// connections become `connections` (`OutputConnection.to_dict()`
     /// records), as one step named `label`; `name_target` names (and gives
     /// a UUID) a target picked unnamed from the dialog's drop-down
-    /// ([`Editor::set_connections`]).
-    SetConnections {
+    /// ([`Editor::edit_connections`]).
+    EditConnections {
         object: ObjectRef,
         label: String,
         connections: Vec<Value>,
@@ -176,8 +176,8 @@ impl Editor {
             C::SetThingProps { thing, label, props } => {
                 Outcome::Changed(self.set_thing_props(*thing, label, props.clone()).then(|| label.clone()))
             }
-            C::SetConnections { object, label, connections, name_target } => Outcome::Changed(
-                self.set_connections(*object, label, connections.clone(), name_target.clone()).then(|| label.clone()),
+            C::EditConnections { object, label, connections, name_target } => Outcome::Changed(
+                self.edit_connections(*object, label, connections.clone(), name_target.clone()).then(|| label.clone()),
             ),
             C::MakePrimaryStart(h) => {
                 Outcome::Changed(self.make_primary_start(*h).then(|| "Make Primary Start".to_string()))

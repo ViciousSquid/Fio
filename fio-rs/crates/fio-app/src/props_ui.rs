@@ -64,7 +64,8 @@ pub(crate) struct Page {
     rows: Vec<(&'static str, Vec<Row>)>,
     other: Vec<Row>,
     other_open: bool,
-    io: Vec<String>,
+    /// The I/O tab (`crate::io_ui`), built with the page.
+    io: crate::io_ui::IoTab,
     /// An entity's own tabs after General (a Prop's Collision, Animation),
     /// with their fields.
     thing_tabs: Vec<(&'static str, &'static [fio_app::forms::Field])>,
@@ -110,11 +111,11 @@ impl App {
                 }
             }
             (_, "I/O") => {
-                if self.page.io.is_empty() {
-                    ui.label("No outputs");
-                }
-                for l in &self.page.io {
-                    ui.label(egui::RichText::new(l).monospace());
+                for e in crate::io_ui::draw(ui, &mut self.page.io, &self.ed.world) {
+                    match e {
+                        crate::io_ui::IoEdit::Enabled(on) => edits.push(Edit::Prop("io_enabled".into(), Value::Bool(on))),
+                        crate::io_ui::IoEdit::Apply(c) => self.cmds.push(c),
+                    }
                 }
             }
             (ObjectRef::Thing(_), _) if self.page.thing_tabs.iter().any(|(t, _)| *t == tab) => {
@@ -255,8 +256,9 @@ impl App {
                     page.form.path_nodes = fio_app::forms::path_nodes(w);
                 }
                 page.kinds = tabs;
-                let conns = b.get("_io_connections").or_else(|| b.get("io_connections")).and_then(Value::as_array);
-                page.io = connection_lines(conns.map(Vec::as_slice).unwrap_or(&[]));
+                if page.kinds.contains(&BrushTab::Io) {
+                    page.io = crate::io_ui::IoTab::build(w, o);
+                }
                 page.base = Some(b.clone());
                 page.brush = Some(b);
                 page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
@@ -333,7 +335,7 @@ impl App {
                 let etype = fio_logic::manager::entity_type_for_io(Some(fio_logic::manager::EntityKind::Thing), Some(p), None);
                 if !etype.is_empty() && io_registry().is_registered_type(&etype) {
                     page.tabs.push("I/O");
-                    page.io = connection_lines(&w.things.io[r]);
+                    page.io = crate::io_ui::IoTab::build(w, o);
                 }
                 page.kind = kind;
                 page.targeted = targeted_text(self.targets.sources(&self.ed.world, o, edits));
@@ -347,6 +349,7 @@ impl App {
         if let Some(t) = self.page.next_tab.take().filter(|t| page.tabs.contains(t)) {
             page.tab = t;
         }
+        page.io.keep_from(std::mem::take(&mut self.page.io));
         self.page = page;
     }
 
@@ -641,21 +644,6 @@ fn io_registry() -> &'static fio_logic::registry::IoRegistry {
 /// "name (label), ..." as the green label shows it.
 fn targeted_text(sources: Vec<(String, String)>) -> String {
     sources.iter().map(|(n, t)| format!("{n} ({t})")).collect::<Vec<_>>().join(", ")
-}
-
-fn connection_lines(conns: &[Value]) -> Vec<String> {
-    conns
-        .iter()
-        .map(|c| {
-            let f = |k: &str| c.get(k).map(py_str).unwrap_or_default();
-            let delay = c.get("delay").and_then(|d| match d {
-                Value::Float(x) if *x > 0.0 => Some(format!("  (delay {x}s)")),
-                Value::Int(x) if *x > 0 => Some(format!("  (delay {x}s)")),
-                _ => None,
-            });
-            format!("{} → {}.{}{}", f("output"), f("target"), f("input"), delay.unwrap_or_default())
-        })
-        .collect()
 }
 
 /// Python's `_Style.CHECKBOX`: a 22 px square, orange when ticked; greyed

@@ -61,7 +61,7 @@ fn adding_to_an_entity_is_one_undoable_step() {
     let mut list = ed.connections_of(lamp);
     assert!(list.is_empty());
     list.push(conn("OnTurnOn", "pad", "Disable", "pad"));
-    let out = ed.apply(&Command::SetConnections { object: lamp, label: "Add Output".into(), connections: list.clone(), name_target: None });
+    let out = ed.apply(&Command::EditConnections { object: lamp, label: "Add Output".into(), connections: list.clone(), name_target: None });
     assert_eq!(out, Outcome::Changed(Some("Add Output".into())));
     assert_eq!(ed.connections_of(lamp), list);
     let after = level(&ed);
@@ -80,19 +80,19 @@ fn a_brush_list_is_its_last_key_and_goes_when_empty() {
     let before = level(&ed);
     // Edit: the row replaced in place.
     let edited = vec![conn("OnTrigger", "lamp", "TurnOff", "lamp-id")];
-    assert!(ed.set_connections(pad, "Edit Output", edited.clone(), None));
+    assert!(ed.edit_connections(pad, "Edit Output", edited.clone(), None));
     assert_eq!(ed.connections_of(pad), edited);
     let rec = ed.world.brushes.record(ed.world.brushes.handle(0)).unwrap();
     assert_eq!(rec.keys().last().map(|k| k.as_str()), Some("io_connections"));
     // Remove the last one: no `io_connections` at all (Python writes it
     // only when non-empty).
-    assert!(ed.set_connections(pad, "Remove Output", Vec::new(), None));
+    assert!(ed.edit_connections(pad, "Remove Output", Vec::new(), None));
     let rec = ed.world.brushes.record(ed.world.brushes.handle(0)).unwrap();
     assert!(!rec.contains_key("io_connections"));
     assert!(ed.connections_of(pad).is_empty());
     // A plain brush gets its first one as its last key.
     let wall = brush(&ed, 1);
-    assert!(ed.set_connections(wall, "Add Output", vec![conn("OnTrigger", "lamp", "Toggle", "lamp-id")], None));
+    assert!(ed.edit_connections(wall, "Add Output", vec![conn("OnTrigger", "lamp", "Toggle", "lamp-id")], None));
     let rec = ed.world.brushes.record(ed.world.brushes.handle(1)).unwrap();
     assert_eq!(rec.keys().last().map(|k| k.as_str()), Some("io_connections"));
     // Three steps back is where it started.
@@ -106,7 +106,7 @@ fn copy_appends_an_equal_connection() {
     let pad = brush(&ed, 0);
     let mut list = ed.connections_of(pad);
     list.push(list[0].clone());
-    assert!(ed.set_connections(pad, "Copy Output", list, None));
+    assert!(ed.edit_connections(pad, "Copy Output", list, None));
     let got = ed.connections_of(pad);
     assert_eq!(got.len(), 2);
     assert_eq!(got[0], got[1]);
@@ -117,7 +117,7 @@ fn the_same_list_takes_no_step() {
     let mut ed = base();
     let pad = brush(&ed, 0);
     let list = ed.connections_of(pad);
-    let out = ed.apply(&Command::SetConnections { object: pad, label: "Edit Output".into(), connections: list, name_target: None });
+    let out = ed.apply(&Command::EditConnections { object: pad, label: "Edit Output".into(), connections: list, name_target: None });
     assert_eq!(out, Outcome::Changed(None));
     assert!(!ed.history.can_undo());
 }
@@ -132,7 +132,7 @@ fn a_picked_unnamed_target_is_named_in_the_same_step() {
     let before = level(&ed);
     let mut list = ed.connections_of(pad);
     list.push(conn("OnTrigger", "red_door_42", "Open", "gate-id"));
-    assert!(ed.set_connections(pad, "Add Output", list, Some((gate, "red_door_42".into()))));
+    assert!(ed.edit_connections(pad, "Add Output", list, Some((gate, "red_door_42".into()))));
     assert_eq!(ed.world.brushes.record(gh).unwrap().get("name"), Some(&Value::Str("red_door_42".into())));
     assert_eq!(ed.connections_of(pad)[1].get("target_id"), Some(&Value::Str("gate-id".into())));
     // One step undoes both the name and the connection.
@@ -147,7 +147,7 @@ fn a_named_target_keeps_its_name() {
     let lamp = thing(&ed, 0);
     let mut list = ed.connections_of(pad);
     list.push(conn("OnTrigger", "lamp", "TurnOn", "lamp-id"));
-    assert!(ed.set_connections(pad, "Add Output", list, Some((lamp, "other".into()))));
+    assert!(ed.edit_connections(pad, "Add Output", list, Some((lamp, "other".into()))));
     let r = ed.world.things.row(ed.world.things.handle(0)).unwrap();
     assert_eq!(ed.world.things.props[r].get("name"), Some(&Value::Str("lamp".into())));
 }
@@ -164,7 +164,7 @@ fn a_target_without_a_uuid_gets_one_and_the_connection_stores_it() {
     assert!(ed.set_brush_record(wh, "strip id", rec));
     let mut list = ed.connections_of(pad);
     list.push(conn("OnTrigger", "wall", "Hide", ""));
-    assert!(ed.set_connections(pad, "Add Output", list, Some((wall, "wall".into()))));
+    assert!(ed.edit_connections(pad, "Add Output", list, Some((wall, "wall".into()))));
     let id = ed.world.brushes.record(wh).unwrap().get("id").cloned().expect("an id was assigned");
     assert!(id.truthy());
     let got = ed.connections_of(pad);

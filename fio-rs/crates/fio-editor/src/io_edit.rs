@@ -48,7 +48,7 @@ impl Editor {
     /// A brush with no connections left loses the key (Python writes
     /// `io_connections` only when the list is non-empty); otherwise the
     /// list is its record's last key, as Python writes it.
-    pub fn set_connections(
+    pub fn edit_connections(
         &mut self,
         object: ObjectRef,
         label: &str,
