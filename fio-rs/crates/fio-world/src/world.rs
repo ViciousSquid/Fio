@@ -402,10 +402,13 @@ impl World {
         let Some(r) = self.brushes.row(h) else {
             return false;
         };
-        let old_id = self.brushes.ids[r].clone();
+        // The id index changes only with the id: compared in place, copied
+        // only when it moved.
+        let id_now = self.brushes.records[r].get("id").and_then(Value::as_str).unwrap_or("");
+        let old_id = (*self.brushes.ids[r] != *id_now).then(|| self.brushes.ids[r].clone());
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
-        let new_id = self.brushes.ids[r].clone();
-        if old_id != new_id {
+        if let Some(old_id) = old_id {
+            let new_id = self.brushes.ids[r].clone();
             if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Brush(h)) {
                 self.id_index.remove(&old_id);
             }
@@ -429,10 +432,13 @@ impl World {
         let Some(r) = self.things.row(h) else {
             return false;
         };
-        let old_id = self.things.ids[r].clone();
+        // The id index changes only with the id: compared in place, copied
+        // only when it moved.
+        let id_now = self.things.props[r].get("id").and_then(Value::as_str).unwrap_or("");
+        let old_id = (*self.things.ids[r] != *id_now).then(|| self.things.ids[r].clone());
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
-        let new_id = self.things.ids[r].clone();
-        if old_id != new_id {
+        if let Some(old_id) = old_id {
+            let new_id = self.things.ids[r].clone();
             if !old_id.is_empty() && self.id_index.get(&old_id) == Some(&ObjectRef::Thing(h)) {
                 self.id_index.remove(&old_id);
             }

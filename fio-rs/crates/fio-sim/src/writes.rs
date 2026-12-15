@@ -14,11 +14,10 @@
 //! survives Stop, play state does not. Key order is restored too, so
 //! `World::to_level()` after Stop is the document from before Play.
 
-use std::collections::HashMap;
-
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_world::journal::{MOVED, SHAPE, STATE, VISIBILITY};
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 /// One key's history in this session.
@@ -35,8 +34,9 @@ struct KeyWrite {
 
 #[derive(Clone, Debug)]
 struct ObjectWrites {
-    /// The record as it was before the session's first write (its key order).
-    before: Map,
+    /// The record's keys, in order, before the session's first write (what
+    /// Stop restores the order from; the values are in `keys`).
+    order: Vec<String>,
     keys: Vec<(String, KeyWrite)>,
 }
 
@@ -64,9 +64,9 @@ pub enum StopPolicy {
 /// The session's write log.
 #[derive(Debug, Default)]
 pub struct WriteLog {
-    objects: HashMap<ObjectRef, ObjectWrites>,
+    objects: FastMap<ObjectRef, ObjectWrites>,
     order: Vec<ObjectRef>,
-    positions: HashMap<Handle, PosWrite>,
+    positions: FastMap<Handle, PosWrite>,
     pos_order: Vec<Handle>,
     /// Records handed out for in-place mutation, with their state before.
     pending: Vec<(ObjectRef, Map, bool)>,
@@ -199,10 +199,90 @@ impl WriteLog {
     fn record_new(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
         self.order.push(o);
         let w = self.objects.entry(o).or_insert(ObjectWrites {
-            before,
+            order: before.keys().cloned().collect(),
             keys: Vec::new(),
         });
-        diff_keys(&mut w.keys, &w.before, after, internal);
+        diff_keys(&mut w.keys, &before, after, internal);
+    }
+
+    /// Mutate `o`'s record in place with `f`, which changes only `keys`, and
+    /// record and journal the change: what `begin`, the mutation and
+    /// `flush_one` do, without copying or comparing the rest of the record
+    /// (a brush's geometry). The streaming hot path (thousands of parks at
+    /// F5). Returns whether anything changed.
+    pub fn write_keys(
+        &mut self,
+        world: &mut World,
+        o: ObjectRef,
+        keys: &[&str],
+        internal: bool,
+        f: impl FnOnce(&mut Map),
+    ) -> bool {
+        let Some(rec) = props_of(world, o) else {
+            return false;
+        };
+        let before: Vec<Option<Value>> = keys.iter().map(|k| rec.get(*k).cloned()).collect();
+        let order = (!self.objects.contains_key(&o)).then(|| rec.keys().cloned().collect::<Vec<_>>());
+        #[cfg(debug_assertions)]
+        let whole = rec.clone();
+        let rec = match o {
+            ObjectRef::Brush(h) => world.brush_record_mut(h),
+            ObjectRef::Thing(h) => world.thing_props_mut(h),
+        };
+        let Some(rec) = rec else { return false };
+        f(rec);
+        let rec = &*rec;
+        #[cfg(debug_assertions)]
+        for (k, v) in whole.iter().chain(rec.iter()) {
+            debug_assert!(
+                keys.contains(&k.as_str()) || whole.get(k) == rec.get(k),
+                "write_keys: {k} changed but was not named ({v:?})"
+            );
+        }
+        let mut flags = STATE;
+        let mut changed = false;
+        for (k, b) in keys.iter().zip(before) {
+            let a = rec.get(*k);
+            if a == b.as_ref() {
+                continue;
+            }
+            changed = true;
+            match *k {
+                "pos" => flags |= MOVED,
+                "size" | "geometry" | "patch" => flags |= SHAPE,
+                "hidden" => flags |= VISIBILITY,
+                _ => {}
+            }
+            let a = a.cloned();
+            if let Some(order) = &order {
+                if !self.objects.contains_key(&o) {
+                    self.order.push(o);
+                    self.objects.insert(o, ObjectWrites { order: order.clone(), keys: Vec::new() });
+                }
+            }
+            let w = self.objects.get_mut(&o).expect("recorded above or earlier");
+            match w.keys.iter_mut().find(|(n, _)| n == k) {
+                Some((_, kw)) => {
+                    kw.last = a;
+                    kw.internal &= internal;
+                }
+                None => w.keys.push((
+                    k.to_string(),
+                    KeyWrite {
+                        original: b,
+                        last: a,
+                        internal,
+                    },
+                )),
+            }
+        }
+        if changed {
+            match o {
+                ObjectRef::Brush(h) => world.commit_brush(h, flags),
+                ObjectRef::Thing(h) => world.commit_thing(h, flags),
+            };
+        }
+        changed
     }
 
     /// The session moves a thing (a carried entity): journalled, logged.
@@ -250,7 +330,7 @@ impl WriteLog {
                 (take && now.get(k) == w.last.as_ref()).then_some(w)
             };
             let mut out = Map::with_capacity(now.len());
-            for (k, _) in writes.before.iter() {
+            for k in writes.order.iter() {
                 match restore_key(k) {
                     Some(w) => {
                         if let Some(v) = &w.original {
@@ -265,7 +345,9 @@ impl WriteLog {
                 }
             }
             for (k, v) in now.iter() {
-                if writes.before.contains_key(k) {
+                // In `order` (and so already placed): every such key that
+                // is still there was put in `out` by the loop above.
+                if out.contains_key(k) {
                     continue;
                 }
                 match restore_key(k) {

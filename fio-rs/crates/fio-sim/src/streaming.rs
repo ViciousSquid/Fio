@@ -1001,22 +1001,18 @@ impl Streaming {
         ])
     }
 
+    /// The keys streaming writes on a brush and on a thing: only these are
+    /// copied and compared (`WriteLog::write_keys`), not the whole record.
+    const BRUSH_KEYS: [&'static str; 3] = [PARKED_HIDDEN_KEY, "hidden", "bw_active"];
+    const THING_KEYS: [&'static str; 6] =
+        [PARKED_HIDDEN_KEY, PARKED_DISABLED_KEY, "hidden", "disabled", "bw_active", SIM_TIER_KEY];
+
     fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
-        let o = ObjectRef::Brush(h);
-        log.begin(world, o, false);
-        if let Some(rec) = world.brush_record_mut(h) {
-            f(rec);
-        }
-        log.flush_one(world, o);
+        log.write_keys(world, ObjectRef::Brush(h), &Self::BRUSH_KEYS, false, f);
     }
 
     fn write_thing(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
-        let o = ObjectRef::Thing(h);
-        log.begin(world, o, false);
-        if let Some(props) = world.thing_props_mut(h) {
-            f(props);
-        }
-        log.flush_one(world, o);
+        log.write_keys(world, ObjectRef::Thing(h), &Self::THING_KEYS, false, f);
     }
 
     /// `_set_brush_active(brush, active)`.

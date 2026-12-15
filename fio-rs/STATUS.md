@@ -590,11 +590,22 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
   both in `WriteLog`, both fixed: `record_change` scanned the session's
   whole first-write list (`order.contains`) on every write (quadratic over
   a session), and the first write of an object copied its record twice
-  more than needed. Now 7-9 ms. What remains is allocation: every write
-  snapshots the whole JSON record (malloc/free are ~40% of the profile);
-  cheaper record clones (shared keys) are the next step, an optimisation
-  candidate rather than threading.
-* **Loading uses every core** (`fio_app::par`, results in input order, so
+  more than needed. Then 7-9 ms. Streaming now writes through
+  `WriteLog::write_keys`: only the 3-6 keys it parks with are copied and
+  compared, not the whole record (a brush's geometry), and the write log's
+  maps hash with `fio_world::fasthash` (Fx) instead of SipHash. Worst tick
+  now 3.2 ms (`tick_cost`). `fio-diff/tests/write_keys.rs` checks the keyed
+  path records, journals and restores exactly as the whole-record path.
+* **F5 on Office_1970s: 250 -> 162 ms.** Profiled (callgrind): props'
+  model bounds (32 OBJ files, 16 MB of text, read and parsed one by one)
+  and streaming's 20,000 parks at start. Props now find every model first,
+  then `ModelBounds::read_asked` inflates and parses them on every core
+  (55 -> 20 ms; `models_read_together_match_one_at_a_time` compares 1 and
+  4 threads with the serial bits); streaming's start 120 -> 75 ms with the
+  keyed writes. Commits no longer copy an object's id and name unless they
+  changed. Left: the entity index (20 ms), the spatial grid (10 ms), Soma's
+  first `prepare` (~13 ms in the tail).
+* **Loading uses every core** (`fio_par`, results in input order, so
   the output is identical whatever the core count):
   * textures: archive members are read in turn and then inflated,
     CRC-checked, decoded and mip-mapped on every core (`RawMember::finish`,
@@ -606,10 +617,9 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
     (`Sprites::pending_images`, `Textures::preload_paths`): MonsterTest
     213 -> 67 ms, _SHOWCASE 298 -> 76 ms, Simple_Map_Test_Extended
     289 -> 71 ms, gravity_test 280 -> 80 ms.
-* **Still waiting on the UI thread:** decoding Office_1970s's 132 textures
-  (213 MB of mips) takes ~800 ms even on 4 cores. Next: decode in the
-  background, with logical texture ids (PNG headers give the sizes the UVs
-  need at once) mapped to white until each texture's layer is uploaded.
+* Texture decoding (Office_1970s: 132 textures, 213 MB of mips, ~800 ms
+  on 4 cores) is off the UI thread now: see "Textures load in the
+  background".
 
 ## Simulation thread (`fio-sim/src/runner.rs`) — 2026-12-15
 

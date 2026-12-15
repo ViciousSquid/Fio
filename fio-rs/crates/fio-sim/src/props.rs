@@ -177,7 +177,14 @@ impl PropPhysics {
             soma: Soma::new(),
             ..Default::default()
         };
-        let mut bounds = ModelBounds::default();
+        // Every prop's model first (read and parsed on every core), then
+        // the bodies from them, in row order.
+        let mut bounds = ModelBounds::collecting();
+        for r in 0..world.things.len() {
+            let t = &world.things;
+            body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut bounds);
+        }
+        bounds.read_asked(assets);
         for r in 0..world.things.len() {
             let t = &world.things;
             if let Some(desc) = body_of(

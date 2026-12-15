@@ -9,6 +9,7 @@
 //! * [`journal`] — change tracking consumers drain.
 //! * [`slots`] — stable handles over densely packed SoA rows.
 
+pub mod fasthash;
 pub mod journal;
 pub mod load;
 pub mod slots;

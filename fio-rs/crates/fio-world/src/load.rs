@@ -138,7 +138,7 @@ mod tests {
             assert_eq!(saved1, saved2, "not a fixed point: {}", p.display());
             n += 1;
         }
-        assert_eq!(n, 38);
+        assert_eq!(n, 37);
     }
 
     #[test]

@@ -217,10 +217,19 @@ impl BrushStore {
 
     fn refresh_row(&mut self, r: usize) {
         let rec = &self.records[r];
-        self.ids[r] = rec.get("id").and_then(Value::as_str).unwrap_or("").into();
+        mirror_str(&mut self.ids[r], rec.get("id"));
         self.pos[r] = vec3_of(rec, "pos");
         self.size[r] = vec3_of(rec, "size");
         self.flags[r] = brush_flags_of(rec);
+    }
+}
+
+/// Mirror a string property into its column, allocating only when it
+/// changed (most commits change neither the id nor the name).
+fn mirror_str(col: &mut Box<str>, v: Option<&Value>) {
+    let now = v.and_then(Value::as_str).unwrap_or("");
+    if &**col != now {
+        *col = now.into();
     }
 }
 
@@ -394,8 +403,8 @@ impl ThingStore {
             return false;
         };
         let p = &self.props[r];
-        self.ids[r] = p.get("id").and_then(Value::as_str).unwrap_or("").into();
-        self.names[r] = p.get("name").and_then(Value::as_str).unwrap_or("").into();
+        mirror_str(&mut self.ids[r], p.get("id"));
+        mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, flags);
@@ -414,8 +423,8 @@ impl ThingStore {
         };
         self.props[r].insert(key, value);
         let p = &self.props[r];
-        self.ids[r] = p.get("id").and_then(Value::as_str).unwrap_or("").into();
-        self.names[r] = p.get("name").and_then(Value::as_str).unwrap_or("").into();
+        mirror_str(&mut self.ids[r], p.get("id"));
+        mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
@@ -428,8 +437,8 @@ impl ThingStore {
         let r = self.slots.row(h)?;
         let old = self.props[r].remove(key)?;
         let p = &self.props[r];
-        self.ids[r] = p.get("id").and_then(Value::as_str).unwrap_or("").into();
-        self.names[r] = p.get("name").and_then(Value::as_str).unwrap_or("").into();
+        mirror_str(&mut self.ids[r], p.get("id"));
+        mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
