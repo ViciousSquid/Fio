@@ -96,7 +96,8 @@ keep running after Python is gone.
 | Brush groups, visgroups | `brush_groups.py`, `visgroups_window.py` | — | missing | |
 | Packages, export | `package_*.py`, `export_job.py` | — | missing | |
 | Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | `fio-plugin` | partial | untested, not wired in |
-| Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-plugin` (Tidy, Deathmatch) | partial | runtime, LAN, lobby missing |
+| Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-plugin` (Tidy, Deathmatch) | partial | Tidy, BigWorld and Deathmatch's editor side (its entity classes and map content) to port; plugins run sandboxed (WASM) |
+| Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
 | macOS native menu bar | Qt | — | missing | the one platform difference allowed |
 
