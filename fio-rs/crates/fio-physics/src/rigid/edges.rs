@@ -137,6 +137,17 @@ fn turn_neg(r: &Mat3, v: [f64; 3], vector: bool) -> [f64; 3] {
 /// quarter of the way in from each end, as deep as its middle, pushed out
 /// through the body's face nearest it. `kind`, `half`, `x`, `rotation`
 /// per body.
+/// A degenerate edge contact's normal, in the body's frame: away from the
+/// box across the edge (`out_of`), where the edge passes through a ball's
+/// centre or a drum's axis and the middle of its stretch inside gives no
+/// direction. A Rust-only guard (PARITY.md, Soma): Python divides by the
+/// floored length and hands the solver a zero normal, which crashes it.
+fn away(rot: &Mat3, out_of: [f64; 3]) -> [f64; 3] {
+    let v = mat_t_vec(rot, out_of);
+    let n = norm_rows(v);
+    [-v[0] / n, -v[1] / n, -v[2] / n]
+}
+
 pub fn world_edges(
     grid: &SpatialGrid,
     kind: &[u8],
@@ -250,8 +261,13 @@ pub fn world_edges(
             let (depth, out_n) = match k {
                 SPHERE => {
                     let span = norm_rows(m);
-                    let s = span.max(1e-9);
-                    (hmax - span, [m[0] / s, m[1] / s, m[2] / s])
+                    if span <= 1e-9 {
+                        // The edge runs through the centre: no way out
+                        // from it, so away from the box across the edge.
+                        (hmax - span, away(rot, CUBE_EDGE_OUT[e]))
+                    } else {
+                        (hmax - span, [m[0] / span, m[1] / span, m[2] / span])
+                    }
                 }
                 CYLINDER => {
                     let radial = if vector {
@@ -260,9 +276,11 @@ pub fn world_edges(
                         py_hypot(m[0], m[2])
                     };
                     let (side, cap) = (h[0] - radial, h[1] - m[1].abs());
-                    if side < cap {
-                        let r = radial.max(1e-9);
-                        (side, [m[0] / r, 0.0, m[2] / r])
+                    if side < cap && radial <= 1e-9 {
+                        // The edge runs through the axis: as a ball's.
+                        (side, away(rot, CUBE_EDGE_OUT[e]))
+                    } else if side < cap {
+                        (side, [m[0] / radial, 0.0, m[2] / radial])
                     } else {
                         (cap, [0.0, if m[1] < -TIE { -1.0 } else { 1.0 }, 0.0])
                     }

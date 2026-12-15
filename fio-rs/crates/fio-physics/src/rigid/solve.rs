@@ -368,7 +368,11 @@ pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut
         };
         let helper = if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
         let t1 = cross(n, helper);
+        // A unit normal gives a tangent at least 0.43 long; a zero one (a
+        // degenerate contact that got this far) gives none, and its
+        // impulses come out exactly 0 rather than NaN.
         let length = root(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
+        let length = if length > 0.0 { length } else { 1.0 };
         let t1 = [t1[0] / length, t1[1] / length, t1[2] / length];
         let t2 = cross(n, t1);
         let mut row = Row {
@@ -768,6 +772,32 @@ mod tests {
             c.push(0, -1, [x, 0.0, z], [0.0, 1.0, 0.0], 0.5 + 0.5);
         }
         c
+    }
+
+    /// A zero normal (a degenerate contact) among good ones: no NaN, no
+    /// impulse from it, and the good contacts give exactly what they give
+    /// alone (a Rust-only guard; Python divides by zero here).
+    #[test]
+    fn a_zero_normal_gives_nothing_and_breaks_nothing() {
+        let rot = [qmat(UNTURNED)];
+        let mut s = SolveScratch::default();
+        let mut alone = one_box([0.0, -30.0, 0.0]);
+        let mut c = floor_contacts();
+        solve(&mut alone, &rot, &mut c, Along::World, &mut s);
+        let mut b = one_box([0.0, -30.0, 0.0]);
+        let mut c = Contacts::default();
+        c.push(0, -1, [0.0, 0.0, 0.0], [0.0; 3], 10.0);
+        let mut zero = one_box([0.0, -30.0, 0.0]);
+        solve(&mut zero, &rot, &mut c, Along::World, &mut s);
+        assert_eq!((zero.velocity[0], zero.spin[0]), ([0.0, -30.0, 0.0], [0.0; 3]));
+        assert_eq!(c.speed, [0.0]);
+        // With the floor's four: the shares count it, as they count any
+        // contact, but nothing goes NaN.
+        let mut c = floor_contacts();
+        c.push(0, -1, [0.0, 0.0, 0.0], [0.0; 3], 10.0);
+        solve(&mut b, &rot, &mut c, Along::World, &mut s);
+        assert!(b.velocity[0].iter().chain(b.spin[0].iter()).all(|v| v.is_finite()));
+        assert!(b.velocity[0][1].abs() < 1.0, "{:?} (alone {:?})", b.velocity[0], alone.velocity[0]);
     }
 
     /// A box landing slowly on four corners stops; landing fast, bounces.

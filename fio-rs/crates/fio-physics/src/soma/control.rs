@@ -211,6 +211,10 @@ impl Soma {
         if !origin.iter().all(|v| v.is_finite()) {
             return Some(false);
         }
+        // A turn of NaN or inf would steer the body to NaN and Python's
+        // `_stop_lost` would freeze it asleep in the hands: no turn instead
+        // (a Rust-only guard, PARITY.md, Soma).
+        let turn = if turn.is_finite() { turn } else { 0.0 };
         let taken = !self.held[row];
         if taken {
             if self.kinematic[row] {
@@ -439,6 +443,22 @@ mod tests {
         assert!((norm(soma.velocity[0]) - Soma::DROP_SPEED).abs() < 1e-9);
         soma.let_go(0, Some([1.0, 2.0, 3.0]));
         assert_eq!(soma.velocity[0][0], 150.0, "not held: nothing to let go");
+    }
+
+    /// A turn of NaN or inf is no turn: the body is steered as with 0 and
+    /// nothing goes NaN (a Rust-only guard; Python freezes the body).
+    #[test]
+    fn a_non_finite_turn_is_no_turn() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut soma = one(false, [0.0; 3]);
+            let mut good = one(false, [0.0; 3]);
+            assert_eq!(soma.hold(0, [100.0, 30.0, 0.0], bad), Some(true));
+            good.hold(0, [100.0, 30.0, 0.0], 0.0);
+            soma.steer_held();
+            good.steer_held();
+            assert_eq!((soma.hold_q[0], soma.velocity[0], soma.spin[0]), (good.hold_q[0], good.velocity[0], good.spin[0]));
+            assert!(soma.velocity[0].iter().chain(soma.spin[0].iter()).all(|v| v.is_finite()));
+        }
     }
 
     /// Taken, a toppled body that topples is stood up in the hands, turned
