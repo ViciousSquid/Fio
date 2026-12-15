@@ -40,7 +40,9 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // HD_High: x base exposure, y 1 / it, z what a reflection finds
            // indoors, w default roughness; then the fog in scene light
            // (linear) and the default metalness.
-           hd: vec4<f32>, hd_fog: vec4<f32> };
+           hd: vec4<f32>, hd_fog: vec4<f32>,
+           // The camera's right and up (billboards).
+           right: vec4<f32>, up: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
 @group(1) @binding(1) var tex128: texture_2d_array<f32>;
@@ -340,6 +342,67 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     // again first; the float target keeps linear light as well, so both
     // pow calls are left out (the same picture, to rounding).
     return vec4<f32>(max(result, vec3<f32>(0.0)), 1.0);
+}
+// The sprite pass (`sprite.vert` / `sprite.frag`, instanced): a quad about
+// the row's centre, sized by its `sprite_size`, facing the camera or
+// turned to its fixed yaw (or stood along another up: a monster in a
+// gravity volume, -20001 - k). Python flips images for GL (v up); these
+// are stored top row first, so v runs down. Texels under 0.1 alpha are
+// discarded; the rest are fogged and blended at the row's opacity.
+struct SO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) tex_id: u32,
+    @location(2) wp: vec3<f32>,
+    @location(3) @interpolate(flat) alpha: f32,
+};
+@vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
+                     @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32) -> SO {
+    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    var right = u.right.xyz;
+    var up = u.up.xyz;
+    if (yaw > -9999.0) {
+        right = vec3<f32>(cos(yaw), 0.0, -sin(yaw));
+        up = vec3<f32>(0.0, 1.0, 0.0);
+    }
+    if (yaw < -20000.5) {
+        let k = -20001.0 - yaw;
+        var local_up = vec3<f32>(-1.0, 0.0, 0.0);
+        if (k < 0.5) { local_up = vec3<f32>(0.0, 1.0, 0.0); }
+        else if (k < 1.5) { local_up = vec3<f32>(0.0, -1.0, 0.0); }
+        else if (k < 2.5) { local_up = vec3<f32>(0.0, 0.0, 1.0); }
+        else if (k < 3.5) { local_up = vec3<f32>(0.0, 0.0, -1.0); }
+        else if (k < 4.5) { local_up = vec3<f32>(1.0, 0.0, 0.0); }
+        let back = cross(u.right.xyz, u.up.xyz);
+        let upright = local_up - back * dot(local_up, back);
+        if (dot(upright, upright) > 1e-4) {
+            up = normalize(upright);
+            right = normalize(cross(up, back));
+        }
+    }
+    let wp = c + right * a.x * size.x + up * a.y * size.y;
+    var o: SO;
+    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
+    o.tex_id = tex;
+    o.wp = wp;
+    o.alpha = alpha;
+    return o;
+}
+fn sprite_texel(i: SO) -> vec4<f32> {
+    let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));
+    if (t.a < 0.1) { discard; }
+    return t;
+}
+@fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
+    let t = sprite_texel(i);
+    return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a * i.alpha);
+}
+// HD_High: the sprite's display colour as scene light (the HDR target
+// holds linear light), fogged with the scene-light fog.
+@fragment fn sprite_fs_hd(i: SO) -> @location(0) vec4<f32> {
+    let t = sprite_texel(i);
+    return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 "#;
 
@@ -930,6 +993,13 @@ pub struct Gfx {
     pipeline: wgpu::RenderPipeline,
     /// HD_High: its surface pipeline and its finishing passes.
     pipeline_hd: wgpu::RenderPipeline,
+    /// The sprite pass (Classic, HD_High) and its instances.
+    sprite_pipe: wgpu::RenderPipeline,
+    sprite_pipe_hd: wgpu::RenderPipeline,
+    sprite_buf: wgpu::Buffer,
+    sprite_count: u32,
+    /// `scene.sprites.version` uploaded.
+    sprite_seen: Option<u64>,
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
@@ -1361,7 +1431,7 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        for size in [192u64, 80, 80, 80] {
+        for size in [224u64, 80, 80, 80] {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1490,6 +1560,48 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
+        // The sprite pass: one instanced strip, back to front, blended,
+        // depth-tested without depth writes (`draw_sprites_instanced`).
+        let sprite_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32];
+        let sprite_pipe_for = |entry: &str, format: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sprites"),
+                layout: Some(&layout3d),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("sprite_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &sprite_attrs,
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let sprite_pipe = sprite_pipe_for("sprite_fs", SCENE_FORMAT);
+        let sprite_pipe_hd = sprite_pipe_for("sprite_fs_hd", HDR_FORMAT);
         let post = Post::new(&device, &queue);
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
@@ -1555,6 +1667,7 @@ impl Gfx {
         let fills = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let segs = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
+        let sprite_buf = buffer(&device, 32, wgpu::BufferUsages::VERTEX);
         Self {
             surface,
             device,
@@ -1563,6 +1676,11 @@ impl Gfx {
             egui,
             pipeline,
             pipeline_hd,
+            sprite_pipe,
+            sprite_pipe_hd,
+            sprite_buf,
+            sprite_count: 0,
+            sprite_seen: None,
             post,
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
@@ -1655,6 +1773,20 @@ impl Gfx {
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
             }
+        }
+        // The sprite instances, when they changed (an edit, or the eye
+        // moved and the back-to-front order with it).
+        if self.sprite_seen != Some(scene.sprites.version) {
+            self.sprite_seen = Some(scene.sprites.version);
+            let data: &[u8] = bytemuck::cast_slice(&scene.sprites.instances);
+            if data.len() as u64 > self.sprite_buf.size() {
+                self.sprite_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::VERTEX);
+            }
+            if !data.is_empty() {
+                q.write_buffer(&self.sprite_buf, 0, data);
+            }
+            self.sprite_count = scene.sprites.instances.len() as u32;
+            n += data.len();
         }
         for v in 0..3 {
             n += self.fills[v].sync(d, q, &mut p.fills[v]);
@@ -1818,6 +1950,7 @@ impl Gfx {
             (generation, t.size, self.lights_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
+                    self.sprite_seen.hash(&mut h);
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let mut u = cam.view_proj(aspect, self.far).to_vec();
                     let [r, g, b] = FOG_COLOUR;
@@ -1833,6 +1966,9 @@ impl Gfx {
                     let fog = fio_app::hd::display_to_scene(FOG_COLOUR.map(f64::from), e);
                     u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground([0.0; 3]) as f32, fio_app::hd::ROUGHNESS]);
                     u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
+                    let (_, right, up) = cam.basis();
+                    u.extend([right[0], right[1], right[2], 0.0]);
+                    u.extend([up[0], up[1], up[2], 0.0]);
                     let clear = if self.renderer == fio_app::renderers::Renderer::HdHigh {
                         // The clear colour is a display colour too, held as
                         // linear light like the rest of the HDR frame.
@@ -1942,6 +2078,15 @@ impl Gfx {
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         // The chunks the culling pass kept, in pool order.
                         pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
+                    }
+                    // Sprites after the opaque world (no water or glass
+                    // passes yet: `draw_sprites`' place).
+                    if self.sprite_count > 0 {
+                        pass.set_pipeline(if hd { &self.sprite_pipe_hd } else { &self.sprite_pipe });
+                        pass.set_bind_group(1, &self.textures.bind, &[]);
+                        pass.set_bind_group(2, &self.light_bind, &[]);
+                        pass.set_vertex_buffer(0, self.sprite_buf.slice(..));
+                        pass.draw(0..4, 0..self.sprite_count);
                     }
                 }
                 ViewJob::D2 { pool, u, .. } => {

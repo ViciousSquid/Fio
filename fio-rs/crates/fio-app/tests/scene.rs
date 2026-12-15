@@ -4,6 +4,7 @@
 
 use fio_app::mapview::build_mesh;
 use fio_app::scene::{Scene, Uploads};
+use fio_sim::entity_rows::{render_kind, KIND_SPRITE};
 use fio_editor::{Arrow, Editor, Mods, Tool, ViewKind};
 use fio_entities::EntityContext;
 
@@ -92,11 +93,18 @@ fn incremental_scene_matches_full_build() {
     assert!(upload_len(&mut s).is_none(), "first build is a full upload");
     let n = ed.world.brushes.len();
     assert_eq!(s.rebuilt_last, n);
-    // Brush triangles equal the viewer's whole-map mesh; things add 12 each.
+    // Brush triangles equal the viewer's whole-map mesh; each thing the
+    // sprite pass does not draw adds a 12-triangle marker box.
     let full = build_mesh(&ed.world);
+    s.sync_entities(&ed.world, None, [0.0; 3]);
+    let things = ed.world.things.len();
+    let sprites = (0..things)
+        .filter(|&r| render_kind(s.entities.class_bits(r), false, true) & KIND_SPRITE != 0)
+        .count();
+    assert!(sprites > 0, "Office_Floor has sprite things");
     assert_eq!(
         s.triangles().len(),
-        full.indices.len() / 3 + 12 * ed.world.things.len()
+        full.indices.len() / 3 + 12 * (things - sprites)
     );
 
     // No change: nothing re-solved, nothing to upload.

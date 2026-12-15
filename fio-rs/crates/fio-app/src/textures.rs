@@ -51,6 +51,9 @@ pub struct Textures {
     assets: fio_sim::assets::Assets,
     /// Texture name (as the face names it) -> texture id.
     by_name: HashMap<String, u32>,
+    /// Project-relative image path (a sprite's) -> texture id, or None when
+    /// it does not load.
+    by_path: HashMap<String, Option<u32>>,
     /// Texture id -> source pixel size (`_texture_pixel_size`).
     sizes: HashMap<u32, (u32, u32)>,
     /// Layers per bucket so far.
@@ -77,6 +80,7 @@ impl Textures {
         let mut t = Textures {
             assets: fio_sim::assets::Assets::new(root),
             by_name: HashMap::new(),
+            by_path: HashMap::new(),
             sizes: HashMap::new(),
             counts: [0; BUCKETS.len()],
             layers: Vec::new(),
@@ -99,6 +103,21 @@ impl Textures {
             }
         };
         (id, self.sizes[&id])
+    }
+
+    /// The texture of the image at project-relative `path` (a sprite's,
+    /// `assets/sprites/light.png`), loading it on first use; None when it
+    /// does not load (Python draws such a sprite nowhere, not white).
+    pub fn resolve_path(&mut self, path: &str) -> Option<u32> {
+        if let Some(&id) = self.by_path.get(path) {
+            return id;
+        }
+        let id = match self.assets.bytes(path).and_then(|b| decode(&b)) {
+            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.push(d)),
+            _ => None,
+        };
+        self.by_path.insert(path.to_string(), id);
+        id
     }
 
     /// Decode every one of `names` not loaded yet, on every core.

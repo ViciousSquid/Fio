@@ -508,6 +508,32 @@ without embedding a developer machine's absolute checkout path.
   browser, tool strip, debug console or status-bar combos; egui fonts and
   widgets, not Qt's; no plugin UI.
 
+## Sprite pass (`fio-app/src/sprites.rs`, `gfx.rs` `sprite_*`) — 2026-12-15
+
+* The Scene keeps an `EntityTable` and refreshes it from the things
+  journal: `begin_frame_changes` reads only the slots the journal named
+  (test `a_journalled_change_reads_only_its_rows`: 0 rows read on a quiet
+  frame, 1 for one changed thing). A structural change (thing added,
+  removed, slot reused) or a journal overflow reads the whole table once.
+  Play adds no per-frame read: a moving monster writes the World and is
+  journalled; only state outside the World (a Rotate animation turning, a
+  Prop fading or being carried) re-runs the runtime rows, and only while
+  it lasts (`runtime_pending`).
+* `Sprites::update` re-splits rows (`render_kind`, a port of
+  `_render_kind_words`; fixture `diff/fixtures/entities/render_kind.json`
+  over all 65536 cases) when the table's version or Play changes, and
+  rebuilds the sorted instance list when the version or the eye moves.
+  Recipes are resolved once per recipe id (Python's candidate order;
+  `assets/<subfolder>/<name>`), monsters pick one of 8 rotations by view.
+* The GPU buffer is rewritten only when the instance version changes; the
+  pass draws one instanced strip after the opaque world (Classic: `fog_col`;
+  HD_High: `display_to_scene` and `hd_fog`).
+* Checked under Xvfb on MonsterTest: editor shows Light, LogicCommand and
+  Monster sprites upright and unmirrored; Play hides the editor-only ones
+  and shows the monster and weapon pickup; HD_High draws them too.
+* Things drawn as sprites lose their marker box; models, path nodes,
+  effects and portals keep boxes until their passes are ported.
+
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
 * Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.

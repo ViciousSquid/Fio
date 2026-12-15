@@ -127,26 +127,34 @@ struct Column {
 #[derive(Clone, Debug)]
 struct Interner<K> {
     ids: HashMap<K, i32>,
+    /// The keys by id (`sprite_recipes()` / `model_recipes()`).
+    list: Vec<K>,
 }
 
 impl<K> Default for Interner<K> {
     fn default() -> Self {
         Interner {
             ids: HashMap::new(),
+            list: Vec::new(),
         }
     }
 }
 
-impl<K: Eq + std::hash::Hash> Interner<K> {
+impl<K: Eq + std::hash::Hash + Clone> Interner<K> {
     fn get(&self, key: &K) -> Option<i32> {
         self.ids.get(key).copied()
     }
     fn intern(&mut self, key: K) -> i32 {
-        let next = self.ids.len() as i32;
-        *self.ids.entry(key).or_insert(next)
+        if let Some(&id) = self.ids.get(&key) {
+            return id;
+        }
+        let next = self.list.len() as i32;
+        self.list.push(key.clone());
+        self.ids.insert(key, next);
+        next
     }
     fn len(&self) -> usize {
-        self.ids.len()
+        self.list.len()
     }
 }
 
@@ -209,6 +217,12 @@ pub struct EntityTable {
     visible: Vec<u8>,
     /// Bit per column (and [`VISIBLE`]) written since the last publication.
     dirty: u16,
+    /// Bumped by every change to a column or the visible slots: a reader
+    /// that is not a `Frame` (the renderer) knows an unchanged table by it.
+    version: u64,
+    /// Per row, a live monster's eight view recipes
+    /// (`sprite_direction_ids`), or -1s.
+    directions: Vec<[i32; 8]>,
     sources: Vec<Source>,
     /// Typed mirrors of what later frames read back per row.
     class_bits: Vec<u16>,
@@ -268,6 +282,8 @@ impl Clone for EntityTable {
             columns: self.columns.clone(),
             visible: self.visible.clone(),
             dirty: u16::MAX,
+            version: self.version,
+            directions: self.directions.clone(),
             sources: self.sources.clone(),
             class_bits: self.class_bits.clone(),
             class_index: self.class_index.clone(),
@@ -329,6 +345,79 @@ impl EntityTable {
         (self.sprites.len(), self.models.len())
     }
 
+    /// Bumped by every change to a column or the visible slots.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The interned sprite recipes, by `sprite_key_id` (`sprite_recipes()`).
+    pub fn sprite_recipes(&self) -> &[SpriteRecipe] {
+        &self.sprites.list
+    }
+
+    /// The interned model recipes, by `model_recipe_id` (`model_recipes()`).
+    pub fn model_recipes(&self) -> &[ModelRecipe] {
+        &self.models.list
+    }
+
+    /// A live monster's eight view recipes (`sprite_direction_ids[slot]`),
+    /// or None.
+    pub fn sprite_directions(&self, slot: usize) -> Option<[i32; 8]> {
+        self.directions.get(slot).copied().filter(|d| d[0] >= 0)
+    }
+
+    fn f32s<const N: usize>(&self, col: usize, slot: usize) -> [f32; N] {
+        let b = &self.columns[col].bytes[slot * N * 4..(slot + 1) * N * 4];
+        std::array::from_fn(|i| f32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]]))
+    }
+
+    /// `pos[slot]`.
+    pub fn pos(&self, slot: usize) -> [f64; 3] {
+        let b = &self.columns[POS].bytes[slot * 24..slot * 24 + 24];
+        std::array::from_fn(|i| f64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()))
+    }
+    /// `hidden[slot]`.
+    pub fn hidden(&self, slot: usize) -> bool {
+        self.columns[HIDDEN].bytes[slot] != 0
+    }
+    /// `class_bits[slot]`.
+    pub fn class_bits(&self, slot: usize) -> u16 {
+        self.class_bits[slot]
+    }
+    /// `sprite_key_id[slot]` (-1: none).
+    pub fn sprite_key(&self, slot: usize) -> i32 {
+        self.column_i32(SPRITE_KEY_ID, slot)
+    }
+    /// `sprite_size[slot]` (width, height).
+    pub fn sprite_size(&self, slot: usize) -> [f32; 2] {
+        self.f32s::<2>(SPRITE_SIZE, slot)
+    }
+    /// `monster_angle[slot]` (degrees, 0 = +Z, 90 = +X).
+    pub fn monster_angle(&self, slot: usize) -> f64 {
+        let b = &self.columns[MONSTER_ANGLE].bytes[slot * 8..slot * 8 + 8];
+        f64::from_le_bytes(b.try_into().unwrap())
+    }
+    /// `model_base_matrix[slot]` (column-major).
+    pub fn model_base_matrix(&self, slot: usize) -> [f32; 16] {
+        self.f32s::<16>(MODEL_BASE_MATRIX, slot)
+    }
+    /// `render_alpha[slot]`.
+    pub fn render_alpha(&self, slot: usize) -> f32 {
+        self.f32s::<1>(RENDER_ALPHA, slot)[0]
+    }
+    /// `sprite_fixed_yaw[slot]` (-10000: faces the camera).
+    pub fn sprite_fixed_yaw(&self, slot: usize) -> f32 {
+        self.f32s::<1>(SPRITE_FIXED_YAW, slot)[0]
+    }
+    /// `model_recipe_id[slot]` (-1: none).
+    pub fn model_recipe_id(&self, slot: usize) -> i32 {
+        self.column_i32(MODEL_RECIPE_ID, slot)
+    }
+    /// The visible slots (`visible_thing_slots`).
+    pub fn visible_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.visible.chunks_exact(8).map(|b| i64::from_le_bytes(b.try_into().unwrap()) as usize)
+    }
+
     /// Write `bytes` at `slot` of column `col`, marking it dirty on change.
     #[inline]
     fn put<const N: usize>(&mut self, col: usize, slot: usize, bytes: [u8; N]) {
@@ -337,6 +426,7 @@ impl EntityTable {
         if at != bytes {
             at.copy_from_slice(&bytes);
             self.dirty |= 1 << col;
+            self.version += 1;
         }
     }
 
@@ -411,14 +501,24 @@ impl EntityTable {
                 }
             }
             self.put(SPRITE_KEY_ID, row, sprite.to_le_bytes());
-            if bits & ENT_MONSTER != 0 && !props.get("dead").is_some_and(Value::truthy) {
+            let live_monster = bits & ENT_MONSTER != 0 && !props.get("dead").is_some_and(Value::truthy);
+            if !live_monster && self.directions[row] != [-1; 8] {
+                self.directions[row] = [-1; 8];
+                self.version += 1;
+            }
+            if live_monster {
                 // `sprite_direction_ids`, then `_intern_fight_frames`.
-                for rotation in 1..=8 {
-                    self.sprites.intern(rows::monster_sprite_candidates(
+                let mut ids = [-1; 8];
+                for rotation in 1..=8u8 {
+                    ids[usize::from(rotation - 1)] = self.sprites.intern(rows::monster_sprite_candidates(
                         props,
                         MonsterState::Live,
                         Some(rotation),
                     ));
+                }
+                if self.directions[row] != ids {
+                    self.directions[row] = ids;
+                    self.version += 1;
                 }
                 let last = rows::monster_sprite_candidates(props, MonsterState::Shooting, Some(8));
                 let dead = rows::monster_sprite_candidates(props, MonsterState::Dead, None);
@@ -484,6 +584,7 @@ impl EntityTable {
         if collected != self.collected[row] {
             self.collected[row] = collected;
             self.dirty |= 1 << VISIBLE;
+            self.version += 1;
         }
     }
 
@@ -608,6 +709,7 @@ impl EntityTable {
         carry_typed!(collected, false);
         carry_typed!(authored_collected, false);
         carry_typed!(turns, ModelTurn::default());
+        carry_typed!(directions, [-1; 8]);
         {
             let mut old = std::mem::take(&mut self.sprite_inputs);
             self.sprite_inputs = from
@@ -626,21 +728,16 @@ impl EntityTable {
         // have, and so may the visible slots.
         let _ = old_n;
         self.dirty = u16::MAX;
+        self.version += 1;
     }
 
     /// `EntityTable.begin_frame` for this frame's things, then the visible
     /// slots of `prepare_render_state`.
     pub fn begin_frame(&mut self, world: &World, session: Option<&PlaySession>) {
-        let play = session.is_some();
         let things = &world.things;
         let n = things.len();
         self.rows_read = 0;
-        if play != self.play {
-            self.play = play;
-            if self.any_collected {
-                self.dirty |= 1 << VISIBLE;
-            }
-        }
+        self.note_play(session.is_some());
         let same_rows = n == self.count
             && self
                 .sources
@@ -651,26 +748,85 @@ impl EntityTable {
             self.reconcile(world);
         }
         for row in 0..n {
-            let source = self.sources[row];
-            let handle = things.handle(row);
-            let revision = things.revision[row];
-            if source.handle != handle || source.revision != revision {
-                self.rows_read += 1;
-                self.resolve_row(world, row);
-                self.sources[row] = Source {
-                    handle,
-                    revision,
-                    pos: pos_bits(world, row),
-                };
-            } else {
-                let pos = pos_bits(world, row);
-                if source.pos != pos {
-                    self.rows_read += 1;
-                    self.write_pos(world, row);
-                    self.sources[row].pos = pos;
-                }
+            self.refresh_row(world, row);
+        }
+        self.runtime_rows(world, session);
+    }
+
+    /// [`EntityTable::begin_frame`] for a frame in which only the things in
+    /// `slots` changed (the World's things journal: `_apply_changes`): only
+    /// those rows are read. A change to the row set (a thing added or
+    /// removed) reconciles the whole table.
+    pub fn begin_frame_changes(&mut self, world: &World, session: Option<&PlaySession>, slots: &[u32]) {
+        let things = &world.things;
+        let structural = things.len() != self.count
+            || slots.iter().any(|&s| match things.slot_row(s) {
+                Some(row) => self.sources[row].handle != things.handle(row),
+                None => true,
+            });
+        if structural {
+            return self.begin_frame(world, session);
+        }
+        self.rows_read = 0;
+        self.note_play(session.is_some());
+        for &s in slots {
+            if let Some(row) = things.slot_row(s) {
+                self.refresh_row(world, row);
             }
         }
+        self.runtime_rows(world, session);
+    }
+
+    /// Whether Play is running: entering or leaving it changes which
+    /// collected Props are visible.
+    fn note_play(&mut self, play: bool) {
+        if play != self.play {
+            self.play = play;
+            if self.any_collected {
+                self.dirty |= 1 << VISIBLE;
+                self.version += 1;
+            }
+        }
+    }
+
+    /// Re-read one row from its thing if it changed (`refresh_rows`): the
+    /// whole row on a property write, the position alone on a bare move.
+    fn refresh_row(&mut self, world: &World, row: usize) {
+        let things = &world.things;
+        let source = self.sources[row];
+        let handle = things.handle(row);
+        let revision = things.revision[row];
+        if source.handle != handle || source.revision != revision {
+            self.rows_read += 1;
+            self.resolve_row(world, row);
+            self.sources[row] = Source {
+                handle,
+                revision,
+                pos: pos_bits(world, row),
+            };
+        } else {
+            let pos = pos_bits(world, row);
+            if source.pos != pos {
+                self.rows_read += 1;
+                self.write_pos(world, row);
+                self.sources[row].pos = pos;
+            }
+        }
+    }
+
+    /// Whether Play has state the table draws that no thing holds (a
+    /// Rotate animation turning, a Prop fading or carried), now or last
+    /// frame: such a frame refreshes even with no thing changed.
+    pub fn runtime_pending(&self, session: Option<&PlaySession>) -> bool {
+        let busy = session.is_some_and(|s| !s.rotations.items().is_empty() || !s.pickups.render_states().is_empty());
+        busy || self.any_turned || !self.prop_states.is_empty()
+    }
+
+    /// The runtime state's columns, then the visible slots.
+    fn runtime_rows(&mut self, world: &World, session: Option<&PlaySession>) {
+        let play = session.is_some();
+        let things = &world.things;
+        let n = things.len();
         // The Rotate animation's turns (runtime state, not a property).
         match session.map(|s| s.rotations.items()) {
             Some(items) if !items.is_empty() => {
@@ -854,6 +1010,39 @@ mod tests {
             .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
             .collect();
         assert_eq!(size, [128.0, 128.0]);
+    }
+
+    #[test]
+    fn a_journalled_change_reads_only_its_rows() {
+        let mut w = world(&[LIGHT, MONSTER, START].join(","));
+        let mut changes = EntityTable::default();
+        changes.begin_frame(&w, None);
+        let v0 = changes.version();
+        // Nothing changed: nothing read, the version stands.
+        changes.begin_frame_changes(&w, None, &[]);
+        assert_eq!((changes.rows_read(), changes.version()), (0, v0));
+        let monster = w.things.handle(1);
+        w.set_thing_property(monster, "angle", Value::Float(90.0));
+        w.set_thing_pos(monster, DVec3::from_array([10.0, 0.0, -5.0]));
+        changes.begin_frame_changes(&w, None, &[monster.slot]);
+        assert_eq!(changes.rows_read(), 1, "only the named row");
+        assert!(changes.version() > v0);
+        assert_eq!(changes.monster_angle(1), 90.0);
+        assert_eq!(changes.pos(1), [10.0, 0.0, -5.0]);
+        // The same table as a full refresh gives.
+        let mut full = EntityTable::default();
+        full.begin_frame(&w, None);
+        for (name, _) in COLUMNS {
+            assert_eq!(changes.column(name), full.column(name), "{name}");
+        }
+        assert_eq!(changes.sprite_directions(1), full.sprite_directions(1));
+        assert!(changes.sprite_directions(1).is_some(), "a live monster has eight views");
+        assert!(changes.sprite_directions(0).is_none());
+        // A thing added changes the row set: the whole table is reconciled.
+        let rec = w.thing_record(0);
+        let added = w.add_thing_record(&rec);
+        changes.begin_frame_changes(&w, None, &[added.slot]);
+        assert_eq!(changes.count(), 4);
     }
 
     #[test]

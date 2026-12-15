@@ -249,6 +249,14 @@ impl App {
             // As Python's set_view_filter: the selection is left as it is.
             self.ed.view_hidden = self.scene.filtered.clone();
         }
+        // Entities: the rows the things journal named (and Play's running
+        // animations), then the sprite instances for this eye; with nothing
+        // changed and the eye still, a few compares.
+        let eye = match self.session.as_ref() {
+            Some(s) => s.render_eye().pos,
+            None => self.cam.pos.map(f64::from),
+        };
+        self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
         // Pending uploads include the first build, which may predate the
         // renderer; with nothing pending this is a few flag checks.
         if let Some(g) = self.gfx.as_mut() {

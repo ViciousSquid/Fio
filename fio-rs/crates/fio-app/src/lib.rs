@@ -15,5 +15,6 @@ pub mod renderers;
 pub mod user_paths;
 pub mod play;
 pub mod scene;
+pub mod sprites;
 pub mod settings;
 pub mod view2d;

@@ -35,6 +35,53 @@ pub const ENT_PATH_NODE: u16 = 1 << 12;
 pub const ENT_EFFECT: u16 = 1 << 13;
 pub const ENT_PROBE: u16 = 1 << 14;
 
+/// The bits the render classification reads (`_CLASSIFY_BITS`).
+pub const CLASSIFY_BITS: u16 = ENT_SKIP
+    | ENT_EFFECT
+    | ENT_ALWAYS_SPRITE
+    | ENT_HAS_MODEL
+    | ENT_MODE_MODEL
+    | ENT_MODE_BILLBOARD
+    | ENT_HAS_SPRITE
+    | ENT_ENTITY_SPRITE
+    | ENT_PROP
+    | ENT_EDITOR_MODEL;
+/// [`render_kind`]: drawn by the model pass.
+pub const KIND_MODEL: u8 = 1;
+/// [`render_kind`]: drawn by the sprite pass.
+pub const KIND_SPRITE: u8 = 2;
+
+/// Which passes draw an entity row (`_render_kind_words`, the truth table
+/// `classify_slots` gathers from): [`KIND_MODEL`] and/or [`KIND_SPRITE`].
+/// `show_ordinary` is `not is_play or show_sprites`; `hidden` the live flag.
+///
+/// The chain: a PathNode, effect or non-Thing is skipped (and an editor
+/// model outside the editor); a Portal or monster snapshot is a sprite; a
+/// visible model (`model_path`, `render_mode == 'model'`) is a model;
+/// otherwise the kind decides -- the entity-sprite classes, then a
+/// billboard with a sprite, then an ordinary entity drawn only while
+/// editing -- with a Prop a sprite only as a billboard with a sprite and a
+/// hidden model drawn nowhere.
+pub fn render_kind(bits: u16, hidden: bool, show_ordinary: bool) -> u8 {
+    let has = |b: u16| bits & b != 0;
+    let skip = has(ENT_SKIP) || has(ENT_EFFECT) || (has(ENT_EDITOR_MODEL) && !show_ordinary);
+    let always_sprite = has(ENT_ALWAYS_SPRITE);
+    let has_model = has(ENT_HAS_MODEL);
+    let mode_model = has(ENT_MODE_MODEL);
+    let mode_billboard = has(ENT_MODE_BILLBOARD);
+    let entity_sprite = has(ENT_ENTITY_SPRITE);
+    let prop = has(ENT_PROP);
+    let model = !skip && !always_sprite && has_model && mode_model && !hidden;
+    let kind_sprite = !entity_sprite && mode_billboard && has(ENT_HAS_SPRITE);
+    let remainder = !skip && !always_sprite && !model;
+    let prop_sprite = remainder && prop && mode_billboard && kind_sprite;
+    let others = remainder && !prop;
+    let sprite = prop_sprite
+        || (others && entity_sprite)
+        || (others && !entity_sprite && !(has_model && mode_model) && (kind_sprite || show_ordinary));
+    u8::from(model) | (u8::from(sprite || (!skip && always_sprite)) << 1)
+}
+
 /// `SPRITE_NONE`.
 pub const SPRITE_NONE: i32 = -1;
 

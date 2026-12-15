@@ -324,6 +324,18 @@ pub struct Scene {
     pub textures: Option<crate::textures::Textures>,
     /// Entity classes for the filter groups (made on first use).
     registry: Option<fio_entities::Registry>,
+    /// The entity table the entity passes read (`EntityTable`), and the
+    /// sprite pass's data made from it. Refreshed from the things journal:
+    /// only the rows it names are read (in Play too: a monster moving
+    /// writes the World, so it is journalled like an edit).
+    pub entities: fio_sim::entity_table::EntityTable,
+    pub sprites: crate::sprites::Sprites,
+    /// Thing slots the journal named since the table's last refresh, and
+    /// whether the whole table must be read (first sync, journal overflow).
+    thing_changes: Vec<u32>,
+    things_full: bool,
+    /// Whether the table was last refreshed for Play.
+    entities_play: Option<bool>,
 }
 
 impl Default for Scene {
@@ -375,6 +387,11 @@ impl Scene {
             lights: Vec::new(),
             lights_version: 0,
             registry: None,
+            entities: Default::default(),
+            sprites: Default::default(),
+            thing_changes: Vec::new(),
+            things_full: true,
+            entities_play: None,
         }
     }
 
@@ -459,6 +476,14 @@ impl Scene {
                     touched.extend(rows.into_iter().map(|(s, _)| (Key::Thing(s), true)))
                 }
             },
+        }
+        if rebuild {
+            self.things_full = true;
+        } else {
+            self.thing_changes.extend(touched.iter().filter_map(|(k, _)| match k {
+                Key::Thing(s) => Some(*s),
+                Key::Brush(_) => None,
+            }));
         }
         if rebuild {
             self.rebuild_all(world, selection);
@@ -610,8 +635,15 @@ impl Scene {
                 Key::Thing(_) => {
                     let p = world.things.pos[row];
                     let kind = &world.things.kind[row];
-                    let mut it = derive_thing(kind, [p.x, p.y, p.z]);
-                    it.group = self.thing_group(kind, &world.things.props[row]);
+                    let (group, bits) = self.thing_class(kind, &world.things.props[row]);
+                    // The sprite pass draws it from the entity table; a
+                    // row of a pass not ported yet (models, path nodes,
+                    // effects, portals) is still a marker box.
+                    let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
+                        & fio_sim::entity_rows::KIND_SPRITE
+                        != 0;
+                    let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite);
+                    it.group = group;
                     it
                 }
             };
@@ -644,13 +676,43 @@ impl Scene {
         table[i] = Some(it);
     }
 
-    /// An entity's filter group: its class (by the editor's registry) and
-    /// `_entity_class_bits`.
-    fn thing_group(&mut self, kind: &str, props: &Map) -> u8 {
+    /// An entity's filter group and `_entity_class_bits`: its class (by
+    /// the editor's registry).
+    fn thing_class(&mut self, kind: &str, props: &Map) -> (u8, u16) {
         use fio_sim::entity_rows::{class_bits, class_of};
         let reg = self.registry.get_or_insert_with(|| fio_editor::default_registry(None));
         let class = class_of(reg, kind, props);
-        crate::filters::entity_group(&class, class_bits(&class, props))
+        let bits = class_bits(&class, props);
+        (crate::filters::entity_group(&class, bits), bits)
+    }
+
+    /// Refresh the entity table from the things the journal named (and
+    /// Play's runtime state while a Rotate animation turns or a Prop fades
+    /// or is carried), then the sprite pass's instances for an eye at
+    /// `eye`. Returns whether the sprite instances changed. A frame with
+    /// nothing changed and the eye still does a few compares; nothing is
+    /// looped over.
+    pub fn sync_entities(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: [f64; 3],
+    ) -> bool {
+        let play = session.is_some();
+        let toggled = self.entities_play != Some(play);
+        if self.things_full {
+            self.entities.begin_frame(world, session);
+        } else if toggled || !self.thing_changes.is_empty() || self.entities.runtime_pending(session) {
+            self.thing_changes.sort_unstable();
+            self.thing_changes.dedup();
+            self.entities.begin_frame_changes(world, session, &self.thing_changes);
+        }
+        self.things_full = false;
+        self.thing_changes.clear();
+        self.entities_play = Some(play);
+        let textures = &mut self.textures;
+        self.sprites
+            .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p))
     }
 
     /// Lay every object out again tightly (drops retired spans).
@@ -900,11 +962,13 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
     it
 }
 
-fn derive_thing(kind: &str, p: [f64; 3]) -> Item {
+fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool) -> Item {
     let mut it = empty_item();
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let c = thing_colour(kind);
-    push_box(&mut local, &mut idx, p, thing_half(kind), c);
+    if marker_box {
+        push_box(&mut local, &mut idx, p, thing_half(kind), c);
+    }
     it.tris = idx.iter().map(|&i| local[i as usize]).collect();
     let y = SELECTED_2D;
     for (v, view) in ViewKind::ALL.into_iter().enumerate() {

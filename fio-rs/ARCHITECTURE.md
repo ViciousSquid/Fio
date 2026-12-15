@@ -64,6 +64,39 @@ Dependency direction is strictly downward in the table above; no cycles.
   else needs a stated reason in the crate's `Cargo.toml`.
 * **Parallelism.** `std::thread::scope` over row chunks for bulk table work;
   the simulation tick is deterministic regardless of thread count.
+* **Threads (no GIL).** Python runs a logic thread, a 30 Hz
+  `MonsterAIThread` and the Qt/render thread over one World behind locks,
+  taking turns on the GIL. Rust gives each piece of state one owner per
+  phase instead of shared locks:
+  1. The simulation (today stepped in the frame on the main thread) moves
+     to its own thread, which owns the World while it ticks and publishes
+     double-buffered tables (EntityTable, brush table), as
+     `ThreadedGameState`'s read/write buffers. The renderer reads the last
+     published frame, so neither waits on the other; editor edits reach
+     the World through a queue applied between ticks.
+  2. Monster AI keeps Python's 30 Hz schedule as a step of the tick, not a
+     competing thread; within a tick, row work (monster thinking, physics
+     broadphase) splits across cores with scoped threads and merges in a
+     fixed order, so results do not depend on the core count (trace parity
+     holds).
+  3. No locks on hot paths: hand-offs are buffer swaps and queues.
+  4. Kept from Python, because they are not GIL workarounds: column tables,
+     change journals and "read only what changed". In Rust they matter for
+     memory bandwidth and cache, and a published table that only its owner
+     writes is what makes the thread hand-off free.
+  5. Dropped from Python: the AI thread, locks around the World, and the
+     caches that only existed because Python was slow to recompute (each
+     is reviewed when its code is ported; a cache is kept only where
+     invalidating it is cheaper than recomputing).
+  6. Where the cores go: map load (parse, brush solve and triangulation per
+     brush, texture decode — already parallel), big edits (CSG over many
+     brushes), monster thinking and physics broadphase per tick, BigWorld
+     chunk building on background workers, shadow/light data when lights
+     change, asset browser thumbnails. The UI thread never waits on a file,
+     a decode or a solve.
+  7. Input latency: mouse look is applied to the camera on the render
+     thread at once; the tick only consumes the accumulated turn, so the
+     view never lags a tick behind the mouse.
 * **Errors.** Validation errors carry the Python's message text so tests can
   compare them.
 * **Tooling hazard.** When writing Rust test fixtures, do not put literal
