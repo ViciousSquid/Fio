@@ -702,6 +702,7 @@ dependencies = [
 name = "fio-app"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "bytemuck",
  "egui",
  "egui-wgpu",

@@ -1004,6 +1004,8 @@ pub struct Gfx {
     sprite_count: u32,
     /// `scene.sprites.version` uploaded.
     sprite_seen: Option<u64>,
+    /// The GUI screens' pass (gui_gfx.rs).
+    gui: crate::gui_gfx::GuiPass,
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
@@ -1535,7 +1537,7 @@ impl Gfx {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
-            source: wgpu::ShaderSource::Wgsl(shader_3d(subgroups).into()),
+            source: wgpu::ShaderSource::Wgsl((shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL).into()),
         });
         let shader2 = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("2d"),
@@ -1649,6 +1651,14 @@ impl Gfx {
         };
         let sprite_pipe = sprite_pipe_for("sprite_fs", SCENE_FORMAT);
         let sprite_pipe_hd = sprite_pipe_for("sprite_fs_hd", HDR_FORMAT);
+        let gui = crate::gui_gfx::GuiPass::new(
+            &device,
+            &shader,
+            [&bgl, &tex_layout, &light_layout],
+            SCENE_FORMAT,
+            HDR_FORMAT,
+            DEPTH_FORMAT,
+        );
         let post = Post::new(&device, &queue);
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
@@ -1728,6 +1738,7 @@ impl Gfx {
             sprite_buf,
             sprite_count: 0,
             sprite_seen: None,
+            gui,
             post,
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
@@ -1785,6 +1796,11 @@ impl Gfx {
 
     /// Upload what the scene changed since the last call (nothing on an
     /// idle frame).
+    /// Take what the GUI screens changed (gui_screens.rs).
+    pub fn apply_gui(&mut self, screens: &mut fio_app::gui_screens::GuiScreens) {
+        self.gui.apply(&self.device, &self.queue, screens);
+    }
+
     pub fn apply(&mut self, scene: &mut Scene) {
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
@@ -2036,7 +2052,7 @@ impl Gfx {
             (generation, t.size, self.lights_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
-                    (self.sprite_seen, self.textures.map_seen).hash(&mut h);
+                    (self.sprite_seen, self.textures.map_seen, self.gui.version).hash(&mut h);
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let mut u = cam.view_proj(aspect, self.far).to_vec();
                     let [r, g, b] = FOG_COLOUR;
@@ -2174,6 +2190,8 @@ impl Gfx {
                         pass.set_vertex_buffer(0, self.sprite_buf.slice(..));
                         pass.draw(0..4, 0..self.sprite_count);
                     }
+                    // The GUI screens over the scene (`_draw_gui_surfaces`).
+                    self.gui.draw(&mut pass, hd, &self.textures.bind, &self.light_bind);
                 }
                 ViewJob::D2 { pool, u, .. } => {
                     if u.grid > 0.0 {
@@ -2336,3 +2354,7 @@ impl Gfx {
         out
     }
 }
+
+#[cfg(test)]
+#[path = "gui_gfx_test.rs"]
+mod gui_gfx_test;

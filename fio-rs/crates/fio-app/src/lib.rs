@@ -6,6 +6,9 @@
 pub mod console;
 pub mod props;
 pub mod forms;
+pub mod gui_bake;
+pub mod gui_flap;
+pub mod gui_screens;
 pub mod cull;
 pub mod docks;
 pub mod filters;

@@ -1,0 +1,1091 @@
+//! A GUI layout drawn into an RGBA picture (the texture its screen shows).
+//!
+//! Python reference: `engine/gui_surface.py::bake` and what it calls
+//! (`_draw_element`, `_draw_text`, `_symbol`, `cut_corner_outline`,
+//! `_fit_image`, `bake_scale`; the terminal style: `_bake_terminal`,
+//! `_terminal_glass`, `_draw_terminal_element`, `_term_text`, `_wrap`,
+//! `_ink`, `_with_glow`, `_draw_bezel`; `_draw_flapboard`). Python draws
+//! with Pillow; this draws the same shapes with a small coverage
+//! rasteriser and the project's own fonts (`assets/fonts`, read through
+//! `fio_sim::assets`) with `ab_glyph`, so the pictures match in layout and
+//! colour, not to the pixel (Pillow's hinting and its blur are its own).
+//!
+//! What a screen shows that changes without its layout changing (hover,
+//! the cursor, a press) is not in the picture: the GUI pass draws it from
+//! uniforms (`gui_surface_gl`'s `_FRAG`). Animated elements are drawn as a
+//! still, and a split-flap board as its text at rest (its flaps do not
+//! turn: see STATUS).
+
+use std::collections::HashMap;
+
+use ab_glyph::{Font, FontArc, Glyph, PxScale, ScaleFont};
+use fio_json::{Map, Value};
+use fio_sim::assets::Assets;
+use fio_sim::gui::{self, ElementView};
+
+/// `decal_text.FONTS` (and the terminal's VT323), name -> file under
+/// `assets/fonts`.
+const FONTS: [(&str, &str); 7] = [
+    ("Fio UI", "editor/FioUI-Regular.ttf"),
+    ("Fio UI Bold", "editor/FioUI-Bold.ttf"),
+    ("Rushford Clean", "Rushfordclean-rgz89.otf"),
+    ("O.K. Retro", "O.K.Retro.otf"),
+    ("Hornet Display", "HornetDisplay-Regular.ttf"),
+    ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
+    ("VT323", "VT323-Regular.ttf"),
+];
+const DEFAULT_FONT: &str = "Fio UI";
+const TERMINAL_FONT: &str = "VT323";
+
+const DEFAULT_BACKGROUND: [u8; 3] = [22, 26, 32];
+const DEFAULT_TEXT_COLOUR: [u8; 3] = [235, 240, 245];
+const DEFAULT_BUTTON_FILL: [u8; 3] = [52, 86, 120];
+const DEFAULT_BUTTON_BORDER: [u8; 3] = [150, 200, 240];
+const DEFAULT_LIST_FILL: [u8; 3] = [30, 36, 44];
+const DEFAULT_HIGHLIGHT: [u8; 3] = [70, 130, 190];
+const DISABLED_GREY: [u8; 3] = [34, 36, 40];
+const DISABLED_MIX: f32 = 0.85;
+const DISABLED_TEXT: [u8; 3] = [74, 76, 80];
+const DEFAULT_BEZEL_COLOUR: [u8; 3] = [40, 38, 35];
+const BEZEL_FRACTION: f32 = 0.045;
+/// `PHOSPHORS`: (ink, glass).
+const GREEN: ([u8; 3], [u8; 3]) = ([90, 255, 140], [8, 26, 14]);
+const AMBER: ([u8; 3], [u8; 3]) = ([255, 168, 48], [34, 20, 7]);
+/// `splitflap`'s defaults and `CELL_GAP`.
+const FLAP: [u8; 3] = [26, 26, 28];
+const FLAP_INK: [u8; 3] = [238, 238, 232];
+const HOUSING: [u8; 3] = [10, 10, 11];
+const CELL_GAP: (f32, f32) = (0.07, 0.06);
+const DRUM: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-:/'!?+&";
+
+/// A straight-alpha RGBA picture, rows top first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    pub w: u32,
+    pub h: u32,
+    pub px: Vec<u8>,
+}
+
+type Rgba = [u8; 4];
+
+fn rgba(c: [u8; 3]) -> Rgba {
+    [c[0], c[1], c[2], 255]
+}
+
+impl Picture {
+    pub fn new(w: u32, h: u32, fill: Rgba) -> Picture {
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..w * h {
+            px.extend_from_slice(&fill);
+        }
+        Picture { w, h, px }
+    }
+
+    /// Source-over one pixel with `colour` at coverage `cov` (0..1).
+    fn blend(&mut self, x: i32, y: i32, c: Rgba, cov: f32) {
+        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 || cov <= 0.0 {
+            return;
+        }
+        let i = ((y as u32 * self.w + x as u32) * 4) as usize;
+        let sa = (c[3] as f32 / 255.0) * cov.min(1.0);
+        let da = self.px[i + 3] as f32 / 255.0;
+        let oa = sa + da * (1.0 - sa);
+        if oa <= 0.0 {
+            return;
+        }
+        for k in 0..3 {
+            let s = c[k] as f32;
+            let d = self.px[i + k] as f32;
+            self.px[i + k] = ((s * sa + d * da * (1.0 - sa)) / oa).round().clamp(0.0, 255.0) as u8;
+        }
+        self.px[i + 3] = (oa * 255.0).round() as u8;
+    }
+
+    /// Set a pixel outright.
+    pub(crate) fn put(&mut self, x: i32, y: i32, c: Rgba) {
+        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
+            return;
+        }
+        let i = ((y as u32 * self.w + x as u32) * 4) as usize;
+        self.px[i..i + 4].copy_from_slice(&c);
+    }
+
+    /// `draw.rectangle((x0, y0, x1, y1), fill=...)`: both corners inside.
+    pub fn fill_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Rgba) {
+        let (xa, ya) = (x0.round() as i32, y0.round() as i32);
+        let (xb, yb) = (x1.round() as i32, y1.round() as i32);
+        for y in ya.max(0)..=yb.min(self.h as i32 - 1) {
+            for x in xa.max(0)..=xb.min(self.w as i32 - 1) {
+                self.blend(x, y, c, 1.0);
+            }
+        }
+    }
+
+    /// `draw.rectangle(..., outline=..., width=w)`: drawn inward.
+    pub fn stroke_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Rgba, width: f32) {
+        let w = width.max(1.0) - 1.0;
+        self.fill_rect(x0, y0, x1, y0 + w, c);
+        self.fill_rect(x0, y1 - w, x1, y1, c);
+        self.fill_rect(x0, y0 + w + 1.0, x0 + w, y1 - w - 1.0, c);
+        self.fill_rect(x1 - w, y0 + w + 1.0, x1, y1 - w - 1.0, c);
+    }
+
+    /// A filled polygon (non-zero), its edges anti-aliased: coverage from
+    /// four sub-rows a pixel.
+    pub fn fill_poly(&mut self, pts: &[(f32, f32)], c: Rgba) {
+        if pts.len() < 3 {
+            return;
+        }
+        let (mut ymin, mut ymax) = (f32::INFINITY, f32::NEG_INFINITY);
+        let (mut xmin, mut xmax) = (f32::INFINITY, f32::NEG_INFINITY);
+        for p in pts {
+            ymin = ymin.min(p.1);
+            ymax = ymax.max(p.1);
+            xmin = xmin.min(p.0);
+            xmax = xmax.max(p.0);
+        }
+        let y0 = (ymin.floor() as i32).max(0);
+        let y1 = (ymax.ceil() as i32).min(self.h as i32);
+        let x0 = (xmin.floor() as i32).max(0);
+        let x1 = (xmax.ceil() as i32 + 1).min(self.w as i32);
+        if x1 <= x0 {
+            return;
+        }
+        let mut cov = vec![0.0f32; (x1 - x0) as usize];
+        const SUB: usize = 4;
+        for y in y0..y1 {
+            cov.iter_mut().for_each(|v| *v = 0.0);
+            for s in 0..SUB {
+                let sy = y as f32 + (s as f32 + 0.5) / SUB as f32;
+                let mut xs: Vec<(f32, i32)> = Vec::new();
+                for i in 0..pts.len() {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    if (a.1 <= sy) != (b.1 <= sy) {
+                        let t = (sy - a.1) / (b.1 - a.1);
+                        xs.push((a.0 + t * (b.0 - a.0), if b.1 > a.1 { 1 } else { -1 }));
+                    }
+                }
+                xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut wind = 0;
+                for k in 0..xs.len() {
+                    let was = wind;
+                    wind += xs[k].1;
+                    if was == 0 && wind != 0 {
+                        // span starts at xs[k]; find where it ends.
+                        let start = xs[k].0;
+                        let mut w2 = wind;
+                        let mut end = start;
+                        for e in &xs[k + 1..] {
+                            w2 += e.1;
+                            if w2 == 0 {
+                                end = e.0;
+                                break;
+                            }
+                        }
+                        let (a, b) = (start.max(x0 as f32), end.min(x1 as f32));
+                        let mut x = a;
+                        while x < b {
+                            let px = x.floor();
+                            let next = (px + 1.0).min(b);
+                            let i = (px as i32 - x0) as usize;
+                            if i < cov.len() {
+                                cov[i] += (next - x) / SUB as f32;
+                            }
+                            x = next;
+                        }
+                    }
+                }
+            }
+            for (i, v) in cov.iter().enumerate() {
+                if *v > 0.0 {
+                    self.blend(x0 + i as i32, y, c, *v);
+                }
+            }
+        }
+    }
+
+    /// A closed outline `width` wide along `pts`.
+    pub fn stroke_poly(&mut self, pts: &[(f32, f32)], c: Rgba, width: f32) {
+        let hw = width.max(1.0) * 0.5;
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l = (dx * dx + dy * dy).sqrt().max(1e-6);
+            let (nx, ny) = (-dy / l * hw, dx / l * hw);
+            let (ex, ey) = (dx / l * hw, dy / l * hw);
+            self.fill_poly(
+                &[
+                    (a.0 - ex + nx + 0.5, a.1 - ey + ny + 0.5),
+                    (b.0 + ex + nx + 0.5, b.1 + ey + ny + 0.5),
+                    (b.0 + ex - nx + 0.5, b.1 + ey - ny + 0.5),
+                    (a.0 - ex - nx + 0.5, a.1 - ey - ny + 0.5),
+                ],
+                c,
+            );
+        }
+    }
+
+    /// A rounded rectangle's outline as a polygon.
+    pub(crate) fn rounded(x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> Vec<(f32, f32)> {
+        let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
+        let mut out = Vec::new();
+        let corners = [(x1 - r, y0 + r, -90.0f32), (x1 - r, y1 - r, 0.0), (x0 + r, y1 - r, 90.0), (x0 + r, y0 + r, 180.0)];
+        for (cx, cy, start) in corners {
+            for k in 0..=6 {
+                let a = (start + 15.0 * k as f32).to_radians();
+                out.push((cx + r * a.cos(), cy + r * a.sin()));
+            }
+        }
+        out
+    }
+
+    /// `image.alpha_composite(other, (x, y))`.
+    pub fn composite(&mut self, other: &Picture, x: i32, y: i32) {
+        for oy in 0..other.h as i32 {
+            for ox in 0..other.w as i32 {
+                let i = ((oy as u32 * other.w + ox as u32) * 4) as usize;
+                let c = [other.px[i], other.px[i + 1], other.px[i + 2], other.px[i + 3]];
+                if c[3] > 0 {
+                    self.blend(x + ox, y + oy, c, 1.0);
+                }
+            }
+        }
+    }
+
+    /// `_fit_image`: resized to `w` x `h` (bilinear).
+    pub fn resized(&self, w: u32, h: u32) -> Picture {
+        let (w, h) = (w.max(1), h.max(1));
+        let img = image::RgbaImage::from_raw(self.w, self.h, self.px.clone()).expect("picture size");
+        let out = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
+        Picture { w, h, px: out.into_raw() }
+    }
+
+    /// A Gaussian-like blur (three box passes) of radius `r`, alpha
+    /// weighted.
+    pub fn blurred(&self, r: f32) -> Picture {
+        let (w, h) = (self.w as usize, self.h as usize);
+        // Premultiplied floats.
+        let mut buf: Vec<[f32; 4]> = self
+            .px
+            .chunks_exact(4)
+            .map(|p| {
+                let a = p[3] as f32 / 255.0;
+                [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, p[3] as f32]
+            })
+            .collect();
+        let k = ((r * 0.8).round() as usize).max(1);
+        let mut tmp = buf.clone();
+        for _ in 0..3 {
+            for (len, stride, count, outer) in [(w, 1usize, h, w), (h, w, w, 1usize)] {
+                for line in 0..count {
+                    let base = line * outer;
+                    let mut acc = [0.0f32; 4];
+                    let n = (2 * k + 1) as f32;
+                    let at = |i: isize| -> usize { base + (i.clamp(0, len as isize - 1) as usize) * stride };
+                    for i in -(k as isize)..=(k as isize) {
+                        let p = buf[at(i)];
+                        for c in 0..4 {
+                            acc[c] += p[c];
+                        }
+                    }
+                    for i in 0..len as isize {
+                        let o = at(i);
+                        for c in 0..4 {
+                            tmp[o][c] = acc[c] / n;
+                        }
+                        let (add, sub) = (buf[at(i + k as isize + 1)], buf[at(i - k as isize)]);
+                        for c in 0..4 {
+                            acc[c] += add[c] - sub[c];
+                        }
+                    }
+                }
+                std::mem::swap(&mut buf, &mut tmp);
+            }
+        }
+        let px = buf
+            .iter()
+            .flat_map(|p| {
+                let a = p[3] / 255.0;
+                let un = |v: f32| if a > 0.0 { (v / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
+                [un(p[0]), un(p[1]), un(p[2]), p[3].round().clamp(0.0, 255.0) as u8]
+            })
+            .collect();
+        Picture { w: self.w, h: self.h, px }
+    }
+
+    /// Every pixel's alpha times `k`.
+    fn fade(&mut self, k: f32) {
+        for p in self.px.chunks_exact_mut(4) {
+            p[3] = (p[3] as f32 * k).min(255.0) as u8;
+        }
+    }
+}
+
+/// The fonts, pictures and assets the bakes read.
+pub struct Baker {
+    assets: Assets,
+    fonts: HashMap<String, Option<FontArc>>,
+    images: HashMap<String, Option<Picture>>,
+}
+
+/// `_colour(value, default)`.
+fn colour(v: Option<&Value>, default: [u8; 3]) -> [u8; 3] {
+    gui::colour(v, default)
+}
+
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    [0, 1, 2].map(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
+}
+
+fn num(v: Option<&Value>, default: f64, low: f64, high: f64) -> f32 {
+    gui::number(v, default, Some(low), Some(high)) as f32
+}
+
+fn text_of(e: &Map, key: &str) -> String {
+    match e.get(key) {
+        Some(Value::Str(s)) => s.to_string(),
+        Some(v) if v.truthy() => fio_geometry::py::py_str(v),
+        _ => String::new(),
+    }
+}
+
+/// Laid-out glyphs of one line.
+struct Line {
+    glyphs: Vec<Glyph>,
+    width: f32,
+}
+
+impl Baker {
+    pub fn new(root: &std::path::Path) -> Baker {
+        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: HashMap::new() }
+    }
+
+    /// `_font(name, size)`'s face: its file, else Fio UI's.
+    fn font(&mut self, name: &str) -> Option<FontArc> {
+        let name = if name.trim().is_empty() { DEFAULT_FONT } else { name.trim() };
+        if let Some(f) = self.fonts.get(name) {
+            return f.clone();
+        }
+        let file = FONTS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, f)| *f);
+        let mut found = None;
+        for f in [file, Some(FONTS[0].1)].into_iter().flatten() {
+            if let Some(bytes) = self.assets.bytes(&format!("assets/fonts/{f}")) {
+                if let Ok(font) = FontArc::try_from_vec(bytes) {
+                    found = Some(font);
+                    break;
+                }
+            }
+        }
+        self.fonts.insert(name.to_string(), found.clone());
+        found
+    }
+
+    /// `_image(name)`: a texture under `assets/textures`.
+    fn image(&mut self, name: &str) -> Option<Picture> {
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(p) = self.images.get(name) {
+            return p.clone();
+        }
+        let found = crate::textures::asset_path(name)
+            .and_then(|p| self.assets.bytes(&p))
+            .and_then(|b| image::load_from_memory(&b).ok())
+            .map(|i| {
+                let i = i.into_rgba8();
+                Picture { w: i.width(), h: i.height(), px: i.into_raw() }
+            });
+        self.images.insert(name.to_string(), found.clone());
+        found
+    }
+
+    /// Pillow's `truetype(size)`: `size` pixels to the em.
+    fn scale(font: &FontArc, size: f32) -> PxScale {
+        let upem = font.units_per_em().unwrap_or(1000.0);
+        PxScale::from(size * font.height_unscaled() / upem)
+    }
+
+    fn layout_line(font: &FontArc, scale: PxScale, text: &str) -> Line {
+        let sf = font.as_scaled(scale);
+        let mut x = 0.0;
+        let mut glyphs = Vec::new();
+        let mut prev = None;
+        for ch in text.chars() {
+            let id = sf.glyph_id(ch);
+            if let Some(p) = prev {
+                x += sf.kern(p, id);
+            }
+            glyphs.push(id.with_scale_and_position(scale, ab_glyph::point(x, 0.0)));
+            x += sf.h_advance(id);
+            prev = Some(id);
+        }
+        Line { glyphs, width: x }
+    }
+
+    /// The ink box `(left, top, right, bottom)` of a line laid out at
+    /// baseline 0, or `None` for no ink.
+    fn ink_box(font: &FontArc, line: &Line) -> Option<(f32, f32, f32, f32)> {
+        let mut b: Option<(f32, f32, f32, f32)> = None;
+        for g in &line.glyphs {
+            if let Some(o) = font.outline_glyph(g.clone()) {
+                let r = o.px_bounds();
+                b = Some(match b {
+                    None => (r.min.x, r.min.y, r.max.x, r.max.y),
+                    Some(p) => (p.0.min(r.min.x), p.1.min(r.min.y), p.2.max(r.max.x), p.3.max(r.max.y)),
+                });
+            }
+        }
+        b
+    }
+
+    fn draw_line(pic: &mut Picture, font: &FontArc, line: &Line, x: f32, baseline: f32, c: Rgba) {
+        for g in &line.glyphs {
+            let mut g = g.clone();
+            g.position = ab_glyph::point(g.position.x + x, g.position.y + baseline);
+            if let Some(o) = font.outline_glyph(g) {
+                let r = o.px_bounds();
+                o.draw(|gx, gy, cov| pic.blend(r.min.x as i32 + gx as i32, r.min.y as i32 + gy as i32, c, cov));
+            }
+        }
+    }
+
+    /// `_draw_text`: lines centred (or left/right) in the box, the block's
+    /// ink centred down it (or from its top).
+    fn draw_text(&mut self, pic: &mut Picture, b: (f32, f32, f32, f32), text: &str, font: &str, size: f32, c: Rgba, align: &str, top: bool) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(f) = self.font(font) else {
+            return;
+        };
+        let size = size.round().max(4.0);
+        let scale = Self::scale(&f, size);
+        let sf = f.as_scaled(scale);
+        let spacing = (size * 0.2).floor().max(1.0);
+        let line_h = sf.ascent() - sf.descent() + spacing;
+        let lines: Vec<Line> = text.split('\n').map(|t| Self::layout_line(&f, scale, t)).collect();
+        // The block's ink, lines at baselines ascent + k * line_h.
+        let mut ink: Option<(f32, f32, f32, f32)> = None;
+        let widest = lines.iter().map(|l| l.width).fold(0.0, f32::max);
+        for (k, l) in lines.iter().enumerate() {
+            if let Some(i) = Self::ink_box(&f, l) {
+                let off = sf.ascent() + k as f32 * line_h;
+                let i = (i.0, i.1 + off, i.2, i.3 + off);
+                ink = Some(match ink {
+                    None => i,
+                    Some(p) => (p.0.min(i.0), p.1.min(i.1), p.2.max(i.2), p.3.max(i.3)),
+                });
+            }
+        }
+        let Some(ink) = ink else {
+            return;
+        };
+        let (tw, th) = (widest, ink.3 - ink.1);
+        let y = if top { b.1 - ink.1 } else { b.1 + ((b.3 - b.1) - th) / 2.0 - ink.1 };
+        for (k, l) in lines.iter().enumerate() {
+            let x = match align {
+                "left" => b.0,
+                "right" => b.2 - tw + (tw - l.width),
+                _ => b.0 + ((b.2 - b.0) - l.width) / 2.0,
+            };
+            Self::draw_line(pic, &f, l, x, y + sf.ascent() + k as f32 * line_h, c);
+        }
+    }
+
+    /// `bake(layout, lookup, scale)` with the layout's values resolved
+    /// (`views`, [`gui::resolve`]): the screen's picture.
+    pub fn bake(&mut self, layout: &Map, views: &[ElementView]) -> Picture {
+        let (cw, ch) = gui::canvas_size(layout);
+        let scale = (gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0);
+        let (w, h) = (((cw as f32 * scale).round() as u32).max(1), ((ch as f32 * scale).round() as u32).max(1));
+        if gui::is_terminal(layout) {
+            return self.bake_terminal(layout, views, scale, w, h);
+        }
+        let mut pic = Picture::new(w, h, rgba(colour(layout.get("background_colour"), DEFAULT_BACKGROUND)));
+        if let Some(p) = self.image(&text_of(layout, "background")) {
+            pic.composite(&p.resized(w, h), 0, 0);
+        }
+        if !layout.get("enabled").map_or(true, Value::truthy) {
+            return Picture::new(w, h, [6, 7, 9, 255]);
+        }
+        for (i, e) in gui::elements(layout).iter().enumerate() {
+            let (Some(e), Some(v)) = (e.as_object(), views.get(i)) else {
+                continue;
+            };
+            if !v.shown {
+                continue;
+            }
+            let (x, y, ew, eh) = gui::element_rect(e);
+            let r = (x as f32 * scale, y as f32 * scale, (x + ew) as f32 * scale, (y + eh) as f32 * scale);
+            self.draw_element(&mut pic, layout, e, v, scale, r);
+        }
+        let bw = num(layout.get("border_width"), 0.0, 0.0, 64.0) * scale;
+        if bw >= 0.5 {
+            let c = rgba(colour(layout.get("border"), [90, 160, 210]));
+            pic.stroke_rect(0.0, 0.0, w as f32 - 1.0, h as f32 - 1.0, c, bw.round().max(1.0));
+        }
+        pic
+    }
+
+    /// `_draw_element`.
+    fn draw_element(&mut self, pic: &mut Picture, layout: &Map, e: &Map, v: &ElementView, scale: f32, r: (f32, f32, f32, f32)) {
+        let (x0, y0, x1, y1) = r;
+        if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+            return;
+        }
+        let size = num(e.get("size"), 24.0, 4.0, 512.0) * scale;
+        let font = text_of(e, "font");
+        match gui::kind_of(e) {
+            "image" => {
+                let name = text_of(e, "image");
+                let tint = colour(e.get("tint"), [255, 255, 255]);
+                if name.starts_with('@') {
+                    let count = num(e.get("count"), 1.0, 1.0, 32.0) as usize;
+                    if name == "@block" {
+                        return;
+                    }
+                    symbol(pic, &name, r, rgba(tint), count);
+                    return;
+                }
+                let Some(src) = self.image(&name) else {
+                    pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, [120, 120, 130, 255], 1.0);
+                    return;
+                };
+                let mut fitted = src.resized((x1 - x0) as u32, (y1 - y0) as u32);
+                if tint != [255, 255, 255] {
+                    for p in fitted.px.chunks_exact_mut(4) {
+                        for k in 0..3 {
+                            p[k] = (p[k] as u32 * tint[k] as u32 / 255) as u8;
+                        }
+                    }
+                }
+                pic.composite(&fitted, x0.round() as i32, y0.round() as i32);
+            }
+            "text" => {
+                if let Some(Value::Array(s)) = e.get("fill") {
+                    if s.len() >= 3 {
+                        pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(colour(e.get("fill"), [0, 0, 0])));
+                    }
+                }
+                let align = text_of(e, "align");
+                let align = if align.is_empty() { "center".to_string() } else { align };
+                self.draw_text(pic, r, &v.text, &font, size, rgba(colour(e.get("colour"), DEFAULT_TEXT_COLOUR)), &align, false);
+            }
+            "button" => {
+                let mut fill = colour(e.get("fill"), DEFAULT_BUTTON_FILL);
+                let mut border = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
+                let mut text = colour(e.get("colour"), DEFAULT_TEXT_COLOUR);
+                if !v.enabled {
+                    fill = mix(fill, DISABLED_GREY, DISABLED_MIX);
+                    border = mix(border, DISABLED_GREY, DISABLED_MIX);
+                    text = DISABLED_TEXT;
+                }
+                let line = (2.0 * scale).round().max(1.0);
+                match cut_corner_outline(&text_of(e, "cut_corner"), (x0, y0, x1 - 1.0, y1 - 1.0)) {
+                    Some(poly) => {
+                        pic.fill_poly(&poly, rgba(fill));
+                        pic.stroke_poly(&poly, rgba(border), line);
+                    }
+                    None => {
+                        pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(fill));
+                        pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(border), line);
+                    }
+                }
+                self.draw_text(pic, r, &v.text, &font, size, rgba(text), "center", false);
+            }
+            "list" => {
+                let fill = colour(e.get("fill"), DEFAULT_LIST_FILL);
+                let border = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
+                let mut text = colour(e.get("colour"), DEFAULT_TEXT_COLOUR);
+                let highlight = colour(e.get("highlight"), DEFAULT_HIGHLIGHT);
+                if !v.enabled {
+                    text = DISABLED_TEXT;
+                }
+                let line = (2.0 * scale).round().max(1.0);
+                pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(fill));
+                pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(border), line);
+                let row_h = gui::list_row_height(e, Some(layout)) as f32 * scale;
+                let selected = e.get("selected").and_then(gui::float_of).unwrap_or(-1.0) as i64;
+                for (row, item) in v.items.iter().enumerate() {
+                    let top = y0 + 3.0 * scale + row as f32 * row_h;
+                    if top + row_h > y1 + 0.5 {
+                        break;
+                    }
+                    if row as i64 == selected {
+                        pic.fill_rect(x0 + 2.0 * scale, top, x1 - 2.0 * scale - 1.0, top + row_h - 1.0, rgba(highlight));
+                    }
+                    self.draw_text(pic, (x0 + 10.0 * scale, top, x1 - 8.0 * scale, top + row_h), item, &font, size, rgba(text), "left", false);
+                }
+            }
+            "flapboard" => self.draw_flapboard(pic, e, v, r),
+            _ => {}
+        }
+    }
+
+    /// `_draw_flapboard` at rest: the housing and each cell's character on
+    /// its flap (drawn with Fio UI Bold, not the boards' stroke font).
+    fn draw_flapboard(&mut self, pic: &mut Picture, e: &Map, v: &ElementView, r: (f32, f32, f32, f32)) {
+        let n = |k: &str, d: f64, lo: f64, hi: f64| num(e.get(k), d, lo, hi) as usize;
+        let (rows, cols) = (n("rows", 6.0, 1.0, 32.0), n("cols", 24.0, 1.0, 96.0));
+        let align = text_of(e, "align").to_lowercase();
+        let flap = colour(e.get("flap_colour"), FLAP);
+        let ink = colour(e.get("ink"), FLAP_INK);
+        let (x0, y0, x1, y1) = r;
+        pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, rgba(colour(e.get("housing"), HOUSING)));
+        let text = v.text.replace('\r', "").replace('|', "\n");
+        let lines: Vec<&str> = text.split('\n').collect();
+        let (cw, chh) = ((x1 - x0) / cols as f32, (y1 - y0) / rows as f32);
+        let (gx, gy) = (cw * CELL_GAP.0, chh * CELL_GAP.1);
+        for row in 0..rows {
+            let mut line: Vec<char> = lines
+                .get(row)
+                .map(|l| l.chars().map(|c| c.to_ascii_uppercase()).map(|c| if DRUM.contains(c) { c } else { ' ' }).collect())
+                .unwrap_or_default();
+            line.truncate(cols);
+            let pad = match align.as_str() {
+                "center" => (cols - line.len()) / 2,
+                "right" => cols - line.len(),
+                _ => 0,
+            };
+            for col in 0..cols {
+                let ch = if col >= pad { line.get(col - pad).copied().unwrap_or(' ') } else { ' ' };
+                let (cx, cy) = (x0 + col as f32 * cw + gx, y0 + row as f32 * chh + gy);
+                let (w, h) = (cw - 2.0 * gx, chh - 2.0 * gy);
+                if w < 2.0 || h < 2.0 {
+                    continue;
+                }
+                let tile = crate::gui_flap::glyph_tile(ch, flap, ink, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+                pic.composite(&tile, cx.round() as i32, cy.round() as i32);
+            }
+        }
+    }
+
+    // -- the terminal style ---------------------------------------------------
+
+    /// `phosphor(layout)`: a terminal's `(ink, glass)` colours.
+    pub fn phosphor(layout: &Map) -> ([u8; 3], [u8; 3]) {
+        match layout.get("phosphor").map(fio_geometry::py::py_str).map(|s| s.to_lowercase()).as_deref() {
+            Some("amber") => AMBER,
+            _ => GREEN,
+        }
+    }
+
+    /// `_ink(layout, element, key, dim)`.
+    fn ink(layout: &Map, e: &Map, key: &str, dim: f32) -> Rgba {
+        let (ink, _) = Self::phosphor(layout);
+        let value = colour(e.get(key), DEFAULT_TEXT_COLOUR);
+        let level = *value.iter().max().unwrap() as f32 / 255.0;
+        let level = level.clamp(0.33, 1.0) * dim;
+        [ink[0], ink[1], ink[2]].map(|c| (c as f32 * level).round() as u8).into_rgba()
+    }
+
+    /// `_wrap(text, font, width)`.
+    fn wrap(f: &FontArc, scale: PxScale, text: &str, width: f32) -> Vec<String> {
+        let len = |s: &str| Self::layout_line(f, scale, s).width;
+        let mut lines = Vec::new();
+        for para in text.split('\n') {
+            let mut line = String::new();
+            for word in para.split(' ') {
+                let trial = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+                if len(&trial) <= width || line.is_empty() {
+                    line = trial;
+                    while len(&line) > width && line.chars().count() > 1 {
+                        let chars: Vec<char> = line.chars().collect();
+                        let mut cut = chars.len();
+                        while cut > 1 && len(&chars[..cut].iter().collect::<String>()) > width {
+                            cut -= 1;
+                        }
+                        lines.push(chars[..cut].iter().collect());
+                        line = chars[cut..].iter().collect();
+                    }
+                } else {
+                    lines.push(std::mem::take(&mut line));
+                    line = word.to_string();
+                }
+            }
+            lines.push(line);
+        }
+        lines
+    }
+
+    /// `_term_text`.
+    #[allow(clippy::too_many_arguments)]
+    fn term_text(&mut self, pic: &mut Picture, b: (f32, f32, f32, f32), text: &str, font: &str, size: f32, c: Rgba, align: &str, middle: bool) {
+        let (x0, y0, x1, y1) = b;
+        if text.is_empty() || x1 - x0 < 2.0 {
+            return;
+        }
+        let Some(f) = self.font(font) else {
+            return;
+        };
+        let scale = Self::scale(&f, size.round().max(4.0));
+        let sf = f.as_scaled(scale);
+        let line_h = size * gui::TERMINAL_LINE as f32;
+        let lines = Self::wrap(&f, scale, text, x1 - x0);
+        let mut y = if middle { y0 + ((y1 - y0) - line_h * lines.len() as f32) / 2.0 } else { y0 };
+        for l in lines {
+            if y + line_h > y1 + line_h * 0.35 {
+                break;
+            }
+            let laid = Self::layout_line(&f, scale, &l);
+            let x = match align {
+                "right" => x1 - laid.width,
+                "center" => x0 + ((x1 - x0) - laid.width) / 2.0,
+                _ => x0,
+            };
+            Self::draw_line(pic, &f, &laid, x, y - size * 0.04 + sf.ascent(), c);
+            y += line_h;
+        }
+    }
+
+    fn bake_terminal(&mut self, layout: &Map, views: &[ElementView], scale: f32, w: u32, h: u32) -> Picture {
+        let (ink_rgb, glass) = Self::phosphor(layout);
+        // `_terminal_glass`: the glass's tint, darker toward its edges, a
+        // fine grain (a fixed hash here, not numpy's generator).
+        let mut pic = Picture::new(w, h, [0, 0, 0, 255]);
+        for y in 0..h {
+            for x in 0..w {
+                let ys = (y as f32 + 0.5) / h as f32 * 2.0 - 1.0;
+                let xs = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
+                let r2 = xs * xs * 0.55 + ys * ys * 0.75;
+                let shade = (1.25 - r2).clamp(0.35, 1.25);
+                let n = ((x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 1000) as f32 / 1000.0;
+                let grain = (n - 0.5) * 6.0;
+                let c = glass.map(|g| (g as f32 * shade + grain).clamp(0.0, 255.0) as u8);
+                pic.put(x as i32, y as i32, [c[0], c[1], c[2], 255]);
+            }
+        }
+        if layout.get("enabled").map_or(true, Value::truthy) {
+            let mut ink = Picture::new(w, h, [0, 0, 0, 0]);
+            if let Some(p) = self.image(&text_of(layout, "background")) {
+                let mut p = p.resized(w, h);
+                for px in p.px.chunks_exact_mut(4) {
+                    let grey = (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
+                    for k in 0..3 {
+                        px[k] = (grey * ink_rgb[k] as u32 / 255 * 4 / 10) as u8;
+                    }
+                    px[3] = 255;
+                }
+                ink.composite(&p, 0, 0);
+            }
+            for (i, e) in gui::elements(layout).iter().enumerate() {
+                let (Some(e), Some(v)) = (e.as_object(), views.get(i)) else {
+                    continue;
+                };
+                if !v.shown {
+                    continue;
+                }
+                let (x, y, ew, eh) = gui::element_rect(e);
+                let r = (x as f32 * scale, y as f32 * scale, (x + ew) as f32 * scale, (y + eh) as f32 * scale);
+                self.draw_terminal_element(&mut ink, layout, e, v, scale, r);
+            }
+            // `_with_glow`.
+            let radius = (gui::terminal_size(layout) as f32 * scale * 0.12).max(1.0);
+            let mut wide = ink.blurred(radius * 4.0);
+            wide.fade(0.45);
+            let mut glow = ink.blurred(radius);
+            glow.fade(0.9);
+            pic.composite(&wide, 0, 0);
+            pic.composite(&glow, 0, 0);
+            pic.composite(&ink, 0, 0);
+        }
+        self.bezel(&mut pic, layout, scale);
+        pic
+    }
+
+    fn draw_terminal_element(&mut self, pic: &mut Picture, layout: &Map, e: &Map, v: &ElementView, scale: f32, r: (f32, f32, f32, f32)) {
+        let (x0, y0, x1, y1) = r;
+        if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+            return;
+        }
+        let (_, glass) = Self::phosphor(layout);
+        let line = (1.5 * scale).round().max(1.0);
+        let char_w = gui::terminal_size(layout) as f32 * scale * gui::TERMINAL_ADVANCE as f32;
+        let pad = char_w * 0.6;
+        let font = match layout.get("terminal_font") {
+            Some(v) if v.truthy() => fio_geometry::py::py_str(v),
+            _ => TERMINAL_FONT.to_string(),
+        };
+        let size = gui::text_size(layout, e) as f32 * scale;
+        let align = |d: &str| {
+            let a = text_of(e, "align");
+            if a.is_empty() {
+                d.to_string()
+            } else {
+                a
+            }
+        };
+        match gui::kind_of(e) {
+            "image" => {
+                let name = text_of(e, "image");
+                let fill = Self::ink(layout, e, "tint", 1.0);
+                if name == "@block" {
+                    pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill);
+                } else if name.starts_with('@') {
+                    symbol(pic, &name, r, fill, num(e.get("count"), 1.0, 1.0, 32.0) as usize);
+                } else if let Some(src) = self.image(&name) {
+                    let mut p = src.resized((x1 - x0) as u32, (y1 - y0) as u32);
+                    for px in p.px.chunks_exact_mut(4) {
+                        let grey = (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
+                        for k in 0..3 {
+                            px[k] = (grey * fill[k] as u32 / 255) as u8;
+                        }
+                    }
+                    pic.composite(&p, x0.round() as i32, y0.round() as i32);
+                } else {
+                    pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
+                }
+            }
+            "text" => {
+                let mut fill = Self::ink(layout, e, "colour", 1.0);
+                let mut b = r;
+                if e.get("inverse").is_some_and(Value::truthy) {
+                    pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill);
+                    fill = rgba(glass);
+                    b = (x0 + pad, y0, x1 - pad, y1);
+                }
+                if e.get("frame").is_some_and(Value::truthy) {
+                    pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
+                    b = (x0 + pad, y0 + pad * 0.6, x1 - pad, y1 - pad * 0.6);
+                }
+                let single = !v.text.contains('\n')
+                    && self.font(&font).is_some_and(|f| Self::layout_line(&f, Self::scale(&f, size.round().max(4.0)), &v.text).width <= b.2 - b.0);
+                self.term_text(pic, b, &v.text, &font, size, fill, &align("left"), single);
+            }
+            "button" => {
+                let fill = Self::ink(layout, e, "colour", if v.enabled { 1.0 } else { 0.38 });
+                pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
+                let tick = (char_w * 0.35).max(2.0);
+                let my = (y0 + y1) / 2.0;
+                pic.fill_rect(x0 - tick, my - line / 2.0, x0, my + line / 2.0 - 1.0, fill);
+                pic.fill_rect(x1 - 1.0, my - line / 2.0, x1 - 1.0 + tick, my + line / 2.0 - 1.0, fill);
+                self.term_text(pic, (x0 + pad, y0, x1 - pad, y1), &v.text, &font, size, fill, &align("center"), true);
+            }
+            "list" => {
+                let fill = Self::ink(layout, e, "colour", if v.enabled { 1.0 } else { 0.38 });
+                let top_pad = gui::list_top(e, Some(layout)) as f32 * scale;
+                let framed = e.get("frame").is_some_and(Value::truthy);
+                if framed {
+                    pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
+                }
+                let row_h = gui::list_row_height(e, Some(layout)) as f32 * scale;
+                let selected = e.get("selected").and_then(gui::float_of).unwrap_or(-1.0) as i64;
+                let inset = if framed { 2.0 * scale } else { 0.0 };
+                for (row, item) in v.items.iter().enumerate() {
+                    let top = y0 + top_pad + row as f32 * row_h;
+                    if top + row_h > y1 + 0.5 {
+                        break;
+                    }
+                    let mut c = fill;
+                    if row as i64 == selected {
+                        pic.fill_rect(x0 + inset, top, x1 - inset - 1.0, top + row_h - 1.0, fill);
+                        c = rgba(glass);
+                    }
+                    self.term_text(pic, (x0 + pad, top, x1 - pad, top + row_h), item, &font, size, c, "left", true);
+                }
+            }
+            "flapboard" => self.draw_flapboard(pic, e, v, r),
+            _ => {}
+        }
+    }
+
+    /// `_draw_bezel` (simplified: the plastic lit from above, a dark lip
+    /// round the rounded glass; Pillow's blurred inner shadow is a band).
+    fn bezel(&mut self, pic: &mut Picture, layout: &Map, scale: f32) {
+        if !layout.get("bezel").map_or(true, Value::truthy) {
+            return;
+        }
+        let (cw, ch) = gui::canvas_size(layout);
+        let m = cw.min(ch) as f32 * BEZEL_FRACTION * scale;
+        if m < 1.0 {
+            return;
+        }
+        let (w, h) = (pic.w as f32, pic.h as f32);
+        let base = colour(layout.get("bezel_colour"), DEFAULT_BEZEL_COLOUR);
+        let radius = m * 1.1;
+        let glass = Picture::rounded(m, m, w - 1.0 - m, h - 1.0 - m, radius);
+        // Inside the glass's outline (convex): what the bezel leaves.
+        let inside = |x: f32, y: f32| {
+            let n = glass.len();
+            (0..n).all(|i| {
+                let (a, b) = (glass[i], glass[(i + 1) % n]);
+                (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0) >= 0.0
+            })
+        };
+        for y in 0..pic.h {
+            let ramp = 1.35 + (0.7 - 1.35) * (y as f32 / (h - 1.0).max(1.0));
+            let c = base.map(|b| (b as f32 * ramp).clamp(0.0, 255.0) as u8);
+            for x in 0..pic.w {
+                if !inside(x as f32 + 0.5, y as f32 + 0.5) {
+                    pic.put(x as i32, y as i32, [c[0], c[1], c[2], 255]);
+                }
+            }
+        }
+        pic.stroke_poly(&glass, [0, 0, 0, 120], (m * 0.35).max(1.0));
+        let lip = (m * 0.08).round().max(1.0);
+        pic.stroke_poly(&glass, [8, 8, 8, 255], lip);
+        let top = base.map(|b| (b as f32 * 1.8).min(255.0) as u8);
+        pic.fill_rect(radius * 0.5, 1.0, w - radius * 0.5, lip, rgba(top));
+        pic.stroke_rect(0.0, 0.0, w - 1.0, h - 1.0, [12, 12, 12, 255], lip);
+    }
+}
+
+trait IntoRgba {
+    fn into_rgba(self) -> Rgba;
+}
+impl IntoRgba for [u8; 3] {
+    fn into_rgba(self) -> Rgba {
+        rgba(self)
+    }
+}
+
+/// `cut_corner_outline(corner, box)`.
+/// `SCANLINE_PERIOD`: a terminal's scanlines, canvas pixels apart.
+pub const SCANLINE_PERIOD: f64 = 3.0;
+
+/// `glass_rect(layout)`: a terminal's glass inside its bezel, `(x, y, w,
+/// h)` in canvas pixels (the whole canvas for a modern GUI).
+pub fn glass_rect(layout: &Map) -> (f64, f64, f64, f64) {
+    let (cw, ch) = gui::canvas_size(layout);
+    let (cw, ch) = (cw as f64, ch as f64);
+    let bezel = gui::is_terminal(layout) && layout.get("bezel").map_or(true, Value::truthy);
+    let m = if bezel { cw.min(ch) * 0.045 } else { 0.0 };
+    (m, m, (cw - 2.0 * m).max(1.0), (ch - 2.0 * m).max(1.0))
+}
+
+pub fn cut_corner_outline(corner: &str, b: (f32, f32, f32, f32)) -> Option<Vec<(f32, f32)>> {
+    let (x0, y0, x1, y1) = b;
+    let c = ((x1 - x0).min(y1 - y0) * gui::CUT_CORNER_FRACTION as f32).max(1.0);
+    Some(match corner.to_lowercase().as_str() {
+        "top_left" => vec![(x0 + c, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0 + c)],
+        "top_right" => vec![(x0, y0), (x1 - c, y0), (x1, y0 + c), (x1, y1), (x0, y1)],
+        "bottom_right" => vec![(x0, y0), (x1, y0), (x1, y1 - c), (x1 - c, y1), (x0, y1)],
+        "bottom_left" => vec![(x0, y0), (x1, y0), (x1, y1), (x0 + c, y1), (x0, y1 - c)],
+        _ => return None,
+    })
+}
+
+/// `_symbol(name, size, colour, count)` drawn over `r`.
+fn symbol(pic: &mut Picture, name: &str, r: (f32, f32, f32, f32), c: Rgba, count: usize) {
+    let (rx, ry) = (r.0.round(), r.1.round());
+    let (w, h) = ((r.2 - r.0).round().max(1.0), (r.3 - r.1).round().max(1.0));
+    let count = count.clamp(1, 32);
+    let vertical = matches!(name, "@arrow_up" | "@arrow_down" | "@chevron_up" | "@chevron_down" | "@dot");
+    for k in 0..count {
+        let (x0, y0, x1, y1) = if vertical {
+            (0.0, h * k as f32 / count as f32, w, h * (k + 1) as f32 / count as f32)
+        } else {
+            (w * k as f32 / count as f32, 0.0, w * (k + 1) as f32 / count as f32, h)
+        };
+        let (cw, chh) = (x1 - x0, y1 - y0);
+        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let pad = 0.12;
+        let pts: Vec<(f32, f32)> = match name {
+            "@dot" => {
+                let rad = cw.min(chh) * 0.3;
+                (0..24)
+                    .map(|i| {
+                        let a = i as f32 / 24.0 * std::f32::consts::TAU;
+                        (mx + rad * a.cos(), my + rad * a.sin())
+                    })
+                    .collect()
+            }
+            "@chevron_up" | "@chevron_down" => {
+                let t = cw.min(chh) * 0.18;
+                let sx = cw * (0.5 - pad);
+                let (mut tip, mut base) = (y0 + chh * 0.25, y0 + chh * 0.75);
+                if name == "@chevron_down" {
+                    std::mem::swap(&mut tip, &mut base);
+                }
+                let sign = if base > tip { 1.0 } else { -1.0 };
+                vec![(mx, tip), (mx + sx, base), (mx + sx - t * 1.4, base), (mx, tip + sign * t * 1.6), (mx - sx + t * 1.4, base), (mx - sx, base)]
+            }
+            "@arrow_up" | "@arrow_down" => {
+                let head = chh * 0.5;
+                let (hw, sw) = (cw * (0.5 - pad), cw * 0.17);
+                let (top, bottom) = (y0 + chh * pad, y1 - chh * pad);
+                if name == "@arrow_up" {
+                    vec![(mx, top), (mx + hw, top + head), (mx + sw, top + head), (mx + sw, bottom), (mx - sw, bottom), (mx - sw, top + head), (mx - hw, top + head)]
+                } else {
+                    vec![(mx, bottom), (mx + hw, bottom - head), (mx + sw, bottom - head), (mx + sw, top), (mx - sw, top), (mx - sw, bottom - head), (mx - hw, bottom - head)]
+                }
+            }
+            "@arrow_left" | "@arrow_right" => {
+                let head = cw * 0.5;
+                let (hh, sh) = (chh * (0.5 - pad), chh * 0.17);
+                let (left, right) = (x0 + cw * pad, x1 - cw * pad);
+                if name == "@arrow_left" {
+                    vec![(left, my), (left + head, my - hh), (left + head, my - sh), (right, my - sh), (right, my + sh), (left + head, my + sh), (left + head, my + hh)]
+                } else {
+                    vec![(right, my), (right - head, my - hh), (right - head, my - sh), (left, my - sh), (left, my + sh), (right - head, my + sh), (right - head, my + hh)]
+                }
+            }
+            _ => return,
+        };
+        let pts: Vec<(f32, f32)> = pts.into_iter().map(|(x, y)| (x + rx, y + ry)).collect();
+        pic.fill_poly(&pts, c);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(p: &Picture, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * p.w + x) * 4) as usize;
+        [p.px[i], p.px[i + 1], p.px[i + 2], p.px[i + 3]]
+    }
+
+    fn layout(json: &str) -> Map {
+        fio_json::parse(json).unwrap().as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_modern_button_is_its_fill_with_a_border_and_its_text() {
+        let root = fio_sim::assets::default_project_root();
+        let mut b = Baker::new(&root);
+        let l = layout(r#"{"size":[200,100],"elements":[{"type":"button","name":"Go","rect":[10,10,180,80],"text":"GO","size":30}]}"#);
+        let views = gui::resolve(&l, &gui::NoLookup);
+        let p = b.bake(&l, &views);
+        assert_eq!((p.w, p.h), (200, 100));
+        // The background, the border (2 px) and the fill.
+        assert_eq!(at(&p, 2, 2), [22, 26, 32, 255]);
+        assert_eq!(at(&p, 10, 50), [150, 200, 240, 255]);
+        assert_eq!(at(&p, 14, 14), [52, 86, 120, 255]);
+        // Text ink near the middle: some pixel lighter than the fill.
+        let lit = (80..120).any(|x| (35..65).any(|y| at(&p, x, y)[0] > 150));
+        assert!(lit, "no text drawn");
+        // Off, the screen is dark.
+        let mut off = l.clone();
+        off.insert("enabled", Value::Bool(false));
+        assert_eq!(at(&b.bake(&off, &views), 100, 50), [6, 7, 9, 255]);
+        // A greyed-out button: DISABLED_MIX toward DISABLED_GREY.
+        let mut grey = views.clone();
+        grey[0].enabled = false;
+        assert_eq!(at(&b.bake(&l, &grey), 14, 14)[..3], mix([52, 86, 120], DISABLED_GREY, 0.85));
+    }
+
+    #[test]
+    fn a_cut_corner_leaves_the_background() {
+        let root = fio_sim::assets::default_project_root();
+        let mut b = Baker::new(&root);
+        let l = layout(r#"{"size":[100,100],"elements":[{"type":"button","name":"K","rect":[0,0,100,100],"text":"","cut_corner":"top_left"}]}"#);
+        let p = b.bake(&l, &gui::resolve(&l, &gui::NoLookup));
+        assert_eq!(at(&p, 3, 3), [22, 26, 32, 255]);
+        assert_eq!(at(&p, 90, 90), [52, 86, 120, 255]);
+    }
+
+    #[test]
+    fn a_terminal_has_its_glass_bezel_and_phosphor() {
+        let root = fio_sim::assets::default_project_root();
+        let mut b = Baker::new(&root);
+        let l = layout(r#"{"size":[320,240],"style":"terminal","elements":[{"type":"text","name":"T","rect":[20,20,280,60],"text":"READY","inverse":true}]}"#);
+        let p = b.bake(&l, &gui::resolve(&l, &gui::NoLookup));
+        // The inverse strip is the green phosphor.
+        let c = at(&p, 30, 45);
+        assert!(c[1] > 200 && c[0] < 140, "{c:?}");
+        // The bezel's corner is the plastic, not glass.
+        let k = at(&p, 2, 120);
+        assert!(k[1] < 80 && (k[0] as i32 - k[1] as i32).abs() < 20, "{k:?}");
+    }
+}
