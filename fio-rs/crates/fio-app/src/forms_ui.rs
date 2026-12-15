@@ -41,12 +41,24 @@ pub(crate) struct FormState {
     pub portals: Vec<String>,
     /// "Select ->" asked for the portal of this name.
     pub select: Option<String>,
+    /// The page is the level's primary PlayerStart.
+    pub primary_start: bool,
+    /// Its Primary box was ticked.
+    pub make_primary: bool,
+    /// The Sky cycle dialog's text, while it is open.
+    pub cycle_text: Option<String>,
+    /// The LogicState table's selected row.
+    pub kv_row: Option<usize>,
+    /// "Refresh Live Values" asked for the page again.
+    pub refresh: bool,
 }
 
 /// One drawable row, or a group, after `When` / `Enabled` are resolved.
 enum Item<'a> {
     Row(&'a Field, bool),
     Group(&'a Field, bool),
+    /// A field as wide as the page, outside the form's two columns.
+    Wide(bool),
 }
 
 fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'a>>) {
@@ -60,6 +72,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Enabled { cond, fields } => flatten(fields, b, enabled && cond.holds(b), out),
             Field::Rows(fields) => flatten(fields, b, enabled, out),
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
+            Field::KeyValue => out.push(Item::Wide(enabled)),
             _ => out.push(Item::Row(f, enabled)),
         }
     }
@@ -97,6 +110,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                         refused.extend(draw(ui, &inner_salt, fields, b, st));
                     });
                 });
+            }
+            Item::Wide(enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                key_value(ui, enabled, b, st, &mut refused);
             }
             Item::Group(..) => {}
         }
@@ -720,6 +737,169 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 put(st.thing, b, "font", Value::Str(names[idx].clone()), refused);
             }
         }
+        Field::StartPrimary => {
+            label_cell(ui, "Start", enabled);
+            let primary = st.primary_start;
+            let t = "Play starts at the primary PlayerStart, as does a LevelChanger whose Destination Spawn is <Primary>. \
+                     To move it, make another PlayerStart primary.";
+            if tip(check(ui, "Primary", primary, enabled && !primary), t).clicked() && enabled && !primary {
+                st.make_primary = true;
+            }
+        }
+        Field::SkyImage => {
+            if !st.primary_start {
+                return;
+            }
+            label_cell(ui, "Sky image", enabled);
+            let value = forms::text_of(b, "sky_image", "").trim().to_string();
+            let custom = !value.is_empty() && !forms::SKY_PRESETS.iter().any(|(_, p)| *p == value);
+            let mut shown: Vec<String> = forms::SKY_PRESETS.iter().map(|(n, _)| n.to_string()).collect();
+            if custom {
+                let base = value.rsplit('/').next().unwrap_or(&value);
+                shown.push(format!("Custom: {base}"));
+            }
+            let mut idx = forms::SKY_PRESETS.iter().position(|(_, p)| *p == value).unwrap_or(if custom { 3 } else { 0 });
+            let labels: Vec<&str> = shown.iter().map(String::as_str).collect();
+            ui.horizontal(|ui| {
+                let t = "Background panorama used in the editor and Play mode. Choose Clouds or Space, or Browse for a \
+                         custom 360-degree image.";
+                let before = idx;
+                if combo_tip(ui, "sky_image", 200.0, &mut idx, &labels, enabled, t) && idx != before && idx < 3 {
+                    put(st.thing, b, "sky_image", Value::Str(forms::SKY_PRESETS[idx].1.into()), refused);
+                }
+                let browse = ui.add_enabled(enabled, egui::Button::new("Browse...")).on_hover_text("A panorama from assets/backgrounds/");
+                if browse.clicked() || !st.assets.contains_key("sky_image") {
+                    let exts = ["png", "jpg", "jpeg", "bmp", "webp", "hdr", "exr"];
+                    st.assets.insert("sky_image", forms::asset_files(&st.root, "assets/backgrounds", &exts));
+                }
+                let mut chosen = None;
+                let files = &st.assets["sky_image"];
+                egui::Popup::menu(&browse).id(ui.make_persistent_id("sky-browse")).show(|ui| {
+                    if files.is_empty() {
+                        ui.label("No panoramas under assets/backgrounds");
+                    }
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for f in files {
+                            if ui.selectable_label(*f == value, f.as_str()).clicked() {
+                                chosen = Some(f.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                let clear = ui.add_enabled(enabled && custom, egui::Button::new("Clear")).on_hover_text("Clear the selected custom panorama");
+                if clear.clicked() {
+                    chosen = Some(String::new());
+                }
+                if let Some(v) = chosen {
+                    put(st.thing, b, "sky_image", Value::Str(v), refused);
+                }
+            });
+        }
+        Field::SkyCycle => {
+            if !st.primary_start {
+                return;
+            }
+            label_cell(ui, "Sky cycle", enabled);
+            let set = fio_editor::sky_cycle_value(b);
+            ui.horizontal(|ui| {
+                let t = "The time of day passing slowly in Play: the sky panorama, the HD look and the lights moving from \
+                         one keyframe to the next.";
+                ui.add_enabled(enabled, egui::Label::new(forms::sky_cycle_summary(b)).wrap()).on_hover_text(t);
+                if ui.add_enabled(enabled, egui::Button::new("Edit...")).clicked() {
+                    st.cycle_text = Some(match &set {
+                        Some(v) => fio_json::dumps_indent(v, 2),
+                        None => forms::SKY_CYCLE_TEMPLATE.to_string(),
+                    });
+                }
+                if ui.add_enabled(enabled && set.is_some(), egui::Button::new("Clear")).clicked() {
+                    put(st.thing, b, "sky_cycle", Value::Str(String::new()), refused);
+                }
+            });
+            // The dialog: the value as JSON, checked as it is typed; it is
+            // stored only when it has no problem.
+            if let Some(mut text) = st.cycle_text.take() {
+                let mut open = true;
+                let mut done = None;
+                egui::Window::new("Sky cycle").collapsible(false).default_size(vec2(560.0, 460.0)).open(&mut open).show(ui.ctx(), |ui| {
+                    let problems = forms::sky_cycle_problems(&text);
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(&mut text).code_editor().desired_width(f32::INFINITY).desired_rows(18));
+                    });
+                    for p in &problems {
+                        ui.colored_label(egui::Color32::from_rgb(0xff, 0x80, 0x60), p);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(problems.is_empty(), egui::Button::new("OK")).clicked() {
+                            done = fio_json::parse(&text).ok();
+                        }
+                        if ui.button("Cancel").clicked() {
+                            done = Some(Value::Null);
+                        }
+                    });
+                });
+                match done {
+                    Some(Value::Null) => {}
+                    Some(v) => put(st.thing, b, "sky_cycle", v, refused),
+                    None if open => st.cycle_text = Some(text),
+                    None => {}
+                }
+            }
+        }
+        Field::SpawnFire => {
+            if !forms::spawns_fire(b) {
+                return;
+            }
+            label_cell(ui, "Fire", enabled);
+            let current = forms::text_of(&forms::spawned(b), "fire_texture", forms::FIRE_VARIANTS[0].1).replace('\\', "/");
+            let mut idx = forms::FIRE_VARIANTS.iter().position(|(_, p)| *p == current).unwrap_or(0);
+            let labels: Vec<&str> = forms::FIRE_VARIANTS.iter().map(|(l, _)| *l).collect();
+            if combo_tip(ui, "spawn_fire", 130.0, &mut idx, &labels, enabled, "Which fire it spawns (when it spawns a FIRE Effect).") {
+                forms::set_spawned(b, |sp| {
+                    sp.insert("fire_texture", Value::Str(forms::FIRE_VARIANTS[idx].1.into()));
+                });
+            }
+        }
+        Field::SpawnMonster => {
+            let sp = forms::spawned(b);
+            let random = forms::flag(&sp, "random", false);
+            let mtype = forms::text_of(&sp, "monster_type", "human");
+            let on = enabled && !random;
+            label_cell(ui, "Monster Type", on);
+            let mut ti = forms::MONSTER_TYPES.iter().position(|t| *t == mtype).unwrap_or(0);
+            if combo(ui, "spawn_mtype", 130.0, &mut ti, &forms::MONSTER_TYPES, on) {
+                forms::set_spawned(b, |sp| {
+                    sp.insert("monster_type", Value::Str(forms::MONSTER_TYPES[ti].into()));
+                });
+            }
+            ui.end_row();
+            label_cell(ui, "Variant", on);
+            let shown_type = forms::MONSTER_TYPES[ti];
+            let variants = forms::monster_variants(shown_type);
+            let cur = forms::text_of(&sp, "variant", "<None>");
+            let mut vi = variants.iter().position(|v| *v == cur).unwrap_or(0);
+            if combo_tip(ui, "spawn_variant", 130.0, &mut vi, variants, on, "Sprite variant") {
+                forms::set_spawned(b, |sp| {
+                    sp.insert("variant", Value::Str(variants[vi].into()));
+                });
+            }
+            ui.end_row();
+            ui.label("");
+            if check(ui, "Spawn random type & variant each time", random, enabled).clicked() && enabled {
+                // on_random: random drops the type and variant; off stores
+                // what the combos show.
+                forms::set_spawned(b, |sp| {
+                    sp.insert("random", Value::Bool(!random));
+                    if random {
+                        sp.insert("monster_type", Value::Str(shown_type.into()));
+                        sp.insert("variant", Value::Str(variants[vi].into()));
+                    } else {
+                        forms::remove(sp, &["monster_type", "variant"]);
+                    }
+                });
+            }
+        }
+        Field::KeyValue => {}
         Field::PortalTarget => {
             label_cell(ui, "Portal Target", enabled);
             let current = forms::text_of(b, "portal_target", "");
@@ -767,5 +947,115 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             ui.label("");
         }
         Field::Group { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
+    }
+}
+
+/// The LogicState editor (`_build_keyvalue_group`).
+fn key_value(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
+    let teal = egui::Color32::from_rgb(0x9f, 0xde, 0xd6);
+    if ui.add_enabled(enabled, egui::Button::new("Refresh Live Values")).on_hover_text("Reload values from runtime storage").clicked() {
+        st.refresh = true;
+    }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Store:").strong());
+        let name = forms::text_of(b, "store_name", &forms::text_of(b, "name", ""));
+        let r = text_field(
+            ui,
+            st,
+            "store_name".into(),
+            || name.clone(),
+            (ui.available_width() - 4.0).max(160.0),
+            "",
+            enabled,
+            "Stores that share a name share their values, across level transitions and with plugins.",
+        );
+        if let Some(t) = r {
+            put(st.thing, b, "store_name", Value::Str(t.trim().to_string()), refused);
+        }
+    });
+    let cap = forms::capacity(b);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Capacity:").strong());
+        let mut c = cap;
+        let r = ui
+            .add_enabled(enabled, egui::DragValue::new(&mut c).range(1..=4096))
+            .on_hover_text("How many keys this store accepts before writes are refused and OnStoreFull fires.");
+        if r.changed() {
+            put(st.thing, b, "capacity", Value::Int(c), refused);
+        }
+    });
+    let rows = forms::state_rows(b);
+    // What the table holds after this frame's edits: (key, value text).
+    let mut table: Vec<(String, String)> = rows.iter().map(|(k, _, v)| (k.clone(), v.clone())).collect();
+    let mut changed = false;
+    egui::Frame::NONE.fill(egui::Color32::from_rgb(0x1e, 0x2b, 0x2a)).stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(0x2f, 0x43, 0x40))).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+            let w = ((ui.available_width() - 150.0) / 2.0).max(90.0);
+            egui::Grid::new("kv-table").num_columns(4).striped(true).spacing(vec2(8.0, 4.0)).min_col_width(50.0).show(ui, |ui| {
+                for h in ["Key", "Type", "Value", "State"] {
+                    ui.label(egui::RichText::new(h).color(teal));
+                }
+                ui.end_row();
+                for (i, (key, kind, value)) in rows.iter().enumerate() {
+                    let selected = st.kv_row == Some(i);
+                    let slot = format!("kv:{i}:{key}");
+                    let k0 = key.clone();
+                    let r = ui.allocate_ui(vec2(w, 24.0), |ui| text_field(ui, st, format!("{slot}:k"), || k0, w, "", enabled, "")).inner;
+                    if let Some(t) = r {
+                        if t != *key {
+                            table[i].0 = t;
+                            changed = true;
+                        }
+                    }
+                    ui.label(egui::RichText::new(*kind).color(teal)).on_hover_text(
+                        "Inferred from the value. Write 5 for an integer, true for a boolean, or name the type in an I/O \
+                         parameter (key:string=007).",
+                    );
+                    let v0 = value.clone();
+                    let r = ui.allocate_ui(vec2(w, 24.0), |ui| text_field(ui, st, format!("{slot}:v"), || v0, w, "", enabled, "")).inner;
+                    if let Some(t) = r {
+                        if t != *value {
+                            table[i].1 = t;
+                            changed = true;
+                        }
+                    }
+                    let state = egui::RichText::new("default").color(egui::Color32::from_rgb(0x88, 0x88, 0x88));
+                    let state = if selected { state.underline() } else { state };
+                    if ui
+                        .add(egui::Label::new(state).sense(Sense::click()))
+                        .on_hover_text("A designer default. Nothing has written this during play. Click to select the row.")
+                        .clicked()
+                    {
+                        st.kv_row = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+    });
+    ui.horizontal(|ui| {
+        if ui.add_enabled(enabled, egui::Button::new("Add Key")).clicked() {
+            if (table.len() as i64) < cap {
+                let existing: Vec<String> = table.iter().map(|(k, _)| k.clone()).collect();
+                table.push((forms::unused_state_key(&existing), "value".into()));
+                changed = true;
+            } else {
+                refused.push(format!("Logic state store is full ({cap} keys)."));
+            }
+        }
+        let can_remove = enabled && st.kv_row.is_some_and(|r| r < table.len());
+        if ui.add_enabled(can_remove, egui::Button::new("Remove Selected")).clicked() {
+            if let Some(r) = st.kv_row.take() {
+                table.remove(r);
+                changed = true;
+            }
+        }
+    });
+    ui.label(egui::RichText::new(format!("{} / {cap} designer keys", rows.len())).italics().small().color(egui::Color32::from_rgb(0x88, 0x88, 0x88)));
+    if changed {
+        forms::write_back_kv(b, &table);
+        // The rows are drawn again from the store: old cells go.
+        st.bufs.retain(|k, _| !k.starts_with("kv:"));
     }
 }

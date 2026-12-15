@@ -1690,6 +1690,128 @@ impl Editor {
         }
     }
 
+    /// `_player_starts_in_recovery_order()`: the starts other than the
+    /// primary, the earliest created first.
+    fn other_starts(&self) -> Vec<usize> {
+        let rows = self.start_rows();
+        let primary = self.primary_start().and_then(|h| self.world.things.row(h));
+        let key = |r: usize| match self.world.things.props[r].get("creation_index") {
+            Some(Value::Int(c)) => (0, *c, r),
+            _ => (1, 0, r),
+        };
+        let earliest = rows.iter().copied().min_by_key(|&r| key(r));
+        let mut ordered: Vec<usize> = earliest.into_iter().collect();
+        ordered.extend(rows.iter().copied().filter(|&r| Some(r) != earliest));
+        ordered.retain(|&r| Some(r) != primary);
+        ordered
+    }
+
+    /// `hd_sky_properties_from_map()` (`hd_graphics.resolve_properties`):
+    /// each `hd_*` key from the primary start, else the first other start
+    /// that has it.
+    pub fn hd_sky_properties(&self) -> Vec<(&'static str, Value)> {
+        let present = |v: &Value| !matches!(v, Value::Null) && !matches!(v, Value::Str(s) if s.trim().is_empty());
+        let mut order: Vec<usize> = self.primary_start().and_then(|h| self.world.things.row(h)).into_iter().collect();
+        order.extend(self.other_starts());
+        HD_KEYS
+            .iter()
+            .filter_map(|k| {
+                order
+                    .iter()
+                    .find_map(|&r| self.world.things.props[r].get(k).filter(|v| present(v)).cloned())
+                    .map(|v| (*k, v))
+            })
+            .collect()
+    }
+
+    /// `canonicalize_hd_sky_ownership(resolved)`: the HD sky on the primary
+    /// start, and no `hd_*` key on any other.
+    pub fn canonicalize_hd_sky(&mut self, resolved: &[(&'static str, Value)]) {
+        let Some(primary) = self.primary_start() else { return };
+        let r = self.world.things.row(primary).unwrap();
+        let p = &self.world.things.props[r];
+        let touched = HD_KEYS.iter().any(|k| match resolved.iter().find(|(rk, _)| rk == k) {
+            Some((_, v)) => p.get(k) != Some(v),
+            None => p.contains_key(k),
+        });
+        if touched {
+            self.edit_thing(primary, |rec| {
+                if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                    for k in HD_KEYS {
+                        match resolved.iter().find(|(rk, _)| *rk == k) {
+                            Some((_, v)) => {
+                                p.insert(k, v.clone());
+                            }
+                            None => {
+                                p.remove(k);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        for r in self.other_starts() {
+            if HD_KEYS.iter().any(|k| self.world.things.props[r].contains_key(k)) {
+                let h = self.world.things.handle(r);
+                self.edit_thing(h, |rec| {
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        for k in HD_KEYS {
+                            p.remove(k);
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    /// `_make_primary_start(thing)`: `h` becomes the level's one primary
+    /// PlayerStart, as one step; it takes the old primary's sky cycle when
+    /// it has none (`sky_cycle_panel.move_to_primary`), and the sky image
+    /// and HD sky stay the map's, now on it.
+    pub fn make_primary_start(&mut self, h: Handle) -> bool {
+        let Some(row) = self.world.things.row(h) else { return false };
+        if &*self.world.things.kind[row] != "playerstart" || self.world.things.props[row].get("primary") == Some(&Value::Bool(true)) {
+            return false;
+        }
+        let sky = self.sky_image_path();
+        let hd = self.hd_sky_properties();
+        let old = self.primary_start();
+        self.begin("Make Primary Start");
+        for r in self.start_rows() {
+            let other = self.world.things.handle(r);
+            let primary = Value::Bool(other == h);
+            if self.world.things.props[r].get("primary") != Some(&primary) {
+                self.edit_thing(other, |rec| {
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        p.insert("primary", primary);
+                    }
+                });
+            }
+        }
+        if let Some(old) = old.filter(|o| *o != h) {
+            let old_row = self.world.things.row(old).unwrap();
+            if let Some(cycle) = sky_cycle_value(&self.world.things.props[old_row]) {
+                let raw = self.world.things.props[old_row].get(SKY_CYCLE).cloned().unwrap_or(cycle);
+                if sky_cycle_value(&self.world.things.props[row]).is_none() {
+                    self.edit_thing(h, |rec| {
+                        if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                            p.insert(SKY_CYCLE, raw);
+                        }
+                    });
+                }
+                self.edit_thing(old, |rec| {
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        p.remove(SKY_CYCLE);
+                    }
+                });
+            }
+        }
+        self.canonicalize_sky(Some(sky));
+        self.canonicalize_hd_sky(&hd);
+        self.commit();
+        true
+    }
+
     /// The property panel shows the primary selection, and building its page
     /// writes some classes' defaults into the entity (`PropertyEditor`
     /// `_build_monster_groups`, `_build_pathnode_group`,
@@ -1866,5 +1988,54 @@ fn set_property(rec: &mut Map, key: &str, v: Value) {
             p.insert(key, v);
             rec.insert("properties", Value::Object(p));
         }
+    }
+}
+
+/// `engine.hd_graphics.KEYS`: the HD sky and look a map keeps on its
+/// primary PlayerStart.
+pub const HD_KEYS: [&str; 27] = [
+    "hd_sky",
+    "hd_sun",
+    "hd_sun_azimuth",
+    "hd_sun_elevation",
+    "hd_sun_color",
+    "hd_sun_intensity",
+    "hd_shadow_strength",
+    "hd_turbidity",
+    "hd_rayleigh",
+    "hd_mie",
+    "hd_mie_g",
+    "hd_cloud_cover",
+    "hd_cloud_softness",
+    "hd_wind_x",
+    "hd_wind_z",
+    "hd_cloud_shadows",
+    "hd_ground_color",
+    "hd_haze",
+    "hd_haze_falloff",
+    "hd_exposure",
+    "hd_bloom",
+    "hd_ao",
+    "hd_tint",
+    "hd_saturation",
+    "hd_contrast",
+    "hd_vignette",
+    "hd_grain",
+];
+
+/// `engine.sky_cycle.PROPERTY`.
+pub const SKY_CYCLE: &str = "sky_cycle";
+
+/// `sky_cycle_panel.stored_value`: a start's `sky_cycle` as an object
+/// (stored so, or as JSON text) when it is a non-empty one.
+pub fn sky_cycle_value(props: &Map) -> Option<Value> {
+    let v = match props.get(SKY_CYCLE)? {
+        Value::Str(s) if s.trim().is_empty() => return None,
+        Value::Str(s) => fio_json::parse(s).ok()?,
+        v => v.clone(),
+    };
+    match &v {
+        Value::Object(m) if !m.is_empty() => Some(v),
+        _ => None,
     }
 }

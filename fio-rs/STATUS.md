@@ -872,6 +872,42 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   `a_decal_draws_its_text_and_glow_rows_in_place`. Checked under Xvfb on
   Elevator_Test's F1_Sign (VT323 listed and chosen; Emissive shows its
   rows).
+- **PlayerStart rows** under its Angle: Start: Primary (greyed on the
+  primary; ticking it on another is `Command::MakePrimaryStart`, one step:
+  the one `primary` flag moves, the sky cycle moves when the new start has
+  none, and the sky image and HD sky (`hd_graphics.KEYS`, recovered and
+  canonicalised as `canonicalize_hd_sky_ownership`) go to it), Starting
+  Weapon, and on the primary only Sky image (None, Clouds, Space or a
+  custom panorama from `assets/backgrounds`, Clear for a custom one) and
+  Sky cycle (its summary, Clear, and Edit... as a JSON dialog that will not
+  store text with a problem).
+  - Tests: `making_a_start_primary_moves_the_sky_with_it_in_one_step`,
+    `a_sky_cycle_reads_as_the_panel_summarises_it`. Checked under Xvfb on
+    Elevator_Test: Clouds set, the start cloned (no sky rows on the copy),
+    the copy made primary (Clouds now on it), a cycle stored from the
+    template ("Day > Evening (3.5 min, then holds)").
+  - Not yet: Browse imports from outside the project, the cycle check of
+    `classic` and light entries, and the sky cycle itself in Play
+    (`engine/sky_cycle.py` is not ported).
+- **Spawner**: the Fire row (a FIRE Effect spawner's variant, in
+  `spawn_properties.fire_texture`) and the Monster Spawn Settings group
+  while it spawns monsters (type and variant greyed under "Spawn random
+  type & variant each time"; unticking stores what they show). A spawner
+  turned to anything else drops its monster settings. Python's page also
+  blanks a monster spawner's `variant` each time it is shown (its
+  on_random runs before the variant list is filled); that is not copied.
+  Test: `a_spawner_keeps_monster_settings_only_while_it_spawns_monsters`;
+  checked under Xvfb on Spawner_Test.
+- **LogicState**: Python's key-value table in a titleless teal group:
+  Refresh Live Values, Store and Capacity rows, Key / Type / Value /
+  State columns from `initial_data` (and live values while playing),
+  Add Key (`new_key` = "value", numbered when taken), Remove Selected
+  (clicking a row's State selects it) and the "n / 25 designer keys"
+  count. Edits write the whole table back to `initial_data` as Python's
+  `_kv_write_back` does: values parsed with `state_values` rules, blank
+  keys skipped, one undo step. Test:
+  `a_logic_states_table_writes_back_as_python_does`; checked under Xvfb
+  (Add Key, value edit, Remove Selected).
 - **One "Properties".** An entity's first tab is titled General, not
   Python's "Properties", so the dock's name never shows twice (by
   decision; a brush's first tab was already General).
@@ -882,9 +918,8 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   button, the I/O tab; Brush 0's General tab, Trigger on (Trigger and I/O
   tabs appear), Ctrl+Z.
 - **Not yet ported.**
-  - Python's dedicated groups still to come: the Spawner's Monster Spawn
-    Settings and Fire, KeyValue (LogicState), the Prop representation,
-    collection and physics groups, PlayerStart extras; the monster's sight preview
+  - Python's dedicated groups still to come: the Prop representation,
+    collection and physics groups; the monster's sight preview
     and Customise Sprites, the path node's radius toggle button and the
     Shake's Test.
   - The I/O connection editor; Mover and Door preview buttons; the door's

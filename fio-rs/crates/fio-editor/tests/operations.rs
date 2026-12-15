@@ -336,3 +336,30 @@ fn commands_together_are_one_step() {
     let out = ed.apply(&Command::Together { label: "None".into(), commands: vec![] });
     assert_eq!(out, Outcome::Changed(None));
 }
+
+#[test]
+fn making_a_start_primary_moves_the_sky_with_it_in_one_step() {
+    use fio_editor::{Command, Outcome};
+    let mut ed = editor(
+        r#"{"brushes": [], "things": [
+            {"type": "playerstart", "pos": [0, 0, 0], "properties": {"name": "A", "primary": true, "creation_index": 0,
+              "sky_image": "assets/backgrounds/void-panorama-q80.webp", "hd_exposure": 0.5,
+              "sky_cycle": {"keyframes": [{"name": "Day"}, {"name": "Night"}]}}},
+            {"type": "playerstart", "pos": [64, 0, 0], "properties": {"name": "B", "primary": false, "creation_index": 1, "hd_bloom": 0.2}}]}"#,
+    );
+    let before = level(&ed);
+    let (a, b) = (ed.world.things.handle(0), ed.world.things.handle(1));
+    let out = ed.apply(&Command::MakePrimaryStart(b));
+    assert_eq!(out, Outcome::Changed(Some("Make Primary Start".into())));
+    assert_eq!(ed.primary_start(), Some(b));
+    let (pa, pb) = (&ed.world.things.props[0], &ed.world.things.props[1]);
+    assert_eq!(pa.get("primary"), Some(&Value::Bool(false)));
+    for key in ["sky_image", "hd_exposure", "hd_bloom", "sky_cycle"] {
+        assert!(!pa.contains_key(key), "{key} left on the old primary");
+        assert!(pb.contains_key(key), "{key} not on the new primary");
+    }
+    ed.undo();
+    assert_eq!(level(&ed), before, "one undo");
+    // Already primary: nothing.
+    assert_eq!(ed.apply(&Command::MakePrimaryStart(a)), Outcome::Changed(None));
+}

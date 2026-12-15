@@ -161,6 +161,16 @@ impl App {
                 }
             }
         }
+        // "Refresh Live Values": the page again.
+        if std::mem::take(&mut self.page.form.refresh) {
+            self.page.target = None;
+        }
+        // The Primary box: its own step (`_make_primary_start`).
+        if std::mem::take(&mut self.page.form.make_primary) {
+            if let ObjectRef::Thing(h) = o {
+                self.cmds.push(Command::MakePrimaryStart(h));
+            }
+        }
         // "Select ->": the portal of that name.
         if let Some(name) = self.page.form.select.take() {
             let w = &self.ed.world;
@@ -261,6 +271,7 @@ impl App {
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
                 }
+                page.form.primary_start = self.ed.primary_start() == Some(h);
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
@@ -630,6 +641,9 @@ pub(crate) fn group_in(ui: &mut egui::Ui, title: &str, colour: Color32, body: im
     let r = out.response.rect;
     let f = crate::qt::bold(ui);
     let tw = crate::qt::text_width(ui, title, &f);
+    if title.is_empty() {
+        return;
+    }
     let t = Rect::from_min_size(pos2(r.min.x + 8.0, r.min.y - 8.0), vec2(tw + 8.0, 16.0));
     ui.painter().rect_filled(t, 0.0, GROUP_TITLE_FILL);
     ui.painter().text(t.center(), Align2::CENTER_CENTER, title, f, colour);

@@ -150,6 +150,24 @@ pub enum Field {
     Tint { key: &'static str, tip: &'static str },
     /// A decal's Font (`decal_text.font_names`).
     Font,
+    /// A PlayerStart's "Start: Primary" box (`_build_player_start_primary`).
+    StartPrimary,
+    /// The primary PlayerStart's Sky image: None, Clouds, Space or a
+    /// custom panorama (`_build_player_start_sky_image`).
+    SkyImage,
+    /// The primary PlayerStart's Sky cycle: what it is, Edit... and Clear
+    /// (`sky_cycle_panel.build_sky_cycle_row`).
+    SkyCycle,
+    /// A spawner's Fire: the FIRE variant its Effects are made with
+    /// (`spawn_properties.fire_texture`), while it spawns FIRE Effects.
+    SpawnFire,
+    /// A spawner's Monster Spawn Settings: type, variant and "random", in
+    /// `spawn_properties`.
+    SpawnMonster,
+    /// A LogicState's store: Store name, Capacity and the Key / Type /
+    /// Value / State table of its designer defaults
+    /// (`_build_keyvalue_group`).
+    KeyValue,
     /// A portal's Portal Target: the other portals, and "Select ->"
     /// (`_build_portal_target`).
     PortalTarget,
@@ -398,6 +416,15 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
             p.insert("sprite_height", Value::Int(h));
             p.insert("variant", Value::Str("<None>".into()));
         }
+        // update_visibility: a spawner of anything but monsters keeps no
+        // monster settings.
+        "spawn_type" => {
+            let monster = value.as_str() == Some("Monster");
+            p.insert(key, value);
+            if !monster && p.get(SPAWNED).and_then(Value::as_object).is_some_and(|m| ["monster_type", "variant", "random"].iter().any(|k| m.contains_key(k))) {
+                set_spawned(p, |sp| remove(sp, &["monster_type", "variant", "random"]));
+            }
+        }
         // _on_patrol: no patrol, no target.
         "patrol" => {
             let on = value.truthy();
@@ -410,6 +437,35 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
             p.insert(key, value);
         }
     }
+}
+
+/// A spawner's settings for what it makes.
+pub const SPAWNED: &str = "spawn_properties";
+
+/// `FIRE_VARIANTS`: (shown, GIF path).
+pub const FIRE_VARIANTS: [(&str, &str); 5] = [
+    ("Fire 01", "assets/textures/effects/fire01.gif"),
+    ("Fire 02", "assets/textures/effects/fire02.gif"),
+    ("Fire 03", "assets/textures/effects/fire03.gif"),
+    ("Fire 04", "assets/textures/effects/fire04.gif"),
+    ("Fire 05", "assets/textures/effects/fire05.gif"),
+];
+
+/// A spawner's `spawn_properties` (an empty one when it has none).
+pub fn spawned(p: &Map) -> Map {
+    p.get(SPAWNED).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// Write `spawn_properties` back, changed by `f`.
+pub fn set_spawned(p: &mut Map, f: impl FnOnce(&mut Map)) {
+    let mut sp = spawned(p);
+    f(&mut sp);
+    p.insert(SPAWNED, Value::Object(sp));
+}
+
+/// Whether the Fire row shows: the spawner makes Effects, FIRE ones.
+pub fn spawns_fire(p: &Map) -> bool {
+    text_of(p, "spawn_type", "").to_lowercase() == "effect" && text_of(&spawned(p), "effect_type", "FIRE").to_uppercase() == "FIRE"
 }
 
 /// `MONSTER_TYPES` and `MONSTER_VARIANTS`.
@@ -1473,8 +1529,8 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
     ("Speaker", "Speaker"),
 ];
 
-/// `_build_spawner_group` (its Monster Spawn Settings and Fire are not
-/// ported yet).
+/// `_build_spawner_group`: the Spawner group, then Monster Spawn Settings
+/// while it spawns monsters.
 pub const SPAWNER: &[Field] = &[Field::Group {
     title: "Spawner",
     colour: [0xAB, 0x47, 0xBC],
@@ -1523,8 +1579,14 @@ pub const SPAWNER: &[Field] = &[Field::Group {
             store: Store::Float,
             tip: "Scatter each Spawn's entities this far around the spawn point. 0 = all on it.",
         },
+        Field::SpawnFire,
     ],
-}];
+},
+    Field::When {
+        cond: Cond::Is("spawn_type", "monster", "Monster"),
+        fields: &[Field::Group { title: "Monster Spawn Settings", colour: [0xF0, 0x80, 0x00], fields: &[Field::SpawnMonster] }],
+    },
+];
 
 /// The keys `fields` edit (a group's rows are not repeated under "Other
 /// Properties").
@@ -1559,6 +1621,11 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::PortalTarget => out.push("portal_target"),
             Field::Text { key, .. } | Field::PercentSlider { key, .. } | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
+            Field::KeyValue => out.extend(["store_name", "capacity", "initial_data"]),
+            Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
+            Field::StartPrimary => out.push("primary"),
+            Field::SkyImage => out.push("sky_image"),
+            Field::SkyCycle => out.push("sky_cycle"),
             Field::Shimmer => out.extend(["shimmer", "shimmer_pulse", "color"]),
             Field::Note(_) => {}
             Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) => {
@@ -1799,6 +1866,175 @@ pub fn font_name(value: Option<&Value>, names: &[String]) -> String {
         .unwrap_or_default()
 }
 
+/// The LogicState editor, in a teal box with no title.
+pub const LOGIC_STATE: &[Field] = &[Field::Group { title: "", colour: [0x26, 0xA6, 0x9A], fields: &[Field::KeyValue] }];
+
+/// `LogicState.MAX_PAIRS`: a store's capacity unless it says.
+pub const MAX_PAIRS: i64 = 25;
+
+/// `LogicState.capacity`.
+pub fn capacity(p: &Map) -> i64 {
+    match p.get("capacity") {
+        None => MAX_PAIRS,
+        Some(v) => v.as_f64().map(|f| (f as i64).max(1)).unwrap_or(MAX_PAIRS),
+    }
+}
+
+/// `_state_rows` with no live values (the editor's World is not playing):
+/// (key, type, shown value) of each designer default, by key.
+pub fn state_rows(p: &Map) -> Vec<(String, &'static str, String)> {
+    use fio_logic::values::{format_value, load_json_value, type_of};
+    let Some(data) = p.get("initial_data").and_then(Value::as_object) else { return Vec::new() };
+    let mut rows: Vec<(String, &'static str, String)> = data
+        .iter()
+        .map(|(k, v)| {
+            let sv = load_json_value(v);
+            (k.to_string(), type_of(&sv), format_value(&sv))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows
+}
+
+/// `_write_back_kv`: the table's (key, value text) rows as the designer
+/// defaults; blank keys dropped, values parsed (`state_values.parse`), and
+/// no more than `capacity` keys.
+pub fn write_back_kv(p: &mut Map, rows: &[(String, String)]) {
+    use fio_logic::values::parse_str;
+    let mut data = Map::new();
+    for (k, v) in rows {
+        let k = k.trim();
+        if !k.is_empty() {
+            data.insert(k, parse_str(v).to_json());
+        }
+    }
+    let cap = capacity(p).max(0) as usize;
+    if data.len() > cap {
+        let extra: Vec<String> = data.iter().skip(cap).map(|(k, _)| k.to_string()).collect();
+        for k in extra {
+            data.remove(&k);
+        }
+    }
+    p.insert("initial_data", Value::Object(data));
+}
+
+/// `_unused_state_key`.
+pub fn unused_state_key(existing: &[String]) -> String {
+    if !existing.iter().any(|k| k == "new_key") {
+        return "new_key".into();
+    }
+    (2..).map(|i| format!("new_key_{i}")).find(|k| !existing.contains(k)).unwrap()
+}
+
+/// A PlayerStart's rows under its Angle.
+pub const PLAYER_START: &[Field] = &[
+    Field::StartPrimary,
+    Field::Choice {
+        key: "starting_weapon",
+        label: "Starting Weapon",
+        items: &[("none", "None"), ("gun1", "Pistol"), ("gun2", "Shotgun"), ("gun3", "Rocket Launcher")],
+        default: "none",
+        tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
+    },
+    // Only on the primary start (settled: the one with `primary` set).
+    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle] },
+];
+
+/// The Sky image presets: (shown, stored).
+pub const SKY_PRESETS: [(&str, &str); 3] =
+    [("None", ""), ("Clouds", "assets/backgrounds/cloudy-sky-panorama.webp"), ("Space", "assets/backgrounds/void-panorama-q80.webp")];
+
+/// `sky_cycle_panel.summary`: one line on a start's sky cycle.
+pub fn sky_cycle_summary(p: &Map) -> String {
+    let Some(v) = fio_editor::sky_cycle_value(p) else { return "None".into() };
+    let truth = |v: Option<&Value>, d: bool| match v {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Int(i)) => *i != 0,
+        Some(Value::Float(f)) => *f != 0.0,
+        Some(Value::Str(s)) => match s.trim().to_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => true,
+            "false" | "0" | "no" | "off" => false,
+            _ => d,
+        },
+        _ => d,
+    };
+    let finite = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|f| f.is_finite());
+    let frames: Vec<&Map> = match v.get("keyframes").and_then(Value::as_array) {
+        Some(list) if truth(v.get("enabled"), true) => list.iter().filter_map(|e| e.as_object()).collect(),
+        _ => Vec::new(),
+    };
+    if frames.is_empty() {
+        return if v.get("enabled") == Some(&Value::Bool(false)) { "Off".into() } else { "Not readable".into() };
+    }
+    let stage = finite(v.get("stage_seconds")).unwrap_or(210.0).max(0.5);
+    let looping = truth(v.get("loop"), false);
+    let names: Vec<String> = frames
+        .iter()
+        .enumerate()
+        .map(|(i, k)| match k.get("name") {
+            Some(n) if n.truthy() => py_str(n),
+            _ => (i + 1).to_string(),
+        })
+        .collect();
+    let transitions = match frames.len() {
+        n if n < 2 => 0,
+        n if looping => n,
+        n => n - 1,
+    };
+    let seconds: f64 = (0..transitions).map(|i| finite(frames[i].get("seconds")).map(|s| s.max(0.5)).unwrap_or(stage)).sum();
+    format!("{} ({:.1} min, {})", names.join(" > "), seconds / 60.0, if looping { "loops" } else { "then holds" })
+}
+
+/// What `sky_cycle.problems` finds in the text of a cycle: the JSON, its
+/// shape, the keyframes, `hd` keys and `ease` (not yet the `classic` and
+/// light entries).
+pub fn sky_cycle_problems(text: &str) -> Vec<String> {
+    let v = match fio_json::parse(text) {
+        Ok(v) => v,
+        Err(e) => return vec![format!("Not JSON: {e:?}")],
+    };
+    let Some(m) = v.as_object() else { return vec!["The cycle is an object with a \"keyframes\" list.".into()] };
+    let mut out = Vec::new();
+    let frames = match m.get("keyframes").and_then(Value::as_array) {
+        Some(f) if !f.is_empty() => f,
+        _ => return vec!["\"keyframes\" must be a list of at least one keyframe.".into()],
+    };
+    for (i, e) in frames.iter().enumerate() {
+        let label = format!("Keyframe {}", i + 1);
+        let Some(e) = e.as_object() else {
+            out.push(format!("{label} is not an object."));
+            continue;
+        };
+        if let Some(hd) = e.get("hd").and_then(Value::as_object) {
+            for (k, _) in hd.iter() {
+                if !fio_editor::HD_KEYS.contains(&k.as_str()) {
+                    out.push(format!("{label}: \"{k}\" is not an hd_* property."));
+                }
+            }
+        }
+    }
+    match m.get("ease") {
+        None | Some(Value::Null) => {}
+        Some(Value::Str(s)) if s == "smooth" || s == "linear" => {}
+        _ => out.push("\"ease\" is \"smooth\" or \"linear\".".into()),
+    }
+    out
+}
+
+/// `sky_cycle_panel.TEMPLATE`, as the dialog offers it for a map with none.
+pub const SKY_CYCLE_TEMPLATE: &str = r#"{
+  "stage_seconds": 210.0,
+  "loop": false,
+  "ease": "smooth",
+  "keyframes": [
+    {"name": "Day", "hd": {"hd_exposure": 0.0},
+     "lights": [{"match": "*", "intensity": 1.0}]},
+    {"name": "Evening", "sky_image": "",
+     "hd": {"hd_exposure": -0.5, "hd_tint": [214, 224, 255]},
+     "lights": [{"match": "*", "intensity": 0.6}]}
+  ]
+}"#;
+
 /// A Portal's rows above its primary properties: Attach to Mover, a gap,
 /// Portal Target.
 pub const PORTAL: &[Field] = &[Field::AttachMover, Field::Note(""), Field::PortalTarget];
@@ -1879,6 +2115,8 @@ pub fn thing_groups(kind: &str) -> &'static [Field] {
         Class::LogicCamera => LOGIC_CAMERA,
         Class::Shake => SHAKE,
         Class::LogicSpawner => SPAWNER,
+        Class::LogicState => LOGIC_STATE,
+        Class::Other if crate::props::token(kind) == "playerstart" => PLAYER_START,
         _ => &[],
     }
 }
@@ -2108,5 +2346,51 @@ mod tests {
         let mut keys = Vec::new();
         keys_of(EMISSIVE, &mut keys);
         assert_eq!(keys, ["emissive", "emissive_intensity", "emissive_radius"]);
+    }
+    #[test]
+    fn a_sky_cycle_reads_as_the_panel_summarises_it() {
+        assert_eq!(sky_cycle_summary(&Map::new()), "None");
+        let cycle = fio_json::parse(SKY_CYCLE_TEMPLATE).unwrap();
+        let p = map(&[("sky_cycle", cycle.clone())]);
+        assert_eq!(sky_cycle_summary(&p), "Day > Evening (3.5 min, then holds)");
+        let text = map(&[("sky_cycle", Value::Str(r#"{"loop": true, "stage_seconds": 30, "keyframes": [{}, {"seconds": 90}]}"#.into()))]);
+        assert_eq!(sky_cycle_summary(&text), "1 > 2 (2.0 min, loops)");
+        let off = map(&[("sky_cycle", Value::Str(r#"{"enabled": false, "keyframes": [{}]}"#.into()))]);
+        assert_eq!(sky_cycle_summary(&off), "Off");
+        assert!(sky_cycle_problems(SKY_CYCLE_TEMPLATE).is_empty());
+        assert_eq!(sky_cycle_problems(r#"{"keyframes": []}"#).len(), 1);
+        let bad = sky_cycle_problems(r#"{"ease": "fast", "keyframes": [3, {"hd": {"exposure": 1}}]}"#);
+        assert_eq!(bad.len(), 3, "{bad:?}");
+        assert!(sky_cycle_problems("{").first().is_some_and(|p| p.starts_with("Not JSON")));
+    }
+    #[test]
+    fn a_spawner_keeps_monster_settings_only_while_it_spawns_monsters() {
+        let mut p = map(&[("spawn_type", Value::Str("Monster".into()))]);
+        set_spawned(&mut p, |sp| {
+            sp.insert("monster_type", Value::Str("flying".into()));
+            sp.insert("random", Value::Bool(false));
+            sp.insert("effect_type", Value::Str("FIRE".into()));
+        });
+        assert!(!spawns_fire(&p));
+        set_thing(&mut p, "spawn_type", Value::Str("Effect".into()));
+        let sp = spawned(&p);
+        assert!(!sp.contains_key("monster_type") && !sp.contains_key("random"));
+        assert_eq!(sp.get("effect_type").and_then(Value::as_str), Some("FIRE"));
+        assert!(spawns_fire(&p));
+    }
+    #[test]
+    fn a_logic_states_table_writes_back_as_python_does() {
+        let mut p = map(&[("capacity", Value::Int(2))]);
+        let rows = vec![("b".to_string(), "5".to_string()), (" ".to_string(), "x".to_string()), ("a".to_string(), "true".to_string()), ("c".to_string(), "x".to_string())];
+        write_back_kv(&mut p, &rows);
+        let data = p.get("initial_data").and_then(Value::as_object).unwrap();
+        assert_eq!(data.len(), 2, "capacity");
+        assert_eq!(data.get("b"), Some(&Value::Int(5)));
+        assert_eq!(data.get("a"), Some(&Value::Bool(true)));
+        let shown = state_rows(&p);
+        assert_eq!(shown[0], ("a".to_string(), "bool", "true".to_string()));
+        assert_eq!(shown[1].1, "int");
+        assert_eq!(unused_state_key(&["new_key".into(), "new_key_2".into()]), "new_key_3");
+        assert_eq!(capacity(&Map::new()), MAX_PAIRS);
     }
 }

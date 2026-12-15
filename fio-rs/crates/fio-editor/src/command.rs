@@ -61,6 +61,9 @@ pub enum Command {
     /// The property editor: an entity's properties become `props`, as one
     /// step named `label` (a monster's type with its sprite size ...).
     SetThingProps { thing: Handle, label: String, props: fio_json::Map },
+    /// The property editor's Primary box: `thing` becomes the primary
+    /// PlayerStart (`_make_primary_start`).
+    MakePrimaryStart(Handle),
     /// Several commands as one undo step named `label` (one `save_state`
     /// before a panel edit that writes more than one object).
     Together { label: String, commands: Vec<Command> },
@@ -161,6 +164,9 @@ impl Editor {
             }
             C::SetThingProps { thing, label, props } => {
                 Outcome::Changed(self.set_thing_props(*thing, label, props.clone()).then(|| label.clone()))
+            }
+            C::MakePrimaryStart(h) => {
+                Outcome::Changed(self.make_primary_start(*h).then(|| "Make Primary Start".to_string()))
             }
             C::Together { label, commands } => {
                 self.begin(label);
