@@ -481,6 +481,13 @@ fn main() {
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
+    // Preview of the Clean look (not yet a setting): FIO_LOOK=clean or
+    // clean-orange.
+    match std::env::var("FIO_LOOK").unwrap_or_default().as_str() {
+        "clean" | "clean-blue" => qt::set_look(&egui_ctx, qt::CLEAN_BLUE),
+        "clean-orange" => qt::set_look(&egui_ctx, qt::CLEAN_ORANGE),
+        _ => {}
+    }
     let mut app = App {
         ed,
         root,

@@ -181,7 +181,7 @@ impl Bound<'_> {
         let id = self.id(section, key);
         qt::slider(self.ui, c[0], id, &mut v);
         self.form.set(section, key, v.to_string());
-        qt::label(self.ui, c[1], &format!("{v}%"), qt::TEXT);
+        qt::label(self.ui, c[1], &format!("{v}%"), qt::p().text);
     }
 
     /// A `QFormLayout` row: the label, then `width` of the rest (None: all).
@@ -190,7 +190,7 @@ impl Bound<'_> {
             self.ui,
             Rect::from_min_max(r.min, pos2(r.min.x + label_w, r.max.y)),
             text,
-            qt::TEXT,
+            qt::p().text,
         );
         Rect::from_min_max(pos2(r.min.x + label_w, r.min.y), r.max)
     }
@@ -237,14 +237,14 @@ impl App {
             .resizable(false)
             .frame(
                 egui::Frame::window(&ctx.global_style())
-                    .fill(qt::WINDOW)
+                    .fill(qt::p().window)
                     .inner_margin(0.0)
-                    .corner_radius(0.0),
+                    .corner_radius(qt::p().r_panel),
             )
             .default_pos(ctx.content_rect().center() - vec2(W, H) * 0.5)
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(W, H), Sense::hover());
-                ui.painter().rect_filled(rect, 0.0, qt::WINDOW);
+                ui.painter().rect_filled(rect, qt::p().r_panel, qt::p().window);
                 let o = rect.min;
                 let titles: Vec<&str> = SETTINGS_TABS.iter().map(|t| t.title).collect();
                 let th = qt::tab_bar(
@@ -261,7 +261,7 @@ impl App {
                 ui.painter().rect_stroke(
                     pane,
                     0.0,
-                    Stroke::new(1.0, qt::BORDER),
+                    Stroke::new(1.0, qt::p().border),
                     StrokeKind::Inside,
                 );
                 let page =
@@ -369,12 +369,12 @@ impl App {
             .order(egui::Order::Foreground)
             .frame(
                 egui::Frame::window(&ctx.global_style())
-                    .fill(qt::WINDOW)
+                    .fill(qt::p().window)
                     .corner_radius(0.0),
             )
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
             .show(ctx, |ui| {
-                ui.label(egui::RichText::new(&text).color(qt::TEXT));
+                ui.label(egui::RichText::new(&text).color(qt::p().text));
                 ui.add_space(10.0);
                 let labels: &[&str] = match prompt {
                     Prompt::Offer { .. } => &["Yes", "No"],
@@ -446,14 +446,14 @@ impl App {
         };
 
         let g = rows.row(group_h(SPIN_H));
-        group_frame(b.ui, g, "Autosave", qt::BORDER);
+        group_frame(b.ui, g, "Autosave", qt::p().border);
         let c = columns(inner(g), &[None, None, None], 6.0);
         b.check(c[0], "Editor", "autosave_enabled");
-        qt::label(b.ui, c[1], "Interval (min):", qt::TEXT);
+        qt::label(b.ui, c[1], "Interval (min):", qt::p().text);
         b.spin(c[2], "Editor", "autosave_interval", 1);
 
         let g = rows.row(group_h(CHECK_H * 3.0 + 12.0));
-        group_frame(b.ui, g, "3D View", qt::BORDER);
+        group_frame(b.ui, g, "3D View", qt::p().border);
         let mut r = Rows::new(inner(g), 6.0);
         let [a, c2] = halves(r.row(CHECK_H));
         b.check(a, "Display", "sync_selection");
@@ -470,9 +470,9 @@ impl App {
             let c = columns(rows.row(group_h(COMBO_H)), &[None, None], 8.0);
             [c[0], c[1]]
         };
-        group_frame(b.ui, ab, "Asset Browser", qt::BORDER);
+        group_frame(b.ui, ab, "Asset Browser", qt::p().border);
         b.check(inner(ab), "AssetBrowser", "HideFiopakTextures");
-        group_frame(b.ui, tt, "Tooltips", qt::BORDER);
+        group_frame(b.ui, tt, "Tooltips", qt::p().border);
         let labels: Vec<&str> = TOOLTIP_CHOICES.iter().map(|c| c.0).collect();
         qt::combo(
             b.ui,
@@ -483,13 +483,13 @@ impl App {
         );
 
         let g = rows.row(group_h(CHECK_H));
-        group_frame(b.ui, g, "2D Views", qt::BORDER);
+        group_frame(b.ui, g, "2D Views", qt::p().border);
         let [a, c2] = halves(inner(g));
         b.check(a, "Display", "show_connections");
         b.check(c2, "Display", "locked_not_selectable_2d");
 
         let g = rows.row(LAYOUT_GROUP_H);
-        group_frame(b.ui, g, "Layout", qt::BORDER);
+        group_frame(b.ui, g, "Layout", qt::p().border);
         let [hammer, radiant] = halves(inner(g));
         for (r, layout, title, detail) in [
             (
@@ -518,8 +518,8 @@ impl App {
             &[None, Some(cache_lw), Some(117.0), Some(100.0)],
             6.0,
         );
-        qt::label(b.ui, c[0], &win.cache_text, qt::TEXT);
-        qt::label(b.ui, c[1], "Max size:", qt::TEXT);
+        qt::label(b.ui, c[0], &win.cache_text, qt::p().text);
+        qt::label(b.ui, c[1], "Max size:", qt::p().text);
         b.spin(c[2], "Editor", "cache_limit_mb", 256);
         if qt::button(
             b.ui,
@@ -550,16 +550,16 @@ fn layout_choice(
     let thumb = Rect::from_min_size(r.min, vec2(100.0, r.height()));
     let resp = ui.interact(r, sid(("layout-choice", layout.as_str())), Sense::click());
     let p = ui.painter();
-    p.rect_filled(thumb, 0.0, Color32::from_rgb(0x1e, 0x1f, 0x22));
+    p.rect_filled(thumb, qt::p().r_field, Color32::from_rgb(0x1e, 0x1f, 0x22));
     draw_layout_thumb(p, thumb.shrink(5.0), layout);
     let (w, c) = if chosen {
-        (3.0, qt::ORANGE)
+        (3.0, qt::p().accent)
     } else if resp.hovered() {
-        (2.0, qt::TEAL_HOVER)
+        (2.0, qt::p().off_hover)
     } else {
-        (2.0, qt::BORDER)
+        (2.0, qt::p().border)
     };
-    p.rect_stroke(thumb, 0.0, Stroke::new(w, c), StrokeKind::Inside);
+    p.rect_stroke(thumb, qt::p().r_field, Stroke::new(w, c), StrokeKind::Inside);
     let tx = thumb.max.x + 10.0;
     let title_font = if chosen { qt::bold(ui) } else { qt::font(ui) };
     let text = Rect::from_min_max(pos2(tx, r.min.y + 4.0), r.max);
@@ -568,14 +568,14 @@ fn layout_choice(
         egui::Align2::LEFT_TOP,
         title,
         title_font,
-        qt::TEXT,
+        qt::p().text,
     );
     let lh = qt::font(ui).size * 1.3;
     qt::note(
         ui,
         Rect::from_min_max(pos2(tx, text.min.y + lh + 2.0), r.max),
         detail,
-        qt::NOTE,
+        qt::p().note,
     );
     resp.clicked()
 }
@@ -629,7 +629,7 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
             p.rect_filled(
                 Rect::from_min_max(f.min, pos2(f.max.x, f.min.y + 5.0)),
                 0.0,
-                qt::TEAL,
+                qt::p().select,
             );
             view2d(Rect::from_min_max(pos2(f.min.x, f.min.y + 5.0), f.max));
             p.rect_stroke(
@@ -649,7 +649,7 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
                     pos2(right.min.x + tw * t as f32, right.min.y),
                     vec2(tw - 1.0, tabs_h),
                 );
-                p.rect_filled(tr, 0.0, if t == 0 { qt::ORANGE } else { bar });
+                p.rect_filled(tr, 0.0, if t == 0 { qt::p().accent } else { bar });
             }
             view2d(Rect::from_min_max(
                 pos2(right.min.x, right.min.y + tabs_h),
@@ -703,12 +703,12 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         ],
         6.0,
     );
-    qt::label(b.ui, c[0], "UI Font Size:", qt::TEXT);
+    qt::label(b.ui, c[0], "UI Font Size:", qt::p().text);
     b.spin(c[1].shrink2(vec2(0.0, 1.0)), "Display", "font_size", 1);
-    qt::label(b.ui, c[3], "UI Scale:", qt::TEXT);
+    qt::label(b.ui, c[3], "UI Scale:", qt::p().text);
     b.combo(c[4], "Display", "ui_scale");
     let g = rows.row(group_h(CHECK_H));
-    group_frame(b.ui, g, "Connection Visualization", qt::BORDER);
+    group_frame(b.ui, g, "Connection Visualization", qt::p().border);
     b.check(inner(g), "Display", "animate_connections");
     let adv = Rect::from_min_max(pos2(page.min.x, page.max.y - 29.0), page.max);
     if qt::button(
@@ -731,7 +731,7 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         form: &mut win.form,
     };
     let g = rows.row(group_h(COMBO_H + 6.0 + CHECK_H));
-    group_frame(b.ui, g, "Gameplay", qt::BORDER);
+    group_frame(b.ui, g, "Gameplay", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let (pl, gl) = (b.text_w("Physics:"), b.text_w("Gore:"));
     let c = columns(
@@ -746,9 +746,9 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         ],
         6.0,
     );
-    qt::label(b.ui, c[0], "Physics:", qt::TEXT);
+    qt::label(b.ui, c[0], "Physics:", qt::p().text);
     b.combo(c[1], "Settings", "physics_mode");
-    qt::label(b.ui, c[3], "Gore:", qt::TEXT);
+    qt::label(b.ui, c[3], "Gore:", qt::p().text);
     b.combo(c[4], "Settings", "gore");
     let [a, c2] = halves(r.row(CHECK_H));
     b.check(a, "Display", "show_hud");
@@ -756,15 +756,15 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
 
     let desc = st::save_mode_desc(b.form.get("Settings", "save_mode"));
     let g = rows.row(group_h(COMBO_H + 6.0 + 20.0));
-    group_frame(b.ui, g, "Play-session Save Mode", qt::BORDER);
+    group_frame(b.ui, g, "Play-session Save Mode", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let lw = b.text_w("Default save mode:") + 6.0;
     let rest = b.form_row(r.row(COMBO_H), lw, "Default save mode:");
     b.combo(rest, "Settings", "save_mode");
-    qt::label(b.ui, r.row(20.0), desc, qt::NOTE);
+    qt::label(b.ui, r.row(20.0), desc, qt::p().note);
 
     let g = rows.row(group_h(CHECK_H * 2.0 + 6.0));
-    group_frame(b.ui, g, "Audio", qt::BORDER);
+    group_frame(b.ui, g, "Audio", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let lw = b.text_w("Sound volume:").max(b.text_w("Music volume:")) + 6.0;
     for (label, key) in [
@@ -784,7 +784,7 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         form: &mut win.form,
     };
     let g = rows.row(group_h(CHECK_H));
-    group_frame(b.ui, g, "Mouse", qt::BORDER);
+    group_frame(b.ui, g, "Mouse", qt::p().border);
     let [a, c] = halves(inner(g));
     b.check(a, "Controls", "invert_mouse");
     b.check(c, "Controls", "middle_click_drag");
@@ -799,14 +799,14 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     };
     let note_h = 40.0;
     let g = rows.row(group_h(CHECK_H + 6.0 + note_h + 6.0 + 46.0));
-    group_frame(b.ui, g, "Glasses (Player 1)", qt::BORDER);
+    group_frame(b.ui, g, "Glasses (Player 1)", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     b.check(r.row(CHECK_H), "Display", "show_glasses");
     qt::note(
         b.ui,
         r.row(note_h),
         "Choose the glasses other players see you as - in split-screen\nand reflected in portals. Player 2 always wears the classic pair.",
-        qt::NOTE,
+        qt::p().note,
     );
     let cells = columns(r.row(46.0), &[None; 6], 6.0);
     for (i, (cell, (style, _))) in cells.iter().zip(GLASSES).enumerate() {
@@ -816,7 +816,7 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         }
         let chosen = b.form.get("Appearance", "glasses") == style;
         let p = b.ui.painter();
-        p.rect_filled(*cell, 0.0, Color32::from_rgb(0xd8, 0xe2, 0xe1));
+        p.rect_filled(*cell, qt::p().r_field, Color32::from_rgb(0xd8, 0xe2, 0xe1));
         if let Some(Some(t)) = textures.get(i) {
             let img = Rect::from_center_size(cell.center(), vec2(72.0, 31.0));
             p.image(
@@ -827,23 +827,23 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
             );
         }
         let (w, c) = if chosen {
-            (3.0, qt::ORANGE)
+            (3.0, qt::p().accent)
         } else if resp.hovered() {
-            (2.0, qt::TEAL_HOVER)
+            (2.0, qt::p().off_hover)
         } else {
-            (2.0, qt::BORDER)
+            (2.0, qt::p().border)
         };
-        p.rect_stroke(*cell, 0.0, Stroke::new(w, c), StrokeKind::Inside);
+        p.rect_stroke(*cell, qt::p().r_field, Stroke::new(w, c), StrokeKind::Inside);
     }
 
     let g = rows.row(group_h(note_h + 6.0 + COMBO_H));
-    group_frame(b.ui, g, "Pickups", qt::BORDER);
+    group_frame(b.ui, g, "Pickups", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     qt::note(
         b.ui,
         r.row(note_h),
         "How weapon pickups look in the world. Flat without Rotates is\nthe classic look.",
-        qt::NOTE,
+        qt::p().note,
     );
     let pl = b.text_w("Pickup style:");
     let c = columns(
@@ -851,15 +851,15 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         &[Some(pl), Some(180.0), Some(10.0), None],
         6.0,
     );
-    qt::label(b.ui, c[0], "Pickup style:", qt::TEXT);
+    qt::label(b.ui, c[0], "Pickup style:", qt::p().text);
     b.combo(c[1], "Appearance", "pickup_style");
     b.check(c[3], "Appearance", "pickup_rotates");
 
     let g = rows.row(group_h(SPIN_H));
-    group_frame(b.ui, g, "Player 2 (Split-Screen)", qt::BORDER);
+    group_frame(b.ui, g, "Player 2 (Split-Screen)", qt::p().border);
     let tl = b.text_w("Turn Sensitivity:");
     let c = columns(inner(g), &[Some(tl), Some(95.0), None], 6.0);
-    qt::label(b.ui, c[0], "Turn Sensitivity:", qt::TEXT);
+    qt::label(b.ui, c[0], "Turn Sensitivity:", qt::p().text);
     b.spin(c[1], "Controls", "p2_turn_sensitivity", 1);
 }
 
@@ -871,7 +871,7 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         form: &mut win.form,
     };
     let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Texture Filtering", qt::BORDER);
+    group_frame(b.ui, g, "Texture Filtering", qt::p().border);
     let lw = b.text_w("Anisotropy:") + 6.0;
     let rest = b.form_row(inner(g), lw, "Anisotropy:");
     b.combo(rest, "Renderer", "anisotropy");
@@ -883,14 +883,14 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.check(c[1], "Kiosk", "native_surface");
 
     let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::BORDER);
+    group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
     let lw = b.text_w("Display Mode:") + 6.0;
     let rest = b.form_row(inner(g), lw, "Display Mode:");
     b.combo(rest, "Kiosk", "window_mode");
 
     if b.form.get("Kiosk", "window_mode") == "Windowed" {
         let g = rows.row(group_h(SPIN_H * 2.0 + 6.0));
-        group_frame(b.ui, g, "Resolution (Windowed Only)", qt::BORDER);
+        group_frame(b.ui, g, "Resolution (Windowed Only)", qt::p().border);
         let mut r = Rows::new(inner(g), 6.0);
         let lw = b.text_w("Height:") + 6.0;
         let rest = b.form_row(r.row(SPIN_H), lw, "Width:");
@@ -900,13 +900,13 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     }
 
     let g = rows.row(group_h(COMBO_H));
-    group_frame(b.ui, g, "Renderer", qt::BORDER);
+    group_frame(b.ui, g, "Renderer", qt::p().border);
     let lw = b.text_w("Default renderer:") + 6.0;
     let rest = b.form_row(inner(g), lw, "Default renderer:");
     b.combo(rest, "Renderer", "renderer");
 
     let g = rows.row(group_h(20.0 + 6.0 + CHECK_H + 6.0 + 29.0));
-    group_frame(b.ui, g, "Renderer Performance", qt::BORDER);
+    group_frame(b.ui, g, "Renderer Performance", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     // Python's "✓ reason" / "⚠️ reason - optimizations recommended"; the
     // bundled font has neither glyph, so the mark is drawn.
