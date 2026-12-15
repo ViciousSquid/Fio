@@ -68,12 +68,12 @@ Dependency direction is strictly downward in the table above; no cycles.
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per
   phase instead of shared locks:
-  1. The simulation (today stepped in the frame on the main thread) moves
-     to its own thread, which owns the World while it ticks and publishes
-     double-buffered tables (EntityTable, brush table), as
-     `ThreadedGameState`'s read/write buffers. The renderer reads the last
-     published frame, so neither waits on the other; editor edits reach
-     the World through a queue applied between ticks.
+  1. The simulation runs on its own thread (`fio_sim::runner`, done):
+     ownership of the World and session moves to it for the frame's ticks
+     and back at the next frame, which publishes from them (journals, entity
+     table, sprites) before handing them over again. The renderer and UI use
+     what was published, so neither waits on the other. While the mouse is
+     free (menus and dialogs can edit) the ticks run in the frame instead.
   2. Monster AI keeps Python's 30 Hz schedule as a step of the tick, not a
      competing thread; within a tick, row work (monster thinking, physics
      broadphase) splits across cores with scoped threads and merges in a

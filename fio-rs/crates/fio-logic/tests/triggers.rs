@@ -516,11 +516,11 @@ fn outputs_fire_after_every_fade_has_advanced() {
     let mut host = MockHost::new();
     let a = light(&mut host, "a", 1.0);
     let b = light(&mut host, "b", 1.0);
-    let seen: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>> = Default::default();
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>> = Default::default();
     let s2 = seen.clone();
     io.register_custom("brush", "look", move |_io, host, _e, _p| {
         let st = |x: EntityRef| host.props(x).unwrap().get("state").and_then(Value::as_str).unwrap_or("").to_string();
-        s2.borrow_mut().push((st(a), st(b)));
+        s2.lock().unwrap().push((st(a), st(b)));
         Ok(())
     });
     host.brush("watcher", &[]);
@@ -533,7 +533,7 @@ fn outputs_fire_after_every_fade_has_advanced() {
         io.update_light_fades(&mut host, TICK);
     }
     let off = || ("off".to_string(), "off".to_string());
-    assert_eq!(*seen.borrow(), vec![off(), off()]);
+    assert_eq!(*seen.lock().unwrap(), vec![off(), off()]);
     assert_eq!(io.timing.light_fade_count(), 0);
 }
 

@@ -38,7 +38,7 @@ impl World {
         send(&mut self.io, &mut self.host, e, input, param);
     }
     fn hits(&self) -> usize {
-        self.log.borrow().len()
+        self.log.lock().unwrap().len()
     }
     fn timers(&mut self, timers: &[EntityRef], delta: f64) {
         self.io.update_logic_timers(&mut self.host, timers, delta);
@@ -104,7 +104,7 @@ fn fire_once_relays_and_parameters() {
     let r = w.host.relay("relay", &[]);
     w.wire_to_sink(r, "OnTrigger");
     w.send(r, "Trigger", "payload");
-    assert_eq!(*w.log.borrow(), vec![("sink".to_string(), "fire".to_string(), "payload".to_string())]);
+    assert_eq!(*w.log.lock().unwrap(), vec![("sink".to_string(), "fire".to_string(), "payload".to_string())]);
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn gate_signals() {
     let sink = w.sink;
     w.host.connect(g, "OnFalse", sink, "Fire", true);
     w.send(g, "Trigger", "s0");
-    assert_eq!(*w.log.borrow(), vec![("sink".to_string(), "fire".to_string(), String::new())]);
+    assert_eq!(*w.log.lock().unwrap(), vec![("sink".to_string(), "fire".to_string(), String::new())]);
 }
 
 #[test]

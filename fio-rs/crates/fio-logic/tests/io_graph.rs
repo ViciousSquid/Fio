@@ -593,10 +593,10 @@ fn idle_managers_do_no_work() {
 fn the_activator_is_carried_through_a_chain() {
     let mut io = IoManager::new();
     let mut h = MockHost::new();
-    let seen: std::rc::Rc<std::cell::RefCell<(String, String)>> = Default::default();
+    let seen: std::sync::Arc<std::sync::Mutex<(String, String)>> = Default::default();
     let s2 = seen.clone();
     io.register_custom("brush", "record", move |io, _h, _e, _p| {
-        *s2.borrow_mut() = (io.current_source_id().to_string(), io.current_activator_id().to_string());
+        *s2.lock().unwrap() = (io.current_source_id().to_string(), io.current_activator_id().to_string());
         Ok(())
     });
     io.register_custom("brush", "pass", |io, h, e, _p| {
@@ -609,7 +609,7 @@ fn the_activator_is_carried_through_a_chain() {
     h.connect(plate, "OnTrigger", relay, "Pass", true);
     h.connect(relay, "OnPass", sink, "Record", true);
     io.fire_output(&mut h, plate, "OnTrigger", None, None);
-    assert_eq!(*seen.borrow(), (h.id(relay), h.id(plate)));
+    assert_eq!(*seen.lock().unwrap(), (h.id(relay), h.id(plate)));
     // test_outside_a_chain_there_is_no_source / test_the_source_is_unwound_after_dispatch
     assert_eq!(io.current_source_id(), "");
     assert_eq!(io.current_activator_id(), "");
@@ -752,7 +752,7 @@ fn toggle_generic_delayed_and_per_member_outputs() {
     }
     sc.wire("hall lights", "TurnOff", "");
     sc.fire();
-    let params: Vec<String> = calls.borrow().iter().map(|c| c.2.clone()).collect();
+    let params: Vec<String> = calls.lock().unwrap().iter().map(|c| c.2.clone()).collect();
     assert_eq!(params, ["lamp0", "lamp1", "lamp2"]);
     let _ = counter;
 }

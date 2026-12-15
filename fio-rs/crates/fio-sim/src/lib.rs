@@ -23,6 +23,7 @@ pub mod obj_bounds;
 pub mod portals;
 pub mod props;
 pub mod publish;
+pub mod runner;
 pub mod session;
 pub mod sha256;
 pub mod writes;

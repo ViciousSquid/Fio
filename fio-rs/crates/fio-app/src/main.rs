@@ -70,7 +70,18 @@ pub(crate) struct App {
     pub(crate) root: PathBuf,
     pub(crate) scene: Scene,
     pub(crate) ui: ui::UiState,
+    /// Play's session, here while the frame reads it; on the simulation
+    /// thread (with the World) while the UI and GPU frame are built.
     pub(crate) session: Option<PlaySession>,
+    sim: fio_sim::runner::SimThread,
+    /// Ticks run on the simulation thread this run (reported at exit).
+    sim_ticks: u64,
+    /// Mouse motion since the last hand-off (the next ticks consume it).
+    mouse: (f64, f64),
+    /// What the frame shows of Play while the session is away: health and
+    /// tick, and the camera, taken when it was last home.
+    pub(crate) hud: Option<(f64, u64)>,
+    play_cam: Option<Camera>,
     pub(crate) cam: Camera,
     pub(crate) fly_speed: f32,
     opts: Opts,
@@ -175,9 +186,10 @@ impl App {
         if self.ui.settings.invert_mouse {
             dy = -dy;
         }
-        if let Some(s) = self.session.as_mut() {
+        if self.playing() {
             if self.pause.is_none() {
-                s.add_mouse(dx, dy);
+                self.mouse.0 += dx;
+                self.mouse.1 += dy;
             }
         } else if self.looking() {
             self.editor_look_turn(dx, dy);
@@ -199,11 +211,67 @@ impl App {
     }
 
     pub(crate) fn playing(&self) -> bool {
-        self.session.is_some()
+        self.session.is_some() || self.sim.away()
+    }
+
+    /// Take the World and session back from the simulation thread (waiting
+    /// for its ticks if they are still running). Everything that reads or
+    /// edits the World outside the frame's own hand-off calls this first.
+    pub(crate) fn sim_home(&mut self) {
+        let Some(done) = self.sim.collect() else { return };
+        self.ed.world = done.world;
+        self.session = Some(done.session);
+        self.ui.sim_ms = done.seconds * 1000.0;
+        self.sim_ticks += u64::from(done.ticks);
+        if let Some(msg) = done.panic {
+            // The tick did not finish: end Play, restoring the authored world.
+            self.toggle_play();
+            self.ui.status = format!("Play stopped: a simulation tick failed: {msg}");
+        }
+    }
+
+    /// One frame of Play's time. Mouse captured (no UI input can reach the
+    /// World): the ticks run on the simulation thread while this frame's UI
+    /// and GPU work run here, and the frame shows the World as of the last
+    /// hand-off with the camera turned by all the mouse motion so far.
+    /// Otherwise (mouse free, so menus and dialogs may act) they run here.
+    fn play_frame(&mut self, elapsed: f64) {
+        self.sim_home();
+        let Some(mut s) = self.session.take() else {
+            self.play_cam = None;
+            self.hud = None;
+            return;
+        };
+        let held = self.held();
+        // --frames runs advance one tick per frame so the scripted
+        // result does not depend on the GPU's pace.
+        let dt = if self.opts.max_frames.is_some() { TICK_DT } else { elapsed };
+        let run = self.pause.is_none();
+        let (dx, dy) = std::mem::take(&mut self.mouse);
+        if run {
+            s.add_mouse(dx, dy);
+        }
+        let away = run && self.grabbed;
+        if run && !away {
+            s.advance(&mut self.ed.world, dt, held);
+        }
+        self.session = Some(s);
+        // Publish while the World is here: journals, entity table, sprites.
+        self.sync_scene();
+        let s = self.session.as_ref().unwrap();
+        self.play_cam = Some(camera_from_eye(&s.render_eye()));
+        self.hud = Some((s.player_health(), s.ticks));
+        if away {
+            let session = self.session.take().unwrap();
+            let world = std::mem::take(&mut self.ed.world);
+            self.sim.send(fio_sim::runner::Job { world, session, elapsed: dt, held });
+        }
     }
 
     /// F5: enter Play on the editor's own World, or stop and restore it.
     pub(crate) fn toggle_play(&mut self) {
+        self.sim_home();
+        self.mouse = (0.0, 0.0);
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
             self.drop_pause();
@@ -229,6 +297,9 @@ impl App {
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
     pub(crate) fn sync_scene(&mut self) {
+        if self.sim.away() {
+            return; // the World is on the simulation thread
+        }
         // The editor follows the settings (a new map, or the Settings window).
         self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
         // The view filters apply while editing; Play shows the world as it is.
@@ -324,26 +395,20 @@ impl App {
         let elapsed = (now - self.last).as_secs_f64();
         self.last = now;
         self.ui.frame_ms = elapsed * 1000.0;
-        let held = self.held();
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
-        }
-        // The pause menu stops the world (and banks none of its time).
-        if let Some(s) = self.session.as_mut().filter(|_| self.pause.is_none()) {
-            // --frames runs advance one tick per frame so the scripted
-            // result does not depend on the GPU's pace.
-            let dt = if self.opts.max_frames.is_some() {
-                TICK_DT
-            } else {
-                elapsed
-            };
-            s.advance(&mut self.ed.world, dt, held);
         }
         if let Some(g) = self.gfx.as_mut() {
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
         }
-        self.sync_scene();
+        // Play (the pause menu stops the world and banks none of its time)
+        // publishes inside `play_frame`; the editor syncs here.
+        if self.playing() {
+            self.play_frame(elapsed);
+        } else {
+            self.sync_scene();
+        }
         self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
         let ctx = self.egui_ctx.clone();
@@ -363,6 +428,7 @@ impl App {
             self.grab(true);
         }
         if self.ui.quit {
+            self.sim_home();
             self.save_layout();
             textures.clear();
             el.exit();
@@ -370,8 +436,8 @@ impl App {
         }
         // Edits made by this frame's UI reach the GPU in the same frame.
         self.sync_scene();
-        let cam = match &self.session {
-            Some(s) => camera_from_eye(&s.render_eye()),
+        let cam = match self.play_cam.filter(|_| self.playing()) {
+            Some(c) => c,
             None => self.cam,
         };
         let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
@@ -409,8 +475,10 @@ impl App {
                     }
                 }
             }
+            self.sim_home();
             if let Some(s) = &self.session {
                 report(s, "final");
+                println!("fio-app: {} ticks ran on the simulation thread", self.sim_ticks);
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
             el.exit();
@@ -778,6 +846,11 @@ fn main() {
         scene,
         ui: ui::UiState::new(settings),
         session: None,
+        sim: fio_sim::runner::SimThread::new(),
+        sim_ticks: 0,
+        mouse: (0.0, 0.0),
+        hud: None,
+        play_cam: None,
         cam,
         fly_speed,
         opts: Opts {

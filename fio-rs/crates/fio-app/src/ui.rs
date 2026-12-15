@@ -60,6 +60,8 @@ pub(crate) struct UiState {
     insp: Inspector,
     pub quit: bool,
     pub frame_ms: f64,
+    /// Play: wall time of the last batch of ticks on the simulation thread.
+    pub sim_ms: f64,
     /// When F11 last switched the renderer.
     pub renderer_cycled: Option<std::time::Instant>,
     pub dt: f32,
@@ -109,6 +111,7 @@ impl UiState {
             insp: Inspector::default(),
             quit: false,
             frame_ms: 0.0,
+            sim_ms: 0.0,
             renderer_cycled: None,
             dt: 0.016,
             flying: false,
@@ -408,6 +411,7 @@ impl App {
     }
 
     pub(crate) fn save(&mut self) {
+        self.sim_home();
         if self.ed.path.is_none() {
             self.ui.dialog = Dialog::SaveAs {
                 path: self
@@ -429,6 +433,7 @@ impl App {
     }
 
     fn open(&mut self, path: &std::path::Path) {
+        self.sim_home();
         if self.playing() {
             self.toggle_play();
         }
@@ -827,6 +832,7 @@ impl App {
                 egui::Grid::new("work").num_columns(2).show(ui, |ui| {
                     let rows = [
                         ("frame time (ms)", format!("{:.1}", self.ui.frame_ms)),
+                        ("simulation (ms, own thread)", format!("{:.2}", self.ui.sim_ms)),
                         ("scene generation", self.scene.generation.to_string()),
                         ("objects filtered out", self.scene.filtered.len().to_string()),
                         (
@@ -899,11 +905,11 @@ impl App {
         };
         crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
         if playing {
-            if let Some(s) = &self.session {
+            if let Some((health, ticks)) = self.hud {
                 painter.text(
                     rect.left_bottom() + vec2(8.0, -8.0),
                     egui::Align2::LEFT_BOTTOM,
-                    format!("health {:.0} · tick {}", s.player_health(), s.ticks),
+                    format!("health {health:.0} · tick {ticks}"),
                     egui::FontId::monospace(13.0),
                     Color32::from_gray(220),
                 );

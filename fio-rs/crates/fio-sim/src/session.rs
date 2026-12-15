@@ -111,7 +111,7 @@ pub struct Held {
 }
 
 impl Held {
-    fn to_keys(self) -> Keys {
+    pub fn to_keys(self) -> Keys {
         let mut keys = Keys::NONE;
         for (held, key) in [
             (self.forward, Keys::W),

@@ -47,7 +47,7 @@ impl Net {
         names(&self.log)
     }
     fn log_entries(&self) -> Vec<(String, String, String)> {
-        self.log.borrow().clone()
+        self.log.lock().unwrap().clone()
     }
 }
 
@@ -103,14 +103,14 @@ fn the_stable_id_is_preferred_over_the_name() {
     let real_id = n.host.id(real);
     let src = n.by("button");
     n.host.add_conn(src, OutputConnection::new("OnTrigger", "door", "Fire").with_target_id(&real_id));
-    let hit: std::rc::Rc<std::cell::RefCell<Vec<EntityRef>>> = Default::default();
+    let hit: std::sync::Arc<std::sync::Mutex<Vec<EntityRef>>> = Default::default();
     let h2 = hit.clone();
     n.io.register_custom("door", "Fire", move |_io, _h, e, _p| {
-        h2.borrow_mut().push(e);
+        h2.lock().unwrap().push(e);
         Ok(())
     });
     n.fire("button", "OnTrigger", None);
-    assert_eq!(*hit.borrow(), vec![real]);
+    assert_eq!(*hit.lock().unwrap(), vec![real]);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn deleted_targets_are_skipped() {
     let log = n.log.clone();
     n.io.register_custom("door", "Fire", move |_io, host, e, p| {
         let name = host.props(e).unwrap().get("name").unwrap().as_str().unwrap().to_string();
-        log.borrow_mut().push((name.clone(), "Fire".into(), p.into()));
+        log.lock().unwrap().push((name.clone(), "Fire".into(), p.into()));
         if name == "first" {
             // Delete it (the mock's finders skip entities marked removed).
             host.props_mut(doomed).unwrap().insert("__removed", Value::Bool(true));
@@ -561,7 +561,7 @@ fn a_zero_delay_cycle_is_stopped_at_the_depth_limit() {
     n.connect("a", "OnFired", "b", id_conn);
     n.connect("b", "OnFired", "a", id_conn);
     fire_input(&mut n, "a");
-    assert_eq!(calls.borrow().len(), MAX_CHAIN_DEPTH);
+    assert_eq!(calls.lock().unwrap().len(), MAX_CHAIN_DEPTH);
     let errs = loop_errors(&n);
     assert_eq!(errs.len(), 1);
     assert!(errs[0].contains("a.Fire") && errs[0].contains("b.Fire"), "{}", errs[0]);
@@ -578,7 +578,7 @@ fn a_cycle_with_fan_out_returns() {
         n.connect("b", "OnFired", "a", id_conn);
     }
     fire_input(&mut n, "a");
-    assert_eq!(calls.borrow().len(), MAX_CHAIN_DEPTH);
+    assert_eq!(calls.lock().unwrap().len(), MAX_CHAIN_DEPTH);
     assert_eq!(loop_errors(&n).len(), 1);
 }
 
@@ -588,7 +588,7 @@ fn an_entity_wired_to_itself_is_stopped_too() {
     n.add("a", Some("is_door"));
     n.connect("a", "OnFired", "a", id_conn);
     fire_input(&mut n, "a");
-    assert_eq!(calls.borrow().len(), MAX_CHAIN_DEPTH);
+    assert_eq!(calls.lock().unwrap().len(), MAX_CHAIN_DEPTH);
     assert_eq!(loop_errors(&n).len(), 1);
 }
 
@@ -602,7 +602,7 @@ fn unrelated_io_still_works_after_a_loop_was_stopped() {
     n.connect("b", "OnFired", "a", id_conn);
     n.connect("c", "OnFired", "d", id_conn);
     fire_input(&mut n, "a");
-    calls.borrow_mut().clear();
+    calls.lock().unwrap().clear();
     fire_input(&mut n, "c");
     assert_eq!(names(&calls), ["c", "d"]);
     assert_eq!(n.io.chain_depth(), 0);
@@ -671,7 +671,7 @@ fn delayed_loops_run_indefinitely() {
     for _ in 0..laps {
         n.io.update(&mut n.host, 0.1);
     }
-    assert_eq!(calls.borrow().len(), laps + 1);
+    assert_eq!(calls.lock().unwrap().len(), laps + 1);
     assert!(loop_errors(&n).is_empty());
     // test_a_loop_with_one_zero_delay_lap_per_tick_keeps_running
     let (mut n, calls) = loop_net();
@@ -685,7 +685,7 @@ fn delayed_loops_run_indefinitely() {
     for _ in 0..MAX_CHAIN_DEPTH * 2 {
         n.io.update(&mut n.host, 0.1);
     }
-    assert_eq!(calls.borrow().len(), 3 * (MAX_CHAIN_DEPTH * 2 + 1));
+    assert_eq!(calls.lock().unwrap().len(), 3 * (MAX_CHAIN_DEPTH * 2 + 1));
     assert!(loop_errors(&n).is_empty());
 }
 

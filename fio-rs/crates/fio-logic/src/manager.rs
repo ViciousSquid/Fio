@@ -19,7 +19,7 @@
 //!   the due time, orders events that fall due in the same update.)
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use fio_json::{Map, Value};
 
@@ -166,7 +166,8 @@ pub trait IoHost {
 /// A native handler: `handler(entity, parameter, logic)`.
 pub type NativeHandler = fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String>;
 /// A handler supplied at run time (plugins, tests).
-pub type CustomHandler = Rc<dyn Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String>>;
+pub type CustomHandler =
+    Arc<dyn Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + Send + Sync>;
 
 /// What a `(type, input)` pair runs.
 #[derive(Clone)]
@@ -443,9 +444,9 @@ impl IoManager {
     /// Register a closure handler.
     pub fn register_custom<F>(&mut self, entity_type: &str, input_name: &str, f: F)
     where
-        F: Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + 'static,
+        F: Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + Send + Sync + 'static,
     {
-        self.register_input_handler(entity_type, input_name, Handler::Custom(Rc::new(f)));
+        self.register_input_handler(entity_type, input_name, Handler::Custom(Arc::new(f)));
     }
     pub fn handler(&self, entity_type: &str, input_name: &str) -> Option<&Handler> {
         self.handlers.get(&(entity_type.to_lowercase(), input_name.to_lowercase()))

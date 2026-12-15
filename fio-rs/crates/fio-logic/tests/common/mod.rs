@@ -4,8 +4,8 @@
 //! the host to do.
 #![allow(dead_code)]
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::Arc;
 
 use fio_json::{Map, Value};
 use fio_logic::groups::{GroupScene, Visgroup};
@@ -375,10 +375,10 @@ impl TriggerHost for MockHost {
 }
 
 /// A shared log for closure handlers.
-pub type Log = Rc<RefCell<Vec<(String, String, String)>>>;
+pub type Log = Arc<Mutex<Vec<(String, String, String)>>>;
 
 pub fn new_log() -> Log {
-    Rc::new(RefCell::new(Vec::new()))
+    Arc::new(Mutex::new(Vec::new()))
 }
 
 /// Register a recording handler: appends `(entity name, input, parameter)`.
@@ -387,7 +387,7 @@ pub fn recording_handler(io: &mut IoManager, log: &Log, entity_type: &str, input
     let input_name = input.to_string();
     io.register_custom(entity_type, input, move |_io, host, e, p| {
         let n = host.props(e).and_then(|m| m.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
-        log.borrow_mut().push((n, input_name.clone(), p.to_string()));
+        log.lock().unwrap().push((n, input_name.clone(), p.to_string()));
         Ok(())
     });
 }
@@ -398,14 +398,14 @@ pub fn relaying_handler(io: &mut IoManager, log: &Log, entity_type: &str, input:
     let input_name = input.to_string();
     io.register_custom(entity_type, input, move |io, host, e, p| {
         let n = host.props(e).and_then(|m| m.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
-        log.borrow_mut().push((n, input_name.clone(), p.to_string()));
+        log.lock().unwrap().push((n, input_name.clone(), p.to_string()));
         io.fire_output(host, e, output, None, None);
         Ok(())
     });
 }
 
 pub fn names(log: &Log) -> Vec<String> {
-    log.borrow().iter().map(|(n, _, _)| n.clone()).collect()
+    log.lock().unwrap().iter().map(|(n, _, _)| n.clone()).collect()
 }
 
 /// `manager._execute_input(name, input, param, "test", target_id=id)`.

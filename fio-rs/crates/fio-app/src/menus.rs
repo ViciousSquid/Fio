@@ -418,6 +418,8 @@ impl App {
 
     /// Carry out a menu action or its shortcut.
     pub(super) fn run(&mut self, a: A) {
+        // Menu actions read or edit the World: bring it home first.
+        self.sim_home();
         if !self.enabled(a) {
             return;
         }

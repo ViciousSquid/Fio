@@ -508,6 +508,34 @@ without embedding a developer machine's absolute checkout path.
   browser, tool strip, debug console or status-bar combos; egui fonts and
   widgets, not Qt's; no plugin UI.
 
+## Simulation thread (`fio-sim/src/runner.rs`) — 2026-12-15
+
+* Play's ticks run on their own thread (`fio-sim`). Ownership moves, nothing
+  is shared: each frame takes the World and the PlaySession back
+  (`SimThread::collect`, normally already finished), publishes from them
+  (journals, entity table, sprites; HUD values and the camera), then hands
+  them over with this frame's time and input (`send`) and builds its UI and
+  GPU frame while the ticks run. No locks; two channel hand-offs a frame.
+* Only while the mouse is captured and the pause menu is closed: then no UI
+  input can reach the World. With the mouse free, menus and dialogs may act,
+  so the ticks run in the frame as before. Every path that reads or edits
+  the World outside the hand-off (menu actions, Save, Open, F5, quit) calls
+  `sim_home` first.
+* The frame shows the World as of the last hand-off (one frame behind, as
+  Python's `ThreadedGameState` readers); the look is never behind: the
+  camera includes all mouse motion so far.
+* A panicking tick is caught on the thread; the World and session come back
+  and Play ends, restoring the authored world, instead of the app aborting.
+* Test `fio-diff/tests/sim_thread.rs`: 240 uneven frames (catch-up ticks,
+  frames with no tick, changing keys and mouse) on MonsterTest, inline and
+  through the thread, give the same ticks, eye, health and every thing's
+  record. `--play --walk --frames 90` ends where `--ticks 90 --walk` does,
+  with 89 of the 90 ticks on the thread (the first frame precedes the
+  mouse capture). Checked interactively under Xvfb: look, walk, pause,
+  resume, F5 restores the authored world.
+* `IoManager` custom handlers are `Arc<dyn Fn + Send + Sync>` (were `Rc`),
+  so a session can move between threads.
+
 ## Sprite pass (`fio-app/src/sprites.rs`, `gfx.rs` `sprite_*`) — 2026-12-15
 
 * The Scene keeps an `EntityTable` and refreshes it from the things

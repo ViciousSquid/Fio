@@ -238,7 +238,7 @@ impl App {
     pub(crate) fn pause_key(&mut self, k: KeyCode, repeat: bool) -> bool {
         let Some(m) = self.pause.as_mut() else {
             if k == KeyCode::Escape && !repeat {
-                let dead = self.session.as_ref().is_some_and(|s| s.player_health() <= 0.0);
+                let dead = self.hud.is_some_and(|(health, _)| health <= 0.0);
                 if dead {
                     // A dead player's Esc leaves Play, as before the menu.
                     self.toggle_play();
