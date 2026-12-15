@@ -263,6 +263,14 @@ without embedding a developer machine's absolute checkout path.
   tooltip. The bottom bar is Python's: Grid Size, Cull Dist, Display, Cam,
   Renderer (disabled until their features land), then the message. The
   frame counters moved to Debug Tables.
+* The tool strip moves, as Python's `QToolBar` does (allowed areas Top,
+  Bottom, Right; floatable): drag its dotted grip; an accent outline shows
+  where it will land (within 48 px of the right, top or bottom edge of the
+  dock area it docks there, otherwise it floats). Docked at the top or
+  bottom it runs horizontally with Play upright. The place is kept in
+  `[Layout] toolbar` (`right`, `top`, `bottom` or `float,x,y,v|h`), saved
+  with the layout and on quit; Reset Layout puts it back on the right
+  (`docks::ToolbarPlace`, unit-tested).
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

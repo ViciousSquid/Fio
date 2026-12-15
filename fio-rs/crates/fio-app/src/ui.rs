@@ -86,6 +86,8 @@ pub(crate) struct UiState {
     pub view_filters: fio_app::filters::ViewFilters,
     /// The tool strip's icons, decoded once.
     icons: toolbar::Icons,
+    /// The tool strip being moved by its grip.
+    tool_drag: Option<toolbar::GripDrag>,
     /// The scene's `filtered_version` the editor's pick set was copied at.
     pub filtered_seen: Option<u64>,
 }
@@ -126,6 +128,7 @@ impl UiState {
             labels: Default::default(),
             view_filters: Default::default(),
             icons: Default::default(),
+            tool_drag: None,
             filtered_seen: None,
             settings,
         }
@@ -270,14 +273,14 @@ impl App {
         // Qt's order: the status bar spans the window; the tool strip runs
         // down the right between the menu and it.
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
-        let w = self.tool_strip_width();
-        egui::Panel::right("tools")
-            .frame(egui::Frame::NONE.fill(crate::qt::p().backdrop))
-            .exact_size(w)
-            .resizable(false)
-            .show_separator_line(false)
-            .show(ui, |ui| self.tool_strip(ui));
+        // The tool strip's toolbar areas (Python allows top, bottom, right).
+        let area = ui.available_rect_before_wrap();
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Top);
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Bottom);
+        self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Right);
         egui::CentralPanel::no_frame().show(ui, |ui| self.dock_area(ui));
+        self.tool_strip_floating(ui.ctx());
+        self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());

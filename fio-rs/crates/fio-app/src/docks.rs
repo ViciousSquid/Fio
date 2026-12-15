@@ -103,6 +103,9 @@ const MIN_AREA: f32 = 120.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Docks {
     pub layout: ViewLayout,
+    /// Where the tool strip is (`ToolToolbar`: right by default; top,
+    /// bottom or floating).
+    pub toolbar: ToolbarPlace,
     /// Tab order within each area.
     pub docks: Vec<Dock>,
     /// The shown dock of each area (others are its tabs).
@@ -113,6 +116,81 @@ pub struct Docks {
     pub col_frac: f32,
     /// 2D area's share of the right column's height.
     pub row_frac: f32,
+}
+
+/// `[Layout] toolbar`: the tool strip's place (the native editor's own key;
+/// Python keeps it in its Qt `state`).
+pub const TOOLBAR_KEY: &str = "toolbar";
+
+/// Where the tool strip is: docked along an edge Python allows
+/// (`setAllowedAreas(Top | Bottom | Right)`), or floating at a point with
+/// the orientation it had.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ToolbarPlace {
+    Right,
+    Top,
+    Bottom,
+    Floating { x: f32, y: f32, vertical: bool },
+}
+
+/// How close to an edge (pixels) a dropped tool strip docks there.
+pub const TOOLBAR_SNAP: f32 = 48.0;
+
+impl ToolbarPlace {
+    /// Whether it runs top to bottom.
+    pub fn vertical(self) -> bool {
+        match self {
+            ToolbarPlace::Right => true,
+            ToolbarPlace::Top | ToolbarPlace::Bottom => false,
+            ToolbarPlace::Floating { vertical, .. } => vertical,
+        }
+    }
+
+    pub fn to_value(self) -> String {
+        match self {
+            ToolbarPlace::Right => "right".into(),
+            ToolbarPlace::Top => "top".into(),
+            ToolbarPlace::Bottom => "bottom".into(),
+            ToolbarPlace::Floating { x, y, vertical } => {
+                format!("float,{},{},{}", x.round() as i64, y.round() as i64, if vertical { "v" } else { "h" })
+            }
+        }
+    }
+
+    pub fn parse(v: &str) -> Option<ToolbarPlace> {
+        let parts: Vec<&str> = v.trim().split(',').map(str::trim).collect();
+        match parts.as_slice() {
+            ["right"] => Some(ToolbarPlace::Right),
+            ["top"] => Some(ToolbarPlace::Top),
+            ["bottom"] => Some(ToolbarPlace::Bottom),
+            ["float", x, y, o] => Some(ToolbarPlace::Floating {
+                x: x.parse().ok().filter(|v: &f32| v.is_finite())?,
+                y: y.parse().ok().filter(|v: &f32| v.is_finite())?,
+                vertical: match *o {
+                    "v" => true,
+                    "h" => false,
+                    _ => return None,
+                },
+            }),
+            _ => None,
+        }
+    }
+
+    /// Where a strip dragged by its grip lands when let go at `at`, in
+    /// `area` (the window between the menu and status bars): docked at the
+    /// top, bottom or right edge when within [`TOOLBAR_SNAP`] of it, else
+    /// floating there with the orientation it had (`was`).
+    pub fn drop_at(at: egui::Pos2, area: Rect, was: ToolbarPlace) -> ToolbarPlace {
+        if at.x >= area.right() - TOOLBAR_SNAP {
+            ToolbarPlace::Right
+        } else if at.y <= area.top() + TOOLBAR_SNAP {
+            ToolbarPlace::Top
+        } else if at.y >= area.bottom() - TOOLBAR_SNAP {
+            ToolbarPlace::Bottom
+        } else {
+            ToolbarPlace::Floating { x: at.x, y: at.y, vertical: was.vertical() }
+        }
+    }
 }
 
 /// Where each area and separator is, for one window size.
@@ -140,6 +218,7 @@ impl Docks {
         docks.push(Dock { id: DockId::Properties, area: Area::Below, visible: true, floating: None });
         let mut d = Docks {
             layout,
+            toolbar: ToolbarPlace::Right,
             docks,
             current: [None; 4],
             scene_w: SCENE_W,
@@ -494,6 +573,9 @@ impl Docks {
         if let Some(v) = get_ini(text, LAYOUT_SECTION, DOCKS_KEY) {
             self.apply_value(&v);
         }
+        if let Some(t) = get_ini(text, LAYOUT_SECTION, TOOLBAR_KEY).and_then(|v| ToolbarPlace::parse(&v)) {
+            self.toolbar = t;
+        }
         if let Some(b) = get_ini(text, LAYOUT_SECTION, SCENE_COLLAPSED_KEY).and_then(|v| parse_bool(&v)) {
             self.scene_collapsed = b;
         }
@@ -508,6 +590,7 @@ impl Docks {
         use crate::settings::set_ini;
         let t = set_ini(text, LAYOUT_SECTION, SCENE_COLLAPSED_KEY, if self.scene_collapsed { "True" } else { "False" });
         let t = set_ini(&t, LAYOUT_SECTION, SCENE_WIDTH_KEY, &format!("{}", self.scene_w.round() as i64));
+        let t = set_ini(&t, LAYOUT_SECTION, TOOLBAR_KEY, &self.toolbar.to_value());
         set_ini(&t, LAYOUT_SECTION, DOCKS_KEY, &self.to_value())
     }
 }
@@ -515,6 +598,30 @@ impl Docks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toolbar_place_drops_and_round_trips() {
+        let area = Rect::from_min_max(pos2(0.0, 30.0), pos2(1280.0, 760.0));
+        let was = ToolbarPlace::Right;
+        assert_eq!(ToolbarPlace::drop_at(pos2(1260.0, 400.0), area, was), ToolbarPlace::Right);
+        assert_eq!(ToolbarPlace::drop_at(pos2(600.0, 40.0), area, was), ToolbarPlace::Top);
+        assert_eq!(ToolbarPlace::drop_at(pos2(600.0, 750.0), area, was), ToolbarPlace::Bottom);
+        let f = ToolbarPlace::drop_at(pos2(600.0, 400.0), area, ToolbarPlace::Top);
+        assert_eq!(f, ToolbarPlace::Floating { x: 600.0, y: 400.0, vertical: false });
+        for p in [ToolbarPlace::Right, ToolbarPlace::Top, ToolbarPlace::Bottom, f] {
+            assert_eq!(ToolbarPlace::parse(&p.to_value()), Some(p));
+        }
+        assert_eq!(ToolbarPlace::parse("left"), None);
+        assert_eq!(ToolbarPlace::parse("float,1,nan,v"), None);
+        // Saved with the layout; Reset puts it back on the right.
+        let mut d = Docks::new(ViewLayout::Radiant);
+        d.toolbar = ToolbarPlace::Top;
+        let text = d.store_ini("");
+        let mut e = Docks::new(ViewLayout::Radiant);
+        e.load_ini(&text);
+        assert_eq!(e.toolbar, ToolbarPlace::Top);
+        assert_eq!(Docks::new(ViewLayout::Radiant).toolbar, ToolbarPlace::Right);
+    }
 
     fn full() -> Rect {
         Rect::from_min_max(pos2(0.0, 0.0), pos2(1204.0, 804.0))

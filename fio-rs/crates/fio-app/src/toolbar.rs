@@ -14,6 +14,7 @@
 use super::*;
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke};
 use std::collections::HashMap;
+use fio_app::docks::ToolbarPlace;
 
 /// `TOOLBAR_ICON_SIZES` and `PLAY_BUTTON_LENGTHS`, by big buttons.
 pub(super) fn metrics(big: bool) -> (f32, f32) {
@@ -123,11 +124,34 @@ impl Icons {
     }
 }
 
+/// A drag of the strip by its grip: where on the grip it was taken.
+#[derive(Clone, Copy)]
+pub(crate) struct GripDrag {
+    grab: egui::Vec2,
+}
+
+/// The grip's depth along the strip (Qt's toolbar handle).
+const GRIP: f32 = 10.0;
+
 impl App {
-    /// The strip's width for the current button size.
+    /// The strip's thickness across its run for the current button size.
     pub(super) fn tool_strip_width(&self) -> f32 {
         let (icon, _) = metrics(self.ui.settings.big_toolbar_buttons);
         icon + 16.0 + 2.0
+    }
+
+    /// The strip's length along its run (for a floating strip's window).
+    fn tool_strip_length(&self, vertical: bool) -> f32 {
+        let (icon, play_len) = metrics(self.ui.settings.big_toolbar_buttons);
+        let mut n = GAP + GRIP;
+        for slot in SLOTS {
+            n += match slot {
+                Slot::Sep => SEPARATOR,
+                // A button is icon + 8 tall and icon + 4 wide.
+                Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
+            };
+        }
+        n + play_len + GAP
     }
 
     fn tool_on(&self, t: T) -> bool {
@@ -152,27 +176,109 @@ impl App {
         }
     }
 
-    pub(super) fn tool_strip(&mut self, ui: &mut egui::Ui) {
+    /// The strip where `docks.toolbar` puts it: a panel along the right,
+    /// top or bottom (called in Qt's panel order), or a floating window.
+    pub(super) fn tool_strip_panel(&mut self, ui: &mut egui::Ui, edge: ToolbarPlace) {
+        if self.ui.docks.toolbar != edge {
+            return;
+        }
+        let w = self.tool_strip_width();
+        let panel = match edge {
+            ToolbarPlace::Right => egui::Panel::right("tools"),
+            ToolbarPlace::Top => egui::Panel::top("tools"),
+            ToolbarPlace::Bottom => egui::Panel::bottom("tools"),
+            ToolbarPlace::Floating { .. } => return,
+        };
+        panel
+            .frame(egui::Frame::NONE.fill(crate::qt::p().backdrop))
+            .exact_size(w)
+            .resizable(false)
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                let r = ui.available_rect_before_wrap();
+                self.tool_strip(ui, r, edge.vertical());
+            });
+    }
+
+    /// A floating strip: its own small window, moved by its grip.
+    pub(super) fn tool_strip_floating(&mut self, ctx: &egui::Context) {
+        let ToolbarPlace::Floating { x, y, vertical } = self.ui.docks.toolbar else {
+            return;
+        };
+        let (w, l) = (self.tool_strip_width(), self.tool_strip_length(vertical));
+        let size = if vertical { vec2(w, l) } else { vec2(l, w) };
+        let screen = ctx.content_rect();
+        // Kept on screen.
+        let min = pos2(x.clamp(screen.left(), (screen.right() - size.x).max(screen.left())), y.clamp(screen.top(), (screen.bottom() - size.y).max(screen.top())));
+        egui::Area::new(egui::Id::NULL.with(egui::IdSalt::new("tools-floating")))
+            .order(egui::Order::Foreground)
+            .fixed_pos(min)
+            .show(ctx, |ui| {
+                let r = Rect::from_min_size(min, size);
+                ui.painter().rect_filled(r, 0.0, crate::qt::p().backdrop);
+                ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, crate::qt::p().popup_border), egui::StrokeKind::Inside);
+                ui.allocate_rect(r, Sense::hover());
+                self.tool_strip(ui, r, vertical);
+            });
+    }
+
+    /// The strip's buttons along `full` (top to bottom, or left to right).
+    fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, vertical: bool) {
         let q = crate::qt::p();
         let (icon, play_len) = metrics(self.ui.settings.big_toolbar_buttons);
         let (bw, bh) = (icon + 4.0, icon + 8.0);
-        let full = ui.available_rect_before_wrap();
-        let cx = full.center().x;
-        let mut y = full.top() + GAP;
+        // Along the run (a) and across it (c).
+        let c_mid = if vertical { full.center().x } else { full.center().y };
+        let mut a = if vertical { full.top() } else { full.left() } + GAP / 2.0;
+        let at = |a: f32, c: f32, len: f32, thick: f32| -> Rect {
+            if vertical {
+                Rect::from_min_size(pos2(c - thick / 2.0, a), vec2(thick, len))
+            } else {
+                Rect::from_min_size(pos2(a, c - thick / 2.0), vec2(len, thick))
+            }
+        };
         let playing = self.playing();
         let ctx = ui.ctx().clone();
+
+        // The grip: dotted, as Qt's toolbar handle; drag it to move the strip.
+        let grip = at(a, c_mid, GRIP, bw);
+        a += GRIP;
+        let gid = egui::Id::NULL.with(egui::IdSalt::new("tools-grip"));
+        let gresp = ui.interact(grip, gid, Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        for k in 0..4 {
+            let t = (k as f32 + 0.5) / 4.0;
+            let (p1, p2) = if vertical {
+                (pos2(grip.left() + bw * t, grip.center().y - 2.0), pos2(grip.left() + bw * t, grip.center().y + 2.0))
+            } else {
+                (pos2(grip.center().x - 2.0, grip.top() + bw * t), pos2(grip.center().x + 2.0, grip.top() + bw * t))
+            };
+            ui.painter().circle_filled(p1, 1.0, q.note);
+            ui.painter().circle_filled(p2, 1.0, q.note);
+        }
+        if gresp.drag_started() {
+            if let Some(p) = gresp.interact_pointer_pos() {
+                self.ui.tool_drag = Some(GripDrag { grab: p - full.min });
+            }
+        }
+
         for (i, slot) in SLOTS.iter().enumerate() {
             match *slot {
                 Slot::Sep => {
-                    let ly = y + SEPARATOR / 2.0 - GAP / 2.0;
-                    ui.painter().hline(cx - bw / 2.0..=cx + bw / 2.0, ly, Stroke::new(1.0, q.popup_border));
-                    y += SEPARATOR;
+                    let m = a + SEPARATOR / 2.0 - GAP / 2.0;
+                    let st = Stroke::new(1.0, q.popup_border);
+                    if vertical {
+                        ui.painter().hline(c_mid - bw / 2.0..=c_mid + bw / 2.0, m, st);
+                    } else {
+                        ui.painter().vline(m, c_mid - bh / 2.0..=c_mid + bh / 2.0, st);
+                    }
+                    a += SEPARATOR;
                 }
                 Slot::Button(path, tip, t, toggles) => {
-                    let r = Rect::from_min_size(pos2(cx - bw / 2.0, y), vec2(bw, bh));
-                    y += bh + GAP;
+                    let r = if vertical { at(a, c_mid, bh, bw) } else { at(a, c_mid, bw, bh) };
+                    a += if vertical { bh } else { bw } + GAP;
                     let works = Self::tool_works(t) && !playing;
-                    let resp = ui.interact(r, egui::Id::NULL.with(egui::IdSalt::new(("tool", i))), if works { Sense::click() } else { Sense::hover() });
+                    let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", i)));
+                    let resp = ui.interact(r, id, if works { Sense::click() } else { Sense::hover() });
                     let on = self.tool_on(t);
                     let fill = if works && resp.hovered() {
                         q.field_hover
@@ -198,8 +304,10 @@ impl App {
                 }
             }
         }
-        // Play: vertical, its icon and label turned a quarter clockwise.
-        let r = Rect::from_min_size(pos2(cx - (icon + 16.0) / 2.0, y), vec2(icon + 16.0, play_len));
+
+        // Play: along the run, its icon and label turned a quarter clockwise
+        // when the strip is vertical (`RotatablePlayButton`).
+        let r = at(a, c_mid, play_len, icon + 16.0);
         let resp = ui.interact(r, egui::Id::NULL.with(egui::IdSalt::new("tool-play")), Sense::click());
         let (base, hover) = if playing { (STOP_RED, STOP_RED_HOVER) } else { (PLAY_GREEN, PLAY_GREEN_HOVER) };
         ui.painter().rect_filled(r, 0.0, if resp.hovered() { hover } else { base });
@@ -210,27 +318,69 @@ impl App {
         let icon_len = icon * 0.8;
         let gap = 6.0;
         let total = icon_len + gap + galley.size().x;
-        let top = r.center().y - total / 2.0;
-        if let Some(tex) = self.ui.icons.get(&ctx, &self.root, PLAY_ICON) {
-            let ir = Rect::from_center_size(pos2(r.center().x, top + icon_len / 2.0), vec2(icon_len, icon_len));
-            // The icon turned a quarter clockwise, by its corners' uvs.
-            let mut mesh = egui::Mesh::with_texture(tex.id());
-            let uv = [pos2(0.0, 1.0), pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0)];
-            let corners = [ir.left_top(), ir.right_top(), ir.right_bottom(), ir.left_bottom()];
-            for (c, u) in corners.into_iter().zip(uv) {
-                mesh.vertices.push(egui::epaint::Vertex { pos: c, uv: u, color: Color32::WHITE });
+        let tex = self.ui.icons.get(&ctx, &self.root, PLAY_ICON);
+        if vertical {
+            let top = r.center().y - total / 2.0;
+            if let Some(tex) = tex {
+                let ir = Rect::from_center_size(pos2(r.center().x, top + icon_len / 2.0), vec2(icon_len, icon_len));
+                // The icon turned a quarter clockwise, by its corners' uvs.
+                let mut mesh = egui::Mesh::with_texture(tex.id());
+                let uv = [pos2(0.0, 1.0), pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0)];
+                let corners = [ir.left_top(), ir.right_top(), ir.right_bottom(), ir.left_bottom()];
+                for (c, u) in corners.into_iter().zip(uv) {
+                    mesh.vertices.push(egui::epaint::Vertex { pos: c, uv: u, color: Color32::WHITE });
+                }
+                mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+                ui.painter().add(egui::Shape::mesh(mesh));
             }
-            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-            ui.painter().add(egui::Shape::mesh(mesh));
+            // Turned a quarter clockwise, text reads top to bottom; its
+            // anchor is its (turned) top-left, at the right of its line.
+            let tx = r.center().x + galley.size().y / 2.0;
+            let ty = top + icon_len + gap;
+            ui.painter().add(egui::epaint::TextShape::new(pos2(tx, ty), galley, Color32::WHITE).with_angle(std::f32::consts::FRAC_PI_2));
+        } else {
+            let left = r.center().x - total / 2.0;
+            if let Some(tex) = tex {
+                let ir = Rect::from_center_size(pos2(left + icon_len / 2.0, r.center().y), vec2(icon_len, icon_len));
+                ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            let ty = r.center().y - galley.size().y / 2.0;
+            ui.painter().galley(pos2(left + icon_len + gap, ty), galley, Color32::WHITE);
         }
-        // Text turned a quarter clockwise reads top to bottom; its anchor is
-        // its (rotated) top-left, so it starts at the right edge of its line.
-        let tx = r.center().x + galley.size().y / 2.0;
-        let ty = top + icon_len + gap;
-        ui.painter().add(egui::epaint::TextShape::new(pos2(tx, ty), galley, Color32::WHITE).with_angle(std::f32::consts::FRAC_PI_2));
         let resp = resp.on_hover_text("Drop in and play (F5)");
         if resp.clicked() {
             self.toggle_play();
+        }
+    }
+
+    /// A grip drag in progress: an outline where the strip would go; on
+    /// release, docked at an edge near the pointer or floating there.
+    pub(super) fn tool_strip_drag(&mut self, ctx: &egui::Context, area: Rect) {
+        let Some(drag) = self.ui.tool_drag else { return };
+        let Some(p) = ctx.pointer_latest_pos() else { return };
+        let was = self.ui.docks.toolbar;
+        let target = ToolbarPlace::drop_at(p, area, was);
+        let w = self.tool_strip_width();
+        let ghost = match target {
+            ToolbarPlace::Right => Rect::from_min_max(pos2(area.right() - w, area.top()), area.max),
+            ToolbarPlace::Top => Rect::from_min_max(area.min, pos2(area.right(), area.top() + w)),
+            ToolbarPlace::Bottom => Rect::from_min_max(pos2(area.left(), area.bottom() - w), area.max),
+            ToolbarPlace::Floating { vertical, .. } => {
+                let l = self.tool_strip_length(vertical);
+                Rect::from_min_size(p - drag.grab, if vertical { vec2(w, l) } else { vec2(l, w) })
+            }
+        };
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::NULL.with(egui::IdSalt::new("tools-ghost"))));
+        painter.rect_stroke(ghost, 0.0, Stroke::new(2.0, crate::qt::p().accent), egui::StrokeKind::Inside);
+        if ctx.input(|i| i.pointer.any_released()) {
+            self.ui.docks.toolbar = match target {
+                ToolbarPlace::Floating { vertical, .. } => {
+                    let m = p - drag.grab;
+                    ToolbarPlace::Floating { x: m.x, y: m.y, vertical }
+                }
+                t => t,
+            };
+            self.ui.tool_drag = None;
         }
     }
 }
