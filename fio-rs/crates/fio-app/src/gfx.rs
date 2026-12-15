@@ -51,6 +51,9 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 @group(1) @binding(4) var tex1024: texture_2d_array<f32>;
 @group(1) @binding(5) var tex2048: texture_2d_array<f32>;
 @group(1) @binding(8) var samp: sampler;
+// Texture id -> the layer drawn for it (`texture_id(bucket, layer)`): the
+// white layer until the texture's pixels are uploaded (textures.rs `map`).
+@group(1) @binding(9) var<storage, read> tex_map: array<u32>;
 // Six rows a light (`gpu_light_row`): the four of `scene::LightRow`, then
 // derived once when the lights change: the box's half size floored at 1
 // and the radius squared; HD_High's radiance factor and whether it is
@@ -75,7 +78,7 @@ struct VO {
               @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
     var o: VO;
     o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
-    o.tex_id = u32(layer + 0.5);
+    o.tex_id = tex_map[u32(layer + 0.5)];
     o.unlit = select(0u, 1u, bits > 1.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return o;
@@ -384,7 +387,7 @@ struct SO {
     var o: SO;
     o.pos = u.vp * vec4<f32>(wp, 1.0);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
-    o.tex_id = tex;
+    o.tex_id = tex_map[tex];
     o.wp = wp;
     o.alpha = alpha;
     return o;
@@ -1189,6 +1192,13 @@ impl Bucket {
 /// the texture table adds them, and their CPU copies dropped.
 pub struct TexArray {
     buckets: Vec<Option<Bucket>>,
+    /// Layers the buckets have room for (`textures.layers[..grown_for]`).
+    grown_for: usize,
+    /// The texture table's `map` on the GPU, its capacity in entries, and
+    /// the `map_version` it holds.
+    map_buf: wgpu::Buffer,
+    map_cap: usize,
+    pub map_seen: Option<u64>,
     placeholder: wgpu::TextureView,
     sampler: wgpu::Sampler,
     anisotropy: u16,
@@ -1215,6 +1225,16 @@ impl TexArray {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         });
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: MAP_BINDING,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        });
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("textures"), entries: &entries })
     }
 
@@ -1238,8 +1258,19 @@ impl TexArray {
         let sampler = Self::sampler(device, anisotropy);
         let placeholder = Bucket::new(device, 1, 1).view;
         let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len()).map(|_| None).collect();
-        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler);
-        TexArray { buckets, placeholder, sampler, bind, anisotropy }
+        let map_cap = 256;
+        let map_buf = Self::map_buffer(device, map_cap);
+        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler, &map_buf);
+        TexArray { buckets, grown_for: 0, map_buf, map_cap, map_seen: None, placeholder, sampler, bind, anisotropy }
+    }
+
+    fn map_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("texture map"),
+            size: (entries * 4) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
     }
 
     fn bind_group(
@@ -1248,6 +1279,7 @@ impl TexArray {
         buckets: &[Option<Bucket>],
         placeholder: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
+        map: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         let mut entries: Vec<wgpu::BindGroupEntry> = buckets
             .iter()
@@ -1258,49 +1290,53 @@ impl TexArray {
             })
             .collect();
         entries.push(wgpu::BindGroupEntry { binding: SAMPLER_BINDING, resource: wgpu::BindingResource::Sampler(sampler) });
+        entries.push(wgpu::BindGroupEntry { binding: MAP_BINDING, resource: map.as_entire_binding() });
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("textures"), layout, entries: &entries })
     }
 
-    /// Upload the layers `t` added since the last call, making or growing
-    /// their buckets first. Returns the bytes uploaded.
+    /// Make room for the layers `t` allocated since the last call, upload
+    /// the layers whose pixels have arrived (then map their texture ids to
+    /// them), and copy the id -> layer table when it changed. Returns the
+    /// bytes uploaded; nothing to do is a few compares.
     fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
         use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
-        if t.uploaded == t.layers.len() {
-            return 0;
-        }
-        // How many layers each bucket needs, then make room once.
-        let mut need = vec![0u32; BUCKETS.len()];
-        for l in &t.layers[t.uploaded..] {
-            need[l.bucket] = need[l.bucket].max(l.index + 1);
-        }
         let mut rebound = false;
-        let mut enc: Option<wgpu::CommandEncoder> = None;
-        for (b, &n) in need.iter().enumerate() {
-            let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
-            if n <= have {
-                continue;
+        if self.grown_for < t.layers.len() {
+            // How many layers each bucket needs, then make room once.
+            let mut need = vec![0u32; BUCKETS.len()];
+            for l in &t.layers[self.grown_for..] {
+                need[l.bucket] = need[l.bucket].max(l.index + 1);
             }
-            let cap = n.next_power_of_two().clamp(4, MAX_LAYERS);
-            let grown = Bucket::new(device, BUCKETS[b], cap);
-            if let Some(old) = &self.buckets[b] {
-                let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
-                for mip in 0..mips_of(old.side) {
-                    let side = (old.side >> mip).max(1);
-                    e.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                        wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                        wgpu::Extent3d { width: side, height: side, depth_or_array_layers: old.capacity },
-                    );
+            let mut enc: Option<wgpu::CommandEncoder> = None;
+            for (b, &n) in need.iter().enumerate() {
+                let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
+                if n <= have {
+                    continue;
                 }
+                let cap = n.next_power_of_two().clamp(4, MAX_LAYERS);
+                let grown = Bucket::new(device, BUCKETS[b], cap);
+                if let Some(old) = &self.buckets[b] {
+                    let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+                    for mip in 0..mips_of(old.side) {
+                        let side = (old.side >> mip).max(1);
+                        e.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                            wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: old.capacity },
+                        );
+                    }
+                }
+                self.buckets[b] = Some(grown);
+                rebound = true;
             }
-            self.buckets[b] = Some(grown);
-            rebound = true;
-        }
-        if let Some(e) = enc {
-            queue.submit([e.finish()]);
+            if let Some(e) = enc {
+                queue.submit([e.finish()]);
+            }
+            self.grown_for = t.layers.len();
         }
         let mut bytes = 0;
-        for l in &mut t.layers[t.uploaded..] {
+        for (layer, id) in std::mem::take(&mut t.ready) {
+            let l = &mut t.layers[layer];
             let bucket = self.buckets[l.bucket].as_ref().expect("made above");
             for (mip, px) in l.mips.iter().enumerate() {
                 let side = (bucket.side >> mip).max(1);
@@ -1319,17 +1355,27 @@ impl TexArray {
             }
             // On the GPU now; a growth copies it there.
             l.mips = Vec::new();
+            t.uploaded(layer, id);
         }
-        t.uploaded = t.layers.len();
+        if self.map_seen != Some(t.map_version) {
+            self.map_seen = Some(t.map_version);
+            if t.map.len() > self.map_cap {
+                self.map_cap = t.map.len().next_power_of_two();
+                self.map_buf = Self::map_buffer(device, self.map_cap);
+                rebound = true;
+            }
+            queue.write_buffer(&self.map_buf, 0, bytemuck::cast_slice(&t.map));
+            bytes += t.map.len() * 4;
+        }
         if rebound {
-            self.bind = Self::bind_group(device, layout, &self.buckets, &self.placeholder, &self.sampler);
+            self.bind = Self::bind_group(device, layout, &self.buckets, &self.placeholder, &self.sampler, &self.map_buf);
         }
         bytes
     }
 }
 
-/// The texture bind group's sampler binding (after the buckets').
 const SAMPLER_BINDING: u32 = 8;
+const MAP_BINDING: u32 = 9;
 
 fn make_tex(
     device: &wgpu::Device,
@@ -1732,6 +1778,8 @@ impl Gfx {
         let mut n = self.tris.sync(d, q, &mut p.tris);
         n += self.cull.sync(d, q, &p.tris.data, &self.tris.changed);
         if let Some(t) = scene.textures.as_mut() {
+            // Pixels decoded in the background since the last frame.
+            t.poll();
             n += self.textures.sync(d, q, &self.tex_layout, t);
         }
         // The lights, packed only when one changed: the first MAX_LIGHTS
@@ -1857,7 +1905,7 @@ impl Gfx {
         if t.anisotropy != a {
             t.anisotropy = a;
             t.sampler = TexArray::sampler(&self.device, a);
-            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler);
+            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler, &t.map_buf);
             // The 3D view is drawn again with it.
             if let Some(t) = self.targets[0].as_mut() {
                 t.drawn = None;
@@ -1950,7 +1998,7 @@ impl Gfx {
             (generation, t.size, self.lights_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
-                    self.sprite_seen.hash(&mut h);
+                    (self.sprite_seen, self.textures.map_seen).hash(&mut h);
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let mut u = cam.view_proj(aspect, self.far).to_vec();
                     let [r, g, b] = FOG_COLOUR;

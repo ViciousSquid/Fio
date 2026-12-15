@@ -85,6 +85,10 @@ Dependency direction is strictly downward in the table above; no cycles.
      tick-rate work can use it when the load is there and pays nothing when
      it is not.
   Where it stands is tracked in STATUS.md; the steps below are the order.
+  Done: simulation thread for Play; worker pool; background texture
+  decode with logical texture ids. Next: renderer thread; the simulation
+  thread owning the World in Edit (editor by commands); geometry, physics
+  and AI stages on the pool.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per

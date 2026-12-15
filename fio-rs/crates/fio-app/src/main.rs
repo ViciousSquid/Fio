@@ -486,6 +486,7 @@ impl App {
         }
         let again = self.playing()
             || self.looking()
+            || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.pause_fx.fading()
             || self.opts.max_frames.is_some()
             || self.ui.flying
@@ -792,6 +793,13 @@ fn main() {
     let mut scene = Scene::new();
     scene.textures = Some(fio_app::textures::Textures::new(&root));
     scene.sync(&mut ed.world, &ed.selection);
+    // Textures decode in the background; a scripted run (--frames, --bench)
+    // waits for them so it draws the same frame every time.
+    if max_frames.is_some() || bench.is_some() {
+        if let Some(t) = scene.textures.as_mut() {
+            t.wait();
+        }
+    }
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} triangles",
         ed.world.brushes.len(),

@@ -522,6 +522,34 @@ without embedding a developer machine's absolute checkout path.
 * Loading (textures, brushes, sprites) uses it; `fio_app::par` (threads
   spawned per call) is gone.
 
+## Textures load in the background (`fio-app/src/textures.rs`) — 2026-12-15
+
+* Brushes and sprites name a **logical texture id**; `Textures::map[id]`
+  says which array layer it draws, and the GPU reads that through a storage
+  buffer (`tex_map`, group 1 binding 9) in `vs` and `sprite_vs`. Uploading a
+  texture changes one map entry, never a vertex: no brush or sprite is
+  rebuilt when pixels arrive.
+* `preload` (the map's textures) and `preload_paths` (its sprite images)
+  read the files in turn, then inflate and parse only the image headers on
+  every core. Each name has its id and pixel size (what UVs need) when they
+  return; the pixels decode on `fio_par::background`, a separate pool of
+  cores-1 threads, so the editor's own stages never queue behind a decode.
+  Until its layer is uploaded a brush texture draws white (id 0) and a
+  sprite draws nothing (id 1, transparent).
+* `gfx::apply` polls finished decodes, `TexArray::sync` uploads them and
+  rewrites the id map only when `map_version` moved. Opening another map
+  cancels decodes still queued for the old one.
+* `--frames`, `--bench` and `--screenshot` wait for every decode, so their
+  output does not depend on timing: MonsterTest and conference_room
+  screenshots are byte-identical to the synchronous loader's.
+* Office_1970s scene build 1047 ms (serial) → 155–165 ms; sprites
+  (`ents` in `load_cost`): MonsterTest 213 → ~60 ms, gravity 280 → ~70 ms.
+  Interactive: the window paints about 2.3 s after launch, with textures
+  already there.
+* Tests: `textures` `preload_matches_lazy_loading`,
+  `a_texture_draws_white_until_its_layer_is_uploaded`; `fio-par`
+  `background_work_does_not_hold_up_stages`.
+
 ## Where Play and loading spend their time, and the cores (2026-12-15)
 
 Rust-only profiles (not comparisons with Python), kept as ignored tests:

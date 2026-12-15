@@ -15,11 +15,15 @@
 //! (loose files or `.fiopak` archives). A name that does not load is white,
 //! as Python's 1 x 1 fallback.
 //!
-//! A map's textures are decoded together before its brushes are built
-//! ([`Textures::preload`]): read in turn, then inflated, decoded, scaled
-//! and mip-mapped on every core. Later ones (an edit naming a new texture) load
-//! on first use. The table is append-only and journalled by `uploaded`: the
-//! renderer uploads only the layers added since the last frame.
+//! A map's textures load without making anyone wait
+//! ([`Textures::preload`]): the files are read in turn, their headers parsed
+//! on every core (a texture's pixel size is all its brushes' UVs need), and
+//! each gets its texture id at once. Its pixels are decoded, scaled and
+//! mip-mapped on the worker pool in the background; until the renderer has
+//! uploaded them the id draws the white layer (`map`), so the map opens and
+//! edits at once and its textures appear as they arrive. Scripted runs wait
+//! for them ([`Textures::wait`]) so every run draws the same frame. Later
+//! textures (an edit naming a new one) load on first use, at once.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -55,18 +59,34 @@ pub struct Textures {
     /// it does not load.
     by_path: HashMap<String, Option<u32>>,
     /// Texture id -> source pixel size (`_texture_pixel_size`).
-    sizes: HashMap<u32, (u32, u32)>,
+    sizes: Vec<(u32, u32)>,
+    /// Texture id -> the layer drawn for it (`texture_id(bucket, layer)`):
+    /// the white layer until its pixels are on the GPU. Meshes and sprites
+    /// carry texture ids, so a texture arriving later changes one entry
+    /// here, never a mesh.
+    pub map: Vec<u32>,
+    /// Bumped whenever `map` changes (the renderer rewrites its copy).
+    pub map_version: u64,
     /// Layers per bucket so far.
     counts: [u32; BUCKETS.len()],
-    /// Every layer, in the order added.
+    /// Every layer, in the order allocated (pixels may still be decoding).
     pub layers: Vec<Layer>,
-    /// Layers `..uploaded` are on the GPU.
-    pub uploaded: usize,
+    /// Layers whose pixels are ready to upload, with the texture id each
+    /// stands for (the renderer drains this, uploads, then maps the id).
+    pub ready: Vec<(usize, u32)>,
+    /// Background decode batches not fully received yet.
+    pending: Vec<Pending>,
 }
 
-/// The white layer (id 0). Python draws a texture that does not load white
-/// (its 1 x 1 fallback), and an untextured brush is its colour on white.
+/// The white layer and texture id 0. Python draws a texture that does not
+/// load white (its 1 x 1 fallback), and an untextured brush is its colour
+/// on white.
 pub const MISSING: u32 = 0;
+
+/// Texture id 1: a transparent layer, what a sprite whose image is still
+/// decoding draws (its alpha discards every fragment: nothing, as Python
+/// draws a sprite that has not loaded).
+pub const CLEAR: u32 = 1;
 
 /// A decoded texture before it has a layer.
 struct Decoded {
@@ -75,34 +95,65 @@ struct Decoded {
     size: (u32, u32),
 }
 
+/// Decodes running on the worker pool, reporting `(layer, id, pixels)`.
+struct Pending {
+    // In a Mutex only so `&Textures` can be shared (the brushes look ids
+    // up on the pool); received through `&mut`, it is never locked.
+    rx: std::sync::Mutex<std::sync::mpsc::Receiver<(usize, u32, Option<Decoded>)>>,
+    left: usize,
+    /// Set when the table is dropped (another project, the app closing):
+    /// decodes not started yet are skipped.
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl Textures {
     pub fn new(root: &std::path::Path) -> Textures {
         let mut t = Textures {
             assets: fio_sim::assets::Assets::new(root),
             by_name: HashMap::new(),
             by_path: HashMap::new(),
-            sizes: HashMap::new(),
+            sizes: Vec::new(),
+            map: Vec::new(),
+            map_version: 0,
             counts: [0; BUCKETS.len()],
             layers: Vec::new(),
-            uploaded: 0,
+            ready: Vec::new(),
+            pending: Vec::new(),
         };
         let side = BUCKETS[0];
         let white = Decoded { bucket: 0, mips: mip_chain(vec![255; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
-        t.push(white);
+        let id = t.add_decoded(white);
+        debug_assert_eq!(id, MISSING);
+        let clear = Decoded { bucket: 0, mips: mip_chain(vec![0; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
+        let id = t.add_decoded(clear);
+        debug_assert_eq!(id, CLEAR);
         t
     }
 
     /// `(texture id, source pixel size)` of texture `name`, loading it on
-    /// first use.
+    /// first use (here, at once: an edit naming a new texture).
     pub fn resolve(&mut self, name: &str) -> (u32, (u32, u32)) {
         let id = match self.by_name.get(name) {
             Some(&id) => id,
             None => {
-                let decoded = self.read(name).and_then(|b| decode(&b));
-                self.add(name, decoded)
+                let decoded = asset_path(name)
+                    .and_then(|p| self.assets.bytes(&p))
+                    .and_then(|b| decode(&b));
+                let id = match decoded {
+                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
+                    _ => MISSING,
+                };
+                self.by_name.insert(name.to_string(), id);
+                id
             }
         };
-        (id, self.sizes[&id])
+        (id, self.sizes[id as usize])
     }
 
     /// The texture of the image at project-relative `path` (a sprite's,
@@ -113,14 +164,19 @@ impl Textures {
             return id;
         }
         let id = match self.assets.bytes(path).and_then(|b| decode(&b)) {
-            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.push(d)),
+            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d)),
             _ => None,
         };
         self.by_path.insert(path.to_string(), id);
         id
     }
 
-    /// Decode every one of `names` not loaded yet, on every core.
+    /// Start loading every one of `names` not known yet, without waiting
+    /// for their pixels. The files are read in turn and their headers
+    /// parsed on every core, so each name has its texture id and pixel
+    /// size (all the brushes' UVs need) when this returns; the pixels are
+    /// decoded on the background pool and drawn white until they arrive
+    /// ([`Textures::poll`]).
     pub fn preload<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
         let todo: Vec<&str> = names
             .into_iter()
@@ -131,20 +187,15 @@ impl Textures {
         if todo.is_empty() {
             return;
         }
-        // Reading shares the open archives (in turn); inflating, checking
-        // and decoding are independent (on every core).
-        let raw: Vec<_> = todo
-            .iter()
-            .map(|n| asset_path(n).and_then(|p| self.assets.bytes_deferred(&p)))
-            .collect();
-        let decoded = decode_all(raw);
-        for (name, d) in todo.into_iter().zip(decoded) {
-            self.add(name, d);
+        let paths: Vec<Option<String>> = todo.iter().map(|n| asset_path(n)).collect();
+        let ids = self.start(&paths, MISSING);
+        for (name, id) in todo.into_iter().zip(ids) {
+            self.by_name.insert(name.to_string(), id.unwrap_or(MISSING));
         }
     }
 
-    /// [`Textures::resolve_path`] for many images at once (a map's sprites),
-    /// decoded on every core; later calls for them are lookups.
+    /// [`Textures::resolve_path`] for many images at once (a map's sprites):
+    /// each gets its id now and draws nothing until its pixels arrive.
     pub fn preload_paths<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
         let todo: Vec<&str> = paths
             .into_iter()
@@ -155,50 +206,174 @@ impl Textures {
         if todo.is_empty() {
             return;
         }
-        let raw: Vec<_> = todo.iter().map(|p| self.assets.bytes_deferred(p)).collect();
-        let decoded = decode_all(raw);
-        for (path, d) in todo.into_iter().zip(decoded) {
-            let id = match d {
-                Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.push(d)),
-                _ => None,
-            };
+        let paths: Vec<Option<String>> = todo.iter().map(|p| Some(p.to_string())).collect();
+        let ids = self.start(&paths, CLEAR);
+        for (path, id) in todo.into_iter().zip(ids) {
             self.by_path.insert(path.to_string(), id);
         }
     }
 
-    /// The texture of a name already loaded (`resolve` without loading):
+    /// Read `paths` in turn, parse their headers on every core, give each
+    /// that reads an id (drawn as `placeholder` meanwhile) and decode them
+    /// on the background pool. None: the file is missing, unreadable, or
+    /// its bucket is full.
+    fn start(&mut self, paths: &[Option<String>], placeholder: u32) -> Vec<Option<u32>> {
+        let raw: Vec<_> = paths
+            .iter()
+            .map(|p| p.as_deref().and_then(|p| self.assets.bytes_deferred(p)))
+            .collect();
+        // Inflate and read each header on every core: (bytes, pixel size).
+        let headed = fio_par::map_owned(raw, 2, |r| {
+            let bytes = r?.finish()?;
+            let size = image_size(&bytes)?;
+            Some((bytes, size))
+        });
+        let mut jobs: Vec<(usize, u32, Vec<u8>)> = Vec::new();
+        let ids = headed
+            .into_iter()
+            .map(|h| {
+                let (bytes, size) = h?;
+                let bucket = bucket_of(size.0, size.1);
+                if self.counts[bucket] >= MAX_LAYERS {
+                    return None;
+                }
+                let (layer, id) = self.allocate(bucket, size, placeholder);
+                jobs.push((layer, id, bytes));
+                Some(id)
+            })
+            .collect();
+        if jobs.is_empty() {
+            return ids;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let left = jobs.len();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
+        std::thread::Builder::new()
+            .name("fio-textures".into())
+            .spawn(move || {
+                // On the background pool: the editor's own stages (brushes,
+                // headers of the next map) never wait behind these.
+                fio_par::background(|| {
+                    fio_par::map_owned(jobs, 2, |(layer, id, bytes)| {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return;
+                        }
+                        let _ = tx.send((layer, id, decode(&bytes)));
+                    })
+                });
+            })
+            .expect("spawn the texture loader");
+        self.pending.push(Pending { rx: std::sync::Mutex::new(rx), left, cancel });
+        ids
+    }
+
+    /// The texture of a name already known (`resolve` without loading):
     /// what the brushes look up once [`Textures::preload`] has run.
     pub fn lookup(&self, name: &str) -> Option<(u32, (u32, u32))> {
         let id = *self.by_name.get(name)?;
-        Some((id, self.sizes[&id]))
+        Some((id, self.sizes[id as usize]))
     }
 
-    fn read(&mut self, name: &str) -> Option<Vec<u8>> {
-        self.assets.bytes(&asset_path(name)?)
+    /// Take the background decodes that have finished (a few compares when
+    /// none has). Returns whether any arrived.
+    pub fn poll(&mut self) -> bool {
+        let mut got = Vec::new();
+        for p in &mut self.pending {
+            let rx = p.rx.get_mut().unwrap_or_else(|e| e.into_inner());
+            while p.left > 0 {
+                match rx.try_recv() {
+                    Ok(done) => {
+                        p.left -= 1;
+                        got.push(done);
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    // The loader ended without sending them all (a decode
+                    // panicked): those stay white.
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => p.left = 0,
+                }
+            }
+        }
+        self.pending.retain(|p| p.left > 0);
+        let any = !got.is_empty();
+        for done in got {
+            self.receive(done);
+        }
+        any
     }
 
-    fn add(&mut self, name: &str, d: Option<Decoded>) -> u32 {
-        let id = match d {
-            Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.push(d),
-            _ => MISSING,
-        };
-        self.by_name.insert(name.to_string(), id);
+    /// Wait for every background decode (scripted runs, which must draw
+    /// the same frame every time).
+    pub fn wait(&mut self) {
+        let mut got = Vec::new();
+        for p in &mut self.pending {
+            let rx = p.rx.get_mut().unwrap_or_else(|e| e.into_inner());
+            while p.left > 0 {
+                match rx.recv() {
+                    Ok(done) => {
+                        p.left -= 1;
+                        got.push(done);
+                    }
+                    Err(_) => p.left = 0,
+                }
+            }
+        }
+        self.pending.clear();
+        for done in got {
+            self.receive(done);
+        }
+    }
+
+    /// Whether pixels are still decoding.
+    pub fn loading(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
+        // A header that read but pixels that did not decode: white (and
+        // its layer unused), as a texture that does not load.
+        let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else { return };
+        self.layers[layer].mips = d.mips;
+        self.ready.push((layer, id));
+    }
+
+    /// A texture id for a new layer of `bucket` (pixels to come), drawn as
+    /// `placeholder`'s layer until they are uploaded.
+    fn allocate(&mut self, bucket: usize, size: (u32, u32), placeholder: u32) -> (usize, u32) {
+        let index = self.counts[bucket];
+        self.counts[bucket] += 1;
+        self.layers.push(Layer { bucket, index, mips: Vec::new() });
+        let id = self.map.len() as u32;
+        let shown = self.map.get(placeholder as usize).copied().unwrap_or(texture_id(0, 0));
+        self.map.push(shown);
+        self.sizes.push(size);
+        self.map_version += 1;
+        (self.layers.len() - 1, id)
+    }
+
+    /// A texture id for pixels decoded already (ready to upload).
+    fn add_decoded(&mut self, d: Decoded) -> u32 {
+        let (layer, id) = self.allocate(d.bucket, d.size, MISSING);
+        self.layers[layer].mips = d.mips;
+        self.ready.push((layer, id));
         id
     }
 
-    fn push(&mut self, d: Decoded) -> u32 {
-        let index = self.counts[d.bucket];
-        self.counts[d.bucket] += 1;
-        let id = texture_id(d.bucket, index);
-        self.layers.push(Layer { bucket: d.bucket, index, mips: d.mips });
-        self.sizes.insert(id, d.size);
-        id
+    /// The renderer uploaded `layer` for texture `id`: draw it from now on.
+    pub fn uploaded(&mut self, layer: usize, id: u32) {
+        let l = &self.layers[layer];
+        self.map[id as usize] = texture_id(l.bucket, l.index);
+        self.map_version += 1;
     }
 }
 
-/// Inflate and decode `raw` (None stays None) on every core, in order.
-fn decode_all(raw: Vec<Option<fio_sim::assets::Deferred>>) -> Vec<Option<Decoded>> {
-    fio_par::map_owned(raw, 2, |r| r.and_then(|r| r.finish()).and_then(|b| decode(&b)))
+/// An image's pixel size from its header, without decoding it.
+fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
 }
 
 /// The bucket of a `w` x `h` texture: the power of two nearest its larger
@@ -304,6 +479,10 @@ mod tests {
         let names = ["Dev/256.jpg", "tools/nodraw.jpg", "default.png", "no/such.png", "Dev/256.jpg"];
         let mut a = Textures::new(&root);
         a.preload(names);
+        // Ids and sizes are known at once; the pixels come later.
+        assert_eq!(a.lookup("Dev/256.jpg").unwrap().1, (256, 256));
+        a.wait();
+        assert!(!a.loading());
         let mut b = Textures::new(&root);
         for n in names {
             let (ia, sa) = a.resolve(n);
@@ -314,5 +493,26 @@ mod tests {
         assert_eq!(a.resolve("no/such.png"), (MISSING, crate::mapview::UNLOADED_SIZE));
         assert_eq!(a.resolve("Dev/256.jpg").1, (256, 256));
         assert_eq!(a.layers.len(), b.layers.len());
+    }
+
+    #[test]
+    fn a_texture_draws_white_until_its_layer_is_uploaded() {
+        let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
+        let mut t = Textures::new(&root);
+        t.preload(["Dev/256.jpg"]);
+        let (id, size) = t.lookup("Dev/256.jpg").unwrap();
+        assert_ne!(id, MISSING);
+        assert_eq!(size, (256, 256));
+        assert_eq!(t.map[id as usize], texture_id(0, 0), "white while decoding");
+        t.wait();
+        // The renderer drains `ready`, uploads, then maps the id.
+        let ready = std::mem::take(&mut t.ready);
+        let &(layer, rid) = ready.iter().find(|(_, r)| *r == id).expect("decoded");
+        assert!(!t.layers[layer].mips.is_empty());
+        assert_eq!(t.map[id as usize], texture_id(0, 0), "white until uploaded");
+        let v = t.map_version;
+        t.uploaded(layer, rid);
+        assert_eq!(t.map[id as usize], texture_id(t.layers[layer].bucket, t.layers[layer].index));
+        assert!(t.map_version > v);
     }
 }

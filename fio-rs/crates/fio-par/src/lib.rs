@@ -54,6 +54,23 @@ pub fn map_range<R: Send>(n: usize, min_parallel: usize, f: impl Fn(usize) -> R 
     (0..n).into_par_iter().map(f).collect()
 }
 
+/// Run `f` on the background pool: a second pool, separate from the one
+/// stages use, for work nobody waits on (textures decoding while the editor
+/// runs). Stages called inside `f` run on it too. Foreground stages never
+/// queue behind background work; the OS shares the cores between the two.
+pub fn background<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(cores.saturating_sub(1).max(1))
+            .thread_name(|i| format!("fio-bg-{i}"))
+            .build()
+            .expect("build the background pool")
+    })
+    .install(f)
+}
+
 /// Worker threads stages use from here (the global pool, or the one
 /// [`with_threads`] installed).
 pub fn threads() -> usize {
@@ -108,6 +125,26 @@ mod tests {
         let on_caller = with_threads(4, || map(&[1, 2, 3], 64, |_| std::thread::current().id() == me));
         // `install` runs the closure on a pool thread; inline means that one.
         assert!(on_caller.iter().all(|&same| same == on_caller[0]));
+    }
+
+    #[test]
+    fn background_work_does_not_hold_up_stages() {
+        // A long background job is running; a stage still finishes at once.
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let rx = std::sync::Mutex::new(rx);
+        let job = std::thread::spawn(move || {
+            background(|| {
+                map_range(64, 1, |_| {
+                    let _ = rx.lock().unwrap().recv_timeout(std::time::Duration::from_millis(50));
+                })
+            })
+        });
+        let t = std::time::Instant::now();
+        let out = map_range(10_000, 1, |i| i + 1);
+        assert_eq!(out[9_999], 10_000);
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        drop(tx);
+        job.join().unwrap();
     }
 
     #[test]
