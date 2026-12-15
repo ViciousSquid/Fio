@@ -2,19 +2,28 @@
 //!
 //! Python reference: `engine/physics/rigid.py` -- `_points` (a shape's
 //! contact points), `world_contacts` with `_box_contacts_small` (boxes),
-//! its shaped-brush columns, its terrain, and `_keep_deepest`.
+//! its shaped-brush columns, `curve_contacts` (in `curves.rs`), its
+//! terrain, `_seconds` (`sides=True`), `_face` and `_keep_deepest`.
+//!
+//! Doom 3 (dhewm3) gathers a rigid body's contacts with the world through
+//! `idClip::Contacts` from `idPhysics_RigidBody::EvaluateContacts`: a
+//! `contactInfo_t` (point, normal, depth) per touching feature of its
+//! clip model. Soma's shapes are point sets instead, and a contact is a
+//! point found inside the world: `world_contacts` is that gathering, the
+//! second contacts (`sides`) the extra feature Doom 3's polygon contacts
+//! give at a wall's foot.
 //!
 //! One function serves both of Python's paths (the loop under
 //! `WORLD_VECTOR_FROM` pairs and NumPy above it): they meet the same faces
-//! with the same arithmetic per point-box pair, which is what is written
-//! here. The broad phase is the grid's (`box_pairs`); nothing is all-pairs.
-//! All buffers live in [`WorldContacts`] and are reused call to call.
+//! with the same arithmetic per point-box pair (subtractions only), which
+//! is what is written here. The broad phase is the grid's (`box_pairs`);
+//! nothing is all-pairs. All buffers live in [`WorldContacts`] and are
+//! reused call to call.
 //!
-//! Not ported: curve (patch) surfaces (`curve_contacts`), the second
-//! "side" contact (`sides=True`), and NumPy's vectorised `arctan2` for a
-//! tilted cylinder's rim phase (the platform `atan2` is used; on an AVX-512
-//! machine NumPy's differs from it in the last bit for a few percent of
-//! arguments -- an upright cylinder never reaches it).
+//! Not ported: NumPy's vectorised `arctan2` for a tilted cylinder's rim
+//! phase in [`points`] (the platform `atan2` is used; on an AVX-512 machine
+//! NumPy's differs from it in the last bit for a few percent of arguments
+//! -- an upright cylinder never reaches it).
 
 use super::{Mat3, BOX, CYLINDER};
 use crate::grid::{kind as row_kind, SpatialGrid};
@@ -112,8 +121,9 @@ pub fn points(kind: u8, half: [f64; 3], rotation: &Mat3, up: [f64; 3], out: &mut
     }
 }
 
-/// `_slope_normal` for one column.
-fn slope_normal(top: f64, top_x: f64, top_z: f64, step: f64) -> [f64; 3] {
+/// `_slope_normal` for one column. (`np.linalg.norm(n, axis=1)` of an
+/// `(m, 3)` array sums the squares left to right.)
+pub fn slope_normal(top: f64, top_x: f64, top_z: f64, step: f64) -> [f64; 3] {
     let gx = if top_x.is_finite() {
         (top_x - top) / step
     } else {
@@ -125,8 +135,88 @@ fn slope_normal(top: f64, top_x: f64, top_z: f64, step: f64) -> [f64; 3] {
         0.0
     };
     let n = [-gx, 1.0, -gz];
-    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    let len = norm_rows(n);
     [n[0] / len, n[1] / len, n[2] / len]
+}
+
+/// `np.linalg.norm(v, axis=1)` for one row of an `(m, 3)` array: the
+/// squares summed left to right, then the root.
+#[inline]
+pub fn norm_rows(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// `np.einsum('ij,ij->i', a, b)` (and `'nj,nj->n'`, `'ktj,tj->kt'`,
+/// `'nij,nj->ni'`: every einsum whose summed index is the contiguous last
+/// one) for one row of three: NumPy's kernel adds the products in two
+/// lanes started at `+0.0`, as `((0 + p0) + p2) + (0 + p1)` -- `(p0 + p2) +
+/// p1`, never `-0.0`. Measured on the reference machine against every
+/// other order (`diff/python/emit_rigid_world_fixtures.py` records the
+/// check, `numerics`).
+#[inline]
+pub fn dot_np(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (p0, p1, p2) = (a[0] * b[0], a[1] * b[1], a[2] * b[2]);
+    ((0.0 + p0) + p2) + (0.0 + p1)
+}
+
+/// `np.einsum('nij,nj->ni', R, v)` for one row: `R @ v`, each component
+/// summed as [`dot_np`].
+#[inline]
+pub fn mat_vec_np(m: &Mat3, v: [f64; 3]) -> [f64; 3] {
+    [dot_np(m[0], v), dot_np(m[1], v), dot_np(m[2], v)]
+}
+
+/// `np.einsum('nji,nj->ni', R, v)` for one row, and a Python loop's
+/// `R[0][i]*v[0] + R[1][i]*v[1] + R[2][i]*v[2]`: `R^T v`, summed left to
+/// right (the summed index is not the contiguous one).
+#[inline]
+pub fn mat_t_vec(m: &Mat3, v: [f64; 3]) -> [f64; 3] {
+    [
+        m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2],
+        m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2],
+        m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2],
+    ]
+}
+
+/// One contact waiting for `_keep_deepest`: `(point, depth, normal)`.
+pub type Found = (usize, f64, [f64; 3]);
+
+/// `_keep_deepest(depth, normal, index, d, n)` over `batch` (emptied):
+/// written in order of depth (a stable sort), each where it is deeper than
+/// what its point held before the call. `snapshot` is scratch.
+pub fn keep_deepest(
+    depth: &mut [f64],
+    normal: &mut [[f64; 3]],
+    batch: &mut Vec<Found>,
+    snapshot: &mut Vec<f64>,
+) {
+    if batch.is_empty() {
+        return;
+    }
+    // NumPy's stable argsort puts NaN last; nothing here makes one.
+    batch.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    snapshot.clear();
+    snapshot.extend(batch.iter().map(|&(q, _, _)| depth[q]));
+    for (k, &(q, d, n)) in batch.iter().enumerate() {
+        if d > snapshot[k] {
+            depth[q] = d;
+            normal[q] = n;
+        }
+    }
+    batch.clear();
+}
+
+/// What a world query asks besides the points (`world_contacts`' keyword
+/// arguments).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Query<'a> {
+    /// `sides=True`: also the second contacts (`_seconds`).
+    pub sides: bool,
+    /// Each point's body's centre.
+    pub centres: Option<&'a [[f64; 3]]>,
+    /// Where each point's body's centre was at the start of the step (the
+    /// side of a curve's surface it is on).
+    pub centres_before: Option<&'a [[f64; 3]]>,
 }
 
 /// `world_contacts`' result and its scratch space.
@@ -136,37 +226,55 @@ pub struct WorldContacts {
     pub depth: Vec<f64>,
     /// Per point: the normal out of what it is in.
     pub normal: Vec<[f64; 3]>,
+    /// With `sides`: `_seconds`' `(index, depth, normal)` -- a second
+    /// contact for each point whose first is a floor and which is also in
+    /// a box's side.
+    pub second: Vec<usize>,
+    pub s_depth: Vec<f64>,
+    pub s_normal: Vec<[f64; 3]>,
+    side_depth: Vec<f64>,
+    side_normal: Vec<[f64; 3]>,
     lo: Vec<[f64; 3]>,
     hi: Vec<[f64; 3]>,
-    batch: Vec<(u32, f64, [f64; 3])>,
+    batch: Vec<Found>,
     snapshot: Vec<f64>,
+    pub(crate) curve: super::curves::CurveScratch,
 }
 
-impl WorldContacts {
-    /// `_keep_deepest` over the collected batch: written in order of depth
-    /// (stable), each where it is deeper than what the point had before.
-    fn keep_deepest(&mut self) {
-        if self.batch.is_empty() {
-            return;
+/// `argmin` over six gaps, first of equals; `keep` false counts as `inf`
+/// (`min(range(6), key=lambda i: gaps[i] if entered[i] else inf)`).
+#[inline]
+fn argmin6(v: &[f64; 6], keep: impl Fn(usize) -> bool) -> usize {
+    let at = |i: usize| if keep(i) { v[i] } else { f64::INFINITY };
+    let mut best = 0;
+    for i in 1..6 {
+        if at(i) < at(best) {
+            best = i;
         }
-        self.batch
-            .sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        self.snapshot.clear();
-        self.snapshot.extend_from_slice(&self.depth);
-        for &(q, d, n) in &self.batch {
-            if d > self.snapshot[q as usize] {
-                self.depth[q as usize] = d;
-                self.normal[q as usize] = n;
-            }
-        }
-        self.batch.clear();
     }
+    best
 }
 
-/// `world_contacts(grid, points, before, centres=...)`: for each point, how
-/// deep it is in the world and the normal out. `before` is where each
+/// `_face(gap, gap_before, gap_centre)` for one point: which face of a
+/// world box it is against -- the one it came in through; already in, the
+/// one its body is outside of; else the one it was nearest at the start.
+/// `(inside, depth, face)`.
+pub fn face(gap: &[f64; 6], gap_before: &[f64; 6], gap_centre: Option<&[f64; 6]>) -> (bool, f64, usize) {
+    let face = if gap_before.iter().any(|g| *g < -EDGE) {
+        argmin6(gap, |i| gap_before[i] < -EDGE)
+    } else if let Some(c) = gap_centre.filter(|c| c.iter().any(|g| *g < 0.0)) {
+        argmin6(c, |_| true)
+    } else {
+        argmin6(gap_before, |_| true)
+    };
+    let d = gap[face];
+    (gap.iter().all(|g| *g > -EDGE) && d > 0.0, d, face)
+}
+
+/// `world_contacts(grid, points, before, centres=centres)`: for each point,
+/// how deep it is in the world and the normal out. `before` is where each
 /// point was at the start of the step; `centres`, each point's body's
-/// centre.
+/// centre. (No sides; see [`world_contacts_with`].)
 pub fn world_contacts(
     grid: &SpatialGrid,
     points: &[[f64; 3]],
@@ -174,11 +282,47 @@ pub fn world_contacts(
     centres: Option<&[[f64; 3]]>,
     out: &mut WorldContacts,
 ) {
+    world_contacts_with(
+        grid,
+        points,
+        before,
+        Query {
+            centres,
+            ..Query::default()
+        },
+        out,
+    );
+}
+
+/// `world_contacts(grid, points, before, sides, centres, centres_before)`.
+/// `out.depth` / `out.normal` per point; with `query.sides`, `out.second`,
+/// `out.s_depth`, `out.s_normal` too (else they are left empty).
+pub fn world_contacts_with(
+    grid: &SpatialGrid,
+    points: &[[f64; 3]],
+    before: &[[f64; 3]],
+    query: Query<'_>,
+    out: &mut WorldContacts,
+) {
     let m = points.len();
+    let Query {
+        sides,
+        centres,
+        centres_before,
+    } = query;
     out.depth.clear();
     out.depth.resize(m, 0.0);
     out.normal.clear();
     out.normal.resize(m, [0.0; 3]);
+    out.side_depth.clear();
+    out.side_normal.clear();
+    if sides {
+        out.side_depth.resize(m, 0.0);
+        out.side_normal.resize(m, [0.0; 3]);
+    }
+    out.second.clear();
+    out.s_depth.clear();
+    out.s_normal.clear();
     if m == 0 {
         return;
     }
@@ -192,14 +336,16 @@ pub fn world_contacts(
             .iter()
             .map(|p| [p[0] + eps + 0.0, p[1] + eps + UNDER, p[2] + eps + 0.0]),
     );
-    let (query, row) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
+    let (pair_q, pair_r) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
 
-    // -- boxes (`_box_contacts_small`) --
+    // -- boxes (`_box_contacts_small`; the NumPy path meets the same faces
+    // with the same subtractions) --
     let inf = f64::INFINITY;
-    for (&q, &r) in query.iter().zip(row.iter()) {
+    for (&q, &r) in pair_q.iter().zip(pair_r.iter()) {
+        let q = q as usize;
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
-        let (p, pb) = (points[q as usize], before[q as usize]);
+        let (p, pb) = (points[q], before[q]);
         let reach = [0.0, UNDER, 0.0];
         if !(0..3).all(|k| p[k] > l[k] - EDGE - reach[k] && p[k] < h[k] + EDGE) {
             continue;
@@ -223,7 +369,7 @@ pub fn world_contacts(
             h[1] - pb[1],
             h[2] - pb[2],
         ];
-        let mut gaps_c = centres.map(|c| c[q as usize]).map(|c| {
+        let mut gaps_c = centres.map(|c| c[q]).map(|c| {
             [
                 c[0] - l[0],
                 c[1] - l[1],
@@ -245,42 +391,34 @@ pub fn world_contacts(
         if -UNDER - EDGE < gaps_b[1] && gaps_b[1] <= -EDGE {
             gaps_b[1] = inf; // started just under it
         }
-        let argmin = |v: &[f64; 6], keep: &dyn Fn(usize) -> bool| {
-            let mut best = usize::MAX;
-            for i in 0..6 {
-                if keep(i) && (best == usize::MAX || v[i] < v[best]) {
-                    best = i;
-                }
-            }
-            best
-        };
-        let mut face = if gaps_b.iter().any(|g| *g < -EDGE) {
-            argmin(&gaps, &|i| gaps_b[i] < -EDGE)
-        } else if let Some(c) = gaps_c.filter(|c| c.iter().any(|g| *g < 0.0)) {
-            argmin(&c, &|_| true)
-        } else {
-            argmin(&gaps_b, &|_| true)
-        };
-        let mut d = gaps[face];
-        let mut inside = gaps.iter().all(|g| *g > -EDGE) && d > 0.0;
+        let (mut inside, mut d, mut f) = face(&gaps, &gaps_b, gaps_c.as_ref());
         if 0.0 < gaps[4] && gaps[4] <= SEAM {
-            (face, d, inside) = (4, gaps[4], true);
+            (f, d, inside) = (4, gaps[4], true);
         }
-        // Deepest wins; of equals, the last.
-        if inside && d > 0.0 && d >= out.depth[q as usize] {
-            out.depth[q as usize] = d;
-            out.normal[q as usize] = FACE_NORMALS[face];
+        if !inside {
+            continue;
+        }
+        // Deepest wins; of equals, the last (as `_keep_deepest`).
+        if d > 0.0 && d >= out.depth[q] {
+            out.depth[q] = d;
+            out.normal[q] = FACE_NORMALS[f];
+        }
+        if sides && f % 3 != 1 && d > 0.0 && d >= out.side_depth[q] {
+            out.side_depth[q] = d;
+            out.side_normal[q] = FACE_NORMALS[f];
         }
     }
 
-    // -- shaped brushes: their solid columns --
-    for (&q, &r) in query.iter().zip(row.iter()) {
+    // -- shaped brushes: their solid columns (a curve's mesh is not a row
+    // of this grid: it is met triangle by triangle) --
+    for (&q, &r) in pair_q.iter().zip(pair_r.iter()) {
         if grid.row_kind(r) & row_kind::SHAPED == 0 {
             continue;
         }
+        let q = q as usize;
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
-        let (p, pb) = (points[q as usize], before[q as usize]);
+        let (p, pb) = (points[q], before[q]);
         if !(p[0] > l[0] - EDGE && p[0] < h[0] + EDGE)
             || !(p[1] > l[1] - EDGE - UNDER && p[1] < h[1] + EDGE)
             || !(p[2] > l[2] - EDGE && p[2] < h[2] + EDGE)
@@ -290,7 +428,7 @@ pub fn world_contacts(
         let [x, y, z] = p;
         let step = 2.0;
         let (low, top) = grid.column(r, x, z);
-        let centre_y = centres.map(|c| c[q as usize][1]);
+        let centre_y = centres.map(|c| c[q][1]);
         let mut under = low < y;
         if let Some(cy) = centre_y {
             under |= y > low - SEAM && y < cy;
@@ -325,7 +463,7 @@ pub fn world_contacts(
             floor &= !ceiling;
         }
         let back = [pb[0] - x, 0.0, pb[2] - z];
-        let flat = (back[0] * back[0] + back[1] * back[1] + back[2] * back[2]).sqrt();
+        let flat = norm_rows(back);
         let wall = flat.max(1e-9);
         let (nrm, d) = if ceiling {
             (n_low, d_low)
@@ -341,29 +479,56 @@ pub fn world_contacts(
             out.batch.push((q, d, nrm));
         }
     }
-    out.keep_deepest();
+    keep_deepest(&mut out.depth, &mut out.normal, &mut out.batch, &mut out.snapshot);
+
+    // -- curves --
+    if grid.any_curves() {
+        let (side_depth, side_normal) = if sides {
+            (Some(&mut out.side_depth[..]), Some(&mut out.side_normal[..]))
+        } else {
+            (None, None)
+        };
+        super::curves::curve_contacts(
+            grid,
+            points,
+            before,
+            centres,
+            centres_before,
+            &mut out.depth,
+            &mut out.normal,
+            side_depth,
+            side_normal,
+            &mut out.curve,
+        );
+    }
 
     // -- terrain --
-    out.lo.clear();
-    let xs: Vec<f64> = points.iter().map(|p| p[0]).collect();
-    let zs: Vec<f64> = points.iter().map(|p| p[2]).collect();
-    if let Some(heights) = grid.terrain_heights(&xs, &zs) {
-        for q in 0..m {
-            let ht = heights[q];
-            if !(ht.is_finite() && points[q][1] < ht) {
+    if let Some(terrain) = grid.terrain() {
+        let step = 2.0;
+        let at = |x: f64, z: f64| terrain.height_at(x, z).unwrap_or(f64::NAN);
+        for (q, p) in points.iter().enumerate() {
+            let ht = at(p[0], p[2]);
+            if !(ht.is_finite() && p[1] < ht) {
                 continue;
             }
-            let step = 2.0;
-            let hx = grid
-                .terrain_heights(&[xs[q] + step], &[zs[q]])
-                .map_or(f64::NAN, |v| v[0]);
-            let hz = grid
-                .terrain_heights(&[xs[q]], &[zs[q] + step])
-                .map_or(f64::NAN, |v| v[0]);
-            let n = slope_normal(ht, hx, hz, step);
-            out.batch.push((q as u32, (ht - points[q][1]) * n[1], n));
+            let n = slope_normal(ht, at(p[0] + step, p[2]), at(p[0], p[2] + step), step);
+            out.batch.push((q, (ht - p[1]) * n[1], n));
         }
-        out.keep_deepest();
+        keep_deepest(&mut out.depth, &mut out.normal, &mut out.batch, &mut out.snapshot);
+    }
+    if sides {
+        seconds(out);
+    }
+}
+
+/// `_seconds`: the side contacts of points whose deepest contact is a floor.
+fn seconds(out: &mut WorldContacts) {
+    for q in 0..out.depth.len() {
+        if out.side_depth[q] > 0.0 && out.normal[q][1] > 0.5 && out.depth[q] > 0.0 {
+            out.second.push(q);
+            out.s_depth.push(out.side_depth[q]);
+            out.s_normal.push(out.side_normal[q]);
+        }
     }
 }
 
@@ -371,6 +536,75 @@ pub fn world_contacts(
 mod tests {
     use super::*;
     use crate::rigid::{qmat, SPHERE, UNTURNED};
+
+    /// Only an entered face whose gap is finite... and when every entered
+    /// gap is infinite, Python's `min(range(6), key=...)` answers face 0.
+    #[test]
+    fn face_follows_pythons_argmin() {
+        let inf = f64::INFINITY;
+        // Came in through -x: that face, however deep the others.
+        let (inside, d, f) = face(&[1.0, 5.0, 5.0, 9.0, 0.5, 5.0], &[-1.0, 5.0, 5.0, 9.0, 0.5, 5.0], None);
+        assert_eq!((inside, d, f), (true, 1.0, 0));
+        // Entered only through a face whose gap is now inf: face 0.
+        let (_, d, f) = face(&[3.0, inf, 5.0, 9.0, 0.5, 5.0], &[1.0, -4.0, 5.0, 9.0, 0.5, 5.0], None);
+        assert_eq!((d, f), (3.0, 0));
+        // Not entered, centre outside +z: the centre's nearest face.
+        let (_, _, f) = face(&[3.0; 6], &[3.0; 6], Some(&[2.0, 2.0, 2.0, 2.0, 2.0, -1.0]));
+        assert_eq!(f, 5);
+    }
+
+    #[test]
+    fn keep_deepest_is_stable_and_deeper_than_before() {
+        let mut depth = vec![0.0, 2.0];
+        let mut normal = vec![[0.0; 3]; 2];
+        let mut batch = vec![
+            (0, 1.0, [1.0, 0.0, 0.0]),
+            (0, 1.0, [0.0, 1.0, 0.0]),
+            (1, 1.5, [0.0, 0.0, 1.0]),
+            (0, 0.5, [0.0, 0.0, 1.0]),
+        ];
+        let mut snap = Vec::new();
+        keep_deepest(&mut depth, &mut normal, &mut batch, &mut snap);
+        // Of equals the last; nothing shallower than the point held.
+        assert_eq!((depth[0], normal[0]), (1.0, [0.0, 1.0, 0.0]));
+        assert_eq!((depth[1], normal[1]), (2.0, [0.0; 3]));
+        assert!(batch.is_empty());
+    }
+
+    /// NumPy's einsum never sums to `-0.0`; the order is `(p0 + p2) + p1`.
+    #[test]
+    fn dot_np_order_and_zero() {
+        let d = dot_np([-1.0, 0.0, 0.0], [0.0, 5.0, 0.0]);
+        assert!(d == 0.0 && d.is_sign_positive());
+        let (a, b) = ([1e16, 1.0, -1e16], [1.0, 1.0, 1.0]);
+        assert_eq!(dot_np(a, b), 1.0);
+    }
+
+    /// A point under a flat terrain is as deep as it is under it, pushed
+    /// straight up; a point over it is clear; no second contacts.
+    #[test]
+    fn terrain_contacts() {
+        let mut grid = SpatialGrid::new();
+        grid.set_terrain(Some(std::sync::Arc::new(crate::FlatTerrain {
+            height: 10.0,
+            solid: true,
+        })));
+        let pts = [[0.0, 7.0, 0.0], [5.0, 12.0, 5.0]];
+        let mut out = WorldContacts::default();
+        world_contacts_with(
+            &grid,
+            &pts,
+            &pts,
+            Query {
+                sides: true,
+                ..Query::default()
+            },
+            &mut out,
+        );
+        assert_eq!(out.depth, vec![3.0, 0.0]);
+        assert_eq!(out.normal[0], [0.0, 1.0, 0.0]);
+        assert!(out.second.is_empty());
+    }
 
     /// tests/physics/test_rigid.py: a box is its eight corners, a cylinder
     /// two rims of eight, a sphere fourteen points at its radius.

@@ -306,6 +306,9 @@ pub struct SpatialGrid {
     pub gravity_epoch: u64,
     pub populations: u64,
     terrain: Option<Arc<dyn Terrain>>,
+    /// The solid curves' collision meshes: Python's rows flagged `curves`
+    /// (met triangle by triangle by `rigid::curves`, never by their boxes).
+    curves: Option<Arc<crate::rigid::curves::CurveRows>>,
     // -- change tracking ----------------------------------------------------
     cursor: Option<Cursor>,
     world_epoch: u64,
@@ -798,6 +801,40 @@ impl SpatialGrid {
     pub fn terrain_heights(&self, x: &[f64], z: &[f64]) -> Option<Vec<f64>> {
         self.terrain().map(|t| t.heights(x, z))
     }
+    /// Where `row` stands in Python's numbering of the grid's rows
+    /// (`_CellRows`: the cells walked in key order, x then z, each cell's
+    /// rows in filing order, a row numbered where first met): `(cx, cz,
+    /// position)` of the first cell it is filed in. Ordering rows by it
+    /// orders them as Python's row numbers do (`np.unique` over rows).
+    /// Rows added by `add_static` are numbered after the others in Python;
+    /// this does not know them apart.
+    pub fn cell_order(&self, row: u32) -> (i64, i64, usize) {
+        let filed = match self.mover_of_row.get(&row) {
+            Some(&m) => &self.movers[m].filed,
+            None => &self.bounds[row as usize],
+        };
+        let (cx0, cz0, cx1, cz1) = cell_range(filed[0], filed[2], filed[3], filed[5], self.cell_size);
+        for cx in cx0..=cx1 {
+            for cz in cz0..=cz1 {
+                if let Some(at) = self.index.cell((cx, cz)).iter().position(|&r| r == row) {
+                    return (cx, cz, at);
+                }
+            }
+        }
+        (i64::MAX, i64::MAX, row as usize)
+    }
+    /// The curve rows (`build_curve_collision_brushes`' proxies), or `None`.
+    pub fn set_curves(&mut self, curves: Option<Arc<crate::rigid::curves::CurveRows>>) {
+        self.curves = curves.filter(|c| !c.is_empty());
+    }
+    /// The curve rows, if any (`rows.any_curves`).
+    pub fn curves(&self) -> Option<&crate::rigid::curves::CurveRows> {
+        self.curves.as_deref()
+    }
+    /// `rows.any_curves`.
+    pub fn any_curves(&self) -> bool {
+        self.curves.is_some()
+    }
     /// `gravity_volumes_at(x, z)`: the volumes filed in the point's cell.
     pub fn gravity_volumes_at(&self, x: f64, z: f64) -> Vec<Handle> {
         if self.gravity_index.cells.is_empty() {
@@ -1161,8 +1198,8 @@ impl SpatialGrid {
         if shape.planes.is_empty() {
             return (bottom, top);
         }
-        let planes = world_planes(shape);
-        column_of(&planes, x, z)
+        let k = shape.planes.len();
+        column_iter(shape.planes.iter().map(|p| world_plane(p, shape.frame.as_ref(), k)), x, z)
     }
 
     // ------------------------------------------------------------------
@@ -1489,31 +1526,59 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
 
 /// `_world_planes(brush)`: the shape's planes in world space.
 pub fn world_planes(shape: &Shape) -> Vec<[f64; 4]> {
-    shape
-        .planes
-        .iter()
-        .map(|p| {
-            let (mut n, mut d) = ([p[0], p[1], p[2]], p[3]);
-            if let Some(f) = &shape.frame {
-                // s = A + R^T (w - P): (R n) . w <= d - n . A + (R n) . P
-                d -= n[0] * f.a[0] + n[1] * f.a[1] + n[2] * f.a[2];
-                if let Some(r) = &f.r {
-                    // normal @ turn.T: row vector n times R^T.
-                    n = [
-                        n[0] * r[0] + n[1] * r[1] + n[2] * r[2],
-                        n[0] * r[3] + n[1] * r[4] + n[2] * r[5],
-                        n[0] * r[6] + n[1] * r[7] + n[2] * r[8],
-                    ];
-                }
-                d += n[0] * f.p[0] + n[1] * f.p[1] + n[2] * f.p[2];
-            }
-            [n[0], n[1], n[2], d]
-        })
-        .collect()
+    let k = shape.planes.len();
+    shape.planes.iter().map(|p| world_plane(p, shape.frame.as_ref(), k)).collect()
+}
+
+/// One row of NumPy's `(k, 3) @ (3,)` matmul (OpenBLAS `dgemv`) on the
+/// reference machine: one row (`k == 1`) is `fma(a2, b2, fma(a1, b1,
+/// a0 * b0))`, more are `fma(a2, b2, fma(a0, b0, a1 * b1))` (measured for
+/// k = 1..69; `diff/fixtures/rigid_world` holds the brushes that need it).
+#[inline]
+fn blas_gemv_row(a: [f64; 3], b: [f64; 3], k: usize) -> f64 {
+    if k == 1 {
+        a[2].mul_add(b[2], a[1].mul_add(b[1], a[0] * b[0]))
+    } else {
+        a[2].mul_add(b[2], a[0].mul_add(b[0], a[1] * b[1]))
+    }
+}
+
+/// One entry of NumPy's `(k, 3) @ (3, 3)` matmul (`dgemm`): the other way
+/// round from [`blas_gemv_row`] (one row: `fma(a2, b2, fma(a0, b0,
+/// a1 * b1))`; more: `fma(a2, b2, fma(a1, b1, a0 * b0))`).
+#[inline]
+fn blas_gemm_entry(a: [f64; 3], b: [f64; 3], k: usize) -> f64 {
+    blas_gemv_row(a, b, if k == 1 { 2 } else { 1 })
+}
+
+/// `_world_planes` for plane `p` of a shape of `k` planes: `offset -
+/// normal @ A`, `normal @ R.T`, `offset + normal @ P`, as NumPy's BLAS
+/// rounds them.
+#[inline]
+pub fn world_plane(p: &[f64; 4], frame: Option<&Frame>, k: usize) -> [f64; 4] {
+    let (mut n, mut d) = ([p[0], p[1], p[2]], p[3]);
+    if let Some(f) = frame {
+        // s = A + R^T (w - P): (R n) . w <= d - n . A + (R n) . P
+        d -= blas_gemv_row(n, f.a, k);
+        if let Some(r) = &f.r {
+            n = [
+                blas_gemm_entry(n, [r[0], r[1], r[2]], k),
+                blas_gemm_entry(n, [r[3], r[4], r[5]], k),
+                blas_gemm_entry(n, [r[6], r[7], r[8]], k),
+            ];
+        }
+        d += blas_gemv_row(n, f.p, k);
+    }
+    [n[0], n[1], n[2], d]
 }
 
 /// `_column(planes, x, z)` for one point.
 pub fn column_of(planes: &[[f64; 4]], x: f64, z: f64) -> (f64, f64) {
+    column_iter(planes.iter().copied(), x, z)
+}
+
+/// [`column_of`] over planes as they come.
+fn column_iter(planes: impl Iterator<Item = [f64; 4]>, x: f64, z: f64) -> (f64, f64) {
     let mut top = f64::INFINITY;
     let mut bottom = f64::NEG_INFINITY;
     let mut miss = false;

@@ -28,6 +28,11 @@ pub const ANGULAR_DAMPING: f64 = 0.6;
 pub type Quat = [f64; 4];
 /// Row-major rotation matrix.
 pub mod world;
+pub mod curves;
+pub mod sweep;
+pub mod ledges;
+pub mod edges;
+pub mod tangent;
 
 pub type Mat3 = [[f64; 3]; 3];
 
