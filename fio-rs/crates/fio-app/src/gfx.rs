@@ -602,6 +602,7 @@ pub struct View2DUniform {
 }
 
 /// A view to (re)render this frame into target `slot` (0: 3D; 1..=3: 2D).
+#[derive(Clone, Copy)]
 pub enum ViewJob {
     D3(Camera),
     D2 {
@@ -1961,6 +1962,31 @@ impl Gfx {
         }
         let capture = shot.then(|| self.read_target(0)).flatten();
         (times, capture)
+    }
+
+    /// View target `slot`'s size in pixels.
+    pub(crate) fn view_size(&self, slot: usize) -> [u32; 2] {
+        self.targets[slot].as_ref().map_or([0, 0], |t| t.size)
+    }
+
+    /// Draw `views` into their targets now (never skipped as unchanged)
+    /// and wait for the GPU to finish: milliseconds (the benchmark suite).
+    pub(crate) fn bench_views(&mut self, views: &[ViewJob]) -> f64 {
+        let t0 = std::time::Instant::now();
+        for v in views {
+            let slot = match v {
+                ViewJob::D3(_) => 0,
+                ViewJob::D2 { slot, .. } => *slot,
+            };
+            if let Some(t) = self.targets[slot].as_mut() {
+                t.drawn = None;
+            }
+        }
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.draw_views(&mut enc, views, u64::MAX);
+        self.queue.submit([enc.finish()]);
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        t0.elapsed().as_secs_f64() * 1000.0
     }
 
     /// Read view target `slot` back (RGBA8).

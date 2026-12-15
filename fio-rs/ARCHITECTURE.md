@@ -86,9 +86,13 @@ Dependency direction is strictly downward in the table above; no cycles.
      it is not.
   Where it stands is tracked in STATUS.md; the steps below are the order.
   Done: simulation thread for Play; worker pool; background texture
-  decode with logical texture ids; render thread. Next: the simulation
-  thread owning the World in Edit (editor by commands); geometry, physics
-  and AI stages on the pool.
+  decode with logical texture ids; render thread; on the pool: brush
+  meshes and outlines, model bounds at Play start, texture headers.
+  Next: physics and AI stages on the pool, where a profile shows the
+  load. Deferred: the simulation thread owning the World in Edit (the
+  editor acting by commands). Nothing simulates in Edit, so the editor
+  thread holding the World costs no concurrency today; it becomes worth
+  doing when Edit runs live simulation (or multiplayer's mode needs it).
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per

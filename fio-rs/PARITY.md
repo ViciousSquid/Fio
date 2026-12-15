@@ -34,8 +34,13 @@ Python is deleted only when all of these hold:
    | CPU utilisation | whether cores are actually being exploited (per-core busy time per scenario) |
    | Memory | whether Rust reduces memory overhead (peak and steady RSS) |
 
-   The suite (`fio-rs/bench/`) drives both programs headlessly with the
-   same inputs, repeats each run, and reports medians with spread. Its
+   The suite (`fio-rs/bench/`, built 2026-12-15; `bench/README.md`)
+   drives both programs with the same maps and scripted inputs, each run
+   in a fresh process, and reports medians with spread: `bench/run.py`
+   runs `bench/python_fio.py` and `fio-app --bench-suite` (stepped,
+   comparable), then `tools/audit_play.py --loop` and `fio-app
+   --play-audit` (as shipped: cores and memory), under Classic and
+   HD_High (`--renderers`). Its
    numbers are the release gate; no comparison is quoted before parity
    (the Rust-only profiles in `tick_cost.rs` / `load_cost.rs` are not
    comparisons).

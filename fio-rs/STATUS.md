@@ -28,6 +28,10 @@ including parity evidence against the Python reference.
 
 ## Known deviations from Python (to fix)
 
+* Play's left click fires (`shot_ready` decides in the tick), but no
+  in-world GUI screen takes focus yet, so a click aimed at a screen does
+  not press its button as Python's `gui_focus` path does.
+
 * `fio-logic` dispatcher treats a text target id `"0"` as an id; Python's
   `if target_id:` would fall back to the name only for a *falsy* held value.
 * `fio-format` `int()` emulation treats U+001C–U+001F as whitespace; CPython
@@ -631,6 +635,27 @@ Rust-only profiles (not comparisons with Python), kept as ignored tests:
 * Texture decoding (Office_1970s: 132 textures, 213 MB of mips, ~800 ms
   on 4 cores) is off the UI thread now: see "Textures load in the
   background".
+
+## Comparative benchmark suite (`fio-rs/bench/`) — 2026-12-15
+
+* `bench/run.py` runs Python Fio and Rust Fio on the same maps, each run a
+  fresh process on the same machine, under Classic and HD_High
+  (`--renderers`), and writes `report.md` / `report.json`. Definitions and
+  caveats: `bench/README.md`. It covers map loading, map saving, the editor
+  frame (wall and UI-thread CPU), 2D drawing (three 640x480 views), the
+  Play tick, the render frame (640x360), CPU by thread and memory.
+* Stepped suites (same work every run): `bench/python_fio.py` (through
+  `MainWindow`, logic thread stopped) and `fio-app --bench-suite OUT
+  [--suite-frames N]` (`fio-app/src/bench_suite.rs`). As-shipped audits:
+  `tools/audit_play.py --loop` and `fio-app --play-audit SECONDS
+  --audit-json OUT` (60 Hz paced, per-thread CPU from `/proc`, RSS). The
+  scripted input is `bench_compare._script` (`script_matches_python` test).
+* Smoke-tested on MonsterTest under both renderers: all four runs give
+  results, every result records the renderer it ran with, and
+  `settings.ini` and `maps/` are left unchanged. No comparison is quoted
+  before parity (PARITY.md gate 4).
+* Play's left click now queues a shot (it was only scripted before):
+  checked under Xvfb with a pistol start, three clicks gave three shots.
 
 ## Simulation thread (`fio-sim/src/runner.rs`) — 2026-12-15
 

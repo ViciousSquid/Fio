@@ -24,6 +24,7 @@
 // testing, then goes nowhere unless redirected).
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
+mod bench_suite;
 mod gfx;
 mod play_ui;
 mod qt;
@@ -79,6 +80,13 @@ pub(crate) struct App {
     sim_ticks: u64,
     /// Mouse motion since the last hand-off (the next ticks consume it).
     mouse: (f64, f64),
+    /// A shot to queue with the next ticks.
+    shot: bool,
+    /// The views the last frame drew (the benchmark suite redraws them).
+    last_views: Vec<ViewJob>,
+    /// `--bench-suite` (run at the first frame) and `--play-audit`.
+    suite: Option<bench_suite::SuiteOpts>,
+    audit: Option<bench_suite::Audit>,
     /// What the frame shows of Play while the session is away: health and
     /// tick, and the camera, taken when it was last home.
     pub(crate) hud: Option<(f64, u64)>,
@@ -116,7 +124,7 @@ pub(crate) struct App {
     egui_state: Option<egui_winit::State>,
 }
 
-fn camera_from_eye(e: &Eye) -> Camera {
+pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
     // Eye dir (sin a·cos p, sin p, cos a·cos p) == Camera dir
     // (cos y·cos p, sin p, sin y·cos p) for y = pi/2 - a.
     Camera {
@@ -297,6 +305,9 @@ impl App {
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if run {
             s.add_mouse(dx, dy);
+            if std::mem::take(&mut self.shot) {
+                s.queue_shot();
+            }
         }
         let away = run && self.grabbed;
         if run && !away {
@@ -432,6 +443,12 @@ impl App {
         let Some(window) = self.window.clone() else {
             return;
         };
+        if let Some(o) = self.suite.take() {
+            self.render_home();
+            self.sync_scene();
+            self.run_suite(el, o);
+            return;
+        }
         if let Some((n, w, h)) = self.opts.bench {
             self.render_home();
             self.sync_scene();
@@ -440,6 +457,7 @@ impl App {
             return;
         }
         let now = Instant::now();
+        self.audit_input();
         let elapsed = (now - self.last).as_secs_f64();
         self.last = now;
         self.ui.frame_ms = elapsed * 1000.0;
@@ -509,6 +527,7 @@ impl App {
                 ppp: full.pixels_per_point,
                 capture: last,
             };
+            self.last_views.clone_from(&frame.views);
             self.render.send(g, frame);
             if last {
                 capture = self.render_home();
@@ -538,6 +557,9 @@ impl App {
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
             el.exit();
+            return;
+        }
+        if self.audit_frame(el, now) {
             return;
         }
         let again = self.playing()
@@ -676,6 +698,19 @@ impl ApplicationHandler for App {
                     window.request_redraw();
                 }
             }
+            // Play's fire button (Python's `mousePressEvent` in play): the
+            // shot goes with the next ticks, and the tick decides what it
+            // does: the weapon fires if `shot_ready`; dead or in a cutscene,
+            // the player's input is not read. The input holds at most one
+            // shot, so clicks cannot pile up behind a cooldown. (Python
+            // first hands a click to an in-world screen in focus; the port
+            // has no screen focus yet: STATUS, Known deviations.)
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
+                if play_look =>
+            {
+                self.shot = true;
+                window.request_redraw();
+            }
             WindowEvent::MouseInput { state: ElementState::Released, button: winit::event::MouseButton::Right, .. } => {
                 if self.rmb_look {
                     self.rmb_look = false;
@@ -809,6 +844,11 @@ fn main() {
     let mut bench: Option<u32> = None;
     let mut renderer = None;
     let mut bench_size = (1280u32, 720u32);
+    let mut suite_out: Option<PathBuf> = None;
+    let mut suite_frames = 300u32;
+    let mut audit_seconds: Option<f64> = None;
+    let mut audit_out: Option<PathBuf> = None;
+    let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
     let mut map = root
         .join("maps/Simple_Map_Test.json")
@@ -838,11 +878,23 @@ fn main() {
             "--renderer" => {
                 renderer = Some(fio_app::renderers::normalise(&args.next().expect("--renderer needs a name")))
             }
+            "--bench-suite" => suite_out = Some(PathBuf::from(args.next().expect("--bench-suite needs a path"))),
+            "--suite-frames" => suite_frames = num(args.next(), "--suite-frames") as u32,
+            "--play-audit" => {
+                audit_seconds = Some(
+                    args.next().and_then(|v| v.parse().ok()).expect("--play-audit needs seconds"),
+                )
+            }
+            "--audit-json" => audit_out = Some(PathBuf::from(args.next().expect("--audit-json needs a path"))),
             "--walk" => walk = true,
             "--play" => play = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
+    if audit_seconds.is_some() {
+        play = true;
+    }
+    let load_t = Instant::now();
     let registry = fio_editor::default_registry(Some(&root));
     let mut ed = Editor::open(&map, registry, new_context()).unwrap_or_else(|e| {
         eprintln!("fio-app: {e:?}");
@@ -853,7 +905,9 @@ fn main() {
     scene.sync(&mut ed.world, &ed.selection);
     // Textures decode in the background; a scripted run (--frames, --bench)
     // waits for them so it draws the same frame every time.
-    if max_frames.is_some() || bench.is_some() {
+    let load_s = load_t.elapsed().as_secs_f64();
+    let rss_loaded = bench_suite::mem_mb().0;
+    if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
         }
@@ -906,6 +960,18 @@ fn main() {
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
     // The editor's one look (the same on every platform).
     qt::apply_style(&egui_ctx);
+    let map_path = PathBuf::from(&map);
+    let suite = suite_out.map(|out| bench_suite::SuiteOpts { map: map_path.clone(), out, frames: suite_frames });
+    let audit = audit_seconds.map(|seconds| {
+        bench_suite::Audit::new(bench_suite::AuditOpts {
+            map: map_path.clone(),
+            out: audit_out.clone().unwrap_or_else(|| PathBuf::from("play_audit.json")),
+            seconds,
+            load_s,
+            rss_start,
+            rss_loaded,
+        })
+    });
     let mut app = App {
         ed,
         root,
@@ -915,6 +981,10 @@ fn main() {
         sim: fio_sim::runner::SimThread::new(),
         sim_ticks: 0,
         mouse: (0.0, 0.0),
+        shot: false,
+        last_views: Vec::new(),
+        suite,
+        audit,
         hud: None,
         play_cam: None,
         cam,

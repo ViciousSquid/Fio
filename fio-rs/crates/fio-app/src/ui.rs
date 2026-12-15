@@ -958,6 +958,28 @@ impl App {
         }
     }
 
+    /// What the GPU draws a 2D view with: its camera at `ppp` physical
+    /// pixels a point, and the grid.
+    pub(crate) fn view2d_uniform(&self, kind: ViewKind, v: &View2D, ppp: f32) -> View2DUniform {
+        let grid = self.ed.grid.size;
+        // View2D.draw_grid: no grid when its lines would be under 4px apart.
+        let grid = if self.ed.grid.visible && grid as f64 * v.zoom >= 4.0 {
+            grid as f32
+        } else {
+            0.0
+        };
+        View2DUniform {
+            center: [v.center[0] as f32, v.center[1] as f32],
+            zoom: (v.zoom * ppp as f64) as f32,
+            ysign: if kind.y_up() { -1.0 } else { 1.0 },
+            grid,
+            background: GRID_BG,
+            minor: GRID_MINOR,
+            major: GRID_MAJOR,
+            origin: GRID_ORIGIN,
+        }
+    }
+
     fn view2d(&mut self, ui: &mut egui::Ui, rect: Rect, idx: usize) {
         let kind = ViewKind::ALL[idx];
         let (i1, i2) = kind.axes();
@@ -994,27 +1016,8 @@ impl App {
                 (rect.height() * ppp).round() as u32,
             );
             crate::qt::paint_view(&painter, tex, rect);
-            let grid = self.ed.grid.size;
-            // View2D.draw_grid: no grid when its lines would be under 4px apart.
-            let grid = if self.ed.grid.visible && grid as f64 * v.zoom >= 4.0 {
-                grid as f32
-            } else {
-                0.0
-            };
-            self.ui.jobs.push(ViewJob::D2 {
-                slot: 1 + idx,
-                pool: idx,
-                u: View2DUniform {
-                    center: [v.center[0] as f32, v.center[1] as f32],
-                    zoom: (v.zoom * ppp as f64) as f32,
-                    ysign: if kind.y_up() { -1.0 } else { 1.0 },
-                    grid,
-                    background: GRID_BG,
-                    minor: GRID_MINOR,
-                    major: GRID_MAJOR,
-                    origin: GRID_ORIGIN,
-                },
-            });
+            let u = self.view2d_uniform(kind, &v, ppp);
+            self.ui.jobs.push(ViewJob::D2 { slot: 1 + idx, pool: idx, u });
         }
         match self.ed.gesture() {
             Some(Gesture2D::Draw {
