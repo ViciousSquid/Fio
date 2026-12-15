@@ -693,6 +693,7 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
+ "fio-par",
  "fio-physics",
  "fio-world",
 ]
@@ -810,6 +811,7 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
+ "fio-par",
  "fio-world",
 ]
 

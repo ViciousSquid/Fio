@@ -49,7 +49,7 @@
 //! * Two things sharing one `id` are one object to Python's index and two
 //!   here (objects are identified by store slot).
 
-use std::collections::{HashMap, HashSet};
+use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 
 use fio_geometry::placement;
 use fio_geometry::Solver;
@@ -341,12 +341,12 @@ impl Cells {
             } else {
                 deactivation_radius
             },
-            ids: HashMap::new(),
+            ids: HashMap::default(),
             coords: Vec::new(),
             cell_brushes: Vec::new(),
             cell_things: Vec::new(),
             cell_lights: Vec::new(),
-            active: HashSet::new(),
+            active: HashSet::default(),
             brush_ref: Vec::new(),
             thing_ref: Vec::new(),
             light_ref: Vec::new(),
@@ -354,7 +354,7 @@ impl Cells {
             active_lights: Vec::new(),
             filing: Vec::new(),
             thing_cell: Vec::new(),
-            light_cells: HashMap::new(),
+            light_cells: HashMap::default(),
             brush_handles: Vec::new(),
             thing_handles: Vec::new(),
             persistent: Vec::new(),

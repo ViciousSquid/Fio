@@ -18,7 +18,7 @@
 //! the Big World overhead rectangle (`_view_rect() is None`) and the
 //! F7 debug view (`monster_debug_active` false).
 
-use std::collections::HashMap;
+use fio_world::fasthash::FastMap as HashMap;
 
 use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
@@ -162,7 +162,15 @@ struct Scratch {
 }
 
 /// One nearest-enemy signature entry (`_enemy_runtime_signature`).
-type Signature = Vec<(Handle, bool, bool, Option<String>, [f64; 3])>;
+/// What the nearest-enemy answer depends on, per monster: handle, dead,
+/// hidden, team and position. Teams are codes into `teams` in order of
+/// first appearance, so two signatures are equal exactly when every row's
+/// team string is.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Signature {
+    rows: Vec<(Handle, bool, bool, i32, [f64; 3])>,
+    teams: Vec<String>,
+}
 
 /// The monster AI of one session.
 #[derive(Debug, Default)]
@@ -1634,19 +1642,41 @@ impl MonsterAi {
     }
 
     fn signature(&self, world: &World) -> Signature {
-        self.tick_monsters
-            .iter()
-            .map(|&h| {
+        let mut sig = Signature { rows: Vec::with_capacity(self.tick_monsters.len()), teams: Vec::new() };
+        for &h in &self.tick_monsters {
+            let p = props(world, h);
+            let code = match team(p) {
+                Some(name) => match sig.teams.iter().position(|t| t == name) {
+                    Some(i) => i as i32,
+                    None => {
+                        sig.teams.push(name.to_string());
+                        sig.teams.len() as i32 - 1
+                    }
+                },
+                None => -1,
+            };
+            sig.rows.push((h, truthy(p, "dead"), truthy(p, "hidden"), code, pos64(world, h)));
+        }
+        sig
+    }
+
+    /// `self.signature(world) == *sig`, without building one: every row's
+    /// team string equal to the one its code names is exactly the old
+    /// per-row string comparison.
+    fn signature_matches(&self, world: &World, sig: &Signature) -> bool {
+        sig.rows.len() == self.tick_monsters.len()
+            && self.tick_monsters.iter().zip(&sig.rows).all(|(&h, row)| {
                 let p = props(world, h);
-                (
-                    h,
-                    truthy(p, "dead"),
-                    truthy(p, "hidden"),
-                    team(p).map(String::from),
-                    pos64(world, h),
-                )
+                let team_ok = match team(p) {
+                    None => row.3 == -1,
+                    Some(name) => row.3 >= 0 && sig.teams[row.3 as usize] == name,
+                };
+                row.0 == h
+                    && team_ok
+                    && row.1 == truthy(p, "dead")
+                    && row.2 == truthy(p, "hidden")
+                    && row.4 == pos64(world, h)
             })
-            .collect()
     }
 
     /// `_enemy_batch(max_range, table)`: this tick's nearest enemy for
@@ -1660,7 +1690,7 @@ impl MonsterAi {
             if with_table {
                 return self.enemy_nearest.clone();
             }
-            if Some(self.signature(cx.world)) == self.enemy_signature {
+            if self.enemy_signature.as_ref().is_some_and(|sig| self.signature_matches(cx.world, sig)) {
                 return self.enemy_nearest.clone();
             }
             self.enemy_ready = false;
@@ -1676,7 +1706,7 @@ impl MonsterAi {
             let same_rows = self.table.count == self.tick_monsters.len()
                 && self.table.monsters[..self.table.count] == self.tick_monsters[..];
             if let Some(sig) = &self.enemy_signature {
-                if self.signature(cx.world) != *sig {
+                if !self.signature_matches(cx.world, sig) {
                     refresh_table = true;
                 }
             }
@@ -2026,9 +2056,129 @@ pub(crate) fn side_direction(direction: Vec3, side: i64, flyer: bool) -> Vec3 {
     }
 }
 
+/// Rows at which [`nearest_enemy_rows`] splits its rows across cores. Below
+/// it the whole search is cheaper than handing work to the pool (512 rows,
+/// two teams: ~130k pair distances, ~70 microseconds on one core).
+pub const NEAREST_PARALLEL_MIN_ROWS: usize = 512;
+
+/// Lanes of the vector argmin: eight independent first-minimum searches over
+/// interleaved candidates, merged by (distance, index).
+const LANES: usize = 8;
+
+/// The packed positions of the candidates one search runs over (structure
+/// of arrays, row order) and, for a mixed list, their teams.
+struct Candidates {
+    x: Vec<f32>,
+    y: Vec<f32>,
+    z: Vec<f32>,
+    team: Vec<i32>,
+    row: Vec<u32>,
+}
+
+impl Candidates {
+    fn of(rows: impl Iterator<Item = usize>, p: &[[f32; 3]], team: &[i32], n: usize) -> Self {
+        let mut c = Candidates {
+            x: Vec::with_capacity(n),
+            y: Vec::with_capacity(n),
+            z: Vec::with_capacity(n),
+            team: Vec::with_capacity(n),
+            row: Vec::with_capacity(n),
+        };
+        for r in rows {
+            c.x.push(p[r][0]);
+            c.y.push(p[r][1]);
+            c.z.push(p[r][2]);
+            c.team.push(team[r]);
+            c.row.push(r as u32);
+        }
+        c
+    }
+
+    /// The first candidate at the least float32 squared distance from `me`
+    /// (`argmin`: the earliest on a tie; `d < best`, so NaN and +inf are
+    /// never taken), skipping team `skip` when given. Each lane keeps the
+    /// first minimum of its own candidates; the least (distance, index)
+    /// over the lanes is then the first minimum overall.
+    fn nearest(&self, me: [f32; 3], skip: Option<i32>) -> Option<usize> {
+        match skip {
+            None => self.scan::<false>(me, 0),
+            Some(t) => self.scan::<true>(me, t),
+        }
+    }
+
+    /// The lane loop, over whole chunks of [`LANES`] (no bounds checks, so
+    /// it compiles to vector compares and selects), then the tail.
+    #[inline(always)]
+    fn scan<const MASK: bool>(&self, me: [f32; 3], skip: i32) -> Option<usize> {
+        let mut bd = [f32::INFINITY; LANES];
+        let mut bi = [u32::MAX; LANES];
+        let chunks = self
+            .x
+            .chunks_exact(LANES)
+            .zip(self.y.chunks_exact(LANES))
+            .zip(self.z.chunks_exact(LANES))
+            .zip(self.team.chunks_exact(LANES));
+        let mut base = 0u32;
+        for (((cx, cy), cz), ct) in chunks {
+            let cx: &[f32; LANES] = cx.try_into().unwrap();
+            let cy: &[f32; LANES] = cy.try_into().unwrap();
+            let cz: &[f32; LANES] = cz.try_into().unwrap();
+            let ct: &[i32; LANES] = ct.try_into().unwrap();
+            for l in 0..LANES {
+                let dx = me[0] - cx[l];
+                let dy = me[1] - cy[l];
+                let dz = me[2] - cz[l];
+                let mut d = (dx * dx + dy * dy) + dz * dz;
+                if MASK {
+                    d = if ct[l] == skip { f32::INFINITY } else { d };
+                }
+                let take = d < bd[l];
+                bd[l] = if take { d } else { bd[l] };
+                bi[l] = if take { base + l as u32 } else { bi[l] };
+            }
+            base += LANES as u32;
+        }
+        let whole = base as usize;
+        for i in whole..self.x.len() {
+            if MASK && self.team[i] == skip {
+                continue;
+            }
+            let l = i - whole;
+            let dx = me[0] - self.x[i];
+            let dy = me[1] - self.y[i];
+            let dz = me[2] - self.z[i];
+            let d = (dx * dx + dy * dy) + dz * dz;
+            if d < bd[l] {
+                bd[l] = d;
+                bi[l] = i as u32;
+            }
+        }
+        let mut best: Option<(f32, u32)> = None;
+        for l in 0..LANES {
+            if bi[l] == u32::MAX {
+                continue;
+            }
+            let cand = (bd[l], bi[l]);
+            best = match best {
+                Some(b) if b.0 < cand.0 || (b.0 == cand.0 && b.1 < cand.1) => Some(b),
+                _ => Some(cand),
+            };
+        }
+        best.map(|(_, i)| i as usize)
+    }
+}
+
 /// `_nearest_enemy_rows(pos, team_id, alive, max_range)`: each row's
 /// nearest living enemy row, or -1 (float32 distances; the earliest row on
 /// a tie, as `argmin`).
+///
+/// Every pair distance is the same float32 expression the Python kernel
+/// evaluates, and the first minimum is kept exactly, so the answer does not
+/// depend on how the work is laid out: with few teams each team searches a
+/// packed list of its enemies only; with many, one list with the own team
+/// masked. Rows are split across cores from [`NEAREST_PARALLEL_MIN_ROWS`];
+/// each row's answer is computed alone, so the result is the same on any
+/// number of threads.
 pub fn nearest_enemy_rows(
     pos: &[[f64; 3]],
     team: &[i32],
@@ -2046,45 +2196,126 @@ pub fn nearest_enemy_rows(
         .iter()
         .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
         .collect();
-    // Both kernels (monolithic and by-team) compute the same float32
+    // Both Python kernels (monolithic and by-team) compute the same float32
     // distances and take the first minimum over the same row order, so one
-    // loop answers for either crossover.
+    // answer serves either crossover.
     let _ = (
         NEAREST_MONOLITHIC_SMALL_COUNT,
         NEAREST_MONOLITHIC_MIN_TEAMS,
         NEAREST_MONOLITHIC_TEAM_RATIO,
         NEAREST_MONOLITHIC_MAX_COUNT,
     );
-    for &r in &active {
-        let mut best = f32::INFINITY;
-        let mut best_row = -1i32;
-        let mut first: Option<usize> = None;
-        for &c in &active {
-            if team[c] == team[r] {
-                continue;
+    let mut teams: Vec<i32> = active.iter().map(|&r| team[r]).collect();
+    teams.sort_unstable();
+    teams.dedup();
+    if teams.len() < 2 {
+        return nearest; // nobody has an enemy
+    }
+    let n = active.len();
+    let answer: Vec<i32> = if teams.len() <= LANES {
+        // Few teams: one packed list per team, of its enemies only.
+        let lists: Vec<Candidates> = teams
+            .iter()
+            .map(|&t| Candidates::of(active.iter().copied().filter(|&c| team[c] != t), &p, team, n))
+            .collect();
+        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
+            let k = teams.iter().position(|&t| t == team[r]).unwrap();
+            let list = &lists[k];
+            match list.nearest(p[r], None) {
+                Some(i) if best_within(list, i, p[r], limit) => list.row[i] as i32,
+                _ => -1,
             }
-            if first.is_none() {
-                first = Some(c);
-            }
-            let dx = p[r][0] - p[c][0];
-            let dy = p[r][1] - p[c][1];
-            let dz = p[r][2] - p[c][2];
-            let d = (dx * dx + dy * dy) + dz * dz;
-            if d < best {
-                best = d;
-                best_row = c as i32;
-            }
-        }
-        if first.is_some() && best <= limit {
-            nearest[r] = best_row;
-        }
+        })
+    } else {
+        // Many teams: one list, the own team masked.
+        let list = Candidates::of(active.iter().copied(), &p, team, n);
+        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| match list.nearest(p[r], Some(team[r])) {
+            Some(i) if best_within(&list, i, p[r], limit) => list.row[i] as i32,
+            _ => -1,
+        })
+    };
+    for (k, &r) in active.iter().enumerate() {
+        nearest[r] = answer[k];
     }
     nearest
+}
+
+/// `best <= max_range**2` for the chosen candidate (its distance recomputed
+/// by the same expression).
+fn best_within(list: &Candidates, i: usize, me: [f32; 3], limit: f32) -> bool {
+    let dx = me[0] - list.x[i];
+    let dy = me[1] - list.y[i];
+    let dz = me[2] - list.z[i];
+    (dx * dx + dy * dy) + dz * dz <= limit
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The original loop: every active row against every active row in row
+    /// order, `d < best`.
+    fn reference(pos: &[[f64; 3]], team: &[i32], alive: &[bool], max_range: f64) -> Vec<i32> {
+        let count = pos.len();
+        let mut nearest = vec![-1i32; count];
+        let active: Vec<usize> = (0..count).filter(|&r| alive[r] && team[r] >= 0).collect();
+        let limit = max_range as f32 * max_range as f32;
+        let p: Vec<[f32; 3]> = pos.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+        for &r in &active {
+            let (mut best, mut best_row, mut first) = (f32::INFINITY, -1i32, false);
+            for &c in &active {
+                if team[c] == team[r] {
+                    continue;
+                }
+                first = true;
+                let (dx, dy, dz) = (p[r][0] - p[c][0], p[r][1] - p[c][1], p[r][2] - p[c][2]);
+                let d = (dx * dx + dy * dy) + dz * dz;
+                if d < best {
+                    best = d;
+                    best_row = c as i32;
+                }
+            }
+            if first && best <= limit {
+                nearest[r] = best_row;
+            }
+        }
+        nearest
+    }
+
+    #[test]
+    fn nearest_enemy_matches_the_reference_on_any_layout_and_thread_count() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for case in 0..60 {
+            let n = [0, 1, 2, 7, 8, 9, 31, 64, 300, 700][case % 10];
+            let teams = [1, 2, 3, 5, 8, 9, 40][case % 7] as u64;
+            // Integer positions on a small grid: many exact ties.
+            let pos: Vec<[f64; 3]> = (0..n)
+                .map(|_| {
+                    let mut v = [0.0; 3];
+                    for x in v.iter_mut() {
+                        *x = (next() % 9) as f64 * 16.0;
+                    }
+                    if next() % 97 == 0 {
+                        v[1] = f64::NAN;
+                    }
+                    v
+                })
+                .collect();
+            let team: Vec<i32> = (0..n).map(|_| (next() % (teams + 1)) as i32 - 1).collect();
+            let alive: Vec<bool> = (0..n).map(|_| next() % 7 != 0).collect();
+            let range = [1e9, 64.0, 0.0, f64::INFINITY][case % 4];
+            let want = reference(&pos, &team, &alive, range);
+            assert_eq!(nearest_enemy_rows(&pos, &team, &alive, range), want, "case {case}");
+            let four = fio_par::with_threads(4, || nearest_enemy_rows(&pos, &team, &alive, range));
+            assert_eq!(four, want, "case {case}, 4 threads");
+        }
+    }
 
     #[test]
     fn nearest_enemy_is_the_first_minimum_within_range() {
@@ -2118,5 +2349,34 @@ mod tests {
         assert!(flatten_to_ground(Vec3::new(0.0, 1.0, 0.0)).is_none());
         let f = flatten_to_ground(Vec3::new(3.0, 9.0, 4.0)).unwrap();
         assert_eq!(f, Vec3::new(3.0 / 5.0, 0.0, 4.0 / 5.0));
+    }
+}
+
+#[cfg(test)]
+mod nearest_cost {
+    use super::*;
+
+    /// `cargo test --release -p fio-ai --lib nearest_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn nearest_kernel_cost() {
+        for &n in &[256usize, 512, 1024, 4096] {
+            let pos: Vec<[f64; 3]> = (0..n).map(|i| [(i % 37) as f64 * 40.0, 160.0, (i / 37) as f64 * 40.0]).collect();
+            let team: Vec<i32> = (0..n).map(|i| (i % 2) as i32).collect();
+            let alive = vec![true; n];
+            let time = |threads: usize| {
+                fio_par::with_threads(threads, || {
+                    let mut best = f64::INFINITY;
+                    for _ in 0..30 {
+                        let t = std::time::Instant::now();
+                        std::hint::black_box(nearest_enemy_rows(&pos, &team, &alive, 1e9));
+                        best = best.min(t.elapsed().as_secs_f64() * 1e3);
+                    }
+                    best
+                })
+            };
+            let (one, four) = (time(1), time(4));
+            println!("{n:6} rows  1 thread {one:8.3} ms  4 threads {four:8.3} ms  {:.2}x", one / four);
+        }
     }
 }

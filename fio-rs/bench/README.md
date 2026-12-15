@@ -38,6 +38,10 @@ Results go to `fio-rs/bench/results/` (git-ignored):
 Options:
 
 - `--maps` takes file names in `maps/`.
+- `--arenas 4x12 8x64 8x128` also runs the monster arenas from
+  `fio-rs/diff/maps/` (teams x monsters per team, fighting to the last; copied
+  into `maps/` for the run and removed after). Add `--maps` with no names to
+  run only the arenas.
 - `--renderers Classic HD_High` runs each map under each renderer (default:
   Classic). Both engines read the renderer from `settings.ini` (set for each
   run, then restored); Rust also gets `--renderer`. Every result records the

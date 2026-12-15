@@ -51,6 +51,27 @@ SUITE_ROWS = [
 ]
 
 
+ARENAS = os.path.join(ROOT, "fio-rs", "diff", "maps")
+
+
+def place_arena(size):
+    """Copy diff/maps/Monster_Arena_<size>.json (teams x monsters per team,
+    written by diff/python/make_monster_arena.py) into maps/ for the run:
+    a sealed room where the teams fight to the last, the player walled off.
+    Returns the file name in maps/."""
+    src = os.path.join(ARENAS, "Monster_Arena_%s.json" % size)
+    if not os.path.isfile(src):
+        have = sorted(n[len("Monster_Arena_"):-5] for n in os.listdir(ARENAS) if n.startswith("Monster_Arena_"))
+        sys.exit("run.py: no arena %s (have %s)" % (size, ", ".join(have)))
+    name = "_bench_arena_%s.json" % size
+    path = os.path.join(ROOT, "maps", name)
+    if os.path.exists(path):
+        sys.exit("run.py: %s exists; remove it first" % os.path.relpath(path, ROOT))
+    with open(src, "rb") as f, open(path, "wb") as g:
+        g.write(f.read())
+    return name
+
+
 def run(cmd, timeout, env=None, log=None, quiet=False):
     """Run *cmd*, its output shown as it comes (indented) and kept in *log*.
     Raises RuntimeError on a non-zero exit or after *timeout* seconds."""
@@ -214,6 +235,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--maps", nargs="*", default=DEFAULT_MAPS,
                     help="map file names in maps/")
+    ap.add_argument("--arenas", nargs="*", default=[],
+                    help="also run monster arenas, e.g. 4x12 8x64 8x128 (teams x "
+                         "monsters per team, fighting; copied to maps/ for the run, "
+                         "then removed)")
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--seconds", type=float, default=12.0)
     ap.add_argument("--out", default=os.path.join(HERE, "results"))
@@ -236,6 +261,10 @@ def main():
         sys.exit("run.py: not in maps/: %s" % ", ".join(missing))
     os.makedirs(args.out, exist_ok=True)
     before = snapshot()
+    crowds = []
+    for size in args.arenas:
+        crowds.append(place_arena(size))
+    args.maps = list(args.maps) + crowds
     env = dict(os.environ)
     env.setdefault("PYOPENGL_ERROR_CHECKING", "0")
     py = sys.executable
@@ -280,6 +309,11 @@ def main():
                     print("  failed: %s" % str(e).splitlines()[0], flush=True)
             report["maps"]["%s [%s]" % (name, renderer)] = entry
     finally:
+        for name in crowds:
+            try:
+                os.remove(os.path.join(ROOT, "maps", name))
+            except OSError:
+                pass
         after = snapshot()
         changed = [p for p in before if after.get(p) != before[p]]
         for p in changed:

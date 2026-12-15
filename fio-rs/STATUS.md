@@ -526,6 +526,65 @@ without embedding a developer machine's absolute checkout path.
 * Loading (textures, brushes, sprites) uses it; `fio_app::par` (threads
   spawned per call) is gone.
 
+## Monster AI on the cores (`fio-ai`, `fio-sim`) — 2026-12-15
+
+Shipped maps have at most a handful of monsters (AI step ≤ 0.008 ms), so
+every parallel path is gated by size and runs inline below it. The work is
+proven on crowds: `fio-diff/tests/ai_crowd.rs` builds MonsterTest with n
+monsters on two teams.
+
+* **Nearest enemy** (`nearest_enemy_rows`, O(n²), 71% of an AI step at
+  1,024 monsters): packed per-team enemy lists (or one list with the own
+  team masked, past 8 teams), searched in 8 lanes that each keep their own
+  first minimum, merged by (distance, row): exactly the Python argmin,
+  ties and NaN included. Rows split across cores from 512. Kernel alone,
+  this container: 1,024 rows 0.71 → 0.27 ms on one core, 0.15 ms on four;
+  4,096 rows 20.3 → 4.4 ms on one core, 1.3 ms on four.
+* **Write log of the AI** (`Monsters::log_writes`): one positional pass
+  when a record's keys kept their order, position-hinted lookups when
+  `is_shooting` came and went, unchanged values moved rather than copied
+  into the shadow. The comparison runs across cores from 512 monsters; the
+  log is written in monster order.
+* **Hashing**: the AI's maps, the collision grid, the cell index and
+  streaming use Fx instead of SipHash (iteration order never reached a
+  result: it was random per run before).
+* **Table and signature**: `MonsterTable::gather` reads each record in one
+  pass (ten `get`s each scanned it); the nearest-enemy cache signature keeps
+  team codes, not a String per monster, and is compared in place.
+* **Ground rays** (`raycast_down_batch`): one ray per query, split across
+  cores from 512.
+* Proof: `nearest_enemy_matches_the_reference_on_any_layout_and_thread_count`
+  (60 random layouts with ties, NaN, 1–40 teams; 1 and 4 threads against
+  the original loop); `crowd_is_the_same_on_any_number_of_threads` (200
+  monsters, 120 ticks, positions as bits); `record_against_logs_what_the_general_path_logs`
+  (4,800 random record pairs); every `trace_play.py` map still bit-identical.
+* Not parallel yet: the per-monster movement pass (`update_dense`'s chase
+  and step), which writes the world in row order as Python does.
+
+### Monster arenas: teams fighting to the last
+
+`diff/python/make_monster_arena.py` writes `diff/maps/Monster_Arena_TxN.json`:
+a sealed room with T teams of N monsters each (4x12, 4x64, 8x64, 8x128),
+standing in blocks around a ring, all awake, every one in sight of every
+other. The player is walled off in a side box, so only the teams fight.
+
+* `tests/monster_arena.rs` `teams_fight_until_one_is_left` (4x12): every
+  team takes damage, the living count only falls, one team is left by 21 s
+  (yellow), and the player is never touched.
+  `a_big_battle_is_the_same_on_any_number_of_threads` (8x64, 600 ticks):
+  per-second team totals, every monster record and every position (as bits)
+  are equal on 1 and 4 threads.
+* Against Python: fixtures from `emit_trace_fixtures.py` for 4x12 (the whole
+  battle, 1,320 ticks) and 4x64 (600 ticks) are bit-identical in every trace
+  component, ratcheted in `trace_parity.json`.
+* `bench/run.py --arenas 4x12 8x64 8x128` runs the suite on them (copied into
+  `maps/` for the run, then removed). This container, Classic, 120 frames,
+  median Play tick: 48 monsters Python 1.51 ms / Rust 0.079 ms (19x); 512
+  monsters 4.6 / 0.74 ms (6.2x); 1,024 monsters 9.31 / 1.61 ms (5.8x).
+  Map loading is 20–30x faster, peak memory 1.56x lower. The lead narrows
+  with the crowd because Python's AI step is numpy-vectorised and Rust's
+  per-monster movement pass is still serial: that pass is the next target.
+
 ## Render thread (`fio-app/src/render_thread.rs`) — 2026-12-15
 
 * Frames are recorded, submitted and presented on `fio-render`. The `Gfx`

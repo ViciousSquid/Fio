@@ -3,7 +3,7 @@
 //! There is exactly one definition of "which cell is this in", and every
 //! spatial consumer (collision grid, Big World streaming, culling) uses it.
 
-use std::collections::{HashMap, HashSet};
+use crate::fasthash::{FastMap as HashMap, FastSet as HashSet};
 
 /// Cell edge length in world units.
 pub const CELL_SIZE: f64 = 512.0;
@@ -86,7 +86,7 @@ pub fn cell_distance_sq(cx: i64, cz: i64, px: f64, pz: f64, cell_size: f64) -> f
 /// (`engine.spatial.cells_within`). Never panics: a NaN/negative radius or a
 /// non-finite centre reaches nothing; an infinite radius reaches everything.
 pub fn cells_within<V>(cells: &HashMap<Cell, V>, px: f64, pz: f64, radius: f64, cell_size: f64) -> HashSet<Cell> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     if cells.is_empty() || radius.is_nan() || radius < 0.0 || !px.is_finite() || !pz.is_finite() {
         return out;
     }
@@ -131,7 +131,7 @@ impl<T: Copy + PartialEq> Default for CellIndex<T> {
 
 impl<T: Copy + PartialEq> CellIndex<T> {
     pub fn new(cell_size: f64) -> Self {
-        Self { cell_size, cells: HashMap::new() }
+        Self { cell_size, cells: HashMap::default() }
     }
     pub fn clear(&mut self) {
         self.cells.clear();

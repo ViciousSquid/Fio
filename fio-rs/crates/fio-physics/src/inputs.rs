@@ -3,7 +3,7 @@
 //! (`brush_placement`'s runtime sources, the session's terrain object);
 //! here they are explicit inputs, implemented by the simulation crate.
 
-use std::collections::HashMap;
+use fio_world::fasthash::FastMap as HashMap;
 
 use fio_geometry::placement::Runtime;
 use fio_world::Handle;

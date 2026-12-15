@@ -44,7 +44,7 @@
 //! proxies (`_collision_mode == 'mesh'`) and physics-ball proxies are
 //! entity runtime objects, not world brushes, and are not filed.
 
-use std::collections::{HashMap, HashSet};
+use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 
 use fio_geometry::brush::{local_convex, Solver};
@@ -268,6 +268,9 @@ impl Default for GridOptions {
         GridOptions { cell_size: CELL_SIZE, physics_bodies: false }
     }
 }
+
+/// Rays from which [`SpatialGrid::raycast_down_batch`] splits across cores.
+pub const RAY_BATCH_PARALLEL_MIN: usize = 512;
 
 #[derive(Default)]
 pub struct SpatialGrid {
@@ -505,7 +508,7 @@ impl SpatialGrid {
             return false;
         }
         let cs = self.cell_size;
-        let mut touched: HashSet<Cell> = HashSet::new();
+        let mut touched: HashSet<Cell> = HashSet::default();
         for (h, rec) in recs {
             if classify::authored_hidden(rec) || rec.get("is_fog").is_some_and(Value::truthy) || rec.get("_physics_body").is_some_and(Value::truthy) {
                 continue;
@@ -571,7 +574,7 @@ impl SpatialGrid {
         self.los_static_rows.clear();
         self.movers_by_cell.clear();
         self.any_doors = false;
-        let mut seen: HashSet<u32> = HashSet::new();
+        let mut seen: HashSet<u32> = HashSet::default();
         let mut coords: Vec<Cell> = self.index.cells.keys().copied().collect();
         coords.sort_unstable();
         for coord in coords {
@@ -834,7 +837,7 @@ impl SpatialGrid {
             seen = out.iter().copied().collect();
         } else {
             out = Vec::new();
-            seen = HashSet::new();
+            seen = HashSet::default();
             for x in min_x..=max_x {
                 for z in min_z..=max_z {
                     for &row in self.index.cell((x, z)) {
@@ -867,7 +870,7 @@ impl SpatialGrid {
             return self.index.cell((min_cx, min_cz)).to_vec();
         }
         let mut out = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for cx in min_cx..=max_cx {
             for cz in min_cz..=max_cz {
                 for &row in self.index.cell((cx, cz)) {
@@ -917,7 +920,7 @@ impl SpatialGrid {
             }
             return self.off_range.iter().any(|&row| self.box_hits(row, &m));
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for cx in min_cx..=max_cx {
             for cz in min_cz..=max_cz {
                 for &row in self.index.cell((cx, cz)) {
@@ -1014,28 +1017,35 @@ impl SpatialGrid {
 
     /// `raycast_down_batch`: NaN where nothing is below.
     pub fn raycast_down_batch(&self, x: &[f64], z: &[f64], start_y: &[f64], passes: u32) -> Vec<f64> {
-        let cs = self.cell_size;
-        let mut out = vec![f64::NEG_INFINITY; x.len()];
-        for i in 0..x.len() {
+        // Each ray is answered alone (the highest top under it), so large
+        // batches split across cores with the same answers.
+        fio_par::map_range(x.len(), RAY_BATCH_PARALLEL_MIN, |i| {
             let sy = if start_y.len() == 1 { start_y[0] } else { start_y[i] };
-            let (fx, fz) = ((x[i] / cs).floor(), (z[i] / cs).floor());
-            let filed: &[u32] = if fx.is_finite() && fz.is_finite() { self.index.cell((fx as i64, fz as i64)) } else { &[] };
-            for &row in filed.iter().chain(self.off_range.iter()) {
-                if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
-                    continue;
-                }
-                let b = &self.bounds[row as usize];
-                if b[0] <= x[i] && x[i] <= b[3] && b[2] <= z[i] && z[i] <= b[5] && b[4] <= sy && b[4] > out[i] {
-                    out[i] = b[4];
-                }
+            self.raycast_down_one(x[i], z[i], sy, passes)
+        })
+    }
+
+    /// One ray of [`SpatialGrid::raycast_down_batch`].
+    #[inline]
+    fn raycast_down_one(&self, x: f64, z: f64, sy: f64, passes: u32) -> f64 {
+        let cs = self.cell_size;
+        let mut out = f64::NEG_INFINITY;
+        let (fx, fz) = ((x / cs).floor(), (z / cs).floor());
+        let filed: &[u32] = if fx.is_finite() && fz.is_finite() { self.index.cell((fx as i64, fz as i64)) } else { &[] };
+        for &row in filed.iter().chain(self.off_range.iter()) {
+            if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
+                continue;
+            }
+            let b = &self.bounds[row as usize];
+            if b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5] && b[4] <= sy && b[4] > out {
+                out = b[4];
             }
         }
-        for v in &mut out {
-            if *v == f64::NEG_INFINITY {
-                *v = f64::NAN;
-            }
+        if out == f64::NEG_INFINITY {
+            f64::NAN
+        } else {
+            out
         }
-        out
     }
 
     fn pairs_filed(&self, cx: f64, cz: f64, q: u32, query: &mut Vec<u32>, rows: &mut Vec<u32>) {
@@ -1219,7 +1229,7 @@ impl SpatialGrid {
         let len = rd(ray_len);
         let coords = self.cells_along_ray(o, d, len);
         let limit = len - 0.1;
-        let mut seen: HashSet<u32> = HashSet::new();
+        let mut seen: HashSet<u32> = HashSet::default();
         for coord in &coords {
             if let Some(cell) = self.los.get(coord) {
                 for &row in &cell.statics {
@@ -1229,7 +1239,7 @@ impl SpatialGrid {
                 }
             }
         }
-        let mut seen: HashSet<u32> = HashSet::new();
+        let mut seen: HashSet<u32> = HashSet::default();
         for coord in &coords {
             if let Some(cell) = self.los.get(coord) {
                 for &row in &cell.moving {
@@ -1242,7 +1252,7 @@ impl SpatialGrid {
                 }
             }
         }
-        let mut seen: HashSet<u32> = HashSet::new();
+        let mut seen: HashSet<u32> = HashSet::default();
         for &row in &self.off_range {
             if !doors && self.kinds[row as usize] & kind::DOOR != 0 {
                 continue;
@@ -1274,7 +1284,7 @@ impl SpatialGrid {
             .filter(|b| b[0] <= o[0] + reach && b[3] >= o[0] - reach && b[2] <= o[2] + reach && b[5] >= o[2] - reach)
             .collect();
         let mut moving: Vec<u32> = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut coords: Vec<&Cell> = self.los.keys().collect();
         coords.sort_unstable();
         for c in coords {
@@ -1340,7 +1350,7 @@ impl SpatialGrid {
         let (x0, x1) = (floor_i(lo_x / cs), floor_i(hi_x / cs));
         let (z0, z1) = (floor_i(lo_z / cs), floor_i(hi_z / cs));
         let mut found = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for cx in x0..=x1 {
             for cz in z0..=z1 {
                 if let Some(cell) = self.los.get(&(cx, cz)) {

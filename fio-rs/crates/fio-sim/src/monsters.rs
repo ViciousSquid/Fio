@@ -47,7 +47,7 @@ use crate::cutscene::CutsceneRuntime;
 use crate::gameplay::Gameplay;
 use crate::index::EntityIndex;
 use crate::io_host::Parts;
-use crate::writes::WriteLog;
+use crate::writes::{diff_records, WriteLog};
 
 /// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
 /// Python's `random` before Play. A game seeds [`Monsters::rng`] itself.
@@ -408,16 +408,39 @@ impl Monsters {
         out
     }
 
-    /// Record what the AI changed since the last step.
+    /// Record what the AI changed since the last step. Comparing each
+    /// monster's record with its shadow is read-only and independent, so it
+    /// runs across cores from [`LOG_PARALLEL_MIN`] monsters; the changes are
+    /// then logged in monster order (exactly as one pass would), and the
+    /// shadows brought up to date, again in parallel.
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
-        for (i, &h) in self.handles.iter().enumerate() {
-            let Some(r) = world.things.row(h) else {
-                continue;
-            };
-            if world.things.props[r] != self.shadow[i] {
-                log.record_direct(world, ObjectRef::Thing(h), &self.shadow[i], false);
-                sync_map(&mut self.shadow[i], &world.things.props[r]);
+        let rows: Vec<Option<usize>> = self.handles.iter().map(|&h| world.things.row(h)).collect();
+        let changed: Vec<bool> = {
+            let (props, shadow) = (&world.things.props, &self.shadow);
+            let diffs = fio_par::map_range(rows.len(), LOG_PARALLEL_MIN, |i| {
+                rows[i].and_then(|r| diff_records(&shadow[i], &props[r]))
+            });
+            let mut changed = vec![false; rows.len()];
+            for (i, d) in diffs.iter().enumerate() {
+                if let Some(changes) = d {
+                    log.record_changes(ObjectRef::Thing(self.handles[i]), &shadow[i], changes, false);
+                    changed[i] = true;
+                }
             }
+            changed
+        };
+        {
+            let props = &world.things.props;
+            fio_par::for_each_mut(&mut self.shadow, LOG_PARALLEL_MIN, |i, shadow| {
+                if changed[i] {
+                    if let Some(r) = rows[i] {
+                        sync_shadow(shadow, &props[r]);
+                    }
+                }
+            });
+        }
+        for (i, &h) in self.handles.iter().enumerate() {
+            let Some(r) = rows[i] else { continue };
             let at = world.things.pos[r];
             let was = self.shadow_pos[i];
             if at != was {
@@ -430,26 +453,32 @@ impl Monsters {
     }
 }
 
-/// Make `shadow` equal `now`, touching only what differs.
-fn sync_map(shadow: &mut Map, now: &Map) {
-    if shadow.keys().any(|k| !now.contains_key(k)) {
-        shadow.retain(|k, _| now.contains_key(k));
-    }
-    for (k, v) in now.iter() {
-        match shadow.get_mut(k) {
-            Some(slot) => {
-                if slot != v {
-                    *slot = v.clone();
-                }
-            }
-            None => {
-                shadow.insert(k.clone(), v.clone());
+/// Monsters from which [`Monsters::log_writes`] compares records on all
+/// cores.
+const LOG_PARALLEL_MIN: usize = 512;
+
+/// Make `shadow` equal `now`: values that did not change move across
+/// (no copy), the rest are copied.
+fn sync_shadow(shadow: &mut Map, now: &Map) {
+    let ne = now.entries();
+    if shadow.same_keys(now) {
+        for (j, (_, a)) in ne.iter().enumerate() {
+            if shadow.entries()[j].1 != *a {
+                *shadow.value_at_mut(j) = a.clone();
             }
         }
+        return;
     }
-    if shadow != now {
-        *shadow = now.clone(); // same entries in another order
+    let old = std::mem::take(shadow);
+    let mut moved = old.into_entries();
+    let mut fresh = Vec::with_capacity(ne.len());
+    for (j, (k, a)) in ne.iter().enumerate() {
+        match fio_json::find_hinted(&moved, k, j) {
+            Some(i) if moved[i].1 == *a => fresh.push((k.clone(), std::mem::replace(&mut moved[i].1, Value::Null))),
+            _ => fresh.push((k.clone(), a.clone())),
+        }
     }
+    *shadow = Map::from_unique_entries(fresh);
 }
 
 #[cfg(test)]
@@ -482,14 +511,22 @@ mod tests {
     }
 
     #[test]
-    fn sync_map_tracks_sets_and_removes() {
+    fn sync_shadow_tracks_sets_moves_and_removes() {
         let mut shadow = Map::new();
         shadow.insert("a", Value::Int(1));
         shadow.insert("gone", Value::Bool(true));
+        shadow.insert("is_shooting", Value::Bool(true));
+        shadow.insert("name", Value::Str("m".into()));
         let mut now = Map::new();
         now.insert("a", Value::Int(2));
+        now.insert("name", Value::Str("m".into()));
         now.insert("new", Value::Float(0.5));
-        sync_map(&mut shadow, &now);
+        now.insert("is_shooting", Value::Bool(true));
+        sync_shadow(&mut shadow, &now);
+        assert_eq!(shadow, now);
+        // Same keys, same order: values only.
+        now.insert("a", Value::Int(3));
+        sync_shadow(&mut shadow, &now);
         assert_eq!(shadow, now);
     }
 }

@@ -12,13 +12,13 @@
 //! [`MonsterTable::CROSSFIRE_NUMPY_MIN`] rows and the NumPy row query
 //! above, with the scalar walk's fall-backs to the NumPy arithmetic).
 
-use std::collections::HashMap;
+use fio_world::fasthash::FastMap as HashMap;
 
 use fio_json::Value;
 use fio_world::{Handle, World};
 
 use crate::constants::{monster_mass, MONSTER_BODY_RISE};
-use crate::props::{get_f64_or, monster_type, team, truthy, truthy_or};
+use crate::props::{py_float, truthy};
 
 pub const MODE_SKIPPED: u8 = 0;
 pub const MODE_DEAD: u8 = 1;
@@ -147,27 +147,52 @@ impl MonsterTable {
         if n == 0 {
             return;
         }
-        let mut codes: HashMap<String, i32> = HashMap::new();
+        // Team codes in order of first appearance; a handful of teams, so a
+        // scan beats hashing (and allocates only a new team's name).
         let mut names: Vec<String> = Vec::new();
         for row in 0..n {
             let Some(r) = world.things.row(self.monsters[row]) else { continue };
             let p = &world.things.props[r];
             self.pos[row] = world.things.pos[r].to_array();
-            self.hidden[row] = truthy(p, "hidden");
-            self.disabled[row] = truthy(p, "disabled");
-            self.dead[row] = truthy(p, "dead");
-            self.awake[row] = truthy(p, "awake");
-            self.triggered[row] = truthy(p, "triggered");
-            self.wake_on_sight[row] = truthy_or(p, "wake_on_sight", true);
-            self.can_hear[row] = truthy(p, "can_hear");
-            self.flying[row] = monster_type(p) == "flying";
-            self.sprite_height[row] = get_f64_or(p, "sprite_height", 128.0);
-            self.team[row] = match team(p) {
-                Some(name) => *codes.entry(name.to_string()).or_insert_with(|| {
-                    names.push(name.to_string());
-                    names.len() as i32 - 1
-                }),
-                None => -1,
+            // One pass over the record: each key is matched once (keys are
+            // unique), where a `get` per field would scan the record ten
+            // times. Absent keys keep the `get` defaults.
+            let mut f = Fields::default();
+            for (k, v) in p.entries() {
+                match k.as_str() {
+                    "hidden" => f.hidden = Some(v),
+                    "disabled" => f.disabled = Some(v),
+                    "dead" => f.dead = Some(v),
+                    "awake" => f.awake = Some(v),
+                    "triggered" => f.triggered = Some(v),
+                    "wake_on_sight" => f.wake_on_sight = Some(v),
+                    "can_hear" => f.can_hear = Some(v),
+                    "monster_type" => f.monster_type = Some(v),
+                    "sprite_height" => f.sprite_height = Some(v),
+                    "team" => f.team = Some(v),
+                    _ => {}
+                }
+            }
+            let t = |v: Option<&Value>| v.is_some_and(Value::truthy);
+            self.hidden[row] = t(f.hidden);
+            self.disabled[row] = t(f.disabled);
+            self.dead[row] = t(f.dead);
+            self.awake[row] = t(f.awake);
+            self.triggered[row] = t(f.triggered);
+            self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
+            self.can_hear[row] = t(f.can_hear);
+            // `monster_type(p) == "flying"`.
+            self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
+            self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
+            self.team[row] = match f.team {
+                Some(Value::Str(name)) if !name.is_empty() => match names.iter().position(|x| **x == **name) {
+                    Some(i) => i as i32,
+                    None => {
+                        names.push(name.to_string());
+                        names.len() as i32 - 1
+                    }
+                },
+                _ => -1,
             };
         }
         self.team_names = names;
@@ -433,4 +458,19 @@ impl PartialEq for TableRow {
             && self.ray_cast == o.ray_cast
             && self.fired == o.fired
     }
+}
+
+/// The fields `gather` reads from a monster's record, found in one pass.
+#[derive(Default)]
+struct Fields<'a> {
+    hidden: Option<&'a Value>,
+    disabled: Option<&'a Value>,
+    dead: Option<&'a Value>,
+    awake: Option<&'a Value>,
+    triggered: Option<&'a Value>,
+    wake_on_sight: Option<&'a Value>,
+    can_hear: Option<&'a Value>,
+    monster_type: Option<&'a Value>,
+    sprite_height: Option<&'a Value>,
+    team: Option<&'a Value>,
 }

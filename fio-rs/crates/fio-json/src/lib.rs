@@ -51,6 +51,16 @@ impl Default for Value {
     }
 }
 
+/// `key`'s position in `entries`, trying `hint` and its neighbours first.
+pub fn find_hinted(entries: &[(Key, Value)], key: &Key, hint: usize) -> Option<usize> {
+    for i in [hint, hint.wrapping_add(1), hint.wrapping_sub(1)] {
+        if i < entries.len() && entries[i].0 == *key {
+            return Some(i);
+        }
+    }
+    entries.iter().position(|(k, _)| k == key)
+}
+
 /// An insertion-ordered JSON object.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
@@ -101,6 +111,30 @@ impl Map {
     pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&Key, &mut Value)> {
         self.entries.iter_mut().map(|(k, v)| (&*k, v))
     }
+    /// The entries in order, for positional comparison of two maps.
+    pub fn entries(&self) -> &[(Key, Value)] {
+        &self.entries
+    }
+    /// The value at position `i` (the key stays).
+    pub fn value_at_mut(&mut self, i: usize) -> &mut Value {
+        &mut self.entries[i].1
+    }
+    /// The position of `key`, looking at `hint` and its neighbours first
+    /// (two records of one object keep most keys near the same place).
+    pub fn find_hinted(&self, key: &Key, hint: usize) -> Option<usize> {
+        find_hinted(&self.entries, key, hint)
+    }
+    /// A map of `entries` whose keys are already unique (not checked).
+    pub fn from_unique_entries(entries: Vec<(Key, Value)>) -> Map {
+        debug_assert!(entries.iter().enumerate().all(|(i, (k, _))| entries[..i].iter().all(|(o, _)| o != k)));
+        Map { entries }
+    }
+    /// Whether both maps hold the same keys in the same order (shared keys
+    /// compare by pointer).
+    pub fn same_keys(&self, other: &Map) -> bool {
+        self.entries.len() == other.entries.len()
+            && self.entries.iter().zip(&other.entries).all(|((a, _), (b, _))| a == b)
+    }
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &Key> {
         self.entries.iter().map(|(k, _)| k)
     }
@@ -124,9 +158,6 @@ impl Map {
     }
     pub fn into_entries(self) -> Vec<(Key, Value)> {
         self.entries
-    }
-    pub(crate) fn entries(&self) -> &[(Key, Value)] {
-        &self.entries
     }
 }
 

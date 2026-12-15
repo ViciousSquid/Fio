@@ -83,26 +83,31 @@ fn crowd_is_the_same_on_any_number_of_threads() {
 #[test]
 #[ignore]
 fn crowd_tick_cost() {
+    // The mean AI step over a run, best of three runs per thread count
+    // (taken in turn, so load from elsewhere hits both alike).
     println!("{:>6} {:>12} {:>12} {:>8}  (AI ms per AI tick; {} threads)", "n", "1 thread", "all", "speedup", fio_par::threads());
-    for n in [16usize, 64, 256, 512, 1024] {
-        let mut cost = [0.0f64; 2];
-        for (k, threads) in [1usize, fio_par::threads()].into_iter().enumerate() {
-            cost[k] = fio_par::with_threads(threads, || {
-                let mut w = load_world_doc(&crowd_doc(n)).unwrap();
-                let mut s = PlaySession::start(&mut w).unwrap();
-                let mut steps = Vec::new();
-                for i in 0..240u64 {
-                    s.step(&mut w, &input(i));
-                    let t = Instant::now();
-                    s.step_monster_ai(&mut w);
-                    // The AI runs on alternate ticks: those are its steps.
-                    if i >= 40 && i % 2 == 0 {
-                        steps.push(t.elapsed().as_secs_f64() * 1000.0);
+    for n in [16usize, 64, 256, 512, 1024, 2048] {
+        let mut cost = [f64::INFINITY; 2];
+        for _ in 0..3 {
+            for (k, threads) in [1usize, fio_par::threads()].into_iter().enumerate() {
+                let mean = fio_par::with_threads(threads, || {
+                    let mut w = load_world_doc(&crowd_doc(n)).unwrap();
+                    let mut s = PlaySession::start(&mut w).unwrap();
+                    let (mut total, mut steps) = (0.0, 0);
+                    for i in 0..160u64 {
+                        s.step(&mut w, &input(i));
+                        let t = Instant::now();
+                        s.step_monster_ai(&mut w);
+                        // The AI runs on alternate ticks: those are its steps.
+                        if i >= 40 && i % 2 == 0 {
+                            total += t.elapsed().as_secs_f64() * 1000.0;
+                            steps += 1;
+                        }
                     }
-                }
-                steps.sort_by(f64::total_cmp);
-                steps[steps.len() / 2]
-            });
+                    total / steps as f64
+                });
+                cost[k] = cost[k].min(mean);
+            }
         }
         println!("{:>6} {:>12.3} {:>12.3} {:>7.2}x", n, cost[0], cost[1], cost[0] / cost[1]);
     }

@@ -157,6 +157,48 @@ impl WriteLog {
         }
     }
 
+    /// [`WriteLog::record_direct`] against `after` directly, with the same
+    /// result: records nothing when `after == before`, else the changes
+    /// `diff_keys` finds, in its order. Found in one positional pass when
+    /// both records hold the same keys in the same order (an AI tick
+    /// rewriting values), else with lookups hinted by position. Returns
+    /// whether `after` differed.
+    pub fn record_against(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) -> bool {
+        match diff_records(before, after) {
+            Some(changes) => {
+                self.record_changes(o, before, &changes, internal);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Record `o`'s `changes` from [`diff_records`] (`before` is the record
+    /// they were found against).
+    pub fn record_changes(&mut self, o: ObjectRef, before: &Map, changes: &[Change<'_>], internal: bool) {
+        if !self.objects.contains_key(&o) {
+            self.order.push(o);
+            self.objects.insert(o, ObjectWrites { order: before.keys().cloned().collect(), keys: Vec::new() });
+        }
+        let w = self.objects.get_mut(&o).unwrap();
+        for &(k, x, y) in changes {
+            match w.keys.iter_mut().find(|(n, _)| n == k) {
+                Some((_, kw)) => {
+                    kw.last = y.cloned();
+                    kw.internal &= internal;
+                }
+                None => w.keys.push((
+                    k.clone(),
+                    KeyWrite {
+                        original: x.cloned(),
+                        last: y.cloned(),
+                        internal,
+                    },
+                )),
+            }
+        }
+    }
+
     /// Flush only `o` (the host's `touch`).
     pub fn flush_one(&mut self, world: &mut World, o: ObjectRef) -> bool {
         let Some(i) = self.pending.iter().position(|(p, _, _)| *p == o) else {
@@ -399,6 +441,48 @@ impl WriteLog {
 
 /// Note in `keys` every key whose value differs between `before` and
 /// `after`: its first original and its latest value.
+/// One key's change: `(key, before value, after value)`.
+pub type Change<'a> = (&'a fio_json::Key, Option<&'a Value>, Option<&'a Value>);
+
+/// How `after` differs from `before`, in `diff_keys` order (keys of
+/// `before` whose value changed or went, then keys `after` added); `None`
+/// when the records are equal (same keys, same order, same values). One
+/// positional pass when both hold the same keys in the same order (an AI
+/// tick rewriting values), else lookups hinted by position. Read-only, so
+/// many records can be compared at once.
+pub fn diff_records<'a>(before: &'a Map, after: &'a Map) -> Option<Vec<Change<'a>>> {
+    let (b, a) = (before.entries(), after.entries());
+    let mut changes: Vec<Change<'a>> = Vec::new();
+    if before.same_keys(after) {
+        for ((k, x), (_, y)) in b.iter().zip(a) {
+            if x != y {
+                changes.push((k, Some(x), Some(y)));
+            }
+        }
+        return (!changes.is_empty()).then_some(changes);
+    }
+    let mut hint = 0;
+    for (k, x) in b {
+        match fio_json::find_hinted(a, k, hint) {
+            Some(j) => {
+                hint = j + 1;
+                if a[j].1 != *x {
+                    changes.push((k, Some(x), Some(&a[j].1)));
+                }
+            }
+            None => changes.push((k, Some(x), None)),
+        }
+    }
+    for (j, (k, y)) in a.iter().enumerate() {
+        if fio_json::find_hinted(b, k, j).is_none() {
+            changes.push((k, None, Some(y)));
+        }
+    }
+    // Same entries in another order: no key changed, but the records
+    // differ (the general path records the object all the same).
+    Some(changes)
+}
+
 fn diff_keys(keys: &mut Vec<(fio_json::Key, KeyWrite)>, before: &Map, after: &Map, internal: bool) {
     let changed = before
         .iter()
@@ -420,6 +504,79 @@ fn diff_keys(keys: &mut Vec<(fio_json::Key, KeyWrite)>, before: &Map, after: &Ma
                     internal,
                 },
             )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod record_against_tests {
+    use super::*;
+
+    #[test]
+    fn record_against_logs_what_the_general_path_logs() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let long = "a_property_name_long_enough_not_to_be_interned_at_all_here";
+        let pool: Vec<String> = (0..10).map(|i| format!("k{i}")).chain([long.to_string()]).collect();
+        let value = |v: u64| match v % 4 {
+            0 => Value::Int(v as i64),
+            1 => Value::Bool(v % 8 == 1),
+            2 => Value::Str(format!("s{v}").into()),
+            _ => Value::Float(v as f64 / 2.0),
+        };
+        let random_map = |next: &mut dyn FnMut(u64) -> u64| {
+            let mut m = Map::new();
+            for k in &pool {
+                if next(3) != 0 {
+                    m.insert(k.as_str(), value(next(6)));
+                }
+            }
+            m
+        };
+        let objects: Vec<ObjectRef> = (0..4u32).map(|i| ObjectRef::Thing(Handle { slot: i, gen: 0 })).collect();
+        for round in 0..400 {
+            let (mut general, mut fast) = (WriteLog::default(), WriteLog::default());
+            for step in 0..12 {
+                let o = objects[next(4) as usize];
+                let before = random_map(&mut next);
+                // After: the same record edited a little (values changed,
+                // keys popped and set again, keys added or removed), or a
+                // fresh one.
+                let mut after = before.clone();
+                match next(5) {
+                    0 => after = random_map(&mut next),
+                    1 => {}
+                    _ => {
+                        for _ in 0..next(4) {
+                            let k = &pool[next(pool.len() as u64) as usize];
+                            match next(3) {
+                                0 => {
+                                    after.remove(k);
+                                }
+                                1 => {
+                                    let v = after.remove(k).unwrap_or(Value::Null);
+                                    after.insert(k.as_str(), v);
+                                }
+                                _ => {
+                                    after.insert(k.as_str(), value(next(6)));
+                                }
+                            }
+                        }
+                    }
+                }
+                let internal = next(2) == 0;
+                if after != before {
+                    general.record_change(o, &before, &after, internal);
+                }
+                let r = fast.record_against(o, &before, &after, internal);
+                assert_eq!(r, after != before, "round {round} step {step}");
+                assert_eq!(format!("{general:?}"), format!("{fast:?}"), "round {round} step {step}");
+            }
         }
     }
 }
