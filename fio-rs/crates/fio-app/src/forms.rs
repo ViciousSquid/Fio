@@ -2704,26 +2704,17 @@ pub const PROP: &[Field] = &[
             Field::Tint { key: "tint", tip: "Multiplies the model's colour. White leaves it as it is." },
         ],
     },
+    // `_refresh_prop_collection_appearance` has the last word on Sprite
+    // Path: not while a collection type owns the sprite, and it reads
+    // `render_mode` as billboard by default.
     Field::When {
-        cond: Cond::Is("render_mode", "billboard", "model"),
-        fields: &[
-            // `_refresh_prop_collection_appearance`: a collection type owns
-            // the sprite; that reads `render_mode` as billboard by default.
-            Field::When {
-                cond: Cond::Isnt("render_mode", "model", "billboard"),
-                fields: &[Field::When {
-                    cond: Cond::OwnSprite,
-                    fields: &[Field::File {
-                        key: "sprite_path",
-                        label: "Sprite Path",
-                        dir: "assets/sprites",
-                        exts: &["png", "jpg", "jpeg", "bmp"],
-                    }],
-                }],
-            },
-            Field::SpriteSize,
-        ],
+        cond: Cond::Isnt("render_mode", "model", "billboard"),
+        fields: &[Field::When {
+            cond: Cond::OwnSprite,
+            fields: &[Field::File { key: "sprite_path", label: "Sprite Path", dir: "assets/sprites", exts: &["png", "jpg", "jpeg", "bmp"] }],
+        }],
     },
+    Field::When { cond: Cond::Is("render_mode", "billboard", "model"), fields: &[Field::SpriteSize] },
     Field::Hint("Use the I/O tab for advanced targeting"),
 ];
 
@@ -3617,5 +3608,57 @@ mod tests {
         let own = set_explosive(&mut after, true);
         let keys: Vec<String> = shared_keys(&before, &after, &own).into_iter().map(|(k, _)| k).collect();
         assert_eq!(keys, ["scale", "explosive"]);
+    }
+
+    /// The keys of the rows `fields` shows for `b` (as `forms_ui` flattens
+    /// them).
+    fn shown(fields: &[Field], b: &Map) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for f in fields {
+            match f {
+                Field::When { cond, fields } => {
+                    if cond.holds(b) {
+                        out.extend(shown(fields, b));
+                    }
+                }
+                Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Group { fields, .. } | Field::Section { fields, .. } => {
+                    out.extend(shown(fields, b))
+                }
+                f => keys_of(std::slice::from_ref(f), &mut out),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_physics_props_rows_narrow_to_its_kind() {
+        let s = |t: &str| Value::Str(t.into());
+        let mut p = barrel();
+        let rows = shown(PROP_PHYSICS, &p);
+        assert_eq!(&rows[..2], ["carry_enabled", "collect_enabled"]);
+        assert!(!rows.contains(&"collect_type") && rows.contains(&"model_path") && !rows.contains(&"sprite_path"));
+        assert_eq!(rows.last(), Some(&"explosive"));
+        // A key pickup (Key_Test's Prop_1): its key and how it is collected;
+        // the key owns the sprite, so no Sprite Path, but Sprite Size.
+        for (k, v) in [("collect_enabled", Value::Bool(true)), ("collect_type", s("key")), ("render_mode", s("billboard"))] {
+            p.insert(k, v);
+        }
+        let rows = shown(PROP_PHYSICS, &p);
+        for k in ["collect_type", "collect_key_name", "collect_activation", "collect_respawns", "collect_lit", "sprite_size"] {
+            assert!(rows.contains(&k), "{k}");
+        }
+        for k in ["collect_item", "collect_value", "collect_custom_sprite", "sprite_path", "model_path"] {
+            assert!(!rows.contains(&k), "{k}");
+        }
+        p.insert("collect_type", s("health"));
+        let rows = shown(PROP_PHYSICS, &p);
+        assert!(rows.contains(&"collect_value") && rows.contains(&"collect_custom_sprite") && !rows.contains(&"collect_activation"));
+        // Explodes shows its section.
+        set_explosive(&mut p, true);
+        let rows = shown(PROP_PHYSICS, &p);
+        assert!(rows.ends_with(&["explosive", "explosive_health", "explosion_damage", "explosion_radius", "explosion_force", "explosion_volume", "explosion_shake", "heat_haze", "wreck", "leaves_husk", "husk_launch", "husk_time", "debris", "burn_time", "fuse", "scorch", "impact_damage"]));
+        // A plain billboard Prop shows its Sprite Path.
+        let plain = map(&[("type", s("prop")), ("render_mode", s("billboard"))]);
+        assert!(shown(PROP, &plain).contains(&"sprite_path"));
     }
 }
