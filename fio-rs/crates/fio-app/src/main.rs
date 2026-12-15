@@ -19,6 +19,8 @@
 //! ticks and print the player's state).
 
 mod gfx;
+mod qt;
+mod settings_ui;
 mod ui;
 
 use fio_app::scene::Scene;
@@ -477,6 +479,8 @@ fn main() {
     el.set_control_flow(ControlFlow::Wait);
     let settings =
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
+    // The Python editor's bundled font, at its [Display] font_size.
+    qt::install_fonts(&egui_ctx, &root, settings.font_size);
     let mut app = App {
         ed,
         root,

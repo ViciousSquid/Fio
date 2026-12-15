@@ -54,7 +54,7 @@ pub(crate) struct UiState {
     /// The shown 2D tab (tabbed layout), into `TAB_VIEWS`.
     pub tab: usize,
     pub settings: Settings,
-    show_settings: bool,
+    pub(crate) settings_win: Option<crate::settings_ui::SettingsWin>,
     show_tables: bool,
     pub outline: Outline,
     /// Bytes uploaded and views rendered by the previous frame.
@@ -84,7 +84,7 @@ impl UiState {
             jobs: Vec::new(),
             tab: 0,
             settings,
-            show_settings: false,
+            settings_win: None,
             show_tables: false,
             outline: Outline::default(),
             uploaded: 0,
@@ -98,90 +98,6 @@ impl UiState {
 const TAB_H: f32 = 35.0;
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
 const TAB_VIEWS: [usize; 3] = [0, 2, 1];
-
-const ORANGE: Color32 = Color32::from_rgb(0xF0, 0x80, 0x00);
-
-/// A Settings > Layout choice: a thumbnail of the layout, its name and a
-/// line of detail; outlined in orange when it is the current one. Returns
-/// whether it was clicked.
-fn layout_card(ui: &mut egui::Ui, layout: ViewLayout, selected: bool, title: &str, detail: &str) -> bool {
-    let size = vec2(200.0, 172.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let p = ui.painter_at(rect);
-    let bg = if resp.hovered() { Color32::from_gray(52) } else { Color32::from_gray(40) };
-    p.rect_filled(rect, 6.0, bg);
-    let border = if selected { Stroke::new(2.0, ORANGE) } else { Stroke::new(1.0, Color32::from_gray(70)) };
-    p.rect_stroke(rect, 6.0, border, StrokeKind::Inside);
-    // The thumbnail: the window's panes in miniature.
-    let thumb = Rect::from_min_size(rect.min + vec2(12.0, 12.0), vec2(size.x - 24.0, 104.0));
-    p.rect_filled(thumb, 2.0, Color32::from_gray(22));
-    let pane_3d = Color32::from_rgb(70, 92, 110);
-    let pane_2d = Color32::from_rgb(0x2b, 0x2b, 0x2b);
-    let grid = Stroke::new(1.0, Color32::from_gray(64));
-    let font = egui::FontId::proportional(10.0);
-    let label = |r: Rect, text: &str| {
-        p.text(r.center(), egui::Align2::CENTER_CENTER, text, font.clone(), Color32::from_gray(200));
-    };
-    let view_2d = |r: Rect| {
-        p.rect_filled(r, 1.0, pane_2d);
-        let mut x = r.min.x + 6.0;
-        while x < r.max.x {
-            p.line_segment([pos2(x, r.min.y), pos2(x, r.max.y)], grid);
-            x += 8.0;
-        }
-        let mut y = r.min.y + 6.0;
-        while y < r.max.y {
-            p.line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], grid);
-            y += 8.0;
-        }
-        p.rect_stroke(r.shrink2(vec2(r.width() * 0.25, r.height() * 0.25)), 0.0, Stroke::new(1.0, Color32::from_rgb(211, 211, 211)), StrokeKind::Middle);
-    };
-    let inner = thumb.shrink(3.0);
-    let gap = 2.0;
-    let (cx, cy) = (inner.center().x, inner.center().y);
-    match layout {
-        ViewLayout::ThreePanes => {
-            let q = [
-                Rect::from_min_max(inner.min, pos2(cx - gap, cy - gap)),
-                Rect::from_min_max(pos2(cx + gap, inner.min.y), pos2(inner.max.x, cy - gap)),
-                Rect::from_min_max(pos2(inner.min.x, cy + gap), pos2(cx - gap, inner.max.y)),
-                Rect::from_min_max(pos2(cx + gap, cy + gap), inner.max),
-            ];
-            p.rect_filled(q[0], 1.0, pane_3d);
-            label(q[0], "3D");
-            for (r, name) in q[1..].iter().zip(["Top", "Front", "Side"]) {
-                view_2d(*r);
-                label(*r, name);
-            }
-        }
-        ViewLayout::Tabbed => {
-            let left = Rect::from_min_max(inner.min, pos2(cx - gap, inner.max.y));
-            p.rect_filled(left, 1.0, pane_3d);
-            label(left, "3D");
-            let right = Rect::from_min_max(pos2(cx + gap, inner.min.y), inner.max);
-            let tabs = Rect::from_min_max(right.min, pos2(right.max.x, right.min.y + 10.0));
-            let tw = tabs.width() / 3.0;
-            for t in 0..3 {
-                let r = Rect::from_min_size(pos2(tabs.min.x + tw * t as f32, tabs.min.y), vec2(tw - 1.0, 10.0));
-                p.rect_filled(r, 0.0, if t == 0 { ORANGE } else { Color32::from_gray(55) });
-            }
-            let split = right.min.y + right.height() * 2.0 / 3.0;
-            let view = Rect::from_min_max(pos2(right.min.x, tabs.max.y + 1.0), pos2(right.max.x, split - gap));
-            view_2d(view);
-            label(view, "Top");
-            let props = Rect::from_min_max(pos2(right.min.x, split), right.max);
-            p.rect_filled(props, 1.0, Color32::from_gray(48));
-            for k in 0..3 {
-                let y = props.min.y + 5.0 + k as f32 * 6.0;
-                p.line_segment([pos2(props.min.x + 4.0, y), pos2(props.max.x - 10.0 - 8.0 * k as f32, y)], Stroke::new(2.0, Color32::from_gray(80)));
-            }
-        }
-    }
-    let title_pos = pos2(rect.min.x + 12.0, thumb.max.y + 10.0);
-    p.text(title_pos, egui::Align2::LEFT_TOP, title, egui::FontId::proportional(15.0), if selected { ORANGE } else { Color32::from_gray(230) });
-    p.text(title_pos + vec2(0.0, 22.0), egui::Align2::LEFT_TOP, detail, egui::FontId::proportional(11.5), Color32::from_gray(160));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
 
 /// The Python 2D view's defaults (`[GridColours]` background #2b2b2b,
 /// minor #404040, major #5a5a5a; the origin lines green).
@@ -431,7 +347,7 @@ impl App {
         self.ui.status = format!("Cloned {n}");
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if self.ed.path.is_none() {
             self.ui.dialog = Dialog::SaveAs {
                 path: self
@@ -507,7 +423,7 @@ impl App {
                         self.save();
                     }
                     if ui.button("Settings...").clicked() {
-                        self.ui.show_settings = true;
+                        self.open_settings();
                     }
                     if ui.button("Save As...").clicked() {
                         let p = self
@@ -1081,40 +997,10 @@ impl App {
 
     /// File > Settings...: the View section (2D layout), saved to the
     /// project's settings.ini (`[View] layout_2d`).
-    fn settings_window(&mut self, ctx: &egui::Context) {
-        if !self.ui.show_settings {
-            return;
-        }
-        let mut open = true;
-        let mut chosen = self.ui.settings.layout;
-        egui::Window::new("Settings")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.heading("Layout");
-                ui.label("How the 3D and 2D views are arranged. Click one to use it.");
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    for (layout, title, detail) in [
-                        (ViewLayout::ThreePanes, "More like Hammer", "3D, Top, Front and Side at once"),
-                        (ViewLayout::Tabbed, "More like Radiant", "3D beside one tabbed 2D view"),
-                    ] {
-                        if layout_card(ui, layout, chosen == layout, title, detail) {
-                            chosen = layout;
-                        }
-                    }
-                });
-            });
-        if chosen != self.ui.settings.layout {
-            self.ui.settings.layout = chosen;
-            self.ui.framed = [false; 3];
-            self.ui.status = match self.ui.settings.save() {
-                Ok(()) => format!("Saved {}", self.ui.settings.path.display()),
-                Err(e) => format!("Settings not saved: {e}"),
-            };
-        }
-        self.ui.show_settings = open;
+    /// The layout changed (Settings > Editor > Layout): frame the views
+    /// shown anew.
+    pub(crate) fn layout_changed(&mut self) {
+        self.ui.framed = [false; 3];
     }
 
     fn view3d(&mut self, ui: &mut egui::Ui, rect: Rect) {

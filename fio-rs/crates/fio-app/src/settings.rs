@@ -41,6 +41,8 @@ impl ViewLayout {
 pub struct Settings {
     pub path: PathBuf,
     pub layout: ViewLayout,
+    /// `[Display] font_size` in points (main.py's fallback 11).
+    pub font_size: f32,
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -105,8 +107,12 @@ pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
             }
         }
     }
-    // configparser writes keys lower-cased (`optionxform`).
-    let entry = format!("{} = {value}", key.to_ascii_lowercase());
+    // configparser writes keys lower-cased (`optionxform`); a key already in
+    // the file keeps its spelling.
+    let spelled = key_at
+        .and_then(|k| key_value(lines[k]).map(|(k, _)| k.to_string()))
+        .unwrap_or_else(|| key.to_ascii_lowercase());
+    let entry = format!("{spelled} = {value}");
     let mut out = String::with_capacity(text.len() + entry.len() + section.len() + 8);
     match (header, key_at, last) {
         (_, Some(k), _) => {
@@ -159,9 +165,15 @@ impl Settings {
         let layout = get_ini(&text, VIEW_SECTION, LAYOUT_KEY)
             .and_then(|v| ViewLayout::parse(&v))
             .unwrap_or_default();
+        let font_size = get_ini(&text, "Display", "font_size")
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(11.0)
+            .clamp(6.0, 48.0);
         Settings {
             path: path.to_path_buf(),
             layout,
+            font_size,
         }
     }
 
@@ -177,6 +189,849 @@ impl Settings {
         std::fs::write(&tmp, out)?;
         std::fs::rename(&tmp, &self.path)
     }
+}
+
+// ---------------------------------------------------------------------------
+// The Settings window (`editor/SettingsWindow.py`), as data: its tabs, their
+// groups and fields, each bound to the settings.ini key Python reads and
+// writes, with Python's fallbacks and choices. The window is drawn from
+// this table (`ui.rs`); `Form` holds the edited values until OK.
+// ---------------------------------------------------------------------------
+
+/// One control of the Settings window.
+#[derive(Clone, Copy, Debug)]
+pub enum Field {
+    /// `QCheckBox`; `invert` stores the opposite (".fiopak textures on Home"
+    /// is `HideFiopakTextures = not checked`). `default` is the file's
+    /// fallback (Python's `getboolean(..., fallback=)`), not the box's.
+    Check {
+        label: &'static str,
+        section: &'static str,
+        key: &'static str,
+        default: bool,
+        invert: bool,
+    },
+    /// `QSpinBox`.
+    Int {
+        label: &'static str,
+        section: &'static str,
+        key: &'static str,
+        default: i64,
+        min: i64,
+        max: i64,
+        suffix: &'static str,
+    },
+    /// A 0-100 `QSlider` with its "N%" label.
+    Percent {
+        label: &'static str,
+        section: &'static str,
+        key: &'static str,
+        default: i64,
+    },
+    /// `QComboBox` of (stored value, label).
+    Choice {
+        label: &'static str,
+        section: &'static str,
+        key: &'static str,
+        default: &'static str,
+        options: &'static [(&'static str, &'static str)],
+    },
+    /// Settings > Editor > Tooltips: one combo, two keys.
+    Tooltips,
+    /// Settings > Editor > Layout: Hammer or Radiant, by thumbnail.
+    Layout,
+    /// A line of help text (a `QLabel`); for the save mode, its description.
+    Note(&'static str),
+    SaveModeNote,
+    /// Display's "Advanced Graphics Settings..." (shows the Advanced tab).
+    GotoAdvanced,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+    /// `QGroupBox` title; None for controls straight on the tab.
+    pub title: Option<&'static str>,
+    pub fields: &'static [Field],
+    /// Shown only while (section, key) has this value (Resolution:
+    /// Windowed only).
+    pub only_if: Option<(&'static str, &'static str, &'static str)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tab {
+    pub title: &'static str,
+    pub groups: &'static [Group],
+}
+
+const fn g(title: &'static str, fields: &'static [Field]) -> Group {
+    Group {
+        title: Some(title),
+        fields,
+        only_if: None,
+    }
+}
+const fn bare(fields: &'static [Field]) -> Group {
+    Group {
+        title: None,
+        fields,
+        only_if: None,
+    }
+}
+const fn check(
+    label: &'static str,
+    section: &'static str,
+    key: &'static str,
+    default: bool,
+) -> Field {
+    Field::Check {
+        label,
+        section,
+        key,
+        default,
+        invert: false,
+    }
+}
+
+/// `TOOLTIP_CHOICES`: label -> ([Editor] property_editor_tooltips, toolbar_tooltips).
+pub const TOOLTIP_CHOICES: [(&str, (bool, bool)); 4] = [
+    ("Property Editor", (true, false)),
+    ("Toolbar", (false, true)),
+    ("Both", (true, true)),
+    ("None", (false, false)),
+];
+
+const SAVE_MODES: &[(&str, &str)] = &[("full", "Full"), ("delta", "Delta"), ("both", "Both")];
+
+/// `_SAVE_MODE_DESCS`.
+pub fn save_mode_desc(mode: &str) -> &'static str {
+    match mode {
+        "delta" => "Saves only changes from the original level. Smallest file size but requires the base map.",
+        "both" => "Saves a compact delta plus a complete fallback snapshot.",
+        _ => "Complete, self-contained save. Largest file size.",
+    }
+}
+
+/// The tabs in Python's order (`SettingsWindow.__init__`).
+pub const SETTINGS_TABS: &[Tab] = &[
+    Tab {
+        title: "Editor",
+        groups: &[
+            g(
+                "Autosave",
+                &[
+                    check("Enable Autosave", "Editor", "autosave_enabled", true),
+                    Field::Int {
+                        label: "Interval (min):",
+                        section: "Editor",
+                        key: "autosave_interval",
+                        default: 10,
+                        min: 5,
+                        max: 60,
+                        suffix: "",
+                    },
+                ],
+            ),
+            g(
+                "3D View",
+                &[
+                    check(
+                        "Highlight selected brushes",
+                        "Display",
+                        "sync_selection",
+                        true,
+                    ),
+                    check(
+                        "Click to select in 3D view",
+                        "Display",
+                        "click_select_3d",
+                        false,
+                    ),
+                    check(
+                        "Hidden lights give no light",
+                        "Display",
+                        "hide_hidden_lights",
+                        false,
+                    ),
+                    check(
+                        "Focus Player_Start on load",
+                        "Display",
+                        "place_camera_at_player_start",
+                        true,
+                    ),
+                    Field::Percent {
+                        label: "Tool Brush Opacity:",
+                        section: "Display",
+                        key: "ToolOpacity",
+                        default: 30,
+                    },
+                ],
+            ),
+            g(
+                "Asset Browser",
+                &[Field::Check {
+                    label: ".fiopak textures on Home",
+                    section: "AssetBrowser",
+                    key: "HideFiopakTextures",
+                    default: true,
+                    invert: true,
+                }],
+            ),
+            g("Tooltips", &[Field::Tooltips]),
+            g(
+                "2D Views",
+                &[
+                    check("Show connection lines", "Display", "show_connections", true),
+                    check(
+                        "Locked items not selectable",
+                        "Display",
+                        "locked_not_selectable_2d",
+                        true,
+                    ),
+                ],
+            ),
+            g("Layout", &[Field::Layout]),
+            g(
+                "Cache",
+                &[Field::Int {
+                    label: "Max size:",
+                    section: "Editor",
+                    key: "cache_limit_mb",
+                    default: 1024,
+                    min: 32,
+                    max: 65536,
+                    suffix: " MB",
+                }],
+            ),
+        ],
+    },
+    Tab {
+        title: "Display",
+        groups: &[
+            bare(&[
+                check("Show FPS Counter", "Display", "show_fps", true),
+                check(
+                    "Always Show System Monitor (F3)",
+                    "Display",
+                    "always_show_sysmon",
+                    false,
+                ),
+                check(
+                    "Always Show IO Debug Console",
+                    "Display",
+                    "always_show_io_debug",
+                    true,
+                ),
+                check(
+                    "Enable High DPI Scaling",
+                    "Display",
+                    "high_dpi_scaling",
+                    false,
+                ),
+                check(
+                    "Large Toolbar Buttons",
+                    "Display",
+                    "big_toolbar_buttons",
+                    false,
+                ),
+                Field::Int {
+                    label: "UI Font Size:",
+                    section: "Display",
+                    key: "font_size",
+                    default: 10,
+                    min: 8,
+                    max: 24,
+                    suffix: "",
+                },
+                Field::Choice {
+                    label: "UI Scale:",
+                    section: "Display",
+                    key: "ui_scale",
+                    default: "auto",
+                    options: &[
+                        ("auto", "Auto"),
+                        ("65", "65%"),
+                        ("70", "70%"),
+                        ("75", "75%"),
+                        ("80", "80%"),
+                        ("85", "85%"),
+                        ("90", "90%"),
+                        ("100", "100%"),
+                        ("110", "110%"),
+                        ("125", "125%"),
+                        ("150", "150%"),
+                    ],
+                },
+            ]),
+            g(
+                "Connection Visualization",
+                &[check(
+                    "Animate Connection Lines (Moving Arrows)",
+                    "Display",
+                    "animate_connections",
+                    false,
+                )],
+            ),
+            bare(&[Field::GotoAdvanced]),
+        ],
+    },
+    Tab {
+        title: "Play Modes",
+        groups: &[
+            g(
+                "Gameplay",
+                &[
+                    Field::Choice {
+                        label: "Physics:",
+                        section: "Settings",
+                        key: "physics_mode",
+                        default: "soma",
+                        options: &[("off", "Off"), ("soma", "Soma")],
+                    },
+                    Field::Choice {
+                        label: "Gore:",
+                        section: "Settings",
+                        key: "gore",
+                        default: "1",
+                        options: &[
+                            ("0", "Off"),
+                            ("1", "Normal"),
+                            ("2", "Heavy"),
+                            ("3", "Verhoeven"),
+                        ],
+                    },
+                    check("Show HUD (health, etc.)", "Display", "show_hud", true),
+                    check(
+                        "Restore the world when leaving Play",
+                        "Settings",
+                        "restore_world_on_stop",
+                        false,
+                    ),
+                ],
+            ),
+            g(
+                "Play-session Save Mode",
+                &[
+                    Field::Choice {
+                        label: "Default save mode:",
+                        section: "Settings",
+                        key: "save_mode",
+                        default: "full",
+                        options: SAVE_MODES,
+                    },
+                    Field::SaveModeNote,
+                ],
+            ),
+            g(
+                "Audio",
+                &[
+                    Field::Percent {
+                        label: "Sound volume:",
+                        section: "Audio",
+                        key: "sound_volume",
+                        default: 100,
+                    },
+                    Field::Percent {
+                        label: "Music volume:",
+                        section: "Audio",
+                        key: "music_volume",
+                        default: 100,
+                    },
+                ],
+            ),
+            bare(&[check(
+                "Launch packages in editor mode",
+                "Kiosk",
+                "launch_in_editor",
+                false,
+            )]),
+        ],
+    },
+    Tab {
+        title: "Mouse",
+        groups: &[g(
+            "Mouse",
+            &[
+                check("Invert Mouse Look", "Controls", "invert_mouse", false),
+                check(
+                    "Middle Click to Drag in 2D Views",
+                    "Controls",
+                    "middle_click_drag",
+                    false,
+                ),
+            ],
+        )],
+    },
+    Tab {
+        title: "Appearance",
+        groups: &[
+            g(
+                "Glasses (Player 1)",
+                &[
+                    check("Show glasses", "Display", "show_glasses", true),
+                    Field::Choice {
+                        label: "Style:",
+                        section: "Appearance",
+                        key: "glasses",
+                        default: "classic",
+                        options: &[
+                            ("classic", "Classic"),
+                            ("cateye_pink", "Pink Cat-Eye"),
+                            ("pixel_shades", "Pixel Shades"),
+                            ("sunnies_yellow", "Yellow Sunnies"),
+                            ("sunnies_pink", "Pink Sunnies"),
+                            ("sunnies_green", "Green Sunnies"),
+                        ],
+                    },
+                ],
+            ),
+            g(
+                "Pickups",
+                &[
+                    Field::Choice {
+                        label: "Pickup style:",
+                        section: "Appearance",
+                        key: "pickup_style",
+                        default: "neon",
+                        options: &[("neon", "Neon"), ("flat", "Flat")],
+                    },
+                    check("Rotates", "Appearance", "pickup_rotates", true),
+                ],
+            ),
+            g(
+                "Player 2 (Split-Screen)",
+                &[Field::Int {
+                    label: "Turn Sensitivity:",
+                    section: "Controls",
+                    key: "p2_turn_sensitivity",
+                    default: 10,
+                    min: 30,
+                    max: 500,
+                    suffix: " °/s",
+                }],
+            ),
+        ],
+    },
+    Tab {
+        title: "Advanced",
+        groups: &[
+            g(
+                "Texture Filtering",
+                &[Field::Choice {
+                    label: "Anisotropy:",
+                    section: "Renderer",
+                    key: "anisotropy",
+                    default: "0",
+                    options: &[
+                        ("0", "Default (Classic 2x, HD_High 8x)"),
+                        ("2", "2x"),
+                        ("4", "4x"),
+                        ("8", "8x"),
+                        ("16", "16x"),
+                    ],
+                }],
+            ),
+            bare(&[
+                check("Enable V-Sync", "Display", "vsync", false),
+                check("Native Surface", "Kiosk", "native_surface", true),
+            ]),
+            g(
+                "Window Mode (Fullscreen Mode F1)",
+                &[Field::Choice {
+                    label: "Display Mode:",
+                    section: "Kiosk",
+                    key: "window_mode",
+                    default: "Fullscreen",
+                    options: &[
+                        ("Fullscreen", "Fullscreen"),
+                        ("Borderless", "Borderless"),
+                        ("Windowed", "Windowed"),
+                    ],
+                }],
+            ),
+            Group {
+                title: Some("Resolution (Windowed Only)"),
+                fields: &[
+                    Field::Int {
+                        label: "Width:",
+                        section: "Kiosk",
+                        key: "res_width",
+                        default: 1280,
+                        min: 640,
+                        max: 7680,
+                        suffix: "",
+                    },
+                    Field::Int {
+                        label: "Height:",
+                        section: "Kiosk",
+                        key: "res_height",
+                        default: 720,
+                        min: 480,
+                        max: 4320,
+                        suffix: "",
+                    },
+                ],
+                only_if: Some(("Kiosk", "window_mode", "Windowed")),
+            },
+            g(
+                "Renderer",
+                &[Field::Choice {
+                    label: "Default renderer:",
+                    section: "Renderer",
+                    key: "renderer",
+                    default: "Classic",
+                    options: &[
+                        ("Classic", "Classic (Forward renderer, low-power targets)"),
+                        ("HD_High", "HD_High (Forward+ with advanced lighting)"),
+                    ],
+                }],
+            ),
+            g(
+                "Renderer Performance",
+                &[
+                    // Python defaults these from the hardware (low-power ARM
+                    // boards); this build assumes a desktop.
+                    check(
+                        "Low-power Mode (reduced shaders)",
+                        "Renderer",
+                        "lowpower_mode",
+                        false,
+                    ),
+                    check(
+                        "Enable Dynamic Shadows",
+                        "Renderer",
+                        "shadows_enabled",
+                        true,
+                    ),
+                ],
+            ),
+        ],
+    },
+];
+
+/// configparser `getboolean`.
+pub fn parse_bool(v: &str) -> Option<bool> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "yes" | "true" | "on" => Some(true),
+        "0" | "no" | "false" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn py_bool(b: bool) -> &'static str {
+    if b {
+        "True"
+    } else {
+        "False"
+    }
+}
+
+/// The window's edited values: every field's value as text, keyed by
+/// (section, key) as Python stores it; `layout` apart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Form {
+    pub values: Vec<((&'static str, &'static str), String)>,
+    pub layout: ViewLayout,
+    /// Index into `TOOLTIP_CHOICES`.
+    pub tooltips: usize,
+}
+
+fn fields() -> impl Iterator<Item = &'static Field> {
+    SETTINGS_TABS
+        .iter()
+        .flat_map(|t| t.groups.iter())
+        .flat_map(|g| g.fields.iter())
+}
+
+impl Form {
+    /// `load_settings`: each field from the file, or Python's fallback
+    /// (clamped to a spin box's range; an unknown choice is the default).
+    pub fn load(text: &str) -> Form {
+        let mut values = Vec::new();
+        for f in fields() {
+            let (sk, v) = match *f {
+                Field::Check {
+                    section,
+                    key,
+                    default,
+                    ..
+                } => {
+                    let stored = get_ini(text, section, key)
+                        .and_then(|v| parse_bool(&v))
+                        .unwrap_or(default);
+                    ((section, key), py_bool(stored).to_string())
+                }
+                Field::Int {
+                    section,
+                    key,
+                    default,
+                    min,
+                    max,
+                    ..
+                } => {
+                    let v = get_ini(text, section, key)
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .map(|v| v as i64)
+                        .unwrap_or(default);
+                    ((section, key), v.clamp(min, max).to_string())
+                }
+                Field::Percent {
+                    section,
+                    key,
+                    default,
+                    ..
+                } => {
+                    let v = get_ini(text, section, key)
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .filter(|v| v.is_finite());
+                    (
+                        (section, key),
+                        (v.map(|v| v.round() as i64).unwrap_or(default))
+                            .clamp(0, 100)
+                            .to_string(),
+                    )
+                }
+                Field::Choice {
+                    section,
+                    key,
+                    default,
+                    options,
+                    ..
+                } => {
+                    let v = get_ini(text, section, key).map(|v| v.trim().to_string());
+                    let v = v.filter(|v| options.iter().any(|(o, _)| o.eq_ignore_ascii_case(v)));
+                    let v = v
+                        .map(|v| {
+                            options
+                                .iter()
+                                .find(|(o, _)| o.eq_ignore_ascii_case(&v))
+                                .unwrap()
+                                .0
+                        })
+                        .unwrap_or(default);
+                    ((section, key), v.to_string())
+                }
+                _ => continue,
+            };
+            values.push((sk, v));
+        }
+        let b = |k: &str| {
+            get_ini(text, "Editor", k)
+                .and_then(|v| parse_bool(&v))
+                .unwrap_or(true)
+        };
+        let shown = (b("property_editor_tooltips"), b("toolbar_tooltips"));
+        let tooltips = TOOLTIP_CHOICES
+            .iter()
+            .position(|(_, c)| *c == shown)
+            .unwrap_or(2);
+        let layout = get_ini(text, VIEW_SECTION, LAYOUT_KEY)
+            .and_then(|v| ViewLayout::parse(&v))
+            .unwrap_or_default();
+        Form {
+            values,
+            layout,
+            tooltips,
+        }
+    }
+
+    pub fn get(&self, section: &str, key: &str) -> &str {
+        self.values
+            .iter()
+            .find(|((s, k), _)| *s == section && *k == key)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("")
+    }
+
+    pub fn set(&mut self, section: &str, key: &str, v: String) {
+        if let Some((_, slot)) = self
+            .values
+            .iter_mut()
+            .find(|((s, k), _)| *s == section && *k == key)
+        {
+            *slot = v;
+        }
+    }
+
+    /// The value a Check shows (its stored value, inverted if it inverts).
+    pub fn checked(&self, f: &Field) -> bool {
+        match *f {
+            Field::Check {
+                section,
+                key,
+                invert,
+                ..
+            } => parse_bool(self.get(section, key)).unwrap_or(false) ^ invert,
+            _ => false,
+        }
+    }
+
+    pub fn set_checked(&mut self, f: &Field, on: bool) {
+        if let Field::Check {
+            section,
+            key,
+            invert,
+            ..
+        } = *f
+        {
+            self.set(section, key, py_bool(on ^ invert).into());
+        }
+    }
+
+    /// `_save_settings`: `text` with every field written (in Python's
+    /// spelling: booleans as True/False), plus the keys Python derives
+    /// (`[Settings] physics` beside `physics_mode`).
+    pub fn apply(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for ((section, key), v) in &self.values {
+            out = set_ini(&out, section, key, v);
+        }
+        let (pe, tb) = TOOLTIP_CHOICES[self.tooltips.min(3)].1;
+        out = set_ini(&out, "Editor", "property_editor_tooltips", py_bool(pe));
+        out = set_ini(&out, "Editor", "toolbar_tooltips", py_bool(tb));
+        out = set_ini(
+            &out,
+            "Settings",
+            "physics",
+            py_bool(self.get("Settings", "physics_mode") != "off"),
+        );
+        set_ini(&out, VIEW_SECTION, LAYOUT_KEY, self.layout.as_str())
+    }
+}
+
+impl Settings {
+    /// The Settings window's values, from the file as it is now.
+    pub fn form(&self) -> Form {
+        Form::load(&std::fs::read_to_string(&self.path).unwrap_or_default())
+    }
+
+    /// OK: write the form into the file (keeping every other line) and take
+    /// what this editor uses from it.
+    pub fn save_form(&mut self, form: &Form) -> std::io::Result<()> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        let tmp = self.path.with_extension("ini.tmp");
+        std::fs::write(&tmp, form.apply(&text))?;
+        std::fs::rename(&tmp, &self.path)?;
+        self.layout = form.layout;
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Settings > Editor > Cache (`editor/cache_housekeeping.py`).
+// ---------------------------------------------------------------------------
+
+/// `user_paths.user_data_dir`: Fio's per-user data folder.
+pub fn user_data_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or(home)
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))
+    };
+    base.join("Fio")
+}
+
+/// `cache_folders`: thumbnails, then material maps (each overridable by
+/// its environment variable, as in Python).
+pub fn cache_folders() -> Vec<PathBuf> {
+    let or = |var: &str, sub: &str| {
+        std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| user_data_dir().join("cache").join(sub))
+    };
+    vec![
+        or("FIO_THUMBNAIL_CACHE", "thumbnails"),
+        or("FIO_MATERIAL_CACHE", "materials"),
+    ]
+}
+
+fn cache_files(dir: &Path, out: &mut Vec<(PathBuf, u64)>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        match e.file_type() {
+            Ok(t) if t.is_dir() => cache_files(&p, out),
+            Ok(_) if p.extension().is_none_or(|x| x != "tmp") => {
+                out.push((p, e.metadata().map(|m| m.len()).unwrap_or(0)))
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `disk_cache_bytes`.
+pub fn disk_cache_bytes() -> u64 {
+    let mut files = Vec::new();
+    for d in cache_folders() {
+        cache_files(&d, &mut files);
+    }
+    files.iter().map(|f| f.1).sum()
+}
+
+/// `clear_caches` (the disk part): the bytes freed.
+pub fn clear_caches() -> u64 {
+    let mut files = Vec::new();
+    for d in cache_folders() {
+        cache_files(&d, &mut files);
+    }
+    files
+        .iter()
+        .filter(|(p, _)| std::fs::remove_file(p).is_ok())
+        .map(|f| f.1)
+        .sum()
+}
+
+/// `size_text`: `0 B`, `12 KB`, `3.4 MB`.
+pub fn size_text(count: u64) -> String {
+    for (unit, scale) in [("GB", 1u64 << 30), ("MB", 1 << 20), ("KB", 1 << 10)] {
+        if count >= scale {
+            let v = count as f64 / scale as f64;
+            return if v < 10.0 {
+                format!("{v:.1} {unit}")
+            } else {
+                format!("{v:.0} {unit}")
+            };
+        }
+    }
+    format!("{count} B")
+}
+
+/// `shaders.detect_low_power_arm`: (is_low_power, reason).
+pub fn detect_low_power() -> (bool, &'static str) {
+    match std::env::var("FIO_ARM_MODE")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "1" | "true" | "yes" | "on" => return (true, "forced by FIO_ARM_MODE"),
+        "0" | "false" | "no" | "off" => return (false, "disabled by FIO_ARM_MODE"),
+        _ => {}
+    }
+    let arch = std::env::consts::ARCH;
+    if !(arch.contains("arm") || arch.contains("aarch")) {
+        return (false, "x64/x86 processor detected");
+    }
+    if cfg!(target_os = "macos") {
+        return (false, "Apple Silicon detected - desktop-class GPU");
+    }
+    (true, "low-power ARM detected")
 }
 
 #[cfg(test)]
@@ -242,5 +1097,90 @@ mod tests {
         assert_eq!(Settings::load(&p).layout, ViewLayout::ThreePanes);
         assert!(std::fs::read_to_string(&p).unwrap().starts_with(PY));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn project_ini() -> String {
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../settings.ini"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn form_round_trips_the_project_settings() {
+        let text = project_ini();
+        let form = Form::load(&text);
+        let out = form.apply(&text);
+        assert_eq!(Form::load(&out), form, "OK without edits changes no value");
+        // Every line of the file that the form does not own is kept.
+        let owned: Vec<String> = form
+            .values
+            .iter()
+            .map(|((_, k), _)| k.to_ascii_lowercase())
+            .collect();
+        for line in text.lines() {
+            let k = line
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if !owned.contains(&k)
+                && !["property_editor_tooltips", "toolbar_tooltips", "physics"]
+                    .contains(&k.as_str())
+            {
+                assert!(out.lines().any(|l| l == line), "lost line {line:?}");
+            }
+        }
+        // The project file says HideFiopakTextures = True: the box is off.
+        let f = SETTINGS_TABS[0].groups[2].fields[0];
+        assert!(!form.checked(&f));
+    }
+
+    #[test]
+    fn size_text_as_python() {
+        assert_eq!(size_text(0), "0 B");
+        assert_eq!(size_text(12 * 1024), "12 KB");
+        assert_eq!(size_text(3_565_158), "3.4 MB");
+        assert_eq!(size_text(5 << 30), "5.0 GB");
+    }
+
+    #[test]
+    fn form_writes_python_spellings() {
+        let mut form = Form::load("");
+        assert_eq!(form.get("Editor", "autosave_interval"), "10");
+        assert_eq!(form.get("Display", "ui_scale"), "auto");
+        assert_eq!(form.tooltips, 2, "both shown by default");
+        let f = SETTINGS_TABS[0].groups[2].fields[0];
+        form.set_checked(&f, true);
+        form.set("Settings", "physics_mode", "off".into());
+        form.tooltips = 3;
+        form.layout = ViewLayout::ThreePanes;
+        let out = form.apply("[AssetBrowser]\nHideFiopakTextures = True\n");
+        assert_eq!(
+            get_ini(&out, "AssetBrowser", "hidefiopaktextures").as_deref(),
+            Some("False")
+        );
+        assert!(
+            out.contains("HideFiopakTextures = False"),
+            "existing spelling kept"
+        );
+        assert_eq!(
+            get_ini(&out, "Settings", "physics").as_deref(),
+            Some("False")
+        );
+        assert_eq!(
+            get_ini(&out, "Editor", "toolbar_tooltips").as_deref(),
+            Some("False")
+        );
+        assert_eq!(
+            get_ini(&out, "View", "layout_2d").as_deref(),
+            Some("three_panes")
+        );
+        // Out-of-range and unknown values fall back as Python's widgets do.
+        let f2 = Form::load("[Editor]\nautosave_interval = 99\n[Display]\nui_scale = 33\n");
+        assert_eq!(f2.get("Editor", "autosave_interval"), "60");
+        assert_eq!(f2.get("Display", "ui_scale"), "auto");
     }
 }

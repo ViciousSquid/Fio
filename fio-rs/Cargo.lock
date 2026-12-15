@@ -695,6 +695,7 @@ dependencies = [
  "fio-physics",
  "fio-sim",
  "fio-world",
+ "png",
  "pollster",
  "wgpu",
  "winit",

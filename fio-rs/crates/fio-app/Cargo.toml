@@ -17,6 +17,8 @@ winit = "0.30"
 wgpu = "30"
 pollster = "0.4"
 bytemuck = "1"
+# Settings > Appearance: the glasses thumbnails (assets/sprites/glasses/*.png).
+png = "0.18"
 fio-editor = { path = "../fio-editor" }
 # Editor UI: immediate-mode panels, menus and text fields drawn with wgpu.
 # egui-wgpu 0.38 is built against wgpu 30 (hence wgpu 30 above).
