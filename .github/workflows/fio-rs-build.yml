@@ -89,6 +89,9 @@ jobs:
           # The plugins' bundled files (maps, textures), not their Python.
           robocopy plugins "$out/plugins" /E /XF *.py *.pyc /XD __pycache__ /NFL /NDL /NJH /NJS | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
+          # Below 8 robocopy succeeded (1: files copied); the step would
+          # otherwise end with that code and fail.
+          $global:LASTEXITCODE = 0
           Compress-Archive -Path $out -DestinationPath "dist/$name.zip"
           "PACKAGE=$name" | Out-File -Append $env:GITHUB_ENV
 
