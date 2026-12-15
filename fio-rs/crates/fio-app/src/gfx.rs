@@ -645,10 +645,16 @@ pub struct Camera {
     pub fov_y: f32,
     /// Near plane (Classic: 0.1).
     pub near: f32,
+    /// `(forward, up)` when the view is not yaw and pitch about world Y:
+    /// Play in a gravity frame, the view rolled (`view_basis`).
+    pub view: Option<[[f32; 3]; 2]>,
 }
 
 impl Camera {
     pub fn forward(&self) -> [f32; 3] {
+        if let Some([forward, _]) = self.view {
+            return forward;
+        }
         let (sy, cy, sp, cp) = (
             self.yaw.sin(),
             self.yaw.cos(),
@@ -671,7 +677,8 @@ impl Camera {
                 a[0] * b[1] - a[1] * b[0],
             ]
         };
-        let s = norm(cross(f, [0.0, 1.0, 0.0]));
+        let up = self.view.map_or([0.0, 1.0, 0.0], |[_, up]| up);
+        let s = norm(cross(f, up));
         let u = cross(s, f);
         (f, s, u)
     }

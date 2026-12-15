@@ -173,11 +173,19 @@ pub struct Eye {
     /// Game angle (radians; direction `(sin a, cos a)` on XZ).
     pub angle: f64,
     pub pitch: f64,
+    /// `(forward, up)` in world space when the view is not the world's
+    /// (`gravity_frame.view_basis`: a gravity frame, or a roll easing
+    /// back); `None` on the world's path, where angle and pitch say it all.
+    pub basis: Option<[[f64; 3]; 2]>,
 }
 
 impl Eye {
-    /// `get_view_matrix`'s direction: `(sin a·cos p, sin p, cos a·cos p)`.
+    /// `get_view_matrix`'s direction: `(sin a·cos p, sin p, cos a·cos p)`,
+    /// or the basis's forward.
     pub fn dir(&self) -> [f64; 3] {
+        if let Some([forward, _]) = self.basis {
+            return forward;
+        }
         [
             self.angle.sin() * self.pitch.cos(),
             self.pitch.sin(),
@@ -845,6 +853,18 @@ impl PlaySession {
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
         let p = &self.player;
+        if gravity_frame::has_view_basis(p) {
+            let (eye, fwd, up) = gravity_frame::view_basis(p);
+            return Eye {
+                pos: [eye.x as f64, eye.y as f64, eye.z as f64],
+                angle: p.angle,
+                pitch: p.pitch,
+                basis: Some([
+                    [fwd.x as f64, fwd.y as f64, fwd.z as f64],
+                    [up.x as f64, up.y as f64, up.z as f64],
+                ]),
+            };
+        }
         let pos = [
             p.pos.x as f64,
             p.pos.y as f64 + p.view_height(),
@@ -854,6 +874,7 @@ impl PlaySession {
             pos,
             angle: p.angle,
             pitch: p.pitch,
+            basis: None,
         }
     }
 
@@ -872,7 +893,12 @@ impl PlaySession {
         let angle = now.angle - pending_mouse.0 * MOUSE_SENSITIVITY;
         let pitch =
             (now.pitch - pending_mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-        Eye { pos, angle, pitch }
+        // In a gravity frame the look turns about the frame's up.
+        let basis = now.basis.map(|_| {
+            let (_, f, u) = gravity_frame::view_basis_looking(&self.player, angle, pitch);
+            [[f.x as f64, f.y as f64, f.z as f64], [u.x as f64, u.y as f64, u.z as f64]]
+        });
+        Eye { pos, angle, pitch, basis }
     }
 
     /// The window the Zoom pose is fitted to and mouse motion is counted in
@@ -1138,6 +1164,7 @@ mod tests {
             pos: [0.0; 3],
             angle: 0.0,
             pitch: 0.0,
+            basis: None,
         };
         let d = e.dir();
         assert!((d[2] - 1.0).abs() < 1e-12 && d[0].abs() < 1e-12);

@@ -78,7 +78,7 @@ keep running after Python is gone.
 | Explosions | `explosions.py` (1.5k) | — | missing | |
 | Cutscenes | `cutscene_runtime.py` | `fio-sim` | partial | |
 | GUI screens | `gui_surface*.py` (3k) | `fio-sim::gui*`, `fio-app::gui_*` | partial | layouts, bindings, presses, GUI I/O, aim, bake (modern, terminal, split-flap at rest), the GUI pass in Classic and HD_High; plus the owner's Zoom toggle (Tab leaves). Panel draws in Play (GUI-checked); every gui_control_test button works (test: aims, presses, readouts, Stop restore); aim, press and Zoom not GUI-checked yet |
-| Gravity volumes / frames | `gravity_volumes.py`, `monster_gravity.py` | partial | partial | I/O inputs write the brush and fire as the runtime would; gravity frames and the Play pull missing |
+| Gravity volumes / frames | `gravity_volumes.py`, `gravity_frame.py`, `monster_gravity.py` | `fio-physics::{gravity_volumes, gravity_frame}`, `fio-sim` | partial | volume runtime on the grid's gravity index, I/O inputs with blends and outputs at Python's times, the player's pull, frames, reorientation, roll and rolled Play camera; exact on three Play fixtures (`fio-diff/tests/gravity.rs`). Monster gravity, Soma bodies' pull, portal frame carry, savegame reload, Player 2 missing |
 | Sound | `sounds`, audio | — | missing | |
 | Savegames | `savegame.py` | — | missing | |
 | World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | partial | overhead tiers, disk persistence |

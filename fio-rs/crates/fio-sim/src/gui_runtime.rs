@@ -855,6 +855,9 @@ pub fn blend_eye(eye: Eye, pose: Eye, s: f64) -> Eye {
         pos: add(eye.pos, mul(sub(pose.pos, eye.pos), s)),
         angle: eye.angle + turn * s,
         pitch: eye.pitch + (pose.pitch - eye.pitch) * s,
+        // (The tween runs on angle and pitch: from a rolled view it
+        // starts level.)
+        basis: None,
     }
 }
 
@@ -882,7 +885,7 @@ pub fn pose_for(frame: &FaceFrame, distance: f64) -> Eye {
     };
     // Held off the pole, the camera still looks at the centre.
     let dir = [angle.sin() * pitch.cos(), pitch.sin(), angle.cos() * pitch.cos()];
-    Eye { pos: sub(centre, mul(dir, distance)), angle, pitch }
+    Eye { pos: sub(centre, mul(dir, distance)), angle, pitch, basis: None }
 }
 
 /// The view's right and down (world units per unit), as the app's camera
@@ -1133,8 +1136,8 @@ mod tests {
 
     #[test]
     fn blending_turns_the_short_way() {
-        let eye = Eye { pos: [0.0; 3], angle: 3.0, pitch: 0.0 };
-        let pose = Eye { pos: [10.0, 0.0, 0.0], angle: -3.0, pitch: 0.5 };
+        let eye = Eye { pos: [0.0; 3], angle: 3.0, pitch: 0.0, basis: None };
+        let pose = Eye { pos: [10.0, 0.0, 0.0], angle: -3.0, pitch: 0.5, basis: None };
         let half = blend_eye(eye, pose, 0.5);
         assert!((half.pos[0] - 5.0).abs() < 1e-12);
         // 3 -> -3 the short way is +0.283 through pi.

@@ -12,7 +12,7 @@ including parity evidence against the Python reference.
 | `fio-entities` | done (load/save) | 39 tests: 24 core entity classes + shipped plugin classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
-| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), Soma bodies as player colliders, gravity frames, editor-preview movers, `rigid.py`, `soma.py` |
+| `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Gravity volumes (`gravity_volumes.rs`, read from the grid's filed volumes and gravity index) and the player's gravity frames (`gravity_frame.rs`: turned collider copies, reorientation, roll, `view_basis`) are ported; 33 tests in `tests/gravity.rs`, three Play fixtures exact (`fio-diff/tests/gravity.rs`). Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), Soma bodies as player colliders, editor-preview movers, `rigid.py`, `soma.py` |
 | `fio-sim` | Play simulation at trace parity | Owns `PlaySession` and the full `_tick_play_mode` schedule: movers/doors, Rotate animations, Entity I/O + timers + triggers, cutscenes, player, use-key interaction, pickups, Soma start settling, core world streaming + terrain, portals, combat, monster AI host; publishes the brush and entity tables. **All eight `tools/trace_play.py` maps reproduce the Python digest bit for bit for 600 ticks** (`fio-diff`). Not yet: `rigid.step` (stepped rigid bodies), explosions, GUI screens, brush groups/parenting, sounds — see the sections below |
 | `fio-ai` | integrated | MonsterTable + monster AI (dense pass, chase, patrol, alert, doors), MT19937 parity; verified end to end on MonsterTest, BigWorld and the armed combat fixture. Ported but untraced: investigations beyond the BigWorld case, crossfire, flyers, knockback |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
@@ -41,8 +41,32 @@ including parity evidence against the Python reference.
 * Simultaneous trigger enter/exit order is hash-dependent in Python and
   fixed (player, props, monsters, by x) in Rust.
 
+* Gravity volumes in Play (`fio_physics::gravity_volumes`,
+  `fio_physics::gravity_frame`; ports of `engine/gravity_volumes.py`,
+  `engine/gravity_frame.py` and the player's gravity tick in
+  `logic_player.py`). `GravityVolumes::sync` re-reads the volumes the
+  `SpatialGrid` filed only when `gravity_epoch` moves (keeping live state);
+  point and box lookups go through the grid's gravity index; blend phases,
+  grace, `version`/`changed`, the player's enter/leave outputs, I/O inputs.
+  `PlaySession::start` syncs before spawn I/O; the tick updates the volumes
+  after `io_manager.update`; the player steps on the world's path when no
+  volume is in play (a map without volumes costs one bool test) and through
+  `step_player` (turned collider copies cached per frame) otherwise. The
+  Play camera takes `view_basis` (`Eye::basis`, `Camera::view`), so the view
+  rolls. Exact against Python on three fixtures
+  (`diff/python/emit_gravity_fixtures.py`: gui_control_test's
+  Gravity_Zone, an east-wall room, zero-g); the only allowance is `-0.0 ==
+  0.0`. Not ported: monster gravity (`monster_gravity.py`; seam:
+  `AFFECTS_MONSTERS` + `tracked_gravity` with the monster's own `Tracked`),
+  Soma bodies' gravity (lookups `gravity_boxes` / `lookup_box` exist),
+  savegame `reload`, Player 2, the NumPy batched path of `gravity_boxes`
+  (the per-point path gives the same answers), the portal frame carry, shots
+  and noise from the rolled eye (combat still aims by angle/pitch), the GUI
+  zoom tween from a rolled view (starts level).
+
 * Portals (`fio-sim/src/portals.rs`): `gravity_frame.carry_view_through` is
-  not ported; the yaw/pitch mapping is used for every pair (exact whenever
+  ported (`fio_physics::gravity_frame`, tested) but transit does not call it
+  yet, nor `take_player` / the frame carried through; the yaw/pitch mapping is used for every pair (exact whenever
   both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
   records a transit where it was not). Physics bodies, held objects and
   projectiles do not transit yet (Soma is not ported; `transit_projectile`
@@ -265,11 +289,12 @@ without embedding a developer machine's absolute checkout path.
     HideRim, SetWidth / SetHeight, with OnEnabled / OnDisabled / OnToggled.
   - **Gravity volumes** Enable / Disable / Toggle, SetGravity, FlipGravity,
     SetStrength, SetBlendTime, written back to the brush with
-    OnEnabled / OnDisabled / OnGravityChanged as the volume runtime fires
-    them (taken as settled: volumes still pull nothing in Rust Play, the
-    blend has no runtime yet). A brush that is no volume keeps the setting
+    OnEnabled / OnDisabled / OnGravityChanged fired by the live volume
+    runtime (`GameState::gravity`, `fio_physics::GravityVolumes::handle_input`)
+    at Python's times, the blend respected, then written back through the
+    session's write log. A brush that is no volume keeps the setting
     (`_edit_brush`). Direction parsing is shared with the 2D labels
-    (`fio_geometry::gravity`).
+    (`fio_geometry::gravity`). See "Gravity volumes in Play" below.
   - **LogicSpawner** Spawn (target node or the spawner, max_spawn and
     `_spawn_count`, OnMaxReached, the class by name ignoring case,
     spawn_properties, a random monster, spawn_count scattered within
@@ -1457,7 +1482,7 @@ equals `sqrt(fma(z,z,fma(y,y,x*x)))` there (BLAS `dnrm2`-dependent); the cutscen
 * BigWorld's monster columns depend on the BigWorld plugin (parking, tiers)
   and are unchanged by this work.
 * Not ported / stubbed (a session without them takes exactly the ported
-  paths): portal sight and transit for monsters, gravity volumes, BigWorld
+  paths): portal sight and transit for monsters, monster gravity, BigWorld
   tiers and overhead rectangle, `monster_physics` (rigid bodies meeting
   monsters), the F7 debug view and `debug_log` lines. In `fio-sim` the host
   drops monster/PathNode I/O outputs and sounds, answers no door table

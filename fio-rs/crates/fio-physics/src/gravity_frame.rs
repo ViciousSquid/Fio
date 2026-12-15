@@ -519,8 +519,14 @@ pub fn step_player_with(
 /// `view_basis(player)`: `(eye, forward, up)` as `glm.vec3`s in world
 /// space, for the player's view in its gravity frame (the roll easing in).
 pub fn view_basis(player: &Player) -> (Vec3, Vec3, Vec3) {
+    view_basis_looking(player, player.angle, player.pitch)
+}
+
+/// [`view_basis`] with the view turned to `angle` and `pitch` (a renderer
+/// showing mouse look the next tick takes up).
+pub fn view_basis_looking(player: &Player, angle: f64, pitch: f64) -> (Vec3, Vec3, Vec3) {
     let frame = player.gravity_frame;
-    let (forward, mut up) = view_vectors(player.angle, player.pitch, frame.as_ref());
+    let (forward, mut up) = view_vectors(angle, pitch, frame.as_ref());
     if let Some(shown) = player.view_up {
         up = shown;
     }

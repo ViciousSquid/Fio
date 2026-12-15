@@ -431,6 +431,77 @@ mod tests {
         assert_eq!(w.to_level(), authored);
     }
 
+    /// The player start's `OnPlayerSpawn` wired to the zone's `input`.
+    fn spawn_wired(input: &str, parameter: &str) -> String {
+        format!(
+            r#"{{"type":"playerstart","pos":[0,2,-40],"properties":{{"name":"PlayerStart","primary":true,"angle":0}},"io_connections":[{{"output":"OnPlayerSpawn","target":"zone","input":"{input}","parameter":"{parameter}","delay":0.0,"fire_once":false}}]}}"#
+        )
+    }
+
+    fn world_spawn(brushes: &[&str], start: &str) -> World {
+        let mut b = vec![FLOOR, GATE];
+        b.extend_from_slice(brushes);
+        let text = format!(r#"{{"version":5,"brushes":[{}],"things":[{start}]}}"#, b.join(","));
+        World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_spawn_disable_runs_the_live_input_and_fires_on_disabled() {
+        // test_gravity_session.py: spawn I/O finds the volumes playing.
+        let zone = format!(
+            r#"{{"name":"zone","pos":[0,250,0],"size":[1000,500,1000],"is_gravity_volume":true,"gravity_direction":"down","gravity_blend_time":0.0,{}}}"#,
+            opens_gate("OnDisabled")
+        );
+        let mut w = world_spawn(&[&zone], &spawn_wired("Disable", ""));
+        let authored = w.to_level();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert!(gate_moved(&s), "OnDisabled fired at spawn");
+        assert!(!s.gameplay.state.gravity.volumes[0].enabled);
+        step(&mut s, &mut w);
+        assert!(s.player.gravity_frame.is_none(), "a disabled volume does not pull");
+        // And Stop puts back what the designer authored.
+        s.stop(&mut w);
+        assert_eq!(w.to_level(), authored);
+    }
+
+    #[test]
+    fn a_spawn_set_gravity_blends_and_fires_on_gravity_changed() {
+        let zone = format!(
+            r#"{{"name":"zone","pos":[0,250,0],"size":[1000,500,1000],"is_gravity_volume":true,"gravity_direction":"down","gravity_blend_time":0.5,{}}}"#,
+            opens_gate("OnGravityChanged")
+        );
+        let mut w = world_spawn(&[&zone], &spawn_wired("SetGravity", "up"));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        assert!(gate_moved(&s), "OnGravityChanged fired at spawn");
+        let v = &s.gameplay.state.gravity.volumes[0];
+        assert!(v.blending() && v.down == [0.0, -1.0, 0.0]);
+        for _ in 0..40 {
+            step(&mut s, &mut w);
+        }
+        let v = &s.gameplay.state.gravity.volumes[0];
+        assert!(v.down == [0.0, 1.0, 0.0] && !v.blending());
+        // The player, standing in it, now stands on the ceiling.
+        assert_eq!(s.player.gravity_frame.map(|f| f.down), Some([0.0, 1.0, 0.0]));
+        // Its eye hangs below its feet and the view is drawn by its basis.
+        let eye = s.eye_now();
+        assert!(eye.basis.is_some() && eye.pos[1] < s.player.pos.y as f64);
+        assert_eq!(s.render_eye().basis.is_some(), true);
+    }
+
+    #[test]
+    fn a_map_without_volumes_keeps_the_worlds_path() {
+        let mut w = world(&[], &[]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let version = s.gameplay.state.gravity.version;
+        for _ in 0..30 {
+            step(&mut s, &mut w);
+        }
+        let g = &s.gameplay.state.gravity;
+        assert!(g.volumes.is_empty() && !g.active, "nothing to ask");
+        assert_eq!(g.version, version, "and nothing re-read per tick");
+        assert!(s.player.gravity_frame.is_none() && s.player.view_up.is_none());
+    }
+
     #[test]
     fn a_portal_input_drives_its_linked_group_and_stop_restores_it() {
         let a = r#"{"type":"portal","pos":[0,64,200],"properties":{"type":"portal","name":"A","portal_target":"B","active":true}}"#;
