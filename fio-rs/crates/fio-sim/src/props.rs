@@ -550,6 +550,54 @@ impl PropPhysics {
         self.rows = rows;
     }
 
+    /// `collision_runtime.sync_things(present, gone)` for the bodies:
+    /// the things of `present` came or changed what they collide as (debris
+    /// made, a barrel blown up, a husk expiring), those of `gone` left.
+    /// A body goes for each that had one and has none now (`blown`: blown
+    /// up this session and not a husk, so nothing is there), and one is
+    /// made for each that has none and is a physics model now; the rest
+    /// keep theirs. Removals first, in row order, then the additions
+    /// (`add_bodies` for several, `add_body` for one).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_things(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        log: &mut WriteLog,
+        assets: &mut Assets,
+        present: &[Handle],
+        gone: &[Handle],
+        blown: &[Handle],
+    ) {
+        let has = |p: &Self, h: Handle| p.row_of(h).is_some() || p.stowed.contains(&h);
+        let mut remove: Vec<Handle> = gone.iter().copied().filter(|&h| has(self, h)).collect();
+        let mut add = Vec::new();
+        for &h in present {
+            let wants = !blown.contains(&h)
+                && world.things.row(h).is_some_and(|r| {
+                    let t = &world.things;
+                    body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds).is_some()
+                });
+            match (has(self, h), wants) {
+                (true, false) => remove.push(h),
+                (false, true) => add.push(h),
+                _ => {}
+            }
+        }
+        remove.sort_by_key(|&h| self.row_of(h).unwrap_or(usize::MAX));
+        remove.dedup();
+        for h in remove {
+            self.remove_thing(h);
+        }
+        match add.len() {
+            0 => {}
+            1 => {
+                self.add_thing(world, grid, log, assets, add[0]);
+            }
+            _ => self.add_things(world, grid, log, assets, &add),
+        }
+    }
+
     /// `remove_body(entity)`: the thing's body is gone (despawned), live or
     /// parked; what stood on it falls, and the rows behind it move down
     /// (`things` and `written` follow). Whether it had one.

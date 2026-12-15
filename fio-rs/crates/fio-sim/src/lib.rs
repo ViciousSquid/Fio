@@ -36,6 +36,7 @@ pub mod writes;
 
 pub use session::{Eye, Held, PlaySession, Start, TICK_DT, TICK_HZ};
 pub mod combat;
+pub mod explosions;
 pub mod items;
 pub mod pickups;
 pub mod streaming;
