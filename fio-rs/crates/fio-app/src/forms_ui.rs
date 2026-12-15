@@ -56,6 +56,12 @@ pub(crate) struct FormState {
     /// One component of a list was typed (`update_object_prop(component=)`):
     /// the rest of the selection takes just that element.
     pub component: Option<(&'static str, usize)>,
+    /// A Collection control made the edit (`_collection_edit`): a plain
+    /// Prop selected with the prop_physics takes none of it.
+    pub collection: bool,
+    /// Keys written on this object alone, not through
+    /// `update_object_prop` (Explodes' settings, Collision Size).
+    pub own: Vec<&'static str>,
 }
 
 /// One drawable row, or a group, after `When` / `Enabled` are resolved.
@@ -65,6 +71,8 @@ enum Item<'a> {
     Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
     Wide(bool),
+    /// A heading across the form (`_section`).
+    Heading(&'static str),
 }
 
 fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'a>>) {
@@ -80,6 +88,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
             Field::KeyValue => out.push(Item::Wide(enabled)),
+            Field::Heading(text) => out.push(Item::Heading(text)),
             _ => out.push(Item::Row(f, enabled)),
         }
     }
@@ -141,6 +150,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
             Item::Wide(enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
+            }
+            Item::Heading(text) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                crate::props_ui::section(ui, text);
             }
             Item::Group(..) | Item::Section(..) => {}
         }
@@ -1123,7 +1136,241 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 forms::set_prop_collision(b, labels[idx]);
             }
         }
+        Field::Collect(c) => collect_row(ui, c, enabled, b, st),
+        Field::Explodes => {
+            ui.label("");
+            let on = b.get("explosive").is_some_and(Value::truthy);
+            let t = "Shots, projectiles and other explosions damage it. Once it has taken its Health it explodes: the model \
+                     is removed and, at that same moment, an EXPLOSION Effect is spawned where it was and goes off with the \
+                     settings below -- everything within the Radius takes the Damage and is pushed away, other explosive \
+                     props too, which may go off in turn.";
+            if check(ui, "Explodes", on, enabled).on_hover_text(t).clicked() && enabled {
+                let own = forms::set_explosive(b, !on);
+                st.own.extend(own);
+            }
+        }
+        Field::Loudness { key, label, tip: t } => {
+            label_cell(ui, label, enabled);
+            let v = if key == "explosion_volume" {
+                fio_entities::prop::explosion_volume(b)
+            } else {
+                fio_entities::prop::explosion_shake(b)
+            };
+            let mut pos = (v * 100.0).round() as i64;
+            ui.horizontal(|ui| {
+                let r = ui.add_enabled(enabled, egui::Slider::new(&mut pos, 0..=100).show_value(false));
+                if tip(r, t).changed() {
+                    put(st.thing, b, key, Value::Float(pos as f64 / 100.0), refused);
+                }
+                ui.add_sized(vec2(44.0, 20.0), egui::Label::new(format!("{pos} %")));
+            });
+        }
+        Field::Wreck => {
+            label_cell(ui, "Wreck", enabled);
+            let current = fio_entities::prop::wreck_of(b);
+            let labels: Vec<&str> = forms::WRECK_NAMES.iter().map(|(_, l)| *l).collect();
+            let mut idx = forms::WRECK_NAMES.iter().position(|(k, _)| *k == current).unwrap_or(0);
+            let t = "What is left after it explodes.\n\
+                     Pieces: it breaks into shards and is gone.\n\
+                     Husk stays: a burnt shell is knocked over and skids, a small hop at most.\n\
+                     Husk launched: a burnt shell is thrown, as hard as Launch strength.\n\
+                     A husk stays whole (no shards) and needs physics on.";
+            if combo_tip(ui, "wreck", 150.0, &mut idx, &labels, enabled, t) && forms::WRECK_NAMES[idx].0 != current {
+                forms::set_wreck(b, forms::WRECK_NAMES[idx].0);
+            }
+        }
+        Field::Fuse => {
+            label_cell(ui, "Fuse", enabled);
+            let current = fio_entities::prop::fuse_of(b);
+            let labels: Vec<&str> = forms::FUSE_NAMES.iter().map(|(_, l)| *l).collect();
+            let mut idx = forms::FUSE_NAMES.iter().position(|(k, _)| *k == current).unwrap_or(0);
+            let t = "When it catches fire.\n\
+                     Damage speeds it up: it catches when nearly out of health (a quarter left); every further hit shortens \
+                     the burn, and one hit bigger than its health explodes it at once.\n\
+                     Fixed: it catches when its health is gone and burns the full Burn time.\n\
+                     Needs a Burn time above 0.";
+            if combo_tip(ui, "fuse", 190.0, &mut idx, &labels, enabled, t) && forms::FUSE_NAMES[idx].0 != current {
+                put(st.thing, b, "fuse", Value::Str(forms::FUSE_NAMES[idx].0.into()), refused);
+            }
+        }
+        Field::Topples => {
+            ui.label("");
+            let on = b.get("topples").is_some_and(Value::truthy);
+            let t = "Needs Solid; ticking this ticks it. Knocked hard enough -- run into, hit by another prop, dropped, or \
+                     stood on a steep slope -- it goes over and lies on its side, rolling across its length. Picking it up \
+                     stands it up again. A prop that rolls like a ball does not.";
+            if check(ui, "Falls over like a barrel", on, enabled).on_hover_text(t).clicked() && enabled {
+                forms::set_topples(b, !on);
+            }
+        }
+        Field::PhysicsShape => {
+            label_cell(ui, "Collision Shape", enabled);
+            let mut idx = 2;
+            let t = "A prop_physics always collides as its Simplified shape: a few convex pieces fitted to its model (its \
+                     collision file's, else generated) -- close to its real shape and far cheaper than its triangles. Show \
+                     draws it; Edit changes it.";
+            combo_tip(ui, "physics-shape", 130.0, &mut idx, &["AABB", "Mesh", "Simplified"], false, t);
+        }
+        Field::CollisionSize => {
+            ui.add_enabled(enabled, egui::Label::new("Collision Size:"))
+                .on_hover_text("Custom collision box size (0,0,0 = automatic model bounds)");
+            // The boxes' texts are read when the page is built, not each frame.
+            let n = match b.get("collision_size").filter(|v| v.truthy()) {
+                Some(Value::Array(a)) => a.len().min(3),
+                Some(_) => 1,
+                None => 3,
+            };
+            let mut done = false;
+            ui.horizontal(|ui| {
+                for (i, axis) in ["X:", "Y:", "Z:"].iter().enumerate().take(n) {
+                    ui.add_enabled(enabled, egui::Label::new(*axis));
+                    let initial = || forms::collision_size_texts(b).swap_remove(i);
+                    done |= text_field(ui, st, format!("collision_size#{i}"), initial, 50.0, "", enabled, "").is_some();
+                }
+            });
+            if done {
+                let typed: Option<Vec<f64>> = (0..n)
+                    .map(|i| st.bufs.get(&format!("collision_size#{i}")).and_then(|t| t.trim().parse::<f64>().ok()))
+                    .collect();
+                if let Some(v) = typed.filter(|v| v.len() == 3) {
+                    forms::set_collision_size(b, [v[0], v[1], v[2]]);
+                    st.own.push("collision_size");
+                }
+            }
+        }
+        Field::Heading(_) => {}
         Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
+    }
+}
+
+/// A prop_physics's Interaction and Collection rows (`_build_collect_ui`).
+fn collect_row(ui: &mut egui::Ui, c: forms::Collect, enabled: bool, b: &mut Map, st: &mut FormState) {
+    use forms::Collect;
+    match c {
+        Collect::Interaction => {
+            ui.label("");
+            ui.horizontal(|ui| {
+                let carry = b.get("carry_enabled").is_some_and(Value::truthy);
+                if check(ui, "Carryable", carry, enabled).on_hover_text("Allow the player to carry and drop this Prop.").clicked() && enabled {
+                    forms::set_thing(b, "carry_enabled", Value::Bool(!carry));
+                }
+                ui.add_space(18.0);
+                let collect = b.get("collect_enabled").is_some_and(Value::truthy);
+                let r = check(ui, "Collectible", collect, enabled).on_hover_text("Let the player collect this Prop as a gameplay item.");
+                if r.clicked() && enabled {
+                    forms::set_collectible(b, !collect, &st.lists.items);
+                    st.collection = true;
+                }
+            });
+        }
+        Collect::Kind => {
+            label_cell(ui, "Collect as", enabled);
+            const KINDS: [(&str, &str); 4] = [("health", "Health"), ("ammo", "Ammo"), ("item", "Item"), ("key", "Key")];
+            let current = fio_entities::prop::collect_kind(b);
+            let mut idx = KINDS.iter().position(|(k, _)| *k == current).unwrap_or(0);
+            let labels: Vec<&str> = KINDS.iter().map(|(_, l)| *l).collect();
+            if combo(ui, "collect-kind", 120.0, &mut idx, &labels, enabled) && KINDS[idx].0 != current {
+                forms::set_collect_type(b, KINDS[idx].0, &st.lists.items);
+                st.collection = true;
+            }
+        }
+        Collect::Item => {
+            label_cell(ui, "Item", enabled);
+            let choices = st.lists.items.choices();
+            let current = forms::text_of(b, "collect_item", "gun1");
+            let at = choices.iter().position(|(_, id)| *id == current);
+            let mut idx = at.unwrap_or(0);
+            let labels: Vec<&str> = choices.iter().map(|(l, _)| l.as_str()).collect();
+            let t = "The item this Prop gives. Redefine the custom items in Tools > Custom Items.";
+            // An unknown item shows the first; picking that changes nothing.
+            if combo_tip(ui, "collect-item", 180.0, &mut idx, &labels, enabled, t) && idx != at.unwrap_or(0) {
+                forms::set_collect_item(b, choices[idx].1, &st.lists.items);
+                st.collection = true;
+            }
+        }
+        Collect::Key => {
+            label_cell(ui, "Key", enabled);
+            let current = forms::text_of(b, "collect_key_name", fio_entities::prop::DEFAULT_KEY_NAME);
+            let at = forms::KEY_LABELS.iter().position(|(k, _)| *k == current);
+            let mut idx = at.unwrap_or(0);
+            let labels: Vec<&str> = forms::KEY_LABELS.iter().map(|(_, l)| *l).collect();
+            if combo(ui, "collect-key", 130.0, &mut idx, &labels, enabled) && idx != at.unwrap_or(0) {
+                forms::set_collect_key(b, forms::KEY_LABELS[idx].0);
+                st.collection = true;
+            }
+        }
+        Collect::Activation => {
+            label_cell(ui, "Collect on", enabled);
+            let walk = forms::text_of(b, "collect_activation", "walk_over").to_lowercase() == "walk_over";
+            let mut idx = if walk { 0 } else { 1 };
+            if combo(ui, "collect-on", 120.0, &mut idx, &["Walk over", "Use"], enabled) && (idx == 0) != walk {
+                let v = if idx == 0 { "walk_over" } else { "use" };
+                forms::set_thing(b, "collect_activation", Value::Str(v.into()));
+            }
+        }
+        Collect::Sprite => {
+            label_cell(ui, "Sprite", enabled);
+            let shown = forms::collect_sprite_shown(b);
+            ui.horizontal(|ui| {
+                let mut text = shown.as_str();
+                let w = (ui.available_width() - 152.0).max(100.0);
+                ui.add_enabled(enabled, egui::TextEdit::singleline(&mut text).desired_width(w).hint_text("Choose a custom sprite"));
+                let choose = ui.add_enabled(enabled, egui::Button::new("Choose…").min_size(vec2(80.0, 0.0)));
+                if choose.clicked() || !st.assets.contains_key("collect_custom_sprite") {
+                    let files = forms::asset_files(&st.root, "assets/sprites", &["png", "jpg", "jpeg", "bmp", "tga"]);
+                    st.assets.insert("collect_custom_sprite", files);
+                }
+                let files = &st.assets["collect_custom_sprite"];
+                let mut chosen = None;
+                egui::Popup::menu(&choose).id(ui.make_persistent_id("collect-sprite")).show(|ui| {
+                    if files.is_empty() {
+                        ui.label("No pictures under assets/sprites");
+                    }
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for f in files {
+                            if ui.selectable_label(*f == shown, f.as_str()).clicked() {
+                                chosen = Some(f.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                if let Some(rel) = chosen {
+                    forms::choose_collect_sprite(b, &rel);
+                    st.collection = true;
+                }
+                if ui.add_enabled(enabled, egui::Button::new("Clear").min_size(vec2(60.0, 0.0))).clicked() {
+                    forms::clear_collect_sprite(b, &st.lists.items);
+                    st.collection = true;
+                }
+            });
+        }
+        Collect::Respawn => {
+            ui.label("");
+            ui.horizontal(|ui| {
+                let on = b.get("collect_respawns").is_some_and(Value::truthy);
+                if check(ui, "Respawn", on, enabled).clicked() && enabled {
+                    forms::set_thing(b, "collect_respawns", Value::Bool(!on));
+                }
+                // on_respawn_toggled: "after" and the time only while it respawns.
+                if on {
+                    ui.add_enabled(enabled, egui::Label::new("after"));
+                    let mut t = forms::number(b, "collect_respawn_time", 20.0).clamp(0.1, 9999.0);
+                    let r = ui.add_enabled(enabled, egui::DragValue::new(&mut t).range(0.1..=9999.0).speed(0.25).fixed_decimals(1).suffix(" sec"));
+                    if r.changed() {
+                        forms::set_thing(b, "collect_respawn_time", Value::Float((t * 10.0).round() / 10.0));
+                    }
+                }
+            });
+        }
+        Collect::Lit => {
+            ui.label("");
+            let on = fio_entities::prop::pickup_is_lit(b);
+            let t = "Shade this pickup by the world's lighting, so it is dark in a\ndark place. Off: drawn full bright, whatever the light.";
+            if check(ui, "Lit by world", on, enabled).on_hover_text(t).clicked() && enabled {
+                forms::set_thing(b, "collect_lit", Value::Bool(!on));
+            }
+        }
     }
 }
 

@@ -190,9 +190,11 @@ pub fn advanced_properties(kind: &str) -> &'static [&'static str] {
 
 /// Classes whose own editors (Python's grouped sections) are not ported
 /// yet: their remaining properties show as plain rows under "Other
-/// Properties" until they are, so nothing becomes uneditable.
-pub fn has_unported_groups(class: Class) -> bool {
-    matches!(class, Class::PropPhysics)
+/// Properties" until they are, so nothing becomes uneditable. None now:
+/// the last, prop_physics, has its Interaction, Collection, Explosive and
+/// Physics groups (`forms::PROP_PHYSICS`, `forms::PROP_PHYSICS_TAB`).
+pub fn has_unported_groups(_class: Class) -> bool {
+    false
 }
 
 const MONSTER_ONLY: [&str; 15] = [

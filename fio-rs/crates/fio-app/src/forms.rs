@@ -29,6 +29,20 @@ pub enum Cond {
     Lacks(&'static str, &'static [&'static str], &'static str),
     /// The model is an Oil Barrel (`oil_barrel_variant(model_path)`).
     OilBarrel,
+    /// `bool(props.get(key, False))`, as Python's bool reads it.
+    Truthy(&'static str),
+    /// The Prop is Collectible and collected as this kind
+    /// (`_refresh_prop_collection_ui`: `normalise_collect_type`).
+    CollectsAs(&'static str),
+    /// The collection type does not own the sprite
+    /// (`_refresh_prop_collection_appearance`'s `derived`, negated).
+    OwnSprite,
+    /// `wreck_of(props)` is this.
+    Wreck(&'static str),
+    /// `wreck_of(props)` is not this.
+    NotWreck(&'static str),
+    /// Burn time above 0 (the Fuse's `burn_spin.value() > 0.0`).
+    Burns,
 }
 
 impl Cond {
@@ -40,6 +54,14 @@ impl Cond {
             Cond::Off(k, d) => !flag(b, k, d),
             Cond::Lacks(k, d, a) => !actors(b, k, d).contains(&a),
             Cond::OilBarrel => fio_entities::prop::oil_barrel_variant(&text_of(b, "model_path", "")).is_some(),
+            Cond::Truthy(k) => b.get(k).is_some_and(Value::truthy),
+            Cond::CollectsAs(kind) => {
+                b.get("collect_enabled").is_some_and(Value::truthy) && fio_entities::prop::collect_kind(b) == kind
+            }
+            Cond::OwnSprite => !collection_owns_sprite(b),
+            Cond::Wreck(w) => fio_entities::prop::wreck_of(b) == w,
+            Cond::NotWreck(w) => fio_entities::prop::wreck_of(b) != w,
+            Cond::Burns => number(b, "burn_time", 4.0).clamp(0.0, 60.0) > 0.0,
         }
     }
 }
@@ -206,6 +228,30 @@ pub enum Field {
     /// A plain Prop's Collision: Off, AABB, Mesh or Simplified, each a set
     /// of keys (`PROP_COLLISION_CHOICES`).
     PropCollision,
+    /// `self._section(text)`: an orange heading across the form.
+    Heading(&'static str),
+    /// One of a prop_physics's Interaction and Collection controls
+    /// (`_build_collect_ui`).
+    Collect(Collect),
+    /// "Explodes" (`_build_explosive_ui`'s on_explosive): ticked, the
+    /// explosion's settings are written out.
+    Explodes,
+    /// An explosion's Volume or Shake: 0..100 %, stored as 0..1
+    /// (`_explosion_volume_row`, `_explosion_shake_row`).
+    Loudness { key: &'static str, label: &'static str, tip: &'static str },
+    /// The Wreck combo (`_barrel_wreck_rows`' on_wreck).
+    Wreck,
+    /// The Fuse combo (`_barrel_wreck_rows`' on_fuse).
+    Fuse,
+    /// "Falls over like a barrel" (`on_topples_toggled`): ticking it ticks
+    /// Solid.
+    Topples,
+    /// A prop_physics's Collision Shape: always Simplified, shown greyed
+    /// (`_add_prop_collision_shape_rows`).
+    PhysicsShape,
+    /// Collision Size, X Y Z (`_on_collision_size_changed`): all zero
+    /// takes the key off.
+    CollisionSize,
     /// `QGroupBox(title)` in `colour`.
     Group { title: &'static str, colour: [u8; 3], fields: &'static [Field] },
     /// Rows of another list, in place.
@@ -214,6 +260,30 @@ pub enum Field {
     When { cond: Cond, fields: &'static [Field] },
     /// Rows greyed out unless `cond` holds.
     Enabled { cond: Cond, fields: &'static [Field] },
+}
+
+/// A prop_physics's Interaction and Collection controls
+/// (`_build_collect_ui`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Collect {
+    /// Carryable and Collectible, side by side.
+    Interaction,
+    /// Collect as: Health, Ammo, Item or Key
+    /// (`_on_prop_collect_kind_changed`).
+    Kind,
+    /// Item: the item slots by name (`_on_prop_item_changed`).
+    Item,
+    /// Key: Blue, Red or Yellow (`_on_prop_key_changed`).
+    Key,
+    /// Collect on: Walk over or Use (`_on_prop_collect_activation_changed`).
+    Activation,
+    /// Sprite: the custom sprite, Choose… and Clear
+    /// (`on_collect_sprite_select`, `on_collect_sprite_clear`).
+    Sprite,
+    /// Respawn, after so many seconds (`on_respawn_toggled`).
+    Respawn,
+    /// Lit by world (`on_collect_lit_toggled`).
+    Lit,
 }
 
 /// How a spin box stores its value.
@@ -433,15 +503,17 @@ fn set_hurt(b: &mut Map, on: bool) {
 /// Set `key` on an entity's properties, with what Python's handler does
 /// besides.
 pub fn set_thing(p: &mut Map, key: &str, value: Value) {
-    use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE, PROP_TYPE};
+    use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE};
     let ty = p.get("type").and_then(Value::as_str).unwrap_or("");
     let physics = ty == PROP_PHYSICS_TYPE;
     // update_object_prop: whether a Prop has physics is what it is, not a
     // setting, and a plain Prop is scenery (a preset bringing physics, the
     // Ball, leaves it be).
-    if (ty == PROP_TYPE || physics) && (key == "physics_enabled" || (is_physics_setting(key) && !physics)) {
+    if is_prop_type(ty) && (key == "physics_enabled" || (is_physics_setting(key) && !physics)) {
         return;
     }
+    // A float property stays a float (`float(value)`).
+    let value = keep_float(p.get(key), value);
     match key {
         // A prop_physics always collides as its Simplified shape.
         "collision_shape" if physics => {
@@ -536,6 +608,8 @@ pub struct Lists {
     pub movers: Vec<(String, [f64; 3])>,
     /// A decal page's fonts (`font_names`).
     pub fonts: Vec<String>,
+    /// The map's item definitions (a prop_physics's Item row).
+    pub items: Items,
 }
 
 impl Lists {
@@ -574,7 +648,8 @@ impl Lists {
                 }
             }
         }
-        Lists { nodes, cutscenes: files, movers, fonts: Vec::new() }
+        let items = Items::of(world.level_value("items"));
+        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items }
     }
 
     /// The path node names a light may start along: sorted, once each.
@@ -1682,6 +1757,24 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::Vector { key, .. } | Field::File { key, .. } => out.push(key),
             Field::SpriteSize => out.push("sprite_size"),
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
+            Field::Heading(_) => {}
+            Field::Collect(c) => out.extend(match c {
+                Collect::Interaction => &["carry_enabled", "collect_enabled"][..],
+                Collect::Kind => &["collect_type"],
+                Collect::Item => &["collect_item"],
+                Collect::Key => &["collect_key_name"],
+                Collect::Activation => &["collect_activation"],
+                Collect::Sprite => &["collect_custom_sprite"],
+                Collect::Respawn => &["collect_respawns", "collect_respawn_time"],
+                Collect::Lit => &["collect_lit"],
+            }),
+            Field::Explodes => out.push("explosive"),
+            Field::Loudness { key, .. } => out.push(key),
+            Field::Wreck => out.extend(["wreck", "leaves_husk"]),
+            Field::Fuse => out.push("fuse"),
+            Field::Topples => out.push("topples"),
+            Field::PhysicsShape => out.push("collision_shape"),
+            Field::CollisionSize => out.push("collision_size"),
             Field::Section { fields, .. } => keys_of(fields, out),
             Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) => {
                 keys_of(fields, out)
@@ -2254,6 +2347,349 @@ pub fn model_presets(model_path: &str) -> (Vec<String>, usize) {
     (names, at)
 }
 
+/// `_refresh_prop_collection_appearance`'s `derived`: the Prop is
+/// Collectible and its collection type chooses the sprite.
+pub fn collection_owns_sprite(p: &Map) -> bool {
+    let kind = text_of(p, "collect_type", "health").to_lowercase();
+    p.get("collect_enabled").is_some_and(Value::truthy) && fio_entities::prop::COLLECT_TYPES.contains(&kind.as_str())
+}
+
+/// The map's item definitions as the Collection rows read them
+/// (`editor_state.item_definitions`): each slot's name and world sprite.
+#[derive(Clone, Debug)]
+pub struct Items {
+    names: Vec<String>,
+    sprites: Vec<Option<Value>>,
+}
+
+/// `DEFAULT_DEFINITIONS`' names, in `ITEM_IDS` order.
+const ITEM_NAMES: [&str; 5] = ["Pistol", "Shotgun", "Rocket Launcher", "Cigarette", "Wine Glass"];
+
+impl Default for Items {
+    fn default() -> Items {
+        Items::of(None)
+    }
+}
+
+impl Items {
+    /// `ItemDefinitions.load(level['items'])`: the shipped slots, the custom
+    /// ones as the map defines them.
+    pub fn of(level_items: Option<&Value>) -> Items {
+        use fio_entities::prop::ITEM_IDS;
+        let custom = level_items.and_then(Value::as_object);
+        let mut names = Vec::new();
+        let mut sprites = Vec::new();
+        for (i, id) in ITEM_IDS.iter().enumerate() {
+            let shipped = Value::Str(format!("assets/sprites/{id}.png"));
+            let own = custom.filter(|_| id.starts_with("custom")).and_then(|m| m.get(id)).and_then(Value::as_object);
+            match own {
+                // `ItemDefinitions.name`: `str(definition.get('name') or item_id)`.
+                Some(d) => {
+                    names.push(d.get("name").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| id.to_string()));
+                    sprites.push(d.get("world_sprite").cloned());
+                }
+                None => {
+                    names.push(ITEM_NAMES[i].to_string());
+                    sprites.push(Some(shipped));
+                }
+            }
+        }
+        Items { names, sprites }
+    }
+
+    /// `item_choices(definitions)`: `(label, item id)` for every slot; two
+    /// items of one name are told apart by their id.
+    pub fn choices(&self) -> Vec<(String, &'static str)> {
+        use fio_entities::prop::ITEM_IDS;
+        ITEM_IDS
+            .iter()
+            .zip(&self.names)
+            .map(|(id, n)| {
+                let twice = self.names.iter().filter(|o| *o == n).count() > 1;
+                (if twice { format!("{n} ({id})") } else { n.clone() }, *id)
+            })
+            .collect()
+    }
+
+    /// `definition(item_id).get('world_sprite')`.
+    pub fn world_sprite(&self, id: &str) -> Option<&Value> {
+        let i = fio_entities::prop::ITEM_IDS.iter().position(|x| *x == id)?;
+        self.sprites[i].as_ref()
+    }
+}
+
+/// `_set_prop_item_sprite(item_id)`: the Prop shows the item it gives.
+fn show_item(p: &mut Map, id: &Value, items: &Items) {
+    let Some(id) = id.as_str() else { return };
+    if let Some(sprite) = items.world_sprite(id).filter(|v| v.truthy()) {
+        set_thing(p, "sprite_path", sprite.clone());
+    }
+}
+
+/// `_set_prop_key_sprite(collect_key_name)`.
+fn show_key(p: &mut Map, key: &Value) {
+    let path = key.as_str().map(fio_entities::prop::key_sprite_path).unwrap_or(fio_entities::prop::PICKUP_SPRITE);
+    set_thing(p, "sprite_path", Value::Str(path.into()));
+}
+
+fn get_or(p: &Map, key: &str, default: &str) -> Value {
+    p.get(key).cloned().unwrap_or_else(|| Value::Str(default.into()))
+}
+
+/// `on_prop_collectible_toggled(checked)`: a collectible shows its
+/// pickup's sprite; no longer one, it is a model again (through
+/// Representation, so its sprite and default model follow).
+pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
+    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    set_thing(p, "collect_enabled", Value::Bool(on));
+    if on {
+        let raw = p.get("collect_type").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| "health".into());
+        match raw.to_lowercase().as_str() {
+            "item" => show_item(p, &get_or(p, "collect_item", "gun1"), items),
+            "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
+            "health" => {
+                set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+                set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into()));
+            }
+            "ammo" => {
+                set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+                set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+                set_thing(p, "collect_value", Value::Int(8));
+                set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into()));
+            }
+            _ => {}
+        }
+    }
+    // `_set_prop_representation('Sprite' if checked else 'Model')`.
+    if is_billboard(p) != on {
+        set_representation(p, !on);
+    }
+}
+
+/// `on_collect_type_changed(collect_type)`.
+pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
+    use fio_entities::prop::{AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    let kind = kind.to_lowercase();
+    let kind = if COLLECT_TYPES.contains(&kind.as_str()) { kind } else { "health".into() };
+    set_thing(p, "collect_enabled", Value::Bool(true));
+    set_thing(p, "collect_type", Value::Str(kind.clone()));
+    set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+    match kind.as_str() {
+        "health" => {
+            set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+            set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into()));
+        }
+        "item" => {
+            set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+            show_item(p, &get_or(p, "collect_item", "gun1"), items);
+        }
+        "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
+        _ => {
+            set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+            set_thing(p, "collect_value", Value::Int(8));
+            set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into()));
+        }
+    }
+}
+
+/// `on_collect_item_changed(item_id)`.
+pub fn set_collect_item(p: &mut Map, id: &str, items: &Items) {
+    set_thing(p, "collect_item", Value::Str(id.into()));
+    set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+    show_item(p, &Value::Str(id.into()), items);
+}
+
+/// `KEY_NAMES` and the Key combo's labels.
+pub const KEY_LABELS: [(&str, &str); 3] = [("blue_key", "Blue Key"), ("red_key", "Red Key"), ("yellow_key", "Yellow Key")];
+
+/// `on_collect_key_name_changed(collect_key_name)`.
+pub fn set_collect_key(p: &mut Map, key: &str) {
+    set_thing(p, "collect_enabled", Value::Bool(true));
+    set_thing(p, "collect_key_name", Value::Str(key.into()));
+    set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+    show_key(p, &Value::Str(key.into()));
+}
+
+/// `on_collect_sprite_select`: a sprite of the author's own (`rel`, from
+/// the project root).
+pub fn choose_collect_sprite(p: &mut Map, rel: &str) {
+    set_thing(p, "collect_enabled", Value::Bool(true));
+    set_thing(p, "collect_custom_sprite", Value::Str(rel.into()));
+    set_thing(p, "sprite_path", Value::Str(rel.into()));
+}
+
+/// `on_collect_sprite_clear`: the kind's own sprite again.
+pub fn clear_collect_sprite(p: &mut Map, items: &Items) {
+    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+    match fio_entities::prop::collect_kind(p) {
+        "item" => show_item(p, &get_or(p, "collect_item", "gun1"), items),
+        "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
+        "ammo" => set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into())),
+        _ => set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into())),
+    }
+}
+
+/// The text the Sprite row shows: the custom sprite, else the sprite.
+pub fn collect_sprite_shown(p: &Map) -> String {
+    match p.get("collect_custom_sprite").filter(|v| v.truthy()) {
+        Some(v) => py_str(v),
+        None => text_of(p, "sprite_path", ""),
+    }
+}
+
+/// `on_explosive(checked)`: ticked, the settings are written out (on this
+/// Prop alone, as Python's `setdefault`s: the keys are returned) and an old
+/// map's `leaves_husk` gives way to `wreck`.
+pub fn set_explosive(p: &mut Map, on: bool) -> Vec<&'static str> {
+    use fio_entities::prop::{explosive_default, wreck_of};
+    set_thing(p, "explosive", Value::Bool(on));
+    let mut own = Vec::new();
+    if on {
+        for key in EXPLOSIVE_KEYS {
+            if !p.contains_key(key) {
+                p.insert(key, explosive_default(key).unwrap_or(Value::Null));
+                own.push(key);
+            }
+        }
+        if !p.contains_key("wreck") {
+            let w = wreck_of(p);
+            p.insert("wreck", Value::Str(w.into()));
+            own.push("wreck");
+        }
+        p.remove("leaves_husk");
+    }
+    own
+}
+
+/// The Wreck combo's choices (`wreck_names`).
+pub const WRECK_NAMES: [(&str, &str); 3] = [("pieces", "Pieces"), ("husk", "Husk stays"), ("launched", "Husk launched")];
+/// The Fuse combo's choices (`fuse_names`).
+pub const FUSE_NAMES: [(&str, &str); 2] = [("fixed", "Fixed"), ("damage", "Damage speeds it up")];
+
+/// `on_wreck(text)`.
+pub fn set_wreck(p: &mut Map, wreck: &str) {
+    set_thing(p, "wreck", Value::Str(wreck.into()));
+    p.remove("leaves_husk");
+}
+
+/// `on_topples_toggled(checked)`: only a solid body can fall over, so
+/// ticking it ticks Solid (unticking leaves Solid as it is).
+pub fn set_topples(p: &mut Map, on: bool) {
+    set_thing(p, "topples", Value::Bool(on));
+    let solid = !p.get("no_collision").map(Value::truthy).unwrap_or(true);
+    if on && !solid {
+        set_thing(p, "no_collision", Value::Bool(false));
+    }
+}
+
+/// `_on_collision_size_changed(value)`: all zero takes the key off (the
+/// model's bounds); written on this Prop alone.
+pub fn set_collision_size(p: &mut Map, v: [f64; 3]) {
+    if v.iter().all(|x| *x == 0.0) {
+        p.remove("collision_size");
+    } else {
+        p.insert("collision_size", floats(v));
+    }
+}
+
+/// The Collision Size boxes' texts (`str(v)` of `collision_size or
+/// [0, 0, 0]`).
+pub fn collision_size_texts(p: &Map) -> Vec<String> {
+    match p.get("collision_size").filter(|v| v.truthy()) {
+        Some(Value::Array(a)) => a.iter().map(py_str).collect(),
+        Some(v) => vec![py_str(v)],
+        None => vec!["0".into(); 3],
+    }
+}
+
+/// `_set_prop`'s rule: a float property stays a float (`float(value)`,
+/// 0.0 when that raises).
+pub fn keep_float(old: Option<&Value>, value: Value) -> Value {
+    if !matches!(old, Some(Value::Float(_))) {
+        return value;
+    }
+    match value {
+        Value::Float(_) => value,
+        Value::Int(i) => Value::Float(i as f64),
+        Value::Bool(x) => Value::Float(x as i64 as f64),
+        Value::Str(ref t) => {
+            let t = t.trim().to_lowercase();
+            let x = match t.as_str() {
+                "nan" | "+nan" | "-nan" => Some(f64::NAN),
+                "inf" | "+inf" | "infinity" | "+infinity" => Some(f64::INFINITY),
+                "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
+                _ => t.parse::<f64>().ok(),
+            };
+            Value::Float(x.unwrap_or(0.0))
+        }
+        _ => Value::Float(0.0),
+    }
+}
+
+/// A Prop's type (`isinstance(obj, Prop)`: a DeathmatchFlag is one).
+fn is_prop_type(ty: &str) -> bool {
+    use fio_entities::prop::{PROP_PHYSICS_TYPE, PROP_TYPE};
+    ty == PROP_TYPE || ty == PROP_PHYSICS_TYPE || ty == "deathmatchflag"
+}
+
+/// `update_object_prop`'s edit of `key` = `value` reaching another
+/// selected object (properties `p`): whether it takes it, and what that
+/// does to it. A plain Prop selected with a prop_physics stays scenery: it
+/// takes no physics setting, and nothing a Collection control writes
+/// (`collection`); a prop_physics collides as Simplified whatever it is
+/// given, and its mass goes with its scale. `component`: only that element
+/// of the list was typed; `p` keeps the rest of its own.
+pub fn share(p: &mut Map, key: &str, value: &Value, component: Option<usize>, collection: bool) -> bool {
+    use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE};
+    if crate::props::PER_OBJECT_KEYS.contains(&key) || key.starts_with('_') || !p.contains_key(key) {
+        return false;
+    }
+    let ty = text_of(p, "type", "");
+    let physics = ty == PROP_PHYSICS_TYPE;
+    if is_prop_type(&ty) && !physics && (is_physics_setting(key) || collection) {
+        return false;
+    }
+    let old_scale = (key == "scale" && physics).then(|| p.get("scale").cloned());
+    if let Some(i) = component {
+        match (p.get(key), value) {
+            (Some(Value::Array(own)), Value::Array(v)) if i < own.len().min(v.len()) => {
+                let mut own = own.clone();
+                own[i] = v[i].clone();
+                let v = keep_float(p.get(key), Value::Array(own));
+                p.insert(key, v);
+            }
+            _ => return false,
+        }
+    } else {
+        let v = keep_float(p.get(key), value.clone());
+        p.insert(key, v);
+        if key == "collision_shape" && physics {
+            fio_entities::prop::physics_collision_shape(p);
+        }
+    }
+    if let Some(old) = old_scale {
+        fio_entities::prop::rescale_mass(p, old.as_ref());
+    }
+    true
+}
+
+/// The keys of a thing's edit (its properties `before` and `after`) that
+/// go to the rest of a selection, in order: what changed, but not what
+/// was written on this object alone (`own`), nor a prop_physics' mass
+/// rescaled with its scale (each rescales its own).
+pub fn shared_keys(before: &Map, after: &Map, own: &[&str]) -> Vec<(String, Value)> {
+    let physics = text_of(after, "type", "") == fio_entities::prop::PROP_PHYSICS_TYPE;
+    let scaled = before.get("scale") != after.get("scale");
+    after
+        .iter()
+        .filter(|(k, v)| before.get(k.as_str()) != Some(*v))
+        .filter(|(k, _)| !own.contains(&k.as_str()))
+        .filter(|(k, _)| !(physics && scaled && k.as_str() == "mass"))
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect()
+}
+
 /// A Prop's Properties rows (`_create_thing_properties_tab`): its
 /// Representation, then the model's rows or the sprite's.
 pub const PROP: &[Field] = &[
@@ -2271,7 +2707,20 @@ pub const PROP: &[Field] = &[
     Field::When {
         cond: Cond::Is("render_mode", "billboard", "model"),
         fields: &[
-            Field::File { key: "sprite_path", label: "Sprite Path", dir: "assets/sprites", exts: &["png", "jpg", "jpeg", "bmp"] },
+            // `_refresh_prop_collection_appearance`: a collection type owns
+            // the sprite; that reads `render_mode` as billboard by default.
+            Field::When {
+                cond: Cond::Isnt("render_mode", "model", "billboard"),
+                fields: &[Field::When {
+                    cond: Cond::OwnSprite,
+                    fields: &[Field::File {
+                        key: "sprite_path",
+                        label: "Sprite Path",
+                        dir: "assets/sprites",
+                        exts: &["png", "jpg", "jpeg", "bmp"],
+                    }],
+                }],
+            },
             Field::SpriteSize,
         ],
     },
@@ -2280,6 +2729,262 @@ pub const PROP: &[Field] = &[
 
 /// A plain Prop's Collision tab.
 pub const PROP_COLLISION: &[Field] = &[Field::Section { title: "Collision", fields: &[Field::PropCollision] }];
+
+/// `_build_collect_ui`: a prop_physics's Interaction, then its Collection
+/// while it is Collectible, the rows narrowed to its kind
+/// (`_refresh_prop_collection_ui`).
+pub const COLLECT: &[Field] = &[
+    Field::Heading("Interaction"),
+    Field::Collect(Collect::Interaction),
+    Field::When {
+        cond: Cond::Truthy("collect_enabled"),
+        fields: &[
+            Field::Heading("Collection"),
+            Field::Collect(Collect::Kind),
+            Field::When { cond: Cond::CollectsAs("item"), fields: &[Field::Collect(Collect::Item)] },
+            Field::When { cond: Cond::CollectsAs("key"), fields: &[Field::Collect(Collect::Key), Field::Collect(Collect::Activation)] },
+            Field::When {
+                cond: Cond::CollectsAs("health"),
+                fields: &[
+                    Field::Spin {
+                        key: "collect_value",
+                        label: "Amount",
+                        min: -99999.0,
+                        max: 99999.0,
+                        step: 1.0,
+                        decimals: 0,
+                        suffix: "",
+                        default: 25.0,
+                        store: Store::Int,
+                        tip: "",
+                    },
+                    Field::Collect(Collect::Sprite),
+                ],
+            },
+            Field::Collect(Collect::Respawn),
+            Field::Collect(Collect::Lit),
+        ],
+    },
+];
+
+/// The keys "Explodes" writes out when ticked (`on_explosive`), so the map
+/// says what it does; `wreck` too, as `wreck_of` reads it.
+pub const EXPLOSIVE_KEYS: [&str; 13] = [
+    "explosive_health",
+    "explosion_damage",
+    "explosion_radius",
+    "explosion_force",
+    "explosion_volume",
+    "explosion_shake",
+    "burn_time",
+    "fuse",
+    "husk_launch",
+    "husk_time",
+    "debris",
+    "scorch",
+    "impact_damage",
+];
+
+const fn whole(key: &'static str, label: &'static str, max: f64, suffix: &'static str, default: f64, store: Store, tip: &'static str) -> Field {
+    Field::Spin { key, label, min: 0.0, max, step: 1.0, decimals: 0, suffix, default, store, tip }
+}
+
+/// `_build_explosive_ui`: Explodes, and while it is ticked the Explosive
+/// section: Health, the blast (`_blast_rows`), Volume, Shake, Heat haze and
+/// what it does around its explosion (`_barrel_wreck_rows`).
+pub const EXPLOSIVE: &[Field] = &[
+    Field::Explodes,
+    Field::When {
+        cond: Cond::Truthy("explosive"),
+        fields: &[
+            Field::Heading("Explosive"),
+            Field::Spin {
+                key: "explosive_health",
+                label: "Health",
+                min: 1.0,
+                max: 9999.0,
+                step: 1.0,
+                decimals: 0,
+                suffix: "",
+                default: 20.0,
+                store: Store::Int,
+                tip: "Damage it takes, in total, before it explodes.",
+            },
+            whole(
+                "explosion_damage",
+                "Damage",
+                9999.0,
+                "",
+                60.0,
+                Store::Int,
+                "Damage dealt to everything within the radius that the blast can see (walls stop it): the player, monsters, explosive props. 0: none.",
+            ),
+            whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the prop's centre."),
+            whole(
+                "explosion_force",
+                "Push",
+                5000.0,
+                "",
+                400.0,
+                Store::Float,
+                "How hard the blast pushes at its centre, falling to nothing at the radius. Monsters, the player and props with Physics on are shoved away; a prop with Physics off is never moved, nor is any when physics is off in Settings. 0: no push.",
+            ),
+            Field::Loudness {
+                key: "explosion_volume",
+                label: "Volume",
+                tip: "How loud its explosion is. The sound always plays from the explosion itself, panned and fading with distance; 0 % is silent.",
+            },
+            Field::Loudness {
+                key: "explosion_shake",
+                label: "Shake",
+                tip: "How hard its explosion shakes the screen, felt in full at the explosion and fading with the player's distance from it; 0 % does not shake. Purely visual: aim and the world are unmoved.",
+            },
+            Field::Check {
+                key: "heat_haze",
+                label: "Heat haze",
+                default: true,
+                invert: false,
+                tip: "The air over and around the fireball shimmers, bending what is seen through it, and settles as the fireball burns out.",
+            },
+            Field::Wreck,
+            Field::Enabled {
+                cond: Cond::Wreck("launched"),
+                fields: &[Field::Spin {
+                    key: "husk_launch",
+                    label: "Launch strength",
+                    min: 0.0,
+                    max: 2000.0,
+                    step: 20.0,
+                    decimals: 0,
+                    suffix: " u/s",
+                    default: 420.0,
+                    store: Store::Float,
+                    tip: "How hard a launched husk is thrown. It flies up only when it stood upright with room above; lying down it shoots along its length, and next to a wall it is thrown away from the wall.",
+                }],
+            },
+            Field::Enabled {
+                cond: Cond::NotWreck("pieces"),
+                fields: &[Field::Spin {
+                    key: "husk_time",
+                    label: "Husk time",
+                    min: 0.0,
+                    max: 600.0,
+                    step: 1.0,
+                    decimals: 1,
+                    suffix: " s",
+                    default: 10.0,
+                    store: Store::Float,
+                    tip: "How long the husk lies before it goes.",
+                }],
+            },
+            Field::Enabled {
+                cond: Cond::Wreck("pieces"),
+                fields: &[whole(
+                    "debris",
+                    "Debris",
+                    8.0,
+                    "",
+                    6.0,
+                    Store::Int,
+                    "Shards thrown out by the explosion. They tumble, settle and go after a few seconds. Only a barrel that breaks into Pieces throws them: a husk stays whole. Needs physics on.",
+                )],
+            },
+            Field::Spin {
+                key: "burn_time",
+                label: "Burn time",
+                min: 0.0,
+                max: 60.0,
+                step: 0.5,
+                decimals: 1,
+                suffix: " s",
+                default: 4.0,
+                store: Store::Float,
+                tip: "How long it burns -- a fire on its top -- before it explodes. OnBurn fires as it catches. Once on fire it always explodes. 0: no burn, it explodes as soon as its health is gone.",
+            },
+            Field::Enabled { cond: Cond::Burns, fields: &[Field::Fuse] },
+            Field::Check {
+                key: "scorch",
+                label: "Scorches the floor",
+                default: true,
+                invert: false,
+                tip: "Leaves a burn mark on the floor where it stood, fading in time.",
+            },
+            Field::Check {
+                key: "impact_damage",
+                label: "Hard knocks damage it",
+                default: true,
+                invert: false,
+                tip: "A hard hit -- a long drop, or being hurled into a wall -- damages it by how hard it hit, and can set it off.",
+            },
+        ],
+    },
+];
+
+/// A prop_physics's General rows (`_create_thing_properties_tab`):
+/// Interaction and Collection first, above Representation; Explodes after
+/// the I/O note.
+pub const PROP_PHYSICS: &[Field] = &[Field::Rows(COLLECT), Field::Rows(PROP), Field::Rows(EXPLOSIVE)];
+
+const fn unit(key: &'static str, label: &'static str, max: f64, decimals: usize, step: f64, default: f64, tip: &'static str) -> Field {
+    Field::Spin { key, label, min: 0.0, max, step, decimals, suffix: "", default, store: Store::Float, tip }
+}
+
+/// A prop_physics's Physics tab (`_create_prop_physics_tab`,
+/// `_build_prop_physics_group`): its dynamics and its collision, one
+/// section. It always has physics: nothing switches it on.
+pub const PROP_PHYSICS_TAB: &[Field] = &[Field::Section {
+    title: "Physics",
+    fields: &[
+        Field::Check {
+            key: "no_collision",
+            label: "Solid",
+            default: true,
+            invert: true,
+            tip: "Collide with this prop: the player and other props cannot pass through it.",
+        },
+        Field::Spin {
+            key: "mass",
+            label: "Mass",
+            min: fio_entities::prop::MIN_MASS,
+            max: 1.0e7,
+            step: 1.0,
+            decimals: 1,
+            suffix: " kg",
+            default: fio_entities::prop::STANDARD_MASS,
+            store: Store::Float,
+            tip: "What the prop weighs, in kilograms, for pushing and other Prop physics. Heavier props are harder to move and bounce lower. From 200 kg the player cannot push it: it pushes the player, and crushes a player it pins to a wall.",
+        },
+        Field::Check {
+            key: "gravity",
+            label: "Gravity",
+            default: true,
+            invert: false,
+            tip: "Apply world gravity to this prop while physics is enabled.",
+        },
+        unit("linear_damping", "Linear Damping", 100.0, 3, 0.01, 0.08, "Air/overall linear damping applied to the prop's velocity."),
+        unit("angular_damping", "Angular Damping", 100.0, 3, 0.01, 0.12, "Angular damping value used by prop rotation physics."),
+        unit("friction", "Friction", 1.0, 2, 0.05, 0.55, "Ground friction coefficient. 0.0 = slides freely, 1.0 = very strong friction."),
+        Field::Check {
+            key: "rolls",
+            label: "Rolls like a ball",
+            default: false,
+            invert: false,
+            tip: "Turn as a ball rolling along the ground, losing far less speed to friction than a sliding prop. Collision stays the AABB.",
+        },
+        Field::Topples,
+        unit(
+            "bounciness",
+            "Bounciness",
+            1.0,
+            2,
+            0.05,
+            0.0,
+            "Share of its speed the prop keeps when it hits the floor or a wall. Mass takes it away: from 200 kg it does not bounce at all.",
+        ),
+        Field::PhysicsShape,
+        Field::CollisionSize,
+    ],
+}];
 
 /// `engine.model_rotate`'s limits.
 pub const MAX_ROTATE_SPEED: f64 = 36000.0;
@@ -2379,14 +3084,15 @@ pub const ANIMATION: &[Field] = &[Field::Section {
     ],
 }];
 
-/// An entity's tabs after General, with their fields (a Prop's Collision
-/// and, showing a model, Animation).
+/// An entity's tabs after General, with their fields (a Prop's Collision,
+/// a prop_physics's Physics and, showing a model, Animation).
 pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> {
     use crate::props::{class_of, Class};
     let mut tabs = Vec::new();
     match class_of(kind) {
         Class::Prop => tabs.push(("Collision", PROP_COLLISION)),
-        Class::PropPhysics => {}
+        // Only a prop_physics has physics, so only it has a Physics tab.
+        Class::PropPhysics => tabs.push(("Physics", PROP_PHYSICS_TAB)),
         _ => return tabs,
     }
     if shows_animation_tab(p) {
@@ -2399,7 +3105,8 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
     use crate::props::{class_of, token, Class};
     match class_of(kind) {
         Class::Monster => &[Field::MonsterType],
-        Class::Prop | Class::PropPhysics => PROP,
+        Class::Prop => PROP,
+        Class::PropPhysics => PROP_PHYSICS,
         Class::Light => LIGHT,
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
@@ -2743,5 +3450,172 @@ mod tests {
         assert_eq!(q.get("mass"), Some(&Value::Float(40.0)));
         set_thing(&mut q, "physics_enabled", Value::Bool(false));
         assert!(q.get("physics_enabled").is_none());
+    }
+    /// A prop_physics as `prop_physics.__init__` leaves a placed barrel.
+    fn barrel() -> Map {
+        let mut p = map(&[("type", Value::Str("prop_physics".into()))]);
+        for (k, v) in fio_entities::prop::physics_setting_defaults() {
+            p.insert(k, v);
+        }
+        for (k, v) in fio_entities::prop::prop_defaults() {
+            p.insert(k, v);
+        }
+        p.insert("render_mode", Value::Str("model".into()));
+        p.insert("model_path", Value::Str("assets/models/Oil_Drum_Grey.obj".into()));
+        p.insert("collect_type", Value::Str("item".into()));
+        p
+    }
+
+    #[test]
+    fn a_physics_props_collection_follows_python() {
+        let s = |t: &str| Value::Str(t.into());
+        let items = Items::default();
+        let mut p = barrel();
+        assert!(!Cond::Truthy("collect_enabled").holds(&p));
+        assert!(Cond::OwnSprite.holds(&p));
+        // Collectible: the item's sprite, shown as a sprite at 32 x 32.
+        set_collectible(&mut p, true, &items);
+        assert_eq!(p.get("collect_enabled"), Some(&Value::Bool(true)));
+        assert_eq!(p.get("render_mode"), Some(&s("billboard")));
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/gun1.png")));
+        assert_eq!(sprite_size(&p), [32.0, 32.0]);
+        assert!(Cond::CollectsAs("item").holds(&p) && !Cond::CollectsAs("key").holds(&p));
+        // The collection type owns the sprite: no Sprite Path row.
+        assert!(!Cond::OwnSprite.holds(&p));
+        set_collect_item(&mut p, "gun3", &items);
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/gun3.png")));
+        set_collect_type(&mut p, "ammo", &items);
+        assert_eq!(
+            (p.get("collect_value"), p.get("sprite_path"), p.get("collect_activation")),
+            (Some(&Value::Int(8)), Some(&s("assets/sprites/ammo.png")), Some(&s("walk_over")))
+        );
+        set_collect_type(&mut p, "key", &items);
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/bluekey.png")));
+        set_collect_key(&mut p, "red_key");
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/redkey.png")));
+        // Health may wear a sprite of the author's own; Clear puts its own back.
+        set_collect_type(&mut p, "health", &items);
+        choose_collect_sprite(&mut p, "assets/sprites/heart.png");
+        assert_eq!(collect_sprite_shown(&p), "assets/sprites/heart.png");
+        clear_collect_sprite(&mut p, &items);
+        assert_eq!((p.get("collect_custom_sprite"), p.get("sprite_path")), (Some(&s("")), Some(&s("assets/sprites/health.png"))));
+        // No longer collectible: a model again, the one it had.
+        set_collectible(&mut p, false, &items);
+        assert_eq!(p.get("render_mode"), Some(&s("model")));
+        assert_eq!(p.get("model_path"), Some(&s("assets/models/Oil_Drum_Grey.obj")));
+        // A float setting stays a float.
+        set_thing(&mut p, "collect_respawn_time", Value::Int(5));
+        assert_eq!(p.get("collect_respawn_time"), Some(&Value::Float(5.0)));
+    }
+
+    #[test]
+    fn item_names_are_the_maps_and_told_apart_by_id() {
+        let items = Items::default();
+        assert_eq!(items.choices()[0], ("Pistol".to_string(), "gun1"));
+        let doc = fio_json::parse(r#"{"custom1": {"name": "Pistol", "world_sprite": ""}, "custom2": {"kind": "pickup"}}"#).unwrap();
+        let items = Items::of(Some(&doc));
+        let labels: Vec<String> = items.choices().into_iter().map(|(l, _)| l).collect();
+        assert_eq!(labels, ["Pistol (gun1)", "Shotgun", "Rocket Launcher", "Pistol (custom1)", "custom2"]);
+        // A custom item with no world sprite leaves the Prop's sprite be.
+        let mut p = barrel();
+        p.insert("sprite_path", Value::Str("assets/sprites/pickup.png".into()));
+        set_collect_item(&mut p, "custom1", &items);
+        assert_eq!(p.get("sprite_path").and_then(Value::as_str), Some("assets/sprites/pickup.png"));
+    }
+
+    #[test]
+    fn explodes_writes_its_settings_and_the_wreck_rows_follow() {
+        let mut p = barrel();
+        p.insert("leaves_husk", Value::Bool(true));
+        p.insert("burn_time", Value::Float(0.0));
+        assert!(Cond::Wreck("launched").holds(&p));
+        let own = set_explosive(&mut p, true);
+        assert_eq!(p.get("explosive"), Some(&Value::Bool(true)));
+        // What it had stays; the rest is written out, an old leaves_husk as wreck.
+        assert_eq!(p.get("burn_time"), Some(&Value::Float(0.0)));
+        assert!(!own.contains(&"burn_time") && own.contains(&"explosive_health") && own.contains(&"wreck"));
+        assert_eq!(p.get("explosive_health"), Some(&Value::Int(20)));
+        assert_eq!(p.get("wreck").and_then(Value::as_str), Some("launched"));
+        assert!(!p.contains_key("leaves_husk"));
+        assert!(!Cond::Burns.holds(&p));
+        set_wreck(&mut p, "pieces");
+        assert!(Cond::Wreck("pieces").holds(&p) && !Cond::NotWreck("pieces").holds(&p));
+        // Unticking leaves the settings.
+        assert!(set_explosive(&mut p, false).is_empty());
+        assert_eq!(p.get("explosion_damage"), Some(&Value::Int(60)));
+    }
+
+    #[test]
+    fn a_physics_props_own_rows_tick_solid_and_take_off_a_zero_size() {
+        let mut p = barrel();
+        p.insert("no_collision", Value::Bool(true));
+        set_topples(&mut p, true);
+        assert_eq!((p.get("topples"), p.get("no_collision")), (Some(&Value::Bool(true)), Some(&Value::Bool(false))));
+        p.insert("no_collision", Value::Bool(true));
+        set_topples(&mut p, false);
+        assert_eq!(p.get("no_collision"), Some(&Value::Bool(true)));
+        assert_eq!(collision_size_texts(&p), ["0.0", "0.0", "0.0"]);
+        set_collision_size(&mut p, [16.0, 0.0, 8.0]);
+        assert_eq!(p.get("collision_size"), Some(&floats([16.0, 0.0, 8.0])));
+        set_collision_size(&mut p, [0.0; 3]);
+        assert!(!p.contains_key("collision_size"));
+        assert_eq!(collision_size_texts(&p), ["0", "0", "0"]);
+    }
+
+    #[test]
+    fn a_physics_props_page_has_pythons_tabs_and_no_flat_rows() {
+        let p = barrel();
+        let tabs: Vec<&str> = thing_tabs("prop_physics", &p).iter().map(|t| t.0).collect();
+        assert_eq!(tabs, ["Physics", "Animation"]);
+        assert!(matches!(thing_before("prop_physics")[0], Field::Rows(rows) if std::ptr::eq(rows, COLLECT)));
+        assert!(matches!(thing_before("prop")[0], Field::Representation));
+        assert!(!crate::props::has_unported_groups(crate::props::Class::PropPhysics));
+        let mut keys = Vec::new();
+        keys_of(PROP_PHYSICS, &mut keys);
+        keys_of(PROP_PHYSICS_TAB, &mut keys);
+        for k in ["collect_enabled", "collect_type", "collect_value", "explosive", "wreck", "mass", "topples", "collision_size"] {
+            assert!(keys.contains(&k), "{k}");
+        }
+        // The tooltips' 200 kg is engine.physics.rules.HEAVY_MASS.
+        assert_eq!(fio_physics::rules::HEAVY_MASS, 200.0);
+    }
+
+    #[test]
+    fn a_selections_plain_props_take_no_physics_or_collection_edit() {
+        let s = |t: &str| Value::Str(t.into());
+        let mut plain = map(&[
+            ("type", s("prop")),
+            ("sprite_path", s("assets/sprites/pickup.png")),
+            ("mass", Value::Float(20.0)),
+            ("scale", Value::Array(vec![Value::Int(1); 3])),
+        ]);
+        // A physics setting (a stray `mass` on a plain Prop included) never reaches it.
+        assert!(!share(&mut plain, "mass", &Value::Float(50.0), None, false));
+        assert_eq!(plain.get("mass"), Some(&Value::Float(20.0)));
+        // The sprite a collection choice shows does not either; another sprite does.
+        assert!(!share(&mut plain, "sprite_path", &s("assets/sprites/ammo.png"), None, true));
+        assert!(share(&mut plain, "sprite_path", &s("assets/sprites/x.png"), None, false));
+        // Nor a key it does not have, nor a per-object key.
+        assert!(!share(&mut plain, "gravity", &Value::Bool(false), None, false));
+        assert!(!share(&mut plain, "name", &s("x"), None, false));
+        let mut other = barrel();
+        other.insert("mass", Value::Float(10.0));
+        assert!(share(&mut other, "mass", &Value::Int(50), None, false));
+        assert_eq!(other.get("mass"), Some(&Value::Float(50.0)));
+        // Its scale's element only, and its own mass rescaled with it.
+        other.insert("scale", Value::Array(vec![Value::Int(1), Value::Int(2), Value::Int(1)]));
+        assert!(share(&mut other, "scale", &floats([3.0, 1.0, 1.0]), Some(0), false));
+        assert_eq!(other.get("scale"), Some(&Value::Array(vec![Value::Float(3.0), Value::Int(2), Value::Int(1)])));
+        assert_eq!(other.get("mass"), Some(&Value::Float(150.0)));
+        other.insert("collision_shape", s("simple"));
+        assert!(share(&mut other, "collision_shape", &s("mesh"), None, false));
+        assert_eq!(other.get("collision_shape"), Some(&s("simple")));
+        // What goes on: what changed, not the primary's rescaled mass nor its own keys.
+        let before = barrel();
+        let mut after = before.clone();
+        set_thing(&mut after, "scale", floats([2.0, 1.0, 1.0]));
+        let own = set_explosive(&mut after, true);
+        let keys: Vec<String> = shared_keys(&before, &after, &own).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys, ["scale", "explosive"]);
     }
 }

@@ -79,6 +79,19 @@ enum Edit {
     /// `.2`; the rest of the selection only that element.
     Component(String, usize, Value),
     Record(String, Map, Option<&'static str>),
+    /// A Prop's edit (`update_object_prop`, once per key its handler
+    /// writes): the object's properties become `record` (`changed` keys
+    /// set, some `removed`); `keys` go on to the rest of the selection by
+    /// `forms::share`'s rules (`component`: only that element was typed;
+    /// `collection`: a Collection control made it).
+    Shared {
+        record: Map,
+        changed: Vec<String>,
+        removed: bool,
+        keys: Vec<(String, Value)>,
+        component: Option<(String, usize)>,
+        collection: bool,
+    },
     Refused(String),
 }
 
@@ -200,17 +213,41 @@ impl App {
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
-                    let mut e = changes(base, w);
-                    if let (Edit::Prop(key, value), Some((k, i))) = (&e, self.page.form.component) {
-                        if key == k {
-                            e = Edit::Component(key.clone(), i, value.clone());
+                    let prop = matches!(o, ObjectRef::Thing(_))
+                        && matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                    let e = if prop {
+                        let changed: Vec<String> =
+                            w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.to_string()).collect();
+                        let component = self
+                            .page
+                            .form
+                            .component
+                            .filter(|(k, _)| changed.iter().any(|c| c == k))
+                            .map(|(k, i)| (k.to_string(), i));
+                        Edit::Shared {
+                            record: w.clone(),
+                            removed: base.iter().any(|(k, _)| !w.contains_key(k.as_str())),
+                            keys: fio_app::forms::shared_keys(base, w, &self.page.form.own),
+                            changed,
+                            component,
+                            collection: self.page.form.collection,
                         }
-                    }
+                    } else {
+                        let mut e = changes(base, w);
+                        if let (Edit::Prop(key, value), Some((k, i))) = (&e, self.page.form.component) {
+                            if key == k {
+                                e = Edit::Component(key.clone(), i, value.clone());
+                            }
+                        }
+                        e
+                    };
                     edits.push(e);
                     self.page.base = Some(w.clone());
                 }
             }
             self.page.form.component = None;
+            self.page.form.collection = false;
+            self.page.form.own.clear();
         }
         self.apply_edits(o, edits);
     }
@@ -589,6 +626,39 @@ impl App {
                     }
                     ObjectRef::Thing(thing) => self.cmds.push(Command::SetThingProps { thing, label, props: record }),
                 },
+                Edit::Shared { record, changed, removed, keys, component, collection } => {
+                    let ObjectRef::Thing(thing) = o else { continue };
+                    let label = format!("Set {}", changed.first().map(String::as_str).unwrap_or("properties"));
+                    let mut cmds = Vec::new();
+                    match (changed.as_slice(), removed) {
+                        ([key], false) => {
+                            let value = record.get(key).cloned().unwrap_or(Value::Null);
+                            cmds.push(Command::SetThingProperty { thing, key: key.clone(), value });
+                        }
+                        _ => cmds.push(Command::SetThingProps { thing, label: label.clone(), props: record }),
+                    }
+                    // The rest of the selection, each by its own rules.
+                    let w = &self.ed.world;
+                    if self.ed.selection.len() >= 2 {
+                        for &t in &self.ed.selection {
+                            let ObjectRef::Thing(h) = t else { continue };
+                            let Some(r) = w.things.row(h).filter(|_| t != o) else { continue };
+                            let before = &w.things.props[r];
+                            let mut after = before.clone();
+                            for (k, v) in &keys {
+                                let i = component.as_ref().filter(|(c, _)| c == k).map(|(_, i)| *i);
+                                fio_app::forms::share(&mut after, k, v, i, collection);
+                            }
+                            for (k, v) in after.iter().filter(|(k, v)| before.get(k.as_str()) != Some(*v)) {
+                                cmds.push(Command::SetThingProperty { thing: h, key: k.to_string(), value: v.clone() });
+                            }
+                        }
+                    }
+                    match cmds.len() {
+                        1 => self.cmds.push(cmds.pop().unwrap()),
+                        _ => self.cmds.push(Command::Together { label, commands: cmds }),
+                    }
+                }
                 Edit::Refused(why) => {
                     self.ui.status = why.clone();
                     self.log("Error", why);
@@ -732,7 +802,7 @@ pub(crate) fn disclosure(ui: &mut egui::Ui, title: &str, open: bool) -> egui::Re
 }
 
 /// `_Style.SECTION`: an orange bold heading over an orange rule.
-fn section(ui: &mut egui::Ui, text: &str) {
+pub(crate) fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(8.0);
     let r = ui.add(egui::Label::new(egui::RichText::new(text).strong().color(ORANGE)));
     let y = r.rect.max.y + 3.0;

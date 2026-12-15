@@ -209,6 +209,45 @@ pub fn collect_sprite_path(props: &Map) -> Value {
     }
 }
 
+/// The kind `normalise_collect_type(properties)` would make the Prop,
+/// without writing anything (the panel's rows read it every frame).
+pub fn collect_kind(props: &Map) -> &'static str {
+    let raw = props.get("collect_type").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| "health".into());
+    let kind = raw.to_lowercase();
+    let kind = if kind == "weapon" { "item".to_string() } else { kind };
+    if let Some(k) = COLLECT_TYPES.iter().find(|k| **k == kind) {
+        return k;
+    }
+    let sprite_v = props
+        .get("collect_custom_sprite")
+        .filter(|v| v.truthy())
+        .or_else(|| props.get("sprite_path").filter(|v| v.truthy()));
+    let sprite = sprite_v.map(py_str).unwrap_or_default().replace('\\', "/");
+    if ITEM_IDS.iter().any(|id| item_world_sprite(id).as_deref() == Some(sprite.as_str())) {
+        "item"
+    } else if KEY_SPRITES.iter().any(|(_, p)| *p == sprite) {
+        "key"
+    } else if sprite == AMMO_SPRITE {
+        "ammo"
+    } else {
+        "health"
+    }
+}
+
+/// `Prop.get_key_sprite_path(key_name)`.
+pub fn key_sprite_path(key_name: &str) -> &'static str {
+    KEY_SPRITES.iter().find(|(k, _)| *k == key_name).map(|(_, p)| *p).unwrap_or(PICKUP_SPRITE)
+}
+
+/// `engine.pickup_look.is_lit(properties)`: whether a pickup is shaded by
+/// the world's lights (`collect_lit`, default true).
+pub fn pickup_is_lit(props: &Map) -> bool {
+    match props.get("collect_lit") {
+        None | Some(Value::Null) => true,
+        v => flag(v),
+    }
+}
+
 /// `Prop.__init__` (public: plugin props such as DeathmatchFlag subclass it).
 pub fn prop_init(c: &mut Ctor<'_>) {
     c.super_init();
@@ -439,6 +478,120 @@ pub fn rescale_mass(props: &mut Map, old_scale: Option<&Value>) -> bool {
     true
 }
 
+// ---------------------------------------------------------------------------
+// Explosive Props (`engine/explosions.py`)
+// ---------------------------------------------------------------------------
+
+/// `EXPLOSION_SHAKE`: how hard an explosion shakes the screen at its
+/// centre unless it says otherwise.
+pub const EXPLOSION_SHAKE: f64 = 0.6;
+
+/// `WRECKS` and `FUSES`.
+pub const WRECKS: [&str; 3] = ["pieces", "husk", "launched"];
+pub const FUSES: [&str; 2] = ["fixed", "damage"];
+
+/// `EXPLOSIVE_DEFAULTS`, in order.
+pub fn explosive_defaults() -> Vec<(&'static str, Value)> {
+    vec![
+        ("explosive", b(false)),
+        ("explosive_health", i(20)),
+        ("explosion_damage", i(60)),
+        ("explosion_radius", f(192.0)),
+        ("explosion_force", f(400.0)),
+        ("explosion_volume", f(1.0)),
+        ("explosion_shake", f(EXPLOSION_SHAKE)),
+        ("burn_time", f(4.0)),
+        ("fuse", s("damage")),
+        ("wreck", s("pieces")),
+        ("husk_launch", f(420.0)),
+        ("husk_time", f(10.0)),
+        ("debris", i(6)),
+        ("scorch", b(true)),
+        ("impact_damage", b(true)),
+        ("heat_haze", b(true)),
+    ]
+}
+
+/// `EXPLOSIVE_DEFAULTS[key]`.
+pub fn explosive_default(key: &str) -> Option<Value> {
+    explosive_defaults().into_iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+}
+
+/// `explosions._flag(value, default)`.
+fn explosion_flag(v: Option<&Value>, default: bool) -> bool {
+    match v {
+        None | Some(Value::Null) => default,
+        Some(Value::Str(t)) => !matches!(t.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off" | ""),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `float(raw)` as Python takes it, `None` when it raises.
+fn py_float(v: &Value) -> Option<f64> {
+    match v {
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(x) => Some(*x),
+        Value::Bool(b) => Some(*b as i64 as f64),
+        Value::Str(t) => {
+            let t = t.trim().to_lowercase();
+            match t.as_str() {
+                "nan" | "+nan" | "-nan" => Some(f64::NAN),
+                "inf" | "+inf" | "infinity" | "+infinity" => Some(f64::INFINITY),
+                "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
+                _ => t.parse().ok(),
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `explosion_volume(props)`: how loud an explosion is, 0..1 (an old map's
+/// `silent` is 0).
+pub fn explosion_volume(props: &Map) -> f64 {
+    match props.get("explosion_volume") {
+        None | Some(Value::Null) => {
+            if explosion_flag(props.get("silent"), false) {
+                0.0
+            } else {
+                1.0
+            }
+        }
+        Some(raw) => match py_float(raw) {
+            Some(v) if !v.is_nan() => v.clamp(0.0, 1.0),
+            _ => 1.0,
+        },
+    }
+}
+
+/// `explosion_shake(props)`: how hard an explosion shakes the screen at its
+/// centre, 0..1.
+pub fn explosion_shake(props: &Map) -> f64 {
+    match props.get("explosion_shake") {
+        None | Some(Value::Null) => EXPLOSION_SHAKE,
+        Some(raw) => match py_float(raw) {
+            Some(v) if !v.is_nan() => v.clamp(0.0, 1.0),
+            _ => EXPLOSION_SHAKE,
+        },
+    }
+}
+
+/// `wreck_of(props)`: what a barrel leaves, its `wreck`; for a map from
+/// before that setting, its `leaves_husk`.
+pub fn wreck_of(props: &Map) -> &'static str {
+    if let Some(w) = props.get("wreck").and_then(Value::as_str).and_then(|w| WRECKS.iter().find(|x| **x == w)) {
+        return w;
+    }
+    if props.contains_key("leaves_husk") {
+        return if explosion_flag(props.get("leaves_husk"), true) { "launched" } else { "pieces" };
+    }
+    "pieces"
+}
+
+/// `fuse_of(props)`: how a barrel's burn goes.
+pub fn fuse_of(props: &Map) -> &'static str {
+    props.get("fuse").and_then(Value::as_str).and_then(|v| FUSES.iter().find(|x| **x == v)).copied().unwrap_or("damage")
+}
+
 #[cfg(test)]
 mod model_tests {
     use super::*;
@@ -471,5 +624,50 @@ mod model_tests {
         assert_eq!(p.get("mass"), Some(&f(MIN_MASS)));
         p.insert("type", s(PROP_TYPE));
         assert!(!rescale_mass(&mut p, Some(&iv(&[1, 1, 1]))));
+    }
+
+    #[test]
+    fn collect_kind_is_what_normalise_collect_type_makes_it() {
+        let cases: &[&[(&str, Value)]] = &[
+            &[],
+            &[("collect_type", s("Weapon"))],
+            &[("collect_type", s("KEY"))],
+            &[("collect_type", s("custom")), ("sprite_path", s("assets\\sprites\\redkey.png"))],
+            &[("collect_type", s("custom")), ("collect_custom_sprite", s("assets/sprites/gun2.png"))],
+            &[("collect_type", s("custom")), ("sprite_path", s(AMMO_SPRITE))],
+            &[("collect_type", s("custom")), ("sprite_path", s("assets/sprites/heart.png"))],
+            &[("collect_type", Value::Null)],
+        ];
+        for case in cases {
+            let mut p = Map::new();
+            for (k, v) in *case {
+                p.insert(*k, v.clone());
+            }
+            let kind = collect_kind(&p);
+            assert_eq!(kind, normalise_collect_type(&mut p), "{case:?}");
+        }
+        assert_eq!(key_sprite_path("yellow_key"), "assets/sprites/yellowkey.png");
+        assert_eq!(key_sprite_path("green_key"), PICKUP_SPRITE);
+    }
+
+    #[test]
+    fn explosion_settings_read_as_engine_explosions_does() {
+        let mut p = Map::new();
+        assert_eq!((explosion_volume(&p), explosion_shake(&p)), (1.0, EXPLOSION_SHAKE));
+        assert!(pickup_is_lit(&p));
+        p.insert("silent", s("yes"));
+        p.insert("collect_lit", s("off"));
+        assert_eq!(explosion_volume(&p), 0.0);
+        assert!(!pickup_is_lit(&p));
+        p.insert("explosion_volume", s("2.5"));
+        p.insert("explosion_shake", s("nan"));
+        assert_eq!((explosion_volume(&p), explosion_shake(&p)), (1.0, EXPLOSION_SHAKE));
+        assert_eq!((wreck_of(&p), fuse_of(&p)), ("pieces", "damage"));
+        p.insert("leaves_husk", s("1"));
+        assert_eq!(wreck_of(&p), "launched");
+        p.insert("wreck", s("husk"));
+        p.insert("fuse", s("Fixed"));
+        assert_eq!((wreck_of(&p), fuse_of(&p)), ("husk", "damage"));
+        assert_eq!(explosive_default("debris"), Some(i(6)));
     }
 }
