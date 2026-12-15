@@ -33,6 +33,9 @@ pub(super) enum A {
     DebugTables,
     Keys,
     About,
+    /// Filter: show or hide one group (`filters::FILTERS` index).
+    Filter(u8),
+    ShowAllFilters,
     /// Not in the native editor yet.
     Todo,
 }
@@ -124,26 +127,26 @@ const VIEW: &[Item] = &[
 
 /// `engine.view_filters.FILTERS`.
 const FILTER: &[Item] = &[
-    todo_check("World brushes", ""),
-    todo_check("Movers & doors", ""),
-    todo_check("Triggers", ""),
-    todo_check("Gravity volumes", ""),
-    todo_check("Water", ""),
-    todo_check("Glass", ""),
-    todo_check("Fog", ""),
-    todo_check("Terrain", ""),
-    todo_check("Lights", ""),
-    todo_check("Path nodes", ""),
-    todo_check("Monsters", ""),
-    todo_check("Props & models", ""),
-    todo_check("Effects", ""),
-    todo_check("Portals", ""),
-    todo_check("Logic entities", ""),
-    todo_check("Speakers", ""),
-    todo_check("Player starts", ""),
-    todo_check("Other entities", ""),
+    check("World brushes", "", A::Filter(0), ""),
+    check("Movers & doors", "", A::Filter(1), ""),
+    check("Triggers", "", A::Filter(2), ""),
+    check("Gravity volumes", "", A::Filter(3), ""),
+    check("Water", "", A::Filter(4), ""),
+    check("Glass", "", A::Filter(5), ""),
+    check("Fog", "", A::Filter(6), ""),
+    check("Terrain", "", A::Filter(7), ""),
+    check("Lights", "", A::Filter(8), ""),
+    check("Path nodes", "", A::Filter(9), ""),
+    check("Monsters", "", A::Filter(10), ""),
+    check("Props & models", "", A::Filter(11), ""),
+    check("Effects", "", A::Filter(12), ""),
+    check("Portals", "", A::Filter(13), ""),
+    check("Logic entities", "", A::Filter(14), ""),
+    check("Speakers", "", A::Filter(15), ""),
+    check("Player starts", "", A::Filter(16), ""),
+    check("Other entities", "", A::Filter(17), ""),
     Item::Sep,
-    todo("Show All", ""),
+    act("Show All", "", A::ShowAllFilters, ""),
 ];
 
 const CURVE_INSERT: &[Item] = &[
@@ -369,12 +372,18 @@ impl App {
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play | A::DebugTables | A::Keys | A::About | A::Exit | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
+            // State only; applied when editing resumes.
+            A::Filter(_) | A::ShowAllFilters => true,
             _ => !playing,
         }
     }
 
     fn checked(&self, a: A) -> bool {
-        matches!(a, A::ObjectMode)
+        match a {
+            A::ObjectMode => true,
+            A::Filter(g) => self.ui.view_filters.shows(g),
+            _ => false,
+        }
     }
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
@@ -449,6 +458,14 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
+            A::Filter(g) => {
+                // `set_view_filter`: the views follow on the next sync.
+                let shown = !self.ui.view_filters.shows(g);
+                self.ui.view_filters.set_shown(g, shown);
+            }
+            A::ShowAllFilters => {
+                self.ui.view_filters.show_all();
+            }
             A::Todo => {}
         }
     }

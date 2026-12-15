@@ -165,6 +165,10 @@ const SPANS: usize = 1 + 3 * VIEWS;
 struct Item {
     gen: u32,
     selected: bool,
+    /// The view-filter group (`filters::group`), derived with the geometry.
+    group: u8,
+    /// Left out by the view filters: its spans hold nothing.
+    filtered: bool,
     /// Untinted derived data.
     tris: Vec<Vertex>,
     fill: [Vec<Fill>; VIEWS],
@@ -250,14 +254,19 @@ impl Pools {
     /// Write `it` (tinted for its selection) into its spans.
     fn write(&mut self, it: &mut Item) {
         let sel = it.selected;
-        it.spans[0] = self.tris.place(it.spans[0], &it.tris, |v| tint(v, sel));
+        // A filtered item keeps its derived data and writes nothing: its
+        // spans retire, and come back by a re-write when it shows again.
+        let on = !it.filtered;
+        let some = |n: usize| if on { n } else { 0 };
+        it.spans[0] = self.tris.place(it.spans[0], &it.tris[..some(it.tris.len())], |v| tint(v, sel));
         for v in 0..VIEWS {
-            it.spans[1 + v] = self.fills[v].place(it.spans[1 + v], &it.fill[v], |f| *f);
+            let (fill, segs) = (&it.fill[v][..some(it.fill[v].len())], &it.segs[v][..some(it.segs[v].len())]);
+            it.spans[1 + v] = self.fills[v].place(it.spans[1 + v], fill, |f| *f);
             it.spans[1 + VIEWS + v] =
-                self.segs[v].place(it.spans[1 + VIEWS + v], &it.segs[v], |&(s, role)| {
+                self.segs[v].place(it.spans[1 + VIEWS + v], segs, |&(s, role)| {
                     tint_seg(s, role, sel)
                 });
-            let over: Vec<(Seg, Role)> = if sel {
+            let over: Vec<(Seg, Role)> = if sel && on {
                 it.segs[v]
                     .iter()
                     .copied()
@@ -296,6 +305,14 @@ pub struct Scene {
     pub brushes_drawn: usize,
     /// World bounds of the drawn brush geometry (camera framing).
     pub bounds: ([f64; 3], [f64; 3]),
+    /// The view filters' hidden groups (`filters::ViewFilters::mask`).
+    filter_mask: u32,
+    /// The objects the filters leave out, and a version bumped when that
+    /// set changes (the editor's picking copies it then, not per frame).
+    pub filtered: HashSet<ObjectRef>,
+    pub filtered_version: u64,
+    /// Entity classes for the filter groups (made on first use).
+    registry: Option<fio_entities::Registry>,
 }
 
 impl Default for Scene {
@@ -340,6 +357,53 @@ impl Scene {
             rebuilt_total: 0,
             brushes_drawn: 0,
             bounds: ([f64::MAX; 3], [f64::MIN; 3]),
+            filter_mask: 0,
+            filtered: HashSet::new(),
+            filtered_version: 0,
+            registry: None,
+        }
+    }
+
+    /// Set the view filters' hidden groups (0 in Play: Play shows all).
+    /// A change re-tests each object's cached group and rewrites only the
+    /// objects that flip; nothing is re-derived. Returns whether it changed.
+    pub fn set_filter_mask(&mut self, mask: u32) -> bool {
+        if mask == self.filter_mask {
+            return false;
+        }
+        self.filter_mask = mask;
+        let mut flipped = false;
+        for (brush, table) in [(true, &mut self.brushes), (false, &mut self.things)] {
+            for (slot, it) in table.iter_mut().enumerate() {
+                let Some(it) = it else { continue };
+                let f = crate::filters::hides(mask, it.group);
+                if f == it.filtered {
+                    continue;
+                }
+                it.filtered = f;
+                self.pools.write(it);
+                let h = fio_world::Handle { slot: slot as u32, gen: it.gen };
+                let o = if brush { ObjectRef::Brush(h) } else { ObjectRef::Thing(h) };
+                if f {
+                    self.filtered.insert(o);
+                } else {
+                    self.filtered.remove(&o);
+                }
+                flipped = true;
+            }
+        }
+        if flipped {
+            self.filtered_version += 1;
+            self.generation += 1;
+        }
+        true
+    }
+
+    /// Note whether `o` is filtered out.
+    fn note_filtered(&mut self, o: ObjectRef, f: bool) {
+        let changed = if f { self.filtered.insert(o) } else { self.filtered.remove(&o) };
+        if changed {
+            self.filtered_version += 1;
         }
     }
 
@@ -439,6 +503,10 @@ impl Scene {
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
         self.bounds = ([f64::MAX; 3], [f64::MIN; 3]);
+        if !self.filtered.is_empty() {
+            self.filtered.clear();
+            self.filtered_version += 1;
+        }
         for row in 0..world.brushes.len() {
             self.update(world, Key::Brush(world.brushes.handle(row).slot), true);
         }
@@ -469,6 +537,14 @@ impl Scene {
         let Some((row, h)) = live else {
             if let Some(it) = table[i].take() {
                 self.pools.drop_item(&it);
+                if it.filtered {
+                    let h = fio_world::Handle { slot: i as u32, gen: it.gen };
+                    let o = match k {
+                        Key::Brush(_) => ObjectRef::Brush(h),
+                        Key::Thing(_) => ObjectRef::Thing(h),
+                    };
+                    self.note_filtered(o, false);
+                }
             }
             return;
         };
@@ -483,11 +559,10 @@ impl Scene {
             let mut fresh = match k {
                 Key::Brush(_) => {
                     self.rebuilt_last += 1;
-                    derive_brush(
-                        &world.brushes.records[row],
-                        world.brushes.flags[row],
-                        &mut self.bounds,
-                    )
+                    let rec = &world.brushes.records[row];
+                    let mut it = derive_brush(rec, world.brushes.flags[row], &mut self.bounds);
+                    it.group = crate::filters::brush_group(rec);
+                    it
                 }
                 Key::Thing(_) if world.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 => {
                     // Hidden (Edit > Hide Selected): drawn nowhere.
@@ -495,7 +570,10 @@ impl Scene {
                 }
                 Key::Thing(_) => {
                     let p = world.things.pos[row];
-                    derive_thing(&world.things.kind[row], [p.x, p.y, p.z])
+                    let kind = &world.things.kind[row];
+                    let mut it = derive_thing(kind, [p.x, p.y, p.z]);
+                    it.group = self.thing_group(kind, &world.things.props[row]);
+                    it
                 }
             };
             let (table, i) = self.table(k);
@@ -503,16 +581,37 @@ impl Scene {
                 // The same object: keep its spans (rewritten in place if it fits).
                 Some(old) if old.gen == h.gen => fresh.spans = old.spans,
                 // A different object held this slot: retire its spans.
-                Some(old) => self.pools.drop_item(&old),
+                Some(old) => {
+                    self.pools.drop_item(&old);
+                    if old.filtered {
+                        let h = fio_world::Handle { slot: h.slot, gen: old.gen };
+                        let o = match k {
+                            Key::Brush(_) => ObjectRef::Brush(h),
+                            Key::Thing(_) => ObjectRef::Thing(h),
+                        };
+                        self.note_filtered(o, false);
+                    }
+                }
                 None => {}
             }
             fresh.gen = h.gen;
             fresh
         };
         it.selected = self.selected.contains(&obj);
+        it.filtered = crate::filters::hides(self.filter_mask, it.group);
+        self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
         let (table, i) = self.table(k);
         table[i] = Some(it);
+    }
+
+    /// An entity's filter group: its class (by the editor's registry) and
+    /// `_entity_class_bits`.
+    fn thing_group(&mut self, kind: &str, props: &Map) -> u8 {
+        use fio_sim::entity_rows::{class_bits, class_of};
+        let reg = self.registry.get_or_insert_with(|| fio_editor::default_registry(None));
+        let class = class_of(reg, kind, props);
+        crate::filters::entity_group(&class, class_bits(&class, props))
     }
 
     /// Lay every object out again tightly (drops retired spans).
@@ -606,6 +705,8 @@ fn empty_item() -> Item {
     Item {
         gen: 0,
         selected: false,
+        group: 0,
+        filtered: false,
         tris: Vec::new(),
         fill: Default::default(),
         segs: Default::default(),

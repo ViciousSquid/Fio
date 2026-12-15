@@ -4,6 +4,7 @@
 //! the renderer.
 
 pub mod docks;
+pub mod filters;
 pub mod mapview;
 pub mod play;
 pub mod scene;

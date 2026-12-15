@@ -199,3 +199,84 @@ fn bounds_follow_moves() {
         "{lo:?} -> {lo2:?} (dx {dx})"
     );
 }
+
+/// A scene built with `mask` from scratch.
+fn fresh_filtered(ed: &mut Editor, mask: u32) -> Scene {
+    let mut f = Scene::new();
+    f.set_filter_mask(mask);
+    f.sync(&mut ed.world, &ed.selection);
+    f
+}
+
+#[test]
+fn filters_hide_without_re_solving() {
+    use fio_app::filters::{brush_group, group};
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let all = sorted(&s);
+    upload_len(&mut s);
+
+    // Hide world brushes and lights: nothing re-solved, the same as a
+    // fresh build with those filters, and the filtered set names them.
+    let mask = 1 << group::WORLD | 1 << group::LIGHTS;
+    let gen = s.generation;
+    assert!(s.set_filter_mask(mask));
+    assert!(!s.set_filter_mask(mask), "unchanged");
+    assert!(s.generation > gen);
+    let rebuilt = s.rebuilt_total;
+    assert!(!s.sync(&mut ed.world, &ed.selection));
+    assert_eq!(s.rebuilt_total, rebuilt, "nothing re-solved");
+    assert!(upload_len(&mut s).is_some_and(|n| n > 0), "ranges, not a full upload");
+    assert!(sorted(&s) == sorted(&fresh_filtered(&mut ed, mask)));
+    let world_brushes = (0..ed.world.brushes.len())
+        .filter(|&r| brush_group(&ed.world.brushes.records[r]) == group::WORLD)
+        .count();
+    assert!(world_brushes > 0);
+    let brushes = s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count();
+    assert_eq!(brushes, world_brushes);
+    assert!(sorted(&s) != all);
+
+    // A new world brush drawn while world brushes are hidden is hidden too.
+    let v = s.filtered_version;
+    ed.press_2d(ViewKind::Top, Tool::Brush, [5000.0, 5000.0], Mods::default(), 1.0);
+    ed.move_2d([5100.0, 5100.0]);
+    assert!(ed.release_2d(Mods::default(), 1.0));
+    s.sync(&mut ed.world, &ed.selection);
+    assert!(s.filtered_version > v);
+    assert!(s.filtered.contains(&ed.selection[0]));
+    assert!(sorted(&s) == sorted(&fresh_filtered(&mut ed, mask)));
+
+    // Deleting it drops it from the filtered set.
+    ed.delete_selection();
+    s.sync(&mut ed.world, &ed.selection);
+    assert_eq!(s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count(), world_brushes);
+
+    // Show all (as Play does): exactly the unfiltered drawing again.
+    let before = s.rebuilt_total;
+    assert!(s.set_filter_mask(0));
+    s.sync(&mut ed.world, &ed.selection);
+    assert_eq!(s.rebuilt_total, before, "nothing re-solved");
+    assert!(s.filtered.is_empty());
+    same_as_fresh(&s, &mut ed);
+}
+
+#[test]
+fn picking_skips_filtered_objects() {
+    use fio_editor::pick;
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.set_filter_mask(1 << fio_app::filters::group::WORLD);
+    s.sync(&mut ed.world, &ed.selection);
+    ed.view_hidden = s.filtered.clone();
+    ed.refresh_bounds();
+    // A marquee over everything selects no hidden object.
+    let mut idx = std::mem::take(&mut ed.bounds);
+    let hits = pick::objects_in_rect_indexed(&ed.world, &mut idx, ViewKind::Top, [-1e6, -1e6], [1e6, 1e6], false, |o| {
+        ed.view_hidden.contains(&o)
+    });
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|o| !ed.view_hidden.contains(o)));
+    let all = pick::objects_in_rect_indexed(&ed.world, &mut idx, ViewKind::Top, [-1e6, -1e6], [1e6, 1e6], false, |_| false);
+    assert_eq!(all.len(), hits.len() + ed.view_hidden.len());
+}

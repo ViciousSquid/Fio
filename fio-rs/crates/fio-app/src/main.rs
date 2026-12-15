@@ -141,8 +141,17 @@ impl App {
 
     /// Bring the scene's pools up to date from the World's journals and
     /// upload what changed (nothing on an idle frame).
-    fn sync_scene(&mut self) {
+    pub(crate) fn sync_scene(&mut self) {
+        // The view filters apply while editing; Play shows the world as it is.
+        let mask = if self.playing() { 0 } else { self.ui.view_filters.mask() };
+        self.scene.set_filter_mask(mask);
         self.scene.sync(&mut self.ed.world, &self.ed.selection);
+        // Picking leaves out what the filters hide: copied when that changes.
+        if self.ui.filtered_seen != Some(self.scene.filtered_version) {
+            self.ui.filtered_seen = Some(self.scene.filtered_version);
+            // As Python's set_view_filter: the selection is left as it is.
+            self.ed.view_hidden = self.scene.filtered.clone();
+        }
         // Pending uploads include the first build, which may predate the
         // renderer; with nothing pending this is a few flag checks.
         if let Some(g) = self.gfx.as_mut() {

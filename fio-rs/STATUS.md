@@ -225,6 +225,19 @@ without embedding a developer machine's absolute checkout path.
   `scene_hierarchy_collapsed` / `scene_hierarchy_width`, plus `docks` (the
   native arrangement; Python's Qt `state` is left alone); restored at start
   (8 dock tests, incl. the ini round trip).
+* Filter menu (`fio_app::filters`, as `engine/view_filters.py`): the 18
+  GtkRadiant-style groups, ticked while shown, and Show All. A group is
+  derived once per object per edit (brushes from the `_brush_class_bits`
+  precedence, entities from `class_of` + `class_bits`); the scene item
+  caches it, so a filter change only re-tests cached groups and rewrites
+  the objects that flip: nothing is re-solved ("rebuilt 0/68" on
+  conference_room). Filtered objects are left out of the 3D view, the 2D
+  views and picking (the pick functions take a skip test, so an object
+  behind a filtered one is still found); the selection is kept, as in
+  Python. Edit only: Play shows everything. Oracle fixture
+  `diff/fixtures/filters/groups.json`: the group of every brush and thing
+  in all 38 maps (30k+ objects) matches Python's. Not yet: the Terrain
+  group (no terrain in the editor yet), visgroups and the cordon.
 * Look: the native editor has exactly one look, the same on every platform
   (`qt.rs`, one `PALETTE` table): fills instead of outlines, square corners,
   one accent (Fio's orange #E87A00) on slate panels (#1b212b on a #11151c

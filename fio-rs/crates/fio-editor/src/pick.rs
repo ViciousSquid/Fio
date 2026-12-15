@@ -205,11 +205,14 @@ pub fn ray_meets_box(o: DVec3, d: DVec3, lo: [f64; 3], hi: [f64; 3], pad: f64) -
 
 /// [`pick_ray`] with a bounds broad phase: a brush whose cached bounds the
 /// ray misses cannot be entered, so its shape is not solved. Same result.
+/// `skip` leaves objects out of the search itself (the view filters), so
+/// an object behind a filtered one is still found.
 pub fn pick_ray_indexed(
     world: &World,
     idx: &BoundsIndex,
     o: DVec3,
     d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
 ) -> Option<(ObjectRef, f64)> {
     let mut best: Option<(ObjectRef, f64)> = None;
     let mut consider = |obj: ObjectRef, t: f64| {
@@ -222,6 +225,9 @@ pub fn pick_ray_indexed(
             continue;
         }
         let h = world.brushes.handle(r);
+        if skip(ObjectRef::Brush(h)) {
+            continue;
+        }
         if let Some((lo, hi)) = idx.bounds(h) {
             if !ray_meets_box(o, d, lo, hi, 0.01) {
                 continue;
@@ -232,7 +238,7 @@ pub fn pick_ray_indexed(
         }
     }
     for r in 0..world.things.len() {
-        if hidden_thing(world, r) {
+        if hidden_thing(world, r) || skip(ObjectRef::Thing(world.things.handle(r))) {
             continue;
         }
         if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
@@ -249,6 +255,7 @@ pub fn candidates_2d_indexed(
     view: ViewKind,
     p: [f64; 2],
     tol: f64,
+    skip: impl Fn(ObjectRef) -> bool,
 ) -> Vec<ObjectRef> {
     let (i1, i2) = view.axes();
     let mut out = Vec::new();
@@ -256,6 +263,7 @@ pub fn candidates_2d_indexed(
         if world.things.props[r]
             .get("hidden")
             .is_some_and(Value::truthy)
+            || skip(ObjectRef::Thing(world.things.handle(r)))
         {
             continue;
         }
@@ -266,10 +274,10 @@ pub fn candidates_2d_indexed(
     }
     for r in idx.query_rows(world, view, p, p).into_iter().rev() {
         let rec = &world.brushes.records[r];
-        if rec.get("hidden").is_some_and(Value::truthy) {
+        let h = world.brushes.handle(r);
+        if rec.get("hidden").is_some_and(Value::truthy) || skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let h = world.brushes.handle(r);
         let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
         if lo[i1] <= p[0] && p[0] <= hi[i1] && lo[i2] <= p[1] && p[1] <= hi[i2] {
             out.push(ObjectRef::Brush(h));
@@ -286,6 +294,7 @@ pub fn objects_in_rect_indexed(
     a: [f64; 2],
     b: [f64; 2],
     enclosed: bool,
+    skip: impl Fn(ObjectRef) -> bool,
 ) -> Vec<ObjectRef> {
     let (i1, i2) = view.axes();
     let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
@@ -293,10 +302,10 @@ pub fn objects_in_rect_indexed(
     let mut out = Vec::new();
     for r in idx.query_rows(world, view, a, b) {
         let rec = &world.brushes.records[r];
-        if rec.get("hidden").is_some_and(Value::truthy) {
+        let h = world.brushes.handle(r);
+        if rec.get("hidden").is_some_and(Value::truthy) || skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let h = world.brushes.handle(r);
         let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
         let hit = if enclosed {
             lo[i1] >= x0 && hi[i1] <= x1 && lo[i2] >= y0 && hi[i2] <= y1
@@ -311,6 +320,7 @@ pub fn objects_in_rect_indexed(
         if world.things.props[r]
             .get("hidden")
             .is_some_and(Value::truthy)
+            || skip(ObjectRef::Thing(world.things.handle(r)))
         {
             continue;
         }

@@ -130,6 +130,9 @@ pub struct Editor {
     pub revision: u64,
     /// Brush bounds, journal-refreshed: picking, marquee and the 2D views.
     pub bounds: crate::bounds::BoundsIndex,
+    /// Objects the view filters leave out (Filter menu): not picked, not
+    /// marquee-selected. The app keeps it, from its scene's cached groups.
+    pub view_hidden: std::collections::HashSet<ObjectRef>,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -158,6 +161,7 @@ impl Editor {
             saved_serial: 0,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
+            view_hidden: Default::default(),
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.

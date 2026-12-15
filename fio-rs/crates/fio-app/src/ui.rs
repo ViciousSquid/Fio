@@ -80,6 +80,10 @@ pub(crate) struct UiState {
     dock_full: Rect,
     /// Each 2D view's label, remade only when the grid size changes.
     labels: [(i64, String); 3],
+    /// The Filter menu's groups (edit only; Play shows everything).
+    pub view_filters: fio_app::filters::ViewFilters,
+    /// The scene's `filtered_version` the editor's pick set was copied at.
+    pub filtered_seen: Option<u64>,
 }
 
 impl UiState {
@@ -116,6 +120,8 @@ impl UiState {
             title_drag: None,
             dock_full: Rect::NOTHING,
             labels: Default::default(),
+            view_filters: Default::default(),
+            filtered_seen: None,
             settings,
         }
     }
@@ -398,10 +404,8 @@ impl App {
 
     fn after_load(&mut self) {
         self.scene = fio_app::scene::Scene::new();
-        self.scene.sync(&mut self.ed.world, &self.ed.selection);
-        if let Some(g) = self.gfx.as_mut() {
-            g.apply(&mut self.scene);
-        }
+        self.ui.filtered_seen = None;
+        self.sync_scene();
         let (cam, speed) = start_camera(&self.ed, &self.scene);
         self.cam = cam;
         self.fly_speed = speed;

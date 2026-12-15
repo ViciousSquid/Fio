@@ -67,7 +67,9 @@ impl Editor {
         self.gesture = None;
         let tol = THING_PICK_PX / zoom.max(1e-6);
         self.bounds.refresh(&mut self.world);
-        let cands = pick::candidates_2d_indexed(&self.world, &mut self.bounds, view, world, tol);
+        let cands = pick::candidates_2d_indexed(&self.world, &mut self.bounds, view, world, tol, |o| {
+            self.view_hidden.contains(&o)
+        });
         let mut clicked = if mods.alt {
             pick::cycle_pick(&cands, self.primary())
         } else {
@@ -157,6 +159,7 @@ impl Editor {
                         start,
                         current,
                         mods.alt,
+                        |o| self.view_hidden.contains(&o),
                     );
                     self.set_selection(hits);
                 }
@@ -170,7 +173,9 @@ impl Editor {
     /// object under the ray replaces the selection; a miss changes nothing.
     pub fn click_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
         self.bounds.refresh(&mut self.world);
-        let (o, _) = pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir)?;
+        let (o, _) = pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir, |o| {
+            self.view_hidden.contains(&o)
+        })?;
         self.set_selection([o]);
         Some(o)
     }
