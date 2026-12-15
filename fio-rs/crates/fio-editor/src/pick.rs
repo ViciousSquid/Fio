@@ -10,6 +10,7 @@
 //! within a small screen square, then the brushes (last first) whose bounds
 //! contain the point; a plain click takes the first.
 
+use crate::bounds::BoundsIndex;
 use crate::grid::ViewKind;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
 use fio_geometry::convex::ray_convex_face;
@@ -159,6 +160,151 @@ pub fn objects_in_rect(
         };
         if hit {
             out.push(ObjectRef::Brush(world.brushes.handle(r)));
+        }
+    }
+    for r in 0..world.things.len() {
+        if world.things.props[r]
+            .get("hidden")
+            .is_some_and(Value::truthy)
+        {
+            continue;
+        }
+        let q = world.things.pos[r];
+        if q[i1] >= x0 && q[i1] <= x1 && q[i2] >= y0 && q[i2] <= y1 {
+            out.push(ObjectRef::Thing(world.things.handle(r)));
+        }
+    }
+    out
+}
+
+/// Does the forward ray `o + t d` (t >= 0) meet the box `[lo, hi]` grown by
+/// `pad`? A conservative broad phase for [`pick_ray_indexed`].
+pub fn ray_meets_box(o: DVec3, d: DVec3, lo: [f64; 3], hi: [f64; 3], pad: f64) -> bool {
+    let (mut t0, mut t1) = (0.0f64, f64::INFINITY);
+    for k in 0..3 {
+        let (a, b) = (lo[k] - pad, hi[k] + pad);
+        if d[k] == 0.0 {
+            if o[k] < a || o[k] > b {
+                return false;
+            }
+            continue;
+        }
+        let inv = 1.0 / d[k];
+        let (mut ta, mut tb) = ((a - o[k]) * inv, (b - o[k]) * inv);
+        if ta > tb {
+            std::mem::swap(&mut ta, &mut tb);
+        }
+        t0 = t0.max(ta);
+        t1 = t1.min(tb);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// [`pick_ray`] with a bounds broad phase: a brush whose cached bounds the
+/// ray misses cannot be entered, so its shape is not solved. Same result.
+pub fn pick_ray_indexed(
+    world: &World,
+    idx: &BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+) -> Option<(ObjectRef, f64)> {
+    let mut best: Option<(ObjectRef, f64)> = None;
+    let mut consider = |obj: ObjectRef, t: f64| {
+        if best.is_none_or(|(_, bt)| t < bt) {
+            best = Some((obj, t));
+        }
+    };
+    for (r, rec) in world.brushes.records.iter().enumerate() {
+        if hidden_brush(rec) {
+            continue;
+        }
+        let h = world.brushes.handle(r);
+        if let Some((lo, hi)) = idx.bounds(h) {
+            if !ray_meets_box(o, d, lo, hi, 0.01) {
+                continue;
+            }
+        }
+        if let Some(t) = brush_ray_entry(rec, o, d) {
+            consider(ObjectRef::Brush(h), t);
+        }
+    }
+    for r in 0..world.things.len() {
+        if hidden_thing(world, r) {
+            continue;
+        }
+        if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
+            consider(ObjectRef::Thing(world.things.handle(r)), t);
+        }
+    }
+    best
+}
+
+/// [`candidates_2d`] through the bounds index (same candidates, same order).
+pub fn candidates_2d_indexed(
+    world: &World,
+    idx: &mut BoundsIndex,
+    view: ViewKind,
+    p: [f64; 2],
+    tol: f64,
+) -> Vec<ObjectRef> {
+    let (i1, i2) = view.axes();
+    let mut out = Vec::new();
+    for r in (0..world.things.len()).rev() {
+        if world.things.props[r]
+            .get("hidden")
+            .is_some_and(Value::truthy)
+        {
+            continue;
+        }
+        let q = world.things.pos[r];
+        if (q[i1] - p[0]).abs() <= tol && (q[i2] - p[1]).abs() <= tol {
+            out.push(ObjectRef::Thing(world.things.handle(r)));
+        }
+    }
+    for r in idx.query_rows(world, view, p, p).into_iter().rev() {
+        let rec = &world.brushes.records[r];
+        if rec.get("hidden").is_some_and(Value::truthy) {
+            continue;
+        }
+        let h = world.brushes.handle(r);
+        let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
+        if lo[i1] <= p[0] && p[0] <= hi[i1] && lo[i2] <= p[1] && p[1] <= hi[i2] {
+            out.push(ObjectRef::Brush(h));
+        }
+    }
+    out
+}
+
+/// [`objects_in_rect`] through the bounds index (same objects, same order).
+pub fn objects_in_rect_indexed(
+    world: &World,
+    idx: &mut BoundsIndex,
+    view: ViewKind,
+    a: [f64; 2],
+    b: [f64; 2],
+    enclosed: bool,
+) -> Vec<ObjectRef> {
+    let (i1, i2) = view.axes();
+    let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
+    let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
+    let mut out = Vec::new();
+    for r in idx.query_rows(world, view, a, b) {
+        let rec = &world.brushes.records[r];
+        if rec.get("hidden").is_some_and(Value::truthy) {
+            continue;
+        }
+        let h = world.brushes.handle(r);
+        let (lo, hi) = idx.bounds(h).unwrap_or_else(|| brush_bounds(rec));
+        let hit = if enclosed {
+            lo[i1] >= x0 && hi[i1] <= x1 && lo[i2] >= y0 && hi[i2] <= y1
+        } else {
+            hi[i1] > x0 && lo[i1] < x1 && hi[i2] > y0 && lo[i2] < y1
+        };
+        if hit {
+            out.push(ObjectRef::Brush(h));
         }
     }
     for r in 0..world.things.len() {

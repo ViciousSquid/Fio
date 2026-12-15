@@ -8,6 +8,7 @@
 //! is no other write path to the world from here. Play runs on the same
 //! `World` (`fio_sim::session::PlaySession`); nothing is exported.
 
+use crate::delta::Patch;
 use crate::grid::{Grid, ViewKind};
 use crate::history::{Change, History, Kind, SelEntry, Step};
 use crate::placement;
@@ -127,6 +128,8 @@ pub struct Editor {
     /// Bumped on every change to the world made here (undo/redo included),
     /// so views can tell cheaply that something changed.
     pub revision: u64,
+    /// Brush bounds, journal-refreshed: picking, marquee and the 2D views.
+    pub bounds: crate::bounds::BoundsIndex,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -154,13 +157,20 @@ impl Editor {
             gesture: None,
             saved_serial: 0,
             revision: 0,
+            bounds: crate::bounds::BoundsIndex::new(),
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.
         ed.begin("load");
         ed.settle_player_starts();
         ed.txn = None;
+        ed.bounds.refresh(&mut ed.world);
         ed
+    }
+
+    /// Bring the bounds index up to date (call once per frame in an app).
+    pub fn refresh_bounds(&mut self) {
+        self.bounds.refresh(&mut self.world);
     }
 
     /// Load a map document through the full pipeline.
@@ -299,7 +309,7 @@ impl Editor {
         }
         let step = Step {
             label: t.label,
-            changes: t.changes,
+            changes: t.changes.into_iter().map(Change::compact).collect(),
             sel_before: t.sel_before,
             sel_after: Vec::new(),
             serial: 0,
@@ -326,7 +336,8 @@ impl Editor {
         f(self);
         let t = self.txn.take().unwrap();
         if let Some(top) = self.history.undo.back_mut() {
-            top.changes.extend(t.changes);
+            top.changes
+                .extend(t.changes.into_iter().map(Change::compact));
         }
     }
 
@@ -345,9 +356,16 @@ impl Editor {
             Change::Edit { kind, row, .. } => {
                 if let Some(&i) = t.open_edits.get(&(*kind, *row)) {
                     if let (
-                        Change::Edit { after, .. },
                         Change::Edit {
-                            after: new_after, ..
+                            patch: Patch::Whole { after, .. },
+                            ..
+                        },
+                        Change::Edit {
+                            patch:
+                                Patch::Whole {
+                                    after: new_after, ..
+                                },
+                            ..
                         },
                     ) = (&mut t.changes[i], c)
                     {
@@ -407,8 +425,7 @@ impl Editor {
         self.log(Change::Edit {
             kind: Kind::Brush,
             row,
-            before,
-            after,
+            patch: Patch::Whole { before, after },
         });
         true
     }
@@ -429,8 +446,7 @@ impl Editor {
         self.log(Change::Edit {
             kind: Kind::Thing,
             row,
-            before,
-            after,
+            patch: Patch::Whole { before, after },
         });
         true
     }
@@ -519,13 +535,16 @@ impl Editor {
                     self.world.remove_thing(h);
                 }
             }
-        } else if let Change::Edit { before, after, .. } = c {
-            let rec = if forward { after } else { before };
+        } else if let Change::Edit { patch, .. } = c {
             match kind {
-                Kind::Brush => self.write_brush(row, rec.clone()),
+                Kind::Brush => {
+                    let rec = patch.apply(&self.world.brushes.records[row], forward);
+                    self.write_brush(row, rec);
+                }
                 Kind::Thing => {
+                    let rec = patch.apply(&self.world.thing_record(row), forward);
                     let h = self.world.things.handle(row);
-                    self.world.replace_thing_record(h, rec);
+                    self.world.replace_thing_record(h, &rec);
                 }
             }
         }
@@ -1322,6 +1341,58 @@ impl Editor {
         self.set_selection([ObjectRef::Thing(h)]);
         self.commit();
         Ok(h)
+    }
+
+    // ------------------------------------------------------------------
+    // Plugin primitives: each joins the open operation (or is one step of
+    // its own), so a plugin action wrapped in `begin`/`commit` undoes as one.
+    // ------------------------------------------------------------------
+
+    /// Append a brush record; an `id` is assigned when it has none.
+    pub fn add_brush(&mut self, mut rec: Map) -> Handle {
+        if !rec.contains_key("id") {
+            let id = self.new_id();
+            rec.insert("id", Value::Str(id));
+        }
+        self.begin("Add brush");
+        let row = self.world.brushes.len();
+        let h = self.insert_brush(row, rec);
+        self.commit();
+        h
+    }
+
+    /// Append an entity of `class` at `pos` (constructed through the
+    /// registry, so the class's defaults apply), then `props` over them.
+    pub fn add_entity(
+        &mut self,
+        class: &str,
+        pos: [f64; 3],
+        props: &Map,
+    ) -> Result<Handle, EditorError> {
+        let pos_v = Value::vec3(pos);
+        let mut thing = self
+            .registry
+            .construct(class, Some(&pos_v), None, &mut self.cx)
+            .map_err(|e| EditorError::Entity(format!("{class}: {e}")))?;
+        for (k, v) in props.iter() {
+            thing.set_property(k, v.clone());
+        }
+        let Value::Object(rec) = thing.to_dict() else {
+            return Err(EditorError::Entity("to_dict".into()));
+        };
+        self.begin(&format!("Add {class}"));
+        let row = self.world.things.len();
+        let h = self.insert_thing(row, rec);
+        self.commit();
+        Ok(h)
+    }
+
+    /// Remove one object (deselecting it).
+    pub fn remove_object(&mut self, o: ObjectRef) -> bool {
+        self.begin("Remove");
+        let removed = self.remove_obj(o);
+        self.commit();
+        removed
     }
 
     /// Set one brush field (the inspector), as one step.

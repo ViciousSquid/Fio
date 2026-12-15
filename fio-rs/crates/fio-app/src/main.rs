@@ -25,7 +25,7 @@ use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
-use gfx::{Camera, Gfx};
+use gfx::{Camera, Gfx, ViewJob};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -137,8 +137,21 @@ impl App {
         }
     }
 
+    /// Bring the scene's pools up to date from the World's journals and
+    /// upload what changed (nothing on an idle frame).
+    fn sync_scene(&mut self) {
+        self.scene.sync(&mut self.ed.world, &self.ed.selection);
+        // Pending uploads include the first build, which may predate the
+        // renderer; with nothing pending this is a few flag checks.
+        if let Some(g) = self.gfx.as_mut() {
+            g.apply(&mut self.scene);
+        }
+    }
+
     fn redraw(&mut self, el: &ActiveEventLoop) {
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.window.clone() else {
+            return;
+        };
         let now = Instant::now();
         let elapsed = (now - self.last).as_secs_f64();
         self.last = now;
@@ -147,20 +160,32 @@ impl App {
         if let Some(s) = self.session.as_mut() {
             // --frames runs advance one tick per frame so the scripted
             // result does not depend on the GPU's pace.
-            let dt = if self.opts.max_frames.is_some() { TICK_DT } else { elapsed };
+            let dt = if self.opts.max_frames.is_some() {
+                TICK_DT
+            } else {
+                elapsed
+            };
             s.advance(&mut self.ed.world, dt, held);
         }
-        if self.scene.sync(&self.ed.world, &self.ed.selection) {
-            if let (Some(g), Some(m)) = (self.gfx.as_mut(), self.scene.mesh.as_ref()) {
-                g.upload(m);
-            }
+        if let Some(g) = self.gfx.as_mut() {
+            self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
+            self.ui.views_drawn = g.views_drawn_last;
         }
+        self.sync_scene();
+        self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
         let ctx = self.egui_ctx.clone();
-        let input = self.egui_state.as_mut().expect("egui state").take_egui_input(&window);
+        let input = self
+            .egui_state
+            .as_mut()
+            .expect("egui state")
+            .take_egui_input(&window);
         let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
         let mut textures = std::mem::take(&mut full.textures_delta);
-        self.egui_state.as_mut().unwrap().handle_platform_output(&window, full.platform_output);
+        self.egui_state
+            .as_mut()
+            .unwrap()
+            .handle_platform_output(&window, full.platform_output);
         if self.want_grab {
             self.want_grab = false;
             self.grab(true);
@@ -171,11 +196,7 @@ impl App {
             return;
         }
         // Edits made by this frame's UI reach the GPU in the same frame.
-        if self.scene.sync(&self.ed.world, &self.ed.selection) {
-            if let (Some(g), Some(m)) = (self.gfx.as_mut(), self.scene.mesh.as_ref()) {
-                g.upload(m);
-            }
-        }
+        self.sync_scene();
         let cam = match &self.session {
             Some(s) => camera_from_eye(&s.render_eye()),
             None => self.cam,
@@ -183,9 +204,20 @@ impl App {
         let jobs = ctx.tessellate(full.shapes, full.pixels_per_point);
         self.frames += 1;
         let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
-        let show_3d = self.ui.scene_visible;
+        let mut views = std::mem::take(&mut self.ui.jobs);
+        if self.ui.scene_visible {
+            views.push(ViewJob::D3(cam));
+        }
+        let generation = self.scene.generation;
         let capture = self.gfx.as_mut().and_then(|g| {
-            g.frame(show_3d.then_some(&cam), &jobs, std::mem::take(&mut textures), full.pixels_per_point, last)
+            g.frame(
+                &views,
+                generation,
+                &jobs,
+                std::mem::take(&mut textures),
+                full.pixels_per_point,
+                last,
+            )
         });
         textures.clear(); // no-op unless there was no renderer
         if last {
@@ -262,7 +294,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.window.clone() else {
+            return;
+        };
         // While Play has the mouse, the game gets the input, not egui.
         let to_game = self.playing() && self.grabbed;
         if !to_game {
@@ -336,8 +370,8 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
 
 /// A free-fly camera framing the editor's world.
 pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
-    let (lo, hi) = match &scene.mesh {
-        Some(m) if m.bounds.0[0] <= m.bounds.1[0] => m.bounds,
+    let (lo, hi) = match scene.bounds {
+        b if b.0[0] <= b.1[0] => b,
         _ => ([-512.0; 3], [512.0; 3]),
     };
     let centre: Vec<f64> = (0..3).map(|k| (lo[k] + hi[k]) * 0.5).collect();
@@ -368,9 +402,13 @@ fn main() {
     let mut screenshot = None;
     let mut select_brush: Option<usize> = None;
     let root = fio_sim::assets::default_project_root();
-    let mut map = root.join("maps/Simple_Map_Test.json").to_string_lossy().into_owned();
+    let mut map = root
+        .join("maps/Simple_Map_Test.json")
+        .to_string_lossy()
+        .into_owned();
     let num = |v: Option<String>, flag: &str| -> u64 {
-        v.and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("{flag} needs a number"))
+        v.and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("{flag} needs a number"))
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -378,7 +416,11 @@ fn main() {
             "--ticks" => ticks = Some(num(args.next(), "--ticks")),
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
-            "--screenshot" => screenshot = Some(PathBuf::from(args.next().expect("--screenshot needs a path"))),
+            "--screenshot" => {
+                screenshot = Some(PathBuf::from(
+                    args.next().expect("--screenshot needs a path"),
+                ))
+            }
             "--walk" => walk = true,
             "--play" => play = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
@@ -390,18 +432,14 @@ fn main() {
         std::process::exit(1)
     });
     let mut scene = Scene::new();
-    scene.sync(&ed.world, &ed.selection);
-    {
-        let m = scene.mesh.as_ref().unwrap();
-        println!(
-            "fio-app: map {map}: {} brushes ({} drawn), {} things, {} vertices, {} triangles",
-            m.brushes_total,
-            m.brushes_drawn,
-            ed.world.things.len(),
-            m.vertices.len(),
-            m.indices.len() / 3
-        );
-    }
+    scene.sync(&mut ed.world, &ed.selection);
+    println!(
+        "fio-app: map {map}: {} brushes ({} drawn), {} things, {} triangles",
+        ed.world.brushes.len(),
+        scene.brushes_drawn,
+        ed.world.things.len(),
+        scene.triangles().len()
+    );
 
     if let Some(n) = ticks {
         let Some(mut s) = PlaySession::start(&mut ed.world) else {
@@ -409,7 +447,10 @@ fn main() {
             std::process::exit(1)
         };
         report(&s, "spawn");
-        let held = Held { forward: walk, ..Default::default() };
+        let held = Held {
+            forward: walk,
+            ..Default::default()
+        };
         let mut worst = 0.0f64;
         for i in 0..n {
             s.tick(&mut ed.world, held);
@@ -434,15 +475,21 @@ fn main() {
     egui_ctx.set_theme(egui::ThemePreference::Dark);
     let el = EventLoop::new().expect("event loop");
     el.set_control_flow(ControlFlow::Wait);
+    let settings =
+        fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
     let mut app = App {
         ed,
         root,
         scene,
-        ui: ui::UiState::new(),
+        ui: ui::UiState::new(settings),
         session: None,
         cam,
         fly_speed,
-        opts: Opts { max_frames, screenshot, walk },
+        opts: Opts {
+            max_frames,
+            screenshot,
+            walk,
+        },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -461,4 +508,3 @@ fn main() {
     }
     el.run_app(&mut app).expect("run");
 }
-

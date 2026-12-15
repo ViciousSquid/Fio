@@ -17,8 +17,10 @@
 //! * the stack holds at most [`UNDO_STEPS`] steps (Python's `deque(maxlen=50)`
 //!   includes the entry under the oldest step, so 49 are undoable). The byte
 //!   budget (`UNDO_BYTE_BUDGET`) is not modelled: a row-level step is far
-//!   smaller than a scene snapshot.
+//!   smaller than a scene snapshot, and an edit keeps only the fields it
+//!   changed (`delta.rs`).
 
+use crate::delta::Patch;
 use fio_json::Map;
 use std::collections::VecDeque;
 
@@ -46,12 +48,42 @@ pub enum Change {
         row: usize,
         rec: Map,
     },
+    /// While its operation is open the patch is `Whole` (a drag rewrites
+    /// the row every frame); the step keeps the compact field delta
+    /// (`delta.rs`, verified exact).
     Edit {
         kind: Kind,
         row: usize,
-        before: Map,
-        after: Map,
+        patch: Patch,
     },
+}
+
+impl Change {
+    /// Compress an `Edit` to its field delta (what the history keeps).
+    pub fn compact(self) -> Change {
+        match self {
+            Change::Edit {
+                kind,
+                row,
+                patch: Patch::Whole { before, after },
+            } => Change::Edit {
+                kind,
+                row,
+                patch: Patch::diff(before, after),
+            },
+            other => other,
+        }
+    }
+
+    /// Approximate bytes the change keeps (JSON text of what it stores).
+    pub fn weight(&self) -> usize {
+        match self {
+            Change::Insert { rec, .. } | Change::Remove { rec, .. } => {
+                fio_json::dumps_compact(&fio_json::Value::Object(rec.clone())).len()
+            }
+            Change::Edit { patch, .. } => patch.weight(),
+        }
+    }
 }
 
 /// `[kind, index, id]`, as `_selection_identifiers` records it.
@@ -85,6 +117,10 @@ impl History {
     }
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+    /// The undoable steps, oldest first.
+    pub fn undo_steps(&self) -> impl DoubleEndedIterator<Item = &Step> {
+        self.undo.iter()
     }
     pub fn undo_len(&self) -> usize {
         self.undo.len()

@@ -1,136 +1,690 @@
-//! The editor's view caches over the one World: per-brush triangles and
-//! derived bounds, rebuilt only for rows whose `(handle, revision)` changed,
-//! then assembled into one mesh for the 3D view. GPU-free, so it is tested
-//! headless (`tests/scene.rs`).
+//! The editor's drawn scene over the one World, kept as dense GPU-ready
+//! pools: the 3D triangles, and for each 2D view (Top, Front, Side) the
+//! brush silhouette fills and the outline/marker segments. This is the
+//! Python editor's shape — a thin driver over dense tables — with the tables
+//! mirrored on the GPU: every frame draws the pools as they are; only objects
+//! the World's change journals name (edits, undo/redo, Play's runtime
+//! writes) are re-derived, and only their sub-ranges are re-uploaded. A
+//! selection flip re-colours an object in place without re-solving it.
+//! GPU-free: tested headless (`tests/scene.rs`).
 //!
-//! Nothing here is authored data: the caches are keyed by the World's own
-//! generational handles and per-row revision counters, so the same cache
-//! follows edits, undo/redo and Play's runtime writes without a bake step.
+//! Pool layout: each object owns a fixed span per pool; when it changes and
+//! still fits, it is rewritten in place (the unused tail becomes null
+//! elements: degenerate triangles, zero-width segments); otherwise its span
+//! is retired (nulled) and it is appended. When retired elements exceed
+//! half the pools, everything is laid out again tightly (a full upload).
 
-use crate::mapview::{brush_mesh, Mesh};
-use fio_editor::pick::brush_bounds;
-use fio_world::{Handle, ObjectRef, World};
+use crate::mapview::brush_mesh;
+use fio_editor::ViewKind;
+use fio_geometry::{brush, faces};
+use fio_json::{Map, Value};
+use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::store::brush_flags as bf;
+use fio_world::{ObjectRef, World};
+use std::collections::HashSet;
+use std::ops::Range;
 
-/// One brush's cached derived data.
-struct BrushEntry {
-    gen: u32,
-    rev: u32,
-    verts: Vec<[f32; 9]>,
-    indices: Vec<u32>,
-    lo: [f64; 3],
-    hi: [f64; 3],
-}
-
-/// Highlight colour for selected objects (Classic editor orange).
+/// Highlight colour for selected objects in the 3D view (Classic orange).
 pub const SELECTED: [f32; 3] = [1.0, 0.55, 0.1];
+/// The Python 2D view's highlighted pen (`QColor(255, 255, 0)`, width 2).
+pub const SELECTED_2D: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 
-#[derive(Default)]
-pub struct Scene {
-    /// Indexed by handle slot.
-    brushes: Vec<Option<BrushEntry>>,
-    /// Last assembled `(slot, gen, rev)` per brush row and per thing row.
-    brush_key: Vec<(u32, u32, u32)>,
-    thing_key: Vec<(u32, u32, u32)>,
-    sel_key: Vec<ObjectRef>,
-    pub mesh: Option<Mesh>,
-    /// Brushes whose geometry was recomputed by the last `sync`.
-    pub rebuilt_last: usize,
-    /// Total brush geometry rebuilds since creation.
-    pub rebuilt_total: usize,
+/// 3D: position, normal, colour.
+pub type Vertex = [f32; 9];
+/// 2D fill vertex: view-axis position, RGBA (straight alpha).
+pub type Fill = [f32; 6];
+/// 2D segment instance: a (view axes), b, RGBA, width in pixels. A segment
+/// with a == b is a square marker of side `width`; width 0 draws nothing.
+pub type Seg = [f32; 9];
+
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    start: u32,
+    cap: u32,
 }
 
-fn key(h: Handle, rev: u32) -> (u32, u32, u32) {
-    (h.slot, h.gen, rev)
+/// One dense GPU-mirrored array with per-object spans.
+pub struct Pool<T> {
+    pub data: Vec<T>,
+    dirty: Vec<Range<usize>>,
+    full: bool,
+    retired: usize,
+    null: T,
+}
+
+/// What changed in a pool since its last upload.
+#[derive(Debug, PartialEq)]
+pub enum Uploads {
+    None,
+    Full,
+    Ranges(Vec<Range<usize>>),
+}
+
+impl<T: Copy> Pool<T> {
+    fn new(null: T) -> Self {
+        Pool {
+            data: Vec::new(),
+            dirty: Vec::new(),
+            full: true,
+            retired: 0,
+            null,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.data.clear();
+        self.dirty.clear();
+        self.retired = 0;
+        self.full = true;
+    }
+
+    fn mark(&mut self, r: Range<usize>) {
+        if !self.full && !r.is_empty() {
+            self.dirty.push(r);
+        }
+    }
+
+    fn retire(&mut self, s: Span) {
+        let r = s.start as usize..(s.start + s.cap) as usize;
+        let null = self.null;
+        self.data[r.clone()].fill(null);
+        self.retired += s.cap as usize;
+        self.mark(r);
+    }
+
+    /// Write `src` (mapped) into `span` if it fits, else into a new span.
+    fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
+        let n = src.len();
+        if n == 0 {
+            if let Some(s) = span {
+                self.retire(s);
+            }
+            return None;
+        }
+        let s = match span {
+            Some(s) if n <= s.cap as usize => s,
+            old => {
+                if let Some(o) = old {
+                    self.retire(o);
+                }
+                let s = Span {
+                    start: self.data.len() as u32,
+                    cap: n as u32,
+                };
+                let null = self.null;
+                self.data.resize(self.data.len() + n, null);
+                s
+            }
+        };
+        let (a, cap) = (s.start as usize, s.cap as usize);
+        for (d, v) in self.data[a..a + n].iter_mut().zip(src) {
+            *d = map(v);
+        }
+        let null = self.null;
+        self.data[a + n..a + cap].fill(null);
+        self.mark(a..a + cap);
+        Some(s)
+    }
+
+    /// What to upload since the last call (merged, sorted ranges).
+    pub fn take_uploads(&mut self) -> Uploads {
+        if std::mem::take(&mut self.full) {
+            self.dirty.clear();
+            return Uploads::Full;
+        }
+        if self.dirty.is_empty() {
+            return Uploads::None;
+        }
+        let mut r = std::mem::take(&mut self.dirty);
+        r.sort_by_key(|x| x.start);
+        let mut out: Vec<Range<usize>> = Vec::with_capacity(r.len());
+        for x in r {
+            match out.last_mut() {
+                Some(l) if x.start <= l.end => l.end = l.end.max(x.end),
+                _ => out.push(x),
+            }
+        }
+        Uploads::Ranges(out)
+    }
+}
+
+/// How a cached 2D segment reacts to selection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// A brush outline: the highlighted pen when selected.
+    Outline,
+    /// An entity marker: unchanged.
+    Marker,
+    /// Shown only when selected.
+    Ring,
+}
+
+const VIEWS: usize = 3;
+const SPANS: usize = 1 + 3 * VIEWS;
+
+struct Item {
+    gen: u32,
+    selected: bool,
+    /// Untinted derived data.
+    tris: Vec<Vertex>,
+    fill: [Vec<Fill>; VIEWS],
+    segs: [Vec<(Seg, Role)>; VIEWS],
+    /// Spans: tris, then fill per view, segs per view, overlay per view.
+    spans: [Option<Span>; SPANS],
+}
+
+/// The pools, apart from the item tables so an item can be written while
+/// its table is borrowed.
+pub struct Pools {
+    pub tris: Pool<Vertex>,
+    pub fills: [Pool<Fill>; VIEWS],
+    pub segs: [Pool<Seg>; VIEWS],
+    /// The selected objects' outlines again, drawn last so a selection is
+    /// never hidden under the brushes drawn after it.
+    pub overlay: [Pool<Seg>; VIEWS],
+}
+
+impl Pools {
+    fn new() -> Self {
+        Pools {
+            tris: Pool::new([0.0; 9]),
+            fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
+            segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
+            overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
+        }
+    }
+    fn clear(&mut self) {
+        self.tris.clear();
+        self.fills.iter_mut().for_each(Pool::clear);
+        self.segs.iter_mut().for_each(Pool::clear);
+        self.overlay.iter_mut().for_each(Pool::clear);
+    }
+    fn retired_and_len(&self) -> (usize, usize) {
+        let mut r = self.tris.retired;
+        let mut n = self.tris.data.len();
+        for p in &self.fills {
+            r += p.retired;
+            n += p.data.len();
+        }
+        for p in self.segs.iter().chain(&self.overlay) {
+            r += p.retired;
+            n += p.data.len();
+        }
+        (r, n)
+    }
+    /// (table, elements, bytes, retired elements) for Debug Tables.
+    pub fn stats(&self) -> Vec<(String, usize, usize, usize)> {
+        fn row<T>(name: String, p: &Pool<T>) -> (String, usize, usize, usize) {
+            (
+                name,
+                p.data.len(),
+                p.data.len() * std::mem::size_of::<T>(),
+                p.retired,
+            )
+        }
+        let names = ["top", "front", "side"];
+        let mut out = vec![row("3d.triangles".into(), &self.tris)];
+        for v in 0..VIEWS {
+            out.push(row(format!("{}.fills", names[v]), &self.fills[v]));
+            out.push(row(format!("{}.segments", names[v]), &self.segs[v]));
+            out.push(row(format!("{}.overlay", names[v]), &self.overlay[v]));
+        }
+        out
+    }
+    fn drop_item(&mut self, it: &Item) {
+        if let Some(s) = it.spans[0] {
+            self.tris.retire(s);
+        }
+        for v in 0..VIEWS {
+            if let Some(s) = it.spans[1 + v] {
+                self.fills[v].retire(s);
+            }
+            if let Some(s) = it.spans[1 + VIEWS + v] {
+                self.segs[v].retire(s);
+            }
+            if let Some(s) = it.spans[1 + 2 * VIEWS + v] {
+                self.overlay[v].retire(s);
+            }
+        }
+    }
+    /// Write `it` (tinted for its selection) into its spans.
+    fn write(&mut self, it: &mut Item) {
+        let sel = it.selected;
+        it.spans[0] = self.tris.place(it.spans[0], &it.tris, |v| tint(v, sel));
+        for v in 0..VIEWS {
+            it.spans[1 + v] = self.fills[v].place(it.spans[1 + v], &it.fill[v], |f| *f);
+            it.spans[1 + VIEWS + v] =
+                self.segs[v].place(it.spans[1 + VIEWS + v], &it.segs[v], |&(s, role)| {
+                    tint_seg(s, role, sel)
+                });
+            let over: Vec<(Seg, Role)> = if sel {
+                it.segs[v]
+                    .iter()
+                    .copied()
+                    .filter(|x| x.1 == Role::Outline)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            it.spans[1 + 2 * VIEWS + v] =
+                self.overlay[v].place(it.spans[1 + 2 * VIEWS + v], &over, |&(s, role)| {
+                    tint_seg(s, role, true)
+                });
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Brush(u32),
+    Thing(u32),
+}
+
+pub struct Scene {
+    brush_cursor: Option<Cursor>,
+    thing_cursor: Option<Cursor>,
+    brushes: Vec<Option<Item>>,
+    things: Vec<Option<Item>>,
+    selected: HashSet<ObjectRef>,
+    pub pools: Pools,
+    /// Bumped whenever any pool changes: a view whose camera and this are
+    /// unchanged is not drawn again.
+    pub generation: u64,
+    /// Objects whose geometry was re-derived by the last `sync` / in total.
+    pub rebuilt_last: usize,
+    pub rebuilt_total: usize,
+    pub brushes_drawn: usize,
+    /// World bounds of the drawn brush geometry (camera framing).
+    pub bounds: ([f64; 3], [f64; 3]),
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn tint(v: &Vertex, sel: bool) -> Vertex {
+    let mut v = *v;
+    if sel {
+        for k in 0..3 {
+            v[6 + k] = v[6 + k] * 0.35 + SELECTED[k] * 0.65;
+        }
+    }
+    v
+}
+
+fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
+    match (role, sel) {
+        (Role::Outline, true) => {
+            s[4..8].copy_from_slice(&SELECTED_2D);
+            s[8] = 2.0;
+        }
+        (Role::Ring, false) => s[8] = 0.0,
+        _ => {}
+    }
+    s
 }
 
 impl Scene {
     pub fn new() -> Scene {
-        Scene::default()
+        Scene {
+            brush_cursor: None,
+            thing_cursor: None,
+            brushes: Vec::new(),
+            things: Vec::new(),
+            selected: HashSet::new(),
+            pools: Pools::new(),
+            generation: 0,
+            rebuilt_last: 0,
+            rebuilt_total: 0,
+            brushes_drawn: 0,
+            bounds: ([f64::MAX; 3], [f64::MIN; 3]),
+        }
     }
 
-    /// Refresh the caches from `world`; returns whether the assembled mesh
-    /// changed (the GPU buffers need an upload).
-    pub fn sync(&mut self, world: &World, selection: &[ObjectRef]) -> bool {
-        let b = &world.brushes;
+    fn table(&mut self, k: Key) -> (&mut Vec<Option<Item>>, usize) {
+        match k {
+            Key::Brush(s) => (&mut self.brushes, s as usize),
+            Key::Thing(s) => (&mut self.things, s as usize),
+        }
+    }
+
+    /// Bring the pools up to date with `world` and the selection; returns
+    /// whether anything changed (and so needs uploading and drawing).
+    pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
         self.rebuilt_last = 0;
-        let mut brush_key = Vec::with_capacity(b.len());
-        for row in 0..b.len() {
-            let h = b.handle(row);
-            let rev = b.revision[row];
-            brush_key.push(key(h, rev));
-            let slot = h.slot as usize;
-            if self.brushes.len() <= slot {
-                self.brushes.resize_with(slot + 1, || None);
+        // (object, geometry changed): journal rows re-derive; selection
+        // flips only re-tint.
+        let mut touched: Vec<(Key, bool)> = Vec::new();
+        let mut rebuild = false;
+        match self.brush_cursor {
+            None => {
+                self.brush_cursor = Some(world.subscribe_brushes(ALL));
+                rebuild = true;
             }
-            let fresh = matches!(&self.brushes[slot], Some(e) if e.gen == h.gen && e.rev == rev);
-            if !fresh {
-                let rec = &b.records[row];
-                let (mut verts, mut indices) = (Vec::new(), Vec::new());
-                brush_mesh(rec, b.flags[row], &mut verts, &mut indices);
-                let (lo, hi) = brush_bounds(rec);
-                self.brushes[slot] = Some(BrushEntry { gen: h.gen, rev, verts, indices, lo, hi });
-                self.rebuilt_last += 1;
+            Some(c) => match world.drain_brushes(c) {
+                Drained::Overflow => rebuild = true,
+                Drained::Rows(rows) => {
+                    touched.extend(rows.into_iter().map(|(s, _)| (Key::Brush(s), true)))
+                }
+            },
+        }
+        match self.thing_cursor {
+            None => {
+                self.thing_cursor = Some(world.subscribe_things(ALL));
+                rebuild = true;
             }
+            Some(c) => match world.drain_things(c) {
+                Drained::Overflow => rebuild = true,
+                Drained::Rows(rows) => {
+                    touched.extend(rows.into_iter().map(|(s, _)| (Key::Thing(s), true)))
+                }
+            },
+        }
+        if rebuild {
+            self.rebuild_all(world, selection);
+            self.generation += 1;
+            return true;
+        }
+        // The selection is a handful of objects: compared as a set.
+        if selection.len() != self.selected.len()
+            || selection.iter().any(|o| !self.selected.contains(o))
+        {
+            let now: HashSet<ObjectRef> = selection.iter().copied().collect();
+            for o in now.symmetric_difference(&self.selected) {
+                touched.push(match o {
+                    ObjectRef::Brush(h) => (Key::Brush(h.slot), false),
+                    ObjectRef::Thing(h) => (Key::Thing(h.slot), false),
+                });
+            }
+            self.selected = now;
+        }
+        if touched.is_empty() {
+            return false;
+        }
+        touched.sort_by_key(|&(k, g)| {
+            let k = match k {
+                Key::Brush(s) => (0, s),
+                Key::Thing(s) => (1, s),
+            };
+            (k, !g) // geometry first, so dedup keeps it
+        });
+        touched.dedup_by_key(|(k, _)| *k);
+        for (k, geometry) in touched {
+            self.update(world, k, geometry);
         }
         self.rebuilt_total += self.rebuilt_last;
-        let t = &world.things;
-        let thing_key: Vec<_> = (0..t.len()).map(|r| key(t.handle(r), t.revision[r])).collect();
-        let changed = self.mesh.is_none()
-            || brush_key != self.brush_key
-            || thing_key != self.thing_key
-            || selection != self.sel_key.as_slice();
-        if changed {
-            self.brush_key = brush_key;
-            self.thing_key = thing_key;
-            self.sel_key = selection.to_vec();
-            self.mesh = Some(self.assemble(world, selection));
+        let (retired, len) = self.pools.retired_and_len();
+        if retired > 4096 && retired * 2 > len {
+            self.compact();
         }
-        changed
+        self.recount();
+        self.generation += 1;
+        true
     }
 
-    /// Cached world bounds of a brush row's handle (after `sync`).
-    pub fn brush_bounds(&self, h: Handle) -> Option<([f64; 3], [f64; 3])> {
-        match self.brushes.get(h.slot as usize)? {
-            Some(e) if e.gen == h.gen => Some((e.lo, e.hi)),
-            _ => None,
-        }
+    fn recount(&mut self) {
+        self.brushes_drawn = self
+            .brushes
+            .iter()
+            .flatten()
+            .filter(|i| !i.tris.is_empty())
+            .count();
     }
 
-    fn assemble(&self, world: &World, selection: &[ObjectRef]) -> Mesh {
-        let mut m = Mesh::empty();
-        m.brushes_total = world.brushes.len();
-        let selected = |o: ObjectRef| selection.contains(&o);
+    fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
+        self.brushes.clear();
+        self.things.clear();
+        self.pools.clear();
+        self.selected = selection.iter().copied().collect();
+        self.bounds = ([f64::MAX; 3], [f64::MIN; 3]);
         for row in 0..world.brushes.len() {
-            let h = world.brushes.handle(row);
-            let Some(Some(e)) = self.brushes.get(h.slot as usize) else { continue };
-            if e.verts.is_empty() {
-                continue;
-            }
-            m.brushes_drawn += 1;
-            let base = m.vertices.len() as u32;
-            let sel = selected(ObjectRef::Brush(h));
-            m.vertices.extend(e.verts.iter().map(|v| {
-                let mut v = *v;
-                if sel {
-                    for k in 0..3 {
-                        v[6 + k] = v[6 + k] * 0.35 + SELECTED[k] * 0.65;
-                    }
-                }
-                v
-            }));
-            m.indices.extend(e.indices.iter().map(|i| i + base));
+            self.update(world, Key::Brush(world.brushes.handle(row).slot), true);
         }
-        m.grow_bounds_from_vertices();
         for row in 0..world.things.len() {
-            let h = world.things.handle(row);
-            let kind = &*world.things.kind[row];
-            let p = world.things.pos[row];
-            let half = thing_half(kind);
-            let col = if selected(ObjectRef::Thing(h)) { SELECTED } else { thing_colour(kind) };
-            push_box(&mut m, [p.x, p.y, p.z], half, col);
+            self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
-        m
+        self.rebuilt_total += self.rebuilt_last;
+        self.recount();
     }
+
+    /// Re-derive one object (or drop it when its slot is free) and write
+    /// it; with `geometry` false and the same object cached, only re-tint.
+    fn update(&mut self, world: &World, k: Key, geometry: bool) {
+        let live = match k {
+            Key::Brush(s) => world
+                .brushes
+                .slot_row(s)
+                .map(|r| (r, world.brushes.handle(r))),
+            Key::Thing(s) => world
+                .things
+                .slot_row(s)
+                .map(|r| (r, world.things.handle(r))),
+        };
+        let (table, i) = self.table(k);
+        if table.len() <= i {
+            table.resize_with(i + 1, || None);
+        }
+        let Some((row, h)) = live else {
+            if let Some(it) = table[i].take() {
+                self.pools.drop_item(&it);
+            }
+            return;
+        };
+        let obj = match k {
+            Key::Brush(_) => ObjectRef::Brush(h),
+            Key::Thing(_) => ObjectRef::Thing(h),
+        };
+        let reuse = !geometry && matches!(&table[i], Some(it) if it.gen == h.gen);
+        let mut it = if reuse {
+            table[i].take().unwrap()
+        } else {
+            let mut fresh = match k {
+                Key::Brush(_) => {
+                    self.rebuilt_last += 1;
+                    derive_brush(
+                        &world.brushes.records[row],
+                        world.brushes.flags[row],
+                        &mut self.bounds,
+                    )
+                }
+                Key::Thing(_) => {
+                    let p = world.things.pos[row];
+                    derive_thing(&world.things.kind[row], [p.x, p.y, p.z])
+                }
+            };
+            let (table, i) = self.table(k);
+            match table[i].take() {
+                // The same object: keep its spans (rewritten in place if it fits).
+                Some(old) if old.gen == h.gen => fresh.spans = old.spans,
+                // A different object held this slot: retire its spans.
+                Some(old) => self.pools.drop_item(&old),
+                None => {}
+            }
+            fresh.gen = h.gen;
+            fresh
+        };
+        it.selected = self.selected.contains(&obj);
+        self.pools.write(&mut it);
+        let (table, i) = self.table(k);
+        table[i] = Some(it);
+    }
+
+    /// Lay every object out again tightly (drops retired spans).
+    fn compact(&mut self) {
+        self.pools.clear();
+        for it in self
+            .brushes
+            .iter_mut()
+            .chain(self.things.iter_mut())
+            .flatten()
+        {
+            it.spans = [None; SPANS];
+            self.pools.write(it);
+        }
+    }
+
+    /// The drawn 3D triangles (degenerate ones dropped), for
+    /// layout-independent comparison in tests.
+    pub fn triangles(&self) -> Vec<[Vertex; 3]> {
+        live_triangles(&self.pools.tris.data)
+    }
+
+    /// One 2D view's live fill triangles and segments, overlay included
+    /// (nulls dropped).
+    pub fn view_2d(&self, v: usize) -> (Vec<[Fill; 3]>, Vec<Seg>) {
+        let p = &self.pools;
+        let segs = p.segs[v]
+            .data
+            .iter()
+            .chain(&p.overlay[v].data)
+            .filter(|s| s[8] > 0.0)
+            .copied()
+            .collect();
+        (live_triangles(&self.pools.fills[v].data), segs)
+    }
+}
+
+fn live_triangles<T: Copy + PartialEq>(data: &[T]) -> Vec<[T; 3]> {
+    data.chunks_exact(3)
+        .filter(|t| !(t[0] == t[1] && t[1] == t[2]))
+        .map(|t| [t[0], t[1], t[2]])
+        .collect()
+}
+
+fn rgba(c: [u8; 4]) -> [f32; 4] {
+    c.map(|x| x as f32 / 255.0)
+}
+
+fn flag(rec: &Map, k: &str) -> bool {
+    rec.get(k).is_some_and(Value::truthy)
+}
+
+/// The Python 2D view's pen and fill for a brush (`_BRUSH_STYLE_COLOURS`
+/// and the precedence in `View2D.draw_brushes`; flashing is not modelled).
+pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
+    let look = |pen: [u8; 4], fill: [u8; 4]| (rgba(pen), rgba(fill));
+    if flag(rec, "lock") {
+        look([255, 105, 97, 255], [74, 4, 4, 20])
+    } else if flag(rec, "is_gravity_volume") {
+        look([170, 110, 255, 190], [150, 80, 255, 34])
+    } else if flag(rec, "is_trigger") {
+        look([0, 255, 255, 150], [0, 255, 255, 30])
+    } else if let Some(tool) = faces::solid_tool_kind(rec) {
+        if tool == "clip" {
+            look([230, 60, 60, 200], [204, 32, 32, 70])
+        } else {
+            look([215, 200, 70, 200], [190, 175, 40, 40])
+        }
+    } else if rec.get("operation").and_then(Value::as_str) == Some("subtract") {
+        look([255, 0, 0, 255], [255, 0, 0, 30])
+    } else if flag(rec, "is_fog") {
+        let c = match rec.get("fog_color") {
+            Some(Value::Array(a)) if a.len() >= 3 => {
+                [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.5) as f32)
+            }
+            _ => [0.5, 0.6, 0.7],
+        };
+        ([c[0], c[1], c[2], 1.0], [c[0], c[1], c[2], 0.3])
+    } else if flag(rec, "is_mover") {
+        look([0, 120, 255, 255], [0, 120, 255, 50])
+    } else if flag(rec, "is_door") {
+        look([228, 196, 164, 255], [240, 128, 0, 22])
+    } else if flag(rec, "is_physics") {
+        look([60, 220, 90, 255], [40, 200, 70, 45])
+    } else {
+        look([211, 211, 211, 255], [200, 200, 200, 30])
+    }
+}
+
+fn empty_item() -> Item {
+    Item {
+        gen: 0,
+        selected: false,
+        tris: Vec::new(),
+        fill: Default::default(),
+        segs: Default::default(),
+        spans: [None; SPANS],
+    }
+}
+
+fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3])) -> Item {
+    let mut it = empty_item();
+    let (mut local, mut idx) = (Vec::new(), Vec::new());
+    if brush_mesh(rec, flags, &mut local, &mut idx) {
+        it.tris = idx.iter().map(|&i| local[i as usize]).collect();
+        for v in &local {
+            for a in 0..3 {
+                bounds.0[a] = bounds.0[a].min(v[a] as f64);
+                bounds.1[a] = bounds.1[a].max(v[a] as f64);
+            }
+        }
+    }
+    // 2D: the convex silhouette (a box brush's is its rectangle), filled
+    // and outlined, as View2D.draw_brushes; hidden, degenerate and curve
+    // brushes draw nothing here (curve wires are not drawn yet).
+    if flags & bf::HIDDEN != 0 || brush::is_curve(rec) {
+        return it;
+    }
+    let (pen, fill) = brush_style_2d(rec);
+    let shape = if brush::brush_has_geometry(rec) {
+        brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())
+    } else {
+        None
+    };
+    let size = match rec.get("size") {
+        Some(Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0)),
+        _ => [0.0; 3],
+    };
+    let (lo, hi) = fio_editor::pick::brush_bounds(rec);
+    for (v, kind) in ViewKind::ALL.into_iter().enumerate() {
+        let (a1, a2) = kind.axes();
+        if size[a1] <= 0.0 || size[a2] <= 0.0 {
+            continue;
+        }
+        let hull: Vec<(f64, f64)> = match &shape {
+            Some(s) => s.silhouette(a1, a2),
+            None => vec![
+                (lo[a1], lo[a2]),
+                (hi[a1], lo[a2]),
+                (hi[a1], hi[a2]),
+                (lo[a1], hi[a2]),
+            ],
+        };
+        if hull.len() < 3 {
+            continue;
+        }
+        let p = |(x, y): (f64, f64)| [x as f32, y as f32];
+        let f = |q: [f32; 2]| [q[0], q[1], fill[0], fill[1], fill[2], fill[3]];
+        for t in 1..hull.len() - 1 {
+            it.fill[v].extend([f(p(hull[0])), f(p(hull[t])), f(p(hull[t + 1]))]);
+        }
+        for j in 0..hull.len() {
+            let (a, b) = (p(hull[j]), p(hull[(j + 1) % hull.len()]));
+            it.segs[v].push((
+                [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], 1.0],
+                Role::Outline,
+            ));
+        }
+    }
+    it
+}
+
+fn derive_thing(kind: &str, p: [f64; 3]) -> Item {
+    let mut it = empty_item();
+    let (mut local, mut idx) = (Vec::new(), Vec::new());
+    let c = thing_colour(kind);
+    push_box(&mut local, &mut idx, p, thing_half(kind), c);
+    it.tris = idx.iter().map(|&i| local[i as usize]).collect();
+    let y = SELECTED_2D;
+    for (v, view) in ViewKind::ALL.into_iter().enumerate() {
+        let (a1, a2) = view.axes();
+        let (px, py) = (p[a1] as f32, p[a2] as f32);
+        it.segs[v].push(([px, py, px, py, y[0], y[1], y[2], y[3], 15.0], Role::Ring));
+        it.segs[v].push(([px, py, px, py, c[0], c[1], c[2], 1.0, 9.0], Role::Marker));
+    }
+    it
 }
 
 /// Marker half extents for an entity in the 3D view (the monster hull; a
@@ -160,22 +714,37 @@ pub fn thing_colour(kind: &str) -> [f32; 3] {
     }
 }
 
-fn push_box(m: &mut Mesh, c: [f64; 3], h: [f64; 3], col: [f32; 3]) {
-    // (normal axis, sign): six faces, four corners each.
+fn push_box(
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+    c: [f64; 3],
+    h: [f64; 3],
+    col: [f32; 3],
+) {
     for axis in 0..3 {
         for sign in [-1.0f64, 1.0] {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             let mut n = [0.0f32; 3];
             n[axis] = sign as f32;
-            let base = m.vertices.len() as u32;
+            let base = verts.len() as u32;
             for (su, sv) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 let mut p = c;
                 p[axis] += sign * h[axis];
                 p[u] += su * h[u];
                 p[v] += sv * h[v];
-                m.vertices.push([p[0] as f32, p[1] as f32, p[2] as f32, n[0], n[1], n[2], col[0], col[1], col[2]]);
+                verts.push([
+                    p[0] as f32,
+                    p[1] as f32,
+                    p[2] as f32,
+                    n[0],
+                    n[1],
+                    n[2],
+                    col[0],
+                    col[1],
+                    col[2],
+                ]);
             }
-            m.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
         }
     }
 }

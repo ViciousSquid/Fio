@@ -682,6 +682,7 @@ dependencies = [
 name = "fio-app"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "egui",
  "egui-wgpu",
  "egui-winit",
@@ -775,6 +776,17 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
+ "fio-world",
+]
+
+[[package]]
+name = "fio-plugin"
+version = "0.1.0"
+dependencies = [
+ "fio-editor",
+ "fio-entities",
+ "fio-geometry",
+ "fio-json",
  "fio-world",
 ]
 

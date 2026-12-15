@@ -6,4 +6,5 @@
 pub mod mapview;
 pub mod play;
 pub mod scene;
+pub mod settings;
 pub mod view2d;

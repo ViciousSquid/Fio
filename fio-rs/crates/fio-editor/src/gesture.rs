@@ -66,7 +66,8 @@ impl Editor {
     ) -> Pressed {
         self.gesture = None;
         let tol = THING_PICK_PX / zoom.max(1e-6);
-        let cands = pick::candidates_2d(&self.world, view, world, tol);
+        self.bounds.refresh(&mut self.world);
+        let cands = pick::candidates_2d_indexed(&self.world, &mut self.bounds, view, world, tol);
         let mut clicked = if mods.alt {
             pick::cycle_pick(&cands, self.primary())
         } else {
@@ -148,7 +149,15 @@ impl Editor {
                 if w < min_world && h < min_world {
                     self.set_selection([]);
                 } else {
-                    let hits = pick::objects_in_rect(&self.world, view, start, current, mods.alt);
+                    self.bounds.refresh(&mut self.world);
+                    let hits = pick::objects_in_rect_indexed(
+                        &self.world,
+                        &mut self.bounds,
+                        view,
+                        start,
+                        current,
+                        mods.alt,
+                    );
                     self.set_selection(hits);
                 }
                 false
@@ -160,7 +169,8 @@ impl Editor {
     /// A click in the 3D view (`qt_game_view` click select): the nearest
     /// object under the ray replaces the selection; a miss changes nothing.
     pub fn click_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
-        let (o, _) = pick::pick_ray(&self.world, origin, dir)?;
+        self.bounds.refresh(&mut self.world);
+        let (o, _) = pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir)?;
         self.set_selection([o]);
         Some(o)
     }

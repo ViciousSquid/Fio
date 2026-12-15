@@ -10,6 +10,8 @@
 //! `diff/python/emit_editor_fixtures.py`; `tests/editor_fixtures.rs` replays
 //! the same gestures here and compares the saved map.
 
+pub mod bounds;
+pub mod delta;
 pub mod editor;
 pub mod gesture;
 pub mod grid;

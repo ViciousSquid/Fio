@@ -19,7 +19,7 @@ including parity evidence against the Python reference.
 | `fio-plugin` | not started | World streaming is **core** (switch entity `BigWorld`), not a plugin. A general plugin host (`plugins/api.py`) and the deathmatch/tidy plugins are not ported |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then HD_High |
 | `fio-editor` | in progress (editor model at parity on 8 scenarios) | Editor model over the one `World`, GPU/UI-free: checkpoint undo/redo (49 steps, selection restore by id then row, no empty steps), selection gestures (click, Shift toggle, Alt cycle, marquee/enclose with Python's strict intersect), Brush draw, drag (one step), nudge (per-view key map, snap), clone/copy/paste/delete, entity placement (Python `pos_3d` + `place_thing_clear`), PlayerStart settling + sky ownership, inspector defaults (`show_in_panel`), save with backup. 6 unit + 12 operation tests; **differential**: `tests/editor_fixtures.rs` replays 8 scenarios (90 steps) recorded from the real Qt editor driven headless (`diff/python/test_emit_editor_fixtures.py`) — saved level text and selection identical at every step. Gaps below |
-| `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Incremental scene cache (`scene.rs`, 2 tests: equals a full rebuild after draw/nudge/select/undo/redo, rebuilds only touched brushes). Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
+| `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Tabbed (Python) or three-pane layout (File > Settings > View). Journal-driven GPU pools for 3D and the 2D views (`scene.rs`, 2 tests: every pool equals a full rebuild after draw/nudge/select/undo/redo, idle frames upload and render nothing); Debug > Debug Tables. Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
 | `fio-diff` | done (harness) | Replays `diff/fixtures/trace` (itemised `tools/trace_play.py`, emitted by `diff/python/emit_trace_fixtures.py`) through `fio-sim`; per-component first-divergence report (`cargo run -p fio-diff`); ratchet `diff/trace_parity.json`; extra exact fixtures for movers, Soma start, streaming far-walk, terrain, armed combat |
 
 **Local result (2026-12-14):** `cargo test --workspace --exclude fio-app`: **830 passed, 0 failed** (includes fio-editor); `cargo test -p fio-app`: 4 passed. The app was run under Xvfb + lavapipe (`mesa-vulkan-drivers`) and screenshotted from its own frame readback.
@@ -196,14 +196,44 @@ without embedding a developer machine's absolute checkout path.
   place_in_solid, office_floor_edit.
 * `crates/fio-app`: run from the repo root, `fio-rs/target/debug/fio-app --map maps/X.json`.
   Flags: `--frames N --screenshot out.ppm` (frame readback), `--select-brush ROW`,
-  `--play`, `--walk`, `--ticks N` (headless Play). Layout: 3D view (offscreen
-  target shown as an egui image; opens at the primary PlayerStart's eye) and
-  three orthographic views drawn with egui's painter from cached brush bounds.
-* Verified by eye (screenshots) on conference_room: views, selection highlight in
-  all views and 3D, inspector, outliner; xdotool: Brush tool drag in the Top view
+  `--play`, `--walk`, `--ticks N` (headless Play).
+* Layout (File > Settings... > Layout: two thumbnail cards, click to choose;
+  applied live and saved in the project's `settings.ini` as
+  `[View] layout_2d = tabbed | three_panes`; `fio_app::settings`, 4 tests):
+  **More like Radiant** (tabbed, default, the Python editor's: the 3D view
+  beside the "2D Views" tabs Top (XZ) / Side (YZ) / Front (XY), styled as
+  `right_tabs`, Ctrl+Tab cycles, the inspector under them at 600:300) or
+  **More like Hammer** (three panes: 3D, Top, Front, Side in a 2x2 grid,
+  inspector in a side panel).
+* Drawing follows the Python editor's shape — a thin driver over dense tables —
+  with the tables on the GPU (`fio_app::scene`, `gfx.rs`): the 3D triangles and,
+  per 2D view, brush silhouette fills, outline/marker segments and a selection
+  overlay are dense pools, each object in its own span. Only the objects the
+  World's change journals name are re-derived (a selection flip only re-tints
+  in place), only their sub-ranges are uploaded, and a view is rendered again
+  only when its camera, size or the scene generation changed: an idle frame
+  re-derives, uploads and renders nothing (Debug > Debug Tables shows the pool
+  sizes and the last frame's work). The 2D views follow `View2D.draw_brushes` /
+  `draw_grid`: `_BRUSH_STYLE_COLOURS` pens and fills by the same precedence,
+  convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
+  pen, `[GridColours]` defaults (#2b2b2b / #404040 / #5a5a5a, green origin), no
+  grid under 4px spacing, QPainter's aliased pixel convention and square caps.
+  The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
+  renames) or a filter change.
+* fio-editor indices: `BoundsIndex` (journal-driven per-brush bounds and
+  per-plane 512-unit cell grids) serves click picking, the 2D candidate list and
+  marquee (`pick::*_indexed`, equal to the brute force over random points, rects
+  and rays through edits: `tests/indexed.rs`); undo keeps field deltas
+  (`delta::Patch`), verified by replay in both directions, not whole records.
+* Verified by eye (screenshots) on conference_room: both layouts, selection
+  highlight in all views and 3D, inspector, outliner, Debug Tables (idle: 0
+  bytes uploaded, 0 views rendered); xdotool: Brush tool drag in the Top view
   creates a brush (status "Draw brush", undo 1), Ctrl+S writes 69 brushes,
   Ctrl+Z → 68 / redo 1. `--play --walk` walks from the start into a wall with
-  zero penetration; the UI disables editing while playing.
+  zero penetration; the UI disables editing while playing. `tests/scene.rs`:
+  after draw, nudge, selection, undo, redo, delete, every pool equals a fresh
+  build, an idle sync uploads nothing, a drawn box uploads exactly its 36
+  triangle vertices and 3 x (6 + 4 + 4) 2D elements.
 * Gaps (editor): BigWorld editor streaming (Python edits a resident window);
   brush groups (`movable_with_mates`, `regroup_copies`); `sync_item_props`;
   terrain in placement; the history byte budget; resize handles, group
@@ -211,17 +241,13 @@ without embedding a developer machine's absolute checkout path.
   placement follows the cursor in Python (finalised immediately here); Python
   removes by equality, Rust by identity. Inspector edits commit on drag end /
   focus loss (no live preview); typed property widgets (`PropertySpec`) not used.
-* Gaps (app): no textures (hash colours), no Classic/HD_High renderer (the 3D
-  view is the viewer shader), curves/patches not drawn, things drawn as cubes,
-  no in-app file browser beyond `maps/*.json`, no plugin UI.
-* Optimisation candidates (not applied): pick/marquee (`fio-editor::pick`)
-  re-solve every brush's bounds per click (O(N) shape solves) — could read the
-  same revision-keyed bounds cache the app uses; `Scene::sync` compares an
-  O(N) key vector per frame — could drain the World journal instead; mesh
-  re-assembly concatenates all brushes on any change — could write per-brush
-  sub-ranges; 2D views draw every brush rect per frame (culled, no spatial
-  query); undo `Edit` stores whole records (fine for brushes, heavy for large
-  entity records).
+* Gaps (app, toward pixel parity with the Python editor; reference captures:
+  `diff/python/capture_editor.py`): no textures (hash colours), no Classic/HD_High
+  renderer (the 3D view is the viewer shader); 2D: entity icons, model
+  wireframes, labels, type labels, dashed pens, resize handles, curve wires,
+  light volumes, I/O links not drawn (entities are square markers); no asset
+  browser, tool strip, debug console or status-bar combos; egui fonts and
+  widgets, not Qt's; no plugin UI.
 
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
