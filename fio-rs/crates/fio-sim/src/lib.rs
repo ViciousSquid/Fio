@@ -11,6 +11,7 @@ pub mod cutscene;
 pub mod entity_rows;
 pub mod entity_table;
 pub mod gameplay;
+pub mod hd_sky;
 pub mod index;
 pub mod input;
 pub mod interact;
@@ -25,6 +26,7 @@ pub mod props;
 pub mod publish;
 pub mod runner;
 pub mod session;
+pub mod sky_cycle;
 pub mod sha256;
 pub mod writes;
 
