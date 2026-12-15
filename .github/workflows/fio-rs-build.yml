@@ -1,0 +1,302 @@
+name: Fio (Rust) binaries
+
+# Builds the Rust editor (fio-rs, the fio-app crate) for Windows x64,
+# Windows ARM64, macOS (one universal DMG: Apple Silicon and Intel) and
+# Linux x64. The Python builds are other workflows; this one builds no
+# Python.
+#
+# Each package is the executable with the project data it reads beside it
+# (assets, maps, plugins' bundled files, cutscenes, the default
+# settings.ini); on macOS that data is in Fio.app/Contents/Resources. A
+# built Fio (`--features fio-app/packaged`) keeps the user's settings in
+# their own data folder, never in the install (fio-app/src/user_paths.rs).
+#
+# Every job checks its package: the right architecture, and the packaged
+# executable, started from outside the checkout, finds its own data and
+# plays a map headless (`--ticks`). Linux also draws a frame of the editor
+# with a software Vulkan driver.
+#
+# Runs on: a manual run (Actions > Fio (Rust) binaries > Run workflow), a
+# push that changes fio-rs or this file (artifacts only), and a tag
+# fio-rs-v* (also publishes a GitHub pre-release with the four packages).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    tags: ["fio-rs-v*"]
+    paths:
+      - "fio-rs/**"
+      - ".github/workflows/fio-rs-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fio-rs-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The data every package carries beside the executable.
+  FIO_DATA: assets maps cutscenes settings.ini LICENSE
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            machine: "8664"
+          - arch: ARM64
+            # Native ARM64 runner (as the Python ARM64 build uses).
+            runner: windows-11-vs2026-arm
+            target: aarch64-pc-windows-msvc
+            machine: "AA64"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
+          key: ${{ matrix.target }}
+
+      - name: Build
+        working-directory: fio-rs
+        run: cargo build --release --locked -p fio-app --features fio-app/packaged --target ${{ matrix.target }}
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = ((Get-Content editor/version.txt -Raw) -replace '^version\s+', '').Trim()
+          $name = "Fio-rs-$version-Windows-${{ matrix.arch }}"
+          $out = "dist/Fio"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "fio-rs/target/${{ matrix.target }}/release/fio-app.exe" "$out/Fio.exe"
+          foreach ($item in $env:FIO_DATA.Split(' ')) { Copy-Item -Recurse $item "$out/$item" }
+          # The plugins' bundled files (maps, textures), not their Python.
+          robocopy plugins "$out/plugins" /E /XF *.py *.pyc /XD __pycache__ /NFL /NDL /NJH /NJS | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
+          Compress-Archive -Path $out -DestinationPath "dist/$name.zip"
+          "PACKAGE=$name" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Check the package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The executable's architecture, from its PE header.
+          $bytes = [IO.File]::ReadAllBytes("dist/Fio/Fio.exe")
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = '{0:X4}' -f [BitConverter]::ToUInt16($bytes, $pe + 4)
+          if ($machine -ne '${{ matrix.machine }}') { throw "Fio.exe is machine $machine, wanted ${{ matrix.machine }}" }
+          # Unzipped elsewhere and started from another folder, it finds its
+          # own data and plays the default map headless.
+          $test = Join-Path $env:RUNNER_TEMP 'fio-check'
+          Expand-Archive "dist/$env:PACKAGE.zip" $test
+          $log = Join-Path $env:RUNNER_TEMP 'fio-check.log'
+          $p = Start-Process -FilePath "$test/Fio/Fio.exe" -ArgumentList '--ticks', '60' `
+            -WorkingDirectory $env:RUNNER_TEMP -RedirectStandardOutput $log -Wait -PassThru -NoNewWindow
+          Get-Content $log
+          if ($p.ExitCode -ne 0) { throw "Fio.exe --ticks exited with $($p.ExitCode)" }
+          if (-not (Select-String -Path $log -Pattern '60 ticks' -Quiet)) { throw "Fio.exe did not play the map" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fio-rs-windows-${{ matrix.arch }}
+          path: dist/${{ env.PACKAGE }}.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS (universal DMG)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
+          key: macos-universal
+
+      - name: Build (Apple Silicon and Intel)
+        working-directory: fio-rs
+        run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p fio-app --features fio-app/packaged --target "$t"
+          done
+
+      - name: Make Fio.app
+        run: |
+          set -euo pipefail
+          version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+)+).*/\1/p' editor/version.txt)"
+          test -n "$version"
+          app=dist/Fio.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          lipo -create -output "$app/MacOS/Fio" \
+            fio-rs/target/aarch64-apple-darwin/release/fio-app \
+            fio-rs/target/x86_64-apple-darwin/release/fio-app
+          for item in $FIO_DATA; do cp -R "$item" "$app/Resources/"; done
+          rsync -a --exclude '*.py' --exclude '*.pyc' --exclude '__pycache__' plugins/ "$app/Resources/plugins/"
+          cp assets/icon.icns "$app/Resources/icon.icns"
+          cat > "$app/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Fio</string>
+            <key>CFBundleDisplayName</key><string>Fio</string>
+            <key>CFBundleExecutable</key><string>Fio</string>
+            <key>CFBundleIdentifier</key><string>com.fio.editor</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>CFBundleIconFile</key><string>icon</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          plutil -lint "$app/Info.plist"
+          # Ad-hoc signature (no Developer ID): the first open needs
+          # right-click > Open, as for the Python build.
+          xattr -cr dist/Fio.app
+          codesign --force --deep --sign - dist/Fio.app
+          codesign --verify --verbose dist/Fio.app
+          echo "FIO_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Check the app
+        run: |
+          set -euo pipefail
+          archs="$(lipo -archs dist/Fio.app/Contents/MacOS/Fio)"
+          echo "Architectures: $archs"
+          [[ $archs == *arm64* && $archs == *x86_64* ]] || { echo "Fio is not universal"; exit 1; }
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/dist/Fio.app/Contents/MacOS/Fio" --ticks 60 | tee fio-check.log
+          grep -q '60 ticks' fio-check.log
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Make the DMG
+        run: |
+          set -euo pipefail
+          pip install "dmgbuild==1.6.7" pillow
+          mkdir -p build
+          python .github/macos-dmg/make_background.py build/dmg-background
+          tiffutil -cathidpicheck build/dmg-background.png build/dmg-background@2x.png \
+            -out build/dmg-background.tiff
+          name="Fio-rs-$FIO_VERSION-macOS"
+          dmgbuild -s .github/macos-dmg/dmg_settings.py \
+            -D app=dist/Fio.app -D background=build/dmg-background.tiff \
+            "Fio" "dist/$name.dmg"
+          hdiutil verify "dist/$name.dmg"
+          echo "PACKAGE=$name" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fio-rs-macos
+          path: dist/${{ env.PACKAGE }}.dmg
+          if-no-files-found: error
+
+  linux:
+    name: Linux x64
+    # The oldest supported runner: the binary then runs on any distribution
+    # with glibc 2.35 or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
+          key: linux-x64
+
+      - name: Build
+        working-directory: fio-rs
+        run: cargo build --release --locked -p fio-app --features fio-app/packaged
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+)+).*/\1/p' editor/version.txt)"
+          test -n "$version"
+          name="Fio-rs-$version-Linux-x64"
+          mkdir -p dist/Fio
+          cp fio-rs/target/release/fio-app dist/Fio/fio
+          for item in $FIO_DATA; do cp -R "$item" dist/Fio/; done
+          rsync -a --exclude '*.py' --exclude '*.pyc' --exclude '__pycache__' plugins/ dist/Fio/plugins/
+          tar -C dist -czf "dist/$name.tar.gz" Fio
+          echo "PACKAGE=$name" >> "$GITHUB_ENV"
+
+      - name: Check the package
+        run: |
+          set -euo pipefail
+          file dist/Fio/fio | tee /dev/stderr | grep -q 'x86-64'
+          test="$RUNNER_TEMP/fio-check"
+          mkdir -p "$test"
+          tar -C "$test" -xzf "dist/$PACKAGE.tar.gz"
+          cd "$RUNNER_TEMP"
+          "$test/Fio/fio" --ticks 60 | tee fio-check.log
+          grep -q '60 ticks' fio-check.log
+          # And the editor window, drawn with a software Vulkan driver.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libx11-xcb1
+          xvfb-run -a -s '-screen 0 1280x800x24' \
+            "$test/Fio/fio" --map "$test/Fio/maps/conference_room.json" --frames 20 --screenshot "$RUNNER_TEMP/fio-editor.ppm"
+          test -s "$RUNNER_TEMP/fio-editor.ppm"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fio-rs-linux-x64
+          path: dist/${{ env.PACKAGE }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the pre-release (tags fio-rs-v*)
+    if: startsWith(github.ref, 'refs/tags/fio-rs-v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: fio-rs-*
+          path: release
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ls -lh release
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Fio (Rust) $GITHUB_REF_NAME" \
+            --notes "The Rust build of the Fio editor, for Windows x64, Windows ARM64, macOS (universal) and Linux x64." \
+            --prerelease

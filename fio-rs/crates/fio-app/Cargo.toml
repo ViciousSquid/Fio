@@ -4,6 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# A built Fio (the release workflow, .github/workflows/fio-rs-build.yml):
+# settings in the per-user folder (user_paths.rs), no console on Windows,
+# the Fio icon in Fio.exe.
+packaged = []
+
 [dependencies]
 fio-world = { path = "../fio-world" }
 fio-geometry = { path = "../fio-geometry" }
@@ -31,3 +37,7 @@ egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }
 # Settings > Advanced: the CPU's name (shaders._arm_cpu_name reads the registry).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }
+
+# Fio.exe's icon (build.rs, packaged builds only).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -185,27 +185,83 @@ impl Assets {
 /// The project folder a session reads `assets/` and `cutscenes/` from when
 /// none is given. Python resolves both against the working directory (the
 /// repository root, as for `main.py`); a Rust binary or test is often run
-/// from elsewhere, so: `$FIO_ROOT`, else the working directory when it
-/// holds `assets/`, else its nearest ancestor that does, else the working
-/// directory.
+/// from elsewhere, and a built Fio is started from anywhere, so the first
+/// of: `$FIO_ROOT`; the install the executable is in (its own folder, or
+/// `Contents/Resources` in a macOS `Fio.app`); the working directory or
+/// its nearest ancestor holding `assets/` and `maps/`; the executable's
+/// nearest such ancestor (a build in a checkout's `target/`); else the
+/// working directory.
 pub fn default_project_root() -> PathBuf {
     if let Some(root) = std::env::var_os("FIO_ROOT") {
         return PathBuf::from(root);
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut dir: Option<&Path> = Some(&cwd);
-    while let Some(d) = dir {
-        if d.join("assets").is_dir() && d.join("maps").is_dir() {
-            return d.to_path_buf();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .map(|e| e.canonicalize().unwrap_or(e))
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    project_root_from(&cwd, exe_dir.as_deref())
+}
+
+/// Whether `d` holds a project (`assets/` and `maps/`).
+fn is_project(d: &Path) -> bool {
+    d.join("assets").is_dir() && d.join("maps").is_dir()
+}
+
+/// [`default_project_root`] for a working directory and the executable's
+/// folder.
+pub fn project_root_from(cwd: &Path, exe_dir: Option<&Path>) -> PathBuf {
+    if let Some(exe) = exe_dir {
+        let resources = exe.parent().map(|c| c.join("Resources"));
+        for d in [Some(exe.to_path_buf()), resources].into_iter().flatten() {
+            if is_project(&d) {
+                return d;
+            }
         }
-        dir = d.parent();
     }
-    cwd
+    if let Some(d) = cwd.ancestors().find(|d| is_project(d)) {
+        return d.to_path_buf();
+    }
+    if let Some(d) = exe_dir.and_then(|e| e.ancestors().find(|d| is_project(d))) {
+        return d.to_path_buf();
+    }
+    cwd.to_path_buf()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A built Fio uses its own install (beside the executable, or in a
+    /// macOS bundle's Resources) wherever it is started; a checkout's build
+    /// keeps the working directory's project, else its own checkout's.
+    #[test]
+    fn project_root_prefers_the_install() {
+        let t = std::env::temp_dir().join(format!("fio-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let mk = |p: &Path| {
+            std::fs::create_dir_all(p.join("assets")).unwrap();
+            std::fs::create_dir_all(p.join("maps")).unwrap();
+        };
+        let flat = t.join("Fio");
+        mk(&flat);
+        let app = t.join("Fio.app/Contents");
+        std::fs::create_dir_all(app.join("MacOS")).unwrap();
+        mk(&app.join("Resources"));
+        let checkout = t.join("checkout");
+        mk(&checkout);
+        let target = checkout.join("fio-rs/target/release");
+        std::fs::create_dir_all(&target).unwrap();
+        let elsewhere = t.join("home/user");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+
+        assert_eq!(project_root_from(&checkout, Some(&flat)), flat);
+        assert_eq!(project_root_from(&elsewhere, Some(&app.join("MacOS"))), app.join("Resources"));
+        assert_eq!(project_root_from(&checkout.join("maps"), Some(&target)), checkout);
+        assert_eq!(project_root_from(&elsewhere, Some(&target)), checkout);
+        assert_eq!(project_root_from(&elsewhere, None), elsewhere);
+        let _ = std::fs::remove_dir_all(&t);
+    }
 
     #[test]
     fn user_pack_members_map_to_asset_paths() {

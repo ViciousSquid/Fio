@@ -345,6 +345,24 @@ without embedding a developer machine's absolute checkout path.
   (a new sampler, nothing else rebuilt). It was 16x, HD_High's ceiling.
   HD_High takes 8x by default, up to 16x (`settings::hd_anisotropy`).
   (No speed change on llvmpipe; a parity fix.)
+* Built binaries (`.github/workflows/fio-rs-build.yml`): Windows x64,
+  Windows ARM64 (native runner), macOS (universal `Fio.app` in a DMG,
+  ad-hoc signed) and Linux x64 (tar.gz, built on Ubuntu 22.04 for glibc
+  2.35+); on a manual run, a push touching fio-rs, and a `fio-rs-v*` tag
+  (which also publishes a pre-release). Each package carries assets,
+  maps, cutscenes, the plugins' bundled files and the default
+  settings.ini beside the executable (macOS: `Contents/Resources`); each
+  job checks the architecture and runs the unpacked package from another
+  folder (`--ticks 60`; Linux also draws the editor on lavapipe). A
+  packaged build (`--features fio-app/packaged`): `default_project_root`
+  finds the install first (`project_root_from`, tested), settings live in
+  the per-user folder seeded from the shipped file
+  (`user_paths::settings_path`, as `editor/user_paths.py`, tested), no
+  console window on Windows, the Fio icon in Fio.exe. Checked here: the
+  Linux package unpacked elsewhere plays the map, draws the textured
+  editor and writes `~/.local/share/Fio/settings.ini`, nothing in the
+  install. Not yet: saving a map shipped inside the install (Python offers
+  `Documents/Fio/maps`).
 * Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
   HD_High. The bottom bar's Renderer box (Python's tooltip) and F11 (the
   next one; presses within 0.5 s ignored) switch the 3D view at once and

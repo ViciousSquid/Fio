@@ -11,6 +11,7 @@ pub mod lightgrid;
 pub mod textures;
 pub mod mapview;
 pub mod renderers;
+pub mod user_paths;
 pub mod play;
 pub mod scene;
 pub mod settings;

@@ -205,9 +205,11 @@ pub fn set_ini(text: &str, section: &str, key: &str, value: &str) -> String {
 }
 
 impl Settings {
-    /// The project's `settings.ini` (the Python editor's file).
+    /// The `settings.ini` to use (`user_paths.settings_path`): the
+    /// project's own (the Python editor's file) in a checkout; in a built
+    /// Fio, the per-user copy.
     pub fn default_path(project_root: &Path) -> PathBuf {
-        project_root.join("settings.ini")
+        crate::user_paths::settings_path(project_root)
     }
 
     /// Read the native editor's keys; a missing file or key is the default.

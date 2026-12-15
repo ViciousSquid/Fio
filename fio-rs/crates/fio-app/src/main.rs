@@ -19,6 +19,10 @@
 //! ticks and print the player's state), `--renderer Classic|HD_High` (this
 //! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames).
 
+// A built Fio on Windows opens no console window (the flags' output, for
+// testing, then goes nowhere unless redirected).
+#![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
+
 mod gfx;
 mod qt;
 mod settings_ui;
