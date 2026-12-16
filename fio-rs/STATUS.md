@@ -2229,6 +2229,19 @@ carry the group mates, one undo step (`fio-editor/tests/operations.rs`); the gro
 Visgroups Groups tab. No selection rotation exists in the native editor yet, so "rotate with mates"
 has no host; nor does the Scene Hierarchy have a context menu for Add to Group....
 
+**Owner deviation (2026-12-16): riders turn with what they stand on.** Python's movers, doors and
+group followers carry a standing player by the translation of the brush's centre only (a turning
+model's proxy also orbits them, `_carry_rider`, but never turns the view). At the owner's request
+`fio-sim/src/ride_spin.rs` does more, once a tick after the movers, doors, groups, Rotate and the
+carried models: when the brush the player stands on turned (its `MoverTable::runtime` angle at the
+head of the tick vs now), the player's position orbits its centre by the change and their yaw
+(`Player::angle`) turns by the angle times the axis' vertical component (a tilted axis never rolls
+or pitches the view; a model proxy's rider was already orbited, so only the yaw turns). The
+bit-exact fixtures are unaffected (none has a player riding a turning brush except
+`brush_groups_turner`, a model proxy, whose position Python already orbits; yaw is not compared).
+`fio-diff/tests/ride_spin.rs`: a player on a turntable for 120 ticks stays on the same spot of it and
+the yaw advances by the spin (fails with the carry off).
+
 ## Advanced vs Python HD_High brightness (lane R6, 2026-12-16)
 
 The owner saw Rust Advanced much darker than Rust Classic in Lift_1970s_Test. Measured against the
