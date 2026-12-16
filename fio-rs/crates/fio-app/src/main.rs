@@ -50,6 +50,7 @@ mod hd_material_gpu;
 mod hd_ao;
 mod hd_bloom;
 mod hd_post;
+mod hd_env;
 mod hd_ssr;
 mod gui_gfx;
 mod gui_props_ui;
@@ -776,7 +777,8 @@ impl App {
         // Advanced's material maps still arriving: keep drawing.
         let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
-            materials_loading = g.materials_loading();
+            // ... or its exposure easing toward the view's openness.
+            materials_loading = g.materials_loading() || g.animating();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             let frame = render_thread::FrameJob {

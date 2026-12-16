@@ -1,0 +1,550 @@
+//! Advanced's environment on the GPU (`hd_high/environment.py`): the
+//! environment map, the sky light volume, the sky's ambient and the
+//! exposure that follows how much sky is over the view point.
+//!
+//! * The environment map (`_env_update_map`): 512 x 256, equirectangular,
+//!   linear, with every mip level. Under a panorama sky it is the panorama
+//!   decoded and multiplied by `PANORAMA_SKY_GAIN` (as `SKY_FRAG` mode 2
+//!   draws it); indoors one colour, the map's dim ground. Made on the CPU
+//!   (a bilinear read of the decoded panorama at each texel, a box filter
+//!   down the levels, as `glGenerateMipmap`) and written only when the
+//!   panorama, its fade step or the ground changes. The reflections
+//!   (`hd_ssr.rs`) and the surfaces (`fs_hd`, the models) read it.
+//! * The sky light volume (`_env_sky_light`, `fio_app::skylight`): built
+//!   from the standing shadow casters when one of them changes (at most
+//!   every `SKY_LIGHT_INTERVAL` while they keep changing), uploaded as a
+//!   3D texture of two numbers a cell. None without a sky.
+//! * The sky's ambient (`_env_ambient`): the panorama's measured light
+//!   (`sky::panorama_irradiance`) times the gain; the reflections'
+//!   fallbacks (`_env_reflect_fallback`, `_env_indoor_colour`).
+//! * The exposure (`_env_update_exposure`, `_env_view_openness`): between
+//!   the indoor one (the lamps) and the outdoor one (the sky and the sun)
+//!   by the share of upward rays from the view point that reach the sky
+//!   (`skylight::sky_share`), measured every `OPENNESS_EVERY` frames and
+//!   eased over `OPENNESS_SECONDS`.
+
+use std::sync::Arc;
+
+use fio_app::hd::{Look, Sky, PANORAMA_SKY_GAIN, TYPICAL_ALBEDO};
+use fio_app::shadow_maps::Caster;
+use fio_app::skylight::{self, Grid};
+
+/// `ENV_MAP_SIZE`.
+pub const ENV_SIZE: [u32; 2] = [512, 256];
+/// Levels of the environment map (down to one texel across).
+pub const ENV_LEVELS: u32 = 10;
+/// `ENV_FADE_STEP`: a sky cycle's fade redraws the map in these steps.
+pub const ENV_FADE_STEP: f64 = 1.0 / 64.0;
+/// `SKY_LIGHT_INTERVAL` (seconds).
+pub const SKY_LIGHT_INTERVAL: f64 = 0.25;
+/// `OPENNESS_EVERY` (frames), `OPENNESS_SECONDS`.
+pub const OPENNESS_EVERY: u32 = 4;
+pub const OPENNESS_SECONDS: f64 = 0.9;
+/// Floats this adds to the 3D view's uniform (`U` from `sky_up` on).
+pub const U_FLOATS: usize = 14 * 4;
+
+/// f32 to IEEE half, round to nearest even.
+pub fn f16_bits(v: f32) -> u16 {
+    let x = v.to_bits();
+    let sign = ((x >> 16) & 0x8000) as u16;
+    let exp = ((x >> 23) & 0xff) as i32;
+    let mant = x & 0x7f_ffff;
+    if exp == 0xff {
+        return sign | 0x7c00 | if mant != 0 { 0x200 } else { 0 };
+    }
+    let e = exp - 127 + 15;
+    if e >= 0x1f {
+        return sign | 0x7c00;
+    }
+    if e <= 0 {
+        if e < -10 {
+            return sign;
+        }
+        let m = mant | 0x80_0000;
+        let shift = (14 - e) as u32;
+        let half = m >> shift;
+        let rest = m & ((1 << shift) - 1);
+        let mid = 1 << (shift - 1);
+        let round = (rest > mid || (rest == mid && half & 1 == 1)) as u32;
+        return sign | (half + round) as u16;
+    }
+    let half = ((e as u32) << 10) | (mant >> 13);
+    let rest = mant & 0x1fff;
+    let round = (rest > 0x1000 || (rest == 0x1000 && half & 1 == 1)) as u32;
+    sign | (half + round) as u16
+}
+
+/// What the environment map holds.
+#[derive(Clone, Debug, PartialEq)]
+enum EnvKey {
+    Ground(u64),
+    Panorama { base: String, next: String, step: u64 },
+}
+
+pub struct HdEnv {
+    pub env_tex: wgpu::Texture,
+    pub env_view: wgpu::TextureView,
+    pub env_samp: wgpu::Sampler,
+    pub vol_view: wgpu::TextureView,
+    /// Bumped when the volume's texture is made again: the light group
+    /// must be too.
+    pub bind_version: u64,
+    /// Bumped when anything the surfaces read changes (the view's key).
+    pub version: u64,
+    env_key: Option<EnvKey>,
+    /// The volume's grid and what it was built from; when.
+    grid: Option<Grid>,
+    vol_key: Option<(Grid, Vec<usize>)>,
+    vol_built: f64,
+    /// A rebuild waits for the interval.
+    pub pending: bool,
+    /// `_env_ambient` (sky, horizon, ground), `_env_ground`.
+    ambient: [[f64; 3]; 3],
+    ground: [f64; 3],
+    /// `_env_indoor_colour`'s level.
+    indoor: f64,
+    /// The exposure's measured sky light (`held`): the panorama's up.
+    sky_up: [f64; 3],
+    openness: Option<f64>,
+    openness_target: f64,
+    openness_time: Option<f64>,
+    openness_frame: u32,
+    openness_at: Option<[f64; 3]>,
+}
+
+fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sky light volume"),
+        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rg16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+impl HdEnv {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> HdEnv {
+        let env_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hd environment map"),
+            size: wgpu::Extent3d { width: ENV_SIZE[0], height: ENV_SIZE[1], depth_or_array_layers: 1 },
+            mip_level_count: ENV_LEVELS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let env_view = env_tex.create_view(&Default::default());
+        let env_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("hd environment"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        // One open cell while there is no volume.
+        let vol = texture3d(device, [1, 1, 1]);
+        write_volume(queue, &vol, [1, 1, 1], &[[1.0, 1.0]]);
+        let env = HdEnv {
+            env_tex,
+            env_view,
+            env_samp,
+            vol_view: vol.create_view(&Default::default()),
+            bind_version: 0,
+            version: 0,
+            env_key: None,
+            grid: None,
+            vol_key: None,
+            vol_built: f64::NEG_INFINITY,
+            pending: false,
+            ambient: [[0.0; 3]; 3],
+            ground: [0.0; 3],
+            indoor: 0.0,
+            sky_up: [0.0; 3],
+            openness: None,
+            openness_target: 1.0,
+            openness_time: None,
+            openness_frame: 0,
+            openness_at: None,
+        };
+        env.write_env_constant(queue, [0.0; 3]);
+        env
+    }
+
+    fn write_env_constant(&self, queue: &wgpu::Queue, c: [f64; 3]) {
+        let texel = [c[0], c[1], c[2], 1.0].map(|v| f16_bits(v as f32));
+        for level in 0..ENV_LEVELS {
+            let (w, h) = ((ENV_SIZE[0] >> level).max(1), (ENV_SIZE[1] >> level).max(1));
+            let data: Vec<u16> = (0..w * h).flat_map(|_| texel).collect();
+            write_level(queue, &self.env_tex, level, w, h, &data);
+        }
+    }
+
+    /// The sky this frame lights with: the look's, a panorama sky only
+    /// while its picture is decoded.
+    pub fn sky(look: &Look, sky: &fio_app::sky::SkyView) -> Sky {
+        match look.sky {
+            Sky::Panorama if sky.panoramas.get(&sky.frame.base).is_some() => Sky::Panorama,
+            // The procedural sky is not drawn by Rust yet: lit as indoors.
+            _ => Sky::None,
+        }
+    }
+
+    /// The environment map and the sky's ambient for this frame
+    /// (`_env_update_map`). `ambient` is the map's (display, without the
+    /// tenth). Returns whether anything changed.
+    pub fn sync_map(&mut self, queue: &wgpu::Queue, look: &Look, sky: &fio_app::sky::SkyView, ambient: [f64; 3]) -> bool {
+        let lifted = ambient.map(|a| a + 0.1);
+        let level = TYPICAL_ALBEDO * fio_app::hd::luminance(fio_app::hd::to_linear(lifted));
+        self.indoor = level;
+        let mode = HdEnv::sky(look, sky);
+        let f = &sky.frame;
+        let key = match mode {
+            Sky::Panorama => {
+                let next = if !f.next.is_empty() && f.blend > 0.0 && sky.panoramas.get(&f.next).is_some() { f.next.clone() } else { String::new() };
+                let step = if next.is_empty() { 0 } else { (f64::from(f.blend) / ENV_FADE_STEP).round() as u64 };
+                EnvKey::Panorama { base: f.base.clone(), next: if step > 0 { next } else { String::new() }, step }
+            }
+            _ => EnvKey::Ground(level.to_bits()),
+        };
+        // The exposure's sky: a sky cycle holds its first keyframe's.
+        let gain = PANORAMA_SKY_GAIN;
+        self.sky_up = match (mode, sky.panoramas.get(&f.exposure_sky)) {
+            (Sky::Panorama, Some(p)) if !f.exposure_sky.is_empty() => p.light[0].map(|c| c * gain),
+            _ => self.ambient[0],
+        };
+        if self.env_key.as_ref() == Some(&key) {
+            return false;
+        }
+        match &key {
+            EnvKey::Ground(_) => {
+                self.ambient = [[0.0; 3]; 3];
+                self.ground = [level; 3];
+                self.write_env_constant(queue, self.ground);
+            }
+            EnvKey::Panorama { base, next, step } => {
+                let a = sky.panoramas.get(base).expect("decoded").clone();
+                let b = if next.is_empty() { None } else { sky.panoramas.get(next).cloned() };
+                let t = *step as f64 * ENV_FADE_STEP;
+                let mix = |x: [f64; 3], y: Option<[f64; 3]>| match y {
+                    Some(y) => [0, 1, 2].map(|i| x[i] + (y[i] - x[i]) * t),
+                    None => x,
+                };
+                let light: [[f64; 3]; 4] = std::array::from_fn(|k| mix(a.light[k], b.as_ref().map(|b| b.light[k])));
+                self.ambient = [light[0], light[1], light[2]].map(|c| c.map(|v| v * gain));
+                self.ground = light[2].map(|v| v * gain);
+                self.write_env_panorama(queue, &a, b.as_deref(), t as f32, gain as f32);
+            }
+        }
+        if matches!(key, EnvKey::Ground(_)) || self.sky_up == [0.0; 3] {
+            self.sky_up = self.ambient[0];
+        }
+        self.env_key = Some(key);
+        self.version += 1;
+        true
+    }
+
+    /// `SKY_FRAG` mode 2 into every texel of level 0, then the levels.
+    fn write_env_panorama(&self, queue: &wgpu::Queue, a: &fio_app::sky::Panorama, b: Option<&fio_app::sky::Panorama>, t: f32, gain: f32) {
+        let [w, h] = ENV_SIZE;
+        let mut level: Vec<[f32; 4]> = Vec::with_capacity((w * h) as usize);
+        for y in 0..h {
+            let v = (y as f32 + 0.5) / h as f32;
+            for x in 0..w {
+                let u = (x as f32 + 0.5) / w as f32;
+                let mut c = bilinear(a, u, v);
+                if let Some(b) = b {
+                    let d = bilinear(b, u, v);
+                    c = [0, 1, 2].map(|i| c[i] + (d[i] - c[i]) * t);
+                }
+                level.push([c[0].max(0.0).powf(2.2) * gain, c[1].max(0.0).powf(2.2) * gain, c[2].max(0.0).powf(2.2) * gain, 1.0]);
+            }
+        }
+        let (mut lw, mut lh) = (w, h);
+        for k in 0..ENV_LEVELS {
+            if k > 0 {
+                let (nw, nh) = ((lw / 2).max(1), (lh / 2).max(1));
+                let mut next = Vec::with_capacity((nw * nh) as usize);
+                for y in 0..nh {
+                    for x in 0..nw {
+                        let mut s = [0.0f32; 4];
+                        let mut n = 0.0;
+                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let (sx, sy) = ((x * 2 + dx).min(lw - 1), (y * 2 + dy).min(lh - 1));
+                            let p = level[(sy * lw + sx) as usize];
+                            for i in 0..4 {
+                                s[i] += p[i];
+                            }
+                            n += 1.0;
+                        }
+                        next.push(s.map(|v| v / n));
+                    }
+                }
+                level = next;
+                lw = nw;
+                lh = nh;
+            }
+            let data: Vec<u16> = level.iter().flat_map(|p| p.map(f16_bits)).collect();
+            write_level(queue, &self.env_tex, k, lw, lh, &data);
+        }
+    }
+
+    /// The sky light volume (`_env_sky_light`). `casters`: the standing
+    /// shadow casters. Returns whether the volume's texture was made again
+    /// (the light group must be).
+    pub fn sync_volume<'a>(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sky: Sky,
+        casters: impl Iterator<Item = &'a Arc<Caster>>,
+        camera: [f64; 3],
+        now: f64,
+    ) -> bool {
+        if sky == Sky::None {
+            if self.grid.take().is_some() {
+                self.version += 1;
+            }
+            self.vol_key = None;
+            return false;
+        }
+        let casters: Vec<&Arc<Caster>> = casters.collect();
+        if casters.is_empty() {
+            if self.grid.take().is_some() {
+                self.version += 1;
+            }
+            return false;
+        }
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for c in &casters {
+            for a in 0..3 {
+                low[a] = low[a].min(f64::from(c.lo[a]));
+                high[a] = high[a].max(f64::from(c.hi[a]));
+            }
+        }
+        let grid = skylight::grid_for(low.map(f64::floor), high.map(f64::ceil), Some(camera));
+        let ids: Vec<usize> = casters.iter().map(|c| Arc::as_ptr(c) as usize).collect();
+        if self.vol_key.as_ref().is_some_and(|(g, k)| *g == grid && *k == ids) {
+            return false;
+        }
+        if self.grid.is_some() && now - self.vol_built < SKY_LIGHT_INTERVAL {
+            // Just rebuilt: the one there serves until the interval is up.
+            self.pending = true;
+            return false;
+        }
+        self.pending = false;
+        let solids: Vec<skylight::Solid> = casters.iter().filter_map(|c| skylight::solid_of(c)).collect();
+        let solid = skylight::voxelise(&solids, &grid);
+        let light = skylight::spread(&solid, &grid, skylight::SPREAD);
+        let texels = skylight::texels(&light, &solid);
+        let size = grid.shape.map(|v| v as u32);
+        let tex = texture3d(device, size);
+        write_volume(queue, &tex, size, &texels);
+        self.vol_view = tex.create_view(&Default::default());
+        self.grid = Some(grid);
+        self.vol_key = Some((grid, ids));
+        self.vol_built = now;
+        self.bind_version += 1;
+        self.version += 1;
+        true
+    }
+
+    /// The view's openness (`_env_view_openness`), eased; `boxes`: every
+    /// shadow caster's box.
+    pub fn openness(&mut self, sky: Sky, boxes: impl FnOnce() -> Vec<([f64; 3], [f64; 3])>, camera: [f64; 3], now: f64) -> f64 {
+        if sky == Sky::None {
+            return 1.0;
+        }
+        self.openness_frame += 1;
+        if self.openness.is_none() || self.openness_frame >= OPENNESS_EVERY {
+            self.openness_frame = 0;
+            if self.openness_at != Some(camera) || self.openness.is_none() {
+                self.openness_at = Some(camera);
+                self.openness_target = skylight::sky_share(&boxes(), camera);
+            }
+        }
+        match (self.openness, self.openness_time) {
+            (Some(o), Some(t)) => {
+                let elapsed = (now - t).clamp(0.0, 0.25);
+                let blend = 1.0 - (-elapsed / OPENNESS_SECONDS).exp();
+                let mut o = o + (self.openness_target - o) * blend;
+                if (self.openness_target - o).abs() < 0.004 {
+                    o = self.openness_target;
+                }
+                self.openness = Some(o);
+            }
+            _ => self.openness = Some(self.openness_target),
+        }
+        self.openness_time = Some(now);
+        self.openness.unwrap_or(1.0)
+    }
+
+    /// Whether the exposure is still easing toward the openness measured.
+    pub fn easing(&self) -> bool {
+        self.openness.is_some_and(|o| o != self.openness_target)
+    }
+
+    /// The outdoor exposure's light (`scene_light` under the sky).
+    pub fn outdoor_light(&self, look: &Look, ambient: [f64; 3]) -> f64 {
+        let (sun, elevation) = match look.sun {
+            Some(s) => (s.rgb, look.sun_elevation),
+            None => ([0.0; 3], 0.0),
+        };
+        fio_app::hd::scene_light(self.sky_up, sun, elevation, ambient.map(|a| a + 0.1), 0.0)
+    }
+
+    /// What the reflections find where the frame has no answer
+    /// (`_env_reflect_fallback`) and where no sky light reaches
+    /// (`_env_indoor_colour`).
+    pub fn fallback(&self, sky: Sky) -> [f64; 3] {
+        match sky {
+            Sky::None => self.ground,
+            _ => self.ambient[1].map(|c| c * 0.45),
+        }
+    }
+    pub fn indoor(&self) -> [f64; 3] {
+        [self.indoor; 3]
+    }
+
+    /// The 3D view's uniform rows from `sky_up` on (see `U` in gfx.rs).
+    pub fn uniforms(&self, sky: Sky, look: &Look, fog_on: bool, reflection_pass: bool) -> [f32; U_FLOATS] {
+        let [up, side, down] = self.ambient;
+        let on = if sky == Sky::None { 0.0 } else { 1.0 };
+        let (vol_on, origin, scale) = match self.grid.filter(|_| sky != Sky::None) {
+            Some(g) => {
+                let e = g.extent();
+                (if g.follows { 2.0 } else { 1.0 }, [g.origin[0], g.origin[1], g.origin[2], g.cell * skylight::SURFACE_OFFSET], [1.0 / e[0], 1.0 / e[1], 1.0 / e[2]])
+            }
+            None => (0.0, [0.0; 4], [1.0; 3]),
+        };
+        let fallback = self.fallback(sky);
+        let indoor = self.indoor();
+        let haze = if fog_on || sky == Sky::None { 0.0 } else { look.haze };
+        let top = (ENV_SIZE[0] as f64).log2() - 2.0;
+        let rows: [[f64; 4]; 14] = [
+            [up[0] * on, up[1] * on, up[2] * on, vol_on],
+            [side[0] * on, side[1] * on, side[2] * on, haze],
+            [down[0] * on, down[1] * on, down[2] * on, look.haze_falloff],
+            origin,
+            [scale[0], scale[1], scale[2], top],
+            [fallback[0], fallback[1], fallback[2], if reflection_pass { 0.0 } else { 1.0 }],
+            [indoor[0], indoor[1], indoor[2], 1.0],
+            // The sun and its shadow (filled by the sun's shadow map).
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+            [0.0; 4],
+        ];
+        let mut out = [0.0f32; U_FLOATS];
+        for (k, r) in rows.iter().enumerate() {
+            for i in 0..4 {
+                out[k * 4 + i] = r[i] as f32;
+            }
+        }
+        out
+    }
+}
+
+/// The panorama's colour (display, 0..1) at `u`, `v` (v down from the
+/// top), read as a linear filter reads level 0: wrapping across, clamped
+/// at the poles.
+fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 3] {
+    let (w, h) = (p.width as i64, p.height as i64);
+    let x = u * w as f32 - 0.5;
+    let y = v * h as f32 - 0.5;
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let texel = |xi: i64, yi: i64| -> [f32; 3] {
+        let xi = xi.rem_euclid(w);
+        let yi = yi.clamp(0, h - 1);
+        let i = ((yi * w + xi) * 4) as usize;
+        [0, 1, 2].map(|c| f32::from(p.rgba[i + c]) / 255.0)
+    };
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let a = texel(x0, y0);
+    let b = texel(x0 + 1, y0);
+    let c = texel(x0, y0 + 1);
+    let d = texel(x0 + 1, y0 + 1);
+    [0, 1, 2].map(|i| {
+        let top = a[i] + (b[i] - a[i]) * fx;
+        let bottom = c[i] + (d[i] - c[i]) * fx;
+        top + (bottom - top) * fy
+    })
+}
+
+fn write_level(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: u32, data: &[u16]) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(data),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+}
+
+fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {
+    let data: Vec<u16> = texels.iter().flat_map(|t| [f16_bits(t[0]), f16_bits(t[1])]).collect();
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(&data),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size[0] * 4), rows_per_image: Some(size[1]) },
+        wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn half_floats() {
+        use super::f16_bits;
+        assert_eq!(f16_bits(1.0), 0x3c00);
+        assert_eq!(f16_bits(0.0), 0);
+        assert_eq!(f16_bits(-2.0), 0xc000);
+        assert_eq!(f16_bits(65504.0), 0x7bff);
+        assert_eq!(f16_bits(1e9), 0x7c00);
+        assert_eq!(f16_bits(0.333_333_34), 0x3555);
+        assert_eq!(f16_bits(6.0e-8), 0x0001);
+    }
+}
+
+/// The light group's entries for the environment (bindings 10 to 12):
+/// the sky light volume, the environment map and its sampler.
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+    let tex = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension,
+            multisampled: false,
+        },
+        count: None,
+    };
+    [
+        tex(10, wgpu::TextureViewDimension::D3),
+        tex(11, wgpu::TextureViewDimension::D2),
+        wgpu::BindGroupLayoutEntry {
+            binding: 12,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+    ]
+}
+
+/// The device limits the renderer asks for: the Advanced map shader
+/// samples more than the default 16 textures in its fragment stage.
+pub fn limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    wgpu::Limits {
+        max_sampled_textures_per_shader_stage: adapter.limits().max_sampled_textures_per_shader_stage.clamp(16, 32),
+        ..Default::default()
+    }
+}

@@ -1128,6 +1128,18 @@ impl Scene {
         })
     }
 
+    /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'
+    /// static: not a mover, door or brush body), as authored.
+    pub fn standing_shadow_casters(&self) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
+        self.brushes.iter().filter_map(|it| {
+            let it = it.as_ref()?;
+            if it.filtered || it.home.is_some() {
+                return None;
+            }
+            it.caster.as_ref()
+        })
+    }
+
     /// The drawn 3D triangles (degenerate ones dropped), for
     /// layout-independent comparison in tests.
     pub fn triangles(&self) -> Vec<[Vertex; 3]> {

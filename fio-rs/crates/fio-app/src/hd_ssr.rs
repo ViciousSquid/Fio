@@ -134,7 +134,7 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, rough: f32, frag: vec2<f32>) -> vec4
     let nov = max(dot(n, -to_point), 1e-3);
     let brdf = env_brdf(vec3<f32>(colour.a), rough, nov);
     var seen = mix(u.fallback.rgb,
-                   textureSampleLevel(t3, lin, env_uv(world), rough * u.resolve.z).rgb * u.resolve2.z,
+                   textureSampleLevel(t3, rep, env_uv(world), rough * u.resolve.z).rgb * u.resolve2.z,
                    select(smoothstep(-0.05, 0.45, world.y), 1.0, u.resolve2.x > 0.5));
     // data.z: how much of the sky's light reaches the surface at all.
     if (u.resolve2.x < 0.5) { seen = mix(u.indoor.rgb, seen, data.z); }

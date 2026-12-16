@@ -112,6 +112,37 @@ pub fn indoor_exposure(light: f64) -> f64 {
     (key_value() / reflected).clamp(classic / INDOOR_LATITUDE, classic * INDOOR_LATITUDE)
 }
 
+/// `PANORAMA_SKY_GAIN`: a panorama's linear colour as daylight.
+pub const PANORAMA_SKY_GAIN: f64 = 4.0;
+/// `SUN_SHARE`, `EXPOSURE_RANGE`, `INDOOR_DEFAULT_EXPOSURE`.
+pub const SUN_SHARE: f64 = 0.5;
+pub const EXPOSURE_RANGE: (f64, f64) = (0.15, 6.0);
+pub const INDOOR_DEFAULT_EXPOSURE: f64 = 1.0;
+
+/// `scene_light`: light on a typical surface from the sky (its irradiance
+/// on an upward surface), the sun's share, the map's ambient (display) and
+/// the lamps' light (`lamp_light`, already worked out).
+pub fn scene_light(sky_irradiance: [f64; 3], sun_radiance: [f64; 3], sun_elevation: f64, ambient: [f64; 3], lamps: f64) -> f64 {
+    let sun = luminance(sun_radiance) * sun_elevation.to_radians().sin().max(0.0) * SUN_SHARE;
+    luminance(sky_irradiance) + sun + luminance(to_linear(ambient)) + lamps
+}
+
+/// `base_exposure(light)` under a sky: a typical surface on mid grey,
+/// within `EXPOSURE_RANGE`.
+pub fn outdoor_exposure(light: f64) -> f64 {
+    let reflected = TYPICAL_ALBEDO * light;
+    if !(reflected.is_finite() && reflected > 1e-6) {
+        return INDOOR_DEFAULT_EXPOSURE;
+    }
+    (key_value() / reflected).clamp(EXPOSURE_RANGE.0, EXPOSURE_RANGE.1)
+}
+
+/// The base exposure between the indoor and the outdoor one by how much
+/// sky is over the view point (`_env_update_exposure`).
+pub fn open_exposure(indoor: f64, outdoor: f64, openness: f64) -> f64 {
+    (indoor.ln() * (1.0 - openness) + outdoor.ln() * openness).exp()
+}
+
 /// `final_exposure`: base times `2 ** EV`.
 pub fn final_exposure(base: f64, ev: f64) -> f64 {
     base * 2f64.powf(ev)
@@ -315,6 +346,43 @@ pub struct Look {
     pub sun: Option<Sun>,
     /// Classic only, in Play with a sky cycle: the frame multiplied by it.
     pub classic_tint: Option<[f32; 3]>,
+    /// The sky (`env.sky_mode`): what lights the world besides its lamps.
+    pub sky: Sky,
+    /// `env.haze`, `env.haze_falloff` (0 without a sky), the sun's
+    /// elevation (for the exposure) and its shadow's strength.
+    pub haze: f64,
+    pub haze_falloff: f64,
+    pub sun_elevation: f64,
+    pub shadow_strength: f64,
+}
+
+/// `hd_graphics.SKY_MODES`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Sky {
+    /// Indoors: no sky light at all.
+    #[default]
+    None,
+    /// The map's panorama lights the world and is the environment map.
+    Panorama,
+    /// The atmosphere's sky (not drawn by Rust yet: lit as `None`).
+    Procedural,
+}
+
+impl Sky {
+    pub fn of(mode: &str) -> Sky {
+        match mode {
+            fio_sim::hd_sky::SKY_PANORAMA => Sky::Panorama,
+            fio_sim::hd_sky::SKY_PROCEDURAL => Sky::Procedural,
+            _ => Sky::None,
+        }
+    }
+}
+
+fn field_default(key: &str) -> f64 {
+    match fio_sim::hd_sky::field(key).map(|f| f.default) {
+        Some(fio_sim::hd_sky::Default::Num(v)) => v,
+        _ => 0.0,
+    }
 }
 
 /// The sun of an HD sky that has one.
@@ -338,6 +406,11 @@ impl Default for Look {
             ao: AO,
             sun: None,
             classic_tint: None,
+            sky: Sky::None,
+            haze: 0.0,
+            haze_falloff: field_default("hd_haze_falloff"),
+            sun_elevation: field_default("hd_sun_elevation"),
+            shadow_strength: 0.0,
         }
     }
 }
@@ -359,6 +432,11 @@ impl Look {
                 rgb: sun_radiance(hd),
             }),
             classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
+            sky: Sky::of(hd.sky),
+            haze: if hd.sky != fio_sim::hd_sky::SKY_NONE { hd.haze } else { 0.0 },
+            haze_falloff: hd.haze_falloff,
+            sun_elevation: hd.sun_elevation,
+            shadow_strength: if hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE { hd.shadow_strength } else { 0.0 },
         }
     }
 }

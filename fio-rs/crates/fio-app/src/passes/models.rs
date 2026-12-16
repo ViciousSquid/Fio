@@ -459,7 +459,8 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     let diffuse = albedo * (1.0 - metal);
     let nov = max(dot(n, v), 1e-3);
-    var result = diffuse * to_lin(vec3<f32>(0.1) + u.ambient.xyz);
+    let open = sky_visible(i.wp, ng);
+    var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz));
     let sf = surf(n, v, diffuse, f0, rough);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
@@ -504,11 +505,16 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     // takes the environment's light; a smooth one is the reflection
     // pass's.
     let solid = !blended && s.a >= 0.999;
-    let traced = solid && rough < 0.5;
-    if (solid && !traced) {
-        result += vec3<f32>(u.hd.z) * env_brdf(f0, rough, nov);
+    let traced = u.refl_fallback.w < 0.5 && solid && rough < 0.5;
+    if (u.refl_fallback.w < 0.5) {
+        if (solid && !traced) {
+            result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov);
+        }
+    } else {
+        result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov);
     }
     result += emission;
+    result = haze(result, i.wp, v, eye_dist, open);
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
     // Alpha below 1 asks the reflection pass for this pixel and tells it
     // the surface's reflectance; the data (normal, sky light, roughness)
@@ -519,7 +525,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     } else if (traced) {
         a = clamp(max(f0.r, max(f0.g, f0.b)), 0.02, 0.95);
     }
-    hd_data = vec4<f32>(pack_normal(n), 1.0, rough);
+    hd_data = vec4<f32>(pack_normal(n), open, rough);
     return vec4<f32>(max(result, vec3<f32>(0.0)), a);
 }
 @fragment fn model_fs_hd(i: MO) -> HdOut {

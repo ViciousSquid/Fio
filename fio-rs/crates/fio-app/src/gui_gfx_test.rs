@@ -27,7 +27,8 @@ struct Setup {
 fn setup() -> Option<Setup> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let desc = wgpu::DeviceDescriptor { required_limits: crate::hd_env::limits(&adapter), ..Default::default() };
+    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -41,7 +42,7 @@ fn setup() -> Option<Setup> {
             count: None,
         }],
     });
-    let ubuf = buffer(&device, 224, wgpu::BufferUsages::UNIFORM);
+    let ubuf = buffer(&device, 224 + (crate::hd_env::U_FLOATS * 4) as u64, wgpu::BufferUsages::UNIFORM);
     let ubind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &bgl,
@@ -56,6 +57,7 @@ fn setup() -> Option<Setup> {
         count: None,
     };
     let [s2, s3, s4] = crate::passes::shadows::layout_entries();
+    let [e10, e11, e12] = crate::hd_env::layout_entries();
     let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("lights"),
         entries: &[
@@ -91,6 +93,9 @@ fn setup() -> Option<Setup> {
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
+            e10,
+            e11,
+            e12,
         ],
     });
     let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
@@ -99,7 +104,8 @@ fn setup() -> Option<Setup> {
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
-    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp);
+    let env = crate::hd_env::HdEnv::new(&device, &queue);
+    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp, &env);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),

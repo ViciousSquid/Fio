@@ -196,9 +196,11 @@ pub struct Frame {
     /// Seconds since the renderer started, for the grain's drift
     /// (`_env_time`; taken `% 64`).
     pub time: f64,
-    /// What a reflection finds indoors (`_env_indoor_colour`,
-    /// `_env_ground`, the environment map's one colour), linear.
-    pub indoor: f64,
+    /// What a reflection finds where no sky light reaches
+    /// (`_env_indoor_colour`) and where the frame has no answer and the
+    /// sky is hidden (`_env_reflect_fallback`), linear.
+    pub indoor: [f64; 3],
+    pub fallback: [f64; 3],
 }
 
 impl Frame {
@@ -226,7 +228,8 @@ impl Frame {
         let sun_rgb = l.sun.map_or([0.0; 3], |s| s.rgb.map(|v| v as f32));
         let (sun_uv, strength) = sun.unwrap_or(([0.0; 2], 0.0));
         let levels = (w.max(h).max(1) as f64).log2().floor();
-        let indoor = self.indoor as f32;
+        let indoor = self.indoor.map(|v| v as f32);
+        let fallback = self.fallback.map(|v| v as f32);
         let v = [
             self.proj,
             [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32],
@@ -243,8 +246,8 @@ impl Frame {
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
             ],
             [0.0, fx.ssr_steps as f32, 1.0, 0.0],
-            [indoor, indoor, indoor, 0.0],
-            [indoor, indoor, indoor, 0.0],
+            [indoor[0], indoor[1], indoor[2], 0.0],
+            [fallback[0], fallback[1], fallback[2], 0.0],
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
             [
                 self.exposure as f32,
@@ -294,10 +297,8 @@ pub struct Post {
     lin: wgpu::Sampler,
     rep: wgpu::Sampler,
     noise: wgpu::TextureView,
-    /// The environment map reflections fall back on: indoors one colour
-    /// (`_env_map` cleared to `_env_ground`), made again when it changes.
+    /// The environment map reflections fall back on (hd_env.rs).
     env: wgpu::TextureView,
-    env_level: Option<u64>,
     dummy: wgpu::TextureView,
     hdr_format: wgpu::TextureFormat,
 }
@@ -334,6 +335,7 @@ impl Post {
         queue: &wgpu::Queue,
         hdr_format: wgpu::TextureFormat,
         out_format: wgpu::TextureFormat,
+        env: wgpu::TextureView,
     ) -> Post {
         let tex = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
@@ -479,8 +481,7 @@ impl Post {
             lin: sampler(wgpu::AddressMode::ClampToEdge),
             rep: sampler(wgpu::AddressMode::Repeat),
             noise: noise_tex.create_view(&Default::default()),
-            env: texture(device, [1, 1], hdr_format, 1).create_view(&Default::default()),
-            env_level: None,
+            env,
             dummy: texture(device, [1, 1], hdr_format, 1).create_view(&Default::default()),
             hdr_format,
         }
@@ -549,15 +550,9 @@ impl Post {
     /// The post passes' uniforms for a frame about to be drawn, and the
     /// environment map's colour when it changed (a clear, as Python clears
     /// `_env_map` to `_env_ground`).
-    pub fn begin(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, frame: &Frame) {
+    pub fn begin(&mut self, queue: &wgpu::Queue, frame: &Frame) {
         let u = frame.uniforms();
         queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
-        let key = frame.indoor.to_bits();
-        if self.env_level != Some(key) {
-            self.env_level = Some(key);
-            let c = frame.indoor;
-            full(enc, "hd env", &self.env, Some(wgpu::Color { r: c, g: c, b: c, a: 1.0 }), |_| {});
-        }
     }
 
     /// `_postfx_resolve`: occlusion and reflections from `x.hdr` into
@@ -728,10 +723,11 @@ mod tests {
             proj: [1.0, 1.333, 4096.0 / (0.1 - 4096.0), 0.1 * 4096.0 / (0.1 - 4096.0)],
             size: [w, h],
             time: 0.0,
-            indoor: 0.01,
+            indoor: [0.01; 3],
+            fallback: [0.01; 3],
         };
         let mut enc = device.create_command_encoder(&Default::default());
-        post.begin(queue, &mut enc, &frame);
+        post.begin(queue, &frame);
         {
             let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
@@ -795,7 +791,8 @@ mod tests {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let mut post = Post::new(&device, &queue, HDR, OUT);
+        let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
+        let mut post = Post::new(&device, &queue, HDR, OUT, env);
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
         let none = Effects { bloom: 0.0, ambient_occlusion: 0.0, reflections: false, fxaa: false, ..all };
         let a = run(&device, &queue, &mut post, all, 1.5);

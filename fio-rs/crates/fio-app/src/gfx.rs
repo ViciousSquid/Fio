@@ -42,7 +42,21 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // (linear) and the default metalness.
            hd: vec4<f32>, hd_fog: vec4<f32>,
            // The camera's right and up (billboards).
-           right: vec4<f32>, up: vec4<f32> };
+           right: vec4<f32>, up: vec4<f32>,
+           // Advanced's environment (hd_env.rs): the sky's light on an
+           // upward, a sideways and a downward surface (w: the sky light
+           // volume off 0, on 1, a window following the view 2; the haze's
+           // density; its height falloff), the volume's corner (w: the
+           // normal offset) and 1 / its extent (w: the environment map's
+           // top mip), what a reflection finds under the horizon (w: 1
+           // without a reflection pass) and where no sky light reaches.
+           sky_up: vec4<f32>, sky_side: vec4<f32>, sky_down: vec4<f32>,
+           sky_origin: vec4<f32>, sky_scale: vec4<f32>,
+           refl_fallback: vec4<f32>, refl_indoor: vec4<f32>,
+           // The sun: toward it (w: 1 when it shines), its radiance (w:
+           // its shadow's strength), world to its shadow map's clip
+           // space, and 1 / the map's size, its size, the normal offset.
+           sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
 @group(1) @binding(1) var tex128: texture_2d_array<f32>;
@@ -80,6 +94,11 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 @group(2) @binding(5) var frame_colour: texture_2d<f32>;
 @group(2) @binding(6) var frame_depth: texture_depth_2d;
 @group(2) @binding(7) var frame_samp: sampler;
+// Advanced's environment (hd_env.rs): the sky light volume (r light, g
+// open), the environment map (equirectangular, linear) and its sampler.
+@group(2) @binding(10) var sky_vol: texture_3d<f32>;
+@group(2) @binding(11) var env_map: texture_2d<f32>;
+@group(2) @binding(12) var env_samp: sampler;
 fn shadow_slot(k: i32) -> i32 { return shadow.slot_of[k >> 2u][k & 3]; }
 // `_shadowFilter`: (softness, bias), 0 standing for the defaults.
 fn shadow_filter(s: i32) -> vec2<f32> {
@@ -353,6 +372,52 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nov: f32) -> vec3<f32> {
     let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
     return f0 * ab.x + vec3<f32>(ab.y);
 }
+// fioEnvUV: equirectangular lookup.
+fn env_dir_uv(d: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(atan2(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
+}
+// fioSkyVisible: how much of the sky's light reaches a point (skylight.rs):
+// the point moved off its surface into the room it faces; the filtered
+// light over the filtered share of open cells.
+fn sky_visible(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
+    if (u.sky_up.w <= 0.0) { return 1.0; }
+    let q = (pos + ng * u.sky_origin.w - u.sky_origin.xyz) * u.sky_scale.xyz;
+    if (q.x <= 0.0 || q.x >= 1.0 || q.z <= 0.0 || q.z >= 1.0 || q.y >= 1.0) { return 1.0; }
+    let s = textureSampleLevel(sky_vol, frame_samp, q, 0.0).rg;
+    var open = clamp(s.r / max(s.g, 1e-4), 0.0, 1.0) * smoothstep(0.02, 0.2, s.g);
+    if (u.sky_up.w > 1.5) {
+        let rim = min(q.xz, vec2<f32>(1.0) - q.xz);
+        open = mix(1.0, open, clamp(min(rim.x, rim.y) * 12.0, 0.0, 1.0));
+    }
+    return open;
+}
+// The sky's light on a surface facing `n`, by its elevation.
+fn sky_light(n: vec3<f32>, open: f32) -> vec3<f32> {
+    var c: vec3<f32>;
+    if (n.y >= 0.0) { c = mix(u.sky_side.rgb, u.sky_up.rgb, n.y); } else { c = mix(u.sky_side.rgb, u.sky_down.rgb, -n.y); }
+    return c * open;
+}
+// What a surface too rough to show a picture reflects: the environment
+// map's, hidden under the horizon where walls would be, and indoors what
+// no sky light reaches (fioShade's environment term, without its BRDF).
+fn env_seen(v: vec3<f32>, n: vec3<f32>, rough: f32, open: f32) -> vec3<f32> {
+    let r = reflect(-v, n);
+    let env = textureSampleLevel(env_map, env_samp, env_dir_uv(r), rough * u.sky_scale.w).rgb;
+    if (u.refl_fallback.w < 0.5) {
+        let seen = mix(u.refl_fallback.rgb, env, smoothstep(-0.05, 0.45, r.y));
+        return mix(u.refl_indoor.rgb, seen, open);
+    }
+    // No reflection pass: the sky's reflection, hidden near the horizon.
+    return env * smoothstep(-0.1, 0.5, r.y) * open;
+}
+// Aerial perspective toward the sky at the horizon behind (`uAtmosphere`).
+fn haze(c: vec3<f32>, wp: vec3<f32>, v: vec3<f32>, eye_dist: f32, open: f32) -> vec3<f32> {
+    if (u.sky_side.w <= 0.0) { return c; }
+    let density = u.sky_side.w * exp(-max(wp.y, 0.0) * u.sky_down.w);
+    let h = (1.0 - exp(-eye_dist * density)) * open;
+    let far = textureSampleLevel(env_map, env_samp, env_dir_uv(normalize(vec3<f32>(-v.x, 0.04, -v.z))), max(u.sky_scale.w - 3.0, 0.0)).rgb;
+    return mix(c, far, h);
+}
 fn fog_amount(wp: vec3<f32>) -> f32 {
     var f = 0.0;
     if (u.fog.w > 0.5) {
@@ -435,9 +500,11 @@ fn shade_hd(i: VO) -> vec4<f32> {
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     let diffuse = albedo * (1.0 - metal);
     let nov = max(dot(n, v), 1e-3);
-    // No sky light; the map's own ambient is classic Fio's, a tenth plus
-    // what the map adds.
-    var result = diffuse * to_lin(vec3<f32>(0.1) + u.ambient.xyz) * occlusion;
+    // Sky light: three colours of the hemisphere, by the normal's
+    // elevation, as much as reaches the point; the map's own ambient is
+    // classic Fio's, a tenth plus what the map adds.
+    let open = sky_visible(i.wp, ng);
+    var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz)) * occlusion;
     // Forward+: the lamps of this fragment's cell (fio_app::lightgrid),
     // merged across the subgroup as in `fs`.
     let sf = surf(n, v, diffuse, f0, rough);
@@ -497,18 +564,23 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // environment's light here (indoors, one colour). A smoother one is
     // left to the reflection pass.
     let solid = t.a >= 0.999;
-    let traced = solid && rough < 0.5;
-    if (solid && !traced) {
-        result += vec3<f32>(u.hd.z) * env_brdf(f0, rough, nov) * mix(1.0, occlusion, 0.7);
+    let traced = u.refl_fallback.w < 0.5 && solid && rough < 0.5;
+    if (u.refl_fallback.w < 0.5) {
+        if (solid && !traced) {
+            result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov) * mix(1.0, occlusion, 0.7);
+        }
+    } else {
+        result += env_seen(v, n, rough, open) * env_brdf(f0, rough, nov) * occlusion;
     }
     result += emission;
+    result = haze(result, i.wp, v, eye_dist, open);
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
     // Linear: Python writes encode(result) and its compose pass decodes it
     // again first; the float target keeps linear light as well, so both
     // pow calls are left out (the same picture, to rounding). Alpha below 1
     // asks the reflection pass for this pixel, and tells it the surface's
     // reflectance.
-    hd_data = vec4<f32>(pack_normal(n), 1.0, rough);
+    hd_data = vec4<f32>(pack_normal(n), open, rough);
     let marker = clamp(max(f0.r, max(f0.g, f0.b)), 0.02, 0.95);
     return vec4<f32>(max(result, vec3<f32>(0.0)), select(1.0, marker, traced));
 }
@@ -941,6 +1013,15 @@ pub struct Gfx {
     /// worked out when the lights change) times `2 ** EV` of the look.
     hd_exposure: f64,
     hd_base_exposure: f64,
+    /// Advanced's environment (hd_env.rs), the sky it lights with this
+    /// frame, every shadow caster's box (the openness) as of the scene
+    /// generation taken, and the 3D view's last eye.
+    hd_env: crate::hd_env::HdEnv,
+    hd_outdoor_exposure: f64,
+    hd_sky: fio_app::hd::Sky,
+    caster_boxes: Vec<([f64; 3], [f64; 3])>,
+    env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
+    last_cam: [f64; 3],
     /// The finish of the 3D view (`scene.look`) and the `look_version`
     /// it was copied at.
     look: fio_app::hd::Look,
@@ -1380,6 +1461,7 @@ fn light_bind_group(
     shadows: &crate::passes::shadows::Shadows,
     frame: [&wgpu::TextureView; 2],
     frame_samp: &wgpu::Sampler,
+    env: &crate::hd_env::HdEnv,
 ) -> wgpu::BindGroup {
     let [s2, s3, s4] = shadows.bind_entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1395,6 +1477,11 @@ fn light_bind_group(
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(frame[0]) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(frame[1]) },
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(frame_samp) },
+            // Advanced's environment (hd_env.rs): the sky light volume,
+            // the environment map and its sampler.
+            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&env.vol_view) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&env.env_view) },
+            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(&env.env_samp) },
         ],
     })
 }
@@ -1476,6 +1563,10 @@ impl Gfx {
         let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_features: if subgroups { wgpu::Features::SUBGROUP } else { wgpu::Features::empty() },
+            // Advanced's surfaces read more than the downlevel 16 textures:
+            // the brush textures (6), their material maps (6), the shadow
+            // maps, the frame's reads and the environment (hd_env.rs).
+            required_limits: crate::hd_env::limits(&adapter),
             ..Default::default()
         }))
         .expect("device");
@@ -1505,7 +1596,7 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        for size in [224u64, 80, 80, 80] {
+        for size in [224u64 + (crate::hd_env::U_FLOATS * 4) as u64, 80, 80, 80] {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1528,6 +1619,7 @@ impl Gfx {
         // ... and the point lights (group 2).
         let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
         let shadow_entries = crate::passes::shadows::layout_entries();
+        let [e10, e11, e12] = crate::hd_env::layout_entries();
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
             entries: &[
@@ -1583,9 +1675,14 @@ impl Gfx {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // Advanced's environment (hd_env.rs).
+                e10,
+                e11,
+                e12,
             ],
         });
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
+        let hd_env = crate::hd_env::HdEnv::new(&device, &queue);
         let cull = Cull::new(&device);
         let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
         let frame_stand_in = {
@@ -1609,6 +1706,7 @@ impl Gfx {
             &shadows,
             [&frame_stand_in.colour, &frame_stand_in.depth],
             &frame_stand_in.samp,
+            &hd_env,
         );
         let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -1770,7 +1868,7 @@ impl Gfx {
             hdr_format: HDR_FORMAT,
             depth_format: DEPTH_FORMAT,
         });
-        let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT);
+        let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1853,6 +1951,12 @@ impl Gfx {
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
+            hd_env,
+            hd_outdoor_exposure: 1.0,
+            hd_sky: Default::default(),
+            caster_boxes: Vec::new(),
+            env_scene_seen: None,
+            last_cam: [0.0; 3],
             look: Default::default(),
             look_seen: None,
             tint_pipe,
@@ -2016,6 +2120,7 @@ impl Gfx {
                         &self.shadows,
                         [&f.colour, &f.depth],
                         &f.samp,
+                        &self.hd_env,
                     );
                 }
                 q.write_buffer(&self.cluster_buf, 0, data);
@@ -2047,6 +2152,52 @@ impl Gfx {
         }
         n += s.uploaded;
         self.uploaded_last += n;
+        if self.renderer == fio_app::renderers::Renderer::Advanced {
+            self.sync_env(scene);
+        }
+    }
+
+    /// Advanced's environment (hd_env.rs): the map and ambient of this
+    /// frame's sky, every caster's box (the openness) and the sky light
+    /// volume when the scene or the sky changed.
+    fn sync_env(&mut self, scene: &Scene) {
+        self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
+        let ambient = self.fog.ambient.map(f64::from);
+        self.hd_env.sync_map(&self.queue, &self.look, &scene.sky, ambient);
+        let key = (scene.generation, self.hd_sky);
+        let fresh = self.env_scene_seen != Some(key);
+        if fresh {
+            self.env_scene_seen = Some(key);
+            self.caster_boxes = scene.shadow_casters().map(|(_, c)| (c.lo.map(f64::from), c.hi.map(f64::from))).collect();
+        }
+        if (fresh || self.hd_env.pending)
+            && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene.standing_shadow_casters(), self.last_cam, self.clock)
+        {
+            self.rebind_lights();
+        }
+        let outdoor = fio_app::hd::outdoor_exposure(self.hd_env.outdoor_light(&self.look, ambient));
+        self.hd_outdoor_exposure = outdoor;
+    }
+
+    /// Advanced's exposure for the 3D view at `eye` (`_env_update_exposure`):
+    /// indoors the lamps'; under a sky between that and the sky's by the
+    /// view's openness, eased.
+    fn view_exposure(&mut self, eye: [f64; 3]) {
+        self.last_cam = eye;
+        let base = if self.hd_sky == fio_app::hd::Sky::None {
+            self.hd_base_exposure
+        } else {
+            let boxes = &self.caster_boxes;
+            let open = self.hd_env.openness(self.hd_sky, || boxes.clone(), eye, self.clock);
+            fio_app::hd::open_exposure(self.hd_base_exposure, self.hd_outdoor_exposure, open)
+        };
+        self.hd_exposure = fio_app::hd::final_exposure(base, self.look.exposure_ev);
+    }
+
+    /// Whether Advanced's frame is still changing on its own (the exposure
+    /// easing toward the view's openness).
+    pub fn animating(&self) -> bool {
+        self.renderer == fio_app::renderers::Renderer::Advanced && self.hd_env.easing()
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`
@@ -2266,6 +2417,11 @@ impl Gfx {
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
         self.views_drawn_last = 0;
+        if self.renderer == fio_app::renderers::Renderer::Advanced {
+            if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
+                self.view_exposure(cam.pos.map(f64::from));
+            }
+        }
         for job in views {
             let slot = match job {
                 ViewJob::D3(_) => 0,
@@ -2305,6 +2461,11 @@ impl Gfx {
                     let (_, right, up) = cam.basis();
                     u.extend([right[0], right[1], right[2], 0.0]);
                     u.extend([up[0], up[1], up[2], 0.0]);
+                    // Advanced's environment: the sky's ambient, the sky
+                    // light volume, the reflections' fallbacks, the sun.
+                    let fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+                    u.extend(self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections));
+                    (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
                     let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
                         // The clear colour is a display colour too, held as
                         // linear light like the rest of the HDR frame.
@@ -2441,7 +2602,7 @@ impl Gfx {
             self.frame_reads(slot, hd, &plan);
         }
         if let Some(f) = &frame {
-            self.post.begin(&self.queue, enc, f);
+            self.post.begin(&self.queue, f);
         }
         let t = self.targets[slot].as_ref().expect("target");
         // The light group the passes see: with the frame's copy and depth
@@ -2531,7 +2692,8 @@ impl Gfx {
             proj: [1.0 / (tn * aspect), 1.0 / tn, far / (near - far), near * far / (near - far)],
             size: t.size,
             time: self.clock,
-            indoor: fio_app::hd::indoor_ground(self.fog.ambient.map(f64::from)),
+            indoor: self.hd_env.indoor(),
+            fallback: self.hd_env.fallback(self.hd_sky),
         }
     }
 
@@ -2561,6 +2723,7 @@ impl Gfx {
             &self.shadows,
             [colour, depth],
             &self.frame_stand_in.samp,
+            &self.hd_env,
         );
         t.frame_bind = Some((key, bind));
     }
@@ -2577,6 +2740,7 @@ impl Gfx {
             &self.shadows,
             [&self.frame_stand_in.colour, &self.frame_stand_in.depth],
             &self.frame_stand_in.samp,
+            &self.hd_env,
         );
     }
 
