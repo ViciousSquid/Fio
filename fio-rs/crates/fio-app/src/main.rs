@@ -125,6 +125,11 @@ pub(crate) struct App {
     /// What the frame shows of Play while the session is away: health and
     /// tick, and the camera, taken when it was last home.
     pub(crate) hud: Option<(f64, u64)>,
+    /// The water tint while the player's eye is under water
+    /// (`player_underwater`, `underwater_tint`), and the clock its overlay
+    /// breathes by (`ViewHud._fill_underwater_rect`).
+    pub(crate) underwater: Option<[f64; 3]>,
+    pub(crate) underwater_clock: Instant,
     play_cam: Option<Camera>,
     /// Play's GUI screens: E, Tab, the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
@@ -354,6 +359,7 @@ impl App {
         let Some(mut s) = self.session.take() else {
             self.play_cam = None;
             self.hud = None;
+            self.underwater = None;
             return;
         };
         let held = self.held();
@@ -391,6 +397,10 @@ impl App {
         self.key_hud
             .read(&interaction.hud_message, interaction.hud_key_name.as_deref(), s.gui_prompt());
         self.hud = Some((s.player_health(), s.ticks));
+        self.underwater = s.player.eye_underwater.then(|| {
+            let t = &s.player.water_tint;
+            if t.len() >= 3 { [t[0], t[1], t[2]] } else { [0.0, 0.4, 0.6] }
+        });
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -502,6 +512,8 @@ impl App {
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
+        // The sky panorama: the map's, or the sky cycle's, faded (sky.rs).
+        self.scene.sync_sky(&self.ed.world, self.session.as_ref());
         self.upload_scene();
     }
 
@@ -707,6 +719,9 @@ impl App {
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
             || materials_loading
+            || self.scene.sky.animating()
+            // Water moves with its clock while it is drawn.
+            || !self.scene.see_through.water.is_empty()
             || self.pause_fx.fading()
             // An Effect animates (a fire, a fireball, particles).
             || self.scene.effects.animating
@@ -1035,6 +1050,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         suite: None,
         audit: None,
         hud: None,
+        underwater: None,
+        underwater_clock: Instant::now(),
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
@@ -1167,6 +1184,11 @@ fn main() {
     if let Some(m) = scene.models.as_mut() {
         m.blocking = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     }
+    // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
+    scene.sky.panoramas.set_root(&root);
+    scene.sky.cube_size = fio_app::sky::read_cube_size(
+        &std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default(),
+    );
     scene.sync(&mut ed.world, &ed.selection);
     // Textures decode in the background; a scripted run (--frames, --bench)
     // waits for them so it draws the same frame every time.
@@ -1176,6 +1198,7 @@ fn main() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
         }
+        scene.sky.panoramas.wait = true;
     }
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} triangles",
@@ -1261,6 +1284,8 @@ fn main() {
         suite,
         audit,
         hud: None,
+        underwater: None,
+        underwater_clock: Instant::now(),
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),

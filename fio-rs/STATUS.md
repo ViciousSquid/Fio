@@ -1474,6 +1474,53 @@ commands (`editor/console_commands.py`), slice 1.
   the Effects pass); models, path nodes and portals keep boxes until
   their passes are ported.
 
+## Sky, glass and water passes (`fio-app/src/{sky,see_through}.rs`, `passes/{sky,glass,water}.rs`) — 2026-12-16
+
+* Sky (`Stage::Sky`): the PlayerStart panorama, or in Play the sky
+  cycle's, faded as `sky_fade.py` fades it (1.5 s, at most 1/30 s a
+  call); decoded in the background, drawn into a 6-face cube
+  (`[Renderer] sky_cubemap_size`, 384) once per panorama and blended by
+  the cycle's opacity. Classic and Advanced (`display_to_scene`).
+  Panorama irradiance as Python measures it (Pillow bicubic to 64x32,
+  NumPy pairwise sums; fixture `diff/fixtures/sky/panoramas.json`).
+  Scripted runs (`--frames`, `--bench`) show the sky at once (see
+  owner list).
+* The frame copy (`_capture_glass_scene`, `_capture_scene_depth`): a pass
+  that reads the frame names the stage (`ScenePass::reads_scene`); gfx
+  ends the view's pass there, copies colour (and depth) into the target's
+  copy, and goes on with `LoadOp::Load`. No copy, and depth not stored,
+  when nothing reads it. Passes bind the copy in their own group 3.
+* Glass (`Stage::Translucent`, after sprites): `glass.frag` ported
+  (refraction offset, blur by roughness, tint, Fresnel, glint, fog),
+  sorted back to front; the Glass tab's opacity, distortion, refraction,
+  roughness, fresnel and colour. Box glass shows its far faces as
+  Python's clockwise unit cube does with back-face culling (deliberate).
+* Water (`Stage::Blended`, before sprites, Python's order):
+  `water.vert/.frag` ported -- Gerstner waves, ripples from
+  `water_normal.png` (each renderer's anisotropy), refraction, depth
+  absorption, caustics, shore foam, SSR, the sun,
+  the panorama or procedural sky reflection, underwater backside look,
+  emissive water, fog. No lamp light: Python's water program never gets
+  its lights (`light_ubo_source` misses `lights[MAX_LIGHTS]`; checked on
+  the running editor), so none is drawn. Walls plus a 64x64 surface grid per brush
+  (`water_plane`: grid only), back to front by XZ distance.
+* `SeeThrough` keeps the glass and water panes from the brush journal
+  (only named slots re-derived); passes rebuild their buffers only when
+  its version, the view filters or the panorama change. Water writes its
+  16-byte clock each frame while there is water.
+* Underwater: Play's `_draw_underwater_overlay` gradient over the view.
+* Checked against Python captures (960x540, start camera):
+  conference_room Classic sky through glass identical at sampled points
+  (Advanced within 3/255); Glass_Test Classic identical; DevTest Classic
+  water within 2/255. Advanced's blended glass and water come out
+  brighter over dark backgrounds (Glass_Test 78 vs 57, DevTest water
+  ~115 vs ~101 blue): Rust's HD frame holds linear light and blends
+  there, Python's holds gamma-encoded values and blends those.
+* Not ported: lens water drops (`lens_water*.py`), water joins, convex
+  water, effect reflections, reflection probes, caustic lights, the
+  Advanced sky's lighting (panorama ambient, skylight, env reflections),
+  translucent trigger and clip brushes.
+
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
 * Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.

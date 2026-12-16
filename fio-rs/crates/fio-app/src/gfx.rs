@@ -864,6 +864,9 @@ struct Target {
     /// The copies the scene passes read (3D only, made when one is first
     /// asked for at this size).
     fx: Option<FxCopies>,
+    /// The copy of the frame the passes that read it sample (3D only, made
+    /// on the first frame that has one, at this size and colour format).
+    copy: Option<SceneCopy>,
 }
 
 /// A view's copies of its opaque depth and of its frame so far
@@ -880,6 +883,19 @@ static FX_COPIES_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 
 fn fx_id() -> u64 {
     FX_COPIES_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A copy of a view's frame part-way through it (`_capture_glass_scene`,
+/// `_capture_scene_depth`): colour and depth, which the passes that read
+/// it bind (`ScenePass::scene_copy`).
+struct SceneCopy {
+    format: wgpu::TextureFormat,
+    colour: wgpu::Texture,
+    depth: wgpu::Texture,
+    colour_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    /// Which copy this is: a pass binds it again when this changes.
+    id: u64,
 }
 
 /// Advanced's frame (`postfx.py`): the floating-point scene, the display
@@ -1043,7 +1059,8 @@ impl Post {
     /// The HD frame's targets for a view of `w`x`h`.
     fn target(&self, device: &wgpu::Device, w: u32, h: u32) -> HdTarget {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        // COPY_SRC: the haze reads a copy of the frame (`FxCopies`).
+        // COPY_SRC: the passes that read the frame mid-way copy it (heat
+        // haze: `FxCopies`; glass, water: `SceneCopy`).
         let hdr = make_tex(device, w, h, HDR_FORMAT, usage | wgpu::TextureUsages::COPY_SRC);
         let ldr = make_tex(device, w, h, LDR_FORMAT, usage);
         HdTarget { compose: self.bind(device, &hdr), fxaa: self.bind(device, &ldr), hdr, ldr }
@@ -1135,6 +1152,8 @@ pub struct Gfx {
     /// the light group was made with.
     shadows: crate::passes::shadows::Shadows,
     shadow_bind_seen: u64,
+    /// Numbers the frame copies made (`SceneCopy::id`).
+    copy_serial: u64,
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
@@ -1573,6 +1592,50 @@ fn light_bind_group(
     })
 }
 
+/// The 3D view's pass into `colour` and `depth`: cleared to `clear`, or
+/// (`None`) going on with what they hold. The depth is kept at its end
+/// only with `keep_depth` (a copy of it may be taken after).
+fn begin_view<'e>(
+    enc: &'e mut wgpu::CommandEncoder,
+    colour: &wgpu::TextureView,
+    depth: Option<&wgpu::TextureView>,
+    clear: Option<wgpu::Color>,
+    keep_depth: bool,
+) -> wgpu::RenderPass<'e> {
+    let depth = depth.map(|d| wgpu::RenderPassDepthStencilAttachment {
+        view: d,
+        depth_ops: Some(wgpu::Operations {
+            load: if clear.is_some() { wgpu::LoadOp::Clear(1.0) } else { wgpu::LoadOp::Load },
+            store: if keep_depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+        }),
+        stencil_ops: None,
+    });
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("view"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: colour,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: depth,
+        ..Default::default()
+    })
+}
+
+/// Copy the frame so far (`colour`, `depth`) into `c`.
+fn copy_frame(enc: &mut wgpu::CommandEncoder, colour: &wgpu::TextureView, depth: Option<&wgpu::TextureView>, c: &SceneCopy) {
+    let src = colour.texture();
+    enc.copy_texture_to_texture(src.as_image_copy(), c.colour.as_image_copy(), src.size());
+    if let Some(d) = depth {
+        let src = d.texture();
+        enc.copy_texture_to_texture(src.as_image_copy(), c.depth.as_image_copy(), src.size());
+    }
+}
+
 fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -1913,6 +1976,7 @@ impl Gfx {
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let mut g = Self {
             passes,
+            copy_serial: 0,
             surface,
             device,
             queue,
@@ -2098,6 +2162,38 @@ impl Gfx {
         self.uploaded_last += n;
     }
 
+    /// Make target `slot`'s frame copy if it has none of its size and
+    /// colour format (Advanced's or Classic's).
+    fn ensure_copy(&mut self, slot: usize, hd: bool) {
+        let format = if hd { HDR_FORMAT } else { SCENE_FORMAT };
+        let Some(t) = self.targets[slot].as_ref() else { return };
+        if t.copy.as_ref().is_some_and(|c| c.format == format) {
+            return;
+        }
+        let [w, h] = t.size;
+        let tex = |format, label| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let colour = tex(format, "scene copy");
+        let depth = tex(DEPTH_FORMAT, "scene depth copy");
+        let colour_view = colour.create_view(&Default::default());
+        let depth_view = depth.create_view(&Default::default());
+        self.copy_serial += 1;
+        let id = self.copy_serial;
+        if let Some(t) = self.targets[slot].as_mut() {
+            t.copy = Some(SceneCopy { format, colour, depth, colour_view, depth_view, id });
+        }
+    }
+
     /// The egui texture view target `slot` renders into, sized `w`x`h`
     /// pixels (0: the 3D view, with depth; 1..=3: the 2D views).
     pub fn view_texture(&mut self, slot: usize, w: u32, h: u32) -> egui::TextureId {
@@ -2117,7 +2213,7 @@ impl Gfx {
                 w,
                 h,
                 DEPTH_FORMAT,
-                // COPY_SRC: the scene passes' depth copy (`FxCopies`).
+                // COPY_SRC: the passes' depth copies (`FxCopies`, `SceneCopy`).
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             )
         });
@@ -2145,6 +2241,7 @@ impl Gfx {
             drawn: None,
             hd: None,
             fx: None,
+            copy: None,
         });
         id
     }
@@ -2437,6 +2534,8 @@ impl Gfx {
                     fx.id = fx_id();
                 }
             }
+            // The stages before which a pass reads the frame so far.
+            let mut reads: Vec<crate::passes::Stage> = Vec::new();
             if let ViewJob::D3(cam) = job {
                 let t = self.targets[slot].as_ref().expect("target");
                 let size = t.size;
@@ -2476,39 +2575,26 @@ impl Gfx {
                     fio_prof::scope!(p.name());
                     p.prepare(enc, &view);
                 }
+                reads.extend(self.passes.iter().filter_map(|p| p.reads_scene()));
+                reads.dedup();
+                if !reads.is_empty() {
+                    self.ensure_copy(slot, hd);
+                    // The passes that read it bind this copy.
+                    if let Some(c) = self.targets[slot].as_ref().and_then(|t| t.copy.as_ref()) {
+                        for p in self.passes.iter_mut().filter(|p| p.reads_scene().is_some()) {
+                            p.scene_copy(&self.device, &c.colour_view, &c.depth_view, c.id);
+                        }
+                    }
+                }
             }
             let t = self.targets[slot].as_ref().expect("target");
             let colour_view = match (&t.hd, hd) {
                 (Some(x), true) => &x.hdr,
                 _ => &t.view,
             };
-            let depth = t
-                .depth
-                .as_ref()
-                .map(|d| wgpu::RenderPassDepthStencilAttachment {
-                    view: d,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: if split { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
-                    }),
-                    stencil_ops: None,
-                });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("view"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: colour_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: depth,
-                ..Default::default()
-            })
-            // Ended and begun again by hand when the passes read copies.
-            .forget_lifetime();
+            // Kept when the pass is broken for a copy, else let go.
+            let keep_depth = split || !reads.is_empty();
+            let mut pass = begin_view(enc, colour_view, t.depth.as_ref(), Some(clear), keep_depth);
             pass.set_bind_group(0, &self.binds[slot], &[]);
             match job {
                 ViewJob::D3(cam) => {
@@ -2526,6 +2612,7 @@ impl Gfx {
                         copies_id: fx.map_or(0, |f| f.id),
                     };
                     let passes = &self.passes;
+
                     let stage = |pass: &mut wgpu::RenderPass<'_>, stage: Stage| {
                         for p in passes.iter().filter(|p| p.stages().contains(&stage)) {
                             p.draw(stage, pass, &view);
@@ -2547,47 +2634,44 @@ impl Gfx {
                     // Python's order (`render_scene`): the opaque passes, the
                     // sky behind them, decals and effects, the sprites, then
                     // what is seen through.
-                    stage(&mut pass, Stage::Opaque);
-                    stage(&mut pass, Stage::Sky);
                     // The copies the passes after read: the pass is ended,
                     // the copy made, and a pass begun again on what is there.
-                    let again = |enc: &mut wgpu::CommandEncoder| {
-                        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("view"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: colour_view,
-                                depth_slice: None,
-                                resolve_target: None,
-                                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                            })],
-                            depth_stencil_attachment: t.depth.as_ref().map(|d| wgpu::RenderPassDepthStencilAttachment {
-                                view: d,
-                                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                                stencil_ops: None,
-                            }),
-                            ..Default::default()
-                        });
-                        p.set_bind_group(0, &self.binds[slot], &[]);
-                        p.set_bind_group(1, &self.textures.bind, &[]);
-                        p.set_bind_group(2, &self.light_bind, &[]);
-                        p.forget_lifetime()
-                    };
+                    // The opaque depth before the decals and the frame before
+                    // the haze (`Copies`); the frame and its depth before a
+                    // stage a pass reads it at (`reads_scene`).
                     let size = wgpu::Extent3d { width: t.size[0], height: t.size[1], depth_or_array_layers: 1 };
-                    if let (Some(fx), Some(d)) = (fx, t.depth.as_ref()) {
-                        drop(pass);
-                        enc.copy_texture_to_texture(d.texture().as_image_copy(), fx.depth.texture().as_image_copy(), size);
-                        pass = again(enc);
+                    for st in [
+                        Stage::Opaque,
+                        Stage::Sky,
+                        Stage::Decals,
+                        Stage::Effects,
+                        Stage::Haze,
+                        Stage::Blended,
+                        Stage::Sprites,
+                        Stage::Translucent,
+                    ] {
+                        let scene = reads.contains(&st);
+                        let depth_now = st == Stage::Decals && fx.is_some() && t.depth.is_some();
+                        let colour_now = st == Stage::Haze && copies.colour && colour_copy.is_some();
+                        if scene || depth_now || colour_now {
+                            drop(pass);
+                            if scene {
+                                let c = t.copy.as_ref().expect("scene copy");
+                                copy_frame(enc, colour_view, t.depth.as_ref(), c);
+                            }
+                            if let (true, Some(f), Some(d)) = (depth_now, fx, t.depth.as_ref()) {
+                                enc.copy_texture_to_texture(d.texture().as_image_copy(), f.depth.texture().as_image_copy(), size);
+                            }
+                            if let (true, Some(c)) = (colour_now, colour_copy) {
+                                enc.copy_texture_to_texture(colour_view.texture().as_image_copy(), c.texture().as_image_copy(), size);
+                            }
+                            pass = begin_view(enc, colour_view, t.depth.as_ref(), None, true);
+                            pass.set_bind_group(0, &self.binds[slot], &[]);
+                            pass.set_bind_group(1, &self.textures.bind, &[]);
+                            pass.set_bind_group(2, &self.light_bind, &[]);
+                        }
+                        stage(&mut pass, st);
                     }
-                    stage(&mut pass, Stage::Decals);
-                    stage(&mut pass, Stage::Effects);
-                    if let (Some(c), true) = (colour_copy, copies.colour) {
-                        drop(pass);
-                        enc.copy_texture_to_texture(colour_view.texture().as_image_copy(), c.texture().as_image_copy(), size);
-                        pass = again(enc);
-                    }
-                    stage(&mut pass, Stage::Haze);
-                    stage(&mut pass, Stage::Sprites);
-                    stage(&mut pass, Stage::Translucent);
                     // Classic's grade of the sky cycle's moment, after the
                     // scene (`_draw_classic_tint`, Forward only); nothing is
                     // drawn without one.
