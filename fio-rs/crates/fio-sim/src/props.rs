@@ -22,9 +22,11 @@
 //! the bodies through [`PropPhysics::row_of`] and re-files the ones that
 //! crossed a cell through [`PropPhysics::changed_cell`].
 //!
-//! Not ported: `update_rotations`, brushes made `prop_physics`, the simulation step itself (see
-//! `fio_physics::soma`), and the collision boxes of scenery models in the
-//! grid (a body is settled onto brush floors only).
+//! The scenery models (not bodies) are `crate::model_collision::scenery`,
+//! filed in the grid before the bodies are registered and settled.
+//!
+//! Not ported: `update_rotations`, brushes made `prop_physics`, the
+//! simulation step itself (see `fio_physics::soma`).
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
@@ -205,13 +207,27 @@ impl PropPhysics {
         log: &mut WriteLog,
         assets: &mut Assets,
     ) -> PropPhysics {
+        Self::start_with(world, grid, log, assets, ModelBounds::default(), ModelCollision::default())
+    }
+
+    /// [`PropPhysics::start`] with the models' bounds and collision read so
+    /// far (the scenery's, `crate::model_collision::scenery`).
+    pub fn start_with(
+        world: &mut World,
+        grid: &SpatialGrid,
+        log: &mut WriteLog,
+        assets: &mut Assets,
+        mut bounds: ModelBounds,
+        collision: ModelCollision,
+    ) -> PropPhysics {
         let mut p = PropPhysics {
             soma: Soma::new(),
+            collision,
             ..Default::default()
         };
         // Every prop's model first (read and parsed on every core), then
         // the bodies from them, in row order.
-        let mut bounds = ModelBounds::collecting();
+        bounds.collect();
         for r in 0..world.things.len() {
             let t = &world.things;
             body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut bounds, &mut p.collision);
@@ -232,6 +248,9 @@ impl PropPhysics {
                 p.written.push((None, None));
             }
         }
+        // `rebuild`'s `_pack()`: the new rows are looked at by the first
+        // `_recover` (bodies placed inside each other are parted).
+        p.soma.packed(0, grid, None);
         let mut writes = std::mem::take(&mut p.writes);
         p.soma.settle_sunk_bodies(grid, &mut writes);
         p.apply(world, log, &mut writes);

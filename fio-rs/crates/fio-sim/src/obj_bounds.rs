@@ -205,6 +205,14 @@ impl ModelBounds {
         Self { cache: HashMap::new(), asked: Some(Vec::new()) }
     }
 
+    /// Collect again on top of what is cached: models not cached yet are
+    /// noted, read by the next [`ModelBounds::read_asked`].
+    pub fn collect(&mut self) {
+        if self.asked.is_none() {
+            self.asked = Some(Vec::new());
+        }
+    }
+
     /// Read every model asked for while collecting -- the files in turn,
     /// then inflating and parsing them on every core -- and answer from
     /// them from now on. Each model's bounds depend only on its bytes, so

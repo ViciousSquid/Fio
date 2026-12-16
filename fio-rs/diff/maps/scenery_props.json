@@ -1,0 +1,605 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    2048,
+    16,
+    2048
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    0.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    0,
+    0,
+    120
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Steel_Desk_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Desk",
+    "id": "00000000-0000-5000-8000-000003096329",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    120,
+    0,
+    60
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     90.0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Exec_Desk_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "ExecDesk",
+    "id": "00000000-0000-5000-8000-000006176820",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -120,
+    0,
+    60
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/Coffee_Table.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Coffee",
+    "id": "00000000-0000-5000-8000-000004624696",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -60,
+    0,
+    -120
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/1970s/breakroom/Sofa_Lime_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Sofa",
+    "id": "00000000-0000-5000-8000-000003112167",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    60,
+    0,
+    -120
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     45.0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Task_Chair_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Chair",
+    "id": "00000000-0000-5000-8000-000003856553",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    150,
+    6,
+    -60
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/prop_book.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Step",
+    "id": "00000000-0000-5000-8000-000003262628",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     64,
+     12,
+     64
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -150,
+    0,
+    -60
+   ],
+   "properties": {
+    "render_mode": "billboard",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/prop_book.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Sprite",
+    "id": "00000000-0000-5000-8000-000004996889",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    0,
+    0,
+    -180
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Steel_Desk_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Ghost",
+    "id": "00000000-0000-5000-8000-000004094123",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": true,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    200,
+    0,
+    150
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Filing_Cabinet_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Cabinet",
+    "id": "00000000-0000-5000-8000-000005495786",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "disabled": false,
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -200,
+    0,
+    150
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/Oil_Drum.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Drum",
+    "id": "00000000-0000-5000-8000-000003230952",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    0,
+    0,
+    250
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     180.0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Reception_Desk_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Reception",
+    "id": "00000000-0000-5000-8000-000007420103",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -250,
+    0,
+    -200
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/1970s/Boat_Table_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Boat",
+    "id": "00000000-0000-5000-8000-000003088410",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": 2,
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    250,
+    20,
+    -200
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     10,
+     30,
+     5
+    ],
+    "model_path": "assets/models/1970s/Clerk_Desk_70s.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Tilted",
+    "id": "00000000-0000-5000-8000-000004862266",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "properties": {
+    "render_mode": "model",
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "model_path": "assets/models/no_such_model.obj",
+    "type": "prop",
+    "io_enabled": true,
+    "name": "Missing",
+    "id": "00000000-0000-5000-8000-000005780870",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "disabled": false,
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rotate_enabled": false
+   },
+   "io_connections": []
+  }
+ ]
+}

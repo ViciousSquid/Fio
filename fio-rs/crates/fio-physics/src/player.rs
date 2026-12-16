@@ -25,9 +25,14 @@
 //! and the caller (`gravity_frame::step_player`) carries the player in and
 //! out.
 //!
-//! Not ported (deferred, see `STATUS.md`): Prop model meshes as proxies
-//! (carried/turning `is_mover` meshes), physics-body colliders (Soma's
-//! `player_colliders`), and the editor-preview `overridden` movers.
+//! Scenery models collide as Python's proxies: their boxes are grid rows
+//! (`SpatialGrid::set_scenery`), their Mesh / Simplified triangles
+//! `Extras::meshes` entries after the curves; standing on one, the ground
+//! is its scenery handle (`grid::scenery_handle`, no brush).
+//!
+//! Not ported (deferred, see `STATUS.md`): carried/turning models'
+//! (`is_mover`) meshes, physics-body colliders (Soma's `player_colliders`),
+//! and the editor-preview `overridden` movers.
 
 mod mesh_passes;
 mod portal_fit;
