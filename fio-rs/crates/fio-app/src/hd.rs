@@ -30,6 +30,7 @@ pub const METALNESS: f32 = 0.0;
 /// bloom, tint, saturation, contrast, vignette, grain.
 pub const EXPOSURE_EV: f64 = 0.0;
 pub const BLOOM: f64 = 0.10;
+pub const AO: f64 = 1.0;
 pub const SATURATION: f32 = 1.04;
 pub const CONTRAST: f32 = 1.05;
 pub const VIGNETTE: f32 = 0.22;
@@ -134,6 +135,161 @@ pub fn indoor_ground(ambient: [f64; 3]) -> f64 {
     TYPICAL_ALBEDO * luminance(to_linear(ambient.map(|a| a + 0.1)))
 }
 
+/// What Advanced is (`hd_graphics.HD_HIGH`): the sun's shadow map size,
+/// the sample counts of the ambient occlusion and reflection passes, and
+/// which effects are on. One configuration, as in Python; `--hd-preset`
+/// replaces values of it for one run (as `hd_graphics.apply`'s *preset*
+/// does, for measuring an effect).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HdPreset {
+    pub shadow_size: u32,
+    pub ambient_occlusion: f64,
+    pub bloom: f64,
+    pub fxaa: bool,
+    pub reflections: bool,
+    pub parallax: f64,
+    pub sun_shafts: f64,
+    pub cloud_shadows: f64,
+    pub ao_taps: u32,
+    pub ssr_steps: u32,
+}
+
+/// `hd_graphics.HD_HIGH`.
+pub const HD_HIGH: HdPreset = HdPreset {
+    shadow_size: 2048,
+    ambient_occlusion: 1.0,
+    bloom: 1.0,
+    fxaa: true,
+    reflections: true,
+    parallax: 1.0,
+    sun_shafts: 1.0,
+    cloud_shadows: 1.0,
+    ao_taps: 12,
+    ssr_steps: 32,
+};
+
+impl Default for HdPreset {
+    fn default() -> HdPreset {
+        HD_HIGH
+    }
+}
+
+impl HdPreset {
+    /// `HD_HIGH` with `key=value` pairs (comma separated) replacing its
+    /// values, as `--hd-preset bloom=0,reflections=0` gives them. An unknown
+    /// key or a value that does not parse is an error naming it.
+    pub fn parse(text: &str) -> Result<HdPreset, String> {
+        let mut p = HD_HIGH;
+        for item in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (k, v) = item.split_once('=').ok_or_else(|| format!("{item}: expected key=value"))?;
+            let (k, v) = (k.trim(), v.trim());
+            let num = || v.parse::<f64>().map_err(|_| format!("{k}: not a number: {v}"));
+            let flag = || match v.to_ascii_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => Ok(true),
+                "0" | "false" | "off" | "no" => Ok(false),
+                _ => Err(format!("{k}: not a switch: {v}")),
+            };
+            match k {
+                "shadow_size" => p.shadow_size = num()? as u32,
+                "ambient_occlusion" => p.ambient_occlusion = num()?,
+                "bloom" => p.bloom = num()?,
+                "fxaa" => p.fxaa = flag()?,
+                "reflections" => p.reflections = flag()?,
+                "parallax" => p.parallax = num()?,
+                "sun_shafts" => p.sun_shafts = num()?,
+                "cloud_shadows" => p.cloud_shadows = num()?,
+                "ao_taps" => p.ao_taps = num()? as u32,
+                "ssr_steps" => p.ssr_steps = num()? as u32,
+                _ => return Err(format!("unknown HD preset key: {k}")),
+            }
+        }
+        Ok(p)
+    }
+}
+
+/// `Environment.bloom_threshold`: bloom starts at this exposed brightness.
+pub const BLOOM_THRESHOLD: f64 = 1.0;
+/// `Environment.ao_radius` (world units).
+pub const AO_RADIUS: f64 = 56.0;
+/// `postfx.BLOOM_LEVELS`, `BLOOM_GAIN`: the chain starts at a quarter of
+/// the frame and halves from there.
+pub const BLOOM_LEVELS: usize = 5;
+pub const BLOOM_GAIN: f64 = 6.0 / 5.0;
+/// `postfx.REFLECTION_MAX_LOD`: the roughest level of the frame the
+/// reflections read.
+pub const REFLECTION_MAX_LOD: u32 = 6;
+
+/// The post-processing an Advanced frame gets, as `hd_graphics.apply`
+/// writes it onto the `Environment`: the look's bloom and ambient
+/// occlusion times the preset's, the preset's sample counts and switches,
+/// and the sun's shafts while the sky has a sun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effects {
+    /// `env.bloom` (0: no bloom chain).
+    pub bloom: f64,
+    /// `env.ambient_occlusion` (0: no occlusion pass).
+    pub ambient_occlusion: f64,
+    /// `ao_taps` clamped to 4..16, as `_postfx_resolve` takes it.
+    pub ao_taps: u32,
+    pub reflections: bool,
+    /// `ssr_steps` clamped to 8..48.
+    pub ssr_steps: u32,
+    /// `env.sun_shafts`: 0.35 times the preset's while there is a sun.
+    pub sun_shafts: f64,
+    pub fxaa: bool,
+}
+
+impl Effects {
+    pub fn new(look: &Look, preset: &HdPreset) -> Effects {
+        Effects {
+            bloom: look.bloom * preset.bloom,
+            ambient_occlusion: look.ao * preset.ambient_occlusion,
+            ao_taps: preset.ao_taps.clamp(4, 16),
+            reflections: preset.reflections,
+            ssr_steps: preset.ssr_steps.clamp(8, 48),
+            sun_shafts: if look.sun.is_some() { 0.35 * preset.sun_shafts } else { 0.0 },
+            fxaa: preset.fxaa,
+        }
+    }
+
+    /// Whether the resolve pass runs (`_postfx_resolve`: occlusion or
+    /// reflections).
+    pub fn resolves(&self) -> bool {
+        self.ambient_occlusion > 0.0 || self.reflections
+    }
+}
+
+/// `Environment.sun_direction`: the unit vector toward the sun.
+pub fn sun_direction(azimuth: f64, elevation: f64) -> [f64; 3] {
+    let a = azimuth.to_radians();
+    let e = elevation.clamp(1.0, 89.5).to_radians();
+    let c = e.cos();
+    [a.sin() * c, e.sin(), a.cos() * c]
+}
+
+/// `Environment.sun_radiance` for a sky with a sun: linear sunlight on a
+/// surface facing it, from the authored colour or the atmosphere's own
+/// extinction toward the sun, times the intensity.
+pub fn sun_radiance(hd: &fio_sim::hd_sky::HdSky) -> [f64; 3] {
+    let colour = match hd.sun_color {
+        Some(c) => c,
+        None => {
+            let zenith = (90.0 - hd.sun_elevation.clamp(1.0, 89.5)).to_radians();
+            let inv = 1.0 / (zenith.cos() + 0.15 * (93.885 - zenith.to_degrees()).powf(-1.253));
+            let beta_r = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
+            let beta_m = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
+            let c: [f64; 3] = std::array::from_fn(|i| {
+                let r = beta_r[i] * hd.rayleigh;
+                let m = 0.434 * (0.2 * hd.turbidity) * 10e-18 * beta_m[i] * hd.mie;
+                (-(r * 8.4e3 * inv + m * 1.25e3 * inv)).exp()
+            });
+            let top = c[0].max(c[1]).max(c[2]).max(1e-6);
+            c.map(|v| 0.35 + 0.65 * (v / top))
+        }
+    };
+    colour.map(|v| v * hd.sun_intensity)
+}
+
 /// The finish a 3D view is drawn with: of the map's HD sky settings
 /// (`hd_graphics.sky_settings`, as `apply` hands them to the compose pass)
 /// the exposure compensation, white balance, saturation, contrast,
@@ -150,8 +306,22 @@ pub struct Look {
     pub contrast: f32,
     pub vignette: f32,
     pub grain: f32,
+    /// `hd_bloom`, `hd_ao`: the bloom's and the ambient occlusion's
+    /// strength before the preset's (`Effects`).
+    pub bloom: f64,
+    pub ao: f64,
+    /// The sun while the sky has one (`apply`: `sun_enabled`): toward it,
+    /// and its radiance (`_env_sun_dir`, `_env_sun_rgb`).
+    pub sun: Option<Sun>,
     /// Classic only, in Play with a sky cycle: the frame multiplied by it.
     pub classic_tint: Option<[f32; 3]>,
+}
+
+/// The sun of an HD sky that has one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sun {
+    pub dir: [f64; 3],
+    pub rgb: [f64; 3],
 }
 
 impl Default for Look {
@@ -164,6 +334,9 @@ impl Default for Look {
             contrast: CONTRAST,
             vignette: VIGNETTE,
             grain: GRAIN,
+            bloom: BLOOM,
+            ao: AO,
+            sun: None,
             classic_tint: None,
         }
     }
@@ -179,6 +352,12 @@ impl Look {
             contrast: hd.contrast as f32,
             vignette: hd.vignette as f32,
             grain: hd.grain as f32,
+            bloom: hd.bloom,
+            ao: hd.ao,
+            sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then(|| Sun {
+                dir: sun_direction(hd.sun_azimuth, hd.sun_elevation),
+                rgb: sun_radiance(hd),
+            }),
             classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
         }
     }
@@ -192,6 +371,64 @@ mod tests {
     fn a_map_without_hd_values_has_the_default_look() {
         let hd = fio_sim::hd_sky::sky_settings(&fio_json::Map::new(), "");
         assert_eq!(Look::new(&hd, None), Look::default());
+    }
+
+    /// Values printed by Python's `Environment` after `hd_graphics.apply`.
+    #[test]
+    fn sun_and_effects_match_python() {
+        let props = |pairs: &[(&str, fio_json::Value)]| {
+            let mut m = fio_json::Map::new();
+            for (k, v) in pairs {
+                m.insert(*k, v.clone());
+            }
+            m
+        };
+        let s = |v: &str| fio_json::Value::Str(v.into());
+        let hd = fio_sim::hd_sky::sky_settings(&props(&[("hd_sky", s("procedural"))]), "");
+        let look = Look::new(&hd, None);
+        let sun = look.sun.expect("a procedural sky has a sun");
+        for (a, b) in sun.dir.iter().zip([0.5254827454987588, 0.6691306063588582, -0.5254827454987588]) {
+            close(*a, b);
+        }
+        for (a, b) in sun.rgb.iter().zip([3.4, 3.1136597815420037, 2.6198041603415136]) {
+            close(*a, b);
+        }
+        let fx = Effects::new(&look, &HD_HIGH);
+        assert_eq!((fx.sun_shafts, fx.bloom, fx.ambient_occlusion, fx.ssr_steps, fx.ao_taps), (0.35, 0.1, 1.0, 32, 12));
+        let num = |v: f64| fio_json::Value::from(v);
+        let colour = fio_json::Value::Array(vec![num(255.0), num(200.0), num(100.0)]);
+        let hd = fio_sim::hd_sky::sky_settings(
+            &props(&[
+                ("hd_sky", s("panorama")),
+                ("hd_sun", fio_json::Value::Bool(true)),
+                ("hd_sun_azimuth", num(235.0)),
+                ("hd_sun_elevation", num(30.0)),
+                ("hd_sun_intensity", num(3.2)),
+                ("hd_sun_color", colour),
+            ]),
+            "x.png",
+        );
+        let sun = Look::new(&hd, None).sun.expect("sun on");
+        for (a, b) in sun.dir.iter().zip([-0.7094064799162223, 0.49999999999999994, -0.49673176489215437]) {
+            close(*a, b);
+        }
+        for (a, b) in sun.rgb.iter().zip([3.2, 1.8751135486389163, 0.4080952890029506]) {
+            close(*a, b);
+        }
+        // No sky: no sun, no shafts.
+        let indoor = Look::default();
+        assert_eq!(Effects::new(&indoor, &HD_HIGH).sun_shafts, 0.0);
+    }
+
+    #[test]
+    fn presets_parse() {
+        assert_eq!(HdPreset::parse("").unwrap(), HD_HIGH);
+        let p = HdPreset::parse("bloom=0, reflections=off,ao_taps=6,fxaa=0").unwrap();
+        assert_eq!((p.bloom, p.reflections, p.ao_taps, p.fxaa), (0.0, false, 6, false));
+        assert!(HdPreset::parse("bogus=1").is_err());
+        assert!(HdPreset::parse("bloom").is_err());
+        let fx = Effects::new(&Look::default(), &HdPreset::parse("ambient_occlusion=0,reflections=0").unwrap());
+        assert!(!fx.resolves());
     }
 
     fn close(a: f64, b: f64) {
