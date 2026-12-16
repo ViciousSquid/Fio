@@ -496,8 +496,18 @@ impl PlaySession {
             &s.solver,
             s.grid.cell_size,
         );
-        s.grid.set_scenery(scenery.boxes);
-        s.meshes.extend(scenery.meshes);
+        let mut scenery = scenery;
+        s.meshes.extend(std::mem::take(&mut scenery.meshes));
+        // `carry_moving_models()`: the proxies of carried or turning models
+        // become movers, before the grid files them.
+        s.gameplay.state.groups.carry_models(world, &mut scenery, &s.meshes.proxies, &s.solver);
+        let carried: Vec<(usize, fio_json::Map)> = scenery
+            .records
+            .iter()
+            .filter(|(_, r)| r.get("is_mover").is_some_and(Value::truthy))
+            .cloned()
+            .collect();
+        s.grid.set_scenery_carried(scenery.boxes, carried);
         s.scenery = scenery.things;
         // `kill_height()` over the collision list, the models' proxies and
         // the curves' meshes included.
@@ -553,6 +563,23 @@ impl PlaySession {
         s.props.prepare_recover(world, &mut s.write_log, &s.grid, Some(&s.gameplay.state.gravity));
         world.mode = Mode::Play;
         Some(s)
+    }
+
+    /// `groups.follow_models()`: the carried or turning models' collision
+    /// where they are drawn now (nothing without any).
+    fn follow_models(&mut self, world: &World) {
+        let groups = &mut self.gameplay.state.groups;
+        if groups.models.items.is_empty() {
+            return;
+        }
+        let rotations = &self.rotations;
+        groups.models.follow(
+            &mut self.gameplay.state.movers,
+            world,
+            |t| rotations.items().iter().find(|r| r.handle == t).map(|r| (r.motion.angle, r.axis)),
+            &mut self.meshes,
+            &mut self.player,
+        );
     }
 
     /// Hand the grid the session's terrain as it is now (Python's grid asks
@@ -730,6 +757,7 @@ impl PlaySession {
         // movers at the head of the tick, before the player moves.
         if head {
             self.rotations.update(world, TICK_DT);
+            self.follow_models(world);
         }
         {
             let scene = Scene {
@@ -828,8 +856,12 @@ impl PlaySession {
         // platform carrying), then the Rotate animations.
         let _span = fio_prof::Scope::new("movers");
         self.gameplay.head(parts!(self, world));
+        // `groups.update()` ends with `models.follow()`.
+        self.follow_models(world);
         drop(_span);
         self.rotations.update(world, TICK_DT);
+        // `update_rotations` -> `groups.follow_models()`.
+        self.follow_models(world);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.explosions.run_requests(&mut blast_cx!(self, world, now));

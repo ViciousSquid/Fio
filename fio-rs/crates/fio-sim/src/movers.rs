@@ -396,11 +396,15 @@ pub struct MoverTable {
     pub ticks: u64,
     scratch_rows: Vec<u32>,
     scratch_players: Vec<([f64; 3], [f64; 3], Option<Handle>)>,
+    /// The carried or turning models' collision proxies, by scenery handle
+    /// (`logic_groups.CarriedModels.runtime_entries`: another runtime source
+    /// the readers ask after this table).
+    carried: std::collections::HashMap<Handle, Runtime>,
 }
 
 impl MoverRuntime for MoverTable {
     fn runtime(&self, brush: Handle) -> Option<Runtime> {
-        self.runtime.get(&brush).copied()
+        self.runtime.get(&brush).or_else(|| self.carried.get(&brush)).copied()
     }
     fn generation(&self) -> u64 {
         self.generation
@@ -583,6 +587,20 @@ impl MoverTable {
                 self.any_twin = true;
             }
         }
+    }
+
+    /// A carried model's collision proxy is now at `entry` (`None`: where it
+    /// was built): `CarriedModels.follow`'s `runtime_entries`, stamped.
+    pub fn set_carried(&mut self, proxy: Handle, entry: Option<Runtime>) {
+        match entry {
+            Some(rt) => {
+                self.carried.insert(proxy, rt);
+            }
+            None => {
+                self.carried.remove(&proxy);
+            }
+        }
+        self.generation += 1;
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.

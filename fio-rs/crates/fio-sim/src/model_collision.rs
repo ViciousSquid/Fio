@@ -206,6 +206,9 @@ pub struct Scenery {
     pub boxes: Vec<Collider>,
     /// The `'mesh'` proxies (Mesh and Simplified), as the player meets them.
     pub meshes: Vec<MeshProxy>,
+    /// Each `'aabb'` proxy's record, by its index (what a brush group or
+    /// Rotate turns into a mover: `logic_groups.CarriedModels.carry`).
+    pub records: Vec<(usize, Map)>,
 }
 
 /// NumPy's `(3, 3) @ (3,)` (OpenBLAS `dgemv`) for one row of `m`.
@@ -245,25 +248,6 @@ fn rotation_of(props: &Map) -> Option<[f64; 3]> {
     props.get("rotation").and_then(floats3)
 }
 
-/// A thing in a group whose brushes have a leader (a mover or door that is
-/// not a follower): `logic_groups.carried_entities` -- its collision is
-/// carried by the group (not ported: it is left out).
-fn carried_things(world: &World) -> HashSet<String> {
-    let t = |rec: &Map, k: &str| rec.get(k).is_some_and(Value::truthy);
-    let mut found = HashSet::new();
-    for rec in &world.brushes.records {
-        let name = rec.get("brush_group").filter(|v| v.truthy()).map(py_str).unwrap_or_default();
-        let name = name.trim();
-        if name.is_empty() {
-            continue;
-        }
-        if (t(rec, "is_mover") || t(rec, "is_door")) && !t(rec, "group_follower") {
-            found.insert(name.to_string());
-        }
-    }
-    found
-}
-
 /// The proxy record Python builds (the keys the grid's classification
 /// reads).
 fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
@@ -286,9 +270,9 @@ fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
 /// body, `crate::props`). Left out as Python leaves them out: no model, no
 /// collision, a non-finite transform, a billboard without a
 /// `collision_size`, a Simplified Prop whose collision is being edited (its
-/// pieces' brushes collide). Also left out, not ported: models carried by
-/// a brush group or turning (Rotate), which Python's `CarriedModels` makes
-/// movers. Not ported either: Big World's deferral of the far models
+/// pieces' brushes collide). Models carried by a brush group or turning
+/// (Rotate) are built here too; `groups::Groups::carry_models` makes their
+/// proxies movers (Python's `CarriedModels`). Not ported: Big World's deferral of the far models
 /// (`on_play_prepare`; here every model is built at start) and the
 /// rebuilds when things come, go or explode (`sync_bodies`). `bounds` and
 /// `collision` are read as needed (all at once first).
@@ -306,7 +290,6 @@ pub fn scenery(
         .iter()
         .filter_map(|b| b.get(cf::PIECE_KEY).filter(|v| v.truthy()).map(py_str))
         .collect();
-    let groups = carried_things(world);
     let truthy = |props: &Map, k: &str, d: bool| props.get(k).map_or(d, Value::truthy);
     // Which things build, and how (a first pass: every model is read at once).
     struct Want {
@@ -349,14 +332,6 @@ pub fn scenery(
         if shape == Shape::Simple && edited.contains(&props.get("id").filter(|v| v.truthy()).map(py_str).unwrap_or_default()) {
             continue;
         }
-        // Carried or turning (not ported).
-        let group = props.get("brush_group").filter(|v| v.truthy()).map(py_str).unwrap_or_default();
-        let lit_path = &*t.kind[r] == "light" && !props.get("path_target").filter(|v| v.truthy()).map(py_str).unwrap_or_default().trim().is_empty();
-        if (groups.contains(group.trim()) && !truthy(props, "parent_mover", false) && !lit_path)
-            || truthy(props, "rotate_enabled", false)
-        {
-            continue;
-        }
         let size = props
             .get("collision_size")
             .and_then(Value::as_array)
@@ -385,12 +360,15 @@ pub fn scenery(
         let props = &t.props[w.row];
         let i = out.things.len();
         let h = scenery_handle(i);
-        let boxed = |centre: [f64; 3], size: Vec<Value>| {
+        let mut boxed = |centre: [f64; 3], size: Vec<Value>| {
             let rec = proxy_record(centre, size, "aabb");
-            collider_from_record(h, &rec, solver, None, fio_geometry::kinds::passes_mask(&rec))
+            let c = collider_from_record(h, &rec, solver, None, fio_geometry::kinds::passes_mask(&rec));
+            out.records.push((i, rec));
+            c
         };
         if let Some(size) = w.size {
-            out.boxes.push(boxed(w.pos, size));
+            let c = boxed(w.pos, size);
+            out.boxes.push(c);
             out.things.push(t.handle(w.row));
             continue;
         }
@@ -411,7 +389,8 @@ pub fn scenery(
         if !centre.iter().chain(size.iter()).all(|v| v.is_finite()) {
             continue;
         }
-        out.boxes.push(boxed(centre, size.iter().map(|v| Value::Float(*v)).collect()));
+        let c = boxed(centre, size.iter().map(|v| Value::Float(*v)).collect());
+        out.boxes.push(c);
         out.things.push(t.handle(w.row));
     }
     out
