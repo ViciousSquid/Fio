@@ -370,3 +370,36 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     assert_eq!(level(&a), before, "Stop restores what the console wrote in Play");
     assert!(a.ed.history.undo_label().is_none(), "nothing written in Play is an undo step");
 }
+
+/// The owner's two Advanced knobs (Rust additions, no Python oracle):
+/// `r_parallax` and `r_lodbias` (also `image_lodBias`, in any case) print,
+/// set, refuse what is not a number, clamp, and are saved to settings.
+#[test]
+fn parallax_and_lod_bias_set_clamp_and_save() {
+    let mut a = app("knobs");
+    a.renderer = fio_app::renderers::Renderer::Advanced;
+    assert_eq!(run(&mut a, "r_parallax"), ["[Info] Parallax scale: 1"]);
+    assert_eq!(run(&mut a, "r_parallax 2"), ["[Info] Parallax scale: 2"]);
+    assert_eq!(a.ui.settings.parallax, 2.0);
+    assert_eq!(run(&mut a, "r_parallax 0"), ["[Info] Parallax scale: off"]);
+    assert_eq!(run(&mut a, "r_parallax 0.5"), ["[Info] Parallax scale: 0.5"]);
+    assert_eq!(run(&mut a, "r_parallax -1"), ["[Error] Parallax scale cannot be negative (0 turns it off)."]);
+    assert_eq!(run(&mut a, "r_parallax deep"), ["[Error] Usage: r_parallax <scale>   (0 = off, 1 = default, at most 4)"]);
+    assert_eq!(run(&mut a, "r_parallax inf"), ["[Error] Usage: r_parallax <scale>   (0 = off, 1 = default, at most 4)"]);
+    assert_eq!(run(&mut a, "r_parallax 9"), ["[Warning] Parallax scale clamped to 4.", "[Info] Parallax scale: 4"]);
+    assert_eq!(a.ui.settings.parallax, 4.0);
+    assert_eq!(run(&mut a, "r_lodbias"), ["[Info] Texture LOD bias: 0"]);
+    assert_eq!(run(&mut a, "r_lodbias -3"), ["[Info] Texture LOD bias: -3"]);
+    assert_eq!(run(&mut a, "image_lodBias 2.5"), ["[Info] Texture LOD bias: 2.5"]);
+    assert_eq!(run(&mut a, "IMAGE_LODBIAS -40"), ["[Warning] Texture LOD bias clamped to -16.", "[Info] Texture LOD bias: -16"]);
+    assert_eq!(run(&mut a, "image_lodbias nan"), ["[Error] Usage: image_lodbias <bias>   (negative sharper, positive blurrier, -16..16)"]);
+    assert_eq!(a.ui.settings.lod_bias, -16.0);
+    // Saved, and read back by a fresh load of the settings.
+    let text = a.ui.settings.read_text();
+    assert_eq!(fio_app::hd_material::parallax_from_settings(&text), 4.0);
+    assert_eq!(fio_app::hd_material::lod_bias_from_settings(&text), -16.0);
+    // In Classic it still sets, and says it is for Advanced.
+    a.renderer = fio_app::renderers::Renderer::Classic;
+    assert_eq!(run(&mut a, "r_parallax 1"), ["[Info] Parallax scale: 1 (Advanced only; the renderer is Classic)"]);
+    assert!(run(&mut a, "help")[0].lines().any(|l| l.starts_with("r_lodbias / image_lodbias ")));
+}

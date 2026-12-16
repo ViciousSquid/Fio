@@ -217,7 +217,7 @@ pub struct Pools {
 impl Pools {
     fn new() -> Self {
         Pools {
-            tris: Pool::new([0.0; 13]),
+            tris: Pool::new([0.0; 16]),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -1380,6 +1380,9 @@ fn push_box(
                     col[1],
                     col[2],
                     crate::mapview::FACE_UNLIT,
+                    0.0,
+                    0.0,
+                    0.0,
                     0.0,
                     0.0,
                     0.0,

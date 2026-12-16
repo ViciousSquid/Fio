@@ -215,7 +215,14 @@ pub const ACCEPTED: &[&str] = &[
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
+    // Advanced's material maps (owner additions, `RUST_ONLY`).
+    "r_parallax", "r_lodbias", "image_lodbias",
 ];
+
+/// Commands Python's console does not have, added at the owner's request:
+/// Advanced's global parallax scale and its texture LOD bias (Doom 3's
+/// `image_lodBias` is accepted as a name for the latter).
+pub const RUST_ONLY: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -320,6 +327,8 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_list"], "- Show all current render settings"),
         (&["r_info"], "- Detailed renderer status (same as r_list)"),
         (&["r_renderer"], "[name] - List the registered renderers, or switch to one live"),
+        (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
+        (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of the 3D view and the native kiosk window"),
         (&["r_nativekiosk"], "[on|off|toggle] - Kiosk mode on a native window of its own"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (the Display box); off returns to the previous mode"),
@@ -478,9 +487,12 @@ mod tests {
     fn every_command_here_is_one_of_pythons_and_has_help() {
         let help = help_text(ACCEPTED);
         for c in ACCEPTED {
-            assert!(PYTHON_COMMANDS.contains(c), "'{c}' is not a Python console command");
+            assert!(PYTHON_COMMANDS.contains(c) || RUST_ONLY.contains(c), "'{c}' is not a Python console command");
         }
-        for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer", "skycycle"] {
+        for c in RUST_ONLY {
+            assert!(!PYTHON_COMMANDS.contains(c) && ACCEPTED.contains(c));
+        }
+        for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer", "skycycle", "r_parallax", "r_lodbias", "image_lodbias"] {
             assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == c)), "help has no line for '{c}'");
         }
         // What map logic may not run is still a command a person can.

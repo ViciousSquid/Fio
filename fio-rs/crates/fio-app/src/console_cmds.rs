@@ -122,6 +122,8 @@ impl App {
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
             "r_renderer" => self.cmd_renderer(a),
+            "r_parallax" => self.cmd_parallax(a),
+            "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "tip" => self.cmd_tip(a),
@@ -640,6 +642,67 @@ impl App {
         if !self.key_hud.show_tip(&text) {
             self.log("Error", "Usage: tip \"[KEY] words\"");
         }
+    }
+
+    /// `r_parallax [scale]` (owner addition; Python's scale is the fixed
+    /// `HD_HIGH["parallax"]`): Advanced's global parallax scale, which
+    /// multiplies each texture's own relief depth; 0 turns parallax off.
+    /// Live (one uniform write) and saved as `[Renderer] parallax`.
+    fn cmd_parallax(&mut self, a: &str) {
+        use fio_app::hd_material::{show, PARALLAX_MAX};
+        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
+        let Some(word) = a.split_whitespace().next() else {
+            let now = self.ui.settings.parallax;
+            return self.log("Info", format!("Parallax scale: {}{advanced}", show(now)));
+        };
+        let Some(v) = word.parse::<f32>().ok().filter(|v| v.is_finite()) else {
+            return self.log("Error", "Usage: r_parallax <scale>   (0 = off, 1 = default, at most 4)");
+        };
+        if v < 0.0 {
+            return self.log("Error", "Parallax scale cannot be negative (0 turns it off).");
+        }
+        if v > PARALLAX_MAX {
+            self.log("Warning", format!("Parallax scale clamped to {}.", show(PARALLAX_MAX)));
+        }
+        let v = v.min(PARALLAX_MAX);
+        self.ui.settings.parallax = v;
+        if let Some(g) = self.gfx_home() {
+            g.set_parallax(v);
+        }
+        if let Err(e) = self.ui.settings.save_key("Renderer", "parallax", &show(v)) {
+            self.log("Warning", format!("Parallax scale not saved: {e}"));
+        }
+        let what = if v == 0.0 { "off".to_string() } else { show(v) };
+        self.log("Info", format!("Parallax scale: {what}{advanced}"));
+    }
+
+    /// `r_lodbias [bias]` / `image_lodbias` (owner addition, after Doom 3's
+    /// `image_lodBias`): Advanced's texture LOD bias, negative sharper,
+    /// positive blurrier; the surface shader scales its texture gradients
+    /// by 2^bias (wgpu samplers have no bias), diffuse and maps alike.
+    /// Live and saved as `[Renderer] lodbias`.
+    fn cmd_lod_bias(&mut self, cmd: &str, a: &str) {
+        use fio_app::hd_material::{show, LOD_BIAS_MAX};
+        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
+        let Some(word) = a.split_whitespace().next() else {
+            let now = self.ui.settings.lod_bias;
+            return self.log("Info", format!("Texture LOD bias: {}{advanced}", show(now)));
+        };
+        let Some(v) = word.parse::<f32>().ok().filter(|v| v.is_finite()) else {
+            return self.log("Error", format!("Usage: {cmd} <bias>   (negative sharper, positive blurrier, -16..16)"));
+        };
+        let clamped = v.clamp(-LOD_BIAS_MAX, LOD_BIAS_MAX);
+        if clamped != v {
+            self.log("Warning", format!("Texture LOD bias clamped to {}.", show(clamped)));
+        }
+        self.ui.settings.lod_bias = clamped;
+        if let Some(g) = self.gfx_home() {
+            g.set_lod_bias(clamped);
+        }
+        if let Err(e) = self.ui.settings.save_key("Renderer", "lodbias", &show(clamped)) {
+            self.log("Warning", format!("Texture LOD bias not saved: {e}"));
+        }
+        self.log("Info", format!("Texture LOD bias: {}{advanced}", show(clamped)));
     }
 
     fn cmd_renderer(&mut self, a: &str) {

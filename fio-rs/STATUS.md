@@ -97,6 +97,16 @@ cutscene track's moved things synced into Soma (`sync_entity_position`,
 through a portal with the player, a plugin host draining the stream, the
 app's `pick` command, `phys_mode`.
 
+**Advanced: material maps and parallax (2026-12-16):** brush textures with
+companion maps (`_n` normal + height, `_m` ORM, `.mat.json`) are shaded with
+tangent-space normal mapping, parallax occlusion mapping and the ORM values
+in Advanced (`fio-app::hd_material`, `hd_material_gpu`, `fs_hd`), resolved
+as Python's `_material_for` does (oracle fixture `diff/fixtures/materials`),
+decoded once in the background, uploaded once. Faces carry their texture's
+axes (from the UVs they are drawn with). Owner additions: `r_parallax` and
+`r_lodbias` / `image_lodbias` (live, saved in `[Renderer]`). Not yet: maps
+generated for textures without any, models' and terrain's maps.
+
 | Crate | State | Evidence |
 |---|---|---|
 | `fio-json` | done | 13 tests; corpus: all 38 shipped maps (20 MB) parse and re-serialise byte-identically |

@@ -18,7 +18,10 @@
 //! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
-//! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames).
+//! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames),
+//! `--parallax X` / `--lodbias X` (Advanced's parallax scale and texture
+//! LOD bias, this run only), `--cam x,y,z,yaw,pitch` (the 3D camera at
+//! open, degrees).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -35,6 +38,7 @@ mod io_ui;
 mod props_ui;
 mod forms_ui;
 mod gfx;
+mod hd_material_gpu;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -82,6 +86,10 @@ pub(crate) struct Opts {
     bench: Option<(u32, u32, u32)>,
     /// `--renderer NAME`: draw with it this run, leaving settings.ini alone.
     renderer: Option<fio_app::renderers::Renderer>,
+    /// `--parallax X`, `--lodbias X`: Advanced's parallax scale and texture
+    /// LOD bias this run (`r_parallax`, `r_lodbias` without saving).
+    parallax: Option<f32>,
+    lod_bias: Option<f32>,
 }
 
 pub(crate) struct App {
@@ -619,7 +627,10 @@ impl App {
         }
         let generation = self.scene.generation;
         let mut capture = None;
+        // Advanced's material maps still arriving: keep drawing.
+        let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
+            materials_loading = g.materials_loading();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             let frame = render_thread::FrameJob {
@@ -670,6 +681,7 @@ impl App {
             || self.looking()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
+            || materials_loading
             || self.pause_fx.fading()
             || self.opts.max_frames.is_some()
             || self.ui.flying
@@ -697,6 +709,12 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_anisotropy(self.ui.settings.anisotropy);
+        gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
+        gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
+        if self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some() {
+            // Scripted runs draw the same frame every time.
+            gfx.wait_for_materials();
+        }
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
         self.view_ids = gfx.view_ids();
@@ -994,7 +1012,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         gui_screens,
         cam,
         fly_speed: 300.0,
-        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None },
+        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -1033,6 +1051,9 @@ fn main() {
     let mut select_brush: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
+    let mut parallax: Option<f32> = None;
+    let mut lod_bias: Option<f32> = None;
+    let mut cam_at: Option<[f32; 5]> = None;
     let mut bench_size = (1280u32, 720u32);
     let mut suite_out: Option<PathBuf> = None;
     let mut suite_frames = 300u32;
@@ -1067,6 +1088,26 @@ fn main() {
             }
             "--renderer" => {
                 renderer = Some(fio_app::renderers::normalise(&args.next().expect("--renderer needs a name")))
+            }
+            "--parallax" => {
+                let v: f32 = args.next().and_then(|v| v.parse().ok()).expect("--parallax needs a number");
+                parallax = Some(v.clamp(0.0, fio_app::hd_material::PARALLAX_MAX));
+            }
+            "--lodbias" => {
+                let v: f32 = args.next().and_then(|v| v.parse().ok()).expect("--lodbias needs a number");
+                let m = fio_app::hd_material::LOD_BIAS_MAX;
+                lod_bias = Some(v.clamp(-m, m));
+            }
+            // The 3D camera at open: x,y,z,yaw,pitch (degrees; yaw 0 looks
+            // along +X, 90 along +Z).
+            "--cam" => {
+                let v: Vec<f32> = args
+                    .next()
+                    .expect("--cam needs x,y,z,yaw,pitch")
+                    .split(',')
+                    .map(|c| c.trim().parse().expect("--cam needs numbers"))
+                    .collect();
+                cam_at = Some(v.try_into().expect("--cam needs five numbers"));
             }
             "--bench-suite" => suite_out = Some(PathBuf::from(args.next().expect("--bench-suite needs a path"))),
             "--suite-frames" => suite_frames = num(args.next(), "--suite-frames") as u32,
@@ -1143,7 +1184,12 @@ fn main() {
             ed.set_selection([fio_world::ObjectRef::Brush(h)]);
         }
     }
-    let (cam, fly_speed) = start_camera(&ed, &scene);
+    let (mut cam, fly_speed) = start_camera(&ed, &scene);
+    if let Some([x, y, z, yaw, pitch]) = cam_at {
+        cam.pos = [x, y, z];
+        cam.yaw = yaw.to_radians();
+        cam.pitch = pitch.to_radians();
+    }
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
     egui_ctx.set_theme(egui::ThemePreference::Dark);
@@ -1198,6 +1244,8 @@ fn main() {
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             renderer,
+            parallax,
+            lod_bias,
         },
         frames: 0,
         keys: HashSet::new(),

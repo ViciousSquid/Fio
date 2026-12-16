@@ -55,12 +55,17 @@ pub fn brush_drawn(rec: &fio_json::Map, flags: u16) -> bool {
         || brush::is_curve(rec))
 }
 
-/// A 3D vertex: position, normal, colour, face bits, texture UV, layer.
-pub type Vertex = [f32; 13];
+/// A 3D vertex: position, normal, colour, face bits, texture UV, layer,
+/// and the face's axes of u and v as six halves in three words
+/// (`hd_material::pack_axes`; zero: none), for Advanced's normal and
+/// parallax mapping.
+pub type Vertex = [f32; 16];
 /// Vertex float holding the face bits.
 pub const V_BITS: usize = 9;
 /// Vertex float holding the texture layer (`textures::Textures`).
 pub const V_LAYER: usize = 12;
+/// First of the three vertex words holding the face's axes.
+pub const V_AXES: usize = 13;
 
 /// Face bit: the face's texture is nodraw. Drawn while editing, dropped in
 /// Play and by Filter > Nodraw, by the renderer (Python's `RUN_NODRAW`), so
@@ -99,13 +104,13 @@ fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
 /// scaled and shifted, as `textured.vert` does. Affine in the base, so
 /// working it out per vertex is the shader's interpolation exactly. `v` is
 /// flipped: Python uploads images bottom row first.
-fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f32; 2] {
+fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f64; 2] {
     let (s, c) = angle.sin_cos();
     let (x, y) = (bu - 0.5, bv - 0.5);
     let (rx, ry) = (x * c - y * s, x * s + y * c);
     let u = (rx + 0.5) * scale.0 + shift.0;
     let v = (ry + 0.5) * scale.1 + shift.1;
-    [u as f32, (1.0 - v) as f32]
+    [u, 1.0 - v]
 }
 
 /// Append one brush's faces to `verts` / `indices` (relative to the start
@@ -234,11 +239,20 @@ pub fn brush_mesh(
         let angle = mat.uv_angle.to_radians();
         let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
         let first = verts.len() as u32;
-        for (p, &(bu, bv)) in pts.iter().zip(&base) {
-            let uv = face_uv(bu, bv, angle, scale, mat.uv_shift);
+        let uvs: Vec<[f64; 2]> = base.iter().map(|&(bu, bv)| face_uv(bu, bv, angle, scale, mat.uv_shift)).collect();
+        // The face's tangent frame, from the UVs it is drawn with (so it
+        // follows a turned, scaled or shifted texture); only a textured
+        // face can have maps.
+        let axes = if textured {
+            let corners: Vec<[f64; 3]> = pts.iter().map(|p| [p.x, p.y, p.z]).collect();
+            crate::hd_material::pack_axes(crate::hd_material::face_axes(&corners, &uvs))
+        } else {
+            [0.0; 3]
+        };
+        for (p, uv) in pts.iter().zip(&uvs) {
             verts.push([
-                p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits, uv[0], uv[1],
-                layer as f32,
+                p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits, uv[0] as f32,
+                uv[1] as f32, layer as f32, axes[0], axes[1], axes[2],
             ]);
         }
         for t in 1..face.indices.len() as u32 - 1 {
