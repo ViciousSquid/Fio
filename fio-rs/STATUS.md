@@ -2134,12 +2134,15 @@ by both programs, headless, and compared column by column.
   change; the sprite pass re-uploads only when a list changed.
 * **Player death**: the spawn start fires `OnPlayerDeath` once; Esc leaves
   Play, clicks do nothing, the death screen is drawn over the live view.
-  **Owner decision (deviation)**: the world's tick on death is left as it
-  was (it keeps running); Python freezes it.
+  **Owner decision (deviation, 2026-12-16)**: the world keeps ticking after
+  the player dies, so they keep seeing things happen. Python returns from
+  the tick on death (Rust did too until this change, which left only the
+  tick counter moving); now only the dead player stops (no movement, look,
+  use, shots or weapon switches; what they held is dropped; no collecting)
+  while movers, monsters, bodies, triggers, I/O, portals and effects carry
+  on (`PlaySession::run_tick`, `Pickups::tick`).
 * **Checked**: layout maths and pickup look against Python-computed values
   (unit tests); `fio-sim` + `fio-logic` tests pass (384); a Play capture
   shows the HUD. Not yet: pixel comparison with Python's Play under Xvfb.
 * **Gaps**: split-screen HUD, F3 Sprites label, console pick label,
-  `destination_spawn`, hitscan vs model collision boxes. The bin test
-  target does not compile after the merge (`gui_gfx_test.rs` calls
-  `light_bind_group` with the old 5 arguments; another lane's change).
+  `destination_spawn`, hitscan vs model collision boxes.
