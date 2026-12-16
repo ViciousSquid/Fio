@@ -25,3 +25,7 @@ nanomp3 = { version = "0.2", default-features = false, features = ["std"] }
 # callback threads; cpal is the standard Rust binding. On Linux it needs the
 # ALSA development headers (libasound2-dev) to build.
 cpal = { version = "0.18", optional = true }
+
+[dev-dependencies]
+# Reads the Python oracle's fixtures (diff/fixtures/audio).
+fio-json = { path = "../fio-json" }
