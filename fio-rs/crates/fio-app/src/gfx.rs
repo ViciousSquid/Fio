@@ -65,6 +65,97 @@ struct Lights { l: array<vec4<f32>, 768> };
 // over a cell's side, `u.grid1` one over a layer's height, the cells
 // across and the layers.
 @group(2) @binding(1) var<storage, read> cells: array<vec4<u32>>;
+// Point-light shadows (passes/shadows.rs): every map in one depth array,
+// six layers a shadow slot (layer slot * 6 + cube face), each map in the
+// corner of its layers. `shadow.slot_of`: each packed light's slot, -1 for
+// none; `shadow.face[s]`: the face's width in texels, that over a layer's,
+// the light's softness and bias (0: the default).
+struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
+@group(2) @binding(2) var<uniform> shadow: Shadow;
+@group(2) @binding(3) var shadow_maps: texture_depth_2d_array;
+@group(2) @binding(4) var shadow_cmp: sampler_comparison;
+fn shadow_slot(k: i32) -> i32 { return shadow.slot_of[k >> 2u][k & 3]; }
+// `_shadowFilter`: (softness, bias), 0 standing for the defaults.
+fn shadow_filter(s: i32) -> vec2<f32> {
+    let f = shadow.face[s];
+    return vec2<f32>(select(1.25, f.z, f.z > 0.0), select(1.0, f.w, f.w > 0.0));
+}
+// Where a cube lookup of `d` lands: (s, t) on its face, and the face
+// (+X, -X, +Y, -Y, +Z, -Z), by the GL cube map's table; ties go to x, then y.
+fn shadow_cube(d: vec3<f32>) -> vec3<f32> {
+    let a = abs(d);
+    var uv: vec2<f32>;
+    var ma: f32;
+    var face: f32;
+    if (a.x >= a.y && a.x >= a.z) {
+        ma = a.x; face = select(1.0, 0.0, d.x > 0.0);
+        uv = vec2<f32>(select(d.z, -d.z, d.x > 0.0), -d.y);
+    } else if (a.y >= a.z) {
+        ma = a.y; face = select(3.0, 2.0, d.y > 0.0);
+        uv = vec2<f32>(d.x, select(-d.z, d.z, d.y > 0.0));
+    } else {
+        ma = a.z; face = select(5.0, 4.0, d.z > 0.0);
+        uv = vec2<f32>(select(-d.x, d.x, d.z > 0.0), -d.y);
+    }
+    return vec3<f32>(uv / max(ma, 1e-9) * 0.5 + 0.5, face);
+}
+// The disk's taps (`calcPointShadow`'s sampleDirs).
+var<private> SHADOW_DIRS: array<vec3<f32>, 20> = array<vec3<f32>, 20>(
+    vec3<f32>( 1.0, 1.0, 1.0), vec3<f32>( 1.0,-1.0, 1.0), vec3<f32>(-1.0,-1.0, 1.0), vec3<f32>(-1.0, 1.0, 1.0),
+    vec3<f32>( 1.0, 1.0,-1.0), vec3<f32>( 1.0,-1.0,-1.0), vec3<f32>(-1.0,-1.0,-1.0), vec3<f32>(-1.0, 1.0,-1.0),
+    vec3<f32>( 1.0, 1.0, 0.0), vec3<f32>( 1.0,-1.0, 0.0), vec3<f32>(-1.0,-1.0, 0.0), vec3<f32>(-1.0, 1.0, 0.0),
+    vec3<f32>( 1.0, 0.0, 1.0), vec3<f32>(-1.0, 0.0, 1.0), vec3<f32>( 1.0, 0.0,-1.0), vec3<f32>(-1.0, 0.0,-1.0),
+    vec3<f32>( 0.0, 1.0, 1.0), vec3<f32>( 0.0,-1.0, 1.0), vec3<f32>( 0.0,-1.0,-1.0), vec3<f32>( 0.0, 1.0,-1.0));
+// The texel size, filter disk and bias of a lookup at `current` from the
+// light (`calcPointShadow`): x the disk's radius, y the bias, z a texel.
+fn shadow_spread(s: i32, current: f32, ndotl: f32) -> vec3<f32> {
+    let texel = current * 2.0 / max(shadow.face[s].x, 1.0);
+    let f = shadow_filter(s);
+    let disk = texel * f.x;
+    let slope = clamp(sqrt(max(1.0 - ndotl * ndotl, 0.0)) / max(ndotl, 0.1), 0.0, 10.0);
+    return vec3<f32>(disk, (disk + (texel + disk) * (1.0 + slope)) * f.y, texel);
+}
+// Classic (`shaders.SHADOW_GLSL`): 0 lit .. 1 shadowed, twenty nearest
+// taps of the cube over the disk. `to_light`: the light less the fragment.
+fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+    let current = length(to_light);
+    if (current >= far) { return 0.0; }
+    let look = -to_light;
+    let spread = shadow_spread(s, current, ndotl);
+    let width = shadow.face[s].x;
+    let last = i32(width) - 1;
+    var hits = 0.0;
+    for (var k = 0; k < 20; k++) {
+        let c = shadow_cube(look + SHADOW_DIRS[k] * spread.x);
+        let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
+        let closest = textureLoad(shadow_maps, p, s * 6 + i32(c.z), 0) * far;
+        if (current - spread.y > closest) { hits += 1.0; }
+    }
+    return hits / 20.0;
+}
+// Advanced (`hd_high/lighting.POINT_SHADOW_GLSL`): the same disk and bias
+// in nine bilinear comparisons, kept on the lookup's face.
+fn point_shadow_hd(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+    let current = length(to_light);
+    if (current >= far) { return 0.0; }
+    let spread = shadow_spread(s, current, ndotl);
+    let reference = (current - spread.y) / far;
+    let c = shadow_cube(-to_light);
+    let f = shadow.face[s];
+    let width = max(f.x, 1.0);
+    let at = c.xy * width;
+    let to_layer = f.y / width;
+    let layer = s * 6 + i32(c.z);
+    let r = shadow_filter(s).x;
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let tap = clamp(at + vec2<f32>(f32(x), f32(y)) * r, vec2<f32>(0.5), vec2<f32>(width - 0.5)) * to_layer;
+            lit += textureSampleCompareLevel(shadow_maps, shadow_cmp, tap, layer, reference);
+        }
+    }
+    return 1.0 - lit / 9.0;
+}
 struct VO {
     @builtin(position) pos: vec4<f32>,
     @location(0) n: vec3<f32>,
@@ -159,7 +250,12 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
             let diff = max(dot(norm, to / max(d, 1e-6)), 0.0);
             var att = 1.0 - d / b.w;
             att = att * att;
-            r += diff * colour * a.w * att * base;
+            // Its shadow, looked up from where the light is (a volume's
+            // source at its true distance: fioShadowVector).
+            var lit = 1.0;
+            let si = shadow_slot(k);
+            if (si >= 0 && diff > 0.0) { lit = 1.0 - point_shadow(si, a.xyz - i.wp, b.w, diff); }
+            r += lit * diff * colour * a.w * att * base;
         }
       }
     }
@@ -330,7 +426,10 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
             radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2);
         }
         if (dot(ng, l) <= 0.0) { continue; }
-        result += fio_light(sf, l, radiance);
+        var lit = 1.0;
+        let si = shadow_slot(k);
+        if (si >= 0) { lit = 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, max(dot(ng, l), 0.0)); }
+        result += lit * fio_light(sf, l, radiance);
       }
     }
     // Reflections: a surface too rough to show a picture takes the
@@ -971,6 +1070,11 @@ pub struct Gfx {
     gui: crate::gui_gfx::GuiPass,
     /// The scene passes (passes.rs), in draw order within each stage.
     passes: Vec<Box<dyn crate::passes::ScenePass>>,
+    /// The shadow maps (passes/shadows.rs): held here, since the world's
+    /// surfaces read them through the light group; and the array version
+    /// the light group was made with.
+    shadows: crate::passes::shadows::Shadows,
+    shadow_bind_seen: u64,
     post: Post,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
@@ -1387,13 +1491,18 @@ fn light_bind_group(
     layout: &wgpu::BindGroupLayout,
     lights: &wgpu::Buffer,
     clusters: &wgpu::Buffer,
+    shadows: &crate::passes::shadows::Shadows,
 ) -> wgpu::BindGroup {
+    let [s2, s3, s4] = shadows.bind_entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("lights"),
         layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: lights.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: clusters.as_entire_binding() },
+            s2,
+            s3,
+            s4,
         ],
     })
 }
@@ -1479,6 +1588,7 @@ impl Gfx {
         let textures = TexArray::new(&device, &tex_layout);
         // ... and the point lights (group 2).
         let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
+        let shadow_entries = crate::passes::shadows::layout_entries();
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
             entries: &[
@@ -1502,11 +1612,16 @@ impl Gfx {
                     },
                     count: None,
                 },
+                // The shadow maps (passes/shadows.rs): 2, 3, 4.
+                shadow_entries[0],
+                shadow_entries[1],
+                shadow_entries[2],
             ],
         });
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
         let cull = Cull::new(&device);
-        let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf);
+        let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+        let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows);
         let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout)],
@@ -1755,6 +1870,8 @@ impl Gfx {
             textures,
             light_buf,
             light_bind,
+            shadows,
+            shadow_bind_seen: 0,
             lights_seen: None,
             light_count: 0,
             light_layout,
@@ -1842,7 +1959,7 @@ impl Gfx {
             let data: &[u8] = bytemuck::cast_slice(&grid.masks);
             if data.len() as u64 > self.cluster_buf.size() {
                 self.cluster_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::STORAGE);
-                self.light_bind = light_bind_group(d, &self.light_layout, &self.light_buf, &self.cluster_buf);
+                self.light_bind = light_bind_group(d, &self.light_layout, &self.light_buf, &self.cluster_buf, &self.shadows);
             }
             q.write_buffer(&self.cluster_buf, 0, data);
             n += data.len();
@@ -1864,6 +1981,11 @@ impl Gfx {
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
+        }
+        {
+            use crate::passes::ScenePass;
+            fio_prof::scope!("shadow maps");
+            self.shadows.sync(&mut s);
         }
         n += s.uploaded;
         self.uploaded_last += n;
@@ -1920,6 +2042,21 @@ impl Gfx {
 
     /// Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, 0 for
     /// Default), as Classic bounds it: a new sampler only on a change.
+    /// `[Renderer] shadows_enabled` and `shadow_map_size` (`shadow_maps::read_settings`).
+    pub fn set_shadows(&mut self, enabled: bool, size: u32) {
+        self.shadows.set_settings(enabled, size);
+    }
+
+    pub fn shadows_enabled(&self) -> bool {
+        self.shadows.enabled()
+    }
+
+    /// The console's `r_shadows`: the switch alone, the map size kept.
+    pub fn toggle_shadows(&mut self, enabled: bool) {
+        let size = self.shadows.default_size();
+        self.shadows.set_settings(enabled, size);
+    }
+
     pub fn set_anisotropy(&mut self, setting: u16) {
         self.anisotropy_setting = setting;
         let a = match self.renderer {
@@ -2052,6 +2189,10 @@ impl Gfx {
                     for p in &self.passes {
                         p.key().hash(&mut h);
                     }
+                    {
+                        use crate::passes::ScenePass;
+                        self.shadows.key().hash(&mut h);
+                    }
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
                     let fu = self.fog;
                     let mut u = cam.view_proj(aspect, fu.far).to_vec();
@@ -2144,6 +2285,23 @@ impl Gfx {
             }
             if let ViewJob::D3(cam) = job {
                 let size = self.targets[slot].as_ref().expect("target").size;
+                {
+                    use crate::passes::ScenePass;
+                    fio_prof::scope!("shadow maps");
+                    let view = crate::passes::View {
+                        hd,
+                        cam,
+                        size,
+                        groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                    };
+                    self.shadows.prepare(enc, &view);
+                }
+                // A new shadow array: the light group is made again.
+                if self.shadows.bind_version != self.shadow_bind_seen {
+                    self.shadow_bind_seen = self.shadows.bind_version;
+                    self.light_bind =
+                        light_bind_group(&self.device, &self.light_layout, &self.light_buf, &self.cluster_buf, &self.shadows);
+                }
                 let view = crate::passes::View {
                     hd,
                     cam,

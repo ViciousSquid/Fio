@@ -23,6 +23,7 @@ pub mod renderers;
 pub mod user_paths;
 pub mod play;
 pub mod scene;
+pub mod shadow_maps;
 pub mod sprites;
 pub mod settings;
 pub mod type_labels;

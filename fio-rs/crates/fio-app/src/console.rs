@@ -212,6 +212,7 @@ pub const ACCEPTED: &[&str] = &[
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
+    "r_shadows", "shadows",
 ];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.

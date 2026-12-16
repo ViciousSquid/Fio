@@ -197,6 +197,9 @@ struct Item {
     label: Option<Box<Label2D>>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
+    /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
+    /// its geometry.
+    caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
 }
 
 /// The pools, apart from the item tables so an item can be written while
@@ -343,6 +346,9 @@ pub struct Scene {
     /// `lights_version`, so the renderer packs them only on a change.
     pub lights: Vec<Option<LightRow>>,
     pub lights_version: u64,
+    /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
+    /// lit light that casts shadows; journalled with `lights_version`.
+    pub light_shadows: Vec<Option<[f32; 3]>>,
     /// The brush textures (None: untextured, as in tests without assets).
     pub textures: Option<crate::textures::Textures>,
     /// Entity classes for the filter groups (made on first use).
@@ -428,6 +434,7 @@ impl Scene {
             textures: None,
             lights: Vec::new(),
             lights_version: 0,
+            light_shadows: Vec::new(),
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
@@ -709,8 +716,13 @@ impl Scene {
             if self.lights.len() <= s {
                 self.lights.resize(s + 1, None);
             }
-            if self.lights[s] != l {
+            let sh = l.and(live).and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
+            if self.light_shadows.len() <= s {
+                self.light_shadows.resize(s + 1, None);
+            }
+            if self.lights[s] != l || self.light_shadows[s] != sh {
                 self.lights[s] = l;
+                self.light_shadows[s] = sh;
                 self.lights_version += 1;
             }
             // A PlayerStart changed, came or went: the map's look may have.
@@ -918,6 +930,19 @@ impl Scene {
         }
     }
 
+    /// The drawn brushes that cast shadows (`CLASS_SHADOW_CASTER`, the
+    /// filters' hidden left out), by brush slot. A caster's `Arc` is
+    /// replaced only when its brush is derived again.
+    pub fn shadow_casters(&self) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
+        self.brushes.iter().enumerate().filter_map(|(slot, it)| {
+            let it = it.as_ref()?;
+            if it.filtered {
+                return None;
+            }
+            Some((slot as u32, it.caster.as_ref()?))
+        })
+    }
+
     /// The drawn 3D triangles (degenerate ones dropped), for
     /// layout-independent comparison in tests.
     pub fn triangles(&self) -> Vec<[Vertex; 3]> {
@@ -1112,11 +1137,13 @@ fn empty_item() -> Item {
         segs: Default::default(),
         label: None,
         spans: [None; SPANS],
+        caster: None,
     }
 }
 
 fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: Option<crate::mapview::TextureOf>) -> Item {
     let mut it = empty_item();
+    it.caster = crate::shadow_maps::caster_of(rec, flags);
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();

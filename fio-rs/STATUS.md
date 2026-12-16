@@ -1292,7 +1292,7 @@ commands (`editor/console_commands.py`), slice 1.
     buttons, "Filter Empty";
   - bind, pick, botdebug/monsterdebug, debugsounds, missing, pos, ss,
     showglasses, the HUD and message commands, cam, phys_* and phys_mode,
-    vsync, fps, save/load/quicksave/quickload, r_wireframe, r_shadows,
+    vsync, fps, save/load/quicksave/quickload, r_wireframe,
     r_waterquality, reflections, decalfade, hitboxes, sg, showcollision,
     r_presentation, r_nativekiosk (each needs a subsystem the port lacks);
   - status-bar messages are not mirrored into the console.
@@ -1694,3 +1694,23 @@ two of a box's walls show the texture mirrored. Demo:
 `fio-rs/diff/demo/cardboard_demo.json` (`make_cardboard_demo.py`), nine
 box brushes, `is_physics` with `physics_collision: aabb`. Note: a
 PlayerStart's `angle` 90 faces -z.
+
+## Point-light shadows (`fio-app/src/shadow_maps.rs`, `passes/shadows.rs`) — 2026-12-16
+
+* Both renderers, as Python: lights with `casts_shadows` (8 at most, the
+  nearest to the camera when more, slots kept while picked), one depth-map
+  array (6 layers a light, each map at its own size in its layer's
+  corner), drawn as `depth_cube`. Classic samples as `calcPointShadow`,
+  Advanced as `POINT_SHADOW_GLSL`; light volumes look up with the true
+  vector. `[Renderer] shadows_enabled` / `shadow_map_size` from Settings,
+  console `r_shadows` (session only, as Python).
+* Casters (brushes by `brush_drawn` and Python's class filter, model things
+  by the entity mask) live in one pooled vertex buffer; a light's map is
+  redrawn only when the light, its size or a caster in its reach changed,
+  and then only the cube faces a changed caster reaches. Quiet frames draw
+  and upload nothing; the pass key changes only when the maps do.
+* Checked under Xvfb: Light_Test / dLight_Test against Python Classic and
+  HD_High captures, shadows-off A/B, and Play on
+  `diff/demo/shadow_demo.json` (a falling ball's shadow follows it).
+* Not yet: the sun's shadow (Advanced), cookie shadows (Projector lights),
+  models as meshes (they cast their marker box), terrain receivers.

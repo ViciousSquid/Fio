@@ -210,20 +210,30 @@ impl App {
 
     /// `cmd_render_list` (`r_list`, `r_info`): the renderer-independent
     /// settings, then the view distance and fog. The native renderer draws
-    /// textured, without shadows and with no water-quality cap, so those
-    /// rows say so.
+    /// textured and with no water-quality cap, so those rows say so.
     pub(crate) fn cmd_render_list(&mut self) {
+        let shadows = self.gfx_home().is_some_and(|g| g.shadows_enabled());
         let mut lines = vec![
             "=== Current Render Settings ===".to_string(),
             String::new(),
             format!("Renderer: {}", self.renderer.name()),
             "Display: Textured".into(),
-            "Shadows: OFF".into(),
+            format!("Shadows: {}", if shadows { "ON" } else { "OFF" }),
             "Water quality cap: per brush".into(),
             "--- View Distance & Fog ---".into(),
         ];
         lines.extend(self.vd().describe().into_iter().map(|(k, v)| format!("{k}: {v}")));
         self.log("Info", lines.join("\n"));
+    }
+
+    /// `cmd_render_shadows` (`r_shadows`, `shadows`): the renderer's shadow
+    /// switch flips for this session (not saved).
+    pub(crate) fn cmd_render_shadows(&mut self) {
+        let Some(g) = self.gfx_home() else { return };
+        let on = !g.shadows_enabled();
+        g.toggle_shadows(on);
+        self.request_redraw();
+        self.log("Info", format!("Shadows: {}", if on { "ON" } else { "OFF" }));
     }
 
     /// `cmd_noclip`: Play's player flies through everything (its physics

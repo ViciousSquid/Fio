@@ -22,6 +22,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+pub mod shadows;
 mod sprites;
 
 /// Where in the 3D view's pass a pass draws, in draw order.

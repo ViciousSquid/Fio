@@ -315,6 +315,13 @@ impl App {
                 g.set_anisotropy(a);
             }
         }
+        // Saved settings: the shadow switch and map size too.
+        if anisotropy.is_some() {
+            let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
+            if let Some(g) = self.gfx_home() {
+                g.set_shadows(on, size);
+            }
+        }
     }
 
     /// One frame of Play's time. Mouse captured (no UI input can reach the
@@ -693,6 +700,8 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_anisotropy(self.ui.settings.anisotropy);
+        let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
+        gfx.set_shadows(on, size);
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
         self.view_ids = gfx.view_ids();
