@@ -353,6 +353,8 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
+    /// The collision overlay's lines (`crate::collision::Overlay`).
+    pub collision: crate::collision::Overlay,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -431,6 +433,7 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
+            collision: Default::default(),
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,

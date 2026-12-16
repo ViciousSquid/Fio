@@ -53,6 +53,10 @@ pub struct Settings {
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
+    /// `[Display] show_model_collision` (fallback False): the Properties'
+    /// collision Show box, drawing a selected model's collision in the 2D
+    /// and 3D views.
+    pub show_model_collision: bool,
     /// `[Renderer] anisotropy` (`engine/texture_filtering.read_anisotropy`):
     /// 0 for the renderer's default, else 2, 4, 8 or 16.
     pub anisotropy: u16,
@@ -231,6 +235,7 @@ impl Settings {
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
+            show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
             renderer: crate::renderers::from_settings(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse")
@@ -259,6 +264,13 @@ impl Settings {
         let tmp = self.path.with_extension("ini.tmp");
         std::fs::write(&tmp, &out)?;
         std::fs::rename(&tmp, &self.path)
+    }
+
+    /// The collision Show box (`_set_show_model_collision`): `[Display]
+    /// show_model_collision` written `True` / `False` and saved.
+    pub fn set_show_model_collision(&mut self, on: bool) -> std::io::Result<()> {
+        self.show_model_collision = on;
+        self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
     }
 
     /// `_audio_volume`: `[Audio] key`, 0-100 (100 when missing or bad).
@@ -1065,6 +1077,7 @@ impl Settings {
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
+        self.show_model_collision = display_bool(&out, "show_model_collision");
         self.anisotropy = read_anisotropy(&out);
         self.renderer = crate::renderers::from_settings(&out);
         Ok(())

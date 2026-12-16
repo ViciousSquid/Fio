@@ -487,7 +487,7 @@ impl Editor {
         true
     }
 
-    fn insert_brush(&mut self, row: usize, rec: Map) -> Handle {
+    pub(crate) fn insert_brush(&mut self, row: usize, rec: Map) -> Handle {
         let row = row.min(self.world.brushes.len());
         let h = self.world.insert_brush_at(row, rec.clone());
         self.log(Change::Insert {
@@ -802,7 +802,7 @@ impl Editor {
         out
     }
 
-    fn new_id(&mut self) -> String {
+    pub(crate) fn new_id(&mut self) -> String {
         self.cx.ids.new_id()
     }
 

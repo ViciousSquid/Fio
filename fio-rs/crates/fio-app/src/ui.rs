@@ -834,6 +834,8 @@ impl App {
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
         type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
+        // The selected models' collision while the Properties' Show is on.
+        crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| v.to_screen(c, w));
         match self.ed.gesture() {
             Some(Gesture2D::Draw {
                 view,

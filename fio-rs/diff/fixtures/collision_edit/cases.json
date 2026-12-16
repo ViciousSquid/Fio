@@ -1,0 +1,793 @@
+[
+ {
+  "name": "drum_turned",
+  "level": {
+   "brushes": [],
+   "things": [
+    {
+     "type": "prop",
+     "pos": [
+      10,
+      0,
+      -20
+     ],
+     "properties": {
+      "name": "drum",
+      "model_path": "fixture_drum.obj",
+      "collision_shape": "aabb",
+      "no_collision": true,
+      "rotation": [
+       0,
+       90,
+       0
+      ],
+      "scale": 2.0
+     }
+    }
+   ]
+  },
+  "pieces": [
+   [
+    [
+     -8.0,
+     0.0,
+     -8.0
+    ],
+    [
+     -8.0,
+     0.0,
+     8.0
+    ],
+    [
+     -8.0,
+     20.0,
+     -8.0
+    ],
+    [
+     -8.0,
+     20.0,
+     8.0
+    ],
+    [
+     8.0,
+     0.0,
+     -8.0
+    ],
+    [
+     8.0,
+     0.0,
+     8.0
+    ],
+    [
+     8.0,
+     20.0,
+     -8.0
+    ],
+    [
+     8.0,
+     20.0,
+     8.0
+    ]
+   ],
+   [
+    [
+     0.0,
+     20.0,
+     0.0
+    ],
+    [
+     4.0,
+     20.0,
+     0.0
+    ],
+    [
+     0.0,
+     24.0,
+     0.0
+    ],
+    [
+     0.0,
+     20.0,
+     4.0
+    ],
+    [
+     4.0,
+     24.0,
+     0.0
+    ],
+    [
+     4.0,
+     20.0,
+     4.0
+    ]
+   ]
+  ],
+  "brushes": [
+   {
+    "pos": [
+     10.0,
+     20.0,
+     -20.0
+    ],
+    "size": [
+     32.0,
+     40.0,
+     32.0
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "00000000-0000-4000-8000-000000000001",
+    "name": "drum collision 1"
+   },
+   {
+    "pos": [
+     14.0,
+     44.0,
+     -24.0
+    ],
+    "size": [
+     8.000000000000002,
+     8.0,
+     8.0
+    ],
+    "operation": "add",
+    "textures": {
+     "east": "tools/clip.jpg",
+     "top": "tools/clip.jpg"
+    },
+    "collision_of": "00000000-0000-4000-8000-000000000001",
+    "name": "drum collision 2",
+    "geometry": {
+     "planes": [
+      {
+       "n": [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       "d": 4.0,
+       "texture": "tools/clip.jpg",
+       "face": "west",
+       "uv_u": [
+        0.0,
+        1.0,
+        0.0
+       ],
+       "uv_v": [
+        0.0,
+        0.0,
+        -1.0
+       ]
+      },
+      {
+       "n": [
+        0.0,
+        0.0,
+        -1.0
+       ],
+       "d": 4.0,
+       "texture": "tools/clip.jpg",
+       "face": "south"
+      },
+      {
+       "n": [
+        0.707106781185261,
+        0.7071067811878341,
+        2.573067521295652e-12
+       ],
+       "d": 0.0,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       "d": 4.0,
+       "texture": "tools/clip.jpg",
+       "face": "down"
+      },
+      {
+       "n": [
+        0.0,
+        0.0,
+        1.0
+       ],
+       "d": 4.0,
+       "texture": "tools/clip.jpg",
+       "face": "north"
+      }
+     ]
+    }
+   }
+  ],
+  "reshape": {
+   "index": 0,
+   "size": [
+    40.0,
+    48.0,
+    24.0
+   ],
+   "brush": {
+    "pos": [
+     10.0,
+     20.0,
+     -20.0
+    ],
+    "size": [
+     40.0,
+     48.0,
+     24.0
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "00000000-0000-4000-8000-000000000001",
+    "name": "drum collision 1"
+   }
+  },
+  "props_after": {
+   "name": "drum",
+   "model_path": "fixture_drum.obj",
+   "collision_shape": "simple",
+   "no_collision": false,
+   "rotation": [
+    0,
+    90,
+    0
+   ],
+   "scale": 2.0,
+   "id": "00000000-0000-4000-8000-000000000001"
+  },
+  "toasts": [
+   [
+    "info",
+    "Editing collision: 2 piece(s). Edit them like any brush; Save or Discard on the model's Collision tab."
+   ],
+   [
+    "success",
+    "Saved collision (2 piece(s)): fixture_drum.collision.json"
+   ]
+  ],
+  "path": "fixture_drum.collision.json",
+  "text": "{\n \"version\": 1,\n \"model\": \"fixture_drum.obj\",\n \"pieces\": [\n  {\n   \"points\": [\n    [\n     -6.0,\n     -2.0,\n     10.0\n    ],\n    [\n     6.0,\n     -2.0,\n     10.0\n    ],\n    [\n     6.0,\n     22.0,\n     10.0\n    ],\n    [\n     -6.0,\n     22.0,\n     10.0\n    ],\n    [\n     6.0,\n     -2.0,\n     -10.0\n    ],\n    [\n     -6.0,\n     -2.0,\n     -10.0\n    ],\n    [\n     -6.0,\n     22.0,\n     -10.0\n    ],\n    [\n     6.0,\n     22.0,\n     -10.0\n    ]\n   ]\n  },\n  {\n   \"points\": [\n    [\n     0.0,\n     20.0,\n     0.0\n    ],\n    [\n     0.0,\n     24.0,\n     0.0\n    ],\n    [\n     4.0,\n     24.0,\n     -0.0\n    ],\n    [\n     4.0,\n     20.0,\n     -0.0\n    ],\n    [\n     4.0,\n     20.0,\n     4.0\n    ],\n    [\n     0.0,\n     20.0,\n     4.0\n    ]\n   ]\n  }\n ]\n}"
+ },
+ {
+  "name": "catwalk_tilted",
+  "level": {
+   "brushes": [],
+   "things": [
+    {
+     "type": "prop",
+     "pos": [
+      128.5,
+      64.25,
+      -300.0
+     ],
+     "properties": {
+      "name": "catwalk",
+      "id": "prop-catwalk",
+      "model_path": "props/fixture_catwalk.obj",
+      "collision_shape": "simple",
+      "no_collision": false,
+      "rotation": [
+       12.5,
+       37.0,
+       -8.0
+      ],
+      "scale": [
+       1.25,
+       0.8,
+       1.1
+      ]
+     }
+    }
+   ]
+  },
+  "pieces": [
+   [
+    [
+     -80.0,
+     -4.0,
+     -32.0
+    ],
+    [
+     -80.0,
+     -4.0,
+     32.0
+    ],
+    [
+     -80.0,
+     0.0,
+     -32.0
+    ],
+    [
+     -80.0,
+     0.0,
+     32.0
+    ],
+    [
+     80.0,
+     -4.0,
+     -32.0
+    ],
+    [
+     80.0,
+     -4.0,
+     32.0
+    ],
+    [
+     80.0,
+     0.0,
+     -32.0
+    ],
+    [
+     80.0,
+     0.0,
+     32.0
+    ]
+   ],
+   [
+    [
+     -80.0,
+     0.0,
+     28.0
+    ],
+    [
+     -80.0,
+     0.0,
+     32.0
+    ],
+    [
+     -80.0,
+     36.0,
+     28.0
+    ],
+    [
+     -80.0,
+     36.0,
+     32.0
+    ],
+    [
+     80.0,
+     0.0,
+     28.0
+    ],
+    [
+     80.0,
+     0.0,
+     32.0
+    ],
+    [
+     80.0,
+     36.0,
+     28.0
+    ],
+    [
+     80.0,
+     36.0,
+     32.0
+    ]
+   ],
+   [
+    [
+     -80.0,
+     0.0,
+     -32.0
+    ],
+    [
+     -80.0,
+     0.0,
+     -28.0
+    ],
+    [
+     -80.0,
+     36.0,
+     -32.0
+    ],
+    [
+     -80.0,
+     36.0,
+     -28.0
+    ],
+    [
+     80.0,
+     0.0,
+     -32.0
+    ],
+    [
+     80.0,
+     0.0,
+     -28.0
+    ],
+    [
+     80.0,
+     36.0,
+     -32.0
+    ],
+    [
+     80.0,
+     36.0,
+     -28.0
+    ]
+   ]
+  ],
+  "brushes": [
+   {
+    "pos": [
+     128.1157799306297,
+     62.703128381614775,
+     -300.1398682756289
+    ],
+    "size": [
+     196.67893779967562,
+     45.50592061116573,
+     179.17397589998774
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "prop-catwalk",
+    "name": "catwalk collision 1",
+    "geometry": {
+     "planes": [
+      {
+       "n": [
+        -0.7727350276514753,
+        0.13587414276578386,
+        0.6200151565632385
+       ],
+       "d": 99.99999999998755,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.5875496041281594,
+        0.21643961393811795,
+        -0.7797046596033408
+       ],
+       "d": 35.20000000002224,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.24013754335620696,
+        0.9667947614908092,
+        0.08741767226811252
+       ],
+       "d": 1.600000000024039,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.24013754335633505,
+        -0.9667947614907859,
+        -0.08741767226801767
+       ],
+       "d": 1.6000000000155552,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.5875496041282813,
+        -0.2164396139378629,
+        0.7797046596033199
+       ],
+       "d": 35.200000000010334,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.7727350276507614,
+        -0.13587414276906795,
+        -0.6200151565634084
+       ],
+       "d": 100.00000000000739,
+       "texture": "tools/clip.jpg"
+      }
+     ]
+    }
+   },
+   {
+    "pos": [
+     151.3471175605609,
+     71.02933730550959,
+     -273.0109317524292
+    ],
+    "size": [
+     164.04818503715796,
+     55.970851985386204,
+     129.9513607762595
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "prop-catwalk",
+    "name": "catwalk collision 2",
+    "geometry": {
+     "planes": [
+      {
+       "n": [
+        -0.7727350276517959,
+        0.1358741427659079,
+        0.6200151565628117
+       ],
+       "d": 100.00000000000023,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.5875496041282069,
+        0.21643961393811617,
+        -0.7797046596033057
+       ],
+       "d": 2.2000000000331283,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.24013754335210685,
+        0.966794761492354,
+        0.08741767226229152
+       ],
+       "d": 14.400000000014273,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.24013754335707127,
+        -0.9667947614905533,
+        -0.08741767226856863
+       ],
+       "d": 14.399999999990982,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.5875496041281465,
+        -0.21643961393798855,
+        0.7797046596033864
+       ],
+       "d": 2.1999999999963222,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.7727350276544012,
+        -0.1358741427665159,
+        -0.6200151565594314
+       ],
+       "d": 100.00000000000563,
+       "texture": "tools/clip.jpg"
+      }
+     ]
+    }
+   },
+   {
+    "pos": [
+     112.56884368810398,
+     85.31435182542438,
+     -324.47143928625115
+    ],
+    "size": [
+     164.04818503712886,
+     55.970851985390574,
+     129.95136077621476
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "prop-catwalk",
+    "name": "catwalk collision 3",
+    "geometry": {
+     "planes": [
+      {
+       "n": [
+        -0.7727350276517957,
+        0.1358741427659085,
+        0.6200151565628118
+       ],
+       "d": 99.99999999999986,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.5875496041280778,
+        0.21643961393809208,
+        -0.7797046596034094
+       ],
+       "d": 2.199999999989302,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.2401375433567555,
+        0.9667947614906465,
+        0.08741767226840708
+       ],
+       "d": 14.39999999999371,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.2401375433569257,
+        -0.9667947614905789,
+        -0.0874176722686854
+       ],
+       "d": 14.400000000006784,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.5875496041282515,
+        -0.216439613938007,
+        0.7797046596033023
+       ],
+       "d": 2.200000000009794,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.772735027654537,
+        -0.13587414276640308,
+        -0.620015156559287
+       ],
+       "d": 100.00000000000381,
+       "texture": "tools/clip.jpg"
+      }
+     ]
+    }
+   }
+  ],
+  "reshape": {
+   "index": 1,
+   "size": [
+    150.0,
+    30.0,
+    12.0
+   ],
+   "brush": {
+    "pos": [
+     151.3471175605609,
+     71.02933730550959,
+     -273.0109317524292
+    ],
+    "size": [
+     150.0,
+     30.0,
+     12.0
+    ],
+    "operation": "add",
+    "textures": {
+     "north": "tools/clip.jpg",
+     "south": "tools/clip.jpg",
+     "east": "tools/clip.jpg",
+     "west": "tools/clip.jpg",
+     "top": "tools/clip.jpg",
+     "down": "tools/clip.jpg"
+    },
+    "collision_of": "prop-catwalk",
+    "name": "catwalk collision 2",
+    "geometry": {
+     "planes": [
+      {
+       "n": [
+        -0.7727350276517959,
+        0.1358741427659079,
+        0.6200151565628117
+       ],
+       "d": 100.00000000000023,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.5875496041282069,
+        0.21643961393811617,
+        -0.7797046596033057
+       ],
+       "d": 2.2000000000331283,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.24013754335210685,
+        0.966794761492354,
+        0.08741767226229152
+       ],
+       "d": 14.400000000014273,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        -0.24013754335707127,
+        -0.9667947614905533,
+        -0.08741767226856863
+       ],
+       "d": 14.399999999990982,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.5875496041281465,
+        -0.21643961393798855,
+        0.7797046596033864
+       ],
+       "d": 2.1999999999963222,
+       "texture": "tools/clip.jpg"
+      },
+      {
+       "n": [
+        0.7727350276544012,
+        -0.1358741427665159,
+        -0.6200151565594314
+       ],
+       "d": 100.00000000000563,
+       "texture": "tools/clip.jpg"
+      }
+     ]
+    }
+   }
+  },
+  "props_after": {
+   "name": "catwalk",
+   "id": "prop-catwalk",
+   "model_path": "props/fixture_catwalk.obj",
+   "collision_shape": "simple",
+   "no_collision": false,
+   "rotation": [
+    12.5,
+    37.0,
+    -8.0
+   ],
+   "scale": [
+    1.25,
+    0.8,
+    1.1
+   ]
+  },
+  "toasts": [
+   [
+    "info",
+    "Editing collision: 3 piece(s). Edit them like any brush; Save or Discard on the model's Collision tab."
+   ],
+   [
+    "success",
+    "Saved collision (3 piece(s)): props/fixture_catwalk.collision.json"
+   ]
+  ],
+  "path": "props/fixture_catwalk.collision.json",
+  "text": "{\n \"version\": 1,\n \"model\": \"fixture_catwalk.obj\",\n \"pieces\": [\n  {\n   \"points\": [\n    [\n     -80.0,\n     -4.0,\n     32.0\n    ],\n    [\n     -80.0,\n     -0.0,\n     32.0\n    ],\n    [\n     -80.0,\n     -0.0,\n     -32.0\n    ],\n    [\n     -80.0,\n     -4.0,\n     -32.0\n    ],\n    [\n     80.0,\n     -4.0,\n     -32.0\n    ],\n    [\n     80.0,\n     0.0,\n     -32.0\n    ],\n    [\n     80.0,\n     0.0,\n     32.0\n    ],\n    [\n     80.0,\n     -4.0,\n     32.0\n    ]\n   ]\n  },\n  {\n   \"points\": [\n    [\n     -80.0,\n     0.0,\n     32.0\n    ],\n    [\n     -80.0,\n     36.0,\n     32.0\n    ],\n    [\n     -80.0,\n     36.0,\n     28.0\n    ],\n    [\n     -80.0,\n     0.0,\n     28.0\n    ],\n    [\n     80.0,\n     -0.0,\n     28.0\n    ],\n    [\n     80.0,\n     36.0,\n     28.0\n    ],\n    [\n     80.0,\n     36.0,\n     32.0\n    ],\n    [\n     80.0,\n     -0.0,\n     32.0\n    ]\n   ]\n  },\n  {\n   \"points\": [\n    [\n     -80.0,\n     -0.0,\n     -28.0\n    ],\n    [\n     -80.0,\n     36.0,\n     -28.0\n    ],\n    [\n     -80.0,\n     36.0,\n     -32.0\n    ],\n    [\n     -80.0,\n     -0.0,\n     -32.0\n    ],\n    [\n     80.0,\n     -0.0,\n     -32.0\n    ],\n    [\n     80.0,\n     36.0,\n     -32.0\n    ],\n    [\n     80.0,\n     36.0,\n     -28.0\n    ],\n    [\n     80.0,\n     -0.0,\n     -28.0\n    ]\n   ]\n  }\n ]\n}"
+ }
+]

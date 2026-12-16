@@ -22,6 +22,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+mod collision;
 mod sprites;
 
 /// Where in the 3D view's pass a pass draws, in draw order.
@@ -141,5 +142,5 @@ pub trait ScenePass: Send {
 /// Every pass, in draw order within each stage. A new feature adds its
 /// constructor here.
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
-    vec![Box::new(sprites::Sprites::new(b))]
+    vec![Box::new(sprites::Sprites::new(b)), Box::new(collision::Collision::new(b))]
 }

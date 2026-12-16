@@ -107,10 +107,26 @@ impl App {
         };
         let mut edits = Vec::new();
         self.page_header(ui, &mut edits);
+        // A clip / nodraw brush or a collision piece: its section above the
+        // tabs (`_add_solid_tool_section`).
+        let mut solid = None;
+        if matches!(o, ObjectRef::Brush(_)) {
+            if let Some(b) = self.page.brush.take() {
+                solid = self.solid_tool_section(ui, &b);
+                self.page.brush = Some(b);
+            }
+        }
         ui.add_space(4.0);
         self.page_tabs(ui);
         ui.add_space(6.0);
         let tab = self.page.tab;
+        // A Prop's Collision rows, as its working copy has it now.
+        if let (ObjectRef::Thing(h), true) = (o, matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics)) {
+            if let Some(p) = self.page.brush.take() {
+                self.page.form.collision = self.collision_rows(h, &p);
+                self.page.brush = Some(p);
+            }
+        }
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
@@ -256,7 +272,22 @@ impl App {
             self.page.form.collection = false;
             self.page.form.own.clear();
         }
+        use crate::collision_ui::SolidAction;
+        let mut piece = None;
+        match solid {
+            Some(SolidAction::Blocks(list)) => edits.push(Edit::Prop(fio_geometry::kinds::CLIP_FILTERS_KEY.into(), list)),
+            Some(SolidAction::Piece(owner, action)) => piece = Some((owner, action)),
+            Some(SolidAction::SelectModel(owner)) => self.cmds.push(Command::Select(vec![ObjectRef::Thing(owner)])),
+            None => {}
+        }
         self.apply_edits(o, edits);
+        // Show, Edit, Save, Discard: after the page's own edits.
+        if let (ObjectRef::Thing(h), Some(action)) = (o, self.page.form.collision_action.take()) {
+            self.collision_action(h, action);
+        }
+        if let Some((owner, action)) = piece {
+            self.collision_action(owner, action);
+        }
     }
 
     /// Build the page again when the primary object, or its row, changed

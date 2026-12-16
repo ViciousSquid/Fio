@@ -94,6 +94,14 @@ pub enum Command {
     /// The console's `spawn` and `portal_create`: add these entities, in
     /// order, as one step named `label`; `select` makes them the selection.
     AddEntities { label: String, entities: Vec<NewEntity>, select: bool },
+    /// A model's Collision tab (`editor/collision_edit.py`): Edit puts
+    /// `thing`'s collision into the scene as clip brushes made of `pieces`
+    /// (model space), or selects its pieces already there; Save writes them
+    /// to the model's collision file (`rel` under `root`) and takes them
+    /// out; Discard takes them out. Each one undo step.
+    CollisionEdit { thing: Handle, pieces: Vec<Vec<[f64; 3]>> },
+    CollisionSave { thing: Handle, root: PathBuf, rel: String, model_name: String },
+    CollisionDiscard { thing: Handle },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -134,6 +142,8 @@ pub enum Outcome {
     Area(Result<usize, &'static str>),
     /// The file it saved to, or why not.
     Saved(Result<PathBuf, String>),
+    /// A collision Edit / Save / Discard: what Python's toast says.
+    Collision(crate::collision_edit::Note),
 }
 
 fn err(e: EditorError) -> String {
@@ -238,6 +248,11 @@ impl Editor {
                 Ok(made) => Outcome::Made(made),
                 Err(e) => Outcome::Placed(Err(err(e))),
             },
+            C::CollisionEdit { thing, pieces } => Outcome::Collision(self.collision_edit(*thing, pieces)),
+            C::CollisionSave { thing, root, rel, model_name } => {
+                Outcome::Collision(self.collision_save(*thing, root, rel, model_name))
+            }
+            C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {

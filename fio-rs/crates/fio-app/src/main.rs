@@ -25,6 +25,7 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod bench_suite;
+mod collision_ui;
 mod console_cmds;
 mod console_io;
 #[cfg(test)]
@@ -166,6 +167,9 @@ pub(crate) struct App {
     targets: fio_app::props::Targets,
     /// Editor commands applied so far (what the targets index keys on).
     edits_applied: u64,
+    /// Models' collision: the Collision rows and the overlay
+    /// (`collision_ui.rs`).
+    pub(crate) collision: collision_ui::CollisionState,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -455,6 +459,9 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        // The collision overlay: the selected models' (Show) and the
+        // console's, built again only when something it draws changed.
+        self.sync_collision_overlay();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
@@ -1016,6 +1023,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
+        collision: Default::default(),
     }
 }
 
@@ -1027,6 +1035,7 @@ fn main() {
     let mut play = false;
     let mut screenshot = None;
     let mut select_brush: Option<usize> = None;
+    let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
     let mut bench_size = (1280u32, 720u32);
@@ -1049,6 +1058,7 @@ fn main() {
             "--frames" => max_frames = Some(num(args.next(), "--frames") as u32),
             "--ticks" => ticks = Some(num(args.next(), "--ticks")),
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
+            "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
             "--screenshot" => {
                 screenshot = Some(PathBuf::from(
@@ -1134,6 +1144,12 @@ fn main() {
             ed.set_selection([fio_world::ObjectRef::Brush(h)]);
         }
     }
+    if let Some(row) = select_thing {
+        if row < ed.world.things.len() {
+            let h = ed.world.things.handle(row);
+            ed.set_selection([fio_world::ObjectRef::Thing(h)]);
+        }
+    }
     let (cam, fly_speed) = start_camera(&ed, &scene);
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
@@ -1215,6 +1231,7 @@ fn main() {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
+        collision: Default::default(),
     };
     app.load_view_filters();
     if play {

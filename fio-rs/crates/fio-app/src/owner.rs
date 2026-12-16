@@ -168,6 +168,10 @@ impl App {
                     }
                     Err(e) => format!("Save failed: {e}"),
                 }),
+                (C::CollisionEdit { .. } | C::CollisionSave { .. } | C::CollisionDiscard { .. }, O::Collision(note)) => {
+                    self.collision_note(matches!(c, C::CollisionSave { .. }), note);
+                    None
+                }
                 _ => None,
             };
             if let Some(s) = status {

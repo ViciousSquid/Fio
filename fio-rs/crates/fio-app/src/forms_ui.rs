@@ -63,6 +63,11 @@ pub(crate) struct FormState {
     /// Keys written on this object alone, not through
     /// `update_object_prop` (Explodes' settings, Collision Size).
     pub own: Vec<&'static str>,
+    /// What the Collision rows show (`_refresh_collision_status`), set by
+    /// the page each frame.
+    pub collision: fio_app::collision::Rows,
+    /// What a Collision row asked for (Show, Edit, Save, Discard).
+    pub collision_action: Option<fio_app::collision::Action>,
 }
 
 /// One drawable row, or a group, after `When` / `Enabled` are resolved.
@@ -1136,6 +1141,41 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             if combo_tip(ui, "prop-collision", 130.0, &mut idx, &labels, enabled, t) && labels[idx] != current {
                 forms::set_prop_collision(b, labels[idx]);
             }
+        }
+        Field::CollisionShow => {
+            ui.label("");
+            let on = st.collision.show;
+            if check(ui, "Show", on, enabled).on_hover_text(fio_app::collision::SHOW_TIP).clicked() && enabled {
+                st.collision.show = !on;
+                st.collision_action = Some(fio_app::collision::Action::Show(!on));
+            }
+        }
+        Field::CollisionStatus => {
+            ui.label("");
+            // `_Style.TARGETED`: bold green on dark green, a green border.
+            let text = egui::RichText::new(&st.collision.status).strong().color(egui::Color32::from_rgb(0x00, 0xFF, 0x00));
+            egui::Frame::NONE
+                .fill(egui::Color32::from_rgb(0x1a, 0x3d, 0x1a))
+                .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(0x00, 0xAA, 0x00)))
+                .inner_margin(2.0)
+                .show(ui, |ui| {
+                    ui.set_max_width(260.0);
+                    ui.add(egui::Label::new(text).wrap());
+                });
+        }
+        Field::CollisionButtons => {
+            use fio_app::collision::{Action, BUTTON_TIPS};
+            ui.label("");
+            let buttons = st.collision.buttons();
+            ui.horizontal(|ui| {
+                for (((text, on), tip_text), action) in
+                    buttons.into_iter().zip(BUTTON_TIPS).zip([Action::Edit, Action::Save, Action::Discard])
+                {
+                    if ui.add_enabled(enabled && on, egui::Button::new(text)).on_hover_text(tip_text).clicked() {
+                        st.collision_action = Some(action);
+                    }
+                }
+            });
         }
         Field::Collect(c) => collect_row(ui, c, enabled, b, st),
         Field::Explodes => {

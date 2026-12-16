@@ -102,6 +102,7 @@ impl App {
             "portal_enable" => self.cmd_portal_active(a, true),
             "portal_disable" => self.cmd_portal_active(a, false),
             "portal_delete" => self.cmd_portal_delete(a),
+            "showcollision" | "collisionvis" | "collision" | "collisions" => self.cmd_show_collision(a),
             "noclip" => self.cmd_noclip(),
             "physics" => self.cmd_physics(a),
             "saves" | "listsaves" => self.cmd_list_saves(),

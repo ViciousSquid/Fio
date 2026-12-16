@@ -12,6 +12,7 @@
 
 pub mod area;
 pub mod bounds;
+pub mod collision_edit;
 pub mod command;
 pub mod delta;
 pub mod editor;

@@ -1291,6 +1291,34 @@ commands (`editor/console_commands.py`), slice 1.
     r_presentation, r_nativekiosk (each needs a subsystem the port lacks);
   - status-bar messages are not mirrored into the console.
 
+## Collision view and editing (`fio-editor::collision_edit`, `fio-app/src/collision*.rs`) — 2026-12-16
+
+A Prop's (and prop_physics') Collision rows: Show (`[Display] show_model_collision`,
+saved, views redrawn), the status line, Edit / Select Pieces, Save, Discard with
+Python's tips and enabled states. Edit turns the model's collision into
+`collision_of` piece brushes (one undo step; the Prop gets an id, `simple`, and
+collision on); they are ordinary brushes: move them, Size them in the panel,
+Clone (Shift+Space) to add a piece, Delete to remove one; Save writes
+`<model>.collision.json` beside the model and takes the pieces out (one step);
+Discard takes them out. A selected piece's page has Python's clip section
+(`_add_solid_tool_section`: the clip line, Blocks filter, and whose piece it
+is with Save / Discard / Select Model). With Show on, the selected Props'
+collision is drawn in 2D and 3D (green Simplified outlines, yellow AABB, cyan
+Mesh; `passes/collision.rs`, 2 px instanced lines at the overlay stage);
+`showcollision [on|off|mesh|aabb|all|toggle]` draws every Prop's. A Prop's
+records and lines are built again only when its revision or position moved;
+model meshes and simplified collision are cached by file stamp.
+Evidence: `fio-editor/tests/collision_edit.rs` (7, incl. Python fixture
+`diff/fixtures/collision_edit`: piece brushes to 1e-9, saved file byte-exact on
+`drum_turned`, equal up to signed zeros on `catwalk_tilted`; clone / delete /
+resize of pieces then Save), unit tests in `collision.rs` and
+`model_collision.rs`; checked in the app under Xvfb (conference_room's table:
+Show in AABB and Simplified, 2D and 3D; Edit made 9 pieces; one nudged and
+cloned; Save wrote 10 pieces, which Python's `collision_file.load_pieces` reads). Gaps: no 2D resize handles or vertex tools in the
+port yet (reshape by Size / move); Play builds no static collision for plain
+Props yet (`collision_edit::edited_props` is ready for it); a failed Edit
+leaves the Prop untouched where Python keeps its new id/shape.
+
 ## The World's owner in Edit: the editor acts by commands — 2026-12-15
 
 * `fio_editor::Command` is every edit the app makes: selection, 2D press /
