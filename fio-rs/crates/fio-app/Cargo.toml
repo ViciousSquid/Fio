@@ -24,6 +24,9 @@ fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }
 fio-sim = { path = "../fio-sim" }
+# Play's sounds: the simulation's requests decoded, mixed against the camera
+# and played on the audio device (`sound.rs`).
+fio-audio = { path = "../fio-audio" }
 fio-logic = { path = "../fio-logic" }
 fio-par = { path = "../fio-par" }
 fio-json.workspace = true
