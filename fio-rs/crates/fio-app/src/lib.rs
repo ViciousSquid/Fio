@@ -17,6 +17,7 @@ pub mod filters;
 pub mod brush_groups;
 pub mod hd;
 pub mod hd_material;
+pub mod hd_noise;
 pub mod lightgrid;
 pub mod textures;
 pub mod mapview;
