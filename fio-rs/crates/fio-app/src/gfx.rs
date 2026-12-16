@@ -2498,6 +2498,11 @@ impl Gfx {
                         // The chunks the culling pass kept, in pool order.
                         pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
                     }
+                    // The passes' own opaque surfaces (models), with their
+                    // data too, so the resolve reflects them.
+                    for p in &self.passes {
+                        p.draw_surfaces(&mut pass, &view);
+                    }
                 }
                 let resolved = self.draw_stages(enc, slot, &view, &plan, None, Some((x, frame)), &mut work);
                 work.passes += 1;

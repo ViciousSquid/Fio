@@ -2215,3 +2215,25 @@ fired by name as `ent_fire`); `fio-diff/tests/groups.rs` matches all three bit f
 ticks and checks the world after Stop is the authored one (fails at tick 1 / 65 without groups).
 New test map `diff/maps/brush_groups.json`. Not ported: `CarriedModels` (a grouped solid model's
 collision stays where it was built), `_group_home` for saved games.
+
+## Advanced vs Python HD_High brightness (lane R6, 2026-12-16)
+
+The owner saw Rust Advanced much darker than Rust Classic in Lift_1970s_Test. Measured against the
+oracle (Python editor under Xvfb, `diff/python/capture_hd_materials.py --renderer HD_High|Classic`,
+960x540, the same `--cam`), mean luma / std dev, Python HD_High vs Rust Advanced:
+Lift inside (0,76,-64 yaw 90) 42.3/38.6 vs 41.4/37.2; inside facing back (yaw -90) 33.8/31.4 vs
+33.7/31.2; outside (0,90,150 yaw -90) 49.2/27.2 vs 49.3/27.4; Elevator_Test (40,60,-170 yaw 90)
+20.6/18.6 vs 19.4/18.5, (0,100,300 yaw -90 pitch -10) 35.1/39.1 vs 33.9/36.7. Percentiles match to
+a level or two. Python's own HD_High is that much darker than its Classic (lift 42 vs 69), so in
+closed rooms nothing in the lighting model was wrong and no ambient, exposure or gain was changed.
+Where Rust is darker than Python, it is the missing sky light: Python's editor shows the default
+panorama (`assets/backgrounds/city_day_panorama.webp`, sky mode `panorama` even for maps with no sky
+of their own), so a room with windows gets sky light through the skylight volume, a panorama
+environment map and an exposure eased by openness. conference_room (windows): 76.9 vs 75.0 and 68.4
+vs 60.6; its black leather and lacquer models 2x darker in Rust. That is the rest of lane R6.
+* Fixed (a real difference): Advanced's models now draw their opaque groups in the world's own pass
+  with the surfaces' data (normal, sky light, roughness) and, when smooth (roughness < 0.5), alpha =
+  their reflectance, as Python's surface programs do, so the resolve reflects them; before, a smooth
+  model took neither the environment term nor a reflection. New `ScenePass::draw_surfaces` (default
+  nothing), called in gfx.rs's "hd opaque" pass; their clear groups stay at `Stage::Opaque`.
+  Classic pixel-identical; Advanced changes only on smooth models.
