@@ -73,6 +73,11 @@ jobs:
             [ -z "$file" ] || rustfmt --edition 2021 --check --config skip_children=true "$file"
           done <<< "$files"
 
+      - name: Install the audio headers (cpal needs ALSA)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
       - name: Compile every crate, target and test target
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
