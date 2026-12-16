@@ -18,6 +18,25 @@ drums), `soma_api`, `rigid_step`; trace parity unchanged. Owner rule: drums
 meet bodies as cylinders (and balls as spheres), never as mesh. Known gaps:
 `is_physics` brush bodies, one ulp of SVML `arccos`/`sin` in a held spin.
 
+**Soma at the portals, events, streaming, console (2026-12-15):** bodies
+whose leading face crosses an open aperture go through once per Soma step
+(`fio-sim/src/portals/bodies.rs`, `_update_bodies` in Python's order:
+broad phase, crossings, safe exit, turn, `teleport_body` with `_placed`,
+`_recover_rows` and `_publish` as Python's, `gravity_moved`), bodies in the
+player's way at an exit are pushed out of it; Soma's events are recorded
+only while a Play host listens (`PlaySession::plugin_events`) and
+`physics.*`, `physics.crossed_cell`, `portal_body_transit` go out in
+Python's order -- exact on fixture `soma_portal` (4 maps: drop, loop, roll,
+push; the push scene is compared to tick 62, after which the player meets
+the drum, the player-vs-bodies lane). Streaming re-files the crossed bodies
+at once (`Streaming::refile_things`). Console `phys_*` (`fio-sim::phys_console`);
+`pick`'s physics side (`fio-sim::pick`); a teleport trigger's and a
+cutscene track's moved things synced into Soma (`sync_entity_position`,
+`wake=True`); the savegame overlay's physics call
+(`PlaySession::restore_saved_placements`). Not yet: a held body carried
+through a portal with the player, a plugin host draining the stream, the
+app's `pick` command, `phys_mode`.
+
 | Crate | State | Evidence |
 |---|---|---|
 | `fio-json` | done | 13 tests; corpus: all 38 shipped maps (20 MB) parse and re-serialise byte-identically |
@@ -83,11 +102,12 @@ meet bodies as cylinders (and balls as spheres), never as mesh. Known gaps:
   ported (`fio_physics::gravity_frame`, tested) but transit does not call it
   yet, nor `take_player` / the frame carried through; the yaw/pitch mapping is used for every pair (exact whenever
   both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
-  records a transit where it was not). Physics bodies, held objects and
-  projectiles do not transit yet (Soma is not ported; `transit_projectile`
-  exists but nothing calls it), `PortalSight` is not built for the monster
-  AI, and I/O outputs / monster noise / exit push / transit sound are only
-  queued as `PortalEvent`s (nothing drains them yet).
+  records a transit where it was not). Physics bodies go through (see
+  "Soma at the portals" above); held objects and projectiles do not
+  (`transit_projectile` exists but nothing calls it), `PortalSight` is not
+  built for the monster AI, and I/O outputs / monster noise / the monsters'
+  exit push / transit sound are only queued as `PortalEvent`s (nothing
+  drains them yet; the bodies' exit push is applied).
 * `normalize_portal_groups` runs at Play start rather than at map load
   (idempotent; a map whose pair disagrees is therefore not normalised while
   only edited).

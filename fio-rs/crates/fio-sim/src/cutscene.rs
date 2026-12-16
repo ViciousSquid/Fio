@@ -416,6 +416,10 @@ pub struct CutsceneRuntime {
     serial: u64,
     /// Queued HUD messages `(line, text)` for the presentation layer.
     messages: Vec<(String, String)>,
+    /// The actors an actor track moved this update, for the physics world
+    /// (`physics_world.sync_entity_position(actor, wake=True)`): the
+    /// session hands them over when the update is done.
+    pub moved_actors: Vec<Handle>,
 }
 
 fn thing_props(world: &World, h: Handle) -> Option<&Map> {
@@ -1037,6 +1041,7 @@ impl CutsceneRuntime {
                     .set_thing_pos(cx.world, thing, DVec3::from_array(pos), true);
             }
             set_actor_yaw(cx, thing, yaw);
+            self.moved_actors.push(thing);
         }
         while let Some((_, line, body)) = json
             .messages

@@ -27,11 +27,15 @@
 //! physics are kept in one reused buffer; a tick in which nothing changed
 //! allocates nothing and reads no property by name.
 //!
+//! * after the player's transit, [`Portals::update_bodies`] (`bodies.rs`)
+//!   takes the physics bodies whose leading face crossed an open aperture
+//!   through, once per Soma step; the session pushes the bodies in the
+//!   player's way at an exit out of it (`PortalEvent::ExitPush`).
+//!
 //! # Not ported (other lanes / deferred) -- reported through [`PortalEvent`]
 //!
-//! * physics bodies' transit (`_update_bodies`, `_transit_body`,
-//!   `take_held_through`, `_carry_held_through`, `_push_from_exit`'s body
-//!   impulse): Soma is not ported;
+//! * a held body carried through with the player (`take_held_through`,
+//!   `_carry_held_through`, `held_box`, `fits_aperture`);
 //! * `PortalSight` for the monster AI ([`Portals::open_pairs`] gives it the
 //!   pairs);
 //! * I/O outputs, monster noise, the exit push of monsters and the transit
@@ -51,6 +55,12 @@ use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
 
 use crate::writes::WriteLog;
+
+mod bodies;
+pub use bodies::{
+    portal_turn, qmul, quat_from_matrix, BodyCandidate, BodyState, BodyTransit, BodyWorld, BODY_EDGE_TOLERANCE,
+    BODY_EXIT_CLEARANCE, BODY_FACE_TOLERANCE, BODY_NEAR, EXIT_PUSH_BODY_SPEED,
+};
 
 /// `_PORTAL_PLAYER_EXIT_EPSILON`.
 pub const PLAYER_EXIT_EPSILON: f64 = 0.05;
@@ -424,11 +434,14 @@ pub enum PortalEvent {
     Noise { at: P3, loudness: f64 },
     /// `_push_from_exit`: monsters in the hull's way at the exit are pushed
     /// by `push` (the monster code finds them in `lo..hi`).
+    /// `normal` is the exit portal's (the bodies there are pushed along
+    /// it by the session, at once).
     ExitPush {
         portal: Handle,
         lo: P3,
         hi: P3,
         push: P3,
+        normal: P3,
     },
     /// `_play_transit_sound` at both ends.
     Sound {
@@ -507,6 +520,17 @@ pub struct Portals {
     /// A pair that turns the view over was crossed with the yaw/pitch
     /// mapping (`carry_view_through` is not ported).
     pub view_roll_skipped: bool,
+    /// `_body_sides` (per open portal row, what it saw of the bodies near
+    /// it on the last Soma step) and `_body_step`; buffers reused by
+    /// [`Portals::update_bodies`].
+    body_sides: Vec<(u32, bodies::Sides)>,
+    body_sides_next: Vec<(u32, bodies::Sides)>,
+    sides_pool: Vec<bodies::Sides>,
+    body_step: Option<u64>,
+    body_pairs: Vec<(usize, usize)>,
+    body_cands: Vec<BodyCandidate>,
+    body_crossed: Vec<(usize, f64)>,
+    body_moved: Vec<Handle>,
 }
 
 impl Portals {
@@ -614,6 +638,8 @@ impl Portals {
             .retain(|c| rows.iter().any(|r| r.handle == c.portal));
         self.auto_open = self.auto_open_groups(world);
         self.epoch = Some(world.epoch);
+        self.body_sides.clear();
+        self.body_step = None;
     }
 
     /// `_auto_open_groups()`.
@@ -802,6 +828,24 @@ impl Portals {
         }
     }
 
+    /// How many events are queued (a mark for [`Portals::exit_pushes_since`]).
+    pub fn events_len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// `(lo, hi, exit normal)` of each exit push queued after `mark`.
+    pub fn exit_pushes_since(&self, mark: usize) -> Vec<(P3, P3, P3)> {
+        self.events
+            .get(mark..)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|e| match e {
+                PortalEvent::ExitPush { lo, hi, normal, .. } => Some((*lo, *hi, *normal)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The events queued since the last call, oldest first.
     pub fn drain_events(&mut self) -> std::vec::Drain<'_, PortalEvent> {
         self.events.drain(..)
@@ -941,13 +985,13 @@ impl Portals {
         scene: &Scene<'_>,
         meshes: Option<&MeshWorld>,
         delta: f64,
-    ) {
+    ) -> bool {
         if self.rows.is_empty() && self.epoch == Some(world.epoch) {
-            return;
+            return false;
         }
         self.refresh(world);
         if self.rows.is_empty() {
-            return;
+            return false;
         }
         if !self.auto_open.is_empty() {
             self.update_auto_open([
@@ -998,6 +1042,13 @@ impl Portals {
             player.pos.y as f64,
             player.pos.z as f64,
         ]);
+        true
+    }
+
+    /// The end of `update(delta)`, after the bodies (`_update_bodies`,
+    /// which reads the frames the carried portals stood in last tick): the
+    /// carried portals' frames kept for the next tick.
+    pub fn end_update(&mut self) {
         for c in &self.carried {
             if let Some(r) = self.rows.iter_mut().find(|r| r.handle == c.portal) {
                 r.frame = Some((r.pos, r.basis));
@@ -1092,10 +1143,13 @@ impl Portals {
             meshes,
             frame: None,
         };
+        self.safe_exit_by(b, mapped, half, |lo, hi| Player::box_fits(scene, &ex, lo, hi), "Player")
+    }
+
+    /// `_safe_exit` with the fit test given (`_box_fits(lo, hi, holes)`).
+    fn safe_exit_by(&self, b: usize, mapped: P3, half: &P3, box_fits: impl Fn(P3, P3) -> bool, what: &str) -> P3 {
         let fits = |c: P3| {
-            Player::box_fits(
-                scene,
-                &ex,
+            box_fits(
                 [c[0] - half[0], c[1] - half[1], c[2] - half[2]],
                 [c[0] + half[0], c[1] + half[1], c[2] + half[2]],
             )
@@ -1120,7 +1174,7 @@ impl Portals {
                 }
             }
         }
-        eprintln!("[Portal] WARNING: Player does not fit at the exit of '{:?}'; left where the transit put it ({:.0}, {:.0}, {:.0})", r.handle, mapped[0], mapped[1], mapped[2]);
+        eprintln!("[Portal] WARNING: {what} does not fit at the exit of '{:?}'; left where the transit put it ({:.0}, {:.0}, {:.0})", r.handle, mapped[0], mapped[1], mapped[2]);
         mapped
     }
 
@@ -1218,6 +1272,7 @@ impl Portals {
             lo,
             hi,
             push,
+            normal: bn,
         });
         self.events.push(PortalEvent::Noise {
             at: pa.pos,

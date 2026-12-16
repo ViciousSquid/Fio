@@ -240,6 +240,14 @@ pub struct PlaySession {
     pub props: crate::props::PropPhysics,
     /// Scratch: the bodies that crossed a cell on the last step.
     crossed: Vec<fio_world::Handle>,
+    /// The engine's plugin event stream (`_plugin_emit`) for the events
+    /// Soma and the portals raise: a Play host listens and drains it.
+    pub plugin_events: crate::plugin_events::PluginEvents,
+    /// Scratch: Soma's drained events, the bodies through portals, rows.
+    soma_events: Vec<fio_physics::soma::after::Event>,
+    body_transits: Vec<crate::portals::BodyTransit>,
+    body_rows: Vec<usize>,
+    portal_rows: Vec<fio_physics::soma::query::PortalCandidate>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`).
@@ -387,6 +395,11 @@ impl PlaySession {
             cutscene: Default::default(),
             props: Default::default(),
             crossed: Vec::new(),
+            plugin_events: Default::default(),
+            soma_events: Vec::new(),
+            body_transits: Vec::new(),
+            body_rows: Vec::new(),
+            portal_rows: Vec::new(),
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
             portals: crate::portals::Portals::default(),
@@ -533,7 +546,8 @@ impl PlaySession {
     }
 
     /// `portal_runtime.update(delta)`.
-    fn portals_phase(&mut self, world: &World) {
+    fn portals_phase(&mut self, world: &mut World) {
+        let exit_pushes = self.portals.events_len();
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -548,8 +562,45 @@ impl PlaySession {
         if std::mem::take(&mut self.gameplay.state.portal_relink) {
             self.portals.rebuild_links(world);
         }
-        self.portals
-            .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT);
+        if !self
+            .portals
+            .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT)
+        {
+            return;
+        }
+        // `_push_from_exit`: the bodies in the player's way at the exit.
+        let mut rows = std::mem::take(&mut self.body_rows);
+        for (lo, hi, normal) in self.portals.exit_pushes_since(exit_pushes) {
+            crate::body_transit::push_bodies_from_exit(&mut self.props, lo, hi, normal, &mut rows);
+        }
+        self.body_rows = rows;
+        // `_update_bodies(delta, pairs)`, then the carried portals' frames.
+        let mut transits = std::mem::take(&mut self.body_transits);
+        {
+            let mut bodies = crate::body_transit::SessionBodies {
+                world,
+                log: &mut self.write_log,
+                props: &mut self.props,
+                grid: &self.grid,
+                movers: &self.movers,
+                doors: &self.doors,
+                runtime: &self.gameplay.state.movers,
+                solver: &self.solver,
+                meshes: &self.meshes,
+                rows: std::mem::take(&mut self.portal_rows),
+            };
+            self.portals.update_bodies(&mut bodies, TICK_DT, &mut transits);
+            self.portal_rows = bodies.rows;
+        }
+        self.portals.end_update();
+        for t in &transits {
+            self.plugin_events.emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
+                entity: t.entity,
+                portal_from: t.from,
+                portal_to: t.to,
+            });
+        }
+        self.body_transits = transits;
     }
 
     /// The player's input and movement (`update_primary`); `head` also runs
@@ -692,6 +743,10 @@ impl PlaySession {
             };
             self.cutscene.update(&mut cx, &mut io, TICK_DT);
         }
+        // The actors a track moved: their bodies take where they are now.
+        for h in self.cutscene.moved_actors.drain(..) {
+            self.props.sync_entity_position(world, h, true);
+        }
         // The cinematic, then the player's death, then the level-complete
         // screen, freeze the player.
         if self.cutscene.active() || self.monsters.combat.dead || !free {
@@ -736,22 +791,44 @@ impl PlaySession {
         self.gameplay.state.things_touched = false;
         let _span = fio_prof::Scope::new("physics");
         let field = Some(&self.gameplay.state.gravity);
+        // Events are recorded only while a plugin is subscribed to one.
+        let wanted = self.plugin_events.physics_wanted();
+        self.props.soma.events_wanted = wanted;
         self.props.step(world, &mut self.write_log, &self.grid, field, Some(&mut self.player), TICK_DT);
         drop(_span);
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
             self.monsters.combat.apply_player_damage(fio_physics::rules::CRUSH_DAMAGE as f64);
         }
+        if wanted {
+            self.emit_physics_events();
+        }
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
-        // bodies that crossed a cell back into line.
+        // bodies that crossed a cell back into line, and the crossed-cell
+        // event goes out (Big World re-files the same bodies).
         let mut crossed = std::mem::take(&mut self.crossed);
         self.props.changed_cell(&mut crossed);
         if !crossed.is_empty() {
             self.pickups.refile(world, &crossed);
+            if self.plugin_events.wants(crate::plugin_events::CROSSED_CELL_EVENT) {
+                self.plugin_events
+                    .emit(crate::plugin_events::PluginEvent::CrossedCell { entities: crossed.clone() });
+            }
+            if let Some(streaming) = self.streaming.as_mut() {
+                let at = self.player.pos;
+                let at = [at.x as f64, at.y as f64, at.z as f64];
+                if streaming.refile_things(world, &mut self.write_log, &crossed, at) {
+                    self.grid.sync(world, &self.gameplay.state.movers, &self.solver);
+                }
+            }
         }
         self.crossed = crossed;
         let _span = fio_prof::Scope::new("triggers");
         self.gameplay.triggers(parts!(self, world), use_key);
+        // A thing a trigger teleported: its body takes where it is now.
+        for h in self.gameplay.state.bodies_moved.drain(..) {
+            self.props.sync_entity_position(world, h, true);
+        }
         drop(_span);
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
@@ -822,6 +899,31 @@ impl PlaySession {
             .noise
             .prune(crate::combat::NOISE_KEPT_SECONDS, now);
         self.arms.update_projectiles(&mut cx, TICK_DT);
+    }
+
+    /// `for kind, entity, data in physics_world.drain_events():
+    /// _plugin_emit('physics.' + kind, entity=entity, **data)`.
+    fn emit_physics_events(&mut self) {
+        use crate::plugin_events::PluginEvent as P;
+        use fio_physics::soma::after::Event as E;
+        let mut events = std::mem::take(&mut self.soma_events);
+        self.props.soma.drain_events(&mut events);
+        let things = &self.props.things;
+        for e in &events {
+            self.plugin_events.emit(match *e {
+                E::Rest { row } => P::Rest { entity: things[row] },
+                E::Landed { row, speed } => P::Landed { entity: things[row], speed },
+                E::Toppled { row, axis, sign } => P::Toppled { entity: things[row], axis, sign },
+                E::Contact { row, other, axis, speed, normal } => P::Contact {
+                    entity: things[row],
+                    other: other.map(|o| things[o]),
+                    axis,
+                    speed,
+                    normal,
+                },
+            });
+        }
+        self.soma_events = events;
     }
 
     /// Deliver an entity input now (`io_manager._execute_input`): the

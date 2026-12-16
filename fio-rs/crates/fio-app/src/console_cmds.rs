@@ -104,6 +104,8 @@ impl App {
             "portal_delete" => self.cmd_portal_delete(a),
             "noclip" => self.cmd_noclip(),
             "physics" => self.cmd_physics(a),
+            "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
+            | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
             "saves" | "listsaves" => self.cmd_list_saves(),
             "r_viewdistance" | "r_culldistance" | "r_cullfogdist" | "r_cullfogdistance" | "viewdistance"
             | "culldistance" | "cullfogdist" | "cullfogdistance" | "farplane" => self.cmd_view_distance(a),
@@ -141,6 +143,22 @@ impl App {
         let queued = std::mem::take(&mut s.gameplay.state.console_commands);
         for line in queued {
             self.console_command(&line, true);
+        }
+    }
+
+    /// `cmd_phys_*` (`phys` is `phys_info`): Soma's controls in Play.
+    fn cmd_phys(&mut self, cmd: &str, a: &str) {
+        let name = if cmd == "phys" { "phys_info" } else { cmd };
+        if !self.require_play(name) {
+            return;
+        }
+        let Some(s) = self.session.as_mut() else { return };
+        let Some(reply) = fio_sim::phys_console::run(&mut s.props.soma, cmd, a) else { return };
+        if let Some(toast) = reply.toast {
+            self.ui.status = toast;
+        }
+        for (category, line) in reply.lines {
+            self.log(category, line);
         }
     }
 

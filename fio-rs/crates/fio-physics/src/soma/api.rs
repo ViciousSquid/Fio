@@ -20,7 +20,8 @@
 //!
 //! Not ported here (they belong to the step and the player): `_placed`
 //! (the interpolation's previous pose), `_recover_rows` (bodies that may
-//! be inside another), `_publish` (the player's colliders), gravity
+//! be inside another), `_publish` (the player's colliders) -- save in
+//! `teleport_body`, which does all three as Python's does -- gravity
 //! volumes' `_gravity_known` (`wake_all`, `_unstow`). A body's own gravity
 //! is asked through `own_up`; the restricted wake of floating bodies takes
 //! the world's way only, as `wake_floating_near_bodies` does.
@@ -260,13 +261,20 @@ impl Soma {
         }
         let t = gemv3(&rigid::qmat(q), self.offset[row]);
         self.origin[row] = [centre[0] - t[0], centre[1] - t[1], centre[2] - t[2]];
+        // Drawn where it is now, not on its way there.
+        self.placed(row);
         self.grounded[row] = false;
         self.support[row] = -1;
         self.quiet[row] = false;
         self.rows.awake[row] = true;
         self.rows.still[row] = 0.0;
         self.forget_boxes();
+        // `_recover_rows.add(index)`: it may have come out inside another.
+        if !self.recover_all && row < self.recover.len() {
+            self.recover[row] = true;
+        }
         self.sync(&[row], intact, writes);
+        self.publish(&[row]);
         true
     }
 

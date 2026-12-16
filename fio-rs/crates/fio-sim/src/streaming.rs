@@ -612,6 +612,64 @@ impl Cells {
         Some(cell_of_point(px, pz, self.cell_size)) != self.last_player_cell
     }
 
+    /// `_refile(uuid, thing, delta, px, pz, r2)`: one resident point
+    /// thing's filing moved to the cell it now stands in.
+    fn refile(&mut self, world: &World, slot: u32, px: f64, pz: f64, r2: f64, delta: &mut Delta) {
+        let cs = self.cell_size;
+        let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
+            return;
+        };
+        let pos = world.things.pos[row];
+        let new_coord = cell_of_point(pos.x, pos.z, cs);
+        let old_id = self.thing_cell[slot as usize];
+        let old_coord = (old_id != NONE).then(|| self.coords[old_id as usize]);
+        if old_coord == Some(new_coord) {
+            return;
+        }
+        if old_id != NONE {
+            let list = &mut self.cell_things[old_id as usize];
+            if let Some(i) = list.iter().position(|&s| s == slot) {
+                list.remove(i);
+            }
+        }
+        let new_id = self.cell(new_coord);
+        self.cell_things[new_id as usize].push(slot);
+        self.thing_cell[slot as usize] = new_id;
+        delta.changed = true;
+        delta.things_refiled.push(slot);
+        // The destination's reference before the origin's is released, so
+        // a thing crossing between two active cells never blinks out.
+        if self.active.contains(&new_coord) {
+            let mut newly = Vec::new();
+            Self::ref_up(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut newly);
+        } else if cell_distance_sq(new_coord.0, new_coord.1, px, pz, cs) <= r2 {
+            self.activate_cell(new_coord, delta);
+            delta.entering_cells.push(new_coord);
+        }
+        if old_coord.is_some_and(|c| self.active.contains(&c)) {
+            Self::ref_down(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut delta.things_leaving);
+        }
+    }
+
+    /// `refile_things(things, player_pos)`: [`Cells::refile_moved_things`]
+    /// for a list somebody else drew up (the physics bodies that crossed a
+    /// cell on a step). Only resident point things this index filed are
+    /// looked at; anything else (a global, a light, a parked thing, one
+    /// not filed) is skipped. Costs what moved.
+    pub fn refile_things(&mut self, world: &World, things: &[Handle], px: f64, pz: f64, delta: &mut Delta) {
+        delta.clear();
+        let r2 = self.activation_radius * self.activation_radius;
+        for &h in things {
+            let slot = h.slot;
+            let filed = self.filing.get(slot as usize) == Some(&Filing::Point)
+                && self.thing_handle(slot) == Some(h)
+                && self.thing_ref[slot as usize] > 0;
+            if filed {
+                self.refile(world, slot, px, pz, r2, delta);
+            }
+        }
+    }
+
     /// `refile_moved_things(player_pos)`: resident things that have walked
     /// into a different cell are filed there (and parked or brought in with
     /// it); a resident light that moved is filed in the cells it now
@@ -623,47 +681,7 @@ impl Cells {
         // `list(self._active_thing_ids)`: a snapshot, as the walk changes it.
         let resident: Vec<u32> = self.active_things.clone();
         for slot in resident {
-            let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
-                continue;
-            };
-            let pos = world.things.pos[row];
-            let new_coord = cell_of_point(pos.x, pos.z, cs);
-            let old_id = self.thing_cell[slot as usize];
-            let old_coord = (old_id != NONE).then(|| self.coords[old_id as usize]);
-            if old_coord == Some(new_coord) {
-                continue;
-            }
-            if old_id != NONE {
-                let list = &mut self.cell_things[old_id as usize];
-                if let Some(i) = list.iter().position(|&s| s == slot) {
-                    list.remove(i);
-                }
-            }
-            let new_id = self.cell(new_coord);
-            self.cell_things[new_id as usize].push(slot);
-            self.thing_cell[slot as usize] = new_id;
-            delta.changed = true;
-            delta.things_refiled.push(slot);
-            if self.active.contains(&new_coord) {
-                let mut newly = Vec::new();
-                Self::ref_up(
-                    &[slot],
-                    &mut self.thing_ref,
-                    Some(&mut self.active_things),
-                    &mut newly,
-                );
-            } else if cell_distance_sq(new_coord.0, new_coord.1, px, pz, cs) <= r2 {
-                self.activate_cell(new_coord, delta);
-                delta.entering_cells.push(new_coord);
-            }
-            if old_coord.is_some_and(|c| self.active.contains(&c)) {
-                Self::ref_down(
-                    &[slot],
-                    &mut self.thing_ref,
-                    Some(&mut self.active_things),
-                    &mut delta.things_leaving,
-                );
-            }
+            self.refile(world, slot, px, pz, r2, delta);
         }
         let resident: Vec<u32> = self.active_lights.clone();
         for slot in resident {
@@ -1145,6 +1163,45 @@ impl Streaming {
         }
     }
 
+    /// `refile_things(things)` (the `physics.crossed_cell` handler): the
+    /// bodies that crossed a cell on the step just taken re-filed, parked
+    /// when they left the live region and given the tier of the resident
+    /// cell they rolled into. Returns whether any filing changed.
+    pub fn refile_things(&mut self, world: &mut World, log: &mut WriteLog, things: &[Handle], player: [f64; 3]) -> bool {
+        if things.is_empty() {
+            return false;
+        }
+        let (px, pz) = (player[0], player[2]);
+        let mut moved = std::mem::take(&mut self.moved);
+        self.cells.refile_things(world, things, px, pz, &mut moved);
+        let changed = moved.changed;
+        if changed {
+            self.apply(world, log, &moved);
+            if !moved.entering_cells.is_empty() {
+                // An empty cell in range was activated for it.
+                self.retier(world, log, px, pz);
+            }
+            self.place_refiled(world, log, &moved);
+        }
+        self.moved = moved;
+        changed
+    }
+
+    /// `_place_refiled(moved)`: a thing re-filed into a resident cell takes
+    /// that cell's tier.
+    fn place_refiled(&mut self, world: &mut World, log: &mut WriteLog, moved: &Delta) {
+        for i in 0..moved.things_refiled.len() {
+            let slot = moved.things_refiled[i];
+            if !self.cells.is_thing_active(slot) {
+                continue;
+            }
+            let id = self.cells.thing_cell[slot as usize];
+            if let Some(tier) = (id != NONE).then(|| self.tiers.cell_tier(id)).flatten() {
+                self.stamp(world, log, slot, tier);
+            }
+        }
+    }
+
     /// `tick()`: one compare until the player crosses a cell edge; then the
     /// resident things that walked into another cell are re-filed, the
     /// active set is recomputed and only what entered or left is touched.
@@ -1165,18 +1222,7 @@ impl Streaming {
             self.apply(world, log, &delta);
         }
         self.retier(world, log, px, pz);
-        // `_place_refiled(moved)`: a thing re-filed into a resident cell
-        // takes that cell's tier.
-        for i in 0..moved.things_refiled.len() {
-            let slot = moved.things_refiled[i];
-            if !self.cells.is_thing_active(slot) {
-                continue;
-            }
-            let id = self.cells.thing_cell[slot as usize];
-            if let Some(tier) = (id != NONE).then(|| self.tiers.cell_tier(id)).flatten() {
-                self.stamp(world, log, slot, tier);
-            }
-        }
+        self.place_refiled(world, log, &moved);
         let changed = delta.changed || moved.changed;
         self.delta = delta;
         self.moved = moved;
@@ -1431,6 +1477,37 @@ mod tests {
         assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(3)));
         assert_eq!(prop(&w, "m2", "hidden"), Some(&Value::Bool(false)));
         assert_eq!(prop(&w, "m2", SIM_TIER_KEY), Some(&Value::Int(0)));
+    }
+
+    /// `test_bigworld_soma_bodies.py`: the bodies a step reports as having
+    /// crossed a cell are re-filed at once, with no player crossing: one
+    /// that left the live region is parked, one that stays takes its new
+    /// cell's tier; what the index does not hold resident is skipped.
+    #[test]
+    fn bodies_that_crossed_a_cell_are_refiled_without_a_player_crossing() {
+        let mut w = world("bigworld");
+        let mut log = WriteLog::default();
+        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
+        let row = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).unwrap();
+        let (m0, m1, m5) = (row(&w, "m0"), row(&w, "m1"), row(&w, "m5"));
+        let (h0, h1, h5) = (w.things.handle(m0), w.things.handle(m1), w.things.handle(m5));
+        w.set_thing_pos(h0, fio_math::DVec3::new(4000.0, 0.0, 0.0));
+        w.set_thing_pos(h1, fio_math::DVec3::new(1100.0, 0.0, 10.0));
+        let before = s.cells.thing_cell.clone();
+        // Not crossed: nothing to do; the player stands where it stood.
+        assert!(!s.refile_things(&mut w, &mut log, &[], [100.0, 50.0, 0.0]));
+        assert!(s.refile_things(&mut w, &mut log, &[h0, h1, h5], [100.0, 50.0, 0.0]));
+        assert_eq!(prop(&w, "m0", "hidden"), Some(&Value::Bool(true)), "rolled out of the live region");
+        assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(3)));
+        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)));
+        assert_ne!(s.cells.thing_cell[h1.slot as usize], before[h1.slot as usize]);
+        let cell = s.cells.thing_cell[h1.slot as usize];
+        let tier = s.tiers.cell_tier(cell).unwrap();
+        assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(i64::from(tier))));
+        // m5 is parked, so not resident: skipped, filed where it was.
+        assert_eq!(s.cells.thing_cell[h5.slot as usize], before[h5.slot as usize]);
+        // Asked again with nothing moved since: no change.
+        assert!(!s.refile_things(&mut w, &mut log, &[h1], [100.0, 50.0, 0.0]));
     }
 
     #[test]

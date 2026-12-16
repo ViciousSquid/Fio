@@ -208,6 +208,9 @@ pub const ACCEPTED: &[&str] = &[
     "portal_delete",
     // Play, saves, view distance and fog (`console_view.rs`).
     "noclip", "physics", "saves", "listsaves",
+    // Soma's controls (`fio_sim::phys_console`).
+    "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
+    "phys_reset",
     "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",

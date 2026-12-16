@@ -1,0 +1,279 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -900.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "portal",
+   "pos": [
+    0,
+    120,
+    0
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "Floor",
+    "id": "00000000-0000-5000-9000-000053830706",
+    "portal_target": "Wall",
+    "width": 200,
+    "height": 200,
+    "rotation": [
+     0,
+     -90,
+     0
+    ],
+    "angle": 0,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "io_enabled": true,
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    700,
+    150,
+    300
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "Wall",
+    "id": "00000000-0000-5000-9000-000041891600",
+    "portal_target": "Floor",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     90,
+     0,
+     0
+    ],
+    "angle": 90,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "io_enabled": true,
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    10,
+    320,
+    -15
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Drum",
+    "id": "00000000-0000-5000-8000-000003230952",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     30,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -40,
+    520,
+    30
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Wide",
+    "id": "00000000-0000-5000-8000-000003112167",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     4.0,
+     1.0,
+     4.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    300,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Beside",
+    "id": "00000000-0000-5000-8000-000004656372",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  }
+ ]
+}

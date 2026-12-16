@@ -89,6 +89,9 @@ pub struct GameState {
     /// An input wrote a thing since the physics world last looked
     /// (`_refresh_flags`: a hidden or disabled body sleeps).
     pub things_touched: bool,
+    /// Things a trigger teleported, for the physics world
+    /// (`physics_world.sync_entity_position(activator, wake=True)`).
+    pub bodies_moved: Vec<Handle>,
     /// The reverse I/O index a LogicGate counts its expected inputs from
     /// (`io_system.target_index`), with the key it was built for: the
     /// connection revision, the object counts and the world epoch (Python
@@ -1015,6 +1018,7 @@ impl<'a> TriggerHost for Host<'a> {
                     n.pos[2] as f32 as f64,
                 );
                 self.writes.set_thing_pos(self.world, h, dest, false);
+                self.state.bodies_moved.push(h);
                 true
             }
         }
