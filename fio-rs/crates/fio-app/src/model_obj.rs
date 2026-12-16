@@ -159,7 +159,7 @@ fn tag_text(comment: &str) -> String {
 }
 
 /// `up_axis_tag(comment)`.
-fn up_axis_tag(comment: &str) -> Option<char> {
+pub fn up_axis_tag(comment: &str) -> Option<char> {
     let value = tag_text(comment).strip_prefix("fio:up=")?.chars().next()?;
     matches!(value, 'y' | 'z').then_some(value)
 }
@@ -191,7 +191,7 @@ fn scale_tag(comment: &str) -> Option<f64> {
 }
 
 /// `detect_up_axis(vertices, tag)`.
-fn detect_up_axis(vertices: &[[f64; 3]], tag: Option<char>) -> char {
+pub fn detect_up_axis(vertices: &[[f64; 3]], tag: Option<char>) -> char {
     if let Some(t) = tag {
         return t;
     }
@@ -629,6 +629,23 @@ pub fn build_mesh(
         out.push(g);
     }
     Mesh { vertices, groups: out, opaque_end }
+}
+
+/// `_faces.triangles()`: every face fanned into `(0, k, k + 1)`, in file
+/// order, as `(v, vt, vn)` corners (-1 where missing) and the face's
+/// material (an index into `material_names`). The Asset Browser's model
+/// thumbnails draw these.
+impl ObjData {
+    pub fn triangles(&self) -> Vec<([[i64; 3]; 3], u32)> {
+        let mut out = Vec::new();
+        for (k, &m) in self.face_material.iter().enumerate() {
+            let (first, end) = (self.starts[k], self.starts[k + 1]);
+            for j in 1..(end - first).saturating_sub(1) {
+                out.push(([self.corners[first], self.corners[first + j], self.corners[first + j + 1]], m));
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]

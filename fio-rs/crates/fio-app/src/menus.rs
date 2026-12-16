@@ -40,6 +40,10 @@ pub(super) enum A {
     ShowAllFilters,
     /// Select > Select Touching / Inside / Partial Tall / Complete Tall.
     Area(fio_editor::area::AreaSelect),
+    /// View > Asset Browser.
+    AssetBrowser,
+    /// View > Thumbnail Size (`THUMBNAIL_SIZES` index).
+    Thumb(u8),
     /// Not in the native editor yet.
     Todo,
 }
@@ -115,14 +119,14 @@ const SELECT: &[Item] = &[
     act("Select Complete Tall", "Ctrl+Shift+I", A::Area(AreaSelect::CompleteTall), TIP_COMPLETE),
 ];
 
-const THUMBNAILS: &[Item] = &[todo_check("Medium", ""), todo_check("Small", ""), todo_check("Smallest", "")];
+const THUMBNAILS: &[Item] = &[check("Medium", "", A::Thumb(0), ""), check("Small", "", A::Thumb(1), ""), check("Smallest", "", A::Thumb(2), "")];
 
 const VIEW: &[Item] = &[
     Item::Docks,
     Item::Sep,
     todo_check("HD preview", ""),
     Item::Sep,
-    todo_check("Asset Browser", ""),
+    check("Asset Browser", "", A::AssetBrowser, "Toggle Asset Browser"),
     Item::Sub("Thumbnail Size", THUMBNAILS),
     todo("Surface Inspector (T)", ""),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
@@ -388,6 +392,7 @@ impl App {
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
+            A::AssetBrowser | A::Thumb(_) => true,
             _ => !playing,
         }
     }
@@ -397,6 +402,8 @@ impl App {
             A::ObjectMode => true,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
+            A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
+            A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES.get(k as usize).is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
             _ => false,
         }
     }
@@ -476,6 +483,8 @@ impl App {
                 self.ui.view_filters.show_all();
             }
             A::Area(op) => self.area_select(op),
+            A::AssetBrowser => self.toggle_asset_browser(),
+            A::Thumb(k) => self.set_thumbnail_size(k as usize),
             A::Todo => {}
         }
     }

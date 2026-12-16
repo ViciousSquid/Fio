@@ -85,6 +85,83 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
     best
 }
 
+/// `_box_face`: the face of a plain box brush (`[cx, cy, cz, hx, hy, hz]`)
+/// a ray enters at distance `t`.
+pub fn box_face(o: DVec3, d: DVec3, t: f64, b: &[f64; 6]) -> &'static str {
+    let p = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t];
+    let local = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
+    let rel: Vec<f64> = (0..3).map(|i| if b[i + 3] != 0.0 { local[i].abs() / (2.0 * b[i + 3]) } else { 0.0 }).collect();
+    if rel[0] > rel[1] && rel[0] > rel[2] {
+        return if local[0] > 0.0 { "east" } else { "west" };
+    }
+    if rel[1] > rel[0] && rel[1] > rel[2] {
+        return if local[1] > 0.0 { "top" } else { "down" };
+    }
+    if local[2] > 0.0 {
+        "north"
+    } else {
+        "south"
+    }
+}
+
+/// `get_brush_face_at_coords`: `(brush, face key)` of the surface a ray
+/// first enters (a brush the ray starts inside is looked through), the
+/// nearest hit, a tie going to the earlier brush. Hidden brushes and those
+/// `skip` names (the view filters) are passed over. Curves are not picked
+/// (their one face is not ported).
+pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<(fio_world::Handle, String)> {
+    let mut best: Option<(f64, fio_world::Handle, String)> = None;
+    for (r, rec) in world.brushes.records.iter().enumerate() {
+        if rec.get("hidden").is_some_and(Value::truthy) || is_curve(rec) {
+            continue;
+        }
+        let h = world.brushes.handle(r);
+        if skip(ObjectRef::Brush(h)) {
+            continue;
+        }
+        let hit = if brush_has_geometry(rec) {
+            let Some(c) = get_convex(rec, &Solve) else { continue };
+            if !c.is_valid() {
+                continue;
+            }
+            ray_convex_face(&c, o, d, 1e-6, true).map(|(t, f)| (t, c.face(f).key()))
+        } else {
+            let b = world_box(rec, &Solve, None);
+            ray_box_entry(&b, o, d, 1e-6).map(|t| (t, box_face(o, d, t, &b).to_string()))
+        };
+        if let Some((t, key)) = hit {
+            if best.as_ref().is_none_or(|(bt, _, _)| t < *bt) {
+                best = Some((t, h, key));
+            }
+        }
+    }
+    best.map(|(_, h, k)| (h, k))
+}
+
+/// The corners of a brush's face `key` in the world (Face Mode's outline):
+/// a convex face's ring, a box side's four corners. Empty when it has none.
+pub fn face_outline(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
+    if brush_has_geometry(rec) {
+        let Some(c) = get_convex(rec, &Solve) else { return Vec::new() };
+        if !c.is_valid() {
+            return Vec::new();
+        }
+        return c.faces().find(|f| f.key() == key).map(|f| f.indices.iter().map(|&i| c.mesh.verts[i as usize]).collect()).unwrap_or_default();
+    }
+    let b = world_box(rec, &Solve, None);
+    let (lo, hi) = ([b[0] - b[3], b[1] - b[4], b[2] - b[5]], [b[0] + b[3], b[1] + b[4], b[2] + b[5]]);
+    let p = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
+    match key {
+        "east" => vec![p(hi[0], lo[1], lo[2]), p(hi[0], hi[1], lo[2]), p(hi[0], hi[1], hi[2]), p(hi[0], lo[1], hi[2])],
+        "west" => vec![p(lo[0], lo[1], lo[2]), p(lo[0], lo[1], hi[2]), p(lo[0], hi[1], hi[2]), p(lo[0], hi[1], lo[2])],
+        "top" => vec![p(lo[0], hi[1], lo[2]), p(lo[0], hi[1], hi[2]), p(hi[0], hi[1], hi[2]), p(hi[0], hi[1], lo[2])],
+        "down" => vec![p(lo[0], lo[1], lo[2]), p(hi[0], lo[1], lo[2]), p(hi[0], lo[1], hi[2]), p(lo[0], lo[1], hi[2])],
+        "north" => vec![p(lo[0], lo[1], hi[2]), p(hi[0], lo[1], hi[2]), p(hi[0], hi[1], hi[2]), p(lo[0], hi[1], hi[2])],
+        "south" => vec![p(lo[0], lo[1], lo[2]), p(lo[0], hi[1], lo[2]), p(hi[0], hi[1], lo[2]), p(hi[0], lo[1], lo[2])],
+        _ => Vec::new(),
+    }
+}
+
 /// A brush's derived world bounds `[lo, hi]`.
 pub fn brush_bounds(rec: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
     let b = world_bounds(rec, &Solve, None);

@@ -1,0 +1,1483 @@
+//! The Asset Browser dock (`editor/asset_browser.py`'s `AssetBrowser`,
+//! `AssetBrowserTab`, `MapsBrowserTab`, `editor/audio_list.py`), drawn from
+//! the GPU-free model in `fio_app::asset_browser`:
+//!
+//! * tabs Textures, Models, Maps, Audio; under them the action bar: the
+//!   folder panel's toggle, and per tab FACE / FIT / Inspector / Tint /
+//!   DECAL (Textures), "+" (Models), Sounds | Music and Give to Speaker
+//!   (Audio);
+//! * the folder panel (collapsed by default): home, the loose folders, one
+//!   entry a `.fiopak` pack with its folders;
+//! * the grid: Metro tiles, wide and tall textures over two slots, the name
+//!   over the foot, model tiles framed by type; only the tiles in view ask
+//!   for thumbnails (`fio_app::asset_loader`, off the UI thread), and the
+//!   layout is made again only when the folder, the width or a size
+//!   changes;
+//! * the Audio tab's list (path, length, play), the Maps tab's list.
+//!
+//! What it does to the map goes through `Command`s, one undo step each:
+//! a texture on a face (Face Mode's click, a face picked by a middle click
+//! then a texture clicked, or a tile dropped on a face), Fit, the brush
+//! colour (Tint), a model added ("+", a double click, or dropped on a view),
+//! a Speaker's sound. Dragging tiles onto the views is the native editor's
+//! own (Python has no drag and drop here).
+
+use super::*;
+use egui::{Align2, FontId, TextureHandle, TextureOptions};
+use fio_app::asset_browser::{self as ab, FolderNode, Grid, Item, Kind, Spec, TabKind};
+use fio_app::asset_index::AssetIndex;
+use fio_app::asset_loader::{Key, Loader, Made, What};
+use fio_app::docks::DockId;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// The action bar's height (`ACTION_BAR_HEIGHT`).
+const ACTION_BAR_H: f32 = 50.0;
+/// The tab bar's height.
+const TABS_H: f32 = 35.0;
+/// The folder panel's width (`splitter.setSizes([180, ...])`).
+const TREE_W: f32 = 180.0;
+const TREE_ROW_H: f32 = 22.0;
+const LIST_ROW_H: f32 = 24.0;
+/// The memory kept for thumbnails (`asset_thumbnails` 100 MB LRU).
+const THUMB_BYTES: usize = 100 << 20;
+
+fn rgb(c: [u8; 3]) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+const TILE_BG: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+const GRID_BG: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
+const BAR_BG: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+const BAR_LINE: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
+const TREE_BG: Color32 = Color32::from_rgb(0x25, 0x25, 0x25);
+const ROW_SEL: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
+const ROW_HOVER: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+const ORANGE: Color32 = Color32::from_rgb(0xF0, 0x80, 0x00);
+
+/// A thumbnail on the GPU.
+struct Thumb {
+    /// None: it could not be made.
+    tex: Option<TextureHandle>,
+    bytes: usize,
+    used: u64,
+}
+
+/// An animated GIF playing on its tile.
+struct Preview {
+    frames: Vec<(TextureHandle, f64)>,
+    start: std::time::Instant,
+    total: f64,
+}
+
+/// One asset tab's place and listing (`AssetBrowserTab`).
+struct Tab {
+    spec: Spec,
+    folder: String,
+    pack: Option<String>,
+    loose: bool,
+    items: Vec<Item>,
+    sizes: HashMap<String, (u32, u32)>,
+    /// The item rows by path (results find their items).
+    rows: HashMap<String, Vec<usize>>,
+    grid: Grid,
+    /// What the grid was laid out for: width, thumbnail, spans' version.
+    grid_key: (i32, i32, u64),
+    spans_version: u64,
+    generation: u64,
+    selected: Option<usize>,
+    tree: Option<Vec<FolderNode>>,
+    open: std::collections::HashSet<String>,
+    stale: bool,
+    scroll_top: bool,
+}
+
+impl Tab {
+    fn new(spec: Spec) -> Tab {
+        Tab {
+            folder: spec.root.clone(),
+            spec,
+            pack: None,
+            loose: false,
+            items: Vec::new(),
+            sizes: HashMap::new(),
+            rows: HashMap::new(),
+            grid: Grid::default(),
+            grid_key: (0, 0, u64::MAX),
+            spans_version: 0,
+            generation: 0,
+            selected: None,
+            tree: None,
+            open: Default::default(),
+            stale: true,
+            scroll_top: false,
+        }
+    }
+
+    fn selected_item(&self) -> Option<&Item> {
+        self.selected.and_then(|i| self.items.get(i))
+    }
+}
+
+/// A tile being dragged out of the grid.
+#[derive(Clone, Debug)]
+pub(crate) struct Drag {
+    pub kind: Kind,
+    pub path: String,
+    pub name: String,
+}
+
+/// The Asset Browser's state.
+pub(crate) struct Browser {
+    /// The shown tab (`TabKind::ALL` index).
+    pub tab: usize,
+    pub thumb_name: &'static str,
+    index: Option<Arc<AssetIndex>>,
+    loader: Option<Loader>,
+    /// Textures, Models, Audio.
+    tabs: Vec<Tab>,
+    thumbs: HashMap<Key, Thumb>,
+    thumb_bytes: usize,
+    clock: u64,
+    previews: HashMap<String, Preview>,
+    /// Face Mode (the FACE button, F): a click in the 3D view textures the
+    /// face under it.
+    pub face_mode: bool,
+    /// The face a middle click picked: the next texture clicked goes on it.
+    pub texture_pick: Option<(fio_world::Handle, String)>,
+    /// The face under the cursor in Face Mode (outlined).
+    pub hover_face: Option<(fio_world::Handle, String)>,
+    decal: bool,
+    before_decals: Option<(String, Option<String>, bool)>,
+    tree_open: bool,
+    wireframe: bool,
+    filters: ab::Filters,
+    /// The Tint dialog, open with its colour.
+    tint: Option<Color32>,
+    maps_packages: bool,
+    maps: Option<Vec<String>>,
+    map_selected: Option<usize>,
+    audio_mode: &'static str,
+    lengths: HashMap<String, Option<f64>>,
+    lengths_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Option<f64>)>>>,
+    pub audio: Box<dyn ab::AudioPreview>,
+    focused: bool,
+    pub drag: Option<Drag>,
+    /// The 3D view's rect last frame (drops onto it).
+    pub view3d_rect: Rect,
+    /// Thumbnails uploaded (Debug Tables).
+    pub uploaded: u64,
+}
+
+impl Default for Browser {
+    fn default() -> Self {
+        Browser {
+            tab: 0,
+            thumb_name: ab::DEFAULT_THUMBNAIL_SIZE,
+            index: None,
+            loader: None,
+            tabs: vec![Tab::new(Spec::new(TabKind::Textures)), Tab::new(Spec::new(TabKind::Models)), Tab::new(Spec::audio("sounds"))],
+            thumbs: HashMap::new(),
+            thumb_bytes: 0,
+            clock: 0,
+            previews: HashMap::new(),
+            face_mode: false,
+            texture_pick: None,
+            hover_face: None,
+            decal: false,
+            before_decals: None,
+            tree_open: false,
+            wireframe: false,
+            filters: Default::default(),
+            tint: None,
+            maps_packages: false,
+            maps: None,
+            map_selected: None,
+            audio_mode: "sounds",
+            lengths: HashMap::new(),
+            lengths_rx: None,
+            audio: Box::new(ab::NoAudio),
+            focused: true,
+            drag: None,
+            view3d_rect: Rect::NOTHING,
+            uploaded: 0,
+        }
+    }
+}
+
+/// The asset tab (into `Browser::tabs`) a UI tab shows.
+fn asset_tab(tab: usize) -> Option<usize> {
+    match tab {
+        0 => Some(0),
+        1 => Some(1),
+        3 => Some(2),
+        _ => None,
+    }
+}
+
+impl Browser {
+    pub fn thumb(&self) -> i32 {
+        ab::THUMBNAIL_SIZES.iter().find(|(n, _)| *n == self.thumb_name).map_or(58, |(_, s)| *s)
+    }
+
+    /// Read `[AssetBrowser]` from settings.ini's text.
+    pub fn load_ini(&mut self, text: &str) {
+        use fio_app::settings::{get_ini, parse_bool};
+        if let Some(v) = get_ini(text, ab::SECTION, ab::THUMBNAIL_SIZE_KEY) {
+            if let Some((n, _)) = ab::THUMBNAIL_SIZES.iter().find(|(n, _)| *n == v.trim().to_lowercase()) {
+                self.thumb_name = n;
+            }
+        }
+        self.wireframe = get_ini(text, ab::SECTION, ab::WIREFRAME_KEY).and_then(|v| parse_bool(&v)).unwrap_or(false);
+        self.filters = ab::Filters::from_ini(text);
+    }
+
+    /// The selected texture's path, when the Textures tab is shown with one
+    /// selected (`get_selected_filepath`).
+    pub fn selected_texture(&self) -> Option<String> {
+        (self.tab == 0).then(|| self.tabs[0].selected_item().map(|i| i.path.clone())).flatten()
+    }
+
+    fn ensure(&mut self, root: &std::path::Path, ctx: &egui::Context) {
+        if self.index.is_some() {
+            return;
+        }
+        let index = Arc::new(AssetIndex::scan(root));
+        let loader = Loader::new(index.clone(), fio_app::asset_thumbs::cache_dir());
+        let c = ctx.clone();
+        loader.set_waker(Arc::new(move || c.request_repaint()));
+        self.index = Some(index);
+        self.loader = Some(loader);
+    }
+
+    fn index(&self) -> Arc<AssetIndex> {
+        self.index.clone().expect("the browser's index")
+    }
+
+    /// `load_directory(folder, pack, loose)` on asset tab `t`.
+    fn load(&mut self, t: usize, folder: String, pack: Option<String>, loose: bool) {
+        let index = self.index();
+        let tab = &mut self.tabs[t];
+        tab.folder = folder;
+        tab.pack = pack;
+        tab.loose = loose;
+        tab.items = ab::list(&index, &tab.spec, &tab.folder, tab.pack.as_deref(), tab.loose, self.filters);
+        tab.rows.clear();
+        for (i, it) in tab.items.iter().enumerate() {
+            tab.rows.entry(it.path.clone()).or_default().push(i);
+        }
+        tab.selected = None;
+        tab.generation += 1;
+        tab.spans_version += 1;
+        tab.stale = false;
+        tab.scroll_top = true;
+        // Spans from sizes already read; the rest from the headers.
+        let mut unread = Vec::new();
+        for it in &mut tab.items {
+            if it.kind != Kind::Image {
+                continue;
+            }
+            match tab.sizes.get(&it.path) {
+                Some(&(w, h)) => it.span = ab::spans(w as i64, h as i64),
+                None => unread.push(it.path.clone()),
+            }
+        }
+        let generation = tab.generation;
+        for p in self.previews.keys().cloned().collect::<Vec<_>>() {
+            self.previews.remove(&p);
+        }
+        if let Some(l) = self.loader.as_mut() {
+            l.cancel();
+            l.read_sizes(generation * 4 + t as u64, unread);
+        }
+        if t == 2 {
+            self.read_lengths();
+        }
+    }
+
+    fn reload(&mut self, t: usize) {
+        let (f, p, l) = (self.tabs[t].folder.clone(), self.tabs[t].pack.clone(), self.tabs[t].loose);
+        self.load(t, f, p, l);
+    }
+
+    fn go_home(&mut self, t: usize) {
+        let root = self.tabs[t].spec.root.clone();
+        self.load(t, root, None, false);
+        self.tabs[t].open.clear();
+    }
+
+    /// The Audio tab's lengths, read on a worker thread.
+    fn read_lengths(&mut self) {
+        let index = self.index();
+        let paths: Vec<String> = self.tabs[2].items.iter().map(|i| i.path.clone()).filter(|p| !self.lengths.contains_key(p)).collect();
+        if paths.is_empty() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let out = fio_par::background(|| {
+                fio_par::map_owned(paths, 4, |p| {
+                    let len = index.bytes(&p).and_then(|b| ab::audio_length(&p, &b));
+                    (p, len)
+                })
+            });
+            let _ = tx.send(out);
+        });
+        self.lengths_rx = Some(rx);
+    }
+
+    fn set_audio_mode(&mut self, mode: &'static str) {
+        self.audio_mode = mode;
+        self.tabs[2] = Tab::new(Spec::audio(mode));
+        self.audio.stop_preview();
+        self.go_home(2);
+    }
+
+    /// Results from the loader: thumbnails uploaded, sizes applied.
+    fn poll(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.lengths_rx {
+            if let Ok(v) = rx.try_recv() {
+                self.lengths.extend(v);
+                self.lengths_rx = None;
+            }
+        }
+        let Some(loader) = self.loader.as_mut() else { return };
+        for (key, made) in loader.drain() {
+            match (key, made) {
+                (Some(key), Made::Picture { pic, animated }) => {
+                    if key.what == What::Image && key.path.to_lowercase().ends_with(".gif") {
+                        for tab in &mut self.tabs {
+                            for &r in tab.rows.get(&key.path).map(Vec::as_slice).unwrap_or(&[]) {
+                                tab.items[r].animated = Some(animated);
+                            }
+                        }
+                    }
+                    let (tex, bytes) = match pic {
+                        Some(p) => {
+                            let img = egui::ColorImage::from_rgba_unmultiplied([p.w as usize, p.h as usize], &p.rgba);
+                            self.uploaded += 1;
+                            (Some(ctx.load_texture(format!("asset:{}", key.path), img, TextureOptions::LINEAR)), p.bytes())
+                        }
+                        None => (None, 0),
+                    };
+                    self.thumb_bytes += bytes;
+                    if let Some(old) = self.thumbs.insert(key, Thumb { tex, bytes, used: self.clock }) {
+                        self.thumb_bytes -= old.bytes;
+                    }
+                }
+                (Some(key), Made::Frames(frames)) => {
+                    if frames.is_empty() {
+                        continue;
+                    }
+                    let total = frames.iter().map(|f| f.1).sum();
+                    let frames = frames
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (p, s))| {
+                            let img = egui::ColorImage::from_rgba_unmultiplied([p.w as usize, p.h as usize], &p.rgba);
+                            (ctx.load_texture(format!("asset-frame:{}:{i}", key.path), img, TextureOptions::LINEAR), s)
+                        })
+                        .collect();
+                    self.previews.insert(key.path, Preview { frames, start: std::time::Instant::now(), total });
+                }
+                (None, Made::Sizes(g, sizes)) => {
+                    let t = (g % 4) as usize;
+                    let Some(tab) = self.tabs.get_mut(t) else { continue };
+                    for (path, size) in &sizes {
+                        tab.sizes.insert(path.clone(), *size);
+                    }
+                    if g / 4 != tab.generation {
+                        continue;
+                    }
+                    for (path, (w, h)) in sizes {
+                        for &r in tab.rows.get(&path).map(Vec::as_slice).unwrap_or(&[]) {
+                            tab.items[r].span = ab::spans(w as i64, h as i64);
+                        }
+                    }
+                    tab.spans_version += 1;
+                }
+                _ => {}
+            }
+        }
+        // The LRU: what was drawn least recently goes first.
+        if self.thumbs.len() > ab::PIXMAP_LIMIT || self.thumb_bytes > THUMB_BYTES {
+            let mut by_age: Vec<(u64, Key)> = self.thumbs.iter().map(|(k, t)| (t.used, k.clone())).collect();
+            by_age.sort_by_key(|(u, _)| *u);
+            for (_, k) in by_age {
+                if self.thumbs.len() <= ab::PIXMAP_LIMIT * 3 / 4 && self.thumb_bytes <= THUMB_BYTES * 3 / 4 {
+                    break;
+                }
+                if let Some(t) = self.thumbs.remove(&k) {
+                    self.thumb_bytes -= t.bytes;
+                }
+            }
+        }
+    }
+
+    /// The key of an item's thumbnail.
+    fn key(&self, it: &Item) -> Option<Key> {
+        let what = match it.kind {
+            Kind::Image => What::Image,
+            Kind::Model => What::Model { wireframe: self.wireframe },
+            Kind::Audio => return None,
+        };
+        Some(Key { path: it.path.clone(), what })
+    }
+
+    fn set_thumb(&mut self, name: &'static str, settings: &fio_app::settings::Settings) {
+        self.thumb_name = name;
+        for t in &mut self.tabs {
+            t.spans_version += 1;
+        }
+        self.previews.clear();
+        if let Err(e) = settings.save_key(ab::SECTION, ab::THUMBNAIL_SIZE_KEY, name) {
+            eprintln!("fio-app: thumbnail size not saved: {e}");
+        }
+    }
+
+    /// The window came back into focus: the folders shown are listed again,
+    /// and thumbnails made again as they are drawn (a file edited outside).
+    fn refocused(&mut self) {
+        if self.index.as_ref().is_some_and(|i| i.stale()) {
+            let root = self.index.as_ref().unwrap().root().to_path_buf();
+            let index = Arc::new(AssetIndex::scan(&root));
+            if let Some(l) = &self.loader {
+                l.set_index(index.clone());
+            }
+            self.index = Some(index);
+            for t in &mut self.tabs {
+                t.tree = None;
+            }
+        }
+        for t in &mut self.tabs {
+            t.stale = true;
+        }
+        self.thumbs.clear();
+        self.thumb_bytes = 0;
+        self.maps = None;
+    }
+}
+
+impl App {
+    /// The Asset Browser dock's body.
+    pub(super) fn asset_browser_dock(&mut self, ui: &mut egui::Ui, body: Rect) {
+        let ctx = ui.ctx().clone();
+        let root = self.root.clone();
+        let b = &mut self.ui.assets;
+        b.ensure(&root, &ctx);
+        b.clock += 1;
+        let focused = ctx.input(|i| i.focused);
+        if focused && !b.focused {
+            b.refocused();
+        }
+        b.focused = focused;
+        b.poll(&ctx);
+        if let Some(t) = asset_tab(b.tab) {
+            if b.tabs[t].stale {
+                b.reload(t);
+            }
+        }
+        let painter = ui.painter_at(body);
+        painter.rect_filled(body, 0.0, crate::qt::p().window);
+        // Tabs.
+        let tabs = Rect::from_min_size(body.min + vec2(6.0, 4.0), vec2(body.width() - 12.0, TABS_H - 4.0));
+        self.asset_tabs(ui, tabs);
+        let bar = Rect::from_min_max(pos2(body.min.x, tabs.max.y + 4.0), pos2(body.max.x, tabs.max.y + 4.0 + ACTION_BAR_H));
+        let rest = Rect::from_min_max(pos2(body.min.x, bar.max.y), body.max);
+        match self.ui.assets.tab {
+            2 => self.maps_tab(ui, bar, rest),
+            t => {
+                self.action_bar(ui, bar);
+                let at = asset_tab(t).unwrap();
+                let mut grid = rest;
+                if self.ui.assets.tree_open {
+                    let tree = Rect::from_min_max(rest.min, pos2((rest.min.x + TREE_W).min(rest.max.x), rest.max.y));
+                    self.folder_panel(ui, at, tree);
+                    grid.min.x = tree.max.x + 2.0;
+                }
+                if at == 2 {
+                    self.audio_list(ui, grid);
+                } else {
+                    self.asset_grid(ui, at, grid);
+                }
+            }
+        }
+        self.tint_window(&ctx);
+        self.drag_tile(&ctx);
+    }
+
+    fn asset_tabs(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let q = crate::qt::p();
+        let painter = ui.painter_at(r.expand(4.0));
+        let w = ((r.width() - 18.0) / 4.0).min(112.0);
+        for (i, t) in TabKind::ALL.iter().enumerate() {
+            let tr = Rect::from_min_size(pos2(r.min.x + (w + 6.0) * i as f32, r.min.y), vec2(w, r.height()));
+            let resp = ui.interact(tr, ui.scope_id().with(("asset-tab", i)), Sense::click());
+            if resp.clicked() && self.ui.assets.tab != i {
+                // A sound preview stops when its tab is left.
+                self.ui.assets.audio.stop_preview();
+                self.ui.assets.tab = i;
+                if i == 2 {
+                    self.ui.assets.maps = None;
+                    self.ui.status = "Double-click to open map or package".into();
+                }
+            }
+            let sel = self.ui.assets.tab == i;
+            let fill = if sel { q.accent } else if resp.hovered() { q.field_hover } else { q.field };
+            painter.rect_filled(tr, 0.0, fill);
+            let f = if sel { crate::qt::bold(ui) } else { crate::qt::font(ui) };
+            painter.text(tr.center(), Align2::CENTER_CENTER, t.label(), f, if sel { Color32::WHITE } else { q.dim });
+        }
+    }
+
+    /// A text or drawn button of the action bar.
+    fn bar_button(ui: &mut egui::Ui, r: Rect, id: egui::Id, text: &str, on: bool, enabled: bool, tip: &str) -> egui::Response {
+        let q = crate::qt::p();
+        let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+        let fill = if on {
+            q.accent
+        } else if enabled && resp.is_pointer_button_down_on() {
+            q.field_down
+        } else if enabled && resp.hovered() {
+            q.field_hover
+        } else {
+            q.field
+        };
+        let p = ui.painter();
+        p.rect_filled(r, 0.0, fill);
+        let col = if !enabled { q.note } else if on { Color32::WHITE } else { q.text };
+        if !text.is_empty() {
+            p.text(r.center(), Align2::CENTER_CENTER, text, crate::qt::bold(ui), col);
+        }
+        if tip.is_empty() {
+            resp
+        } else {
+            resp.on_hover_text(tip)
+        }
+    }
+
+    fn action_bar(&mut self, ui: &mut egui::Ui, bar: Rect) {
+        let painter = ui.painter_at(bar);
+        painter.rect_filled(bar, 0.0, BAR_BG);
+        painter.line_segment([bar.left_bottom() - vec2(0.0, 0.5), bar.right_bottom() - vec2(0.0, 0.5)], Stroke::new(1.0, BAR_LINE));
+        let inner = bar.shrink2(vec2(10.0, 9.0));
+        let h = inner.height();
+        let id = ui.scope_id().with("asset-bar");
+        // The folder panel's toggle (a hamburger).
+        let toggle = Rect::from_min_size(inner.min, vec2(h * 2.2, h));
+        let open = self.ui.assets.tree_open;
+        if Self::bar_button(ui, toggle, id.with("tree"), "", open, true, "Toggle Folder Panel").clicked() {
+            self.ui.assets.tree_open = !open;
+        }
+        let c = toggle.center();
+        let col = if open { Color32::WHITE } else { crate::qt::p().text };
+        for dy in [-5.0, 0.0, 5.0] {
+            ui.painter().line_segment([c + vec2(-8.0, dy), c + vec2(8.0, dy)], Stroke::new(2.0, col));
+        }
+        let mut x = toggle.max.x + 20.0;
+        let t = self.ui.assets.tab;
+        let sel = asset_tab(t).and_then(|a| self.ui.assets.tabs[a].selected_item().cloned());
+        match t {
+            0 => {
+                let face = Rect::from_min_size(pos2(x, inner.min.y), vec2(h * 2.6, h));
+                let on = self.ui.assets.face_mode;
+                if Self::bar_button(ui, face, id.with("face"), "FACE", on, !self.playing(), FACE_TIP).clicked() {
+                    self.toggle_face_mode(!on);
+                }
+                x = face.max.x + 12.0;
+                let fit = Rect::from_min_size(pos2(x, inner.min.y), vec2(h * 2.6, h));
+                if Self::bar_button(ui, fit, id.with("fit"), "FIT", false, !self.playing(), FIT_TIP).clicked() {
+                    self.fit_textures();
+                }
+                // Right: the Inspector, Tint, DECAL.
+                let side = h;
+                let decal = Rect::from_min_size(pos2(inner.max.x - side * 1.6, inner.min.y), vec2(side * 1.6, side));
+                let tint = Rect::from_min_size(pos2(decal.min.x - 4.0 - side * 1.6, inner.min.y), vec2(side * 1.6, side));
+                let insp = Rect::from_min_size(pos2(tint.min.x - 12.0 - side * 1.6, inner.min.y), vec2(side * 1.6, side));
+                if Self::bar_button(ui, insp, id.with("insp"), "", false, true, INSPECTOR_TIP).clicked() {
+                    self.ui.status = "Surface Inspector: not in the native editor yet".into();
+                }
+                magnifier(ui.painter(), insp.center(), h * 0.32);
+                if Self::bar_button(ui, tint, id.with("tint"), "", false, !self.playing(), "Tint the selected brush").clicked() {
+                    self.open_tint();
+                }
+                tint_icon(ui.painter(), tint.center(), h * 0.36);
+                let d = self.ui.assets.decal;
+                if Self::bar_button(ui, decal, id.with("decal"), "", d, true, DECAL_TIP).clicked() {
+                    self.show_decal_folder(!d);
+                }
+                decal_icon(ui.painter(), decal.center(), h * 0.34);
+            }
+            1 => {
+                let add = Rect::from_min_size(pos2(inner.max.x - h * 1.6, inner.min.y), vec2(h * 1.6, h));
+                let enabled = sel.is_some() && !self.playing();
+                if Self::bar_button(ui, add, id.with("add"), "", false, enabled, ADD_TIP).clicked() {
+                    if let Some(it) = sel {
+                        self.add_model(&it.path, None);
+                    }
+                }
+                let c = add.center();
+                let s = h * 0.32;
+                let col = if enabled { Color32::from_gray(0xE6) } else { crate::qt::p().note };
+                ui.painter().line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], Stroke::new(h * 0.1, col));
+                ui.painter().line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(h * 0.1, col));
+            }
+            _ => {
+                // Audio: "Showing: Sounds" (a link), Give to Speaker.
+                let f = crate::qt::font(ui);
+                let at = pos2(x, inner.center().y);
+                let shown = ui.painter().text(at, Align2::LEFT_CENTER, "Showing: ", f.clone(), Color32::from_gray(0xdd));
+                let label = if self.ui.assets.audio_mode == "sounds" { "Sounds" } else { "Music" };
+                let lr = ui.painter().text(pos2(shown.max.x, at.y), Align2::LEFT_CENTER, label, f, ORANGE);
+                let resp = ui.interact(lr, id.with("audio-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    let next = if self.ui.assets.audio_mode == "sounds" { "music" } else { "sounds" };
+                    self.ui.assets.set_audio_mode(next);
+                }
+                let w = crate::qt::text_width(ui, "Give to Speaker", &crate::qt::bold(ui)) + 24.0;
+                let give = Rect::from_min_size(pos2(inner.max.x - w, inner.min.y), vec2(w, h));
+                if Self::bar_button(ui, give, id.with("give"), "Give to Speaker", false, sel.is_some() && !self.playing(), GIVE_TIP).clicked() {
+                    self.give_to_speakers();
+                }
+            }
+        }
+    }
+
+    fn folder_panel(&mut self, ui: &mut egui::Ui, t: usize, r: Rect) {
+        let painter = ui.painter_at(r);
+        painter.rect_filled(r, 0.0, TREE_BG);
+        let b = &mut self.ui.assets;
+        let index = b.index();
+        if b.tabs[t].tree.is_none() {
+            let tab = &b.tabs[t];
+            let shown = !(t == 2 && tab.spec.audio_archive(&index).is_some());
+            b.tabs[t].tree = Some(ab::folder_tree(&index, &tab.spec.root.clone(), tab.spec.tab.extensions(), shown));
+        }
+        // Home.
+        let home = Rect::from_min_size(r.min, vec2(r.width(), 30.0));
+        let root_name = ab::basename(&b.tabs[t].spec.root).to_string();
+        let mut title = root_name.clone();
+        if let Some(c) = title.get_mut(0..1) {
+            c.make_ascii_uppercase();
+        }
+        let resp = ui.interact(home, ui.scope_id().with(("asset-home", t)), Sense::click()).on_hover_text(format!("Go to root {root_name} folder"));
+        painter.rect_filled(home, 0.0, if resp.hovered() { Color32::from_gray(0x44) } else { Color32::from_gray(0x33) });
+        painter.line_segment([home.left_bottom(), home.right_bottom()], Stroke::new(1.0, BAR_LINE));
+        house(&painter, pos2(home.min.x + 18.0, home.center().y), if resp.hovered() { Color32::WHITE } else { Color32::from_gray(0xdd) });
+        painter.text(pos2(home.min.x + 30.0, home.center().y), Align2::LEFT_CENTER, &title, crate::qt::bold(ui), Color32::from_gray(0xdd));
+        if resp.clicked() {
+            b.go_home(t);
+        }
+        let list = Rect::from_min_max(pos2(r.min.x, home.max.y), r.max);
+        let tree = b.tabs[t].tree.clone().unwrap_or_default();
+        let mut clicked: Option<(String, Option<String>)> = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+            egui::ScrollArea::vertical().id_salt(("asset-tree", t)).auto_shrink(false).show(ui, |ui| {
+                let tab = &mut b.tabs[t];
+                for node in &tree {
+                    tree_rows(ui, node, 0, tab, &mut clicked);
+                }
+            });
+        });
+        if let Some((path, pack)) = clicked {
+            let loose = pack.is_none();
+            b.load(t, path, pack, loose);
+        }
+    }
+
+    fn asset_grid(&mut self, ui: &mut egui::Ui, t: usize, r: Rect) {
+        ui.painter_at(r).rect_filled(r, 0.0, GRID_BG);
+        let thumb = self.ui.assets.thumb();
+        let mut clicked: Option<(usize, bool)> = None;
+        let mut blank_menu = false;
+        let mut drag_start: Option<usize> = None;
+        let mut hovered: Option<usize> = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+            let b = &mut self.ui.assets;
+            let mut area = egui::ScrollArea::vertical().id_salt(("asset-grid", t)).auto_shrink(false);
+            if std::mem::take(&mut b.tabs[t].scroll_top) {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            area.show_viewport(ui, |ui, viewport| {
+                let width = ui.available_width() as i32;
+                let key = (width, thumb, b.tabs[t].spans_version);
+                if b.tabs[t].grid_key != key {
+                    let spans: Vec<(u32, u32)> = b.tabs[t].items.iter().map(|i| i.span).collect();
+                    b.tabs[t].grid = Grid::layout(&spans, thumb, width);
+                    b.tabs[t].grid_key = key;
+                }
+                let content_h = b.tabs[t].grid.content_height.max(r.height() as i32);
+                let origin = ui.max_rect().min;
+                let (full, resp) = ui.allocate_exact_size(vec2(width as f32, content_h as f32), Sense::click_and_drag());
+                let painter = ui.painter_at(ui.clip_rect());
+                let rows = b.tabs[t].grid.visible_rows(viewport.min.y as i32, viewport.height() as i32 + 1);
+                let to_content = |p: egui::Pos2| ((p.x - origin.x) as i32, (p.y - origin.y) as i32);
+                for row in rows {
+                    let rect = b.tabs[t].grid.rects[row];
+                    let cell = Rect::from_min_size(origin + vec2(rect.x as f32, rect.y as f32), vec2(rect.w as f32, rect.h as f32));
+                    let item = b.tabs[t].items[row].clone();
+                    let selected = b.tabs[t].selected == Some(row);
+                    draw_tile(ui, &painter, b, &item, cell, selected, thumb);
+                }
+                if let Some(p) = resp.hover_pos() {
+                    let (x, y) = to_content(p);
+                    hovered = b.tabs[t].grid.index_at(x, y);
+                }
+                if let Some(p) = resp.interact_pointer_pos() {
+                    let (x, y) = to_content(p);
+                    let at = b.tabs[t].grid.index_at(x, y);
+                    if resp.double_clicked() {
+                        clicked = at.map(|i| (i, true));
+                    } else if resp.clicked() {
+                        clicked = at.map(|i| (i, false));
+                    } else if resp.secondary_clicked() && at.is_none() {
+                        blank_menu = true;
+                    } else if resp.drag_started_by(PointerButton::Primary) {
+                        drag_start = at;
+                    }
+                }
+                let _ = full;
+                resp.context_menu(|ui| {
+                    // Right-click blank space: the size (`_show_grid_menu`).
+                    for (name, _) in ab::THUMBNAIL_SIZES {
+                        let mut on = b.thumb_name == name;
+                        if dock_ui::menu_check(ui, &mut on, &capitalised(name), "").clicked() {
+                            b.set_thumb(name, &self.ui.settings);
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        });
+        let _ = blank_menu;
+        if let Some(i) = hovered {
+            let b = &self.ui.assets;
+            let it = &b.tabs[t].items[i];
+            let info = match it.kind {
+                Kind::Image => ab::texture_info(&it.path, b.tabs[t].sizes.get(&it.path).copied(), it.animated == Some(true)),
+                Kind::Model => ab::ext_of(&it.path).trim_start_matches('.').to_uppercase(),
+                Kind::Audio => String::new(),
+            };
+            let tip = format!("{}\n{}", it.path, info);
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), ui.scope_id().with("asset-tip"), egui::PopupAnchor::Pointer)
+                .gap(12.0)
+                .show(|ui| ui.label(tip));
+        }
+        if let Some(i) = drag_start {
+            let it = &self.ui.assets.tabs[t].items[i];
+            self.ui.assets.drag = Some(Drag { kind: it.kind, path: it.path.clone(), name: it.name.clone() });
+        }
+        if let Some((i, double)) = clicked {
+            self.select_tile(t, i);
+            if double && t == 1 {
+                let path = self.ui.assets.tabs[1].items[i].path.clone();
+                self.add_model(&path, None);
+            }
+        }
+    }
+
+    /// `select_item`: the tile selected; an animated one plays or stops; a
+    /// texture goes on the face a middle click picked.
+    fn select_tile(&mut self, t: usize, i: usize) {
+        let b = &mut self.ui.assets;
+        let previous = b.tabs[t].selected;
+        b.tabs[t].selected = Some(i);
+        let item = b.tabs[t].items[i].clone();
+        if let Some(p) = previous.filter(|p| *p != i) {
+            let old = b.tabs[t].items[p].path.clone();
+            b.previews.remove(&old);
+        }
+        if item.animated == Some(true) {
+            if b.previews.remove(&item.path).is_none() {
+                let rect = b.tabs[t].grid.rects.get(i).copied();
+                if let (Some(rect), Some(l)) = (rect, b.loader.as_mut()) {
+                    l.want(Key { path: item.path.clone(), what: What::Frames { w: rect.w as u32, h: rect.h as u32 } });
+                }
+            }
+        }
+        if t == 0 && self.ui.assets.texture_pick.is_some() {
+            self.apply_texture_to_picked_face();
+        }
+    }
+
+    fn audio_list(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let painter = ui.painter_at(r);
+        painter.rect_filled(r, 0.0, TREE_BG);
+        let header = Rect::from_min_size(r.min, vec2(r.width(), LIST_ROW_H));
+        painter.rect_filled(header, 0.0, Color32::from_gray(0x2d));
+        painter.line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, BAR_LINE));
+        let f = crate::qt::font(ui);
+        let len_w = 70.0;
+        let play_w = 40.0;
+        painter.text(pos2(header.min.x + 6.0, header.center().y), Align2::LEFT_CENTER, "Path", f.clone(), Color32::from_gray(0xaa));
+        painter.text(pos2(header.max.x - play_w - 6.0, header.center().y), Align2::RIGHT_CENTER, "Length", f.clone(), Color32::from_gray(0xaa));
+        let list = Rect::from_min_max(pos2(r.min.x, header.max.y), r.max);
+        let mut act: Option<(usize, u8)> = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+            let b = &mut self.ui.assets;
+            let n = b.tabs[2].items.len();
+            egui::ScrollArea::vertical().id_salt("asset-audio").auto_shrink(false).show_rows(ui, LIST_ROW_H, n, |ui, range| {
+                for i in range {
+                    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW_H), Sense::click());
+                    let it = &b.tabs[2].items[i];
+                    let sel = b.tabs[2].selected == Some(i);
+                    let p = ui.painter();
+                    if sel {
+                        p.rect_filled(row, 0.0, ROW_SEL);
+                    } else if resp.hovered() {
+                        p.rect_filled(row, 0.0, ROW_HOVER);
+                    }
+                    // The folders plain, the name bold.
+                    let shown = ab::audio_shown_path(&it.path, &it.name);
+                    let (dir, name) = match shown.rfind('/') {
+                        Some(k) => (&shown[..=k], &shown[k + 1..]),
+                        None => ("", shown.as_str()),
+                    };
+                    let d = p.text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, dir, f.clone(), Color32::WHITE);
+                    p.text(pos2(d.max.x, row.center().y), Align2::LEFT_CENTER, name, crate::qt::bold(ui), Color32::WHITE);
+                    let len = b.lengths.get(&it.path).copied().flatten();
+                    p.text(pos2(row.max.x - play_w - 6.0, row.center().y), Align2::RIGHT_CENTER, ab::format_length(len), f.clone(), Color32::from_gray(0xdd));
+                    let play = Rect::from_center_size(pos2(row.max.x - play_w * 0.5, row.center().y), vec2(LIST_ROW_H - 6.0, LIST_ROW_H - 6.0));
+                    let playing = b.audio.playing() == Some(it.path.as_str());
+                    play_badge(p, play, playing);
+                    let resp = resp.on_hover_text(&it.path);
+                    if resp.double_clicked() {
+                        act = Some((i, 2));
+                    } else if resp.clicked() {
+                        let on_play = resp.interact_pointer_pos().is_some_and(|q| q.x >= row.max.x - play_w);
+                        act = Some((i, if on_play { 1 } else { 0 }));
+                    } else if resp.secondary_clicked() {
+                        act = Some((i, 3));
+                    }
+                }
+            });
+        });
+        let _ = len_w;
+        if let Some((i, what)) = act {
+            let b = &mut self.ui.assets;
+            b.tabs[2].selected = Some(i);
+            let path = b.tabs[2].items[i].path.clone();
+            match what {
+                1 => {
+                    if b.audio.playing() == Some(path.as_str()) {
+                        b.audio.stop_preview();
+                    } else if !b.audio.preview(&path) {
+                        self.ui.status = "Sound preview: not in the native editor yet".into();
+                    }
+                }
+                2 => self.give_to_speakers(),
+                3 => {
+                    // Right-click: the path, copied.
+                    ui.ctx().copy_text(path.clone());
+                    self.ui.status = format!("Copied {path}");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn maps_tab(&mut self, ui: &mut egui::Ui, bar: Rect, rest: Rect) {
+        let painter = ui.painter_at(bar);
+        painter.rect_filled(bar, 0.0, BAR_BG);
+        let f = crate::qt::font(ui);
+        let at = pos2(bar.min.x + 10.0, bar.center().y);
+        let shown = painter.text(at, Align2::LEFT_CENTER, "Showing: ", f.clone(), Color32::from_gray(0xdd));
+        let packages = self.ui.assets.maps_packages;
+        let lr = painter.text(pos2(shown.max.x, at.y), Align2::LEFT_CENTER, if packages { "Packages" } else { "Maps" }, f.clone(), ORANGE);
+        if ui.interact(lr, ui.scope_id().with("maps-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.ui.assets.maps_packages = !packages;
+            self.ui.assets.maps = None;
+        }
+        let folder = self.root.join(if self.ui.assets.maps_packages { "packages" } else { "maps" });
+        let b = &mut self.ui.assets;
+        if b.maps.is_none() {
+            b.maps = Some(if b.maps_packages { ab::packages_list(&folder) } else { ab::maps_list(&folder) });
+            b.map_selected = None;
+        }
+        let files = b.maps.clone().unwrap_or_default();
+        ui.painter_at(rest).rect_filled(rest, 0.0, TREE_BG);
+        let mut open: Option<String> = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
+            egui::ScrollArea::vertical().id_salt("asset-maps").auto_shrink(false).show_rows(ui, LIST_ROW_H, files.len().max(1), |ui, range| {
+                if files.is_empty() {
+                    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW_H), Sense::hover());
+                    let what = if b.maps_packages { "No packages found" } else { "No maps found" };
+                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, what, f.clone(), Color32::from_gray(0x88));
+                    return;
+                }
+                for i in range {
+                    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW_H), Sense::click());
+                    let sel = b.map_selected == Some(i);
+                    if sel {
+                        ui.painter().rect_filled(row, 0.0, ROW_SEL);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(row, 0.0, ROW_HOVER);
+                    }
+                    ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, &files[i], f.clone(), Color32::from_gray(0xdd));
+                    if resp.clicked() {
+                        b.map_selected = Some(i);
+                    }
+                    if resp.double_clicked() {
+                        open = Some(files[i].clone());
+                    }
+                }
+            });
+        });
+        if let Some(name) = open {
+            if self.ui.assets.maps_packages {
+                self.ui.status = "Play Game Package: not in the native editor yet".into();
+            } else {
+                self.guard_unsaved(menus::Pending::Open(folder.join(name)));
+            }
+        }
+    }
+
+    // -- what it does --------------------------------------------------------
+
+    /// `toggle_face_mode`.
+    pub(super) fn toggle_face_mode(&mut self, on: bool) {
+        if self.playing() {
+            return;
+        }
+        self.ui.assets.face_mode = on;
+        if on {
+            self.ui.status = "FACE MODE: Select a face to texture (Orange)".into();
+            self.edit(Command::Select(Vec::new()));
+        } else {
+            self.ui.status = "FACE MODE: OFF".into();
+            self.ui.assets.hover_face = None;
+        }
+    }
+
+    /// `pick_face_for_texture` (a middle click in the 3D view).
+    pub(super) fn pick_face_for_texture(&mut self, hit: Option<(fio_world::Handle, String)>) {
+        match hit {
+            None => {
+                if self.ui.assets.texture_pick.take().is_some() {
+                    self.ui.status = "Face pick cleared".into();
+                }
+            }
+            Some((h, face)) => {
+                self.ui.status = format!("Picked {face}: click a texture to apply it");
+                self.ui.assets.texture_pick = Some((h, face));
+            }
+        }
+    }
+
+    fn apply_texture_to_picked_face(&mut self) {
+        let Some((h, face)) = self.ui.assets.texture_pick.clone() else { return };
+        if self.ed.world.brushes.row(h).is_none() {
+            self.ui.assets.texture_pick = None;
+            return;
+        }
+        self.apply_texture_to_face(h, &face, None);
+    }
+
+    /// `apply_texture_to_specific_face`: the selected texture (or `path`)
+    /// on the face, one undo step.
+    pub(super) fn apply_texture_to_face(&mut self, h: fio_world::Handle, face: &str, path: Option<String>) {
+        let Some(path) = path.or_else(|| self.ui.assets.selected_texture()) else {
+            self.ui.status = "Select a texture first".into();
+            return;
+        };
+        let Some(r) = self.ed.world.brushes.row(h) else { return };
+        match ab::with_texture(&self.ed.world.brushes.records[r], face, &path) {
+            None => self.ui.status = "That face no longer exists".into(),
+            Some((record, removed)) => {
+                self.edit(Command::SetBrushRecord { brush: h, label: "Apply texture".into(), record });
+                self.ui.status = if removed.is_empty() {
+                    format!("Applied to {face}")
+                } else {
+                    format!("Applied to {face}; a clip brush has no {}", removed.join(", "))
+                };
+            }
+        }
+    }
+
+    /// FIT (`fit_textures`, no face picked): every face of every selected
+    /// brush, one undo step.
+    fn fit_textures(&mut self) {
+        let brushes: Vec<fio_world::Handle> = self
+            .ed
+            .selection
+            .iter()
+            .filter_map(|o| match o {
+                ObjectRef::Brush(h) => Some(*h),
+                _ => None,
+            })
+            .collect();
+        if brushes.is_empty() {
+            self.ui.status = "Fit: select a brush or pick a face first".into();
+            return;
+        }
+        let commands: Vec<Command> = brushes
+            .iter()
+            .filter_map(|&h| {
+                let r = self.ed.world.brushes.row(h)?;
+                Some(Command::SetBrushRecord { brush: h, label: "Fit".into(), record: ab::fitted(&self.ed.world.brushes.records[r]) })
+            })
+            .collect();
+        self.edit(Command::Together { label: "Fit".into(), commands });
+        self.ui.status = if brushes.len() == 1 { "Fit: all faces".into() } else { format!("Fit: all faces of {} brushes", brushes.len()) };
+    }
+
+    fn primary_brush(&self) -> Option<fio_world::Handle> {
+        match self.ed.selection.last() {
+            Some(ObjectRef::Brush(h)) => Some(*h),
+            _ => None,
+        }
+    }
+
+    fn open_tint(&mut self) {
+        let Some(h) = self.primary_brush() else {
+            self.ui.status = "Select a brush first".into();
+            return;
+        };
+        let Some(r) = self.ed.world.brushes.row(h) else { return };
+        let c = ab::brush_colour(&self.ed.world.brushes.records[r]);
+        let u = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.ui.assets.tint = Some(Color32::from_rgb(u(c[0]), u(c[1]), u(c[2])));
+    }
+
+    /// The Tint button's colour dialog ("Choose Brush Colour").
+    fn tint_window(&mut self, ctx: &egui::Context) {
+        let Some(mut c) = self.ui.assets.tint else { return };
+        let mut answer = None;
+        egui::Window::new("Choose Brush Colour").collapsible(false).resizable(false).show(ctx, |ui| {
+            egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque);
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        self.ui.assets.tint = Some(c);
+        match answer {
+            Some(true) => {
+                self.ui.assets.tint = None;
+                let Some(h) = self.primary_brush() else { return };
+                let Some(r) = self.ed.world.brushes.row(h) else { return };
+                let rgb = [c.r(), c.g(), c.b()].map(|v| v as f64 / 255.0);
+                match ab::coloured(&self.ed.world.brushes.records[r], rgb) {
+                    Ok(record) => self.edit(Command::SetBrushRecord { brush: h, label: "Brush colour".into(), record }),
+                    Err(why) => self.ui.status = why.into(),
+                }
+            }
+            Some(false) => self.ui.assets.tint = None,
+            None => {}
+        }
+    }
+
+    /// DECAL: the Decal tool is not ported; the button shows textures/decals
+    /// (remembering the folder shown before) and goes back.
+    fn show_decal_folder(&mut self, on: bool) {
+        let b = &mut self.ui.assets;
+        b.decal = on;
+        let decals = format!("{}/decals", b.tabs[0].spec.root);
+        if on {
+            if b.tabs[0].folder != decals {
+                b.before_decals = Some((b.tabs[0].folder.clone(), b.tabs[0].pack.clone(), b.tabs[0].loose));
+            }
+            b.load(0, decals, None, false);
+            self.ui.status = "Decal Tool: placing decals is not in the native editor yet".into();
+        } else if let Some((f, p, l)) = b.before_decals.take() {
+            if b.tabs[0].folder == decals {
+                b.load(0, f, p, l);
+            }
+        }
+    }
+
+    /// `add_model_to_scene(path, [0, 0, 0], [1, 1, 1], pos)`: at `pos`, or
+    /// ahead of the camera; selected; one undo step.
+    pub(super) fn add_model(&mut self, rel: &str, pos: Option<[f64; 3]>) {
+        if self.playing() {
+            return;
+        }
+        let pos = pos.unwrap_or_else(|| {
+            let c = self.cam.pos.map(f64::from);
+            let grid = if self.ed.grid.snap { self.ed.grid.size as f64 } else { 0.0 };
+            fio_editor::placement::placement_ahead(c, (self.cam.yaw as f64).to_degrees(), &self.ed.world.brushes.records, grid)
+        });
+        let index = self.ui.assets.index();
+        let ini = std::fs::read_to_string(&self.ui.settings.path).unwrap_or_default();
+        let e = ab::model_entity(&index, rel, pos, ab::simplified_collision(&ini));
+        let name = e.props.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        self.edit(Command::AddEntities { label: "Add model".into(), entities: vec![e], select: true });
+        self.ui.status = format!("Added {name}");
+    }
+
+    /// Give to Speaker (`assign_to_speakers`): every selected Speaker's
+    /// sound, one undo step.
+    fn give_to_speakers(&mut self) {
+        let Some(path) = self.ui.assets.tabs[2].selected_item().map(|i| i.path.clone()) else { return };
+        let Some(sound) = ab::speaker_value(&path).filter(|s| *s == path) else { return };
+        let w = &self.ed.world;
+        let speakers: Vec<fio_world::Handle> = self
+            .ed
+            .selection
+            .iter()
+            .filter_map(|o| match o {
+                ObjectRef::Thing(h) => w.things.row(*h).filter(|&r| fio_app::props::token(&w.things.kind[r]) == "speaker").map(|_| *h),
+                _ => None,
+            })
+            .collect();
+        if speakers.is_empty() {
+            self.ui.status = "Select a Speaker to give it this sound".into();
+            return;
+        }
+        let commands = speakers.iter().map(|&h| Command::SetThingProperty { thing: h, key: "sound_file".into(), value: Value::Str(sound.clone()) }).collect();
+        self.edit(Command::Together { label: "Speaker sound".into(), commands });
+        self.ui.status = format!("Speaker sound: {}", ab::basename(&sound));
+    }
+
+    /// A tile dragged out of the grid: its name follows the pointer, and on
+    /// release over a view it is dropped there.
+    fn drag_tile(&mut self, ctx: &egui::Context) {
+        let Some(d) = self.ui.assets.drag.clone() else { return };
+        let (ptr, down) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+        if down {
+            if let Some(p) = ptr {
+                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::NULL.with(egui::IdSalt::new("asset-drag"))));
+                let text = painter.layout_no_wrap(d.name.clone(), FontId::proportional(12.0), Color32::WHITE);
+                let r = Rect::from_min_size(p + vec2(12.0, 8.0), text.size() + vec2(10.0, 6.0));
+                painter.rect_filled(r, 0.0, Color32::from_black_alpha(200));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, ORANGE), StrokeKind::Inside);
+                painter.galley(r.min + vec2(5.0, 3.0), text, Color32::WHITE);
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            }
+            return;
+        }
+        self.ui.assets.drag = None;
+        let Some(p) = ptr else { return };
+        let r3 = self.ui.assets.view3d_rect;
+        if r3.contains(p) && self.ui.docks.is_showing(DockId::View3D) {
+            let (o, dir) = self.ray_3d(r3, p);
+            match d.kind {
+                Kind::Image if d.path.starts_with("assets/textures/") => {
+                    let skip = |_| false;
+                    match fio_editor::pick::pick_face(&self.ed.world, o, dir, skip) {
+                        Some((h, face)) => self.apply_texture_to_face(h, &face, Some(d.path.clone())),
+                        None => self.ui.status = "Drop a texture on a face".into(),
+                    }
+                }
+                Kind::Model => {
+                    let at = fio_editor::pick::pick_ray(&self.ed.world, o, dir).map(|(_, t)| o + dir * t);
+                    self.add_model(&d.path, at.map(|v| [v.x, v.y, v.z]));
+                }
+                _ => {}
+            }
+        } else if let (Some((view, at)), Kind::Model) = (self.ui.pointer_world, d.kind) {
+            let (i1, i2) = view.axes();
+            let mut pos = [0.0, 40.0, 0.0];
+            pos[i1] = at[0];
+            pos[i2] = at[1];
+            self.add_model(&d.path, Some(pos));
+        }
+    }
+
+    /// The editor camera's ray through `p` in the 3D view at `rect`.
+    pub(super) fn ray_3d(&self, rect: Rect, p: egui::Pos2) -> (fio_math::DVec3, fio_math::DVec3) {
+        let ndc = [(p.x - rect.min.x) / rect.width() * 2.0 - 1.0, 1.0 - (p.y - rect.min.y) / rect.height() * 2.0];
+        let d = self.cam.ray(ndc, rect.width() / rect.height());
+        let o = self.cam.pos;
+        (
+            fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64),
+            fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64),
+        )
+    }
+
+    /// Face Mode in the 3D view: the face under the cursor outlined in
+    /// orange; a click textures it. A middle click (any mode) picks the face
+    /// the next texture clicked goes on. Returns whether the view's own
+    /// click handling is to be skipped.
+    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response) -> bool {
+        self.ui.assets.view3d_rect = rect;
+        if resp.clicked_by(PointerButton::Middle) {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let (o, d) = self.ray_3d(rect, p);
+                let hit = fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false);
+                self.pick_face_for_texture(hit);
+            }
+        }
+        if !self.ui.assets.face_mode {
+            return false;
+        }
+        let hover = resp.hover_pos().and_then(|p| {
+            let (o, d) = self.ray_3d(rect, p);
+            fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false)
+        });
+        if let Some((h, key)) = &hover {
+            if let Some(r) = self.ed.world.brushes.row(*h) {
+                let ring = fio_editor::pick::face_outline(&self.ed.world.brushes.records[r], key);
+                let pts: Vec<egui::Pos2> = ring.iter().filter_map(|v| self.project(rect, *v)).collect();
+                if pts.len() == ring.len() && pts.len() >= 3 {
+                    let painter = ui.painter_at(rect);
+                    painter.add(egui::Shape::convex_polygon(pts.clone(), ORANGE.gamma_multiply(0.25), Stroke::NONE));
+                    painter.add(egui::Shape::closed_line(pts, Stroke::new(2.0, ORANGE)));
+                }
+            }
+        }
+        self.ui.assets.hover_face = hover.clone();
+        if resp.clicked() {
+            if let Some((h, key)) = hover {
+                self.apply_texture_to_face(h, &key, None);
+            }
+            return true;
+        }
+        false
+    }
+
+    /// A world point on the 3D view at `rect`, or None behind the camera.
+    fn project(&self, rect: Rect, v: fio_math::DVec3) -> Option<egui::Pos2> {
+        let (f, s, u) = self.cam.basis();
+        let rel = [v.x as f32 - self.cam.pos[0], v.y as f32 - self.cam.pos[1], v.z as f32 - self.cam.pos[2]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let z = dot(rel, f);
+        if z <= self.cam.near.max(0.01) {
+            return None;
+        }
+        let t = (self.cam.fov_y.to_radians() / 2.0).tan();
+        let aspect = rect.width() / rect.height();
+        let x = dot(rel, s) / (z * t * aspect);
+        let y = dot(rel, u) / (z * t);
+        Some(pos2(rect.min.x + (x + 1.0) * 0.5 * rect.width(), rect.min.y + (1.0 - y) * 0.5 * rect.height()))
+    }
+
+    /// View > Asset Browser.
+    pub(super) fn toggle_asset_browser(&mut self) {
+        let on = self.ui.docks.get(DockId::Assets).is_some_and(|d| d.visible);
+        self.ui.docks.set_visible(DockId::Assets, !on);
+    }
+
+    /// View > Thumbnail Size.
+    pub(super) fn set_thumbnail_size(&mut self, k: usize) {
+        if let Some((name, _)) = ab::THUMBNAIL_SIZES.get(k) {
+            let settings = self.ui.settings.clone();
+            self.ui.assets.set_thumb(name, &settings);
+        }
+    }
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+/// One folder row and its open children.
+fn tree_rows(ui: &mut egui::Ui, node: &FolderNode, depth: usize, tab: &mut Tab, clicked: &mut Option<(String, Option<String>)>) {
+    let key = format!("{}|{}", node.pack.as_deref().unwrap_or(""), node.path);
+    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), TREE_ROW_H), Sense::click());
+    let current = tab.folder == node.path && tab.pack == node.pack && (node.pack.is_some() || tab.loose);
+    let p = ui.painter();
+    if current {
+        p.rect_filled(row, 0.0, ROW_SEL);
+    } else if resp.hovered() {
+        p.rect_filled(row, 0.0, ROW_HOVER);
+    }
+    let x = row.min.x + 6.0 + depth as f32 * 14.0;
+    let open = tab.open.contains(&key);
+    if !node.children.is_empty() {
+        let c = pos2(x + 5.0, row.center().y);
+        let tri = if open {
+            vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)]
+        } else {
+            vec![c + vec2(-2.0, -4.0), c + vec2(-2.0, 4.0), c + vec2(3.0, 0.0)]
+        };
+        p.add(egui::Shape::convex_polygon(tri, Color32::from_gray(0xaa), Stroke::NONE));
+    }
+    let label = if node.pack.is_some() && node.held > 0 { format!("{} (pack)", node.name) } else { node.name.clone() };
+    p.text(pos2(x + 14.0, row.center().y), Align2::LEFT_CENTER, label, crate::qt::font(ui), if current { Color32::WHITE } else { Color32::from_gray(0xdd) });
+    let resp = if node.held > 0 { resp.on_hover_text(format!("{} files", node.held)) } else { resp };
+    if resp.clicked() {
+        let on_arrow = resp.interact_pointer_pos().is_some_and(|q| q.x < x + 12.0);
+        if !node.children.is_empty() && (on_arrow || !open) {
+            if open {
+                tab.open.remove(&key);
+            } else {
+                tab.open.insert(key.clone());
+            }
+        }
+        if !on_arrow {
+            *clicked = Some((node.path.clone(), node.pack.clone()));
+        }
+    }
+    if tab.open.contains(&key) {
+        for c in &node.children {
+            tree_rows(ui, c, depth + 1, tab, clicked);
+        }
+    }
+}
+
+/// `AssetDelegate.paint`: one tile.
+fn draw_tile(ui: &egui::Ui, painter: &egui::Painter, b: &mut Browser, it: &Item, cell: Rect, selected: bool, thumb: i32) {
+    let accent = if selected && ab::is_wet_decal(&it.path) { rgb(ab::WET_DECAL_ACCENT) } else { ORANGE };
+    painter.rect_filled(cell, 0.0, TILE_BG);
+    let fit = |w: usize, h: usize| {
+        let (fw, fh) = ab::scaled_keep_aspect(w as u32, h as u32, cell.width() as u32, cell.height() as u32);
+        Rect::from_center_size(cell.center(), vec2(fw as f32, fh as f32))
+    };
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let mut previewing = false;
+    if let Some(pv) = b.previews.get(&it.path) {
+        // The frame the clock is on.
+        let t = pv.start.elapsed().as_secs_f64() % pv.total.max(1e-3);
+        let mut acc = 0.0;
+        let mut shown = &pv.frames[0];
+        let mut next = pv.frames[0].1;
+        for f in &pv.frames {
+            acc += f.1;
+            if t < acc {
+                shown = f;
+                next = acc - t;
+                break;
+            }
+        }
+        let size = shown.0.resolution();
+        painter.image(shown.0.id(), fit(size[0], size[1]), uv, Color32::WHITE);
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(next.max(0.02)));
+        previewing = true;
+    } else if let Some(key) = b.key(it) {
+        let clock = b.clock;
+        match b.thumbs.get_mut(&key) {
+            Some(th) => {
+                th.used = clock;
+                match &th.tex {
+                    Some(tex) => {
+                        let size = tex.resolution();
+                        painter.image(tex.id(), fit(size[0], size[1]), uv, Color32::WHITE);
+                    }
+                    None if it.kind == Kind::Model => {
+                        // A model that cannot be drawn: its type.
+                        painter.rect_filled(cell, 0.0, Color32::from_rgb(60, 70, 80));
+                        let label = if ab::ext_of(&it.path) == ".glb" { "GLB" } else { "OBJ" };
+                        let size = 16.0 * cell.height().min(cell.width()) / 90.0 * 1.3;
+                        painter.text(cell.center(), Align2::CENTER_CENTER, label, FontId::proportional(size.max(8.0)), Color32::from_gray(200));
+                    }
+                    None => {
+                        painter.text(cell.center(), Align2::CENTER_CENTER, "?", crate::qt::font(ui), Color32::from_gray(0xcc));
+                    }
+                }
+            }
+            None => {
+                // Being made: the bare tile.
+                if let Some(l) = b.loader.as_mut() {
+                    if !l.is_pending(&key) {
+                        l.want(key);
+                    }
+                }
+            }
+        }
+    }
+    if it.animated == Some(true) && !previewing {
+        let (x, y, side) = ab::preview_button_rect(cell.min.x as i32, cell.min.y as i32, cell.width() as i32, cell.height() as i32);
+        play_badge(painter, Rect::from_min_size(pos2(x as f32, y as f32), vec2(side as f32, side as f32)), false);
+    }
+    // The name over the foot, on a shade.
+    let lh = ab::LABEL_HEIGHT as f32;
+    let strip = Rect::from_min_max(pos2(cell.min.x, cell.max.y - lh), cell.max);
+    let shade = Rect::from_min_max(pos2(cell.min.x, strip.min.y - 4.0), cell.max);
+    let mut mesh = egui::Mesh::default();
+    let (top, bottom) = (Color32::from_black_alpha(0), Color32::from_black_alpha(190));
+    mesh.colored_vertex(shade.left_top(), top);
+    mesh.colored_vertex(shade.right_top(), top);
+    mesh.colored_vertex(shade.right_bottom(), bottom);
+    mesh.colored_vertex(shade.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+    let font = FontId::proportional(10.0);
+    let text_w = strip.width() - 7.0;
+    let name = elide(ui, &it.name, &font, text_w);
+    painter.with_clip_rect(strip.intersect(painter.clip_rect())).text(
+        pos2(strip.min.x + 4.0, strip.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        font,
+        if selected { accent } else { Color32::from_gray(0xee) },
+    );
+    let mut inset = 0.0;
+    if it.kind == Kind::Model {
+        if let Some(c) = ab::model_border_colour(&it.path) {
+            inset = ab::model_border_width(thumb) as f32;
+            painter.rect_stroke(cell, 0.0, Stroke::new(inset, rgb(c)), StrokeKind::Inside);
+        }
+    }
+    if selected {
+        let frame = if inset > 0.0 { Color32::WHITE } else { accent };
+        painter.rect_stroke(cell.shrink(inset + 1.0), 0.0, Stroke::new(2.0, frame), StrokeKind::Middle);
+    }
+}
+
+/// `elidedText(..., ElideRight, width)`.
+fn elide(ui: &egui::Ui, text: &str, font: &FontId, width: f32) -> String {
+    let w = |s: &str| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
+    if w(text) <= width {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let s: String = chars[..mid].iter().collect::<String>() + "…";
+        if w(&s) <= width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    chars[..lo].iter().collect::<String>() + "…"
+}
+
+/// A play arrow in a circle (a stop square while playing).
+fn play_badge(p: &egui::Painter, r: Rect, playing: bool) {
+    let ring = (r.width() / 16.0).max(1.5);
+    p.circle(r.center(), r.width() * 0.5 - ring * 0.5, Color32::from_black_alpha(150), Stroke::new(ring, ORANGE));
+    let s = r.width() * 0.22;
+    if playing {
+        p.rect_filled(Rect::from_center_size(r.center(), vec2(s * 1.6, s * 1.6)), 0.0, ORANGE);
+        return;
+    }
+    let c = r.center() + vec2(s * 0.18, 0.0);
+    p.add(egui::Shape::convex_polygon(vec![c + vec2(-s * 0.75, -s), c + vec2(-s * 0.75, s), c + vec2(s, 0.0)], ORANGE, Stroke::NONE));
+}
+
+fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
+    let o = c - vec2(r * 0.25, r * 0.25);
+    p.circle_stroke(o, r * 0.75, Stroke::new(r * 0.3, ORANGE));
+    p.line_segment([o + vec2(r * 0.55, r * 0.55), o + vec2(r * 1.35, r * 1.35)], Stroke::new(r * 0.38, ORANGE));
+}
+
+fn tint_icon(p: &egui::Painter, c: egui::Pos2, r: f32) {
+    let colours = [Color32::from_rgb(0xE5, 0x39, 0x35), Color32::from_rgb(0xFB, 0xC0, 0x2D), Color32::from_rgb(0x43, 0xA0, 0x47), Color32::from_rgb(0x1E, 0x88, 0xE5)];
+    for (i, col) in colours.iter().enumerate() {
+        let off = (i as f32 - 1.5) * r * 0.32;
+        let a = c + vec2(-r + off * 0.3, -r * 0.6 + off);
+        let b = c + vec2(r + off * 0.3, -r * 0.2 + off);
+        p.line_segment([a, b], Stroke::new(r * 0.3, *col));
+    }
+}
+
+fn decal_icon(p: &egui::Painter, c: egui::Pos2, r: f32) {
+    p.circle_filled(c, r * 0.45, Color32::WHITE);
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::TAU / 8.0 + 0.3;
+        let len = if k % 2 == 0 { r } else { r * 0.75 };
+        p.line_segment([c, c + vec2(a.cos(), a.sin()) * len], Stroke::new(r * 0.16, Color32::WHITE));
+    }
+}
+
+fn house(p: &egui::Painter, c: egui::Pos2, col: Color32) {
+    let s = Stroke::new(1.5, col);
+    p.line_segment([c + vec2(-6.0, -1.0), c + vec2(0.0, -6.0)], s);
+    p.line_segment([c + vec2(0.0, -6.0), c + vec2(6.0, -1.0)], s);
+    p.rect_stroke(Rect::from_min_max(c + vec2(-4.0, -1.0), c + vec2(4.0, 6.0)), 0.0, s, StrokeKind::Middle);
+}
+
+const FACE_TIP: &str = "Toggle Face Selection Mode\nClick a face in the 3D view to texture it\n(F); a middle click picks a face for the next texture clicked";
+const FIT_TIP: &str = "Fit (Shift+5)\nStretch the texture to span the face exactly -- every face of\nthe selected brushes.";
+const INSPECTOR_TIP: &str = "Open the Surface Inspector (T)\n(not in the native editor yet)";
+const DECAL_TIP: &str = "Decal Tool\nShows textures/decals. Click again to go back to the folder you were in.";
+const ADD_TIP: &str = "Add the selected model to the scene\n(double-clicking a model does the same)";
+const GIVE_TIP: &str = "Set the selected sound as the sound file of every selected Speaker\n(double-click a sound does the same). Speakers play only from\nassets/sounds and assets/music.";
