@@ -1,0 +1,164 @@
+//! The game's sound in the app: the simulation's requests played through
+//! `fio_audio::AudioView` against the Play camera (`QtGameView`'s use of
+//! `engine/view_audio.py`).
+//!
+//! * Start: the game's own sounds preload in the background
+//!   (`_init_sound_system`); the device opens on a thread of its own.
+//! * Play start: the level's `sound_file`s decode (`begin_level`).
+//! * Every frame, Play or not: the queued requests play and tracked loops
+//!   follow the camera (`_process_sound_queue` runs from `update_loop`).
+//! * Leaving Play: every game sound stops (`stop_all_sounds`). Pausing does
+//!   not stop them, as in Python.
+//! * Volumes: `[Audio] sound_volume` / `music_volume` at start and whenever
+//!   Settings or the pause menu's sliders change them
+//!   (`_apply_audio_volumes`).
+//! * A sound file not found: a console line naming it and who asked (the
+//!   Missing list), and the `Sound skipped` notice (Python's toast).
+//!
+//! The Asset Browser's preview is [`GameAudio::view`]'s `preview_bytes` /
+//! `preview_file` / `stop_preview` / `previewing` (STATUS.md).
+
+use std::path::Path;
+
+use fio_audio::{AudioView, Listener, Play, Request};
+use fio_sim::sounds::{Owner, SoundRequest};
+use fio_sim::PlaySession;
+use fio_world::{Handle, World};
+
+pub struct GameAudio {
+    pub view: AudioView,
+    /// This frame's requests (kept: no allocation once warm).
+    queue: Vec<SoundRequest>,
+}
+
+/// The owner as the view's number: a thing's handle, a fire's apart.
+fn owner_key(o: Owner) -> u64 {
+    let (fire, h) = match o {
+        Owner::Thing(h) => (0, h),
+        Owner::Fire(h) => (1u64 << 63, h),
+    };
+    fire | ((h.gen as u64) << 32) | h.slot as u64
+}
+
+fn thing_name(world: &World, h: Handle) -> String {
+    world
+        .things
+        .row(h)
+        .and_then(|r| world.things.props[r].get("name"))
+        .and_then(fio_json::Value::as_str)
+        .unwrap_or("?")
+        .to_string()
+}
+
+/// A simulation request as the view's.
+pub fn request(world: &World, r: &SoundRequest) -> Request {
+    match r {
+        SoundRequest::Stop(o) => Request::Stop { owner: owner_key(*o) },
+        SoundRequest::Play(p) => Request::Play(Play {
+            file: p.file.to_string(),
+            volume: p.volume,
+            looping: p.looping,
+            owner: p.owner.map(owner_key),
+            wanted_by: p.owner.map_or(String::new(), |o| {
+                let (Owner::Thing(h) | Owner::Fire(h)) = o;
+                format!("entity {}", thing_name(world, h))
+            }),
+            position: p.position,
+            radius: p.radius,
+            global: p.global,
+        }),
+    }
+}
+
+/// The listener for a camera at `pos` looking along `forward`.
+pub fn listener(pos: [f32; 3], forward: [f32; 3]) -> Listener {
+    let l = (forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]).sqrt();
+    let front = if l > 0.0 { forward.map(|v| v / l) } else { [0.0, 0.0, -1.0] };
+    Listener { pos, front }
+}
+
+impl GameAudio {
+    /// The project at `root`: its sounds, played on the default device
+    /// (`device` false: on nothing, as with no sound card).
+    pub fn new(root: &Path, device: bool) -> GameAudio {
+        let mut view = if device { AudioView::with_device(root) } else { AudioView::silent(root) };
+        // An end user's own packs in assets/ (`asset_bytes`).
+        let mut assets = fio_sim::assets::Assets::new(root);
+        view.library.set_user_packs(Box::new(move |rel| assets.bytes(rel)));
+        view.library.start_preload();
+        GameAudio { view, queue: Vec::new() }
+    }
+
+    /// `_apply_audio_volumes`: percentages, 0-100.
+    pub fn set_volumes(&mut self, sound: i32, music: i32) {
+        self.view.sound_volume = sound.clamp(0, 100) as f64 / 100.0;
+        self.view.music_volume = music.clamp(0, 100) as f64 / 100.0;
+    }
+
+    /// `begin_level(things)`: every thing's `sound_file`, loaded as Play
+    /// starts.
+    pub fn begin_level(&mut self, world: &World) -> usize {
+        let files: Vec<String> = world
+            .things
+            .props
+            .iter()
+            .filter_map(|p| p.get("sound_file"))
+            .filter_map(|v| match v {
+                fio_json::Value::Str(s) if !s.is_empty() => Some(s.to_string()),
+                fio_json::Value::Int(i) if *i != 0 => Some(i.to_string()),
+                fio_json::Value::Float(f) if *f != 0.0 => Some(f.to_string()),
+                _ => None,
+            })
+            .collect();
+        self.view.begin_level(files.iter().map(String::as_str))
+    }
+
+    /// `_process_sound_queue()`: the session's requests (if it is here),
+    /// played against the listener.
+    pub fn frame(&mut self, session: Option<&mut PlaySession>, world: &World, listener: &Listener) {
+        if let Some(s) = session {
+            s.drain_sounds(&mut self.queue);
+        }
+        let requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
+        self.view.frame(requests, listener);
+    }
+
+    /// `stop_all_sounds()`: the game's sounds stop and the requests still
+    /// queued are dropped.
+    pub fn stop_all(&mut self, session: Option<&mut PlaySession>) {
+        if let Some(s) = session {
+            s.gameplay.state.sounds.clear();
+        }
+        self.queue.clear();
+        self.view.stop_all();
+    }
+
+    /// What to tell the console since the last call: `(category, line)`.
+    pub fn messages(&mut self) -> Vec<(&'static str, String)> {
+        let lib = &mut self.view.library;
+        let mut out = Vec::new();
+        for m in lib.reports.drain(..) {
+            let by = if m.wanted_by.is_empty() { String::new() } else { format!(" (wanted by {})", m.wanted_by) };
+            out.push(("Missing", format!("{} {}{by}", m.kind, m.path)));
+        }
+        for t in lib.toasts.drain(..) {
+            out.push(("Notice", t));
+        }
+        for e in lib.errors.drain(..) {
+            out.push(("Audio", e));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owners_keep_apart() {
+        let h = Handle { slot: 3, gen: 2 };
+        assert_ne!(owner_key(Owner::Thing(h)), owner_key(Owner::Fire(h)));
+        assert_ne!(owner_key(Owner::Thing(h)), owner_key(Owner::Thing(Handle { slot: 3, gen: 3 })));
+    }
+}

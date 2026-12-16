@@ -785,6 +785,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "fio-audio",
  "fio-diff",
  "fio-editor",
  "fio-entities",
@@ -815,6 +816,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "fio-format",
+ "fio-json",
  "nanomp3",
 ]
 

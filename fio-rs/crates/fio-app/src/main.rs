@@ -148,6 +148,8 @@ pub(crate) struct App {
     pub(crate) gui_play: gui_zoom::PlayGui,
     /// Play's key indicators (`key_hud`).
     pub(crate) key_hud: key_hud::KeyHud,
+    /// The game's sounds (`fio_app::sound`), and the Asset Browser's preview.
+    pub(crate) audio: fio_app::sound::GameAudio,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
     pub(crate) cam: Camera,
@@ -419,6 +421,8 @@ impl App {
             let t = &s.player.water_tint;
             if t.len() >= 3 { [t[0], t[1], t[2]] } else { [0.0, 0.4, 0.6] }
         });
+        // The ticks' sounds, heard from this frame's camera.
+        self.audio_frame(cam, true);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -431,8 +435,12 @@ impl App {
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
         self.key_hud.clear();
-        if let Some(s) = self.session.take() {
+        if let Some(mut s) = self.session.take() {
+            // Leaving Play stops every game sound, before the session goes
+            // and again after (`stop_all_sounds`, twice in Python).
+            self.audio.stop_all(Some(&mut s));
             s.stop(&mut self.ed.world);
+            self.audio.stop_all(None);
             self.drop_pause();
             self.ui.console_overlay = false;
             if let Some(t) = self.tab_before_play.take() {
@@ -446,6 +454,8 @@ impl App {
         } else {
             self.freelook = false;
             self.rmb_look = false;
+            // The level's speaker sounds and music, decoded as Play starts.
+            self.audio.begin_level(&self.ed.world);
             self.session = PlaySession::start(&mut self.ed.world);
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
@@ -468,6 +478,28 @@ impl App {
                 self.ui.console_tab = true;
             }
         }
+    }
+
+    /// `_process_sound_queue`: the session's sounds (when `with_session`
+    /// and it is here) played, loops mixed for `cam`; what went missing
+    /// told to the console.
+    fn audio_frame(&mut self, cam: Camera, with_session: bool) {
+        let listener = fio_app::sound::listener(cam.pos, cam.forward());
+        let session = if with_session { self.session.as_mut() } else { None };
+        self.audio.frame(session, &self.ed.world, &listener);
+        for (category, line) in self.audio.messages() {
+            if category == "Notice" {
+                self.ui.status = line.clone();
+            }
+            self.ui.console.log(category, line);
+        }
+    }
+
+    /// `_apply_audio_volumes`: `[Audio]`'s volumes, as saved.
+    pub(crate) fn apply_audio_volumes(&mut self) {
+        let s = &self.ui.settings;
+        let (sound, music) = (s.audio_volume("sound_volume"), s.audio_volume("music_volume"));
+        self.audio.set_volumes(sound, music);
     }
 
     /// Bring the scene's pools up to date from the World's journals and
@@ -641,6 +673,9 @@ impl App {
             self.play_frame(elapsed);
         } else {
             self.sync_scene();
+            // Python processes the sound queue in Edit too: tracked loops
+            // and the preview.
+            self.audio_frame(self.cam, false);
         }
         self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
@@ -1081,6 +1116,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
     let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR, view: None };
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
+    let audio = fio_app::sound::GameAudio::new(&root, false);
     App {
         ed,
         root,
@@ -1104,6 +1140,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
+        audio,
         gui_screens,
         cam,
         fly_speed: 300.0,
@@ -1339,6 +1376,9 @@ fn main() {
         })
     });
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
+    // The sound device, unless FIO_NO_AUDIO is set (headless runs).
+    let mut audio = fio_app::sound::GameAudio::new(&root, std::env::var_os("FIO_NO_AUDIO").is_none());
+    audio.set_volumes(settings.audio_volume("sound_volume"), settings.audio_volume("music_volume"));
     let mut app = App {
         ed,
         root,
@@ -1362,6 +1402,7 @@ fn main() {
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
+        audio,
         gui_screens,
         cam,
         fly_speed,

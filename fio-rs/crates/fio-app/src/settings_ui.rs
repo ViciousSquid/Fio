@@ -317,6 +317,7 @@ impl App {
                     }
                     // `apply_renderer_setting`, then the anisotropy.
                     self.set_renderer(self.ui.settings.renderer, Some(self.ui.settings.anisotropy));
+                    self.apply_audio_volumes();
                 }
                 Err(e) => self.ui.status = format!("Settings not saved: {e}"),
             }

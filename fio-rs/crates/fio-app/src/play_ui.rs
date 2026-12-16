@@ -230,6 +230,7 @@ impl App {
             if let Err(e) = self.ui.settings.set_audio_volume(key, value) {
                 self.ui.status = format!("Could not save the volume: {e}");
             }
+            self.apply_audio_volumes();
         }
     }
 
