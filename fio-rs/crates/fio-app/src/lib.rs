@@ -13,6 +13,7 @@ pub mod gui_screens;
 pub mod cull;
 pub mod docks;
 pub mod filters;
+pub mod fog_field;
 pub mod brush_groups;
 pub mod hd;
 pub mod lightgrid;

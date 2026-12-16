@@ -212,7 +212,13 @@ pub const ACCEPTED: &[&str] = &[
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
+    // Rust Fio's own ([`RUST_COMMANDS`]).
+    "r_fogvolumetric", "fogvolumetric",
 ];
+
+/// Commands this console has that Python's does not: features of Rust Fio
+/// alone (each in [`ACCEPTED`] and worded in [`HELP_SECTIONS`]).
+pub const RUST_COMMANDS: &[&str] = &["r_fogvolumetric", "fogvolumetric"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -334,6 +340,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_fogend", "fogend"], "<units> | auto - Where fog is fully opaque"),
         (&["r_fogdensity", "fogdensity"], "<value> - 0 = linear ramp; higher thickens the near half"),
         (&["r_fogcolor", "r_fogcolour", "fogcolor", "fogcolour"], "<R> <G> <B> - Fog colour, and the sky behind it"),
+        (&["r_fogvolumetric", "fogvolumetric"], "[on|off] - Volumetric fog: drifting, raymarched and lit by the lamps (off by default)"),
         (&["r_ambient", "ambient"], "<level> | <R> <G> <B> | off - Global omnidirectional light (no entity added)"),
         (&["skycycle", "r_skycycle"], "[speed <x> | stage <n> | seek <seconds> | hold | go | restart] - Play: the map's sky cycle (time of day)"),
     ]),
@@ -475,7 +482,14 @@ mod tests {
     fn every_command_here_is_one_of_pythons_and_has_help() {
         let help = help_text(ACCEPTED);
         for c in ACCEPTED {
-            assert!(PYTHON_COMMANDS.contains(c), "'{c}' is not a Python console command");
+            assert!(
+                PYTHON_COMMANDS.contains(c) || RUST_COMMANDS.contains(c),
+                "'{c}' is neither a Python console command nor one of Rust Fio's own"
+            );
+        }
+        for c in RUST_COMMANDS {
+            assert!(ACCEPTED.contains(c) && !PYTHON_COMMANDS.contains(c), "'{c}'");
+            assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == *c)), "help has no line for '{c}'");
         }
         for c in ["help", "list", "getprop", "setprop", "ent_fire", "notarget", "setpos", "r_renderer", "skycycle"] {
             assert!(help.lines().any(|l| l.split([' ', '/']).any(|w| w == c)), "help has no line for '{c}'");

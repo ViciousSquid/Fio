@@ -2,6 +2,11 @@
 //! (`engine/view_distance.py`): GPU-free state the 3D view's renderer reads
 //! and the console's `r_viewdistance` / `r_fog*` / `ambient` commands write.
 //!
+//! `volumetric` (`r_fogvolumetric`, the status bar's Fog box; off by
+//! default) adds raymarched fog through a drifting density field
+//! (`fog_field`, `passes/volumetric_fog.rs`) on top of the distance fog,
+//! which still hides the clip. Off, nothing of it exists or runs.
+//!
 //! The fog always reaches full opacity before the clip ([`ViewDistance::resolve`]),
 //! so pulling the view distance in never makes geometry pop. The world's
 //! own horizon (`limit`, Big World's activation radius) is not ported: no
@@ -47,6 +52,8 @@ pub fn clamp_color(c: [f64; 3]) -> [f64; 3] {
 pub struct ViewDistance {
     distance: f64,
     pub fog_enabled: bool,
+    /// Volumetric fog (Rust Fio's; Python has none): off unless asked for.
+    pub volumetric: bool,
     fog_start: Option<f64>,
     fog_end: Option<f64>,
     fog_density: f64,
@@ -66,6 +73,7 @@ impl ViewDistance {
         ViewDistance {
             distance: clamp(distance, MIN_VIEW_DISTANCE, MAX_VIEW_DISTANCE),
             fog_enabled: true,
+            volumetric: false,
             fog_start: None,
             fog_end: None,
             fog_density: DEFAULT_FOG_DENSITY,
@@ -179,6 +187,7 @@ impl ViewDistance {
         vec![
             ("View Distance", format!("{:.0}", self.distance)),
             ("Distance Fog", if self.fog_enabled { "ON" } else { "OFF" }.into()),
+            ("Volumetric Fog", if self.volumetric { "ON" } else { "OFF" }.into()),
             ("Fog Start", format!("{start:.0}{auto_s}")),
             ("Fog End", format!("{end:.0}{auto_e}")),
             ("Fog Density", format!("{:.4}", self.fog_density)),
@@ -278,6 +287,7 @@ mod tests {
             [
                 "View Distance: 4096",
                 "Distance Fog: ON",
+                "Volumetric Fog: OFF",
                 "Fog Start: 2458 (auto)",
                 "Fog End: 3000",
                 "Fog Density: 0.0000",

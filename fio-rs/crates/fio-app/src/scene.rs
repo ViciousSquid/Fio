@@ -353,6 +353,10 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
+    /// Volumetric fog's density field while `r_fogvolumetric` is on
+    /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
+    /// it; the renderer's fog pass uploads it when its version moves.
+    pub volumetric: Option<crate::fog_field::FogField>,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -431,6 +435,7 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
+            volumetric: None,
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,

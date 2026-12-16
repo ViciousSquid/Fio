@@ -719,6 +719,10 @@ struct Target {
     size: [u32; 2],
     view: wgpu::TextureView,
     depth: Option<wgpu::TextureView>,
+    /// The depth buffer is sampleable (made so while a scene pass reads it:
+    /// `ScenePass::reads_depth`), and its id (new with every depth buffer).
+    depth_sampled: bool,
+    depth_id: u64,
     id: egui::TextureId,
     /// What the target holds (a hash of camera, size and scene generation).
     drawn: Option<u64>,
@@ -1020,6 +1024,8 @@ pub struct Gfx {
     pub hide_nodraw: bool,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
+    /// The last depth buffer's id (`Target::depth_id`).
+    depth_ids: u64,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
@@ -1765,6 +1771,7 @@ impl Gfx {
             fog: Default::default(),
             hide_nodraw: false,
             playing: false,
+            depth_ids: 0,
             uploaded_last: 0,
             views_drawn_last: 0,
             adapter_info: adapter.get_info(),
@@ -1897,6 +1904,7 @@ impl Gfx {
         } else {
             wgpu::FilterMode::Nearest
         };
+        self.depth_ids += 1;
         let id = match &self.targets[slot] {
             Some(t) => {
                 self.egui
@@ -1911,6 +1919,8 @@ impl Gfx {
             size: [w, h],
             view,
             depth,
+            depth_sampled: false,
+            depth_id: self.depth_ids,
             id,
             drawn: None,
             hd: None,
@@ -2142,13 +2152,36 @@ impl Gfx {
                 ];
                 self.queue.write_buffer(&self.post.ubuf, 0, bytes(&p));
             }
+            // A scene pass that reads the depth buffer (volumetric fog)
+            // splits the view's pass after its stage, the depth stored and
+            // sampleable; with none, the depth is as it always was (an
+            // attachment only, never stored).
+            let split = match job {
+                ViewJob::D3(_) => self.passes.iter().filter_map(|p| p.reads_depth()).min(),
+                ViewJob::D2 { .. } => None,
+            };
+            let t = self.targets[slot].as_mut().expect("target");
+            if t.depth.is_some() && t.depth_sampled != split.is_some() {
+                let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+                if split.is_some() {
+                    usage |= wgpu::TextureUsages::TEXTURE_BINDING;
+                }
+                t.depth = Some(make_tex(&self.device, t.size[0], t.size[1], DEPTH_FORMAT, usage));
+                t.depth_sampled = split.is_some();
+                self.depth_ids += 1;
+                t.depth_id = self.depth_ids;
+            }
             if let ViewJob::D3(cam) = job {
-                let size = self.targets[slot].as_ref().expect("target").size;
+                let t = self.targets[slot].as_ref().expect("target");
                 let view = crate::passes::View {
                     hd,
                     cam,
-                    size,
+                    size: t.size,
+                    far: self.fog.far,
                     groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                    device: &self.device,
+                    queue: &self.queue,
+                    depth: t.depth.as_ref().filter(|_| t.depth_sampled).map(|d| (d, t.depth_id)),
                 };
                 for p in &mut self.passes {
                     fio_prof::scope!(p.name());
@@ -2167,7 +2200,7 @@ impl Gfx {
                     view: d,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: if split.is_some() { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
                     }),
                     stencil_ops: None,
                 });
@@ -2193,7 +2226,11 @@ impl Gfx {
                         hd,
                         cam,
                         size: t.size,
+                        far: self.fog.far,
                         groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                        device: &self.device,
+                        queue: &self.queue,
+                        depth: t.depth.as_ref().filter(|_| t.depth_sampled).map(|d| (d, t.depth_id)),
                     };
                     let passes = &self.passes;
                     let stage = |pass: &mut wgpu::RenderPass<'_>, stage: Stage| {
@@ -2214,11 +2251,42 @@ impl Gfx {
                     // Python's order (`render_scene`): the opaque passes, the
                     // sky behind them, decals and effects, the sprites, then
                     // what is seen through.
-                    stage(&mut pass, Stage::Opaque);
-                    stage(&mut pass, Stage::Sky);
-                    stage(&mut pass, Stage::Decals);
-                    stage(&mut pass, Stage::Sprites);
-                    stage(&mut pass, Stage::Translucent);
+                    const ORDER: [Stage; 5] = [Stage::Opaque, Stage::Sky, Stage::Decals, Stage::Sprites, Stage::Translucent];
+                    let at = split.map_or(ORDER.len(), |s| ORDER.iter().position(|&o| o == s).map_or(ORDER.len(), |i| i + 1));
+                    for s in &ORDER[..at] {
+                        stage(&mut pass, *s);
+                    }
+                    if let Some(s) = split {
+                        // The passes that read the depth work outside the
+                        // view's pass; then it goes on, colour and depth
+                        // loaded.
+                        drop(pass);
+                        for p in passes.iter().filter(|p| p.reads_depth() == Some(s)) {
+                            fio_prof::scope!(p.name());
+                            p.resolve(enc, &view, colour_view);
+                        }
+                        pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("view (after depth)"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: colour_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                            })],
+                            depth_stencil_attachment: t.depth.as_ref().map(|d| wgpu::RenderPassDepthStencilAttachment {
+                                view: d,
+                                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Discard }),
+                                stencil_ops: None,
+                            }),
+                            ..Default::default()
+                        });
+                        pass.set_bind_group(0, &self.binds[slot], &[]);
+                        pass.set_bind_group(1, &self.textures.bind, &[]);
+                        pass.set_bind_group(2, &self.light_bind, &[]);
+                    }
+                    for s in &ORDER[at..] {
+                        stage(&mut pass, *s);
+                    }
                     // Classic's grade of the sky cycle's moment, after the
                     // scene (`_draw_classic_tint`, Forward only); nothing is
                     // drawn without one.
