@@ -36,6 +36,7 @@ pub mod movers;
 pub mod obj_bounds;
 pub mod phys_console;
 pub mod pick;
+pub mod ride_spin;
 pub mod savegame_bodies;
 pub mod plugin_events;
 pub mod portals;
