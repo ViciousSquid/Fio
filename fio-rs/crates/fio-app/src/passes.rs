@@ -327,6 +327,15 @@ pub trait ScenePass: Send {
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
 
+    /// Advanced only: draw opaque surfaces in the world's own pass
+    /// ("hd opaque", Python's `_env_phase` 1), whose second target is the
+    /// surfaces' data (`hd_post::DATA_FORMAT`: normal, sky light,
+    /// roughness) that the resolve's reflections read. For a pass whose
+    /// opaque rows are surface programs in Python (`fioShade`), which
+    /// then leaves them out of its `Stage::Opaque` draw. Groups 0..2 are
+    /// bound; nothing, the default.
+    fn draw_surfaces(&self, _pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {}
+
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).
     /// Asked once a drawn view, before `prepare`; nothing, the default.

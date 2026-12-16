@@ -21,13 +21,18 @@
 //! Stages: the opaque and editor rows at [`Stage::Opaque`]; the fading rows
 //! at [`Stage::Decals`] (after the opaque world and the sky, before the
 //! sprites), blended without depth writes, as Python draws them after
-//! `glEnable(GL_BLEND); glDepthMask(GL_FALSE)`.
+//! `glEnable(GL_BLEND); glDepthMask(GL_FALSE)`. Advanced draws the
+//! standing rows' opaque groups in the world's own pass instead
+//! ([`ScenePass::draw_surfaces`]), with the surfaces' data, so that a
+//! smooth one is reflected by the resolve as Python's surface programs
+//! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Build, ScenePass, Stage, Sync, View};
 use fio_app::models::{GpuMaterial, ModelInstance, Run, FADING};
 
 pub struct Models {
-    /// [classic, hd] x [opaque (depth writes), blended (none)].
+    /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
+    /// opaque one writes the surfaces' data as well.
     pipes: [[wgpu::RenderPipeline; 2]; 2],
     mat_layout: wgpu::BindGroupLayout,
     mat_buf: wgpu::Buffer,
@@ -100,7 +105,7 @@ impl Models {
             }],
         });
         let layout = b.layout("models", &[&mat_layout]);
-        let pipe = |entry: &str, format: wgpu::TextureFormat, blended: bool| {
+        let pipe = |entry: &str, format: wgpu::TextureFormat, blended: bool, surface: bool| {
             b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("models"),
                 layout: Some(&layout),
@@ -125,11 +130,15 @@ impl Models {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
+                    targets: &[
+                        Some(wgpu::ColorTargetState {
+                            format,
+                            blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        }),
+                        // Advanced's opaque rows: the surfaces' data too.
+                        surface.then(|| crate::hd_post::DATA_FORMAT.into()),
+                    ][..1 + usize::from(surface)],
                 }),
                 // Double-sided: an OBJ's winding is the asset's own.
                 primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
@@ -143,8 +152,9 @@ impl Models {
         let mat_bind = bind(b.device, &mat_layout, &mat_buf);
         Models {
             pipes: [
-                [pipe("model_fs", b.scene_format, false), pipe("model_fs_blend", b.scene_format, true)],
-                [pipe("model_fs_hd", b.hdr_format, false), pipe("model_fs_hd_blend", b.hdr_format, true)],
+                [pipe("model_fs", b.scene_format, false, false), pipe("model_fs_blend", b.scene_format, true, false)],
+                // The opaque rows drawn in the world's pass (`draw_surfaces`).
+                [pipe("model_fs_hd", b.hdr_format, false, true), pipe("model_fs_hd_blend", b.hdr_format, true, false)],
             ],
             mat_layout,
             mat_buf,
@@ -158,7 +168,9 @@ impl Models {
         }
     }
 
-    fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, fading: bool) {
+    /// The runs whose rows fade (`fading`) or not; of each run its opaque
+    /// groups (`opaque`), its clear ones (`clear`), or both.
+    fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, fading: bool, opaque: bool, clear: bool) {
         let pipes = &self.pipes[usize::from(hd)];
         let mut bound: Option<usize> = None;
         pass.set_bind_group(3, &self.mat_bind, &[]);
@@ -168,8 +180,8 @@ impl Models {
             pass.set_vertex_buffer(0, buf.slice(..));
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
-            for (range, blended) in [(&run.opaque, fading), (&run.clear, true)] {
-                if range.is_empty() {
+            for (range, blended, wanted) in [(&run.opaque, fading, opaque), (&run.clear, true, clear)] {
+                if !wanted || range.is_empty() {
                     continue;
                 }
                 let p = usize::from(blended);
@@ -276,7 +288,18 @@ impl ScenePass for Models {
         if self.runs.is_empty() {
             return;
         }
-        self.draw_runs(pass, view.hd, stage == Stage::Decals);
+        let fading = stage == Stage::Decals;
+        // Advanced's opaque groups of the standing rows were drawn in the
+        // world's pass (`draw_surfaces`); their clear ones are drawn here.
+        let opaque = fading || !view.hd;
+        self.draw_runs(pass, view.hd, fading, opaque, true);
+    }
+
+    fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {
+        if self.runs.is_empty() {
+            return;
+        }
+        self.draw_runs(pass, true, false, true, false);
     }
 }
 
@@ -487,11 +510,22 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     }
     result += emission;
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
+    // Alpha below 1 asks the reflection pass for this pixel and tells it
+    // the surface's reflectance; the data (normal, sky light, roughness)
+    // is what it traces from (fioShade's `outAlpha` / `FragData`).
     var a = 1.0;
-    if (blended) { a = s.a; }
+    if (blended) {
+        a = s.a;
+    } else if (traced) {
+        a = clamp(max(f0.r, max(f0.g, f0.b)), 0.02, 0.95);
+    }
+    hd_data = vec4<f32>(pack_normal(n), 1.0, rough);
     return vec4<f32>(max(result, vec3<f32>(0.0)), a);
 }
-@fragment fn model_fs_hd(i: MO) -> @location(0) vec4<f32> { return model_hd(i, false); }
+@fragment fn model_fs_hd(i: MO) -> HdOut {
+    let c = model_hd(i, false);
+    return HdOut(c, hd_data);
+}
 @fragment fn model_fs_hd_blend(i: MO) -> @location(0) vec4<f32> { return model_hd(i, true); }
 "#;
 
