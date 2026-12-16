@@ -703,6 +703,25 @@ const CUBE: [[f32; 3]; 36] = {
 mod tests {
     use super::*;
 
+    /// Python's `pickup_look` (spin_phase, spin_angles, EDGE_COLOURS,
+    /// light_at) on the same inputs.
+    #[test]
+    fn pickup_look_as_python() {
+        assert_eq!(spin_phase("a1b2c3d4-0000-4000-8000-000000000001"), 1.6126842f32);
+        assert_eq!(spin_phase(""), 0.0);
+        assert_eq!(spin_phase("abc"), 5.895722389221191f32);
+        assert_eq!(spin_angle(12.345, spin_phase("abc")), 6.7989301681518555f32);
+        assert_eq!(edge_colour(false, 0), [0.7685999870300293, 0.5960999727249146, 0.41179999709129333]);
+        assert_eq!(edge_colour(true, 4), [1.0, 0.2824000120162964, 0.5881999731063843]);
+        assert_eq!(edge_colour(false, 1), [0.050999999046325684, 0.38429999351501465, 0.49799999594688416]);
+        // light_at([[0,0,0]], [[100,0,0]], [[1,.5,.25]], [400]).
+        let w = falloff(100.0, 400.0);
+        let light = [1.0, 0.5, 0.25].map(|c| BASE_AMBIENT + w * c);
+        assert_eq!(light, [0.6625, 0.38125, 0.240625]);
+        assert_eq!(PickupLook::from_ini("[Appearance]\npickup_style = Flat\npickup_rotates = False\n"), PickupLook { neon: false, rotates: false });
+        assert_eq!(PickupLook::from_ini(""), PickupLook::default());
+    }
+
     #[test]
     fn paths_as_load_texture() {
         assert_eq!(sprite_path("light.png", "sprites").unwrap(), "assets/sprites/light.png");

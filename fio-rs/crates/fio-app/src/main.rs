@@ -1547,6 +1547,8 @@ fn main() {
     app.load_view_filters();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
+    // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
+    app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
     for line in &console_lines {
         app.console_command(line, false);
     }
