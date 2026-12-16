@@ -371,6 +371,10 @@ pub struct Scene {
     /// HD look lives), and which thing slots hold one.
     starts_version: u64,
     start_slots: Vec<bool>,
+    /// The sky panorama the 3D view draws (`crate::sky`), and the map's
+    /// own panorama with the `starts_version` it was read at.
+    pub sky: crate::sky::SkyView,
+    sky_map: (Option<u64>, String),
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
@@ -439,6 +443,8 @@ impl Scene {
             look_key: None,
             starts_version: 0,
             start_slots: Vec::new(),
+            sky: Default::default(),
+            sky_map: (None, String::new()),
             labels: Vec::new(),
             labels_gen: None,
         }
@@ -902,6 +908,16 @@ impl Scene {
         self.look = look;
         self.look_version += 1;
         true
+    }
+
+    /// The sky the 3D view draws this frame: the map's panorama (read again
+    /// only when a PlayerStart changed), or in Play its sky cycle's, faded
+    /// as Python fades it. Call after [`Scene::sync`].
+    pub fn sync_sky(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        if self.sky_map.0 != Some(self.starts_version) {
+            self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
+        }
+        self.sky.sync(world, session, &self.sky_map.1);
     }
 
     /// Lay every object out again tightly (drops retired spans).

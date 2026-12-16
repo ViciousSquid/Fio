@@ -461,8 +461,11 @@ impl App {
         self.load_view_filters();
         // The texture table (and the GPU layers it journals) outlives a map.
         let textures = self.scene.textures.take();
+        // So does the sky (its panoramas, and a fade into the new map's).
+        let sky = std::mem::take(&mut self.scene.sky);
         self.scene = fio_app::scene::Scene::new();
         self.scene.textures = textures;
+        self.scene.sky = sky;
         self.ui.filtered_seen = None;
         self.sync_scene();
         let (cam, speed) = start_camera(&self.ed, &self.scene);
@@ -1257,3 +1260,4 @@ fn type_labels_2d(
         }
     }
 }
+

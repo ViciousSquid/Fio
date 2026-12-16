@@ -466,6 +466,8 @@ impl App {
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
+        // The sky panorama: the map's, or the sky cycle's, faded (sky.rs).
+        self.scene.sync_sky(&self.ed.world, self.session.as_ref());
         self.upload_scene();
     }
 
@@ -666,6 +668,7 @@ impl App {
         let again = self.playing()
             || self.looking()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
+            || self.scene.sky.animating()
             || self.pause_fx.fading()
             || self.opts.max_frames.is_some()
             || self.ui.flying
@@ -1088,6 +1091,11 @@ fn main() {
     });
     let mut scene = Scene::new();
     scene.textures = Some(fio_app::textures::Textures::new(&root));
+    // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
+    scene.sky.panoramas.set_root(&root);
+    scene.sky.cube_size = fio_app::sky::read_cube_size(
+        &std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default(),
+    );
     scene.sync(&mut ed.world, &ed.selection);
     // Textures decode in the background; a scripted run (--frames, --bench)
     // waits for them so it draws the same frame every time.
@@ -1097,6 +1105,7 @@ fn main() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
         }
+        scene.sky.panoramas.wait = true;
     }
     println!(
         "fio-app: map {map}: {} brushes ({} drawn), {} things, {} triangles",

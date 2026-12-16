@@ -22,6 +22,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+mod sky;
 mod sprites;
 
 /// Where in the 3D view's pass a pass draws, in draw order.
@@ -138,8 +139,23 @@ pub trait ScenePass: Send {
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
 }
 
+/// The map's sky panorama as the sky pass holds it, for the passes that
+/// reflect it (water: `_background_panorama_texture`). Written by the sky
+/// pass's sync, which runs before theirs.
+#[derive(Default)]
+pub struct SkyShare {
+    /// The equirectangular picture (repeat across, clamped at the poles).
+    pub pano: Option<wgpu::TextureView>,
+    /// Moves when `pano` does.
+    pub version: u64,
+}
+
 /// Every pass, in draw order within each stage. A new feature adds its
 /// constructor here.
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
-    vec![Box::new(sprites::Sprites::new(b))]
+    let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
+    vec![
+        Box::new(sprites::Sprites::new(b)),
+        Box::new(sky::Sky::new(b, sky)),
+    ]
 }
