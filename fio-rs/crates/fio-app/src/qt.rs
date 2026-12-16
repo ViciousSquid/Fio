@@ -552,6 +552,50 @@ pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], cu
     w
 }
 
+/// `galley` turned a quarter clockwise (reading top to bottom), centred
+/// on `cx`, starting at `top`: the vertical toolbar's Play label.
+pub fn turned_text(painter: &egui::Painter, cx: f32, top: f32, galley: std::sync::Arc<egui::Galley>, colour: Color32) {
+    // Turned, its anchor is its top-left, at the right of its line.
+    let tx = cx + galley.size().y / 2.0;
+    painter.add(egui::epaint::TextShape::new(pos2(tx, top), galley, colour).with_angle(std::f32::consts::FRAC_PI_2));
+}
+
+/// The width of a [`vertical_tab_bar`] strip.
+pub fn vertical_strip_width(ui: &Ui) -> f32 {
+    (font(ui).size * 1.35 + 10.0).round()
+}
+
+/// The height a [`vertical_button`] with `text` takes (a square for no text).
+pub fn vertical_button_height(ui: &Ui, text: &str) -> f32 {
+    let w = vertical_strip_width(ui);
+    if text.is_empty() { w } else { (text_width(ui, text, &bold(ui)) + 16.0).max(w) }
+}
+
+/// A button drawn like a [`vertical_tab_bar`] tab: `on` looks chosen, the
+/// text (if any) reads bottom to top. Icons are the caller's, on the
+/// returned rect's centre, in the returned colour.
+pub fn vertical_button(ui: &mut Ui, r: Rect, id: Id, text: &str, on: bool, enabled: bool, tip: &str) -> (egui::Response, Color32) {
+    let q = p();
+    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    let (fill, fg) = if on {
+        (SIDE_TAB_CHOSEN, Color32::WHITE)
+    } else if enabled && resp.hovered() {
+        (SIDE_TAB_HOVER, q.text)
+    } else {
+        (SIDE_TAB_FILL, if enabled { q.dim } else { q.note })
+    };
+    let painter = ui.painter();
+    painter.rect_filled(r, 0.0, fill);
+    if !text.is_empty() {
+        // Bold and turned like the vertical toolbar's Play label.
+        let galley = painter.layout_no_wrap(text.to_string(), bold(ui), fg);
+        let top = r.center().y - galley.size().x / 2.0;
+        turned_text(painter, r.center().x, top, galley, fg);
+    }
+    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    (resp, fg)
+}
+
 /// Rows top to bottom inside `x0..x1`, `spacing` apart (a `QVBoxLayout`).
 pub struct Rows {
     pub x0: f32,
