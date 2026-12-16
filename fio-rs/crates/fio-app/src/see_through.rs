@@ -7,7 +7,7 @@
 //! names are looked at again, and [`SeeThrough::version`] moves only when a
 //! glass or water brush came, went or changed. GPU-free.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fio_geometry::{brush, kinds};
 use fio_json::{Map, Value};
@@ -97,6 +97,66 @@ pub struct SeeThrough {
     pub water: BTreeMap<u32, Pane>,
     /// Moves when a pane came, went or changed.
     pub version: u64,
+    /// The panes Play may move (a glass door, a water mover), as authored,
+    /// with the centre their runtime transform carries them from.
+    dynamic: BTreeMap<u32, (Kind, Pane, [f64; 3])>,
+    /// The dynamic panes drawn away from where they were authored.
+    posed: BTreeSet<u32>,
+}
+
+/// A runtime transform as Python's renderer applies it to a dynamic
+/// brush's authored triangles (`model_matrices`: `centre + R (p - home)`,
+/// normals turned by `R`).
+#[derive(Clone, Copy, Debug)]
+pub struct Pose {
+    home: [f64; 3],
+    centre: [f64; 3],
+    r: Option<fio_geometry::placement::Rot3>,
+}
+
+impl Pose {
+    pub fn new(home: [f64; 3], rt: &fio_geometry::placement::Runtime) -> Self {
+        let (_, mats) = fio_geometry::placement::rotation_matrices(&[[rt.axis[0], rt.axis[1], rt.axis[2], rt.angle]]);
+        Pose { home, centre: rt.centre, r: mats.first().copied() }
+    }
+
+    fn turn(&self, x: [f64; 3]) -> [f64; 3] {
+        match &self.r {
+            Some(m) => std::array::from_fn(|i| m[i][0] * x[0] + m[i][1] * x[1] + m[i][2] * x[2]),
+            None => x,
+        }
+    }
+
+    pub fn point64(&self, p: [f64; 3]) -> [f64; 3] {
+        let d = self.turn([p[0] - self.home[0], p[1] - self.home[1], p[2] - self.home[2]]);
+        std::array::from_fn(|i| self.centre[i] + d[i])
+    }
+
+    /// A position (`v[0..3]`) and, when `normal`, a normal (`v[3..6]`).
+    pub fn vertex(&self, v: &mut [f32], normal: bool) {
+        let p = self.point64([v[0] as f64, v[1] as f64, v[2] as f64]);
+        for i in 0..3 {
+            v[i] = p[i] as f32;
+        }
+        if normal && self.r.is_some() {
+            let n = self.turn([v[3] as f64, v[4] as f64, v[5] as f64]);
+            for i in 0..3 {
+                v[3 + i] = n[i] as f32;
+            }
+        }
+    }
+}
+
+impl Pane {
+    /// This pane (as authored) carried by `pose`.
+    pub fn posed(&self, pose: &Pose) -> Pane {
+        let mut p = self.clone();
+        for v in &mut p.tris {
+            pose.vertex(v, true);
+        }
+        p.centre = pose.point64(self.centre);
+        p
+    }
 }
 
 /// `normalize_color`: 0..255 components (any above 1) scaled to 0..1, each
@@ -236,12 +296,16 @@ impl SeeThrough {
                 self.cursor = Some(world.subscribe_brushes(ALL));
                 self.glass.clear();
                 self.water.clear();
+                self.dynamic.clear();
+                self.posed.clear();
                 (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
             }
             Some(c) => match world.drain_brushes(c) {
                 Drained::Overflow => {
                     self.glass.clear();
                     self.water.clear();
+                    self.dynamic.clear();
+                    self.posed.clear();
                     self.version += 1;
                     (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
                 }
@@ -258,6 +322,19 @@ impl SeeThrough {
                 Some((Kind::Water, p)) => (None, Some(p)),
                 None => (None, None),
             };
+            // A pane Play may move keeps its authored copy; it is drawn as
+            // authored until the next `pose`.
+            self.posed.remove(&s);
+            let dynamic = world.brushes.slot_row(s).filter(|&row| fio_geometry::placement::is_dynamic(&world.brushes.records[row]));
+            match (dynamic, glass.as_ref().map(|p| (Kind::Glass, p)).or(water.as_ref().map(|p| (Kind::Water, p)))) {
+                (Some(row), Some((k, p))) => {
+                    let b = fio_geometry::placement::authored_box(&world.brushes.records[row], &brush::Solve);
+                    self.dynamic.insert(s, (k, p.clone(), [b[0], b[1], b[2]]));
+                }
+                _ => {
+                    self.dynamic.remove(&s);
+                }
+            }
             for (map, p) in [(&mut self.glass, glass), (&mut self.water, water)] {
                 if map.get(&s) != p.as_ref() {
                     changed = true;
@@ -266,6 +343,47 @@ impl SeeThrough {
                         None => map.remove(&s),
                     };
                 }
+            }
+        }
+        if changed {
+            self.version += 1;
+        }
+        changed
+    }
+
+    /// Whether any pane is drawn away from where it was authored.
+    pub fn any_posed(&self) -> bool {
+        !self.posed.is_empty()
+    }
+
+    /// Draw the glass and water Play moves where they are now (`runtime`:
+    /// `None` while editing, which puts every pane back as authored), as
+    /// [`crate::scene::Scene::sync_brush_poses`] does the opaque brushes.
+    /// Returns whether a pane changed.
+    pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
+        let mut changed = false;
+        for (&slot, (kind, authored, home)) in &self.dynamic {
+            let h = authored.handle;
+            let rt = runtime.filter(|_| world.brushes.row(h).is_some()).and_then(|r| r.runtime(h));
+            let now = match rt {
+                Some(rt) => {
+                    self.posed.insert(slot);
+                    authored.posed(&Pose::new(*home, &rt))
+                }
+                None => {
+                    if !self.posed.remove(&slot) {
+                        continue;
+                    }
+                    authored.clone()
+                }
+            };
+            let map = match kind {
+                Kind::Glass => &mut self.glass,
+                Kind::Water => &mut self.water,
+            };
+            if map.get(&slot) != Some(&now) {
+                map.insert(slot, now);
+                changed = true;
             }
         }
         if changed {

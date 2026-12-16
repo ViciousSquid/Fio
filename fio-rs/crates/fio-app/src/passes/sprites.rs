@@ -303,7 +303,6 @@ struct SO {
     o.light = light;
     return o;
 }
-const PI: f32 = 3.14159265;
 // A Neon tile's clear margin, and how far its edge starts under the face
 // (so the face's soft border lies on the edge, not on nothing): 96ths.
 const TILE_MARGIN: f32 = 0.020833334;

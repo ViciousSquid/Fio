@@ -1261,6 +1261,7 @@ fn main() {
     let mut audit_seconds: Option<f64> = None;
     let mut audit_out: Option<PathBuf> = None;
     let mut console_lines: Vec<String> = Vec::new();
+    let mut play_console: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
     let mut play_ticks = 0u64;
@@ -1329,6 +1330,8 @@ fn main() {
             }
             "--audit-json" => audit_out = Some(PathBuf::from(args.next().expect("--audit-json needs a path"))),
             "--console" => console_lines.push(args.next().expect("--console needs a command line")),
+            // Console lines run once Play has started (`--play`), e.g. `ent_fire Door Open`.
+            "--play-console" => play_console.push(args.next().expect("--play-console needs a command line")),
             "--camera" => {
                 let v = args.next().expect("--camera needs x,y,z,yaw,pitch");
                 let n: Vec<f32> = v.split(',').map(|x| x.trim().parse().expect("--camera: a number")).collect();
@@ -1559,6 +1562,9 @@ fn main() {
         }
         if let Some(s) = &app.session {
             report(s, "spawn");
+        }
+        for line in &play_console {
+            app.console_command(line, false);
         }
     }
     el.run_app(&mut app).expect("run");

@@ -112,6 +112,25 @@ pub struct Caster {
     pub tris: Vec<[f32; 3]>,
 }
 
+impl Caster {
+    /// This caster (as authored) carried by a Play runtime transform.
+    pub fn posed(&self, pose: &crate::see_through::Pose) -> Caster {
+        let tris: Vec<[f32; 3]> = self
+            .tris
+            .iter()
+            .map(|p| {
+                let mut v = *p;
+                pose.vertex(&mut v, false);
+                v
+            })
+            .collect();
+        let (lo, hi) = bounds(&tris);
+        // A turn can widen the box: its reach is the turned triangles'.
+        let reach = (0..3).map(|k| f64::from(hi[k] - lo[k]) * 0.5).fold(self.reach, f64::max);
+        Caster { center: pose.point64(self.center), reach, lo, hi, tris }
+    }
+}
+
 /// `CLASS_SHADOW_CASTER` over what the 3D view draws: a drawn brush
 /// (`mapview::brush_drawn`: not hidden, disabled, a trigger, water, fog,
 /// a gravity volume, clip or glass) that is not a glowing Glow brush nor a

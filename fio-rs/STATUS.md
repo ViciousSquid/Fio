@@ -2109,3 +2109,24 @@ by both programs, headless, and compared column by column.
   light/portal/effect/pickup EntityTable columns have no Rust table to
   export; `visible_brush_slots` / key microscope are absent by design (GPU
   chunk culling); `pipeline.json` timings are the app's own (zero headless).
+
+## Play: dynamic brushes drawn where they are (glass, shadows) — 2026-12-16
+
+Owner report: doors and movers collide where they are but are drawn where authored. Checked in the
+app under Xvfb (scripted `--play --frames N --view-shot`, and interactive with the sim thread):
+opaque movers and doors already followed (`Scene::sync_brush_poses`) in Classic and Advanced
+(Simple_Map_Test_Extended's Mover01). What did not follow: **glass** doors/movers (drawn by the
+glass and water passes from `SeeThrough`, built from the authored records: the Office_1970s atrium
+doors, the first doors seen from its PlayerStart, stayed shut on screen while open in collision)
+and every dynamic brush's **shadow caster** (`Scene::shadow_casters`, authored). Fix: `see_through::Pose`
+(`centre + R (p - home)`, one helper for all three); `SeeThrough` keeps an authored copy of each
+dynamic pane and `pose` re-places it per runtime generation; a posed brush gets a posed `Caster`
+(new `Arc`, so the shadow pool places it again); Stop puts all back. Water movers move by centre
+only (a turned water box is not turned). Test `glass_and_shadows_follow_the_runtime_transform`
+(fio-app/tests/scene.rs). New scripted flag `--play-console <line>` (console lines after Play
+starts, e.g. `ent_fire <door> Open`). Also fixed on RUST: `passes/sprites.rs` redefined `PI`
+(the sprites shader failed to compile, the app panicked at start).
+Still missing (not this fix): brush groups (`engine/logic_groups.py`: a lift car's walls, a door's
+glass carried by the group's leader) are not ported: followers neither move nor collide, so the
+Office lifts' cars stay put while their floors ride. Python Play pixel capture not compared (its
+capture is time-based, not tick-aligned).

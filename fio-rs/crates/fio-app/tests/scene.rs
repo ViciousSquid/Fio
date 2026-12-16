@@ -505,3 +505,52 @@ fn a_brush_is_drawn_at_its_runtime_transform() {
     assert_eq!(drawn_bounds(&s), ([-32.0, 0.0, -8.0], [32.0, 32.0, 8.0]));
     assert!(!s.sync_brush_poses(&ed.world, None));
 }
+
+/// What the other passes draw of a dynamic brush goes with it: a glass
+/// door's pane (the glass pass) and an opaque door's shadow caster (the
+/// shadow maps), both put back by Stop. (The 3D view drew the Office's
+/// glass atrium doors shut while their collision swung open.)
+#[test]
+fn glass_and_shadows_follow_the_runtime_transform() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"g","pos":[0,16,0],"size":[64,32,4],"is_door":true,"shader":"Glass"},
+            {"id":"d","pos":[200,16,0],"size":[64,32,4],"is_door":true}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(&doc, fio_editor::default_registry(None), EntityContext::deterministic(), || {
+        "2026-01-01T00:00:00".into()
+    })
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    let (g, d) = (ed.world.brushes.handle(0), ed.world.brushes.handle(1));
+    let pane_x = |s: &Scene| {
+        let p = &s.see_through.glass[&g.slot];
+        let xs: Vec<f32> = p.tris.iter().map(|v| v[0]).collect();
+        (p.centre, xs.iter().copied().fold(f32::MAX, f32::min), xs.iter().copied().fold(f32::MIN, f32::max))
+    };
+    let caster = |s: &Scene| s.shadow_casters().find(|(k, _)| *k == d.slot).map(|(_, c)| (c.center, c.lo, c.hi)).unwrap();
+    assert_eq!(pane_x(&s), ([0.0, 16.0, 0.0], -32.0, 32.0));
+    assert_eq!(caster(&s).0, [200.0, 16.0, 0.0]);
+    let v0 = s.see_through.version;
+    let mut rt = RuntimeTable::default();
+    rt.set(g, Runtime { centre: [10.0, 16.0, -40.0], axis: [0.0, 1.0, 0.0], angle: 90.0 });
+    rt.set(d, Runtime::moved([200.0, 16.0, 100.0]));
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    assert!(s.see_through.version > v0);
+    let (c, lo, hi) = pane_x(&s);
+    assert_eq!(c, [10.0, 16.0, -40.0]);
+    // Turned a quarter: 4 wide across x now.
+    assert!((lo - 8.0).abs() < 1e-3 && (hi - 12.0).abs() < 1e-3, "{lo} {hi}");
+    let (c, lo, hi) = caster(&s);
+    assert_eq!(c, [200.0, 16.0, 100.0]);
+    assert_eq!((lo[2], hi[2]), (98.0, 102.0));
+    // Stop: both back where they were authored.
+    assert!(s.sync_brush_poses(&ed.world, None));
+    assert_eq!(pane_x(&s), ([0.0, 16.0, 0.0], -32.0, 32.0));
+    assert_eq!(caster(&s).0, [200.0, 16.0, 0.0]);
+    assert!(!s.sync_brush_poses(&ed.world, None));
+}
