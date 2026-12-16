@@ -217,6 +217,7 @@ pub const ACCEPTED: &[&str] = &[
     "r_fogcolour", "fogcolor", "fogcolour", "r_clearcolor", "r_ambient", "ambient",
     // Advanced's material maps (owner additions, `RUST_ONLY`).
     "r_parallax", "r_lodbias", "image_lodbias",
+    "r_shadows", "shadows",
 ];
 
 /// Commands Python's console does not have, added at the owner's request:

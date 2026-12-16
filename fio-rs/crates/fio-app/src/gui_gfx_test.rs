@@ -55,16 +55,21 @@ fn setup() -> Option<Setup> {
         ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
         count: None,
     };
+    let [s2, s3, s4] = crate::passes::shadows::layout_entries();
     let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("lights"),
         entries: &[
             entry(0, wgpu::BufferBindingType::Uniform),
             entry(1, wgpu::BufferBindingType::Storage { read_only: true }),
+            s2,
+            s3,
+            s4,
         ],
     });
     let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
-    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf);
+    let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),

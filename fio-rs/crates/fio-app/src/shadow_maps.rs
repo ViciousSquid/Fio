@@ -1,0 +1,789 @@
+//! Point-light shadows, the data side (GPU-free, tested headless): which
+//! lights get a shadow map and in which slot, which casters each map holds,
+//! and when a map (or one face of it) must be drawn again. The GPU side is
+//! the 3D view's shadow pass (`passes/shadows.rs`).
+//!
+//! Python reference: `engine/renderer/forward/lighting.py` and
+//! `engine/renderer/hd_high/lighting.py` (`render_shadow_maps`,
+//! `_cube_faces_touched`), `core/visibility.py` (`_shadow_caster_slots`,
+//! `_casters_in_reach`, `_dense_shadow_model_slots`,
+//! `_collect_dense_shadow_models`), `render_table._brush_class_bits`
+//! (`CLASS_SHADOW_CASTER`) and `entity_table._light_shadow_filter`.
+//!
+//! * A light casts shadows when it is lit (`state`) and `casts_shadows`;
+//!   up to [`MAX_SHADOW_LIGHTS`] get a map, the ones nearest the camera
+//!   when more are in play. A light keeps its slot while it keeps a map.
+//! * A map is drawn again only when its signature changes: the light's
+//!   place, reach and map size, and the casters in its reach with their
+//!   geometry (a brush's derived mesh, a model's pose). Only the cube faces
+//!   a changed caster reaches, where it was or is, are drawn again
+//!   (HD_High's `_cube_faces_touched`; the same depth either way, so
+//!   Classic takes it too). A still frame draws nothing and uploads
+//!   nothing.
+//! * The casters live in one pool of world-space triangle positions, by
+//!   object, rewritten in place when an object changes (as the scene's
+//!   pools are); a light's map draws the spans of the casters in its reach.
+
+use fio_json::{Map, Value};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// `shaders.MAX_SHADOW_LIGHTS`.
+pub const MAX_SHADOW_LIGHTS: usize = 8;
+/// `ForwardRenderer.SHADOW_MAP_SIZE`: `[Renderer] shadow_map_size`'s default.
+pub const SHADOW_MAP_SIZE: u32 = 1024;
+/// The range a Light's own `shadow_map_size` is clamped to.
+pub const SHADOW_MAP_SIZE_MIN: f32 = 64.0;
+pub const SHADOW_MAP_SIZE_MAX: f32 = 4096.0;
+/// `engine.constants`: a light's filter when it sets none.
+pub const SOFTNESS_DEFAULT: f32 = 1.25;
+pub const BIAS_DEFAULT: f32 = 1.0;
+
+/// `[Renderer] shadow_map_size` as the renderers take it: an int
+/// (`config.getint`, 1024 when missing or not one), clamped to 256..2048.
+pub fn renderer_map_size(setting: Option<&str>) -> u32 {
+    let v = setting
+        .and_then(|s| fio_geometry::py::py_int_str(s.trim()))
+        .unwrap_or(SHADOW_MAP_SIZE as i64);
+    v.clamp(256, 2048) as u32
+}
+
+/// `_light_bool(thing, key, default)`.
+fn light_bool(props: &Map, key: &str, default: bool) -> bool {
+    match props.get(key) {
+        None => default,
+        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `_light_float(thing, key, default)`.
+fn light_float(props: &Map, key: &str, default: f64) -> f64 {
+    props.get(key).and_then(fio_geometry::py::py_float).unwrap_or(default)
+}
+
+/// A Light's or LightVolume's shadow: `None` when it casts none
+/// (`light_casts_shadows`), else its `light_shadow` row
+/// (`_light_shadow_filter`): softness, bias and map size, each clamped to
+/// its range, 0 (the renderer's default) when unset, not positive or not a
+/// number. As float32, as the column holds them.
+pub fn light_shadow(props: &Map) -> Option<[f32; 3]> {
+    if !light_bool(props, "casts_shadows", false) {
+        return None;
+    }
+    let value = |key: &str, low: f64, high: f64| {
+        let v = light_float(props, key, 0.0);
+        if !v.is_finite() || v <= 0.0 {
+            0.0
+        } else {
+            v.max(low).min(high) as f32
+        }
+    };
+    Some([
+        value("shadow_softness", 0.05, 16.0),
+        value("shadow_bias", 0.05, 16.0),
+        value("shadow_map_size", 64.0, 4096.0),
+    ])
+}
+
+/// A shadow slot's map size: the light's own (`shadow_map_size`, clamped)
+/// or the renderer's.
+pub fn slot_size(filter: [f32; 3], default: u32) -> u32 {
+    let authored = filter[2];
+    if authored > 0.0 {
+        authored.min(SHADOW_MAP_SIZE_MAX).max(SHADOW_MAP_SIZE_MIN) as u32
+    } else {
+        default
+    }
+}
+
+/// A brush that casts shadows: its world-space triangles (every face of its
+/// solid, caulk and tool faces too, as Python's unit cube and convex meshes
+/// are), and its table box for the reach test.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caster {
+    /// `RenderTable.center` and the largest of `half`.
+    pub center: [f64; 3],
+    pub reach: f64,
+    /// The triangles' bounds (which cube faces a change reaches).
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+    pub tris: Vec<[f32; 3]>,
+}
+
+/// `CLASS_SHADOW_CASTER` over what the 3D view draws: a drawn brush
+/// (`mapview::brush_drawn`: not hidden, disabled, a trigger, water, fog,
+/// a gravity volume, clip or glass) that is not a glowing Glow brush nor a
+/// subtract brush; `None` otherwise.
+pub fn caster_of(rec: &Map, flags: u16) -> Option<Arc<Caster>> {
+    if !crate::mapview::brush_drawn(rec, flags) {
+        return None;
+    }
+    let glow = rec.get("shader").and_then(Value::as_str) == Some("Glow")
+        && !rec.get("glow_off").is_some_and(Value::truthy);
+    if glow || rec.get("operation").and_then(Value::as_str) == Some("subtract") {
+        return None;
+    }
+    let solver = fio_geometry::brush::Solve;
+    let shape = fio_geometry::brush::get_shape(rec, &solver)?;
+    if !shape.is_valid() {
+        return None;
+    }
+    let mut tris = Vec::new();
+    for face in shape.faces() {
+        let p = |i: u32| {
+            let v = shape.mesh.verts[i as usize];
+            [v.x as f32, v.y as f32, v.z as f32]
+        };
+        for t in 1..face.indices.len().saturating_sub(1) {
+            tris.extend([p(face.indices[0]), p(face.indices[t]), p(face.indices[t + 1])]);
+        }
+    }
+    if tris.is_empty() {
+        return None;
+    }
+    let row = fio_sim::brush_table::resolve_row(rec, &solver, None);
+    let b = row.bounds;
+    let (lo, hi) = bounds(&tris);
+    Some(Arc::new(Caster { center: [b[0], b[1], b[2]], reach: b[3].max(b[4]).max(b[5]), lo, hi, tris }))
+}
+
+fn bounds(tris: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for v in tris {
+        for a in 0..3 {
+            lo[a] = lo[a].min(v[a]);
+            hi[a] = hi[a].max(v[a]);
+        }
+    }
+    (lo, hi)
+}
+
+/// A box's twelve triangles, about `c` with half extents `h`.
+pub fn box_tris(c: [f64; 3], h: [f64; 3]) -> Vec<[f32; 3]> {
+    let corner = |i: usize| {
+        [0, 1, 2].map(|a| (c[a] + if i >> a & 1 == 1 { h[a] } else { -h[a] }) as f32)
+    };
+    // Each face as two triangles of its four corners (bit a: the + side).
+    const FACES: [[usize; 4]; 6] =
+        [[0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6], [0, 1, 3, 2], [4, 6, 7, 5]];
+    let mut out = Vec::with_capacity(36);
+    for f in FACES {
+        out.extend([corner(f[0]), corner(f[1]), corner(f[2]), corner(f[0]), corner(f[2]), corner(f[3])]);
+    }
+    out
+}
+
+/// A model entity's shadow caster: `_dense_shadow_model_slots`' mask (not
+/// skipped, not an editor model, not always a sprite, a model drawn as a
+/// model, not hidden).
+pub fn is_model_caster(bits: u16, hidden: bool) -> bool {
+    use fio_sim::entity_rows::*;
+    !hidden
+        && bits & (ENT_SKIP | ENT_EDITOR_MODEL | ENT_ALWAYS_SPRITE) == 0
+        && bits & ENT_HAS_MODEL != 0
+        && bits & ENT_MODE_MODEL != 0
+}
+
+/// `_casters_in_reach`: a brush counts when the light reaches the sphere
+/// of radius its largest half-extent about its centre.
+pub fn brush_in_reach(center: [f64; 3], half: f64, light: [f64; 3], reach: f64) -> bool {
+    let (dx, dy, dz) = (center[0] - light[0], center[1] - light[1], center[2] - light[2]);
+    let limit = reach + half;
+    dx * dx + dy * dy + dz * dz <= limit * limit
+}
+
+/// `_collect_dense_shadow_models`: a model counts within twice the reach.
+pub fn model_in_reach(pos: [f64; 3], light: [f64; 3], reach: f64) -> bool {
+    let (dx, dy, dz) = (pos[0] - light[0], pos[1] - light[1], pos[2] - light[2]);
+    dx * dx + dy * dy + dz * dz <= reach * reach * 4.0
+}
+
+/// A light that casts shadows, as the frame has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowLight {
+    /// Its thing slot (the slot owner's key).
+    pub key: u32,
+    /// Its place in the packed light list (`None` past the shader's lights).
+    pub packed: Option<usize>,
+    pub pos: [f32; 3],
+    /// `light_params[1]`.
+    pub radius: f32,
+    /// `light_shadow`.
+    pub filter: [f32; 3],
+}
+
+impl ShadowLight {
+    /// `max(radius, 1)`: the map's far plane and the reach of its casters.
+    pub fn far(&self) -> f32 {
+        self.radius.max(1.0)
+    }
+}
+
+/// The lights that get a map: all of them up to the budget, else the
+/// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
+pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
+    if lights.len() <= MAX_SHADOW_LIGHTS {
+        return lights.to_vec();
+    }
+    let d2 = |l: &ShadowLight| {
+        let d = [0, 1, 2].map(|a| l.pos[a] as f64 - camera[a]);
+        d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+    };
+    let mut order: Vec<(f64, usize)> = lights.iter().enumerate().map(|(i, l)| (d2(l), i)).collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    order.into_iter().take(MAX_SHADOW_LIGHTS).map(|(_, i)| lights[i]).collect()
+}
+
+/// The slots' owners (`_shadow_slot_owner`): a light keeps its slot while
+/// it is picked; a newly picked light takes the first free one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SlotOwners {
+    pub owner: [Option<u32>; MAX_SHADOW_LIGHTS],
+}
+
+impl SlotOwners {
+    /// Assign `keys` (in order); returns each key's slot and the slots set
+    /// free or newly taken (their maps hold nothing of their light).
+    pub fn assign(&mut self, keys: &[u32]) -> (Vec<(u32, usize)>, Vec<usize>) {
+        let mut fresh = Vec::new();
+        for s in 0..MAX_SHADOW_LIGHTS {
+            if let Some(k) = self.owner[s] {
+                if !keys.contains(&k) {
+                    self.owner[s] = None;
+                    fresh.push(s);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for &k in keys {
+            if let Some(s) = self.owner.iter().position(|&o| o == Some(k)) {
+                out.push((k, s));
+            }
+        }
+        for &k in keys {
+            if out.iter().any(|&(o, _)| o == k) {
+                continue;
+            }
+            if let Some(s) = self.owner.iter().position(Option::is_none) {
+                self.owner[s] = Some(k);
+                fresh.push(s);
+                out.push((k, s));
+            }
+        }
+        // In the keys' order, as `light_slot` is walked.
+        out.sort_by_key(|&(k, _)| keys.iter().position(|&x| x == k));
+        (out, fresh)
+    }
+
+    pub fn clear(&mut self) {
+        self.owner = [None; MAX_SHADOW_LIGHTS];
+    }
+}
+
+/// `_cube_faces_touched`: the cube faces (+X, -X, +Y, -Y, +Z, -Z) of the
+/// map of a light at `l` reaching `far` that any of `boxes` (world bounds,
+/// low and high) reaches. A face sees the 90-degree pyramid about its
+/// axis; a box wholly beyond `far` reaches none (its depth is the clear's).
+pub fn faces_touched(boxes: &[([f32; 3], [f32; 3])], l: [f64; 3], far: f64) -> [bool; 6] {
+    let mut faces = [false; 6];
+    for (lo, hi) in boxes {
+        let c = [0, 1, 2].map(|a| (lo[a] as f64 + hi[a] as f64) * 0.5 - l[a]);
+        let h = [0, 1, 2].map(|a| (hi[a] as f64 - lo[a] as f64) * 0.5);
+        // Widened for the single-precision transforms the GPU applies.
+        let pad = 1.0 + 1e-4 * (c[0].abs() + c[1].abs() + c[2].abs() + h[0] + h[1] + h[2]);
+        let low = [0, 1, 2].map(|a| c[a] - h[a] - pad);
+        let high = [0, 1, 2].map(|a| c[a] + h[a] + pad);
+        let near: f64 = (0..3).map(|a| 0f64.max(low[a]).min(high[a]).powi(2)).sum();
+        if near > far * far {
+            continue;
+        }
+        for axis in 0..3 {
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            for (face, reach) in [(2 * axis, high[axis]), (2 * axis + 1, -low[axis])] {
+                if reach > 0.0 && low[a] <= reach && high[a] >= -reach && low[b] <= reach && high[b] >= -reach {
+                    faces[face] = true;
+                }
+            }
+        }
+    }
+    faces
+}
+
+/// The view-projection of cube face `face` of a light at `l` with far
+/// plane `far`, in wgpu's clip space: Python's
+/// `perspective(90, 1, max(far * 0.002, 1), far) * lookAt(l, l + dir, up)`
+/// with depth in 0..1 (the same clipping volume) and y turned over, so row
+/// 0 of the face holds what GL's row 0 holds and the lookup (`fio_cube`)
+/// is the GL cube map's.
+pub fn face_view_proj(l: [f32; 3], far: f32, face: usize) -> [f32; 16] {
+    const DIRS: [([f32; 3], [f32; 3]); 6] = [
+        ([1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+        ([-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+        ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        ([0.0, -1.0, 0.0], [0.0, 0.0, -1.0]),
+        ([0.0, 0.0, 1.0], [0.0, -1.0, 0.0]),
+        ([0.0, 0.0, -1.0], [0.0, -1.0, 0.0]),
+    ];
+    let (f, up) = DIRS[face];
+    // glm.lookAt (right-handed): s = f x up, u = s x f.
+    let s = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]];
+    let u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // Rows of the view matrix.
+    let view = [
+        [s[0], s[1], s[2], -dot(s, l)],
+        [u[0], u[1], u[2], -dot(u, l)],
+        [-f[0], -f[1], -f[2], dot(f, l)],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let far = far.max(1.0);
+    let near = (far * 0.002).max(1.0);
+    // tan(45 deg) = 1; depth 0..1 (right-handed, zero to one), y flipped.
+    let a = far / (near - far);
+    let proj = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0, 0.0],
+        [0.0, 0.0, a, a * near],
+        [0.0, 0.0, -1.0, 0.0],
+    ];
+    // Column-major proj * view.
+    let mut m = [0.0f32; 16];
+    for c in 0..4 {
+        for r in 0..4 {
+            m[c * 4 + r] = (0..4).map(|k| proj[r][k] * view[k][c]).sum();
+        }
+    }
+    m
+}
+
+/// One caster in the pool: where its triangles are, and what it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// Bumped (from the pool's counter) whenever its geometry changes.
+    pub stamp: u64,
+    pub center: [f64; 3],
+    /// A brush's largest half extent (unused for a model).
+    pub half: f64,
+    pub model: bool,
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+    /// Its vertices in the pool, and the span it owns there.
+    pub start: u32,
+    pub len: u32,
+    cap: u32,
+    /// What it was made from: a brush's caster, a model's pose.
+    source: Source,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Source {
+    /// The caster's address: an identity, never dereferenced.
+    Brush(usize),
+    Model([u64; 4], i32, [u32; 16]),
+}
+
+/// A caster's key: a brush slot, or a model's thing slot with the high bit.
+pub type CasterKey = u64;
+pub const MODEL_KEY: u64 = 1 << 32;
+
+/// Every caster's triangles in one array, by object (see the module docs).
+#[derive(Default)]
+pub struct CasterPool {
+    pub data: Vec<[f32; 3]>,
+    pub entries: HashMap<CasterKey, Entry>,
+    /// Bumped when any entry comes, goes or changes.
+    pub version: u64,
+    stamps: u64,
+    retired: usize,
+    dirty: Vec<Range<usize>>,
+    full: bool,
+    /// Keys seen by the scan in progress.
+    seen: Vec<CasterKey>,
+}
+
+impl CasterPool {
+    fn place(&mut self, key: CasterKey, center: [f64; 3], half: f64, model: bool, tris: &[[f32; 3]], source: Source) {
+        let n = tris.len() as u32;
+        let (lo, hi) = bounds(tris);
+        self.stamps += 1;
+        let stamp = self.stamps;
+        let old = self.entries.remove(&key);
+        let (start, cap) = match old {
+            Some(e) if n <= e.cap => (e.start, e.cap),
+            old => {
+                if let Some(e) = old {
+                    self.retire(e.start, e.cap);
+                }
+                let start = self.data.len() as u32;
+                self.data.resize(self.data.len() + n as usize, [0.0; 3]);
+                (start, n)
+            }
+        };
+        let (a, c) = (start as usize, cap as usize);
+        self.data[a..a + n as usize].copy_from_slice(tris);
+        self.data[a + n as usize..a + c].fill([0.0; 3]);
+        if !self.full {
+            self.dirty.push(a..a + c);
+        }
+        self.entries.insert(key, Entry { stamp, center, half, model, lo, hi, start, len: n, cap, source });
+        self.version += 1;
+    }
+
+    fn retire(&mut self, start: u32, cap: u32) {
+        let r = start as usize..(start + cap) as usize;
+        self.data[r.clone()].fill([0.0; 3]);
+        self.retired += cap as usize;
+        if !self.full {
+            self.dirty.push(r);
+        }
+    }
+
+    fn remove(&mut self, key: CasterKey) {
+        if let Some(e) = self.entries.remove(&key) {
+            self.retire(e.start, e.cap);
+            self.version += 1;
+        }
+    }
+
+    /// Take the brushes' casters (`(slot, caster)` of every drawn caster):
+    /// a caster whose `Arc` is the one held keeps its place and stamp.
+    pub fn sync_brushes<'a>(&mut self, casters: impl Iterator<Item = (u32, &'a Arc<Caster>)>) {
+        self.seen.clear();
+        for (slot, c) in casters {
+            let key = slot as u64;
+            self.seen.push(key);
+            let src = Source::Brush(Arc::as_ptr(c) as usize);
+            if self.entries.get(&key).is_some_and(|e| e.source == src) {
+                continue;
+            }
+            self.place(key, c.center, c.reach, false, &c.tris, src);
+        }
+        self.sweep(false);
+    }
+
+    /// Take the model casters (`(thing slot, pos, recipe, base matrix,
+    /// box half)`): each casts its marker box, as the 3D view draws it
+    /// until models are drawn.
+    pub fn sync_models(&mut self, models: impl Iterator<Item = (u32, [f64; 3], i32, [f32; 16], [f64; 3])>) {
+        self.seen.clear();
+        for (slot, pos, recipe, base, half) in models {
+            let key = MODEL_KEY | slot as u64;
+            self.seen.push(key);
+            let src = Source::Model(
+                [pos[0].to_bits(), pos[1].to_bits(), pos[2].to_bits(), half[0].to_bits() ^ half[1].to_bits().rotate_left(21) ^ half[2].to_bits().rotate_left(42)],
+                recipe,
+                base.map(f32::to_bits),
+            );
+            if self.entries.get(&key).is_some_and(|e| e.source == src) {
+                continue;
+            }
+            self.place(key, pos, 0.0, true, &box_tris(pos, half), src);
+        }
+        self.sweep(true);
+    }
+
+    /// Drop the entries of one kind the last scan did not see.
+    fn sweep(&mut self, models: bool) {
+        self.seen.sort_unstable();
+        let gone: Vec<CasterKey> = self
+            .entries
+            .iter()
+            .filter(|(k, e)| e.model == models && self.seen.binary_search(k).is_err())
+            .map(|(k, _)| *k)
+            .collect();
+        for k in gone {
+            self.remove(k);
+        }
+        // Lay everything out again once half the pool is retired.
+        if self.retired > 4096 && self.retired * 2 > self.data.len() {
+            self.compact();
+        }
+    }
+
+    fn compact(&mut self) {
+        let mut keys: Vec<CasterKey> = self.entries.keys().copied().collect();
+        keys.sort_unstable();
+        let mut data = Vec::with_capacity(self.data.len() - self.retired);
+        for k in keys {
+            let e = self.entries.get_mut(&k).expect("entry");
+            let (a, n) = (e.start as usize, e.len as usize);
+            let start = data.len() as u32;
+            data.extend_from_slice(&self.data[a..a + n]);
+            e.start = start;
+            e.cap = e.len;
+        }
+        self.data = data;
+        self.retired = 0;
+        self.full = true;
+        self.dirty.clear();
+    }
+
+    /// What to upload since the last call: `None` nothing, an empty list
+    /// everything, else the ranges (merged).
+    pub fn take_uploads(&mut self) -> Option<Vec<Range<usize>>> {
+        if std::mem::take(&mut self.full) {
+            self.dirty.clear();
+            return Some(Vec::new());
+        }
+        if self.dirty.is_empty() {
+            return None;
+        }
+        let mut r = std::mem::take(&mut self.dirty);
+        r.sort_by_key(|x| x.start);
+        let mut out: Vec<Range<usize>> = Vec::with_capacity(r.len());
+        for x in r {
+            match out.last_mut() {
+                Some(l) if x.start <= l.end => l.end = l.end.max(x.end),
+                _ => out.push(x),
+            }
+        }
+        Some(out)
+    }
+
+    /// Force a full upload (a new GPU buffer).
+    pub fn upload_all(&mut self) {
+        self.full = true;
+        self.dirty.clear();
+    }
+
+    /// The casters a light at `l` reaching `reach` takes, sorted by key.
+    pub fn in_reach(&self, l: [f64; 3], reach: f64) -> Vec<CasterKey> {
+        let mut out: Vec<CasterKey> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| {
+                if e.model {
+                    model_in_reach(e.center, l, reach)
+                } else {
+                    brush_in_reach(e.center, e.half, l, reach)
+                }
+            })
+            .map(|(k, _)| *k)
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// The vertex runs of `keys` (adjacent spans merged).
+    pub fn runs(&self, keys: &[CasterKey]) -> Vec<Range<u32>> {
+        let mut spans: Vec<Range<u32>> =
+            keys.iter().filter_map(|k| self.entries.get(k)).map(|e| e.start..e.start + e.len).collect();
+        spans.sort_by_key(|r| r.start);
+        let mut out: Vec<Range<u32>> = Vec::with_capacity(spans.len());
+        for r in spans {
+            match out.last_mut() {
+                Some(l) if r.start <= l.end => l.end = l.end.max(r.end),
+                _ => out.push(r),
+            }
+        }
+        out
+    }
+}
+
+/// What a light's map was drawn from: the light, its map size and its
+/// casters with their stamps and bounds (the bounds say which faces a
+/// change reaches).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    pub light: [u32; 4],
+    pub size: u32,
+    pub casters: Vec<(CasterKey, u64, [f32; 3], [f32; 3])>,
+}
+
+impl Drawn {
+    pub fn of(pool: &CasterPool, l: &ShadowLight, size: u32, keys: &[CasterKey]) -> Drawn {
+        let casters = keys
+            .iter()
+            .filter_map(|k| pool.entries.get(k).map(|e| (*k, e.stamp, e.lo, e.hi)))
+            .collect();
+        Drawn { light: [l.pos[0].to_bits(), l.pos[1].to_bits(), l.pos[2].to_bits(), l.radius.to_bits()], size, casters }
+    }
+
+    /// The faces to draw again to go from `self` (what the map holds) to
+    /// `next`: none when they are the same, all when the light or its size
+    /// changed, else those a caster that came, went or changed reaches.
+    pub fn faces_to(&self, next: &Drawn, l: &ShadowLight) -> [bool; 6] {
+        if self == next {
+            return [false; 6];
+        }
+        if self.light != next.light || self.size != next.size {
+            return [true; 6];
+        }
+        let mut boxes = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        let (a, b) = (&self.casters, &next.casters);
+        while i < a.len() || j < b.len() {
+            match (a.get(i), b.get(j)) {
+                (Some(x), Some(y)) if x.0 == y.0 => {
+                    if x.1 != y.1 {
+                        boxes.push((x.2, x.3));
+                        boxes.push((y.2, y.3));
+                    }
+                    i += 1;
+                    j += 1;
+                }
+                (Some(x), Some(y)) if x.0 < y.0 => {
+                    boxes.push((x.2, x.3));
+                    i += 1;
+                }
+                (Some(x), None) => {
+                    boxes.push((x.2, x.3));
+                    i += 1;
+                }
+                (_, Some(y)) => {
+                    boxes.push((y.2, y.3));
+                    j += 1;
+                }
+                (None, None) => break,
+            }
+        }
+        let p = [0, 1, 2].map(|a| l.pos[a] as f64);
+        faces_touched(&boxes, p, l.far() as f64)
+    }
+}
+
+/// `[Renderer] shadows_enabled` (fallback: not a low-power machine) and
+/// `shadow_map_size`.
+pub fn read_settings(text: &str) -> (bool, u32) {
+    let enabled = crate::settings::get_ini(text, "Renderer", "shadows_enabled")
+        .and_then(|v| crate::settings::parse_bool(&v))
+        .unwrap_or(!crate::settings::detect_low_power().0);
+    let size = renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
+    (enabled, size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(json: &str) -> Map {
+        match fio_json::parse(json).unwrap() {
+            Value::Object(m) => m,
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn light_shadow_filter_as_entity_table() {
+        assert_eq!(light_shadow(&map(r#"{}"#)), None);
+        assert_eq!(light_shadow(&map(r#"{"casts_shadows": "off"}"#)), None);
+        assert_eq!(light_shadow(&map(r#"{"casts_shadows": true}"#)), Some([0.0; 3]));
+        assert_eq!(
+            light_shadow(&map(
+                r#"{"casts_shadows": "Yes", "shadow_softness": 0.6, "shadow_bias": "100", "shadow_map_size": 10}"#
+            )),
+            Some([0.6, 16.0, 64.0])
+        );
+        assert_eq!(
+            light_shadow(&map(r#"{"casts_shadows": 1, "shadow_softness": "x", "shadow_bias": -1, "shadow_map_size": 0}"#)),
+            Some([0.0; 3])
+        );
+        assert_eq!(slot_size([0.0, 0.0, 0.0], 1024), 1024);
+        assert_eq!(slot_size([0.0, 0.0, 300.5], 1024), 300);
+        assert_eq!(renderer_map_size(Some("4096")), 2048);
+        assert_eq!(renderer_map_size(Some("x")), 1024);
+        assert_eq!(renderer_map_size(Some(" 512 ")), 512);
+        assert_eq!(renderer_map_size(None), 1024);
+    }
+
+    fn light(key: u32, x: f32) -> ShadowLight {
+        ShadowLight { key, packed: Some(key as usize), pos: [x, 0.0, 0.0], radius: 100.0, filter: [0.0; 3] }
+    }
+
+    #[test]
+    fn nearest_lights_take_the_budget_and_keep_their_slots() {
+        let lights: Vec<_> = (0..10).map(|k| light(k, 100.0 - 10.0 * k as f32)).collect();
+        let picked = pick(&lights, [0.0; 3]);
+        // The nearest eight, in distance order (ties by list order).
+        let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
+        assert_eq!(keys, vec![9, 8, 7, 6, 5, 4, 3, 2]);
+        let mut owners = SlotOwners::default();
+        let (slots, fresh) = owners.assign(&keys);
+        assert_eq!(slots[0], (9, 0));
+        assert_eq!(fresh.len(), 8);
+        // Light 9 goes, light 1 comes: everyone else keeps their slot.
+        let next = [8, 7, 6, 5, 4, 3, 2, 1];
+        let (slots, fresh) = owners.assign(&next);
+        assert_eq!(fresh, vec![0, 0]);
+        assert_eq!(slots, vec![(8, 1), (7, 2), (6, 3), (5, 4), (4, 5), (3, 6), (2, 7), (1, 0)]);
+    }
+
+    #[test]
+    fn reach_tests_as_python() {
+        assert!(brush_in_reach([150.0, 0.0, 0.0], 50.0, [0.0; 3], 100.0));
+        assert!(!brush_in_reach([150.1, 0.0, 0.0], 50.0, [0.0; 3], 100.0));
+        assert!(model_in_reach([200.0, 0.0, 0.0], [0.0; 3], 100.0));
+        assert!(!model_in_reach([200.1, 0.0, 0.0], [0.0; 3], 100.0));
+    }
+
+    #[test]
+    fn faces_a_box_reaches() {
+        let l = [0.0; 3];
+        // Straight along +X: +X only.
+        let f = faces_touched(&[([50.0, -5.0, -5.0], [60.0, 5.0, 5.0])], l, 100.0);
+        assert_eq!(f, [true, false, false, false, false, false]);
+        // Beyond the far plane: none.
+        let f = faces_touched(&[([150.0, -5.0, -5.0], [160.0, 5.0, 5.0])], l, 100.0);
+        assert_eq!(f, [false; 6]);
+        // Around the light: all.
+        let f = faces_touched(&[([-5.0; 3], [5.0; 3])], l, 100.0);
+        assert_eq!(f, [true; 6]);
+        // Below and to +Z: -Y and +Z (the diagonal).
+        let f = faces_touched(&[([-1.0, -51.0, 49.0], [1.0, -49.0, 51.0])], l, 100.0);
+        assert_eq!(f, [false, false, false, true, true, false]);
+    }
+
+    #[test]
+    fn face_matrices_put_the_axis_at_the_centre() {
+        for face in 0..6 {
+            let m = face_view_proj([10.0, 20.0, 30.0], 500.0, face);
+            let axis = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]][face];
+            let p = [10.0 + 100.0 * axis[0], 20.0 + 100.0 * axis[1], 30.0 + 100.0 * axis[2], 1.0f32];
+            let clip: Vec<f32> = (0..4).map(|r| (0..4).map(|c| m[c * 4 + r] * p[c]).sum()).collect();
+            assert!(clip[0].abs() < 1e-3 && clip[1].abs() < 1e-3, "face {face}: {clip:?}");
+            let z = clip[2] / clip[3];
+            assert!(z > 0.0 && z < 1.0, "face {face}: depth {z}");
+        }
+        // +X face: the GL cube's t runs along -y, so world +y is clip -y
+        // here after the flip (row 0 at the top is GL's row 0 at -y).
+        let m = face_view_proj([0.0; 3], 500.0, 0);
+        let p = [100.0, 50.0, 0.0, 1.0f32];
+        let y: f32 = (0..4).map(|c| m[c * 4 + 1] * p[c]).sum();
+        assert!(y > 0.0);
+    }
+
+    #[test]
+    fn pool_keeps_unchanged_casters_and_redraws_only_touched_faces() {
+        let a = Arc::new(Caster { center: [50.0, 0.0, 0.0], reach: 5.0, lo: [45.0, -5.0, -5.0], hi: [55.0, 5.0, 5.0], tris: box_tris([50.0, 0.0, 0.0], [5.0; 3]) });
+        let b = Arc::new(Caster { center: [0.0, -50.0, 0.0], reach: 5.0, lo: [-5.0, -55.0, -5.0], hi: [5.0, -45.0, 5.0], tris: box_tris([0.0, -50.0, 0.0], [5.0; 3]) });
+        let mut pool = CasterPool::default();
+        pool.sync_brushes([(0, &a), (1, &b)].into_iter());
+        // Two boxes appended: their 72 vertices, one merged range.
+        assert_eq!(pool.take_uploads(), Some(vec![0..72]));
+        let l = light(7, 0.0);
+        let keys = pool.in_reach([0.0; 3], 100.0);
+        assert_eq!(keys, vec![0, 1]);
+        let drawn = Drawn::of(&pool, &l, 1024, &keys);
+        // Nothing changed: nothing to draw, nothing to upload.
+        let v = pool.version;
+        pool.sync_brushes([(0, &a), (1, &b)].into_iter());
+        assert_eq!(pool.version, v);
+        assert_eq!(pool.take_uploads(), None);
+        assert_eq!(drawn.faces_to(&Drawn::of(&pool, &l, 1024, &keys), &l), [false; 6]);
+        // The box below moves: -Y only, and its span is rewritten in place.
+        let b2 = Arc::new(Caster { center: [0.0, -60.0, 0.0], reach: 5.0, lo: [-5.0, -65.0, -5.0], hi: [5.0, -55.0, 5.0], tris: box_tris([0.0, -60.0, 0.0], [5.0; 3]) });
+        pool.sync_brushes([(0, &a), (1, &b2)].into_iter());
+        assert_eq!(pool.take_uploads(), Some(vec![36..72]));
+        let next = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
+        assert_eq!(drawn.faces_to(&next, &l), [false, false, false, true, false, false]);
+        // A model comes in reach on +Z, then goes.
+        pool.sync_models([(3, [0.0, 0.0, 60.0], 0, [0.0; 16], [8.0; 3])].into_iter());
+        let with = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
+        assert_eq!(next.faces_to(&with, &l), [false, false, false, false, true, false]);
+        pool.sync_models(std::iter::empty());
+        assert_eq!(pool.entries.len(), 2);
+        assert_eq!(pool.runs(&[0, 1]), vec![0..72]);
+    }
+}

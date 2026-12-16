@@ -1,0 +1,582 @@
+//! The shadow pass: point-light shadow maps, drawn offscreen before the
+//! view (`prepare`), for both renderers. Python's are depth cube-maps
+//! (`renderer/forward/lighting.py::render_shadow_maps`, the `depth_cube`
+//! programs) and, in HD_High, one depth array of six layers a light
+//! (`hd_high/lighting.py`); here, as HD_High: one `Depth32Float` array,
+//! layer `slot * 6 + face`, each map in the corner of its layers at its own
+//! size. Each texel holds the distance to the light over its reach
+//! (`depth_cube.frag`).
+//!
+//! What gets drawn when (the lights, slots, casters and faces) is
+//! `fio_app::shadow_maps`; this file owns the GPU side. The lit shaders
+//! read the maps through the light group (group 2, bindings 2..4:
+//! [`layout_entries`]): Classic's `calcPointShadow` (twenty nearest taps
+//! of the cube, `SHADOW_GLSL`) and Advanced's `POINT_SHADOW_GLSL` (nine
+//! hardware-compared bilinear taps), both in `gfx.rs`.
+//!
+//! The renderer (`gfx.rs`) holds this pass itself rather than in
+//! `passes::all`: the world's surfaces read what it makes, so the light
+//! group is rebuilt when its array is ([`Shadows::bind_version`]).
+
+use super::{ScenePass, Stage, Sync, View};
+use fio_app::shadow_maps::{self as sm, CasterPool, Drawn, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// One cube face's uniform (matrix, light), at the dynamic offset alignment.
+const FACE_STRIDE: u64 = 256;
+/// The shader's light count (`gfx::MAX_LIGHTS`): the slot of each.
+const PACKED: usize = 128;
+/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces.
+const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16;
+
+pub struct Shadows {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// `[Renderer] shadows_enabled` and `shadow_map_size`.
+    enabled: bool,
+    default_size: u32,
+    pool: CasterPool,
+    pool_buf: wgpu::Buffer,
+    /// What the pool and the lights were last taken at.
+    scene_seen: Option<u64>,
+    entities_seen: Option<u64>,
+    lights_seen: Option<u64>,
+    /// The lit lights that cast shadows, in the light list's order.
+    lights: Vec<ShadowLight>,
+    /// The view key's part: moves when what the maps hold may have.
+    version: u64,
+    owners: SlotOwners,
+    /// What each slot's map holds, and what it was found from (the pool's
+    /// version, the light, the size): a slot whose inputs stand is not
+    /// looked at again.
+    drawn: [Option<Drawn>; MAX_SHADOW_LIGHTS],
+    reach: [Option<(u64, [u32; 4], u32)>; MAX_SHADOW_LIGHTS],
+    array: wgpu::Texture,
+    array_size: u32,
+    array_slots: u32,
+    layers: Vec<wgpu::TextureView>,
+    sample_view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    block_buf: wgpu::Buffer,
+    block: Vec<u8>,
+    pipeline: wgpu::RenderPipeline,
+    face_buf: wgpu::Buffer,
+    face_bind: wgpu::BindGroup,
+    args_buf: wgpu::Buffer,
+    /// Bumped when the array is made again: the light group must be too.
+    pub bind_version: u64,
+    /// Faces drawn by the last `prepare` (Debug, tests).
+    pub faces_drawn_last: usize,
+}
+
+/// The light group's shadow bindings (2: the slots and faces, 3: the
+/// maps, 4: their comparison sampler).
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+    let f = wgpu::ShaderStages::FRAGMENT;
+    [
+        wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: f,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: f,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2Array,
+                multisampled: false,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: f,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+            count: None,
+        },
+    ]
+}
+
+fn depth_array(device: &wgpu::Device, size: u32, slots: u32) -> (wgpu::Texture, Vec<wgpu::TextureView>, wgpu::TextureView) {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("shadow maps"),
+        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: slots * 6 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let layers = (0..slots * 6)
+        .map(|l| {
+            tex.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: l,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        })
+        .collect();
+    let sample = tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        aspect: wgpu::TextureAspect::DepthOnly,
+        ..Default::default()
+    });
+    (tex, layers, sample)
+}
+
+fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size.max(16),
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+impl Shadows {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shadows {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("depth_cube"),
+            source: wgpu::ShaderSource::Wgsl(DEPTH_SHADER.into()),
+        });
+        let face_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow face"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(80),
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("depth_cube"),
+            bind_group_layouts: &[Some(&face_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("depth_cube"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("depth_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 12,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("depth_fs"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            // Both sides, as Python draws them (GL_CULL_FACE off).
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let face_buf = buffer(
+            device,
+            "shadow faces",
+            FACE_STRIDE * (MAX_SHADOW_LIGHTS as u64) * 6,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let face_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow faces"),
+            layout: &face_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &face_buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(80),
+                }),
+            }],
+        });
+        // A 1x1 placeholder until a light takes a slot (always complete).
+        let (array, layers, sample_view) = depth_array(device, 1, 1);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow compare"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let block_buf = buffer(device, "shadow block", BLOCK_BYTES as u64, wgpu::BufferUsages::UNIFORM);
+        let block = initial_block();
+        queue.write_buffer(&block_buf, 0, &block);
+        Shadows {
+            device: device.clone(),
+            queue: queue.clone(),
+            enabled: true,
+            default_size: sm::SHADOW_MAP_SIZE,
+            pool: CasterPool::default(),
+            pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
+            scene_seen: None,
+            entities_seen: None,
+            lights_seen: None,
+            lights: Vec::new(),
+            version: 0,
+            owners: SlotOwners::default(),
+            drawn: Default::default(),
+            reach: [None; MAX_SHADOW_LIGHTS],
+            array,
+            array_size: 1,
+            array_slots: 1,
+            layers,
+            sample_view,
+            sampler,
+            block_buf,
+            block,
+            pipeline,
+            face_buf,
+            face_bind,
+            args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
+            bind_version: 0,
+            faces_drawn_last: 0,
+        }
+    }
+
+    /// The light group's entries for [`layout_entries`].
+    pub fn bind_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+        [
+            wgpu::BindGroupEntry { binding: 2, resource: self.block_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.sample_view) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+        ]
+    }
+
+    /// `[Renderer] shadows_enabled` and `shadow_map_size` (already clamped).
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn default_size(&self) -> u32 {
+        self.default_size
+    }
+
+    pub fn set_settings(&mut self, enabled: bool, size: u32) {
+        if (enabled, size) != (self.enabled, self.default_size) {
+            self.enabled = enabled;
+            self.default_size = size;
+            self.version += 1;
+        }
+    }
+
+    /// Write the block when it differs from what the buffer holds.
+    fn send_block(&mut self, block: Vec<u8>) {
+        if block != self.block {
+            self.queue.write_buffer(&self.block_buf, 0, &block);
+            self.block = block;
+        }
+    }
+
+    /// `_ensure_shadow_array`: room for `size` maps in `slots` slots; the
+    /// array only grows. Whether it was made again (every map is gone).
+    fn ensure_array(&mut self, size: u32, slots: u32) -> bool {
+        if size <= self.array_size && slots <= self.array_slots {
+            return false;
+        }
+        let (size, slots) = (size.max(self.array_size), slots.max(self.array_slots));
+        let (array, layers, sample_view) = depth_array(&self.device, size, slots);
+        (self.array, self.layers, self.sample_view) = (array, layers, sample_view);
+        (self.array_size, self.array_slots) = (size, slots);
+        self.bind_version += 1;
+        true
+    }
+
+    fn upload_pool(&mut self) -> usize {
+        let need = (self.pool.data.len() * 12) as u64;
+        if need > self.pool_buf.size() {
+            self.pool_buf = buffer(&self.device, "shadow casters", need.next_power_of_two(), wgpu::BufferUsages::VERTEX);
+            self.pool.upload_all();
+        }
+        let uploads = self.pool.take_uploads();
+        let data: &[u8] = bytemuck::cast_slice(&self.pool.data);
+        match uploads {
+            None => 0,
+            Some(r) if r.is_empty() => {
+                if !data.is_empty() {
+                    self.queue.write_buffer(&self.pool_buf, 0, data);
+                }
+                data.len()
+            }
+            Some(ranges) => {
+                let mut n = 0;
+                for r in ranges {
+                    let b = &data[r.start * 12..r.end * 12];
+                    self.queue.write_buffer(&self.pool_buf, (r.start * 12) as u64, b);
+                    n += b.len();
+                }
+                n
+            }
+        }
+    }
+}
+
+/// Every light without a slot (-1), every face 1 texel wide.
+fn initial_block() -> Vec<u8> {
+    let mut b = Vec::with_capacity(BLOCK_BYTES);
+    for _ in 0..PACKED {
+        b.extend_from_slice(&(-1i32).to_le_bytes());
+    }
+    for _ in 0..MAX_SHADOW_LIGHTS {
+        for v in [1.0f32, 1.0, 0.0, 0.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    b
+}
+
+/// One map to draw this frame.
+struct Job {
+    slot: usize,
+    light: ShadowLight,
+    size: u32,
+    faces: [bool; 6],
+    /// Its draws in the frame's indirect buffer: first and count.
+    first: u32,
+    count: u32,
+}
+
+impl ScenePass for Shadows {
+    fn name(&self) -> &'static str {
+        "shadow maps"
+    }
+
+    /// The lights that cast shadows (when the lights change) and the
+    /// casters' pool (when the scene's brushes or the entity table move),
+    /// while shadows are on and some light casts them.
+    fn sync(&mut self, s: &mut Sync<'_>) {
+        let scene = &*s.scene;
+        if self.lights_seen != Some(scene.lights_version) {
+            self.lights_seen = Some(scene.lights_version);
+            let mut packed = 0;
+            self.lights.clear();
+            for (slot, row) in scene.lights.iter().enumerate() {
+                let Some(row) = row else { continue };
+                let k = packed;
+                packed += 1;
+                let Some(filter) = scene.light_shadows.get(slot).copied().flatten() else { continue };
+                self.lights.push(ShadowLight {
+                    key: slot as u32,
+                    packed: (k < PACKED).then_some(k),
+                    pos: [row[0], row[1], row[2]],
+                    radius: row[7],
+                    filter,
+                });
+            }
+            self.version += 1;
+        }
+        if !self.enabled || self.lights.is_empty() {
+            return;
+        }
+        let before = self.pool.version;
+        if self.scene_seen != Some(scene.generation) {
+            self.scene_seen = Some(scene.generation);
+            self.pool.sync_brushes(scene.shadow_casters());
+        }
+        let t = &scene.entities;
+        if self.entities_seen != Some(t.version()) {
+            self.entities_seen = Some(t.version());
+            use fio_sim::entity_rows::ENT_MONSTER;
+            self.pool.sync_models((0..t.count()).filter_map(|slot| {
+                let bits = t.class_bits(slot);
+                sm::is_model_caster(bits, t.hidden(slot)).then(|| {
+                    // The marker box the 3D view draws for it (scene::thing_half).
+                    let half = if bits & ENT_MONSTER != 0 { [25.0, 50.0, 25.0] } else { [8.0; 3] };
+                    (slot as u32, t.pos(slot), t.model_recipe_id(slot), t.model_base_matrix(slot), half)
+                })
+            }));
+        }
+        if self.pool.version != before {
+            self.version += 1;
+        }
+        s.uploaded += self.upload_pool();
+    }
+
+    fn key(&self) -> u64 {
+        self.version
+    }
+
+    /// `render_shadow_maps`: pick the lights, give them slots, and draw the
+    /// faces whose casters changed; then the slots and filters the lit
+    /// passes read.
+    fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        self.faces_drawn_last = 0;
+        let mut block = initial_block();
+        if !self.enabled {
+            self.send_block(block);
+            return;
+        }
+        if self.lights.is_empty() {
+            self.owners.clear();
+            self.drawn = Default::default();
+            self.reach = [None; MAX_SHADOW_LIGHTS];
+            self.send_block(block);
+            return;
+        }
+        let cam = view.cam.pos.map(f64::from);
+        let picked = sm::pick(&self.lights, cam);
+        let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
+        let (slots, fresh) = self.owners.assign(&keys);
+        for s in fresh {
+            self.drawn[s] = None;
+            self.reach[s] = None;
+        }
+        let default_size = self.default_size;
+        let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size);
+        let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
+        let size = slots.iter().map(|&(k, _)| size_of(&light_of(k))).max().unwrap_or(1);
+        let count = slots.iter().map(|&(_, s)| s as u32 + 1).max().unwrap_or(1);
+        if self.ensure_array(size, count) {
+            self.drawn = Default::default();
+            self.reach = [None; MAX_SHADOW_LIGHTS];
+        }
+        // The lit passes' block: each packed light's slot, each slot's face
+        // width, its share of a layer and its filter.
+        let layer = self.array_size as f32;
+        for &(k, s) in &slots {
+            let l = light_of(k);
+            if let Some(p) = l.packed {
+                block[p * 4..p * 4 + 4].copy_from_slice(&(s as i32).to_le_bytes());
+            }
+            let w = size_of(&l) as f32;
+            let at = PACKED * 4 + s * 16;
+            for (i, v) in [w, w / layer, l.filter[0], l.filter[1]].into_iter().enumerate() {
+                block[at + i * 4..at + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        self.send_block(block);
+
+        // The maps to draw: a slot whose light, size and casters stand is
+        // not looked at; else its casters in reach are found again and the
+        // faces a change reaches are drawn.
+        let mut jobs = Vec::new();
+        let mut args: Vec<u32> = Vec::new();
+        for &(k, s) in &slots {
+            let l = light_of(k);
+            let size = size_of(&l);
+            let bits = [l.pos[0].to_bits(), l.pos[1].to_bits(), l.pos[2].to_bits(), l.radius.to_bits()];
+            let inputs = (self.pool.version, bits, size);
+            if self.drawn[s].is_some() && self.reach[s] == Some(inputs) {
+                continue;
+            }
+            self.reach[s] = Some(inputs);
+            let reach = l.far() as f64;
+            let casters = self.pool.in_reach([0, 1, 2].map(|a| l.pos[a] as f64), reach);
+            let next = Drawn::of(&self.pool, &l, size, &casters);
+            let faces = match &self.drawn[s] {
+                None => [true; 6],
+                Some(d) => d.faces_to(&next, &l),
+            };
+            self.drawn[s] = Some(next);
+            if !faces.contains(&true) {
+                continue;
+            }
+            let runs = self.pool.runs(&casters);
+            let first = (args.len() / 4) as u32;
+            for r in &runs {
+                args.extend([r.end - r.start, 1, r.start, 0]);
+            }
+            jobs.push(Job { slot: s, light: l, size, faces, first, count: runs.len() as u32 });
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        if !args.is_empty() {
+            let need = (args.len() * 4) as u64;
+            if need > self.args_buf.size() {
+                self.args_buf = buffer(&self.device, "shadow draws", need.next_power_of_two(), wgpu::BufferUsages::INDIRECT);
+            }
+            self.queue.write_buffer(&self.args_buf, 0, bytemuck::cast_slice(&args));
+        }
+        for job in &jobs {
+            let far = job.light.far();
+            for face in 0..6 {
+                if !job.faces[face] {
+                    continue;
+                }
+                let mut u = sm::face_view_proj(job.light.pos, far, face).to_vec();
+                u.extend([job.light.pos[0], job.light.pos[1], job.light.pos[2], far]);
+                let at = FACE_STRIDE * (job.slot * 6 + face) as u64;
+                self.queue.write_buffer(&self.face_buf, at, bytemuck::cast_slice(&u));
+            }
+        }
+        for job in &jobs {
+            for face in 0..6 {
+                if !job.faces[face] {
+                    continue;
+                }
+                self.faces_drawn_last += 1;
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow face"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.layers[job.slot * 6 + face],
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                if job.count == 0 {
+                    continue;
+                }
+                pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
+                pass.set_scissor_rect(0, 0, job.size, job.size);
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.face_bind, &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32]);
+                pass.set_vertex_buffer(0, self.pool_buf.slice(..));
+                pass.multi_draw_indirect(&self.args_buf, job.first as u64 * 16, job.count);
+            }
+        }
+    }
+
+    fn stages(&self) -> &'static [Stage] {
+        &[]
+    }
+
+    fn draw(&self, _stage: Stage, _pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {}
+}
+
+/// `depth_cube.vert` / `depth_cube.frag`: the caster's world position
+/// through the face's matrix; its depth is its distance to the light over
+/// the light's reach.
+const DEPTH_SHADER: &str = r#"
+struct Face { m: mat4x4<f32>, light: vec4<f32> };
+@group(0) @binding(0) var<uniform> face: Face;
+struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
+@vertex fn depth_vs(@location(0) p: vec3<f32>) -> VO {
+    var o: VO;
+    o.pos = face.m * vec4<f32>(p, 1.0);
+    o.wp = p;
+    return o;
+}
+@fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {
+    return length(i.wp - face.light.xyz) / face.light.w;
+}
+"#;

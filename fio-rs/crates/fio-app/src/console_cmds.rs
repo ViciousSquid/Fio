@@ -126,6 +126,7 @@ impl App {
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
+            "r_shadows" | "shadows" => self.cmd_render_shadows(),
             "tip" => self.cmd_tip(a),
             _ => unreachable!("every accepted command is dispatched"),
         }
