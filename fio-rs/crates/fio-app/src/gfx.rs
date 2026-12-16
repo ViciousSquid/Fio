@@ -947,8 +947,11 @@ pub struct Gfx {
     post: crate::hd_post::Post,
     /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
     hd_preset: fio_app::hd::HdPreset,
-    /// When the renderer started (`_env_started`: the grain's drift).
+    /// When the renderer started (`_env_started`: the grain's drift), and
+    /// the clock read from it when the frame was handed over (`apply`, on
+    /// the main thread: a scripted run's frame clock, `fio_app::clock`).
     started: std::time::Instant,
+    clock: f64,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
     /// Advanced's exposure: the base (`hd_graphics.base_exposure`, indoor,
@@ -1802,6 +1805,7 @@ impl Gfx {
             post,
             hd_preset: Default::default(),
             started: std::time::Instant::now(),
+            clock: 0.0,
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
@@ -1875,6 +1879,7 @@ impl Gfx {
     }
 
     pub fn apply(&mut self, scene: &mut Scene) {
+        self.clock = fio_app::clock::since(self.started);
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2602,7 +2607,7 @@ impl Gfx {
             // Camera::view_proj's projection terms.
             proj: [1.0 / (tn * aspect), 1.0 / tn, far / (near - far), near * far / (near - far)],
             size: t.size,
-            time: fio_app::clock::since(self.started),
+            time: self.clock,
             indoor: fio_app::hd::indoor_ground(self.fog.ambient.map(f64::from)),
         };
         self.post.begin(&self.queue, enc, &frame);
