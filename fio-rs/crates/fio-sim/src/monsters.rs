@@ -76,12 +76,27 @@ pub struct Combat {
     pub noise: NoiseLog,
     /// `LogicCombat._monster_projectiles`.
     pub projectiles: ProjectileStore,
+    /// `LogicCombat._projectile_sprites`: the Projectile Sprite each
+    /// monster's projectiles are drawn with (by owner key, as the store's
+    /// `owner_id`), set by its latest shot (`note_projectile_sprite`).
+    pub projectile_sprites: Vec<(i64, String)>,
     /// Pain cries queued (index into `PAIN_SOUNDS`), newest last.
     pub last_pain: Option<usize>,
     /// `LogicCombat.projectile_damage_owner`: the monster whose projectile
     /// is being applied now.
     pub projectile_owner: Option<Handle>,
+    /// `player_runtime.damage_marks`: where the last hits that hurt the
+    /// player came from (at most [`DAMAGE_MARKS_KEPT`]), oldest first, each
+    /// with its hit number ([`Combat::hits`] when it landed). The HUD dates
+    /// a mark by the frame that first sees its number (Python stamps it
+    /// with `perf_counter`) and fades it over `DAMAGE_MARK_TIME`.
+    pub damage_marks: std::collections::VecDeque<([f64; 3], u64)>,
+    /// Hits with a source that hurt the player, this session.
+    pub hits: u64,
 }
+
+/// `LogicTriggers.DAMAGE_MARKS_KEPT`.
+pub const DAMAGE_MARKS_KEPT: usize = 8;
 
 impl Combat {
     fn new() -> Self {
@@ -95,13 +110,23 @@ impl Combat {
             rng: PyRandom::new(TRACE_SEED),
             noise: NoiseLog::default(),
             projectiles: ProjectileStore::default(),
+            projectile_sprites: Vec::new(),
             last_pain: None,
             projectile_owner: None,
+            damage_marks: std::collections::VecDeque::new(),
+            hits: 0,
         }
     }
 
-    /// `_apply_player_damage(damage)`.
+    /// `_apply_player_damage(damage)` with no `damage_source`.
     pub fn apply_player_damage(&mut self, damage: f64) {
+        self.apply_player_damage_from(damage, None);
+    }
+
+    /// `player_runtime.damage_source = source;
+    /// trigger_runtime._apply_player_damage(damage)`: a blow that hurts
+    /// leaves a damage mark where it came from.
+    pub fn apply_player_damage_from(&mut self, damage: f64, source: Option<[f64; 3]>) {
         if self.god_mode {
             return;
         }
@@ -114,6 +139,13 @@ impl Combat {
             self.health = 2.0;
         }
         let became_dead = was_alive && self.health <= 0.0;
+        if let (true, Some(at)) = (was_alive && damage > 0.0, source) {
+            self.hits += 1;
+            self.damage_marks.push_back((at, self.hits));
+            while self.damage_marks.len() > DAMAGE_MARKS_KEPT {
+                self.damage_marks.pop_front();
+            }
+        }
         if was_alive && damage > 0.0 && !became_dead {
             // `random.choice(PAIN_SOUNDS)`; the death cry draws nothing.
             self.last_pain = Some(pain_sound_index(&mut self.rng));
@@ -214,10 +246,21 @@ impl MonsterHost for Host<'_> {
         barrels.predraw(&mut self.combat.rng);
         true
     }
-    fn damage_player(&mut self, _world: &mut World, damage: f64, _source: [f64; 3]) {
-        self.combat.apply_player_damage(damage);
+    fn damage_player(&mut self, _world: &mut World, damage: f64, source: [f64; 3]) {
+        self.combat.apply_player_damage_from(damage, Some(source));
     }
     fn spawn_projectile(&mut self, spawn: ProjectileSpawn) {
+        // `note_projectile_sprite(owner, sprite)`.
+        let owner = owner_key(spawn.owner);
+        let sprites = &mut self.combat.projectile_sprites;
+        match sprites.iter().position(|(o, _)| *o == owner) {
+            Some(i) if spawn.sprite.is_empty() => {
+                sprites.remove(i);
+            }
+            Some(i) => sprites[i].1 = spawn.sprite.clone(),
+            None if !spawn.sprite.is_empty() => sprites.push((owner, spawn.sprite.clone())),
+            None => {}
+        }
         self.combat.projectiles.add(
             spawn.pos,
             spawn.vel,

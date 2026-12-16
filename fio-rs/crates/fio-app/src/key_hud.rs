@@ -21,7 +21,9 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Painter, Rect, Stroke, TextureHandle};
+use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Painter, Rect, Stroke, TextureHandle};
+
+use crate::hud_text::{self, Face, Font};
 
 /// `PLAY_MODE_KEYS`.
 pub(crate) const PLAY_MODE_KEYS: [(&str, &str); 2] = [("ESC", "Pause"), ("F1", "Fullscreen")];
@@ -38,8 +40,12 @@ const TIP_FADE: f32 = 0.6;
 const KEY_IMAGE_BODY: f32 = 200.0 / 256.0;
 /// `_cached_prompt_key_size`.
 const ITEM_KEY_SIZE: f32 = 64.0;
-/// `_hud_msg_font`: Fio UI at 14 points (96 dpi).
-const MSG_PX: f32 = 14.0 * 96.0 / 72.0;
+/// `_hud_msg_font`: Fio UI bold at 14 points.
+fn msg_font() -> Font {
+    Font::pt(Face::UiBold, 14.0)
+}
+/// `hud_margin`: the opening hint's distance from the edge.
+const HINT_MARGIN: f32 = 20.0;
 const GREY: Color32 = Color32::from_rgb(200, 200, 200);
 
 /// `[Display] prompt`: where Play's opening hint goes.
@@ -265,12 +271,12 @@ impl KeyHud {
 
     /// `_key_prompt_layout` + `_draw_key_prompt`.
     fn draw_key_prompt(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path, p: &Prompt, alpha: f32) {
-        let font = FontId::proportional(MSG_PX);
-        let line = painter.ctx().fonts_mut(|f| f.row_height(&font));
-        let cap_h = (line * 1.8).round();
+        let font = msg_font();
+        let m = font.metrics();
+        let cap_h = (m.height() * 1.8).round();
         let cap_w = self.keycap_width(painter, root, &p.key, cap_h);
         let space = (cap_h * 0.35).round();
-        let text_w = if p.action.is_empty() { 0.0 } else { text_width(painter, &p.action, font.clone()) };
+        let text_w = if p.action.is_empty() { 0.0 } else { hud_text::advance(painter, font, &p.action) };
         let item = if p.item.is_some() { ITEM_KEY_SIZE } else { 0.0 };
         let total = cap_w
             + if p.action.is_empty() { 0.0 } else { space + text_w }
@@ -281,7 +287,8 @@ impl KeyHud {
         self.draw_keycap(painter, root, cap, &p.key, alpha);
         let text_x = x + cap_w + space;
         if !p.action.is_empty() {
-            shadowed(painter, pos2(text_x, top + cap_h / 2.0), Align2::LEFT_CENTER, &p.action, font, alpha);
+            let baseline = top + ((cap_h + m.ascent - m.descent) / 2.0).floor();
+            shadowed(painter, pos2(text_x, baseline), &p.action, font, alpha);
         }
         if let Some(key_name) = &p.item {
             let item_x = text_x + if p.action.is_empty() { 0.0 } else { text_w + space };
@@ -321,42 +328,41 @@ impl KeyHud {
     /// `_draw_hud`'s plain message: centred, 50 px below the middle, the
     /// key item it names under it.
     fn draw_message(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path) {
-        let font = FontId::proportional(MSG_PX);
-        let centre = pos2(rect.center().x.floor(), (rect.center().y).floor() + 50.0);
+        let font = msg_font();
+        let (cx, cy) = (rect.left() + (rect.width() / 2.0).floor(), rect.top() + (rect.height() / 2.0).floor() + 50.0);
         let message = self.message.clone();
-        let galley = painter.layout_no_wrap(message.clone(), font.clone(), GREY);
-        // The baseline at `centre.y`.
-        let ascent = galley.rows.first().map_or(galley.size().y * 0.8, |r| r.row.height() * 0.8);
-        let top = pos2(centre.x - (galley.size().x / 2.0).floor(), centre.y - ascent);
-        shadowed(painter, top, Align2::LEFT_TOP, &message, font, 1.0);
+        let tw = hud_text::advance(painter, font, &message);
+        shadowed(painter, pos2(cx - (tw / 2.0).floor(), cy), &message, font, 1.0);
         if let Some(item) = self.item.clone() {
-            let below = top.y + galley.size().y + 8.0;
-            self.draw_item_key(painter, root, &item, pos2(centre.x - (ITEM_KEY_SIZE / 2.0).floor(), below), 1.0);
+            // Under the text's ink.
+            let below = cy + hud_text::ink_bottom(painter, font, &message) + 8.0;
+            self.draw_item_key(painter, root, &item, pos2(cx - (ITEM_KEY_SIZE / 2.0).floor(), below), 1.0);
         }
     }
 
     /// `_draw_key_hint`: each key's cap with its word beside it, the pairs
     /// a wide gap apart, centred at the top or the bottom of the view.
     fn draw_key_hint(&mut self, painter: &Painter, rect: Rect, root: &std::path::Path, pairs: &[(&str, &str)], top: bool) {
-        let font = FontId::proportional(MSG_PX);
-        let line = painter.ctx().fonts_mut(|f| f.row_height(&font));
-        let cap_h = (line * 1.6).round();
+        let font = msg_font();
+        let m = font.metrics();
+        let cap_h = (m.height() * 1.6).round();
         let space = (cap_h * 0.35).round();
         let gap = (rect.width() * 0.14).floor().max(cap_h * 3.0);
         let mut widths = [(0.0f32, 0.0f32); 4];
         let n = pairs.len().min(widths.len());
         for (k, (key, word)) in pairs.iter().take(n).enumerate() {
-            widths[k] = (self.keycap_width(painter, root, key, cap_h), text_width(painter, word, font.clone()));
+            widths[k] = (self.keycap_width(painter, root, key, cap_h), hud_text::advance(painter, font, word));
         }
         let total: f32 = widths[..n].iter().map(|(c, w)| c + space + w).sum::<f32>() + gap * (n.saturating_sub(1)) as f32;
-        let margin = 8.0;
+        let margin = HINT_MARGIN;
         let mut x = rect.left() + ((rect.width() - total) / 2.0).floor();
-        let y = if top { rect.top() + margin } else { rect.bottom() - margin - cap_h };
+        let y = if top { rect.top() + margin } else { rect.top() + rect.height().floor() - margin - cap_h };
+        let baseline = y + ((cap_h + m.ascent - m.descent) / 2.0).floor();
         for (k, (key, word)) in pairs.iter().take(n).enumerate() {
             let (cap_w, word_w) = widths[k];
             self.draw_keycap(painter, root, Rect::from_min_size(pos2(x, y), vec2(cap_w, cap_h)), key, 1.0);
             x += cap_w + space;
-            shadowed(painter, pos2(x, y + cap_h / 2.0), Align2::LEFT_CENTER, word, font.clone(), 1.0);
+            shadowed(painter, pos2(x, baseline), word, font, 1.0);
             x += word_w + gap;
         }
     }
@@ -364,17 +370,17 @@ impl KeyHud {
 
 /// `_keycap_font(cap_h)`: bold, 0.36 of the cap's height.
 fn keycap_font(cap_h: f32) -> FontId {
-    FontId::proportional((cap_h * 0.36).round().max(8.0))
+    FontId::new((cap_h * 0.36).round().max(8.0), FontFamily::Name("bold".into()))
 }
 
 fn text_width(painter: &Painter, text: &str, font: FontId) -> f32 {
     painter.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x)
 }
 
-/// HUD text: grey, with a black shadow two pixels down and right.
-fn shadowed(painter: &Painter, at: egui::Pos2, align: Align2, text: &str, font: FontId, alpha: f32) {
-    painter.text(at + vec2(2.0, 2.0), align, text, font.clone(), Color32::BLACK.gamma_multiply(alpha));
-    painter.text(at, align, text, font, GREY.gamma_multiply(alpha));
+/// HUD text at its baseline `at`: grey, with a black shadow two pixels
+/// down and right.
+fn shadowed(painter: &Painter, at: egui::Pos2, text: &str, font: Font, alpha: f32) {
+    hud_text::shadowed(painter, at, 2.0, text, font, Color32::BLACK.gamma_multiply(alpha), GREY.gamma_multiply(alpha));
 }
 
 /// `_draw_drawn_keycap`: a black key seen from above -- a soft shadow, a

@@ -52,7 +52,10 @@ mod hd_ssr;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
+mod hud;
+mod hud_text;
 mod key_hud;
+mod view_messages;
 mod profiler;
 mod owner;
 mod passes;
@@ -130,6 +133,8 @@ pub(crate) struct App {
     mouse: (f64, f64),
     /// A shot to queue with the next ticks.
     shot: bool,
+    /// A weapon slot key (1-5) to queue with the next ticks.
+    slot: Option<u8>,
     /// The views the last frame drew (the benchmark suite redraws them).
     last_views: Vec<ViewJob>,
     /// `--bench-suite` (run at the first frame) and `--play-audit`.
@@ -148,6 +153,8 @@ pub(crate) struct App {
     pub(crate) gui_play: gui_zoom::PlayGui,
     /// Play's key indicators (`key_hud`).
     pub(crate) key_hud: key_hud::KeyHud,
+    /// Play's HUD (`hud`): counts, weapon, crosshair, screens, messages.
+    pub(crate) play_hud: hud::PlayHud,
     /// The GUI screens the 3D view draws (`fio_app::gui_screens`).
     gui_screens: fio_app::gui_screens::GuiScreens,
     pub(crate) cam: Camera,
@@ -391,6 +398,9 @@ impl App {
             if std::mem::take(&mut self.shot) {
                 s.queue_shot();
             }
+            if let Some(slot) = self.slot.take() {
+                s.queue_weapon_slot(slot);
+            }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
         let away = run && self.grabbed;
@@ -414,6 +424,19 @@ impl App {
         let interaction = &s.gameplay.state.interaction;
         self.key_hud
             .read(&interaction.hud_message, interaction.hud_key_name.as_deref(), s.gui_prompt());
+        self.play_hud.read(&self.ed.world, s);
+        // A LogicCamera's lines (`consume_cinematic_messages`).
+        let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
+        let now = self.play_hud.now();
+        for (line, text) in lines {
+            let n = match line.as_str() {
+                "message2" => 2,
+                "message3" => 3,
+                _ => 1,
+            };
+            self.play_hud.messages.show(n, &text, now);
+        }
+        let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
         self.underwater = s.player.eye_underwater.then(|| {
             let t = &s.player.water_tint;
@@ -431,6 +454,8 @@ impl App {
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
         self.key_hud.clear();
+        self.play_hud.clear();
+        self.slot = None;
         if let Some(s) = self.session.take() {
             s.stop(&mut self.ed.world);
             self.drop_pause();
@@ -460,6 +485,9 @@ impl App {
                 let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root)).unwrap_or_default();
                 let place = fio_app::settings::get_ini(&ini, "Display", "prompt");
                 self.key_hud.start(key_hud::PromptPlace::parse(place.as_deref()));
+                if let Some(s) = self.session.as_ref() {
+                    self.play_hud.start(&ini, s);
+                }
             }
             if let Some(s) = self.session.as_mut() {
                 // The logic's `debug_log` lines go to the console.
@@ -934,7 +962,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
                 if play_look =>
             {
-                self.shot = true;
+                if !self.hud_click() {
+                    self.shot = true;
+                }
                 window.request_redraw();
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: winit::event::MouseButton::Right, .. } => {
@@ -989,7 +1019,7 @@ impl App {
             return false;
         }
         if self.playing() {
-            return self.pause_key(k, repeat);
+            return self.hud_key(k, repeat) || self.pause_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
             self.stop_look();
@@ -1095,6 +1125,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         sim_ticks: 0,
         mouse: (0.0, 0.0),
         shot: false,
+        slot: None,
         last_views: Vec::new(),
         suite: None,
         audit: None,
@@ -1104,6 +1135,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
+        play_hud: Default::default(),
         gui_screens,
         cam,
         fly_speed: 300.0,
@@ -1353,6 +1385,7 @@ fn main() {
         sim_ticks: 0,
         mouse: (0.0, 0.0),
         shot: false,
+        slot: None,
         last_views: Vec::new(),
         suite,
         audit,
@@ -1362,6 +1395,7 @@ fn main() {
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
+        play_hud: Default::default(),
         gui_screens,
         cam,
         fly_speed,
@@ -1404,6 +1438,8 @@ fn main() {
         collision: Default::default(),
     };
     app.load_view_filters();
+    // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
+    app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     for line in &console_lines {
         app.console_command(line, false);
     }

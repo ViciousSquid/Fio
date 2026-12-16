@@ -202,6 +202,8 @@ pub const ACCEPTED: &[&str] = &[
     "connections", "list_connections", "monster_kill", "kill_monster", "monster_revive", "monster_revive_all",
     "god", "buddha", "notarget", "setpos", "teleport", "r_renderer", "r_list", "r_info",
     "skycycle", "r_skycycle", "tip",
+    // The HUD and Play's messages (`hud.rs`, `view_messages.rs`).
+    "hudstyle", "hudtext", "hudopacity", "hudfade", "fps", "message", "message2", "message3",
     // Entities and I/O (`console_io.rs`).
     "outputs", "inputs", "connect", "disconnect", "spawn", "delete", "kill", "tint",
     "portal_list", "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable",

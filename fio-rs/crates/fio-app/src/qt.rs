@@ -178,6 +178,21 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
         defs.font_data.insert("Fio Mono".into(), std::sync::Arc::new(egui::FontData::from_owned(mono)));
         defs.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "Fio Mono".into());
     }
+    // The Play HUD's fonts (`_HUD_FONT_FILES`), as families "hud1".."hud4"
+    // falling back on the proportional ones for what they lack (the ammo's
+    // infinity sign), as Qt falls back.
+    let fallback = defs.families[&FontFamily::Proportional].clone();
+    for (style, file) in crate::hud_text::HUD_FONT_FILES {
+        let mut family = Vec::new();
+        if let Ok(bytes) = std::fs::read(root.join("assets/fonts").join(file)) {
+            let name = format!("HUD {file}");
+            defs.font_data.insert(name.clone(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+            family.push(name);
+        }
+        family.extend(fallback.iter().cloned());
+        defs.families.insert(FontFamily::Name(format!("hud{style}").into()), family);
+    }
+    crate::hud_text::load_units(root);
     ctx.set_fonts(defs);
     let px = points * 96.0 / 72.0;
     ctx.all_styles_mut(|s| {

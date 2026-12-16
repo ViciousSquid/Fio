@@ -142,6 +142,15 @@ impl Gameplay {
         host.state.interaction.level_complete_ui.is_none()
     }
 
+    /// `timing_runtime.screen_timer()`: the logic_timer shown on screen,
+    /// read between ticks.
+    pub fn screen_timer(&self, world: &World, index: &EntityIndex) -> Option<(f64, f64, String)> {
+        if self.timer_things.is_empty() {
+            return None;
+        }
+        self.io.screen_timer_by(|t| index.props(world, t), &self.timer_things)
+    }
+
     /// The gravity volumes' player outputs (`player_gravity`): OnPlayerLeave
     /// on the volume the player went out of, then OnPlayerEnter.
     pub fn gravity_player_outputs(&mut self, parts: Parts<'_>, left: Option<Handle>, entered: Option<Handle>) {

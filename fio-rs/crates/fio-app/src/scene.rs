@@ -366,6 +366,11 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
+    /// The lights the weapon pickups are lit by, the key they were gathered
+    /// under and a version bumped with it.
+    pickup_lights: Vec<crate::sprites::PickupLight>,
+    pickup_lights_key: Option<(u64, u64, u64, Option<u64>)>,
+    pickup_lights_version: u64,
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
     pub models: Option<crate::models::Models>,
@@ -466,6 +471,9 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
+            pickup_lights: Vec::new(),
+            pickup_lights_key: None,
+            pickup_lights_version: 0,
             models: None,
             volumetric: None,
             collision: Default::default(),
@@ -929,9 +937,56 @@ impl Scene {
                 t.preload_paths(images.iter().map(String::as_str));
             }
         }
+        // The weapon pickups' lights (`light_slots`: the entities' lights,
+        // less the hidden ones in Play, the Effects' and the armed
+        // projectiles'), gathered again only when one may have changed.
+        let key = (
+            self.lights_version,
+            self.effects.lights_version,
+            self.sprites.rocket_lights_version,
+            if play { Some(self.entities.version()) } else { None },
+        );
+        if self.pickup_lights_key != Some(key) {
+            self.pickup_lights_key = Some(key);
+            self.pickup_lights_version += 1;
+            let things = &world.things;
+            let hidden = |slot: usize| {
+                play && things
+                    .slot_row(slot as u32)
+                    .is_some_and(|r| things.props[r].get("hidden").is_some_and(fio_json::Value::truthy))
+            };
+            let mut fx = self.effects.lights.iter().peekable();
+            let mut lights = Vec::new();
+            for (slot, l) in self.lights.iter().enumerate() {
+                while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
+                    lights.push(crate::sprites::PickupLight::of_row(r, false));
+                }
+                if let Some(l) = l.as_ref().filter(|_| !hidden(slot)) {
+                    let shadows = self.light_shadows.get(slot).is_some_and(Option::is_some);
+                    lights.push(crate::sprites::PickupLight::of_row(l, shadows));
+                }
+            }
+            lights.extend(fx.map(|(_, r)| crate::sprites::PickupLight::of_row(r, false)));
+            lights.extend(self.sprites.rocket_lights.iter().map(|r| crate::sprites::PickupLight::of_row(r, false)));
+            self.pickup_lights = lights;
+        }
+        let sight = session.map(|s| {
+            move |a: [f64; 3], b: [f64; 3]| {
+                let v = |p: [f64; 3]| fio_math::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+                s.grid.has_line_of_sight(v(a), v(b), true)
+            }
+        });
+        let frame = crate::sprites::PickupFrame {
+            world,
+            clock: session.map_or(0.0, |s| s.rotations.pickup_clock),
+            lights: &self.pickup_lights,
+            lights_key: self.pickup_lights_version,
+            sight: sight.as_ref().map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
+        };
         let sprites = self
             .sprites
-            .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p));
+            .update_with(&self.entities, play, eye, Some(&frame), |p| textures.as_mut()?.resolve_path(p));
+        self.sprites.update_play(session, |p| textures.as_mut()?.resolve_path(p));
         if let Some(models) = self.models.as_mut() {
             models.update(&self.entities, play, eye, self.textures.as_mut());
         }

@@ -986,7 +986,9 @@ pub struct Gfx {
     /// versions), and the reach of every packed light: the light grid is
     /// made again only when one moved or reached further (a flickering
     /// fire changes its intensity alone).
-    fx_lights_seen: Option<(u64, u64)>,
+    /// (Effects' lights, their lamps, the armed projectiles' lights and
+    /// how many) last packed.
+    fx_lights_seen: Option<(u64, u64, u64, usize)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
     light_layout: wgpu::BindGroupLayout,
@@ -1882,9 +1884,13 @@ impl Gfx {
         }
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
-        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version);
+        let rockets = &scene.sprites.rocket_lights;
+        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version, scene.sprites.rocket_lights_version, rockets.len());
         if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
-            let lamps_moved = self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen.map(|f| f.1) != Some(fx_seen.1);
+            // A rocket's light is a lamp while it flies (Python's session
+            // Light thing is a row of `light_slots`).
+            let lamps_moved = self.lights_seen != Some(scene.lights_version)
+                || self.fx_lights_seen.map(|f| (f.1, f.3)) != Some((fx_seen.1, fx_seen.3));
             self.lights_seen = Some(scene.lights_version);
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
@@ -1901,6 +1907,8 @@ impl Gfx {
                 }
             }
             rows.extend(fx.map(|(_, r)| r));
+            // The armed projectiles' lights: session things, after the map's.
+            rows.extend(rockets.iter());
             let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
             if lamps_moved {
@@ -1911,7 +1919,10 @@ impl Gfx {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
-                let lamps = lamps.chain(scene.effects.lamps.iter().copied());
+                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().map(|r| {
+                    let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
+                    (r[3] as f64, r[7] as f64, c)
+                }));
                 let ambient = [0.1; 3];
                 self.hd_base_exposure =
                     fio_app::hd::indoor_exposure(fio_app::hd::indoor_light(ambient, fio_app::hd::lamp_light(lamps)));

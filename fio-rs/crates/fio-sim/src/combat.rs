@@ -40,10 +40,13 @@
 //!
 //! ## Not ported
 //!
-//! * An armed projectile (the rocket) carries no light
-//!   (`_projectile_light`, `_carry_lights`). Its blast is ported
-//!   (`_spend_armed`, `_first_wall`, `_set_off_blasts`), as are the
-//!   explosive Props a shot or a projectile meets (`crate::explosions`).
+//! * An armed projectile's light (`_light_projectile`, `_carry_lights`) is
+//!   not a session Light thing: each armed row keeps its weapon's light
+//!   ([`Armed::light`]) and the renderer adds a light at the row while it
+//!   flies (`fio_app::sprites`), as the session thing lit the world. Its
+//!   blast is ported (`_spend_armed`, `_first_wall`, `_set_off_blasts`),
+//!   as are the explosive Props a shot or a projectile meets
+//!   (`crate::explosions`).
 //! * Blood decals (`_spawn_blood`: render only), sounds, the
 //!   `player_shoot` / `noise` plugin events, the overhead camera's planar
 //!   aim, the gravity-frame aim.
@@ -106,6 +109,17 @@ pub enum Phase {
     Raise,
 }
 
+/// An armed projectile row (`ProjectileStore.blast` / `.light`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Armed {
+    /// `(damage, radius, force)`: radius 0 for a row armed by its light
+    /// alone.
+    pub blast: [f32; 3],
+    /// The light it carries (`_light_projectile`'s session Light): colour
+    /// (0-255 as authored), intensity, radius; None without one.
+    pub light: Option<([i64; 3], f64, f64)>,
+}
+
 /// One bullet mark (`bullet_marks` entry).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
@@ -149,9 +163,9 @@ pub struct Arms {
     pub shots: u64,
     /// `projectile_sweeps`.
     pub projectile_sweeps: u64,
-    /// The blast `(damage, radius, force)` of each armed row of the
-    /// projectile store, by row (shorter than the store: plain rows).
-    blasts: Vec<Option<[f32; 3]>>,
+    /// Each armed row of the projectile store, by row (shorter than the
+    /// store: plain rows).
+    blasts: Vec<Option<Armed>>,
     /// `projectile_blasts`: armed projectiles' blasts set off.
     pub projectile_blasts: u64,
     /// `_blasts`: queued this pass, `(centre, damage, radius, force,
@@ -482,11 +496,14 @@ impl Arms {
         );
         if weapon.splash_radius > 0.0 || weapon.light_radius > 0.0 {
             self.blasts.resize(row, None);
-            self.blasts.push(Some([
-                weapon.splash_damage as f32,
-                weapon.splash_radius as f32,
-                weapon.splash_force as f32,
-            ]));
+            let blast = if weapon.splash_radius > 0.0 {
+                [weapon.splash_damage as f32, weapon.splash_radius as f32, weapon.splash_force as f32]
+            } else {
+                [0.0; 3]
+            };
+            let light = (weapon.light_radius > 0.0)
+                .then_some((weapon.light_colour, weapon.light_intensity, weapon.light_radius));
+            self.blasts.push(Some(Armed { blast, light }));
         }
         row
     }
@@ -659,6 +676,12 @@ impl Arms {
         any_miss
     }
 
+    /// The armed rows of the projectile store, by row: shorter than the
+    /// store where the last rows are plain (`projectiles.armed`).
+    pub fn armed(&self) -> &[Option<Armed>] {
+        &self.blasts
+    }
+
     /// `_update_bullet_marks()`.
     pub fn update_bullet_marks(&mut self, now: f64) {
         let Some(oldest) = self.marks.first() else {
@@ -733,7 +756,8 @@ impl Arms {
                     at[2] - player_at[2],
                 ];
                 if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq {
-                    cx.monsters.combat.apply_player_damage(damage);
+                    // `damage_source = at`: the side the hit came from.
+                    cx.monsters.combat.apply_player_damage_from(damage, Some(at));
                     continue;
                 }
             }
@@ -826,15 +850,15 @@ impl Arms {
         }
         // `_spend_armed`: the blasts of the armed rows that stopped.
         if !self.blasts.is_empty() {
-            let mut kept: Vec<Option<[f32; 3]>> = Vec::with_capacity(self.survivors.len());
+            let mut kept: Vec<Option<Armed>> = Vec::with_capacity(self.survivors.len());
             let mut next = 0;
             for i in 0..count.min(self.blasts.len()) {
                 if self.survivors.get(next) == Some(&i) {
                     kept.push(self.blasts[i]);
                     next += 1;
-                } else if let Some(blast) = self.blasts[i] {
+                } else if let Some(armed) = self.blasts[i] {
                     let centre = self.blast_centre(cx, i, delta);
-                    let [damage, radius, force] = blast.map(|v| v as f64);
+                    let [damage, radius, force] = armed.blast.map(|v| v as f64);
                     let owner = cx.monsters.combat.projectiles.owner_id[i];
                     self.queued.push((centre, damage, radius, force, owner));
                 }

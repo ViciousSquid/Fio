@@ -853,7 +853,7 @@ impl Explosions {
                     && py - half <= crown
                     && py + half >= foot
                 {
-                    cx.monsters.combat.apply_player_damage(BURN_DAMAGE as f64);
+                    cx.monsters.combat.apply_player_damage_from(BURN_DAMAGE as f64, Some([fx, fy, fz]));
                 }
             }
             let parts = cx.parts.reborrow();
@@ -1332,7 +1332,7 @@ impl Explosions {
             let d = ((px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz)).powf(0.5);
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
-                    cx.monsters.combat.apply_player_damage(hurt(d));
+                    cx.monsters.combat.apply_player_damage_from(hurt(d), Some([cx_, cy, cz]));
                 }
                 let push = force * ACTOR_PUSH * falloff(d);
                 if push > 0.0 {

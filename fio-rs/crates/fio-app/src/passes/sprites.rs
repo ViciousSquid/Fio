@@ -3,6 +3,15 @@
 //! blended, depth-tested without depth writes. The instances are built by
 //! `fio_app::sprites` (only when the entity table or the eye changed); the
 //! shader is the 3D prelude's `sprite_vs` / `sprite_fs` / `sprite_fs_hd`.
+//! The weapon pickups are rows of the same instances: the shader draws a
+//! row with pickup columns as `core/pickup_pass.py`'s `sprite_pickup`
+//! program does (turned plate or coin, its edge, lit by the world).
+//!
+//! In Play the pass then draws what `qt_game_view` draws after the scene,
+//! in its order: the bullet marks (`draw_bullet_marks`: black cubes,
+//! opaque), the rockets (additive billboards) and the monsters'
+//! projectiles (blended billboards), each list uploaded only when the
+//! simulation changed it.
 
 use super::{Build, ScenePass, Stage, Sync, View};
 
@@ -13,14 +22,64 @@ pub struct Sprites {
     count: u32,
     /// `scene.sprites.version` uploaded.
     seen: Option<u64>,
+    /// Play's billboards: rockets (additive), then projectiles (blended).
+    add_classic: wgpu::RenderPipeline,
+    add_hd: wgpu::RenderPipeline,
+    play_buf: wgpu::Buffer,
+    rockets: u32,
+    play_count: u32,
+    play_seen: Option<u64>,
+    /// The bullet marks' cubes.
+    mark_classic: wgpu::RenderPipeline,
+    mark_hd: wgpu::RenderPipeline,
+    mark_buf: wgpu::Buffer,
+    mark_vertices: u32,
+    marks_seen: Option<u64>,
 }
+
+fn vertex_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Write `data` to `buf`, grown (to a power of two) when it does not fit.
+fn upload(s: &mut Sync<'_>, buf: &mut wgpu::Buffer, label: &str, data: &[u8]) {
+    if data.len() as u64 > buf.size() {
+        *buf = vertex_buffer(s.device, label, (data.len() as u64).next_power_of_two());
+    }
+    if !data.is_empty() {
+        s.queue.write_buffer(buf, 0, data);
+    }
+    s.uploaded += data.len();
+}
+
+/// `GL_SRC_ALPHA, GL_ONE`: a rocket's glow.
+const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
 
 impl Sprites {
     pub fn new(b: &Build<'_>) -> Sprites {
         let module = b.module("sprites", SHADER);
         let layout = b.layout("sprites", &[]);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32];
-        let pipe = |entry: &str, format: wgpu::TextureFormat| {
+        let attrs = wgpu::vertex_attr_array![
+            0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32,
+            5 => Float32x4, 6 => Float32x3, 7 => Float32x3
+        ];
+        let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
             b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("sprites"),
                 layout: Some(&layout),
@@ -40,7 +99,7 @@ impl Sprites {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -54,17 +113,60 @@ impl Sprites {
                 cache: None,
             })
         };
+        // The bullet marks: `simple` in black at alpha 1, depth written.
+        let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
+        let mark_pipe = |entry: &str, format: wgpu::TextureFormat| {
+            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("bullet marks"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("mark_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &mark_attrs,
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    ..b.depth(true)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let alpha = wgpu::BlendState::ALPHA_BLENDING;
         Sprites {
-            classic: pipe("sprite_fs", b.scene_format),
-            hd: pipe("sprite_fs_hd", b.hdr_format),
-            buf: b.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("sprites"),
-                size: 32,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            classic: pipe("sprite_fs", b.scene_format, alpha),
+            hd: pipe("sprite_fs_hd", b.hdr_format, alpha),
+            buf: vertex_buffer(b.device, "sprites", 128),
             count: 0,
             seen: None,
+            add_classic: pipe("sprite_fs", b.scene_format, ADDITIVE),
+            add_hd: pipe("sprite_fs_hd", b.hdr_format, ADDITIVE),
+            play_buf: vertex_buffer(b.device, "projectiles", 128),
+            rockets: 0,
+            play_count: 0,
+            play_seen: None,
+            mark_classic: mark_pipe("mark_fs", b.scene_format),
+            mark_hd: mark_pipe("mark_fs", b.hdr_format),
+            mark_buf: vertex_buffer(b.device, "bullet marks", 128),
+            mark_vertices: 0,
+            marks_seen: None,
         }
     }
 }
@@ -77,29 +179,35 @@ impl ScenePass for Sprites {
     /// The instances, when they changed (an edit, or the eye moved and the
     /// back-to-front order with it).
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let sprites = &s.scene.sprites;
-        if self.seen == Some(sprites.version) {
-            return;
+        let (version, play_version, marks_version) =
+            (s.scene.sprites.version, s.scene.sprites.play_version, s.scene.sprites.marks_version);
+        if self.seen != Some(version) {
+            self.seen = Some(version);
+            let instances = std::mem::take(&mut s.scene.sprites.instances);
+            upload(s, &mut self.buf, "sprites", bytemuck::cast_slice(&instances));
+            self.count = instances.len() as u32;
+            s.scene.sprites.instances = instances;
         }
-        self.seen = Some(sprites.version);
-        let data: &[u8] = bytemuck::cast_slice(&sprites.instances);
-        if data.len() as u64 > self.buf.size() {
-            self.buf = s.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("sprites"),
-                size: (data.len() as u64).next_power_of_two(),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+        if self.play_seen != Some(play_version) {
+            self.play_seen = Some(play_version);
+            let play = std::mem::take(&mut s.scene.sprites.play);
+            upload(s, &mut self.play_buf, "projectiles", bytemuck::cast_slice(&play));
+            self.play_count = play.len() as u32;
+            self.rockets = s.scene.sprites.rockets as u32;
+            s.scene.sprites.play = play;
         }
-        if !data.is_empty() {
-            s.queue.write_buffer(&self.buf, 0, data);
+        if self.marks_seen != Some(marks_version) {
+            self.marks_seen = Some(marks_version);
+            let marks = std::mem::take(&mut s.scene.sprites.marks);
+            upload(s, &mut self.mark_buf, "bullet marks", bytemuck::cast_slice(&marks));
+            self.mark_vertices = marks.len() as u32;
+            s.scene.sprites.marks = marks;
         }
-        self.count = sprites.instances.len() as u32;
-        s.uploaded += data.len();
     }
 
     fn key(&self) -> u64 {
-        self.seen.unwrap_or(u64::MAX)
+        let v = [self.seen, self.play_seen, self.marks_seen].map(|v| v.unwrap_or(u64::MAX));
+        v[0].wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ v[1].rotate_left(21) ^ v[2].rotate_left(42)
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -107,12 +215,27 @@ impl ScenePass for Sprites {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        if self.count == 0 {
-            return;
+        if self.count > 0 {
+            pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
+            pass.set_vertex_buffer(0, self.buf.slice(..));
+            pass.draw(0..4, 0..self.count);
         }
-        pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
-        pass.set_vertex_buffer(0, self.buf.slice(..));
-        pass.draw(0..4, 0..self.count);
+        if self.mark_vertices > 0 {
+            pass.set_pipeline(if view.hd { &self.mark_hd } else { &self.mark_classic });
+            pass.set_vertex_buffer(0, self.mark_buf.slice(..));
+            pass.draw(0..self.mark_vertices, 0..1);
+        }
+        if self.play_count > 0 {
+            pass.set_vertex_buffer(0, self.play_buf.slice(..));
+            if self.rockets > 0 {
+                pass.set_pipeline(if view.hd { &self.add_hd } else { &self.add_classic });
+                pass.draw(0..4, 0..self.rockets);
+            }
+            if self.play_count > self.rockets {
+                pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
+                pass.draw(0..4, self.rockets..self.play_count);
+            }
+        }
     }
 }
 
@@ -129,9 +252,17 @@ struct SO {
     @location(1) @interpolate(flat) tex_id: u32,
     @location(2) wp: vec3<f32>,
     @location(3) @interpolate(flat) alpha: f32,
+    // The pickup pass's: the quad's local position (widened by a spinning
+    // pickup's thickness), its spin (shape, angle, thickness, lit), edge
+    // colour and light.
+    @location(4) local: vec2<f32>,
+    @location(5) @interpolate(flat) spin: vec4<f32>,
+    @location(6) @interpolate(flat) edge: vec3<f32>,
+    @location(7) @interpolate(flat) light: vec3<f32>,
 };
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
-                     @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32) -> SO {
+                     @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
+                     @location(5) spin: vec4<f32>, @location(6) edge: vec3<f32>, @location(7) light: vec3<f32>) -> SO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
     var right = u.right.xyz;
     var up = u.up.xyz;
@@ -154,28 +285,119 @@ struct SO {
             right = normalize(cross(up, back));
         }
     }
-    let wp = c + right * a.x * size.x + up * a.y * size.y;
+    // A spinning pickup's quad is wider by its thickness: its edge shows
+    // beside its face as it turns.
+    var widen = 1.0;
+    if (spin.x > 0.5) { widen = 1.0 + spin.z; }
+    let local = vec2<f32>(a.x * widen, a.y);
+    let wp = c + right * local.x * size.x + up * a.y * size.y;
     var o: SO;
     o.pos = u.vp * vec4<f32>(wp, 1.0);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
     o.tex_id = tex_map[tex];
     o.wp = wp;
     o.alpha = alpha;
+    o.local = local;
+    o.spin = spin;
+    o.edge = edge;
+    o.light = light;
     return o;
 }
-fn sprite_texel(i: SO) -> vec4<f32> {
-    let t = texel(i.uv, i.tex_id, dpdx(i.uv), dpdy(i.uv));
-    if (t.a < 0.1) { discard; }
-    return t;
+const PI: f32 = 3.14159265;
+// A Neon tile's clear margin, and how far its edge starts under the face
+// (so the face's soft border lies on the edge, not on nothing): 96ths.
+const TILE_MARGIN: f32 = 0.020833334;
+const SEAM: f32 = 0.03125;
+// A Flat badge's disc, in sprite widths.
+const COIN_RADIUS: f32 = 0.49;
+// `sprite.frag` for an ordinary sprite; `PICKUP_FRAGMENT` for a pickup:
+// turned by spin.y about the vertical axis, the face squeezed to |cos| of
+// its width, the edge shown as |sin| of the thickness on the side turning
+// towards the viewer; then, lit by world, times the light at it.
+fn sprite_colour(i: SO) -> vec4<f32> {
+    let shape = i.spin.x;
+    let c = cos(i.spin.y);
+    let s = sin(i.spin.y);
+    let ac = abs(c);
+    let t = i.spin.z;
+    let x = i.local.x;
+    let y = i.local.y;
+    // Where the face sits (the same for the whole quad).
+    var shift = 0.0;
+    if (shape > 0.5 && shape < 1.5) {
+        var side = -1.0;
+        if (s * c >= 0.0) { side = 1.0; }
+        shift = -side * t * abs(s) * 0.5;
+    } else if (shape >= 1.5) {
+        let e = 0.5 * t * abs(s);
+        shift = e;
+        if (s * c > 0.0) { shift = -e; }
+    }
+    var uv = i.uv;
+    if (shape > 0.5) { uv = vec2<f32>((x - shift) / max(ac, 1e-3) + 0.5, 0.5 - y); }
+    let tx = texel(uv, i.tex_id, dpdx(uv), dpdy(uv));
+    var colour = tx;
+    if (shape > 0.5) {
+        let glint = pow(max(0.0, cos(i.spin.y * 2.0 - 0.6)), 12.0);
+        var edge = vec4<f32>(0.0);
+        var light = 1.0;
+        if (shape < 1.5) {
+            // A square plate, its edge the border's colour.
+            let e = t * abs(s);
+            var side = -1.0;
+            if (s * c >= 0.0) { side = 1.0; }
+            let near = shift + side * 0.5 * ac * (1.0 - 2.0 * TILE_MARGIN);
+            if (e > 1e-4 && abs(y) <= 0.5 - TILE_MARGIN - 1.0 / 96.0) {
+                let p = near - side * SEAM;
+                let q = near + side * e;
+                if (x >= min(p, q) && x <= max(p, q)) { edge = vec4<f32>(i.edge, 1.0); }
+            }
+            light = 0.75 + 0.25 * ac + 0.3 * glint;
+        } else {
+            // A coin, its rim the badge's colour, rounded by the light.
+            let e = 0.5 * t * abs(s);
+            if (abs(y) < COIN_RADIUS) {
+                let r = y / COIN_RADIUS;
+                let hw = COIN_RADIUS * ac * sqrt(max(0.0, 1.0 - r * r));
+                let x0 = -hw - e;
+                let x1 = hw + e;
+                if (x >= x0 && x <= x1) {
+                    let k = (x - x0) / max(x1 - x0, 1e-5);
+                    let shade = clamp(0.55 + 0.45 * cos((k - 0.35) * PI), 0.0, 1.0);
+                    edge = vec4<f32>(mix(i.edge * 0.8, i.edge, shade), 1.0);
+                }
+            }
+            light = 0.72 + 0.28 * ac + 0.25 * glint;
+        }
+        var f = vec4<f32>(0.0);
+        if (ac > 1e-3 && uv.x >= 0.0 && uv.x <= 1.0) { f = tx; }
+        f = vec4<f32>(min(f.rgb * light, vec3<f32>(1.0)), f.a);
+        colour = f;
+        if (edge.a > 0.0) { colour = vec4<f32>(mix(edge.rgb, f.rgb, f.a), 1.0); }
+    }
+    if (colour.a < 0.1) { discard; }
+    // Lit by world: the light at the pickup and the level's ambient,
+    // never brighter than the pickup drawn full bright.
+    if (i.spin.w > 0.5) {
+        colour = vec4<f32>(colour.rgb * clamp(i.light + u.ambient.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), colour.a);
+    }
+    return colour;
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_texel(i);
+    let t = sprite_colour(i);
     return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // Advanced: the sprite's display colour as scene light (the HDR target
 // holds linear light), fogged with the scene-light fog.
 @fragment fn sprite_fs_hd(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_texel(i);
+    let t = sprite_colour(i);
     return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
+}
+// The bullet marks (`simple`, colour black, alpha 1): world-space cubes.
+@vertex fn mark_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return u.vp * vec4<f32>(p, 1.0);
+}
+@fragment fn mark_fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }
 "#;
