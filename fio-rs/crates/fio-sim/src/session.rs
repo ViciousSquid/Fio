@@ -1088,6 +1088,7 @@ impl PlaySession {
             return;
         }
         let now = self.clock;
+        let was_dead = self.monsters.combat.dead;
         let parts = crate::io_host::Parts {
             world,
             index: &mut self.index,
@@ -1105,6 +1106,13 @@ impl PlaySession {
             now,
             Some(&mut self.explosions),
         );
+        // `MonsterAI.update`'s death check: the start this session began
+        // at reports the death (`fire_output(start, 'OnPlayerDeath')`).
+        if !was_dead && self.monsters.combat.dead {
+            if let Some(start) = (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row)) {
+                self.gameplay.fire_thing_output(parts!(self, world), start, "OnPlayerDeath");
+            }
+        }
         // The fires barrels the monsters' shots set burning catch, and any
         // explosions input their outputs delivered.
         let mut cx = blast_cx!(self, world, now);
