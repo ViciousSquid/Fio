@@ -609,6 +609,15 @@ impl Pickups {
         self.update_respawns(cx, delta);
         self.update_respawn_fades(cx, delta);
         self.update_falling(cx, delta);
+        // A dead player collects and carries nothing; respawns and falling
+        // pickups go on (the world keeps ticking after death: owner rule).
+        if cx.combat.dead {
+            // What they held falls from their hands.
+            if self.held.is_some() {
+                self.drop_held(cx);
+            }
+            return;
+        }
 
         let player = &*cx.parts.player;
         let pos = [

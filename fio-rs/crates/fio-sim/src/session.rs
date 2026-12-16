@@ -851,9 +851,11 @@ impl PlaySession {
         for h in self.cutscene.moved_actors.drain(..) {
             self.props.sync_entity_position(world, h, true);
         }
-        // The cinematic, then the player's death, then the level-complete
-        // screen, freeze the player.
-        if self.cutscene.active() || self.monsters.combat.dead || !free {
+        // The cinematic and the level-complete screen freeze the tick.
+        // The player's death does not (owner, 2026-12-16; Python freezes
+        // here too): only the dead player stops, and the world goes on
+        // around them (movers, monsters, bodies, triggers, I/O, portals).
+        if self.cutscene.active() || !free {
             // A Zoom screen lets go of the player at once.
             if self.gui.holds_player() {
                 let mut cx = gui_cx!(self, world);
@@ -868,8 +870,18 @@ impl PlaySession {
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
-        self.player_phase(world, false);
-        self.water_sounds();
+        let dead = self.monsters.combat.dead;
+        if dead {
+            // A dead player neither moves, looks, uses, shoots nor switches:
+            // the latched input is spent and nothing of it is kept.
+            self.input.consume_tick();
+            self.last_use_key = false;
+            self.last_shot = false;
+            self.last_slots.clear();
+        } else {
+            self.player_phase(world, false);
+            self.water_sounds();
+        }
         drop(_span);
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
         // before doors do.
