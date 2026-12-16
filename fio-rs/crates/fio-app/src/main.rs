@@ -117,6 +117,11 @@ pub(crate) struct App {
     /// What the frame shows of Play while the session is away: health and
     /// tick, and the camera, taken when it was last home.
     pub(crate) hud: Option<(f64, u64)>,
+    /// The water tint while the player's eye is under water
+    /// (`player_underwater`, `underwater_tint`), and the clock its overlay
+    /// breathes by (`ViewHud._fill_underwater_rect`).
+    pub(crate) underwater: Option<[f64; 3]>,
+    pub(crate) underwater_clock: Instant,
     play_cam: Option<Camera>,
     /// Play's GUI screens: E, Tab, the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
@@ -330,6 +335,7 @@ impl App {
         let Some(mut s) = self.session.take() else {
             self.play_cam = None;
             self.hud = None;
+            self.underwater = None;
             return;
         };
         let held = self.held();
@@ -360,6 +366,10 @@ impl App {
         self.key_hud
             .read(&interaction.hud_message, interaction.hud_key_name.as_deref(), s.gui_prompt());
         self.hud = Some((s.player_health(), s.ticks));
+        self.underwater = s.player.eye_underwater.then(|| {
+            let t = &s.player.water_tint;
+            if t.len() >= 3 { [t[0], t[1], t[2]] } else { [0.0, 0.4, 0.6] }
+        });
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -669,6 +679,8 @@ impl App {
             || self.looking()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.sky.animating()
+            // Water moves with its clock while it is drawn.
+            || !self.scene.see_through.water.is_empty()
             || self.pause_fx.fading()
             || self.opts.max_frames.is_some()
             || self.ui.flying
@@ -987,6 +999,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         suite: None,
         audit: None,
         hud: None,
+        underwater: None,
+        underwater_clock: Instant::now(),
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),
@@ -1186,6 +1200,8 @@ fn main() {
         suite,
         audit,
         hud: None,
+        underwater: None,
+        underwater_clock: Instant::now(),
         play_cam: None,
         gui_play: Default::default(),
         key_hud: Default::default(),

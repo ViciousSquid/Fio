@@ -25,6 +25,7 @@ use crate::gfx::Camera;
 mod glass;
 mod sky;
 mod sprites;
+mod water;
 
 /// Where in the 3D view's pass a pass draws, in draw order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -174,7 +175,8 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
     vec![
         Box::new(sprites::Sprites::new(b)),
-        Box::new(sky::Sky::new(b, sky)),
+        Box::new(sky::Sky::new(b, sky.clone())),
+        Box::new(water::Water::new(b, sky)),
         Box::new(glass::Glass::new(b)),
     ]
 }

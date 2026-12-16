@@ -718,6 +718,11 @@ impl App {
             crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
         }
         if playing {
+            // Under water, the view is tinted (`_draw_underwater_overlay`),
+            // under everything else drawn over it.
+            if let Some(tint) = self.underwater {
+                underwater_overlay(&painter, rect, tint, self.underwater_clock.elapsed().as_secs_f64());
+            }
             if let Some((health, ticks)) = self.hud {
                 painter.text(
                     rect.left_bottom() + vec2(8.0, -8.0),
@@ -1261,3 +1266,29 @@ fn type_labels_2d(
     }
 }
 
+/// `ViewHud._fill_underwater_rect`: a vertical gradient in the water's
+/// tint over `rect`, its top breathing slowly.
+fn underwater_overlay(painter: &egui::Painter, rect: egui::Rect, tint: [f64; 3], seconds: f64) {
+    let [r, g, b] = tint.map(|c| (c.clamp(0.0, 1.0) * 255.0) as i32);
+    let wobble = (seconds * 1.7).sin() * 10.0;
+    let c = |r: i32, g: i32, b: i32, a: i32| {
+        Color32::from_rgba_unmultiplied(r as u8, g as u8, b as u8, a.clamp(0, 255) as u8)
+    };
+    let stops = [
+        (0.0, c(r, g, b, (95.0 + wobble) as i32)),
+        (0.55, c((r as f64 * 0.6) as i32, (g as f64 * 0.7) as i32, (b as f64 * 0.75) as i32, 130)),
+        (1.0, c((r as f64 * 0.3) as i32, (g as f64 * 0.4) as i32, (b as f64 * 0.5) as i32, 165)),
+    ];
+    let mut mesh = egui::Mesh::default();
+    for (k, (at, colour)) in stops.iter().enumerate() {
+        let y = rect.top() + rect.height() * at;
+        mesh.colored_vertex(egui::pos2(rect.left(), y), *colour);
+        mesh.colored_vertex(egui::pos2(rect.right(), y), *colour);
+        if k > 0 {
+            let i = (k as u32) * 2;
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i + 1, i);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
