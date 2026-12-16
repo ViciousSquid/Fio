@@ -855,6 +855,8 @@ impl PlaySession {
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
         let _span = fio_prof::Scope::new("movers");
+        // What the player stands on, and how it is turned, before it moves.
+        let spin = crate::ride_spin::start(&self.gameplay.state.movers, &self.player);
         self.gameplay.head(parts!(self, world));
         // `groups.update()` ends with `models.follow()`.
         self.follow_models(world);
@@ -862,6 +864,8 @@ impl PlaySession {
         self.rotations.update(world, TICK_DT);
         // `update_rotations` -> `groups.follow_models()`.
         self.follow_models(world);
+        // A rider turns with what turned under them (owner, 2026-12-16).
+        crate::ride_spin::carry(spin, &self.gameplay.state.movers, world, &self.solver, &mut self.player);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.explosions.run_requests(&mut blast_cx!(self, world, now));
