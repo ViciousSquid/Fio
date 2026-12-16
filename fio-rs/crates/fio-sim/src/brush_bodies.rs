@@ -124,7 +124,10 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: bool) -> BodyDesc {
         // `BrushBody.properties` has no `disabled`, `hidden` or tier.
         inactive: false,
         tier: TIER_NEAR,
-        meshed: mesh,
+        // A clipped brush with Mesh collision (`mesh`) still meets bodies
+        // as its box: its triangles (`mesh_columns.proxy_triangles(brush)`)
+        // are not built for it yet.
+        mesh: None,
     }
 }
 
@@ -219,7 +222,7 @@ mod tests {
         assert!(d.topples && !d.round && !d.rolls);
         assert_eq!(d.mass, 2.0 * 20.0 * 96.0 * 80.0 * 72.0 / 262144.0);
         assert_eq!(d.friction, 0.2);
-        assert!(d.solid && d.falls && d.physics_enabled && !d.meshed);
+        assert!(d.solid && d.falls && d.physics_enabled && d.mesh.is_none());
         assert_eq!(fio_physics::soma::Soma::shape_of(&d).0, fio_physics::rigid::BOX);
     }
 
