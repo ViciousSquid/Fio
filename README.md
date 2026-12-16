@@ -14,6 +14,6 @@ Complete rewrite of Fio in the Rust language
 - Experimental work in progress
 - Play simulation reproduces the Python engine bit for bit  (`cd fio-rs && cargo run -p fio-diff`)
 
-- Unstable work in progress. Editor is not 1:1 parity with the Python version (frozen at 3.6.0.0)
+- Unstable work in progress. Editor is not yet 1:1 parity with the Python version (frozen at 3.6.0.0)
 
 > cargo run -p fio-app -- --map ../maps/Office_1970s.json
