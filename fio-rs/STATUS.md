@@ -2109,3 +2109,26 @@ by both programs, headless, and compared column by column.
   light/portal/effect/pickup EntityTable columns have no Rust table to
   export; `visible_brush_slots` / key microscope are absent by design (GPU
   chunk culling); `pipeline.json` timings are the app's own (zero headless).
+
+
+## Weapons and HUD (`fio-app::{hud, hud_text, view_messages, sprites}`, `fio-sim::hud`) — 2026-12-16
+
+* **Built**: Play's HUD as an egui overlay drawn identically over Classic
+  and Advanced (readouts in the four HUD styles, fonts with Qt's 96-dpi
+  metrics, opacity / fade, switch flash, item icons, keys, damage marks,
+  death and level-complete screens, screen timer, FPS, toasts, console
+  HUD commands), slot keys 1-5, the first-person weapon, crosshair; weapon
+  pickups' Neon / Flat look, spin and world light; rockets, projectiles,
+  rocket lights and bullet marks. The sim publishes HUD state only on a
+  change; the sprite pass re-uploads only when a list changed.
+* **Player death**: the spawn start fires `OnPlayerDeath` once; Esc leaves
+  Play, clicks do nothing, the death screen is drawn over the live view.
+  **Owner decision (deviation)**: the world's tick on death is left as it
+  was (it keeps running); Python freezes it.
+* **Checked**: layout maths and pickup look against Python-computed values
+  (unit tests); `fio-sim` + `fio-logic` tests pass (384); a Play capture
+  shows the HUD. Not yet: pixel comparison with Python's Play under Xvfb.
+* **Gaps**: split-screen HUD, F3 Sprites label, console pick label,
+  `destination_spawn`, hitscan vs model collision boxes. The bin test
+  target does not compile after the merge (`gui_gfx_test.rs` calls
+  `light_bind_group` with the old 5 arguments; another lane's change).
