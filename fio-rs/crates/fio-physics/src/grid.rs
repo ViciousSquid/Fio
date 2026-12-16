@@ -343,8 +343,8 @@ pub struct SpatialGrid {
     scenery: Vec<Collider>,
     /// The scenery proxies a brush group carries or Rotate turns
     /// (`logic_groups.CarriedModels`): their records (`is_mover`, with
-    /// `_carried_travel`), filed as movers under their scenery handle.
-    scenery_carried: HashMap<usize, Map>,
+    /// `_carried_travel`), filed as movers, by their scenery handle.
+    scenery_carried: HashMap<Handle, Map>,
     /// The angled brushes baked to Mesh collision at Play start
     /// (`prepare_angled_brush_collision`), by handle: their triangles'
     /// columns as baked (`None`: no usable triangle, its box).
@@ -578,8 +578,8 @@ impl SpatialGrid {
     fn file_scenery(&mut self, movers: Option<&dyn MoverRuntime>) {
         let cs = self.cell_size;
         for i in 0..self.scenery.len() {
-            if let Some(rec) = self.scenery_carried.get(&i).cloned() {
-                let h = scenery_handle(i);
+            if let Some(rec) = self.scenery_carried.get(&self.scenery[i].handle).cloned() {
+                let h = self.scenery[i].handle;
                 let rt = movers.and_then(|m| m.runtime(h));
                 self.file_moving(h, &rec, &fio_geometry::brush::Solve, rt, 0);
                 continue;
@@ -624,10 +624,11 @@ impl SpatialGrid {
     }
 
     /// [`set_scenery`](Self::set_scenery), with the proxies a brush group
-    /// carries or Rotate turns (`(index, record)`: `is_mover`, with its
-    /// `_carried_travel`) filed as movers.
+    /// carries or Rotate turns (`(index, record)`: the index of its
+    /// [`scenery_handle`]; `is_mover`, with its `_carried_travel`) filed as
+    /// movers.
     pub fn set_scenery_carried(&mut self, boxes: Vec<Collider>, carried: Vec<(usize, Map)>) {
-        self.scenery_carried = carried.into_iter().collect();
+        self.scenery_carried = carried.into_iter().map(|(i, r)| (scenery_handle(i), r)).collect();
         self.set_scenery(boxes);
     }
 

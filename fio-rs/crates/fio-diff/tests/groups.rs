@@ -6,6 +6,9 @@
 //! a step the player stands on, a rail and a lamp, a spinner with an arm, a
 //! swinging door with glass and a sliding door with a trim; and the lifts
 //! of `Elevator_Test` and `Lift_1970s_Test` called with the player inside.
+//! With them the collision of the models a group carries or Rotate turns
+//! (`CarriedModels`: aabb, sized and Mesh proxies, about authored axes),
+//! and the player riding a turning desk.
 
 use fio_diff::{load_world, workspace_root};
 use fio_json::Value;
@@ -69,6 +72,7 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
     let (brushes, things) = (ids("brushes"), ids("things"));
     let mut want_b: Vec<Vec<u64>> = vec![Vec::new(); world.brushes.len()];
     let mut want_e: Vec<Vec<u64>> = vec![Vec::new(); world.things.len()];
+    let mut want_m: std::collections::BTreeMap<usize, Vec<u64>> = Default::default();
     let mut want_p: Vec<u64> = Vec::new();
     let mut want_ground = -1i64;
     let bits = |a: &[f64]| a.iter().map(|v| v.to_bits()).collect::<Vec<u64>>();
@@ -84,6 +88,10 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
                 let a = floats(rec);
                 store[a[0] as usize] = bits(&a[1..]);
             }
+        }
+        for rec in frame.get("m").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]) {
+            let a = floats(rec);
+            want_m.insert(a[0] as usize, bits(&a[1..]));
         }
         if let Some(p) = frame.get("p") {
             want_p = bits(&floats(p));
@@ -112,6 +120,23 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
             if got != want_e[i] {
                 return Ok(Some((t, format!("thing {i}: rust {:?} python {:?}", [p.x, p.y, p.z], want_e[i].iter().map(|v| f64::from_bits(*v)).collect::<Vec<_>>()))));
             }
+        }
+        // Each carried or turning model's collision proxy: where the
+        // resolver places it (none while it is where it was built).
+        let mut got_m = std::collections::BTreeMap::new();
+        for item in &s.gameplay.state.groups.models.items {
+            use fio_physics::MoverRuntime;
+            let Some(i) = world.things.row(item.thing) else { continue };
+            let got = table.runtime(item.handle).map_or_else(Vec::new, |r| {
+                bits(&[r.centre[0], r.centre[1], r.centre[2], r.axis[0], r.axis[1], r.axis[2], r.angle])
+            });
+            got_m.insert(i, got);
+        }
+        if got_m != want_m {
+            let f = |m: &std::collections::BTreeMap<usize, Vec<u64>>| {
+                m.iter().map(|(k, b)| (*k, b.iter().map(|v| f64::from_bits(*v)).collect::<Vec<_>>())).collect::<Vec<_>>()
+            };
+            return Ok(Some((t, format!("carried models: rust {:?} python {:?}", f(&got_m), f(&want_m)))));
         }
         let p = s.player.pos;
         let got = bits(&[f64::from(p.x), f64::from(p.y), f64::from(p.z)]);
@@ -157,4 +182,9 @@ fn lift_1970s_test_s_car_rides_its_floor() {
 #[test]
 fn elevator_test_s_car_rides_its_floor() {
     check("Elevator_Test");
+}
+
+#[test]
+fn the_player_rides_a_turning_model() {
+    check("brush_groups_turner");
 }

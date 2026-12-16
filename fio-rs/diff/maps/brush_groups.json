@@ -220,6 +220,212 @@
     "brush_group": "Plat",
     "id": "ca7f128b-0363-5a1d-bfe4-a1caacd8a639"
    }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    300.0,
+    40.0,
+    -40.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Plat_Crate",
+    "id": "465d4b1c-c09a-5766-8546-7534a0e5e74f",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "aabb",
+    "collision_size": [
+     24.0,
+     24.0,
+     24.0
+    ],
+    "brush_group": "Plat"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    100.0,
+    16.0,
+    -200.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Plat_Desk",
+    "id": "33092fe1-ce43-5a46-93fc-cec2fa8b8432",
+    "model_path": "assets/models/Retro_Office_Desk.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "mesh",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "brush_group": "Plat"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -110.0,
+    30.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Spin_Drum",
+    "id": "00fc19dc-4cd2-5074-aeb2-8263a0737e28",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "aabb",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "brush_group": "Spin"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    30.0,
+    90.0,
+    196.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Gate_Sign",
+    "id": "739a9db6-81ca-5bd0-9deb-41d176fc8ca2",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "aabb",
+    "collision_size": [
+     16.0,
+     8.0,
+     4.0
+    ],
+    "brush_group": "Gate"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -200.0,
+    0.0,
+    -250.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Turner",
+    "id": "726248e1-d9b0-5699-a082-d965dab0b382",
+    "model_path": "assets/models/Retro_Office_Desk.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     30.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "aabb",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotate_axis": "y",
+    "rotate_enabled": true,
+    "rotate_autostart": true,
+    "rotate_mode": "continuous",
+    "rotate_speed": 45.0
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    250.0,
+    30.0,
+    -250.0
+   ],
+   "properties": {
+    "type": "prop",
+    "name": "Tilter",
+    "id": "ddbcbc1e-3673-5a31-98ea-dc6b65455342",
+    "model_path": "assets/models/Retro_Office_Desk.obj",
+    "render_mode": "model",
+    "no_collision": false,
+    "rotation": [
+     0.0,
+     45.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "collision_shape": "mesh",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotate_axis": "x",
+    "rotate_enabled": true,
+    "rotate_autostart": true,
+    "rotate_mode": "continuous",
+    "rotate_speed": 45.0
+   }
   }
  ]
 }

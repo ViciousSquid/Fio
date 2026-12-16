@@ -38,6 +38,9 @@ OUT = os.path.normpath(os.path.join(HERE, '..', 'fixtures', 'groups'))
 CASES = {
     'brush_groups': ('fio-rs/diff/maps/brush_groups.json', None,
                      [[5, 'Gate', 'Open', ''], [5, 'Slide', 'Open', '']]),
+    # The player riding a turning model (Rotate on) off its pivot: its
+    # collision proxy turns, and carries them round.
+    'brush_groups_turner': ('fio-rs/diff/maps/brush_groups.json', [-180.0, 94.0, -250.0], []),
     'Lift_1970s_Test': ('maps/Lift_1970s_Test.json', [0.0, 66.0, -64.0],
                         [[5, 'Lift', 'SetPathTarget', 'Lift_F2'], [5, 'Lift_Go', 'Trigger', '']]),
     'Elevator_Test': ('maps/Elevator_Test.json', [0.0, 50.0, 400.0],
