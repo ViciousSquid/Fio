@@ -2300,3 +2300,19 @@ selection back exactly from the open step (Rust choice; Python rotates back and 
 the rounding). Plane turns round as NumPy does. Rotating on group bounding-box handles
 waits for those handles. After the rounding change, `cargo test --release -p fio-geometry
 -p fio-editor -p fio-diff` passes: 303 tests, 0 failed (62 test binaries).
+
+## Scene Hierarchy right-click menu (`fio-app`, 2026-12-16)
+
+`SceneHierarchy.open_menu` on the outliner: Qt-free entries in
+`fio_app::hierarchy_menu` (in Python's order, separators and enabled rules),
+drawn and run by `hierarchy_ui`. Right-click selects the row if it is not
+selected (Python selects it in the tree only, with signals blocked). Working:
+Select Group (visgroups by id, then brush groups), the Visgroup submenu (New
+from Selection opens Visgroups & Cordon renaming it; Add to / Remove from;
+Manage), Add to Group... / Edit Group... (the group dialog), Ungroup, Show/Hide
+Group, Lock All / Unlock All / Hide All / Show All, Lock / Hide, Tag (checkable,
+`color`), Properties. Shown disabled: the curve actions (one curve), Focus on,
+Inspect. The Tag colours have no icons: Python's `circ_*.png` files are not in
+the repository. Test: `hierarchy_menu::tests` (menus and edits).
+Screenshots: `scratchpad/pb/hier_1.png` (menu), `hier_2.png` (Tag), `hier_3.png`
+(Add to Group... opened the dialog).
