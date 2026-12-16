@@ -585,29 +585,30 @@ impl App {
         let playing = self.playing();
         match t {
             0 => {
-                // FACE and FIT: icons only (their names in the tooltips).
-                let on = self.ui.assets.face_mode;
-                let r = next(ui, "FACE", 6.0);
-                if icon_button(ui, r, id.with("face"), None, on, !playing, FACE_TIP, face_icon).clicked() {
-                    self.toggle_face_mode(!on);
-                }
-                let r = next(ui, "FIT", 12.0);
-                if icon_button(ui, r, id.with("fit"), None, false, !playing, FIT_TIP, fit_icon).clicked() {
-                    self.fit_textures();
-                }
-                let r = next(ui, "", 6.0);
+                // The Inspector first (owner's order), then FACE and FIT:
+                // square icons, their names in the tooltips.
+                let r = next(ui, "", 3.0);
                 let (resp, _) = crate::qt::vertical_button(ui, r, id.with("insp"), "", false, true, INSPECTOR_TIP);
                 if resp.clicked() {
                     self.ui.status = "Surface Inspector: not in the native editor yet".into();
                 }
                 magnifier(ui.painter(), r.center(), w * 0.28);
-                let r = next(ui, "", 6.0);
+                let on = self.ui.assets.face_mode;
+                let r = next(ui, "", 3.0);
+                if icon_button(ui, r, id.with("face"), None, on, !playing, FACE_TIP, face_icon).clicked() {
+                    self.toggle_face_mode(!on);
+                }
+                let r = next(ui, "", 3.0);
+                if icon_button(ui, r, id.with("fit"), None, false, !playing, FIT_TIP, fit_icon).clicked() {
+                    self.fit_textures();
+                }
+                let r = next(ui, "", 3.0);
                 if crate::qt::vertical_button(ui, r, id.with("tint"), "", false, !playing, "Tint the selected brush").0.clicked() {
                     self.open_tint();
                 }
                 tint_icon(ui.painter(), r.center(), w * 0.32);
                 let d = self.ui.assets.decal;
-                let r = next(ui, "", 6.0);
+                let r = next(ui, "", 3.0);
                 if crate::qt::vertical_button(ui, r, id.with("decal"), "", d, true, DECAL_TIP).0.clicked() {
                     self.show_decal_folder(!d);
                 }
@@ -615,7 +616,7 @@ impl App {
             }
             1 => {
                 let enabled = sel.is_some() && !playing;
-                let r = next(ui, "", 6.0);
+                let r = next(ui, "", 3.0);
                 let (resp, col) = crate::qt::vertical_button(ui, r, id.with("add"), "", false, enabled, ADD_TIP);
                 if resp.clicked() {
                     if let Some(it) = sel {
@@ -630,7 +631,7 @@ impl App {
                 // Python's "Showing: Maps" link, as a toggle.
                 let packages = self.ui.assets.maps_packages;
                 let label = if packages { "Packages" } else { "Maps" };
-                let r = next(ui, label, 6.0);
+                let r = next(ui, label, 3.0);
                 let tip = if packages { "Showing packages: click for maps" } else { "Showing maps: click for packages" };
                 if crate::qt::vertical_button(ui, r, id.with("maps-link"), label, false, true, tip).0.clicked() {
                     self.ui.assets.maps_packages = !packages;
@@ -641,14 +642,14 @@ impl App {
                 // Audio: Python's "Showing: Sounds" link, as a toggle.
                 let music = self.ui.assets.audio_mode == "music";
                 let label = if music { "Music" } else { "Sounds" };
-                let r = next(ui, label, 6.0);
+                let r = next(ui, label, 3.0);
                 let tip = if music { "Showing music: click for sounds" } else { "Showing sounds: click for music" };
                 if crate::qt::vertical_button(ui, r, id.with("audio-link"), label, false, true, tip).0.clicked() {
                     self.audio.view.stop_preview();
                     self.ui.assets.set_audio_mode(if music { "sounds" } else { "music" });
                 }
                 // Give to Speaker: the Speaker thing's own sprite.
-                let r = next(ui, "", 6.0);
+                let r = next(ui, "", 3.0);
                 let enabled = sel.is_some() && !playing;
                 let (resp, _) = crate::qt::vertical_button(ui, r, id.with("give"), "", false, enabled, GIVE_TIP);
                 let ctx = ui.ctx().clone();
@@ -671,7 +672,7 @@ impl App {
                 }
                 // Rust only: a new Speaker with this sound, ahead of the
                 // 3D view's eye. The plus green while pointed at.
-                let r = next(ui, "", 6.0);
+                let r = next(ui, "", 3.0);
                 let tip = if sel.is_some() { SPEAKER_ADD_TIP } else { "Add a Speaker playing the selected sound\n(select a sound first)" };
                 let (resp, _) = crate::qt::vertical_button(ui, r, id.with("add-speaker"), "", false, enabled, tip);
                 let col = if !enabled {
