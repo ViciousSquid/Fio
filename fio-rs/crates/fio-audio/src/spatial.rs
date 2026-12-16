@@ -22,10 +22,11 @@ impl Default for Listener {
     }
 }
 
-/// `Camera.get_front_vector()` for yaw and pitch in degrees.
-pub fn front_from_yaw_pitch(yaw_deg: f32, pitch_deg: f32) -> [f32; 3] {
+/// `Camera.get_front_vector()` for yaw and pitch in degrees: the
+/// trigonometry in float64 (Python floats), the vector float32.
+pub fn front_from_yaw_pitch(yaw_deg: f64, pitch_deg: f64) -> [f32; 3] {
     let (y, p) = (yaw_deg.to_radians(), pitch_deg.to_radians());
-    normalize([y.cos() * p.cos(), p.sin(), y.sin() * p.cos()])
+    normalize([(y.cos() * p.cos()) as f32, p.sin() as f32, (y.sin() * p.cos()) as f32])
 }
 
 /// `glm.normalize`: `v * inversesqrt(dot(v, v))`.

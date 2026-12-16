@@ -30,10 +30,16 @@ impl Pcm {
     }
 }
 
-/// `bytes` decoded and converted to the mixer's format.
+/// `bytes` decoded and converted to the mixer's format. Samples are held
+/// to full scale, as pygame's 16-bit sounds are (an MP3 decodes past it
+/// where its encoder clipped).
 pub fn decode(bytes: &[u8]) -> Result<Pcm, String> {
     let (rate, stereo) = decode_native(bytes)?;
-    Ok(Pcm { rate: MIX_RATE, samples: resample_stereo(&stereo, rate, MIX_RATE) })
+    let mut samples = resample_stereo(&stereo, rate, MIX_RATE);
+    for s in &mut samples {
+        *s = s.clamp(-1.0, 1.0);
+    }
+    Ok(Pcm { rate: MIX_RATE, samples })
 }
 
 /// `bytes` decoded at their own rate, as stereo.
