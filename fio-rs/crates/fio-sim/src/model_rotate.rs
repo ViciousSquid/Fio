@@ -380,6 +380,10 @@ impl Rotation {
 #[derive(Clone, Debug, Default)]
 pub struct Rotations {
     items: Vec<Rotation>,
+    /// `PropSession.pickup_clock`: seconds the Rotate clock has run this
+    /// session (the weapon pickups' spin turns with it; it stands while
+    /// the world is paused).
+    pub pickup_clock: f64,
 }
 
 impl Rotations {
@@ -414,11 +418,12 @@ impl Rotations {
                 revision: things.revision[row],
             });
         }
-        Rotations { items }
+        Rotations { items, pickup_clock: 0.0 }
     }
 
     /// `PropSession.update_rotations(delta)`.
     pub fn update(&mut self, world: &World, delta: f64) {
+        self.pickup_clock += delta;
         let things = &world.things;
         for item in &mut self.items {
             // The motion reads its authored settings every step in Python;

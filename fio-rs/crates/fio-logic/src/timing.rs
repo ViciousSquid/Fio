@@ -304,8 +304,18 @@ impl IoManager {
     /// `screen_timer()`: `(elapsed, last_fire, text)` of the first running
     /// timer with `show_on_screen`.
     pub fn screen_timer(&self, host: &dyn IoHost, timer_things: &[EntityRef]) -> Option<(f64, f64, String)> {
+        self.screen_timer_by(|t| host.props(t), timer_things)
+    }
+
+    /// [`Self::screen_timer`] with the timers' properties read by `props`
+    /// (no host needed: the HUD reads it between ticks).
+    pub fn screen_timer_by<'a>(
+        &self,
+        props: impl Fn(EntityRef) -> Option<&'a Map>,
+        timer_things: &[EntityRef],
+    ) -> Option<(f64, f64, String)> {
         for &t in timer_things {
-            let Some(props) = host.props(t) else { continue };
+            let Some(props) = props(t) else { continue };
             if !truthy(props, "show_on_screen") || !truthy(props, "timer_enabled") {
                 continue;
             }

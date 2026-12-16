@@ -850,7 +850,7 @@ impl Explosions {
                     && py + half >= foot
                 {
                     let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(BURN_DAMAGE as f64, at, &mut cx.gameplay.state.sounds);
+                    cx.monsters.combat.hurt_player(BURN_DAMAGE as f64, Some([fx, fy, fz]), at, &mut cx.gameplay.state.sounds);
                 }
             }
             let parts = cx.parts.reborrow();
@@ -1314,7 +1314,7 @@ impl Explosions {
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
                     let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(hurt(d), at, &mut cx.gameplay.state.sounds);
+                    cx.monsters.combat.hurt_player(hurt(d), Some([cx_, cy, cz]), at, &mut cx.gameplay.state.sounds);
                 }
                 let push = force * ACTOR_PUSH * falloff(d);
                 if push > 0.0 {

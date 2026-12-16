@@ -130,6 +130,13 @@ impl App {
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
             "tip" => self.cmd_tip(a),
+            "hudstyle" | "hudtext" => self.cmd_hudstyle(a),
+            "hudopacity" => self.cmd_hudopacity(a, from_map),
+            "hudfade" => self.cmd_hudfade(a, from_map),
+            "fps" => self.cmd_fps(from_map),
+            "message" => self.cmd_view_message(a, 1),
+            "message2" => self.cmd_view_message(a, 2),
+            "message3" => self.cmd_view_message(a, 3),
             _ => unreachable!("every accepted command is dispatched"),
         }
     }
@@ -645,6 +652,103 @@ impl App {
         if !self.key_hud.show_tip(&text) {
             self.log("Error", "Usage: tip \"[KEY] words\"");
         }
+    }
+
+    /// `hudstyle 0|1|2|3|4 [font]`: hide the HUD or set it in a style's
+    /// font (4 may name one of the bundled fonts), for this Play only.
+    fn cmd_hudstyle(&mut self, a: &str) {
+        let parts: Vec<&str> = a.trim().splitn(2, char::is_whitespace).filter(|p| !p.is_empty()).collect();
+        let Some(first) = parts.first() else {
+            let style = self.play_hud.look.style;
+            return self.log("Info", format!("HUD style: {style}"));
+        };
+        let usage = "Usage: hudstyle 0|1|2|3|4 [font]";
+        let Ok(style) = first.parse::<i64>() else { return self.log("Error", usage) };
+        if !(0..=4).contains(&style) || (parts.len() > 1 && style != 4) {
+            return self.log("Error", usage);
+        }
+        let font = parts.get(1).map(|f| f.trim().trim_matches(|c| c == '"' || c == '\''));
+        if !self.play_hud.set_style(style as u8, font) {
+            return self.log("Error", format!("HUD font/style {style} could not be loaded."));
+        }
+        let label = ["hidden", "Rushford", "O.K. Retro", "HornetDisplay", "LCD/custom"][style as usize];
+        self.log("Info", format!("HUD style set to {style} ({label})"));
+    }
+
+    /// Python's `f"{value:g}"` for the opacities the HUD takes.
+    fn g(v: f64) -> String {
+        if v == v.trunc() && v.abs() < 1e16 { format!("{}", v as i64) } else { format!("{v}") }
+    }
+
+    /// `hudopacity 0..100`: saved as `[Display] hudopacity` (not when map
+    /// logic asked).
+    fn cmd_hudopacity(&mut self, a: &str, from_map: bool) {
+        let text = a.trim();
+        if text.is_empty() {
+            let v = Self::g(self.play_hud.look.opacity);
+            return self.log("Info", format!("HUD opacity: {v}%"));
+        }
+        let Ok(v) = text.parse::<f64>() else { return self.log("Error", "Usage: hudopacity 0..100") };
+        if !v.is_finite() || !(0.0..=100.0).contains(&v) {
+            return self.log("Error", "HUD opacity must be a number between 0 and 100.");
+        }
+        self.play_hud.look.opacity = v;
+        if !from_map {
+            if let Err(e) = self.ui.settings.save_key("Display", "hudopacity", &Self::g(v)) {
+                self.ui.status = format!("Could not save the HUD opacity: {e}");
+            }
+        }
+        self.log("Info", format!("HUD opacity set to {}%", Self::g(v)));
+    }
+
+    /// `hudfade 0|1`: the health count's damage fade.
+    fn cmd_hudfade(&mut self, a: &str, from_map: bool) {
+        let text = a.trim();
+        if text.is_empty() {
+            let on = self.play_hud.look.fade as u8;
+            return self.log("Info", format!("HUD damage fade: {on}"));
+        }
+        if text != "0" && text != "1" {
+            return self.log("Error", "Usage: hudfade 0|1");
+        }
+        let on = text == "1";
+        self.play_hud.set_fade(on);
+        if !from_map {
+            let _ = self.ui.settings.save_key("Display", "hudfade", if on { "True" } else { "False" });
+        }
+        self.log("Info", format!("HUD damage fade {}", if on { "enabled" } else { "disabled" }));
+    }
+
+    /// `fps`: the FPS counter on or off (`[Display] show_fps`).
+    fn cmd_fps(&mut self, from_map: bool) {
+        let show = !self.play_hud.look.show_fps;
+        self.play_hud.look.show_fps = show;
+        if !from_map {
+            let _ = self.ui.settings.save_key("Display", "show_fps", if show { "True" } else { "False" });
+        }
+        self.log("Info", format!("FPS display {}", if show { "ON" } else { "OFF" }));
+    }
+
+    /// `message "text"`, `message2`, `message3` (`_cmd_view_message`): a
+    /// timed line over the Play view. Play only.
+    fn cmd_view_message(&mut self, a: &str, line: usize) {
+        let mut text = a.trim();
+        if text.len() >= 2 {
+            let first = text.as_bytes()[0];
+            if (first == b'"' || first == b'\'') && text.as_bytes()[text.len() - 1] == first {
+                text = text[1..text.len() - 1].trim();
+            }
+        }
+        let name = if line == 1 { String::new() } else { line.to_string() };
+        if text.is_empty() {
+            return self.log("Error", format!("Usage: message{name} \"text\""));
+        }
+        if self.session.is_none() {
+            return self.log("Error", format!("message{name} is only available in Play Mode."));
+        }
+        let now = self.play_hud.now();
+        let text: String = text.chars().take(50).collect();
+        self.play_hud.messages.show(line, &text, now);
     }
 
     /// `r_parallax [scale]` (owner addition; Python's scale is the fixed

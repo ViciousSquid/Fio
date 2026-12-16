@@ -312,6 +312,11 @@ impl App {
             match self.ui.settings.save_form(&win.form) {
                 Ok(()) => {
                     self.ui.status = format!("Saved {}", self.ui.settings.path.display());
+                    // The HUD's `[Display]` settings, its runtime style kept.
+                    let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
+                    let look = &mut self.play_hud.look;
+                    (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
+                        (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
                     if self.ui.settings.layout != layout_was {
                         self.layout_changed();
                     }

@@ -723,6 +723,7 @@ impl App {
                 "3D"
             };
             crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
+            self.play_hud.edit_fps(&painter, rect);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
@@ -730,19 +731,17 @@ impl App {
             if let Some(tint) = self.underwater {
                 underwater_overlay(&painter, rect, tint, self.underwater_clock.elapsed().as_secs_f64());
             }
-            if let Some((health, ticks)) = self.hud {
-                painter.text(
-                    rect.left_bottom() + vec2(8.0, -8.0),
-                    egui::Align2::LEFT_BOTTOM,
-                    format!("health {health:.0} · tick {ticks}"),
-                    egui::FontId::monospace(13.0),
-                    Color32::from_gray(220),
-                );
-            }
-            if self.pause.is_none() {
-                // The use prompt (`[E] Open`, a GUI screen's), tips, the
-                // opening `[ESC] Pause  [F1] Fullscreen` and plain messages.
-                self.key_hud.draw(&painter, rect, &self.root);
+            // The HUD (`crate::hud`), with the use prompt (`[E] Open`, a
+            // GUI screen's), tips, the opening `[ESC] Pause  [F1]
+            // Fullscreen` and plain messages of `key_hud` in it; damage
+            // indicators, the death and level-complete screens, messages.
+            if let Some(cam) = self.play_cam {
+                let p = cam.pos;
+                let player = [p[0] as f64, p[1] as f64, p[2] as f64];
+                self.play_hud.draw(&painter, rect, &self.root, &cam, player, &mut self.key_hud);
+                if self.play_hud.animating() {
+                    ui.ctx().request_repaint();
+                }
             }
             if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
                 // The mouse was freed (focus went elsewhere): take it back.

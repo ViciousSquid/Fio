@@ -17,11 +17,35 @@
 //!   Python's.
 //!
 //! An idle frame (nothing edited, the camera still) touches none of it.
+//!
+//! ## Weapon pickups (`engine/pickup_look.py`, `core/pickup_pass.py`)
+//!
+//! A weapon pickup wears the face the `[Appearance]` pickup look chooses
+//! (Neon tile or Flat badge), turns about its vertical axis with the play
+//! clock (`Rotates`), and a collectible billboard is lit by the world
+//! (`collect_lit`). Python draws those rows with one more program slotted
+//! into the sprite pass's back-to-front order; here every sprite instance
+//! carries the pickup columns (`spin`, `edge`, `light`; zero for any other
+//! sprite) and one program draws them all, which gives the same order
+//! with no splitting. The light at a lit pickup is worked out again only
+//! when a light, the table or the look changed, and a line of sight is
+//! traced only for a pair whose ends moved since it was last traced.
+//!
+//! ## Play's projectiles and bullet marks (`play_passes.draw_projectiles`,
+//! `overlays.draw_bullet_marks`)
+//!
+//! Rockets (additive) and the monsters' projectiles (blended) are camera
+//! facing billboards of their own list ([`Sprites::play`]), the bullet
+//! marks 2-unit black cubes ([`Sprites::marks`]), and each armed
+//! projectile's light a light row ([`Sprites::rocket_lights`]) added to
+//! the renderer's light list after the entities' (Python's session Light
+//! thing). All three are made again only when the simulation changed them.
 
-use fio_sim::entity_rows::{render_kind, KIND_MODEL, KIND_SPRITE};
+use fio_sim::entity_rows::{render_kind, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
 
-/// One billboard: what `sprite.vert` reads per instance.
+/// One billboard: what `sprite.vert` reads per instance, and the pickup
+/// pass's columns (`PICKUP_INSTANCE_FLOATS`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SpriteInstance {
@@ -32,6 +56,185 @@ pub struct SpriteInstance {
     pub alpha: f32,
     /// The texture (bucket and layer, as a brush face's).
     pub tex: u32,
+    /// The pickup pass's `iSpin`: shape ([`SPIN_SQUARE`], [`SPIN_ROUND`],
+    /// 0 still), angle, thickness, lit (1 / 0). All 0: an ordinary sprite.
+    pub spin: [f32; 4],
+    /// `pickup_edge`: the plate's or coin's edge colour (0-1).
+    pub edge: [f32; 3],
+    /// `pickup_light`: the light at a lit pickup.
+    pub light: [f32; 3],
+}
+
+impl SpriteInstance {
+    /// A camera-facing billboard (`draw_billboards`): alpha 1, no pickup
+    /// columns.
+    pub fn billboard(pos: [f32; 3], size: [f32; 2], tex: u32) -> SpriteInstance {
+        SpriteInstance { pos, size, fixed_yaw: -10000.0, alpha: 1.0, tex, ..bytemuck::Zeroable::zeroed() }
+    }
+}
+
+// -- the pickup look (engine/pickup_look.py) --------------------------------
+
+/// `SPIN_SQUARE`: a Neon tile, a square plate.
+pub const SPIN_SQUARE: u8 = 1;
+/// `SPIN_ROUND`: a Flat badge, a coin.
+pub const SPIN_ROUND: u8 = 2;
+/// `SPIN_RATE`: one turn in 2.4 seconds.
+pub const SPIN_RATE: f64 = 2.0 * std::f64::consts::PI / 2.4;
+/// `SPIN_THICKNESS` by shape (7 pixels of a 96-pixel face).
+pub fn spin_thickness(shape: u8) -> f32 {
+    match shape {
+        SPIN_SQUARE => (7.0 / 92.0) as f32,
+        SPIN_ROUND => (7.0 / 88.0) as f32,
+        _ => 0.0,
+    }
+}
+/// `BASE_AMBIENT`: the light a lit surface has with no light near it.
+pub const BASE_AMBIENT: f64 = 0.1;
+
+/// `_rgb(*values)`: 0-255 to 0-1, rounded to 4 places (as float32).
+fn rgb(v: [u8; 3]) -> [f32; 3] {
+    v.map(|c| ((c as f64 / 255.0 * 10000.0).round_ties_even() / 10000.0) as f32)
+}
+
+/// `WEAPON_ICONS`' edge colours: (flat badge's disc, neon tile's border).
+const EDGES: [([u8; 3], [u8; 3]); 5] = [
+    ([196, 152, 105], [255, 196, 62]),
+    ([13, 98, 127], [62, 227, 255]),
+    ([178, 44, 38], [255, 82, 62]),
+    ([41, 179, 226], [96, 196, 255]),
+    ([112, 15, 48], [255, 72, 150]),
+];
+
+/// `EDGE_COLOURS[neon, icon]`.
+pub fn edge_colour(neon: bool, icon: usize) -> [f32; 3] {
+    let (flat, lit) = EDGES[icon];
+    rgb(if neon { lit } else { flat })
+}
+
+/// `PickupLook`: `[Appearance] pickup_style` (Neon or Flat) and
+/// `pickup_rotates`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PickupLook {
+    pub neon: bool,
+    pub rotates: bool,
+}
+
+impl Default for PickupLook {
+    fn default() -> Self {
+        PickupLook { neon: true, rotates: true }
+    }
+}
+
+impl PickupLook {
+    /// `pickup_look_from(config)` over the settings file's text.
+    pub fn from_ini(text: &str) -> PickupLook {
+        let style = crate::settings::get_ini(text, "Appearance", "pickup_style").unwrap_or_default();
+        // normalize_pickup_style: a name or a label; the default otherwise.
+        let neon = !matches!(style.trim().to_lowercase().as_str(), "flat");
+        let rotates = crate::settings::get_ini(text, "Appearance", "pickup_rotates")
+            .and_then(|v| crate::settings::parse_bool(&v))
+            .unwrap_or(true);
+        PickupLook { neon, rotates }
+    }
+
+    /// The spin shape a weapon pickup has under this look.
+    pub fn shape(self) -> u8 {
+        match (self.rotates, self.neon) {
+            (false, _) => 0,
+            (true, true) => SPIN_SQUARE,
+            (true, false) => SPIN_ROUND,
+        }
+    }
+}
+
+/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
+pub fn spin_phase(id: &str) -> f32 {
+    let crc = fio_format::crc32::crc32(id.as_bytes());
+    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
+}
+
+/// `spin_angles(clock, phases)` for one row: the phase plus the clock's
+/// turn, in float32 as the column holds it.
+pub fn spin_angle(clock: f64, phase: f32) -> f32 {
+    let turned = (clock * SPIN_RATE) % (2.0 * std::f64::consts::PI);
+    phase + turned as f32
+}
+
+/// `_flag(properties.get('collect_lit'), True)`.
+fn lit_flag(v: Option<&fio_json::Value>) -> bool {
+    use fio_json::Value;
+    match v {
+        None => true,
+        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
+pub fn is_lit_pickup(props: &fio_json::Map) -> bool {
+    props.get("collect_enabled").is_some_and(fio_json::Value::truthy)
+        && props
+            .get("render_mode")
+            .map(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
+            .unwrap_or(false)
+        && lit_flag(props.get("collect_lit"))
+}
+
+/// `(1 - d / r)^2` inside a light's reach, 0 past it (`falloff`).
+pub fn falloff(d: f64, r: f64) -> f64 {
+    if r > 0.0 {
+        let f = (1.0 - d / r).clamp(0.0, 1.0);
+        f * f
+    } else {
+        0.0
+    }
+}
+
+/// A Prop row's pickup columns (`_resolve_pickup`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PickupRow {
+    /// `pickup_icon`.
+    icon: Option<u8>,
+    lit: bool,
+    phase: f32,
+}
+
+/// One light a lit pickup may be lit by: where, colour times intensity,
+/// reach, and whether walls stop it (it casts shadows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickupLight {
+    pub pos: [f64; 3],
+    pub rgb: [f64; 3],
+    pub radius: f64,
+    pub shadows: bool,
+}
+
+impl PickupLight {
+    /// From a renderer light row (`scene::LightRow`).
+    pub fn of_row(r: &[f32; 16], shadows: bool) -> PickupLight {
+        let i = r[3] as f64;
+        PickupLight {
+            pos: [r[0], r[1], r[2]].map(f64::from),
+            rgb: [r[4], r[5], r[6]].map(|c| c as f64 * i),
+            radius: r[7] as f64,
+            shadows,
+        }
+    }
+}
+
+/// What the pickups of a frame are drawn with besides the table: the
+/// look, the play clock, the lights and a line of sight.
+pub struct PickupFrame<'a> {
+    pub world: &'a fio_world::World,
+    /// `prop_runtime.pickup_clock` in Play, 0 while editing.
+    pub clock: f64,
+    /// The lights (`light_slots`, less the hidden ones in Play), and a key
+    /// that moves whenever they may have changed.
+    pub lights: &'a [PickupLight],
+    pub lights_key: u64,
+    /// `spatial_grid.has_line_of_sight` in Play (None: no walls).
+    pub sight: Option<&'a dyn Fn([f64; 3], [f64; 3]) -> bool>,
 }
 
 /// Preloaded sprite keys (`play_passes.THING_SPRITES`, `KEY_SPRITES`): a
@@ -80,6 +283,36 @@ pub fn view_rotation(pos: [f64; 3], angle: f64, eye: [f64; 3]) -> usize {
 
 #[derive(Default)]
 pub struct Sprites {
+    /// The `[Appearance]` pickup look the rows are drawn under.
+    pub look: PickupLook,
+    /// Each sprite row's pickup columns, by slot (None: not a pickup), made
+    /// with the split; the rows that spin; the flat face's texture by icon.
+    pickups: Vec<Option<PickupRow>>,
+    spinning: bool,
+    flat_tex: [Option<Option<u32>>; 5],
+    /// The light at each lit pickup row (by slot), the key it was worked
+    /// out under, and the lines of sight traced: (pickup, light) positions
+    /// to whether they see each other.
+    pickup_light: std::collections::HashMap<u32, [f32; 3]>,
+    light_key: Option<(u64, u64, bool, PickupLook)>,
+    sight_seen: std::collections::HashMap<([u64; 3], [u64; 3]), bool>,
+    /// Lines of sight traced (tests, diagnostics).
+    pub traced: usize,
+    /// Play's projectiles: the rockets (the first `rockets`, drawn
+    /// additive) then the others (blended), and a version.
+    pub play: Vec<SpriteInstance>,
+    pub rockets: usize,
+    pub play_version: u64,
+    /// The bullet marks' cubes (36 vertices each), and a version.
+    pub marks: Vec<[f32; 3]>,
+    pub marks_version: u64,
+    marks_seen: Option<u64>,
+    /// The light each armed projectile carries, as renderer light rows,
+    /// and a version.
+    pub rocket_lights: Vec<[f32; 16]>,
+    pub rocket_lights_version: u64,
+    /// Textures of Play's billboards by path (None: does not load).
+    play_tex: std::collections::HashMap<String, Option<u32>>,
     /// (table version, play) the split was made for.
     split_for: Option<(u64, bool)>,
     /// Rows of the sprite pass, and of the model pass.
@@ -87,8 +320,9 @@ pub struct Sprites {
     pub model_rows: Vec<u32>,
     /// Texture per sprite recipe (None: nothing loads, the row is not drawn).
     tex_by_recipe: Vec<Option<u32>>,
-    /// (table version, play, eye) the instances were built for.
-    built_for: Option<(u64, bool, [u64; 3])>,
+    /// (table version, play, eye, look, clock, lights) the instances were
+    /// built for.
+    built_for: Option<(u64, bool, [u64; 3], PickupLook, u64, u64)>,
     pub instances: Vec<SpriteInstance>,
     /// Bumped when `instances` change (the GPU copy follows it).
     pub version: u64,
@@ -103,14 +337,39 @@ impl Sprites {
         table: &EntityTable,
         play: bool,
         eye: [f64; 3],
+        load: impl FnMut(&str) -> Option<u32>,
+    ) -> bool {
+        self.update_with(table, play, eye, None, load)
+    }
+
+    /// [`Sprites::update`] with the weapon pickups' frame (`frame`: None
+    /// draws them as plain sprites under the look, still and unlit).
+    pub fn update_with(
+        &mut self,
+        table: &EntityTable,
+        play: bool,
+        eye: [f64; 3],
+        frame: Option<&PickupFrame<'_>>,
         mut load: impl FnMut(&str) -> Option<u32>,
     ) -> bool {
         let version = table.version();
         if self.split_for != Some((version, play)) {
             self.split_for = Some((version, play));
             self.split(table, play);
+            if let Some(f) = frame {
+                self.resolve_pickups(table, f.world);
+            }
         }
-        let key = (version, play, eye.map(f64::to_bits));
+        let lights_key = frame.map_or(0, |f| f.lights_key);
+        if let Some(f) = frame {
+            self.light_pickups(table, f, play);
+        }
+        // The clock matters only while a pickup spins.
+        let clock = match frame {
+            Some(f) if self.spinning && self.look.rotates => (f.clock * SPIN_RATE).to_bits(),
+            _ => 0,
+        };
+        let key = (version, play, eye.map(f64::to_bits), self.look, clock, lights_key);
         if self.built_for == Some(key) {
             return false;
         }
@@ -135,7 +394,30 @@ impl Sprites {
             if let Some(views) = table.sprite_directions(slot) {
                 key = views[view_rotation(pos, table.monster_angle(slot), eye)];
             }
-            let Some(Some(tex)) = usize::try_from(key).ok().and_then(|k| self.tex_by_recipe.get(k)).copied() else {
+            let pickup = self.pickups.get(slot).copied().flatten();
+            let mut tex = usize::try_from(key).ok().and_then(|k| self.tex_by_recipe.get(k)).copied().flatten();
+            let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
+            if let Some(p) = pickup {
+                if let Some(icon) = p.icon {
+                    let icon = usize::from(icon);
+                    // `set_pickup_look`: the table resolved the Neon face;
+                    // the Flat look wears the shipped badge.
+                    if !self.look.neon {
+                        tex = *self.flat_tex[icon].get_or_insert_with(|| load(WEAPON_ICONS[icon].1));
+                    }
+                    let shape = self.look.shape();
+                    if shape != 0 {
+                        let clock = frame.map_or(0.0, |f| f.clock);
+                        spin = [f32::from(shape), spin_angle(clock, p.phase), spin_thickness(shape), 0.0];
+                    }
+                    edge = edge_colour(self.look.neon, icon);
+                }
+                if p.lit {
+                    spin[3] = 1.0;
+                    light = self.pickup_light.get(&(slot as u32)).copied().unwrap_or([BASE_AMBIENT as f32; 3]);
+                }
+            }
+            let Some(tex) = tex else {
                 continue;
             };
             let d = (pos[0] - eye[0]).powi(2) + (pos[2] - eye[2]).powi(2);
@@ -147,6 +429,9 @@ impl Sprites {
                     fixed_yaw: table.sprite_fixed_yaw(slot),
                     alpha: table.render_alpha(slot),
                     tex,
+                    spin,
+                    edge,
+                    light,
                 },
             ));
         }
@@ -182,6 +467,200 @@ impl Sprites {
             .collect()
     }
 
+    /// `_resolve_pickup` for the sprite rows: each Prop's icon, whether it
+    /// is lit, its spin phase. Made with the split (when the table moved).
+    fn resolve_pickups(&mut self, table: &EntityTable, world: &fio_world::World) {
+        self.pickups.clear();
+        self.spinning = false;
+        let things = &world.things;
+        for &slot in &self.sprite_rows {
+            let slot = slot as usize;
+            if table.class_bits(slot) & ENT_PROP == 0 || slot >= things.len() {
+                continue;
+            }
+            let props = &things.props[slot];
+            let icon = fio_sim::entity_rows::icon_of(props).map(|i| i as u8);
+            let lit = is_lit_pickup(props);
+            if icon.is_none() && !lit {
+                continue;
+            }
+            let id = match props.get("id") {
+                Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
+                _ => String::new(),
+            };
+            if self.pickups.len() <= slot {
+                self.pickups.resize(slot + 1, None);
+            }
+            self.pickups[slot] = Some(PickupRow { icon, lit, phase: spin_phase(&id) });
+            self.spinning |= icon.is_some();
+        }
+    }
+
+    /// `light_pickups`: the light at each lit pickup (`PickupLighting`),
+    /// worked out again only when the table, the lights, Play or the look
+    /// changed; a line of sight (to a light that casts shadows, in Play)
+    /// is traced only for a pair not traced at these positions before.
+    fn light_pickups(&mut self, table: &EntityTable, f: &PickupFrame<'_>, play: bool) {
+        let key = (table.version(), f.lights_key, play && f.sight.is_some(), self.look);
+        if self.light_key == Some(key) {
+            return;
+        }
+        self.light_key = Some(key);
+        self.pickup_light.clear();
+        if self.sight_seen.len() > 65536 {
+            self.sight_seen.clear();
+        }
+        for (slot, p) in self.pickups.iter().enumerate() {
+            if !p.is_some_and(|p| p.lit) {
+                continue;
+            }
+            // float32 positions, as the table's columns.
+            let at = table.pos(slot).map(|v| v as f32 as f64);
+            let mut light = [BASE_AMBIENT; 3];
+            for l in f.lights {
+                let d = ((0..3).map(|k| (at[k] - l.pos[k]).powi(2)).sum::<f64>()).sqrt();
+                let w = falloff(d, l.radius);
+                if w <= 0.0 {
+                    continue;
+                }
+                if let (true, Some(sight)) = (l.shadows, f.sight) {
+                    let pair = (at.map(f64::to_bits), l.pos.map(f64::to_bits));
+                    let seen = match self.sight_seen.get(&pair) {
+                        Some(&v) => v,
+                        None => {
+                            self.traced += 1;
+                            let v = sight(at, l.pos);
+                            self.sight_seen.insert(pair, v);
+                            v
+                        }
+                    };
+                    if !seen {
+                        continue;
+                    }
+                }
+                for k in 0..3 {
+                    light[k] += w * l.rgb[k];
+                }
+            }
+            self.pickup_light.insert(slot as u32, light.map(|v| v as f32));
+        }
+    }
+
+    /// Play's projectiles, bullet marks and the lights armed projectiles
+    /// carry, from the session (`_publish_projectile_render_snapshot`,
+    /// `mark_positions`); `None` (editing) clears them. Each list is made
+    /// again only when the simulation changed it.
+    pub fn update_play(&mut self, session: Option<&fio_sim::session::PlaySession>, mut load: impl FnMut(&str) -> Option<u32>) {
+        let Some(s) = session else {
+            if !self.play.is_empty() || self.rockets != 0 {
+                self.play.clear();
+                self.rockets = 0;
+                self.play_version += 1;
+            }
+            if !self.marks.is_empty() {
+                self.marks.clear();
+                self.marks_version += 1;
+            }
+            self.marks_seen = None;
+            if !self.rocket_lights.is_empty() {
+                self.rocket_lights.clear();
+                self.rocket_lights_version += 1;
+            }
+            return;
+        };
+        // The bullet marks: a 2-unit cube about each.
+        let marks_version = s.arms.marks_version;
+        if self.marks_seen != Some(marks_version) || self.marks.len() != s.arms.marks.len() * 36 {
+            self.marks_seen = Some(marks_version);
+            self.marks = s
+                .arms
+                .marks
+                .iter()
+                .flat_map(|m| CUBE.iter().map(move |c| [m.pos.x + c[0], m.pos.y + c[1], m.pos.z + c[2]]))
+                .collect();
+            self.marks_version += 1;
+        }
+        let store = &s.monsters.combat.projectiles;
+        let armed = s.arms.armed();
+        let mut tex = |path: &str| -> Option<u32> {
+            if let Some(t) = self.play_tex.get(path) {
+                return *t;
+            }
+            let t = load(path);
+            self.play_tex.insert(path.to_string(), t);
+            t
+        };
+        let mut play = Vec::new();
+        let mut lights = Vec::new();
+        let mut plain: Vec<usize> = Vec::new();
+        // Rockets: armed rows flown ROCKET_HIDDEN_NEAR, drawn additive.
+        let rocket_tex = tex("assets/sprites/rocket.png");
+        for i in 0..store.len() {
+            match armed.get(i).copied().flatten() {
+                Some(a) => {
+                    if store.distance[i] >= ROCKET_HIDDEN_NEAR {
+                        if let Some(t) = rocket_tex {
+                            play.push(SpriteInstance::billboard(store.pos[i], ROCKET_SPRITE_SIZE, t));
+                        }
+                    }
+                    if let Some((colour, intensity, radius)) = a.light {
+                        let c = colour.map(|v| (v as f64 / 255.0).clamp(0.0, 1.0) as f32);
+                        let p = store.pos[i];
+                        lights.push([
+                            p[0], p[1], p[2], intensity as f32,
+                            c[0], c[1], c[2], radius as f32,
+                            p[0], p[1], p[2], 0.0,
+                            0.0, 0.0, 0.0, 0.0,
+                        ]);
+                    }
+                }
+                None => plain.push(i),
+            }
+        }
+        let rockets = play.len();
+        // The others: the default sprite's first, then each monster's own
+        // Projectile Sprite in the order the monsters set them.
+        let default_tex = tex("assets/sprites/projectile.png").or_else(|| tex("assets/sprites/monster.png"));
+        let sprites = &s.monsters.combat.projectile_sprites;
+        let own = |i: usize| sprites.iter().position(|(o, _)| *o == store.owner_id[i]);
+        if let Some(t) = default_tex {
+            for &i in plain.iter().filter(|&&i| own(i).is_none()) {
+                play.push(SpriteInstance::billboard(store.pos[i], PROJECTILE_SPRITE_SIZE, t));
+            }
+        }
+        let mut batches: Vec<(&str, Vec<usize>)> = Vec::new();
+        for (k, (_, sprite)) in sprites.iter().enumerate() {
+            let rows: Vec<usize> = plain.iter().copied().filter(|&i| own(i) == Some(k)).collect();
+            if rows.is_empty() {
+                continue;
+            }
+            match batches.iter_mut().find(|b| b.0 == sprite.as_str()) {
+                Some(b) => b.1.extend(rows),
+                None => batches.push((sprite.as_str(), rows)),
+            }
+        }
+        for (sprite, mut rows) in batches {
+            rows.sort_unstable();
+            let path = sprite.replace('\\', "/");
+            let path = if path.starts_with("assets/") { path } else { format!("assets/{path}") };
+            let Some(t) = tex(&path).or(default_tex) else {
+                continue;
+            };
+            for i in rows {
+                play.push(SpriteInstance::billboard(store.pos[i], PROJECTILE_SPRITE_SIZE, t));
+            }
+        }
+        if play != self.play || rockets != self.rockets {
+            self.play = play;
+            self.rockets = rockets;
+            self.play_version += 1;
+        }
+        if lights != self.rocket_lights {
+            self.rocket_lights = lights;
+            self.rocket_lights_version += 1;
+        }
+    }
+
     /// `classify_slots` over the visible rows.
     fn split(&mut self, table: &EntityTable, play: bool) {
         self.sprite_rows.clear();
@@ -198,6 +677,27 @@ impl Sprites {
         }
     }
 }
+
+/// `LogicCombat.ROCKET_HIDDEN_NEAR`: a rocket is drawn once it has flown
+/// this far (the muzzle flash is, before).
+pub const ROCKET_HIDDEN_NEAR: f32 = 48.0;
+/// `play_passes.ROCKET_SPRITE_SIZE`.
+pub const ROCKET_SPRITE_SIZE: [f32; 2] = [18.0, 18.0];
+/// `MONSTER_PROJECTILE_SPRITE_SIZE`.
+pub const PROJECTILE_SPRITE_SIZE: [f32; 2] = [40.0, 40.0];
+
+/// `CUBE_POSITIONS * 2`: a 2-unit cube's 36 corners about its centre.
+const CUBE: [[f32; 3]; 36] = {
+    const P: [[f32; 3]; 36] = [
+        [-1., -1., -1.], [1., -1., -1.], [1., 1., -1.], [1., 1., -1.], [-1., 1., -1.], [-1., -1., -1.],
+        [-1., -1., 1.], [1., 1., 1.], [1., -1., 1.], [1., 1., 1.], [-1., -1., 1.], [-1., 1., 1.],
+        [-1., 1., 1.], [-1., -1., -1.], [-1., 1., -1.], [-1., -1., -1.], [-1., 1., 1.], [-1., -1., 1.],
+        [1., 1., 1.], [1., 1., -1.], [1., -1., -1.], [1., -1., -1.], [1., -1., 1.], [1., 1., 1.],
+        [-1., -1., -1.], [1., -1., 1.], [1., -1., -1.], [1., -1., 1.], [-1., -1., -1.], [-1., -1., 1.],
+        [-1., 1., -1.], [1., 1., -1.], [1., 1., 1.], [1., 1., 1.], [-1., 1., 1.], [-1., 1., -1.],
+    ];
+    P
+};
 
 #[cfg(test)]
 mod tests {
