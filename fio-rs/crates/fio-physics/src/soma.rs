@@ -23,8 +23,11 @@
 //!   moves nothing; a session whose bodies are awake diverges from Python
 //!   from its first fixed step.
 //! * `_recover` (parting bodies placed inside each other), gravity
-//!   volumes, simulation tiers' stowing, brushes made `prop_physics`,
-//!   Collision Shape Mesh triangles.
+//!   volumes, simulation tiers' stowing, brushes made `prop_physics`.
+//!
+//! (The list above predates `soma::{fixed, after, gravity, stow}`; Mesh
+//! bodies are [`Soma::meshed`], met as their models through
+//! [`Soma::stand_meshes`].)
 
 use crate::grid::SpatialGrid;
 use crate::rigid::{self, Quat, BOX, CYLINDER, SPHERE};
@@ -69,8 +72,10 @@ pub struct BodyDesc {
     /// `disabled or hidden`, read when the row is packed.
     pub inactive: bool,
     pub tier: i8,
-    /// Collision Shape Mesh with triangles (`body._mesh is not None`).
-    pub meshed: bool,
+    /// Collision Shape Mesh (or Simplified) with triangles: the placed
+    /// triangles prepared (`body._mesh`,
+    /// `mesh_columns.prepare(mesh_columns.proxy_triangles(brush))`).
+    pub mesh: Option<std::sync::Arc<crate::mesh_columns::MeshColumns>>,
 }
 
 /// One pose handed back to an entity by [`Soma::sync`].
@@ -103,7 +108,10 @@ pub struct Soma {
     pub tier: Vec<i8>,
     pub support: Vec<i64>,
     pub quiet: Vec<bool>,
-    pub meshed: Vec<bool>,
+    /// `body._mesh` / `_mesh_frame` per row: what a Mesh body is met as
+    /// while it stands as placed (`_standing_meshes`). Never a drum's or a
+    /// ball's (owner rule: they meet bodies as their cylinder / ball).
+    pub meshed: Vec<Option<std::sync::Arc<rigid::bodies::MeshModel>>>,
     // -- holding (`hold` / `let_go` / `_steer_held`) --
     /// `_held`: carried as a body in the hands.
     pub held: Vec<bool>,
@@ -362,7 +370,16 @@ impl Soma {
         self.tier.push(d.tier);
         self.support.push(-1);
         self.quiet.push(false);
-        self.meshed.push(d.meshed);
+        // Owner rule (Rust Fio): a drum meets other bodies as its cylinder
+        // and a ball as its ball, never as its model's mesh.
+        self.meshed.push(match &d.mesh {
+            Some(mesh) if kind != CYLINDER && kind != SPHERE => Some(std::sync::Arc::new(rigid::bodies::MeshModel {
+                mesh: mesh.clone(),
+                centre,
+                placed: rigid::qmat(q),
+            })),
+            _ => None,
+        });
         self.held.push(false);
         self.hold_up.push(None);
         self.hold_turn.push(rigid::UNTURNED);
@@ -393,6 +410,27 @@ impl Soma {
         self.settle_due = self.pending_settle.iter().any(|&p| p);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
+    }
+
+    /// `rows.meshes = self._standing_meshes() if self._any_mesh else None`:
+    /// the Mesh bodies' models handed to the rows (only when a row's model
+    /// changed: registered, removed, parked) and which stand as placed now.
+    pub fn stand_meshes(&mut self) {
+        if !self.meshed.iter().any(Option::is_some) {
+            self.rows.meshes = None;
+            return;
+        }
+        let mb = self.rows.meshes.get_or_insert_with(Default::default);
+        let same = mb.model.len() == self.meshed.len()
+            && mb.model.iter().zip(&self.meshed).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            });
+        if !same {
+            mb.model.clone_from(&self.meshed);
+        }
+        mb.stand(&self.rows.kind, &self.rows.orientation);
     }
 
     /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`
@@ -661,7 +699,7 @@ mod tests {
             physics_enabled: true,
             inactive: false,
             tier: TIER_NEAR,
-            meshed: false,
+            mesh: None,
         }
     }
 

@@ -242,8 +242,12 @@ pub struct PlaySession {
     crossed: Vec<fio_world::Handle>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
-    /// Solid curves' collision meshes (`build_curve_collision_brushes`).
+    /// Solid curves' collision meshes (`build_curve_collision_brushes`),
+    /// then the Mesh / Simplified scenery models'.
     meshes: fio_physics::MeshWorld,
+    /// The thing of each scenery proxy (`fio_physics::grid::scenery_index`
+    /// of a grid row's or mesh proxy's handle).
+    pub scenery: Vec<Handle>,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
@@ -408,6 +412,7 @@ impl PlaySession {
             crossed: Vec::new(),
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
+            scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
             streaming: None,
             terrain: crate::terrain::Terrain::from_level(world).map(std::sync::Arc::new),
@@ -441,7 +446,37 @@ impl PlaySession {
         // their floors), then the spawn outputs fire (a start cutscene),
         // then `prepare_first_tick`.
         let mut assets = crate::assets::Assets::new(root);
-        s.props = crate::props::PropPhysics::start(world, &s.grid, &mut s.write_log, &mut assets);
+        // `build_model_collision_brushes()`: the solid scenery models, in
+        // the grid (their boxes) and the mesh proxies (their triangles)
+        // after the brushes and curves, before the bodies settle on them.
+        let mut bounds = crate::obj_bounds::ModelBounds::default();
+        let mut models = crate::model_collision::ModelCollision::default();
+        let scenery = crate::model_collision::scenery(
+            world,
+            &mut assets,
+            &mut bounds,
+            &mut models,
+            &s.solver,
+            s.grid.cell_size,
+        );
+        s.grid.set_scenery(scenery.boxes);
+        s.meshes.extend(scenery.meshes);
+        s.scenery = scenery.things;
+        // `kill_height()` over the collision list, the models' proxies and
+        // the curves' meshes included.
+        s.kill_height = s.meshes.proxies.iter().map(|m| m.bounds.0[1] - KILL_MARGIN).fold(
+            crate::session::kill_height(&s.grid, s.start.pos[1]),
+            f64::min,
+        );
+        s.player.kill_height = s.kill_height;
+        s.props = crate::props::PropPhysics::start_with(
+            world,
+            &s.grid,
+            &mut s.write_log,
+            &mut assets,
+            bounds,
+            models,
+        );
         {
             let start = world.things.handle(s.start.row);
             let parts = crate::io_host::Parts {

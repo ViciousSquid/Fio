@@ -94,7 +94,7 @@ fn desc() -> BodyDesc {
         physics_enabled: true,
         inactive: false,
         tier: TIER_NEAR,
-        meshed: false,
+        mesh: None,
     }
 }
 

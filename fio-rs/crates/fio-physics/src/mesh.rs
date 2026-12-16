@@ -3,7 +3,9 @@
 //!
 //! Python reference: `engine/logic_collision.py::build_curve_collision_brushes`
 //! (a solid curve's rough mesh, `patch_geometry.collision_triangles`, filed
-//! in the spatial grid as a Prop's Mesh collision is),
+//! in the spatial grid as a Prop's Mesh collision is) and the Mesh /
+//! Simplified scenery models' proxies after them
+//! (`build_model_collision_brushes`, built in `fio_sim::model_collision`),
 //! `engine/brush_placement.py::triangles_near` / `_triangle_bounds`
 //! (the per-pass triangle cull), `_mesh_box` / `world_bounds` (how a proxy
 //! is filed) and `SpatialGrid.get_potential_colliders` (which proxies a
@@ -33,7 +35,9 @@ pub type Tri = ([[f64; 3]; 3], [f64; 3]);
 /// A world-space collision mesh (`_collision_mode: 'mesh'` proxy).
 #[derive(Clone, Debug)]
 pub struct MeshProxy {
-    /// The brush the mesh stands in for (a curve).
+    /// The brush the mesh stands in for (a curve), or the scenery proxy
+    /// (`grid::scenery_handle`: a Mesh / Simplified model). The player's
+    /// `ground_object` when it stands on the mesh.
     pub source: Handle,
     pub triangles: Vec<Tri>,
     /// `_mesh_bounds`: `(lo, hi)` over every vertex.
@@ -163,6 +167,12 @@ impl MeshWorld {
 
     pub fn is_empty(&self) -> bool {
         self.proxies.is_empty()
+    }
+
+    /// File more proxies after those there are (the scenery models' meshes
+    /// after the curves, as `world_collision_brushes()` lists them).
+    pub fn extend(&mut self, proxies: impl IntoIterator<Item = MeshProxy>) {
+        self.proxies.extend(proxies);
     }
 
     /// The proxies `get_potential_colliders(lo, hi)` returns, appended to

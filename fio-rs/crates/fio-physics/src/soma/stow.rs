@@ -457,7 +457,7 @@ impl Soma {
         tier.push(src.tier[i]);
         support.push(src.support[i]);
         quiet.push(src.quiet[i]);
-        meshed.push(src.meshed[i]);
+        meshed.push(src.meshed[i].clone());
         held.push(src.held[i]);
         hold_up.push(src.hold_up[i]);
         hold_turn.push(src.hold_turn[i]);

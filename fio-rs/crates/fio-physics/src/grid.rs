@@ -40,11 +40,15 @@
 //! vector/loop switch points (`PAIRS_VECTOR_FROM`, `BOX_PAIRS_VECTOR_FROM`)
 //! are dispatch-cost optimisations whose answers equal the scalar paths;
 //! only the scalar paths exist here. Parked ("asleep") movers are answered
-//! by the [`MoverRuntime`], which always knows where a brush is. Model mesh
-//! proxies (models with `_collision_mode == 'mesh'`) and physics-ball
-//! proxies are entity runtime objects, not world brushes, and are not
-//! filed. Solid angled brushes baked to Mesh collision at Play start are
-//! world brushes and are ported ([`SpatialGrid::bake_angled`]).
+//! by the [`MoverRuntime`], which always knows where a brush is. Solid
+//! scenery models' boxes (`_collision_mode == 'aabb'` proxies) are rows
+//! after the brushes ([`SpatialGrid::set_scenery`], handles from
+//! [`SCENERY_SLOT`]); their Mesh / Simplified proxies are the player's
+//! `MeshWorld` entries, not rows here (Python's rows for them -- columns
+//! of their triangles for physics, sight -- are not ported), nor are
+//! physics-ball proxies or carried / turning models' proxies. Solid angled
+//! brushes baked to Mesh collision at Play start are world brushes and are
+//! ported ([`SpatialGrid::bake_angled`]).
 
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
@@ -276,6 +280,22 @@ impl Default for GridOptions {
     }
 }
 
+/// The first handle slot of the solid scenery models' boxes
+/// ([`SpatialGrid::set_scenery`]): far above any brush slot, so a scenery
+/// row's handle names no brush (`world.brushes.record` answers `None`).
+pub const SCENERY_SLOT: u32 = 1 << 31;
+
+/// The handle of scenery proxy `i` (`build_model_collision_brushes`' `i`th
+/// proxy that is not a body).
+pub fn scenery_handle(i: usize) -> Handle {
+    Handle { slot: SCENERY_SLOT + i as u32, gen: 0 }
+}
+
+/// Which scenery proxy `h` names, if it names one.
+pub fn scenery_index(h: Handle) -> Option<usize> {
+    (h.slot >= SCENERY_SLOT).then(|| (h.slot - SCENERY_SLOT) as usize)
+}
+
 /// Rays from which [`SpatialGrid::raycast_down_batch`] splits across cores.
 pub const RAY_BATCH_PARALLEL_MIN: usize = 512;
 
@@ -316,6 +336,11 @@ pub struct SpatialGrid {
     /// The solid curves' collision meshes: Python's rows flagged `curves`
     /// (met triangle by triangle by `rigid::curves`, never by their boxes).
     curves: Option<Arc<crate::rigid::curves::CurveRows>>,
+    /// The solid scenery models' boxes (`_model_collision_brushes` in
+    /// `_collision_mode` `'aabb'` that are not bodies), filed after the
+    /// world's brushes by every population, as Python's
+    /// `world_collision_brushes()` lists them.
+    scenery: Vec<Collider>,
     /// The angled brushes baked to Mesh collision at Play start
     /// (`prepare_angled_brush_collision`), by handle: their triangles'
     /// columns as baked (`None`: no usable triangle, its box).
@@ -518,10 +543,59 @@ impl SpatialGrid {
                 }
             }
         }
+        self.file_scenery();
         self.mover_generation = Some(movers.generation());
         self.recompute_off_range();
         self.build_los();
         self.world_epoch = world.epoch;
+    }
+
+    /// File the scenery boxes after the brushes (`populate`'s list goes on
+    /// with `_model_collision_brushes`; a box too large is left out).
+    fn file_scenery(&mut self) {
+        let cs = self.cell_size;
+        for i in 0..self.scenery.len() {
+            let c = self.scenery[i].clone();
+            if travel_cells(&c.bounds, cs) > MAX_STATIC_CELLS {
+                eprintln!(
+                    "[SpatialGrid] a brush covering {:.0} x {:.0} units is too large to collide with and was left out",
+                    c.bounds[3] - c.bounds[0],
+                    c.bounds[5] - c.bounds[2]
+                );
+                continue;
+            }
+            let b = c.bounds;
+            let row = self.handles.len() as u32;
+            self.handles.push(c.handle);
+            self.bounds.push(c.bounds);
+            self.aabb.push(c.aabb);
+            self.shape.push(c.shape);
+            self.row_mesh.push(None);
+            self.kinds.push(c.kind);
+            self.passes.push(0);
+            self.live.push(if c.blocks_player { live::BLOCKS_PLAYER } else { 0 });
+            self.row_of_slot.insert(c.handle.slot, row);
+            self.index.insert(row, b[0], b[2], b[3], b[5]);
+        }
+    }
+
+    /// The solid scenery models' boxes for the session (Play start's
+    /// `build_model_collision_brushes`): each a [`Collider`] of its proxy
+    /// record under [`scenery_handle`], never moving, blocking nothing it
+    /// lets through (`_passes` 0). Filed now after the rows there are, and
+    /// after the brushes by every later population. Replaces any filed
+    /// before only at the next population: give them once, right after
+    /// the first.
+    pub fn set_scenery(&mut self, boxes: Vec<Collider>) {
+        debug_assert!(self.scenery.is_empty(), "scenery is set once per session");
+        self.scenery = boxes;
+        self.file_scenery();
+        self.build_los();
+    }
+
+    /// The scenery boxes given by [`set_scenery`](Self::set_scenery).
+    pub fn scenery(&self) -> &[Collider] {
+        &self.scenery
     }
 
     /// `add_static(brushes)`: file more never-moving solids without a

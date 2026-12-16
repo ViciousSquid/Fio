@@ -180,6 +180,7 @@ impl Soma {
                 self.rows.falls[i] = sc.falls[i] && !self.held[i];
             }
         }
+        self.stand_meshes();
         // Each falling body's own gravity, where a volume pulls it.
         self.ask_step_gravity(grid, field, dt);
         let own_g = if self.own_g_on {

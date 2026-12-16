@@ -3,13 +3,13 @@
   "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
-  "thing_pos": 2,
+  "thing_pos": "same",
   "monsters": "same",
   "counts": "same",
   "brush_bounds": "same",
   "brush_rot": "same",
   "brush_hidden": "same",
-  "pos": 3,
+  "pos": "same",
   "hidden": "same",
   "class_bits": "same",
   "sprite_key_id": "same",
@@ -20,7 +20,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 2
+  "digest": "same"
  },
  "maps/BigWorld_streaming_test.json": {
   "player_pos": "same",
@@ -69,7 +69,7 @@
   "digest": 56
  },
  "maps/Elevator_Test.json": {
-  "player_pos": 142,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -89,30 +89,30 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 142
+  "digest": "same"
  },
  "maps/Email_Terminals_Test.json": {
   "player_pos": 60,
   "player_angle": "same",
   "player_health": "same",
-  "thing_pos": 1,
+  "thing_pos": 60,
   "monsters": "same",
   "counts": "same",
   "brush_bounds": "same",
   "brush_rot": "same",
   "brush_hidden": "same",
-  "pos": 1,
+  "pos": 60,
   "hidden": "same",
   "class_bits": "same",
   "sprite_key_id": "same",
   "sprite_size": "same",
   "monster_angle": "same",
-  "model_base_matrix": 1,
+  "model_base_matrix": 63,
   "render_alpha": "same",
-  "sprite_fixed_yaw": "same",
+  "sprite_fixed_yaw": 183,
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 1
+  "digest": 60
  },
  "maps/Fog_Test.json": {
   "player_pos": "same",
@@ -161,22 +161,22 @@
   "digest": "same"
  },
  "maps/Lift_1970s_Test.json": {
-  "player_pos": 110,
+  "player_pos": 577,
   "player_angle": "same",
   "player_health": "same",
-  "thing_pos": 2,
+  "thing_pos": 578,
   "monsters": "same",
   "counts": "same",
   "brush_bounds": 1,
   "brush_rot": "same",
   "brush_hidden": "same",
-  "pos": 3,
+  "pos": 579,
   "hidden": "same",
   "class_bits": "same",
   "sprite_key_id": "same",
   "sprite_size": "same",
   "monster_angle": "same",
-  "model_base_matrix": 2,
+  "model_base_matrix": 579,
   "render_alpha": "same",
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
@@ -253,7 +253,7 @@
   "digest": "same"
  },
  "maps/Office_1970s.json": {
-  "player_pos": 82,
+  "player_pos": 92,
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": 1,
@@ -261,9 +261,9 @@
   "counts": "same",
   "brush_bounds": "same",
   "brush_rot": "same",
-  "brush_hidden": 201,
+  "brush_hidden": 363,
   "pos": 1,
-  "hidden": 201,
+  "hidden": 363,
   "class_bits": "same",
   "sprite_key_id": 1,
   "sprite_size": "same",
@@ -322,7 +322,7 @@
   "digest": "same"
  },
  "maps/Projector_Test.json": {
-  "player_pos": 1,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -342,7 +342,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 1
+  "digest": "same"
  },
  "maps/Reel_To_Reel_Test.json": {
   "player_pos": "same",
@@ -644,7 +644,7 @@
   "digest": "same"
  },
  "maps/conference_room.json": {
-  "player_pos": 46,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -664,7 +664,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 46
+  "digest": "same"
  },
  "maps/dLight2_Test.json": {
   "player_pos": "same",
@@ -713,8 +713,8 @@
   "digest": 1
  },
  "maps/gravity_test.json": {
-  "player_pos": 370,
-  "player_angle": 377,
+  "player_pos": "same",
+  "player_angle": "same",
   "player_health": "same",
   "thing_pos": 1,
   "monsters": 46,
@@ -728,7 +728,7 @@
   "sprite_key_id": "same",
   "sprite_size": "same",
   "monster_angle": 46,
-  "model_base_matrix": 75,
+  "model_base_matrix": "same",
   "render_alpha": "same",
   "sprite_fixed_yaw": 2,
   "model_recipe_id": "same",
@@ -805,6 +805,29 @@
   "digest": "same"
  },
  "maps/portal_test_moving.json": {
+  "player_pos": "same",
+  "player_angle": "same",
+  "player_health": "same",
+  "thing_pos": "same",
+  "monsters": "same",
+  "counts": "same",
+  "brush_bounds": "same",
+  "brush_rot": "same",
+  "brush_hidden": "same",
+  "pos": "same",
+  "hidden": "same",
+  "class_bits": "same",
+  "sprite_key_id": "same",
+  "sprite_size": "same",
+  "monster_angle": "same",
+  "model_base_matrix": "same",
+  "render_alpha": "same",
+  "sprite_fixed_yaw": "same",
+  "model_recipe_id": "same",
+  "visible": "same",
+  "digest": "same"
+ },
+ "fio-rs/diff/maps/scenery_props.json": {
   "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
