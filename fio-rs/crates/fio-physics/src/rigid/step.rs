@@ -29,7 +29,7 @@
 use super::bodies::{add, dot_c, norm_rows, sub, to_world, Bodies, Contacts};
 use super::edges::{world_edges, WorldEdges};
 use super::ledges::{world_ledges, WorldLedges};
-use super::pairs::{balls_met, body_pairs, pair_contacts, PairScratch, Substep};
+use super::pairs::{balls_met, body_pairs, pair_contacts_meshed, PairScratch, Substep};
 use super::rest::{points_of, rest, RestScratch};
 use super::roll::{roll_resist, roll_resist_up, ups, RollScratch, ROLLING_RESISTANCE, ZERO_G_PULL};
 use super::solve::{closing, separate, solve, Along, SolveScratch};
@@ -606,7 +606,9 @@ fn substep(
             let o = o as usize;
             s.world.push(add(b.position[o], to_world(&s.rotation[o], l)));
         }
-        let from = pair_contacts(
+        // A Mesh body standing as placed is met as its model
+        // (`getattr(bodies, 'meshes', None)`).
+        let from = pair_contacts_meshed(
             &b.kind,
             &b.half,
             &b.position,
@@ -615,6 +617,7 @@ fn substep(
             &s.world,
             &s.a,
             &s.b,
+            b.meshes.as_ref(),
             &mut s.pairs,
             out,
         );

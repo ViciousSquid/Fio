@@ -7,7 +7,8 @@ every body's state after each 60 Hz tick (Soma steps at 30 Hz).
 Writes the scenario maps to `fio-rs/diff/maps/soma_*.json` (synthetic: a
 box dropped, a stack, a toppling tall box, a ball rolling down a ramp into a
 wall, a barrel on its side, a pile of crates, a drum held, thrown, put down and knocked by an impulse --
-`soma_hold`, whose fixture also carries the `ops` fed before each tick) and, per map (those and
+`soma_hold`, whose fixture also carries the `ops` fed before each tick --
+and Mesh / Simplified bodies met as their models, `soma_mesh`) and, per map (those and
 `maps/gravity_test.json`, whose drums fall into an up-gravity chamber), a
 fixture `fio-rs/diff/fixtures/soma_step/<map>.json`: for each tick, each
 body's centre, orientation, velocity, spin and whether it is awake.
@@ -58,6 +59,8 @@ def level(name, brushes, things, start=(0.0, 40.0, -900.0)):
 BOOK = "assets/models/prop_book.obj"
 DRUM = "assets/models/Oil_Drum.obj"
 BALL = "assets/models/ball.obj"
+CHAIR = "assets/models/1970s/Task_Chair_70s.obj"
+EXEC = "assets/models/1970s/Exec_Chair_70s.obj"
 
 
 def scenarios():
@@ -100,6 +103,21 @@ def scenarios():
         prop("Held", (0, 30, 0), DRUM),
         prop("Light", (120, 30, 40), DRUM, mass=5.0),
         prop("Pushed", (-150, 30, -60), DRUM, topples=True),
+    ]))
+    # Mesh bodies (Collision Shape Mesh / Simplified): met as their models
+    # while they stand. A book onto a chair's seat, a mesh book onto a
+    # standing drum's simplified mesh, a chair dropped turned onto another,
+    # and a book onto a toppling drum -- a cylinder, so never a mesh body
+    # (owner rule, drums_as_cylinders).
+    out.append(level("soma_mesh", [], [
+        prop("Chair", (0, 2, 0), CHAIR, collision_shape="mesh"),
+        prop("Book", (2, 90, -3), BOOK, rotation=[90, 0, 0]),
+        prop("Drum", (120, 2, 0), DRUM, collision_shape="simple"),
+        prop("Book2", (118, 120, 5), BOOK, rotation=[90, 20, 0], collision_shape="mesh"),
+        prop("Exec", (0, 2, 140), EXEC, collision_shape="simple"),
+        prop("Task", (4, 100, 136), CHAIR, rotation=[0, 30, 0], collision_shape="simple"),
+        prop("Barrel", (-120, 2, 0), DRUM, collision_shape="mesh", topples=True),
+        prop("Book3", (-118, 120, 4), BOOK, rotation=[90, 0, 0]),
     ]))
     return out
 

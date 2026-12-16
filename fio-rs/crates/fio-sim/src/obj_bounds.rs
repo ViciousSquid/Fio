@@ -17,8 +17,8 @@
 //! a negative scale cannot occur -- `scale_tag` admits `0 < s < 1e6`).
 //! Bounds are cached per model path for the session.
 //!
-//! Not ported: `.glb` models (`None`: the 64-unit placeholder cube, where
-//! Python reads the file), and an OBJ whose `v` record has a coordinate
+//! A `.glb` model's bounds are its positions' (`crate::model_bounds::
+//! glb_bounds`). Not ported: an OBJ whose `v` record has a coordinate
 //! that does not parse (Python's full loader substitutes zeros).
 
 use std::collections::HashMap;
@@ -222,27 +222,36 @@ impl ModelBounds {
             })
             .collect();
         let read = fio_par::map_owned(jobs, 2, |(p, raw)| {
-            let found = raw.and_then(|r| r.finish()).and_then(|b| obj_model_bounds(std::str::from_utf8(&b).ok()?));
+            let found = raw.and_then(|r| r.finish()).and_then(|b| Self::parse(&p, &b));
             (p, found)
         });
         self.cache.extend(read);
     }
 
-    /// Where `path` is read from (None: not an OBJ).
+    /// Where `path` is read from (None: neither an OBJ nor a GLB).
     fn locate(assets: &mut Assets, path: &str) -> Option<String> {
+        let lower = path.to_lowercase();
+        if !lower.ends_with(".obj") && !lower.ends_with(".glb") {
+            return None;
+        }
         let nested = format!("assets/models/{path}");
-        let full = if assets.exists(&nested) {
-            nested
+        Some(if assets.exists(&nested) { nested } else { path.to_string() })
+    }
+
+    /// `_read_model_bounds` on the file's bytes: an OBJ's recentred
+    /// `float32` bounds, a GLB's positions' (`crate::model_bounds`).
+    fn parse(path: &str, bytes: &[u8]) -> Option<Bounds> {
+        if path.to_lowercase().ends_with(".glb") {
+            crate::model_bounds::glb_bounds(bytes)
         } else {
-            path.to_string()
-        };
-        path.to_lowercase().ends_with(".obj").then_some(full)
+            obj_model_bounds(std::str::from_utf8(bytes).ok()?)
+        }
     }
 
     fn read(assets: &mut Assets, path: &str) -> Option<Bounds> {
         let full = Self::locate(assets, path)?;
         let bytes = assets.bytes(&full)?;
-        obj_model_bounds(std::str::from_utf8(&bytes).ok()?)
+        Self::parse(path, &bytes)
     }
 }
 

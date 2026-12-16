@@ -258,7 +258,7 @@ impl PropFrame {
         let f = |v: &Value| fio_geometry::py::py_float(v);
         let scale = match props.get("scale") {
             None => [1.0; 3],
-            Some(v @ (Value::Int(_) | Value::Float(_))) => [f(v).unwrap_or(1.0); 3],
+            Some(v @ (Value::Int(_) | Value::Float(_) | Value::Bool(_))) => [f(v).unwrap_or(1.0); 3],
             Some(v) => v
                 .as_array()
                 .filter(|a| a.len() >= 3)

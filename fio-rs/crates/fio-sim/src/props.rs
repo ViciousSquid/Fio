@@ -38,7 +38,9 @@ use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
+use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
+use fio_physics::mesh_columns::MeshColumns;
 use crate::writes::WriteLog;
 
 /// `_float(value, default)`.
@@ -77,6 +79,7 @@ pub fn body_of(
     props: &Map,
     assets: &mut Assets,
     bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
 ) -> Option<BodyDesc> {
     let model_path = props.get("model_path").filter(|v| v.truthy())?;
     let model_path = fio_logic::pystr::py_str(model_path);
@@ -104,12 +107,8 @@ pub fn body_of(
             ])
         })
         .filter(|s| s.iter().any(|v| *v != 0.0));
-    let shape = props
-        .get("collision_shape")
-        .map(fio_logic::pystr::py_str)
-        .unwrap_or_default()
-        .to_lowercase();
-    let mut meshed = false;
+    let shape = Shape::of(props);
+    let mut mesh = None;
     let (local_centre, local_half) = if let Some(size) = collision_size {
         ([0.0; 3], size.map(|v| v.abs() * 0.5))
     } else {
@@ -122,7 +121,15 @@ pub fn body_of(
             return None;
         }
         let found = bounds.get(assets, &model_path);
-        meshed = found.is_some() && matches!(shape.as_str(), "mesh" | "simple");
+        // Mesh / Simplified: the placed triangles (`_placed_mesh`), met as
+        // the body's model while it stands (`register_body`'s `_mesh`). Not
+        // read while the bounds are only being collected (no file is).
+        if found.is_some() {
+            mesh = collision
+                .placed(assets, &model_path, shape, pos, props)
+                .and_then(|placed| MeshColumns::prepare(placed.corners.iter()))
+                .map(std::sync::Arc::new);
+        }
         body_local_box(found.as_ref(), scale)
     };
     let mass = rules::MIN_MASS.max(float_or(props.get("mass"), rules::STANDARD_MASS));
@@ -155,7 +162,7 @@ pub fn body_of(
         inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
         // `_pack` reads it afresh for a new row.
         tier: tier_of(props),
-        meshed,
+        mesh,
     })
 }
 
@@ -176,6 +183,8 @@ pub struct PropPhysics {
     pub stowed: Vec<Handle>,
     /// The models' bounds read so far (bodies added later read theirs).
     bounds: ModelBounds,
+    /// The models' collision meshes read so far (Mesh bodies' models).
+    collision: ModelCollision,
     /// The thing journal's cursor `_refresh_flags` drains.
     cursor: Option<Cursor>,
     /// Scratch.
@@ -205,7 +214,7 @@ impl PropPhysics {
         let mut bounds = ModelBounds::collecting();
         for r in 0..world.things.len() {
             let t = &world.things;
-            body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut bounds);
+            body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut bounds, &mut p.collision);
         }
         bounds.read_asked(assets);
         for r in 0..world.things.len() {
@@ -216,6 +225,7 @@ impl PropPhysics {
                 &t.props[r],
                 assets,
                 &mut bounds,
+                &mut p.collision,
             ) {
                 p.soma.register(&desc);
                 p.things.push(t.handle(r));
@@ -512,7 +522,7 @@ impl PropPhysics {
     ) -> Option<usize> {
         let r = world.things.row(h)?;
         let t = &world.things;
-        let desc = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds)?;
+        let desc = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision)?;
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
         self.things.push(h);
@@ -536,7 +546,7 @@ impl PropPhysics {
         for &h in hs {
             let Some(r) = world.things.row(h) else { continue };
             let t = &world.things;
-            if let Some(d) = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds) {
+            if let Some(d) = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision) {
                 descs.push(d);
                 self.things.push(h);
                 self.written.push((None, None));

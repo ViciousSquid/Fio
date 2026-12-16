@@ -50,8 +50,8 @@
 //! (an impact listener before any rest), so one that changed the bodies
 //! would be seen there; none of the ported listeners does.
 //!
-//! Not ported: `_standing_meshes` (Mesh bodies meet others as their box:
-//! `rigid::bodies::Bodies::meshes` is always `None`), `_publish` (the
+//! `_standing_meshes` is [`Soma::stand_meshes`] (`soma.rs`). Not ported:
+//! `_publish` (the
 //! player's colliders: the glue's), the NumPy path of `_sync` (from
 //! `SYNC_VECTOR_FROM` = 56 rows, in `soma.rs`).
 
