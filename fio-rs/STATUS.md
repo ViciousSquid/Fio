@@ -1677,3 +1677,20 @@ and `combat.rs` / `monsters.rs` where Python calls it.
   `Explosions::scorches`; `shake.wobble(now)` each frame (it also prunes
   spent shakes); `Explosions::sounds` is a queue of plays and stops to
   drain.
+
+## Cardboard boxes are brushes (owner request, 2026-12-16)
+
+"Cardboard boxes should be a Fio staple": they are brushes, not models (owner
+decision), textured from four original textures in `assets/textures/`,
+`Cardboard` (plain board, a box's bottom), `Cardboard_Side` (the "this way
+up" arrows and a barcode), `Cardboard_End` (packing tape down the middle) and
+`Cardboard_Top` (two flaps at a seam, taped along it), each with its normal
+map (height in alpha), material map and a hand-made `.mat.json` (no
+`generated` block, so `tools/make_material_maps.py` leaves them alone;
+`parallax` 0.6 for the Advanced renderer's relief). Made procedurally from
+fixed seeds by `fio-rs/tools/make_cardboard_textures.py`; each is fitted to its
+face (the default UV mode), so any box size works, arrows up. No lettering:
+two of a box's walls show the texture mirrored. Demo:
+`fio-rs/diff/demo/cardboard_demo.json` (`make_cardboard_demo.py`), nine
+box brushes, `is_physics` with `physics_collision: aabb`. Note: a
+PlayerStart's `angle` 90 faces -z.

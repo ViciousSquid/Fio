@@ -1,0 +1,429 @@
+{
+ "brushes": [
+  {
+   "id": "8f79ca1d-cce6-5122-9c1d-4cfa54e2432f",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png",
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png"
+   }
+  },
+  {
+   "id": "5e67871c-76af-5c3d-b94a-d3bc7907fed5",
+   "name": "back",
+   "pos": [
+    0.0,
+    256.0,
+    -400.0
+   ],
+   "size": [
+    1600.0,
+    512.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Tile_03-512x512.png",
+    "west": "Tile_03-512x512.png",
+    "top": "Tile_03-512x512.png",
+    "down": "Tile_03-512x512.png",
+    "north": "Tile_03-512x512.png",
+    "south": "Tile_03-512x512.png"
+   }
+  },
+  {
+   "id": "b0c5317f-6f96-54ae-bb75-b5933e03ecca",
+   "name": "side",
+   "pos": [
+    -500.0,
+    256.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    512.0,
+    800.0
+   ],
+   "textures": {
+    "east": "Tile_03-512x512.png",
+    "west": "Tile_03-512x512.png",
+    "top": "Tile_03-512x512.png",
+    "down": "Tile_03-512x512.png",
+    "north": "Tile_03-512x512.png",
+    "south": "Tile_03-512x512.png"
+   }
+  },
+  {
+   "id": "d48a1283-143d-5bdb-915f-f6930727311b",
+   "name": "stack_a",
+   "pos": [
+    -200,
+    32.0,
+    -300
+   ],
+   "size": [
+    96,
+    64,
+    72
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "091beee2-a9d0-5206-9203-b8cba9282ac3",
+   "name": "stack_b",
+   "pos": [
+    -100,
+    32.0,
+    -300
+   ],
+   "size": [
+    96,
+    64,
+    72
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "937cf196-1c99-5d88-94c0-3f2d6cb51850",
+   "name": "stack_c",
+   "pos": [
+    -150,
+    96.0,
+    -300
+   ],
+   "size": [
+    96,
+    64,
+    72
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "fc2ca6b1-8466-5f68-8c7e-d8961b8414bd",
+   "name": "stack_d",
+   "pos": [
+    -150,
+    152.0,
+    -296
+   ],
+   "size": [
+    64,
+    48,
+    48
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "36746c18-3ac7-5de4-af73-5ee45d071ebf",
+   "name": "pile_a",
+   "pos": [
+    120,
+    24.0,
+    -260
+   ],
+   "size": [
+    64,
+    48,
+    56
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "de53ba8a-1b6b-5385-9a60-35d7f25fa6ac",
+   "name": "pile_b",
+   "pos": [
+    196,
+    20.0,
+    -250
+   ],
+   "size": [
+    48,
+    40,
+    40
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "b8a728c4-55cd-598a-a600-89e5a0196a5c",
+   "name": "pile_c",
+   "pos": [
+    150,
+    68.0,
+    -262
+   ],
+   "size": [
+    48,
+    40,
+    40
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "ebf1ec72-08ac-52ab-810e-16f45ab7009f",
+   "name": "long",
+   "pos": [
+    40,
+    20.0,
+    -60
+   ],
+   "size": [
+    128,
+    40,
+    48
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "id": "1c888b7f-c2cd-593a-9348-c38456b1a92f",
+   "name": "cube",
+   "pos": [
+    -60,
+    24.0,
+    40
+   ],
+   "size": [
+    48,
+    48,
+    48
+   ],
+   "textures": {
+    "east": "Cardboard_End.png",
+    "west": "Cardboard_End.png",
+    "north": "Cardboard_Side.png",
+    "south": "Cardboard_Side.png",
+    "top": "Cardboard_Top.png",
+    "down": "Cardboard.png"
+   },
+   "is_physics": true,
+   "physics_density": 0.15,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.7,
+   "physics_bounciness": 0.05,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    110.0
+   ],
+   "properties": {
+    "name": "spawn",
+    "id": "2888a668-ed64-5248-9e54-81218e6f03aa",
+    "type": "playerstart",
+    "angle": 90.0,
+    "primary": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    150.0,
+    420.0,
+    150.0
+   ],
+   "properties": {
+    "name": "lamp",
+    "id": "1508c8bc-82ac-5cf7-889c-a8044b93b2ad",
+    "type": "light",
+    "intensity": 1.6,
+    "radius": 1500.0,
+    "colour": [
+     255,
+     244,
+     228
+    ],
+    "state": "on"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -350.0,
+    220.0,
+    250.0
+   ],
+   "properties": {
+    "name": "fill",
+    "id": "097877b8-86fb-5325-aa4a-c85de4c73bd1",
+    "type": "light",
+    "intensity": 0.7,
+    "radius": 1100.0,
+    "colour": [
+     220,
+     230,
+     255
+    ],
+    "state": "on"
+   },
+   "io_connections": []
+  }
+ ]
+}
