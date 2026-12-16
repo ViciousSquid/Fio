@@ -12,7 +12,12 @@
 //!    ([`ScenePass::prepare`]: shadow maps, portal views);
 //! 4. calls [`ScenePass::draw`] at each [`Stage`] of the view's pass, in
 //!    Python's draw order (`renderer/forward/renderer.py::render_scene`;
-//!    Advanced's is the same outline), passes of one stage in list order.
+//!    Advanced's is the same outline), passes of one stage in list order;
+//! 5. for a pass that reads the depth buffer ([`ScenePass::reads_depth`]:
+//!    volumetric fog), ends the view's pass after that stage, lets it work
+//!    with the depth readable ([`ScenePass::resolve`]) and resumes the
+//!    view's pass with colour and depth loaded. While no pass asks, the
+//!    view is one render pass and its depth is never stored or sampled.
 //!
 //! Both renderers draw through the same passes: a pass draws Classic into
 //! the scene target and Advanced into the HDR target (`View::hd`), building
@@ -29,9 +34,11 @@ mod glass;
 mod sky;
 mod sprites;
 mod water;
+mod volumetric_fog;
 
-/// Where in the 3D view's pass a pass draws, in draw order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Where in the 3D view's pass a pass draws, in draw order (the order of
+/// the variants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Stage {
     /// After the world's opaque surfaces: terrain, glow brushes, models.
     Opaque,
@@ -125,23 +132,31 @@ pub struct Copies {
 }
 
 /// One view a pass draws into.
-#[allow(dead_code)] // `cam`, `size`, `groups`: for the offscreen passes (shadows, portals).
+#[allow(dead_code)] // `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
     /// Advanced (the HDR target) or Classic (the scene target).
     pub hd: bool,
     pub cam: &'a Camera,
     /// The target's size in pixels.
     pub size: [u32; 2],
+    /// The projection's far plane (the view distance).
+    pub far: f32,
     /// The view's bind groups 0..2 (as [`Build::groups`]).
     pub groups: [&'a wgpu::BindGroup; 3],
-    /// The far plane of the view's projection.
-    pub far: f32,
     /// The copies ([`Copies`]) of this view, when a pass asked for one
     /// (both are made then), and an id that changes when they are made
     /// again (a bind group holding them is made again then).
     pub depth_copy: Option<&'a wgpu::TextureView>,
     pub colour_copy: Option<&'a wgpu::TextureView>,
     pub copies_id: u64,
+    /// For a pass's own per-view targets and uniforms (made and written
+    /// in `prepare`).
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    /// The view's depth buffer and an id that changes whenever it is made
+    /// again, while some pass reads it ([`ScenePass::reads_depth`]);
+    /// sampleable as `texture_depth_2d`.
+    pub depth: Option<(&'a wgpu::TextureView, u64)>,
 }
 
 /// One feature of the 3D view.
@@ -186,6 +201,23 @@ pub trait ScenePass: Send {
     /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
+
+    /// The stage after which this pass reads the depth buffer, this frame
+    /// (`None`, the default: never). The renderer then splits the view's
+    /// pass there (the earliest stage any pass names) and calls
+    /// [`ScenePass::resolve`]; `View::depth` is set for `prepare` too.
+    fn reads_depth(&self) -> Option<Stage> {
+        None
+    }
+
+    /// Work outside the view's pass, between the stage [`reads_depth`]
+    /// names and the next, with the depth written so far readable
+    /// (`view.depth`); `colour` is the view's target (Advanced's HDR one,
+    /// before tone mapping). Its own render passes, so it may draw over
+    /// `colour`.
+    ///
+    /// [`reads_depth`]: ScenePass::reads_depth
+    fn resolve(&self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>, _colour: &wgpu::TextureView) {}
 }
 
 /// The map's sky panorama as the sky pass holds it, for the passes that
@@ -210,5 +242,6 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(sky::Sky::new(b, sky.clone())),
         Box::new(water::Water::new(b, sky)),
         Box::new(glass::Glass::new(b)),
+        Box::new(volumetric_fog::VolumetricFog::new(b)),
     ]
 }

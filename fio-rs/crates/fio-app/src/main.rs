@@ -22,8 +22,11 @@
 //! texture LOD bias, this run only), `--hd-preset key=value,...` (Advanced's
 //! effects for this run, as `hd_graphics.HD_HIGH`'s keys:
 //! `bloom=0,reflections=0`), `--bench N [--bench-size WxH]` (time N
-//! offscreen 3D frames), `--cam x,y,z,yaw,pitch` (the 3D camera at open,
-//! degrees).
+//! offscreen 3D frames), `--console LINE` (a console command before the
+//! first frame; repeatable, e.g. `--console "r_fogvolumetric 1"`),
+//! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
+//! the player's place and look), `--cam x,y,z,yaw,pitch` (the editor's 3D
+//! camera only).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -188,6 +191,8 @@ pub(crate) struct App {
     targets: fio_app::props::Targets,
     /// Editor commands applied so far (what the targets index keys on).
     edits_applied: u64,
+    /// The clock volumetric fog's density field steps on (from the start).
+    fog_clock: Instant,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -510,6 +515,19 @@ impl App {
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene.sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        // Volumetric fog's density field, while it is on: a new step
+        // `STEP_HZ` times a second (a scripted run's clock is its frames,
+        // one tick each), nothing between steps; off, it is dropped.
+        if self.ui.view_distance.volumetric {
+            let clock = match self.opts.max_frames {
+                Some(_) => self.frames as f64 * TICK_DT,
+                None => self.fog_clock.elapsed().as_secs_f64(),
+            };
+            let field = self.scene.volumetric.get_or_insert_with(|| fio_app::fog_field::FogField::new(Default::default()));
+            field.advance(clock, eye, self.scene.bounds);
+        } else {
+            self.scene.volumetric = None;
+        }
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
@@ -742,11 +760,25 @@ impl App {
                 .is_some_and(|v| v.repaint_delay.is_zero());
         if again {
             window.request_redraw();
+        } else if self.ui.view_distance.volumetric && self.ui.scene_visible {
+            // The fog drifts: wake for its next step (`new_events`), not
+            // every display refresh.
+            let next = 1.0 / fio_app::fog_field::STEP_HZ;
+            el.set_control_flow(ControlFlow::WaitUntil(now + std::time::Duration::from_secs_f64(next)));
         }
     }
 }
 
 impl ApplicationHandler for App {
+    /// The wake `redraw` asked for (volumetric fog's next step): draw, then
+    /// wait for events again.
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: winit::event::StartCause) {
+        if let winit::event::StartCause::ResumeTimeReached { .. } = cause {
+            el.set_control_flow(ControlFlow::Wait);
+            self.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -1094,6 +1126,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
+        fog_clock: Instant::now(),
     }
 }
 
@@ -1116,6 +1149,8 @@ fn main() {
     let mut suite_frames = 300u32;
     let mut audit_seconds: Option<f64> = None;
     let mut audit_out: Option<PathBuf> = None;
+    let mut console_lines: Vec<String> = Vec::new();
+    let mut camera: Option<Vec<f32>> = None;
     let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
     let mut map = root
@@ -1178,6 +1213,13 @@ fn main() {
                 )
             }
             "--audit-json" => audit_out = Some(PathBuf::from(args.next().expect("--audit-json needs a path"))),
+            "--console" => console_lines.push(args.next().expect("--console needs a command line")),
+            "--camera" => {
+                let v = args.next().expect("--camera needs x,y,z,yaw,pitch");
+                let n: Vec<f32> = v.split(',').map(|x| x.trim().parse().expect("--camera: a number")).collect();
+                assert!(n.len() == 5, "--camera needs x,y,z,yaw,pitch (degrees)");
+                camera = Some(n);
+            }
             "--walk" => walk = true,
             "--play" => play = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
@@ -1252,10 +1294,10 @@ fn main() {
         }
     }
     let (mut cam, fly_speed) = start_camera(&ed, &scene);
-    if let Some([x, y, z, yaw, pitch]) = cam_at {
-        cam.pos = [x, y, z];
-        cam.yaw = yaw.to_radians();
-        cam.pitch = pitch.to_radians();
+    if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
+        cam.pos = [n[0], n[1], n[2]];
+        cam.yaw = n[3].to_radians();
+        cam.pitch = n[4].to_radians();
     }
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
@@ -1342,10 +1384,20 @@ fn main() {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
+        fog_clock: Instant::now(),
     };
     app.load_view_filters();
+    for line in &console_lines {
+        app.console_command(line, false);
+    }
     if play {
         app.toggle_play();
+        // `--camera` in Play: the player there, looking that way.
+        if let (Some(n), Some(s)) = (&camera, app.session.as_mut()) {
+            s.player.pos = fio_math::Vec3::new(n[0], n[1], n[2]);
+            s.player.angle = std::f64::consts::FRAC_PI_2 - f64::from(n[3]).to_radians();
+            s.player.pitch = f64::from(n[4]).to_radians();
+        }
         if let Some(s) = &app.session {
             report(s, "spawn");
         }

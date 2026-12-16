@@ -116,6 +116,7 @@ impl App {
             "r_fogdensity" | "fogdensity" => self.cmd_fog_density(a),
             "r_fogcolor" | "r_fogcolour" | "fogcolor" | "fogcolour" | "r_clearcolor" => self.cmd_fog_color(a),
             "r_ambient" | "ambient" => self.cmd_ambient(a),
+            "r_fogvolumetric" | "fogvolumetric" => self.cmd_fog_volumetric(a),
             "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
             "monster_revive" => self.cmd_monster_revive(a),
             "monster_revive_all" => self.cmd_monster_revive_all(),

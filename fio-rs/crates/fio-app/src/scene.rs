@@ -369,6 +369,10 @@ pub struct Scene {
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
     pub models: Option<crate::models::Models>,
+    /// Volumetric fog's density field while `r_fogvolumetric` is on
+    /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
+    /// it; the renderer's fog pass uploads it when its version moves.
+    pub volumetric: Option<crate::fog_field::FogField>,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -461,6 +465,7 @@ impl Scene {
             entities: Default::default(),
             sprites: Default::default(),
             models: None,
+            volumetric: None,
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,

@@ -1550,6 +1550,43 @@ commands (`editor/console_commands.py`), slice 1.
   Advanced sky's lighting (panorama ambient, skylight, env reflections),
   translucent trigger and clip brushes.
 
+## Volumetric fog (`fio-app/src/fog_field.rs`, `passes/volumetric_fog.rs`) — 2026-12-16
+
+* Rust Fio's own (Python has fog brushes only): `r_fogvolumetric [on|off]`
+  and the bottom bar's Fog box (Distance / Volumetric checks), off by
+  default and for the session, like the distance fog. Off, the scene holds
+  no field and the pass no texture; the 3D view is pixel-identical to the
+  previous build (Fog_Test editor Classic, _SHOWCASE Play Classic and
+  Advanced: only the bottom bar's new box differs).
+* The field: 64x32x64 bytes over the map's bounds (a 4096x2048x4096 window
+  following the eye on larger maps, snapped to cells, faded at inner
+  faces), height falloff x two octaves of seeded value noise drifting on
+  the wind, made on the worker pool at 20 Hz (`STEP_HZ`); `version` moves
+  per step and the pass re-uploads the `R8Unorm` 3D texture only then; the
+  pass's `key()` is that version, so the view redraws at 20 Hz, not per
+  display frame.
+* The pass: `ScenePass::reads_depth` splits the view's render pass after
+  the decals (depth stored and sampleable only while a pass asks), a
+  half-resolution march (48 steps from an interleaved-gradient jitter,
+  `alpha = 1 - exp(-sigma_t rho ds)`, front to back, early out at T < 0.01,
+  stopped at the depth buffer's world distance), then a depth-aware 2x
+  upsample blending `colour * T + light` into the scene target (Classic) or
+  the HDR target before tone mapping (Advanced). Light: fog colour +
+  ambient, plus each point light of the sample's light-grid cell with the
+  surfaces' fall-off and a Henyey-Greenstein phase (g 0.55). Classic,
+  having no tone curve, rolls the in-scattered light off above 0.6
+  (smoothly to 1) so a lamp in thick fog never clips to a flat disc.
+* The field's step is separable: per axis, each octave's lattice index and
+  smoothed weight are made once per column/row/slice and the lattice
+  values once per corner, so a cell is two trilinear blends of table
+  values; bit-identical to `density()` at every cell centre (test
+  `the_fast_field_is_density_at_every_cell_centre`), 2.2x faster than
+  evaluating `density()` per cell.
+* Cost, measured on a 4-core container at load average ~50 (other lanes'
+  builds), so absolute numbers are inflated: field step 13 ms on one
+  thread (was 29 ms); GPU via llvmpipe (a CPU rasteriser), 1280x720,
+  _SHOWCASE, median frame: Classic 302 -> 2092 ms, Advanced 516 -> 2614 ms.
+
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
 * Publishes `Frame::brush_count` and `brush_bounds` / `brush_rot` / `brush_hidden` (`RenderTable.bounds/rot/hidden[:count]`) from the live `World` plus a `fio_physics::MoverRuntime`; incremental (per-row `(handle, revision)` keys + the runtime generation; unchanged frames write and allocate nothing). `cargo run -p fio-diff --example brush_rows -- MAP [TICKS]` prints the rows.

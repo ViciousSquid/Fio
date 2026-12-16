@@ -14,6 +14,7 @@ pub mod cull;
 pub mod effects;
 pub mod docks;
 pub mod filters;
+pub mod fog_field;
 pub mod brush_groups;
 pub mod hd;
 pub mod hd_material;

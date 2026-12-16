@@ -6,6 +6,8 @@
 //! The view distance and fog live in `UiState::view_distance`
 //! (`fio_app::view_distance`); a change is copied to the renderer once,
 //! when it is made, and the 3D view redraws because its uniform changed.
+//! Volumetric fog (`r_fogvolumetric`, Rust Fio's own) is read by the
+//! frame instead: while it is on, the scene holds its density field.
 
 use crate::App;
 use fio_app::view_distance::{parse_color, parse_switch, ViewDistance};
@@ -67,6 +69,17 @@ impl App {
             let far = self.vd().far_plane();
             self.log("Warning", format!("With fog off, geometry will pop at the far plane ({far:.0} units)."));
         }
+    }
+
+    /// `r_fogvolumetric [on|off]` (Rust Fio's own; anything else toggles,
+    /// as `r_distancefog`): volumetric fog over the distance fog.
+    pub(crate) fn cmd_fog_volumetric(&mut self, a: &str) {
+        let wanted = if a.trim().is_empty() { None } else { parse_switch(a) };
+        let vd = &mut self.ui.view_distance;
+        vd.volumetric = wanted.unwrap_or(!vd.volumetric);
+        self.refresh_view();
+        let on = self.vd().volumetric;
+        self.log("Info", format!("Volumetric fog: {}", if on { "ON" } else { "OFF" }));
     }
 
     /// `_warn_if_clamped(vd, requested)`.

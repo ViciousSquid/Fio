@@ -808,6 +808,9 @@ struct Target {
     size: [u32; 2],
     view: wgpu::TextureView,
     depth: Option<wgpu::TextureView>,
+    /// The depth buffer's id (new with every depth buffer), for the passes
+    /// that sample it (`ScenePass::reads_depth`).
+    depth_id: u64,
     id: egui::TextureId,
     /// What the target holds (a hash of camera, size and scene generation).
     drawn: Option<u64>,
@@ -1000,6 +1003,8 @@ pub struct Gfx {
     pub hide_nodraw: bool,
     /// Play: editor-only entity markers are dropped (`FACE_EDITOR_MARKER`).
     pub playing: bool,
+    /// The last depth buffer's id (`Target::depth_id`).
+    depth_ids: u64,
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
@@ -1818,6 +1823,7 @@ impl Gfx {
             fog: Default::default(),
             hide_nodraw: false,
             playing: false,
+            depth_ids: 0,
             uploaded_last: 0,
             views_drawn_last: 0,
             adapter_info: adapter.get_info(),
@@ -2019,6 +2025,7 @@ impl Gfx {
         } else {
             wgpu::FilterMode::Nearest
         };
+        self.depth_ids += 1;
         let id = match &self.targets[slot] {
             Some(t) => {
                 self.egui
@@ -2033,6 +2040,7 @@ impl Gfx {
             size: [w, h],
             view,
             depth,
+            depth_id: self.depth_ids,
             id,
             drawn: None,
             hd: None,
@@ -2307,6 +2315,13 @@ impl Gfx {
                     t.hd = Some(self.post.target(&self.device, t.size, depth));
                 }
             }
+            // A scene pass that reads the depth buffer (volumetric fog):
+            // after the stage it names, the view's pass is ended, the depth
+            // kept, and the pass's `resolve` runs on it.
+            let depth_reader = match job {
+                ViewJob::D3(_) => self.passes.iter().filter_map(|p| p.reads_depth()).min(),
+                ViewJob::D2 { .. } => None,
+            };
             // What the scene passes read back as they draw: the view's pass
             // is split for it, after the sky (depth) and the effects (frame).
             let copies = match job {
@@ -2349,6 +2364,9 @@ impl Gfx {
                         depth_copy: None,
                         colour_copy: None,
                         copies_id: 0,
+                        device: &self.device,
+                        queue: &self.queue,
+                        depth: None,
                     };
                     self.shadows.prepare(enc, &view);
                 }
@@ -2362,12 +2380,15 @@ impl Gfx {
                 let view = crate::passes::View {
                     hd,
                     cam,
-                    size,
-                    groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                    size: t.size,
                     far: self.fog.far,
+                    groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                     depth_copy: fx.map(|f| &f.depth),
                     colour_copy: fx.map(|f| if hd { f.colour_hd.as_ref().unwrap_or(&f.colour) } else { &f.colour }),
                     copies_id: fx.map_or(0, |f| f.id),
+                    device: &self.device,
+                    queue: &self.queue,
+                    depth: t.depth.as_ref().filter(|_| depth_reader.is_some()).map(|d| (d, t.depth_id)),
                 };
                 for p in &mut self.passes {
                     fio_prof::scope!(p.name());
@@ -2392,7 +2413,7 @@ impl Gfx {
             let t = self.targets[slot].as_ref().expect("target");
             let colour_view = &t.view;
             // Kept when the pass is broken for a copy, else let go.
-            let keep_depth = split || !reads.is_empty();
+            let keep_depth = split || !reads.is_empty() || depth_reader.is_some();
             let mut pass = begin_view(enc, colour_view, t.depth.as_ref(), Some(clear), keep_depth);
             pass.set_bind_group(0, &self.binds[slot], &[]);
             match job {
@@ -2404,11 +2425,14 @@ impl Gfx {
                         hd,
                         cam,
                         size: t.size,
-                        groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                         far: self.fog.far,
+                        groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                         depth_copy: fx.map(|f| &f.depth),
                         colour_copy,
                         copies_id: fx.map_or(0, |f| f.id),
+                        device: &self.device,
+                        queue: &self.queue,
+                        depth: t.depth.as_ref().filter(|_| depth_reader.is_some()).map(|d| (d, t.depth_id)),
                     };
                     let passes = &self.passes;
 
@@ -2470,6 +2494,20 @@ impl Gfx {
                             pass.set_bind_group(2, &self.light_bind, &[]);
                         }
                         stage(&mut pass, st);
+                        // The passes that read the depth work outside the
+                        // view's pass; then it goes on, colour and depth
+                        // loaded.
+                        if depth_reader.is_some() && passes.iter().any(|p| p.reads_depth() == Some(st)) {
+                            drop(pass);
+                            for p in passes.iter().filter(|p| p.reads_depth() == Some(st)) {
+                                fio_prof::scope!(p.name());
+                                p.resolve(enc, &view, colour_view);
+                            }
+                            pass = begin_view(enc, colour_view, t.depth.as_ref(), None, true);
+                            pass.set_bind_group(0, &self.binds[slot], &[]);
+                            pass.set_bind_group(1, &self.textures.bind, &[]);
+                            pass.set_bind_group(2, &self.light_bind, &[]);
+                        }
                     }
                     // Classic's grade of the sky cycle's moment, after the
                     // scene (`_draw_classic_tint`, Forward only); nothing is
@@ -2541,6 +2579,7 @@ impl Gfx {
             indoor: fio_app::hd::indoor_ground(self.fog.ambient.map(f64::from)),
         };
         self.post.begin(&self.queue, enc, &frame);
+        let depth_reader = self.passes.iter().filter_map(|p| p.reads_depth()).min();
         let split = copies.depth || copies.colour;
         let fx = t.fx.as_ref().filter(|_| split);
         let colour_copy = fx.map(|f| f.colour_hd.as_ref().unwrap_or(&f.colour));
@@ -2553,6 +2592,9 @@ impl Gfx {
             depth_copy: fx.map(|f| &f.depth),
             colour_copy,
             copies_id: fx.map_or(0, |f| f.id),
+            device: &self.device,
+            queue: &self.queue,
+            depth: depth_reader.map(|_| (depth, t.depth_id)),
         };
         fn attach(v: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
             Some(wgpu::RenderPassColorAttachment {
@@ -2616,7 +2658,7 @@ impl Gfx {
         {
             let target = if resolved { &x.resolved } else { &x.hdr };
             // Kept when the pass is broken for a copy, else let go.
-            let keep = split || !reads.is_empty();
+            let keep = split || !reads.is_empty() || depth_reader.is_some();
             let mut pass = begin_view(enc, target, Some(depth), None, keep);
             groups(&mut pass);
             // As the Classic view: the opaque depth copied before the
@@ -2643,6 +2685,17 @@ impl Gfx {
                     groups(&mut pass);
                 }
                 stage(&mut pass, st);
+                // The passes that read the depth (volumetric fog, before
+                // tone mapping) work outside the view's pass.
+                if depth_reader.is_some() && passes.iter().any(|p| p.reads_depth() == Some(st)) {
+                    drop(pass);
+                    for p in passes.iter().filter(|p| p.reads_depth() == Some(st)) {
+                        fio_prof::scope!(p.name());
+                        p.resolve(enc, &view, target);
+                    }
+                    pass = begin_view(enc, target, Some(depth), None, true);
+                    groups(&mut pass);
+                }
             }
             // The GUI screens over the scene (`_draw_gui_surfaces`).
             self.gui.draw(&mut pass, true, &self.textures.bind, &self.light_bind);

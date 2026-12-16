@@ -184,6 +184,13 @@ const GRID_MINOR: [f32; 4] = hex(0x29, 0x31, 0x3e);
 const GRID_MAJOR: [f32; 4] = hex(0x3a, 0x44, 0x55);
 const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
 
+/// The Fog box's tooltip.
+const FOG_TIP: &str = "The 3D view's fog, for this session (also the console's \
+r_distancefog and r_fogvolumetric).\n\
+Distance fog hides the far plane. Volumetric fog drifts through the level \
+near the floor and glows around the lamps; it is off by default and costs \
+nothing while off.";
+
 /// The Renderer box's tooltip (`editor/ui.py`).
 const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
 original renderer; Advanced is physically based (sun, sky, HDR);\n\
@@ -511,6 +518,39 @@ impl App {
             };
             combo(ui, "Display:", "bar-display", "Textured");
             combo(ui, "Cam:", "bar-cam", "First Person");
+            // The fog: the console's `r_distancefog` and `r_fogvolumetric`,
+            // for this session (neither is saved, as Python's view fog).
+            ui.label("Fog:");
+            let vd = &self.ui.view_distance;
+            let (mut distance, mut volumetric) = (vd.fog_enabled, vd.volumetric);
+            let shown = match (distance, volumetric) {
+                (true, true) => "Distance + Volumetric",
+                (true, false) => "Distance",
+                (false, true) => "Volumetric",
+                (false, false) => "Off",
+            };
+            egui::ComboBox::from_id_salt("bar-fog")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for (on, label, id) in [
+                        (&mut distance, "Distance fog", "bar-fog-distance"),
+                        (&mut volumetric, "Volumetric fog", "bar-fog-volumetric"),
+                    ] {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(190.0, 28.0), egui::Sense::hover());
+                        crate::qt::check(ui, r, egui::Id::NULL.with(egui::IdSalt::new(id)), on, label);
+                    }
+                })
+                .response
+                .on_hover_text(FOG_TIP);
+            if distance != self.ui.view_distance.fog_enabled {
+                self.cmd_distance_fog(if distance { "on" } else { "off" });
+                self.ui.status = format!("Distance fog: {}", if distance { "ON" } else { "OFF" });
+            }
+            if volumetric != self.ui.view_distance.volumetric {
+                self.cmd_fog_volumetric(if volumetric { "on" } else { "off" });
+                self.ui.status = format!("Volumetric fog: {}", if volumetric { "ON" } else { "OFF" });
+            }
+            ui.add_space(8.0);
             // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
             // renderer` and switched at once.
             ui.label("Renderer:");
