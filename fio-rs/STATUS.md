@@ -9,6 +9,17 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Asset browser (2026-12-16):** the Asset Browser dock (bottom, under the 3D
+view) with Textures, Models, Maps and Audio tabs, folder tree and `.fiopak`
+packs, background thumbnails (the Python model rasteriser ported), FACE / FIT /
+Tint / DECAL, middle-click face pick and apply (undoable), Models `+` (Prop as
+`add_model_to_scene`), map opening, and audio preview wired to `GameAudio`'s
+`AudioView` preview. Tests: `cargo test -p fio-app --test asset_browser` (5,
+against `diff/fixtures/asset_browser/`). Gaps in PARITY.md's row (GLB
+thumbnails, Surface Inspector, Decal tool). Also: the sprites shader declared
+`PI` twice after the lane merges and the app panicked at start; the second
+one is gone.
+
 **Monsters meet Soma bodies (2026-12-15):** `fio-sim::monster_physics`
 (`engine/monster_physics.py`) runs after each Soma step when the map has
 monsters: impact damage, crushing, shoves, shared momentum, pushes and the
