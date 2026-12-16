@@ -15,6 +15,7 @@ pub mod entity_rows;
 pub mod effect_render;
 pub mod entity_table;
 pub mod gameplay;
+pub mod groups;
 pub mod hd_sky;
 pub mod hud;
 pub mod gui;

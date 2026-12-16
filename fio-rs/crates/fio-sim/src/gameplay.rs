@@ -135,6 +135,21 @@ impl Gameplay {
         movers::tick_movers(&mut cx, TICK_DT);
         movers::tick_doors(&mut cx, TICK_DT);
         door_sounds(&mut host.state);
+        // Movers and doors are where this tick put them: carry what is
+        // grouped with them (`groups.update()`).
+        if !host.state.groups.is_empty() {
+            let ground = match host.player.ground_object {
+                Some(fio_physics::Ground::Brush(h)) => Some(h),
+                _ => None,
+            };
+            let GameState { groups, movers, .. } = &mut *host.state;
+            let player = &mut *host.player;
+            groups.update(movers, host.world, host.writes, ground, |d| {
+                player.pos.x += d[0] as f32;
+                player.pos.y += d[1] as f32;
+                player.pos.z += d[2] as f32;
+            });
+        }
     }
 
     /// `io_manager.update`, `update_logic_timers`, `update_light_fades`.

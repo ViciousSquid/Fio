@@ -65,6 +65,8 @@ pub struct LevelChange {
 pub struct GameState {
     /// Movers and doors (`logic.mover_runtime`).
     pub movers: MoverTable,
+    /// Brush groups: what each mover or door carries (`mover_runtime.groups`).
+    pub groups: crate::groups::Groups,
     /// Use-key interaction and the HUD line (`logic.interaction_runtime`).
     pub interaction: Interaction,
     /// `player_runtime.collected_keys`.

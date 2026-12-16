@@ -368,6 +368,12 @@ impl PlaySession {
         }
         let start = pick_start(world)?;
         let solver = GeoCache::new();
+        // `_init_movers` -> `groups.attach()`: grouped brushes that do not
+        // move are entered as movers before anything reads the brushes
+        // (the physics brushes, the grid, the mover rows).
+        let mut write_log = WriteLog::default();
+        let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
+        write_log.flush(world);
         let mut grid = SpatialGrid::new();
         // `prepare_physics_brushes`: the brushes made prop_physics are
         // Soma's, out of the static world (crate::brush_bodies).
@@ -393,8 +399,8 @@ impl PlaySession {
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
-        let mut write_log = WriteLog::default();
-        let gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
+        let mut gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
+        gameplay.state.groups = groups;
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
