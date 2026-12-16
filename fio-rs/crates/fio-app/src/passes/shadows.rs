@@ -67,6 +67,10 @@ pub struct Shadows {
     pub bind_version: u64,
     /// Faces drawn by the last `prepare` (Debug, tests).
     pub faces_drawn_last: usize,
+    /// Advanced's sun map (sun_map.rs), drawn from the same pool.
+    pub sun: super::sun_map::SunMap,
+    /// The scene the sun's framing box is of.
+    sun_box_seen: Option<u64>,
 }
 
 /// The light group's shadow bindings (2: the slots and faces, 3: the
@@ -258,6 +262,8 @@ impl Shadows {
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
             bind_version: 0,
             faces_drawn_last: 0,
+            sun: super::sun_map::SunMap::new(device, queue),
+            sun_box_seen: None,
         }
     }
 
@@ -285,6 +291,12 @@ impl Shadows {
             self.default_size = size;
             self.version += 1;
         }
+    }
+
+    /// Advanced's sun (`_env_sun_shadows`): its map while shadows are on
+    /// and the sun has a strength (framed per view: `SunMap::update_frame`).
+    pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
+        self.sun.want = want.filter(|_| self.enabled).map(|w| super::sun_map::SunWant { size: w.size.clamp(512, 8192), ..w });
     }
 
     /// Write the block when it differs from what the buffer holds.
@@ -392,7 +404,21 @@ impl ScenePass for Shadows {
             }
             self.version += 1;
         }
-        if !self.enabled || self.lights.is_empty() {
+        let sun = self.sun.want.is_some();
+        if sun && self.sun_box_seen != Some(scene.generation) {
+            // The box the map frames: the casters that stand still, whole
+            // units (`_env_caster_box`).
+            self.sun_box_seen = Some(scene.generation);
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for c in scene.standing_shadow_casters() {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(c.lo[i] as f64);
+                    hi[i] = hi[i].max(c.hi[i] as f64);
+                }
+            }
+            self.sun.frame_box = (lo[0] <= hi[0]).then(|| (lo.map(f64::floor), hi.map(f64::ceil)));
+        }
+        if !self.enabled || (self.lights.is_empty() && !sun) {
             return;
         }
         let before = self.pool.version;
@@ -420,7 +446,7 @@ impl ScenePass for Shadows {
     }
 
     fn key(&self) -> u64 {
-        self.version
+        self.version ^ self.sun.version.rotate_left(32)
     }
 
     /// `render_shadow_maps`: pick the lights, give them slots, and draw the
@@ -428,6 +454,7 @@ impl ScenePass for Shadows {
     /// passes read.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         self.faces_drawn_last = 0;
+        self.sun.prepare(enc, &self.pool, &self.pool_buf);
         let mut block = initial_block();
         if !self.enabled {
             self.send_block(block);

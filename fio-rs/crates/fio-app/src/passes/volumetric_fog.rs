@@ -36,8 +36,9 @@
 //!   display units, its in-scattered light rolled off smoothly above 0.6 so
 //!   a hot halo never clips to a flat disc; Advanced in scene light (the lamps' decoded radiance,
 //!   as `fs_hd`), into the HDR target before tone mapping. Light volumes
-//!   (fill light for surfaces) and shadows are not in the fog yet; the
-//!   native renderer has no sun yet.
+//!   (fill light for surfaces) and lamp shadows are not in the fog yet.
+//!   Advanced's sun is, unbaked: its colour scattered by the same phase at
+//!   each step, as far as its shadow map (passes/sun_map.rs) lets it reach.
 //! * **Upsample.** A full-resolution pass blends the half-resolution
 //!   result over the view (`colour * T + light`), each pixel weighting its
 //!   four nearest march pixels by distance and by how close their depth is
@@ -559,6 +560,20 @@ fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     if (len > 1e-6) { c = clamp(dot(rd, m) / len, -1.0, 1.0); }
     return light * phase_hg(c, fv.lo.w * len);
 }
+// Advanced's sun, as much as reaches a point of fog (one compared tap of
+// the sun's shadow map, passes/sun_map.rs) scattered towards the eye.
+fn fog_sun(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+    if (u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
+    var seen = 1.0;
+    if (u.sun_params.w > 0.0) {
+        let clip = u.sun_m * vec4<f32>(p, 1.0);
+        let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
+        if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) {
+            seen = mix(1.0, textureSampleCompareLevel(sun_map, shadow_cmp, s.xy, s.z), u.sun_params.w);
+        }
+    }
+    return u.sun_col.rgb * seen * phase_hg(dot(rd, u.sun_dir.xyz), fv.lo.w);
+}
 fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
     let full = vec2<i32>(fv.px.xy);
     let src = min(vec2<i32>(pos.xy) * 2, full - 1);
@@ -597,7 +612,8 @@ fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
         let rho = textureSampleLevel(density, density_samp, uvw, 0.0).r;
         if (rho > 0.001) {
             let alpha = 1.0 - exp(-sigma_t * rho * ds);
-            let light = ambient + fog_lamps(uvw, rd);
+            var light = ambient + fog_lamps(uvw, rd);
+            if (hd) { light += fog_sun(p, rd); }
             colour += trans * alpha * light;
             trans *= 1.0 - alpha;
             if (trans < 0.01) { break; }

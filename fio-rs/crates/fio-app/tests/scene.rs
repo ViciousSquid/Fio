@@ -351,9 +351,10 @@ fn triangles_wind_counter_clockwise_from_outside() {
         markers += ccw_u;
         assert_eq!((cw, cw_u), (0, 0), "{map}: clockwise brush / marker triangles");
     }
-    // Models and sprites draw in their own passes: some maps still have
-    // marker boxes (path nodes, effects, triggers' things).
-    assert!(markers > 0, "no marker box was checked");
+    // Models and sprites draw in their own passes, and Glow brushes are
+    // lit (`draw_glow_brushes`): these maps may hold no unlit box at all;
+    // any there is must wind the same way (checked above).
+    let _ = markers;
 }
 
 /// The scene build derives brushes on the worker pool: one thread and

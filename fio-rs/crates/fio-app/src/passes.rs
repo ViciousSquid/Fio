@@ -72,6 +72,7 @@ mod collision;
 mod effects;
 mod models;
 pub mod shadows;
+pub mod sun_map;
 mod glass;
 mod sky;
 mod sprites;

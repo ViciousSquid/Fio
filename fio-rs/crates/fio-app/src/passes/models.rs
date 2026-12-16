@@ -346,7 +346,7 @@ struct MO {
 }
 // The lamps and light volumes of `fs` (lit.frag / textured.frag's loop)
 // on a surface of colour 1: the caller multiplies by its base.
-fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>) -> vec3<f32> {
+fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) -> vec3<f32> {
     var r = vec3<f32>(0.0);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
@@ -358,7 +358,7 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>) -> vec3<f32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         var to = a.xyz - wp;
-        var colour = b.rgb;
+        var colour = b.rgb * cookie_tint(k, wp, cookie_px);
         if (shape.w > 0.0) {
             let off = abs(wp - lights.l[6 * k + 2].xyz);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -400,12 +400,13 @@ fn model_classic(i: MO) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     let cell = CELLS_OF(cell_bits(i.wp));
+    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
     let m = model_mats[i.mat];
     let s = model_base(i, m, dx, dy);
     if (s.a < 0.0) { discard; }
     let base = s.rgb;
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
-    r += model_lamps(cell, i.wp, normalize(i.n)) * base;
+    r += model_lamps(cell, i.wp, normalize(i.n), cookie_px) * base;
     r += m.emissive.rgb;
     return vec4<f32>(mix(r, u.fog_col.rgb, fog_amount(i.wp)), s.a);
 }
@@ -418,6 +419,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     let cell = CELLS_OF(cell_bits(i.wp));
+    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
     // A thin, two-sided surface seen from behind.
@@ -462,6 +464,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let open = sky_visible(i.wp, ng);
     var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz));
     let sf = surf(n, v, diffuse, f0, rough);
+    result += sun_light(sf, i.wp, ng, 1.0);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
@@ -495,7 +498,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
             l = to / dist;
             var att = 1.0 - dist / lights.l[6 * k + 1].w;
             att = att * att;
-            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2);
+            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
         result += fio_light(sf, l, radiance);

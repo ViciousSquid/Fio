@@ -50,6 +50,7 @@ mod hd_material_gpu;
 mod hd_ao;
 mod hd_bloom;
 mod hd_post;
+mod cookies;
 mod hd_env;
 mod hd_ssr;
 mod gui_gfx;

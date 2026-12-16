@@ -355,6 +355,9 @@ pub struct Scene {
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
     pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
+    /// index + 1, written into a light's row (`cookie_code`). Only grows.
+    pub cookies: Vec<String>,
     /// The Effects' rows, scorch decals and lights (`effects`): synced by
     /// [`Scene::sync_effects`].
     pub effects: crate::effects::Effects,
@@ -469,6 +472,7 @@ impl Scene {
             lights: Vec::new(),
             lights_version: 0,
             light_shadows: Vec::new(),
+            cookies: Vec::new(),
             effects: Default::default(),
             registry: None,
             entities: Default::default(),
@@ -759,7 +763,23 @@ impl Scene {
                 .map(|r| (r, world.things.handle(r))),
         };
         if let (Key::Thing(s), true) = (k, geometry) {
-            let l = live.and_then(|(row, _)| light_of(world, row));
+            let mut l = live.and_then(|(row, _)| light_of(world, row));
+            // A Light's cookie (`cookie_of`): its image's id and shadow
+            // floor in the row's spare float.
+            if let (Some(r), Some((row, _))) = (l.as_mut(), live) {
+                if &*world.things.kind[row] == "light" {
+                    if let Some((path, floor)) = cookie_of(&world.things.props[row]) {
+                        let id = match self.cookies.iter().position(|p| *p == path) {
+                            Some(i) => i + 1,
+                            None => {
+                                self.cookies.push(path);
+                                self.cookies.len()
+                            }
+                        };
+                        r[11] = cookie_code(id, floor);
+                    }
+                }
+            }
             let s = s as usize;
             if self.lights.len() <= s {
                 self.lights.resize(s + 1, None);
@@ -1304,6 +1324,36 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
         f(pos[0]), f(pos[1]), f(pos[2]), 0.0,
         f(half[0]), f(half[1]), f(half[2]), falloff,
     ])
+}
+
+/// `light_cookies.cookie_of` and `cookie_shadow_floor`: a Light's cookie
+/// image (normalised) and how bright its image stays in its own shadow,
+/// when `cookie_enabled` is explicitly true and `cookie_texture` names one.
+pub fn cookie_of(props: &fio_json::Map) -> Option<(String, f32)> {
+    let enabled = match props.get("cookie_enabled")? {
+        Value::Str(s) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        v => v.truthy(),
+    };
+    let path = props.get("cookie_texture").and_then(Value::as_str)?.trim().replace('\\', "/");
+    if !enabled || path.is_empty() {
+        return None;
+    }
+    let floor = match props.get("cookie_shadow_floor") {
+        None => COOKIE_SHADOW_FLOOR,
+        Some(Value::Str(s)) => s.trim().parse().unwrap_or(COOKIE_SHADOW_FLOOR),
+        Some(v) => v.as_f64().unwrap_or(COOKIE_SHADOW_FLOOR),
+    };
+    let floor = if floor.is_nan() { COOKIE_SHADOW_FLOOR } else { floor.clamp(0.0, 1.0) };
+    Some((path, floor as f32))
+}
+
+/// `shaders.COOKIE_SHADOW_FLOOR`.
+pub const COOKIE_SHADOW_FLOOR: f64 = 0.15;
+
+/// A light row's cookie float: the image's id (its layer + 1) plus half
+/// its shadow floor; 0 for none (`cookie_tint` in gfx.rs unpacks it).
+pub fn cookie_code(id: usize, floor: f32) -> f32 {
+    id as f32 + floor.clamp(0.0, 1.0) * 0.5
 }
 
 /// Whether the view filters in `mask` leave `it` out: its group, or (a

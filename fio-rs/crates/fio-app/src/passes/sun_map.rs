@@ -1,0 +1,249 @@
+//! Advanced's sun shadow map (HD_High `_env_sun_shadows`,
+//! `_env_draw_shadow_map`): one orthographic depth map of every caster
+//! seen from the sun, read by `fioSunShadow` (`sun_shadow` in gfx.rs, a
+//! 5x5 tent in nine compared bilinear taps).
+//!
+//! The casters are the shadow pass's pool (shadows.rs): brushes are drawn
+//! with the faces toward the sun culled (closed solids: a lit face cannot
+//! shadow itself), polygon offset (1, 1); models both sides, pushed back
+//! more (2.5, 4). Python keeps the standing casters in a map of their own
+//! and draws the movers over a copy; here the one map is drawn again when
+//! any caster, the sun or the frame changes, which is the same depth.
+//! Idle frames draw nothing.
+
+use fio_app::hd::SunFrame;
+use fio_app::shadow_maps::CasterPool;
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// What the sun's map is asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunWant {
+    /// Toward the sun.
+    pub dir: [f64; 3],
+    /// `shadow_size`, held to 512..8192.
+    pub size: u32,
+}
+
+pub struct SunMap {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pub want: Option<SunWant>,
+    tex: wgpu::Texture,
+    pub view: wgpu::TextureView,
+    size: u32,
+    brush_pipe: wgpu::RenderPipeline,
+    model_pipe: wgpu::RenderPipeline,
+    ubuf: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    /// The standing casters' box (whole units), with the scene it is of.
+    pub frame_box: Option<([f64; 3], [f64; 3])>,
+    pub frame: Option<SunFrame>,
+    /// What the map holds: the pool's version and the frame drawn with.
+    drawn: Option<(u64, [u32; 16], u32)>,
+    /// Bumped when the texture is made again (the light group follows).
+    pub bind_version: u64,
+    /// Bumped when what the map holds changes (the view key).
+    pub version: u64,
+}
+
+fn depth_tex(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sun shadow"),
+        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let view = tex.create_view(&Default::default());
+    (tex, view)
+}
+
+/// The light group's entry for the map (binding 13).
+pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 13,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+impl SunMap {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> SunMap {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun depth"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sun depth"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            }],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun depth"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipe = |cull: Option<wgpu::Face>, constant: i32, slope_scale: f32| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sun depth"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("sun_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    })],
+                },
+                fragment: None,
+                primitive: wgpu::PrimitiveState { cull_mode: cull, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: wgpu::DepthBiasState { constant, slope_scale, clamp: 0.0 },
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // Brushes wind counter-clockwise outward (fio_geometry): the faces
+        // toward the sun are the front ones.
+        let brush_pipe = pipe(Some(wgpu::Face::Front), 1, 1.0);
+        let model_pipe = pipe(None, 4, 2.5);
+        let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun matrix"),
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sun matrix"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
+        });
+        let (tex, view) = depth_tex(device, 1);
+        SunMap {
+            device: device.clone(),
+            queue: queue.clone(),
+            want: None,
+            tex,
+            view,
+            size: 1,
+            brush_pipe,
+            model_pipe,
+            ubuf,
+            bind,
+            frame_box: None,
+            frame: None,
+            drawn: None,
+            bind_version: 0,
+            version: 0,
+        }
+    }
+
+    /// The frame for this sun over the standing casters' box, around
+    /// `camera` in a world too wide for one map.
+    pub fn update_frame(&mut self, camera: [f64; 3]) {
+        let frame = match (self.want, self.frame_box) {
+            (Some(w), Some((lo, hi))) => Some(fio_app::hd::sun_frame(w.dir, lo, hi, lo.map(|v| v - 64.0), hi.map(|v| v + 64.0), w.size, Some(camera))),
+            _ => None,
+        };
+        if frame != self.frame {
+            self.frame = frame;
+            self.version += 1;
+        }
+    }
+
+    /// Draw the map when the casters, the sun or its frame changed.
+    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer) {
+        let (Some(want), Some(frame)) = (self.want, self.frame) else {
+            self.drawn = None;
+            return;
+        };
+        if want.size != self.size {
+            let (tex, view) = depth_tex(&self.device, want.size);
+            (self.tex, self.view, self.size) = (tex, view, want.size);
+            self.bind_version += 1;
+            self.drawn = None;
+        }
+        let key = (pool.version, frame.matrix.map(f32::to_bits), want.size);
+        if self.drawn == Some(key) {
+            return;
+        }
+        self.drawn = Some(key);
+        self.version += 1;
+        self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
+        let (mut brushes, mut models) = (Vec::new(), Vec::new());
+        for (k, e) in &pool.entries {
+            if e.model { models.push(*k) } else { brushes.push(*k) }
+        }
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun shadow"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        if pool.data.is_empty() {
+            return;
+        }
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_vertex_buffer(0, pool_buf.slice(..));
+        for (pipe, keys) in [(&self.brush_pipe, &brushes), (&self.model_pipe, &models)] {
+            if keys.is_empty() {
+                continue;
+            }
+            pass.set_pipeline(pipe);
+            for r in pool.runs(keys) {
+                pass.draw(r, 0..1);
+            }
+        }
+    }
+
+    /// The shader's rows from `sun_dir` on: toward the sun, its radiance,
+    /// the map's matrix and `uSunShadowParams` (1 / size, size, the normal
+    /// offset of 1.6 texels, the strength).
+    pub fn rows(&self, sun: Option<fio_app::hd::Sun>, strength: f64) -> [f32; 28] {
+        let mut out = [0.0f32; 28];
+        let Some(sun) = sun else { return out };
+        for i in 0..3 {
+            out[i] = sun.dir[i] as f32;
+            out[4 + i] = sun.rgb[i] as f32;
+        }
+        // The map is drawn this frame (`prepare`) whenever there is a frame.
+        if let (Some(w), Some(f)) = (self.want, self.frame) {
+            let size = w.size as f32;
+            out[8..24].copy_from_slice(&f.matrix);
+            out[24..28].copy_from_slice(&[1.0 / size, size, (f.texel * 1.6) as f32, strength as f32]);
+        }
+        out
+    }
+}
+
+const SHADER: &str = r#"
+@group(0) @binding(0) var<uniform> m: mat4x4<f32>;
+@vertex fn sun_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return m * vec4<f32>(p, 1.0);
+}
+"#;

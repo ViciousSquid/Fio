@@ -441,8 +441,119 @@ impl Look {
     }
 }
 
+/// `Environment.shadow_range`: a world wider than twice this has its sun
+/// map follow the view.
+pub const SHADOW_RANGE: f64 = 9000.0;
+/// `SHADOW_FOLLOW_STEP`: the steps (of the followed width) the map moves in.
+pub const SHADOW_FOLLOW_STEP: f64 = 1.0 / 8.0;
+
+/// The sun's view of the casters (`_env_sun_frame`): world to its map's
+/// clip space (column-major, x and y -1..1 with y up, depth 0..1), and the
+/// world units a texel covers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunFrame {
+    pub matrix: [f32; 16],
+    pub texel: f64,
+}
+
+/// `_env_sun_frame`: an orthographic box around `low`..`high` (the
+/// standing casters, whole units) seen from `dir`, or around the view
+/// point when the world is wider than [`SHADOW_RANGE`] twice, moved in
+/// whole texels; `depth_low`..`depth_high` only adds depth.
+pub fn sun_frame(dir: [f64; 3], low: [f64; 3], high: [f64; 3], depth_low: [f64; 3], depth_high: [f64; 3], size: u32, camera: Option<[f64; 3]>) -> SunFrame {
+    let (mut low, mut high) = (low, high);
+    let reach = SHADOW_RANGE;
+    let follow = (high[0] - low[0]).max(high[2] - low[2]) > 2.0 * reach && camera.is_some();
+    if let (true, Some(c)) = (follow, camera) {
+        let step = 2.0 * reach * SHADOW_FOLLOW_STEP;
+        let cx = (c[0] / step + 0.5).floor() * step;
+        let cz = (c[2] / step + 0.5).floor() * step;
+        (low[0], high[0]) = (cx - reach - step, cx + reach + step);
+        (low[2], high[2]) = (cz - reach - step, cz + reach + step);
+    }
+    let up = if dir[1].abs() < 0.99 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
+    let middle = [0, 1, 2].map(|i| (low[i] + high[i]) * 0.5);
+    let eye = [0, 1, 2].map(|i| middle[i] + dir[i] * 1000.0);
+    // glm.lookAt (right-handed).
+    let norm = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|c| c / l)
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let f = norm([0, 1, 2].map(|i| middle[i] - eye[i]));
+    let s = norm(cross(f, up));
+    let u = cross(s, f);
+    let view = [
+        [s[0], s[1], s[2], -dot(s, eye)],
+        [u[0], u[1], u[2], -dot(u, eye)],
+        [-f[0], -f[1], -f[2], dot(f, eye)],
+    ];
+    let to_light = |p: [f64; 3]| view.map(|r| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]);
+    let span_of = |a: [f64; 3], b: [f64; 3]| {
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for k in 0..8 {
+            let p = [if k & 4 != 0 { b[0] } else { a[0] }, if k & 2 != 0 { b[1] } else { a[1] }, if k & 1 != 0 { b[2] } else { a[2] }];
+            let q = to_light(p);
+            for i in 0..3 {
+                lo[i] = lo[i].min(q[i]);
+                hi[i] = hi[i].max(q[i]);
+            }
+        }
+        (lo, hi)
+    };
+    let (mut lo, mut hi) = span_of(low, high);
+    let (dlo, dhi) = span_of(depth_low, depth_high);
+    lo[2] = lo[2].min(dlo[2]);
+    hi[2] = hi[2].max(dhi[2]);
+    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.02;
+    let texel = span / size.max(1) as f64;
+    let (mut mid_x, mut mid_y) = ((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5);
+    if follow {
+        mid_x = (mid_x / texel).floor() * texel;
+        mid_y = (mid_y / texel).floor() * texel;
+    }
+    // glm.ortho's box, its depth taken to 0..1: near -hi.z - 16, far
+    // -lo.z + 16.
+    let (near, far) = (-hi[2] - 16.0, -lo[2] + 16.0);
+    let proj = [
+        [2.0 / span, 0.0, 0.0, -2.0 * mid_x / span],
+        [0.0, 2.0 / span, 0.0, -2.0 * mid_y / span],
+        [0.0, 0.0, -1.0 / (far - near), -near / (far - near)],
+    ];
+    let mut matrix = [0.0f32; 16];
+    for r in 0..3 {
+        for c in 0..4 {
+            let v: f64 = (0..3).map(|k| proj[r][k] * view[k][c]).sum::<f64>() + if c == 3 { proj[r][3] } else { 0.0 };
+            matrix[c * 4 + r] = v as f32;
+        }
+    }
+    matrix[15] = 1.0;
+    SunFrame { matrix, texel }
+}
+
 #[cfg(test)]
 mod tests {
+    /// `_env_sun_frame` for Office_1970s' sun and casters (glm in Python).
+    #[test]
+    fn sun_frame_matches_python() {
+        let dir = sun_direction(235.0, 30.0);
+        let (low, high) = ([-2604.0, -228.0, -1611.0], [2607.0, 896.0, 5988.0]);
+        let f = sun_frame(dir, low, high, low.map(|v| v - 64.0), high.map(|v| v + 64.0), 2048, None);
+        // glm works in single precision.
+        assert!((f.texel - 4.5888262016011865).abs() < 1e-6, "{}", f.texel);
+        let want = [
+            [-0.00012206458632135764, 0.0, 0.00017432634194847196, -0.38133007287979126],
+            [8.716317097423598e-05, 0.00018430159252602607, 6.103229316067882e-05, -0.19525666534900665],
+            [8.563815208617598e-05, -6.035900878487155e-05, 5.9964466345263645e-05, 0.3887992203235626],
+        ];
+        for r in 0..3 {
+            for c in 0..4 {
+                let got = f.matrix[c * 4 + r] as f64;
+                assert!((got - want[r][c]).abs() <= want[r][c].abs() * 1e-5 + 1e-9, "{r} {c}: {got} {}", want[r][c]);
+            }
+        }
+    }
     use super::*;
 
     #[test]

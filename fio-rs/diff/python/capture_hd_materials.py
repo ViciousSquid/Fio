@@ -33,6 +33,8 @@ def main():
     ap.add_argument('--parallax', type=float, default=None)
     ap.add_argument('--renderer', default='HD_High')
     ap.add_argument('--paints', type=int, default=40)
+    ap.add_argument('--hide', action='append', default=[],
+                    help='a view filter group to hide (triggers, gravity, ...)')
     a = ap.parse_args()
     w, h = (int(v) for v in a.size.split('x'))
 
@@ -69,6 +71,10 @@ def main():
             renderer.occlusion_culling = False
             if a.parallax is not None and hasattr(renderer, 'hd_preset'):
                 renderer.hd_preset['parallax'] = float(a.parallax)
+        if a.hide:
+            filters = view.editor.state.view_filters
+            filters.hidden.update(a.hide)
+            filters._changed()
         config = view.editor.config
         if not config.has_section('Display'):
             config.add_section('Display')

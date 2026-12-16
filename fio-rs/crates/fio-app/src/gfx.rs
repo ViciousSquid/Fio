@@ -99,6 +99,41 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 @group(2) @binding(10) var sky_vol: texture_3d<f32>;
 @group(2) @binding(11) var env_map: texture_2d<f32>;
 @group(2) @binding(12) var env_samp: sampler;
+// Advanced's sun shadow map (passes/sun_map.rs), compared through
+// `shadow_cmp`.
+@group(2) @binding(13) var sun_map: texture_depth_2d;
+// Light cookies (cookies.rs): one octahedral image a layer, read through
+// the environment's sampler (linear, mipped).
+@group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
+// fioOctahedral: a direction out of the light as the image's uv.
+fn octahedral(d0: vec3<f32>) -> vec2<f32> {
+    let d = d0 / (abs(d0.x) + abs(d0.y) + abs(d0.z));
+    var p = d.xz;
+    if (d.y > 0.0) {
+        let s = vec2<f32>(select(-1.0, 1.0, p.x >= 0.0), select(-1.0, 1.0, p.y >= 0.0));
+        p = (vec2<f32>(1.0) - abs(p.yx)) * s;
+    }
+    return p * 0.5 + vec2<f32>(0.5);
+}
+// fioLightColor's cookie: the image light `k` projects at `wp` (white for a
+// light without one), its mip by the fragment's size `px` (fioCookiePixel)
+// and softened towards the light's radius (COOKIE_SOFTEN_LODS 3).
+fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
+    let code = lights.l[6 * k + 2].w;
+    if (code < 1.0) { return vec3<f32>(1.0); }
+    let from_light = wp - lights.l[6 * k].xyz;
+    let dist = max(length(from_light), 0.001);
+    let uv = octahedral(from_light / dist);
+    let texel = dist * 3.5449 / f32(textureDimensions(cookie_maps).x);
+    let lod = log2(max(px / texel, 1.0)) + 3.0 * clamp(dist / max(lights.l[6 * k + 1].w, 1.0), 0.0, 1.0);
+    return textureSampleLevel(cookie_maps, env_samp, uv, i32(floor(code)) - 1, lod).rgb;
+}
+// fioCookieShadow: a cookie light's own shadow leaves `floor` of it lit.
+fn cookie_lit(k: i32, lit: f32) -> f32 {
+    let code = lights.l[6 * k + 2].w;
+    if (code < 1.0) { return lit; }
+    return max(lit, fract(code) * 2.0);
+}
 fn shadow_slot(k: i32) -> i32 { return shadow.slot_of[k >> 2u][k & 3]; }
 // `_shadowFilter`: (softness, bias), 0 standing for the defaults.
 fn shadow_filter(s: i32) -> vec2<f32> {
@@ -249,6 +284,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
     // nothing to it (lightgrid.rs), and the order stays lowest first, so
     // the sum is the same either way.
     let cell = CELLS_OF(cell_bits(i.wp));
+    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
     switch (i.tex_id >> 16u) {
@@ -276,7 +312,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         var to = a.xyz - i.wp;
-        var colour = b.rgb;
+        var colour = b.rgb * cookie_tint(k, i.wp, cookie_px);
         if (shape.w > 0.0) {
             // A light volume (fioToLight, fioVolumeFalloff): lit from its
             // source with no fall-off, as bright as the fragment's place
@@ -306,7 +342,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
             // source at its true distance: fioShadowVector).
             var lit = 1.0;
             let si = shadow_slot(k);
-            if (si >= 0 && diff > 0.0) { lit = 1.0 - point_shadow(si, a.xyz - i.wp, b.w, diff); }
+            if (si >= 0 && diff > 0.0) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - i.wp, b.w, diff)); }
             r += lit * diff * colour * a.w * att * base;
         }
       }
@@ -391,6 +427,42 @@ fn sky_visible(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
     }
     return open;
 }
+// fioSunShadow: 1 lit .. 0 shadowed, a 5x5 tent filter in nine bilinear
+// comparisons; the point moved off its surface by `sun_params.z`.
+fn sun_tap(base: vec2<f32>, a: f32, b: f32, z: f32) -> f32 {
+    return textureSampleCompareLevel(sun_map, shadow_cmp, base + vec2<f32>(a, b) * u.sun_params.x, z);
+}
+fn sun_shadow(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
+    if (u.sun_params.w <= 0.0) { return 1.0; }
+    let clip = u.sun_m * vec4<f32>(pos + ng * u.sun_params.z, 1.0);
+    let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 1.0) { return 1.0; }
+    let uv = s.xy * u.sun_params.y;
+    var base = floor(uv + 0.5);
+    let fx = uv.x + 0.5 - base.x;
+    let fy = uv.y + 0.5 - base.y;
+    base = (base - 0.5) * u.sun_params.x;
+    let uw = vec3<f32>(4.0 - 3.0 * fx, 7.0, 1.0 + 3.0 * fx);
+    let us = vec3<f32>((3.0 - 2.0 * fx) / uw.x - 2.0, (3.0 + fx) / uw.y, fx / uw.z + 2.0);
+    let vw = vec3<f32>(4.0 - 3.0 * fy, 7.0, 1.0 + 3.0 * fy);
+    let vs = vec3<f32>((3.0 - 2.0 * fy) / vw.x - 2.0, (3.0 + fy) / vw.y, fy / vw.z + 2.0);
+    var lit = 0.0;
+    for (var b = 0; b < 3; b++) {
+        for (var a = 0; a < 3; a++) {
+            lit += uw[a] * vw[b] * sun_tap(base, us[a], vs[b], s.z);
+        }
+    }
+    return mix(1.0, lit / 144.0, u.sun_params.w);
+}
+// fioShade's sun: behind the geometry's own horizon as well as the shadow
+// map's, its light half under the occlusion.
+fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f32> {
+    let facing = dot(ng, u.sun_dir.xyz);
+    if (facing <= 0.0 || u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
+    let lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
+    if (lit <= 0.0) { return vec3<f32>(0.0); }
+    return fio_light(sf, u.sun_dir.xyz, u.sun_col.rgb) * lit * mix(1.0, occlusion, 0.5);
+}
 // The sky's light on a surface facing `n`, by its elevation.
 fn sky_light(n: vec3<f32>, open: f32) -> vec3<f32> {
     var c: vec3<f32>;
@@ -471,6 +543,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
     let cell = CELLS_OF(cell_bits(i.wp));
+    let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
     if (dot(ng, to_eye) < 0.0) { ng = -ng; }
@@ -508,6 +581,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // Forward+: the lamps of this fragment's cell (fio_app::lightgrid),
     // merged across the subgroup as in `fs`.
     let sf = surf(n, v, diffuse, f0, rough);
+    result += sun_light(sf, i.wp, ng, occlusion);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
@@ -549,14 +623,14 @@ fn shade_hd(i: VO) -> vec4<f32> {
             att = att * att;
             // A lamp's level is a display quantity in classic Fio: decoded
             // like a colour.
-            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2);
+            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
         // The shadow lookup's slope bias goes by the face, not the
         // material's mapped normal.
         var lit = 1.0;
         let si = shadow_slot(k);
-        if (si >= 0) { lit = 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, max(dot(ng, l), 0.0)); }
+        if (si >= 0) { lit = cookie_lit(k, 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, max(dot(ng, l), 0.0))); }
         result += lit * fio_light(sf, l, radiance);
       }
     }
@@ -1021,6 +1095,8 @@ pub struct Gfx {
     hd_sky: fio_app::hd::Sky,
     caster_boxes: Vec<([f64; 3], [f64; 3])>,
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
+    /// The Lights' cookie images (cookies.rs), both renderers.
+    cookies: crate::cookies::Cookies,
     last_cam: [f64; 3],
     /// The finish of the 3D view (`scene.look`) and the `look_version`
     /// it was copied at.
@@ -1462,6 +1538,7 @@ fn light_bind_group(
     frame: [&wgpu::TextureView; 2],
     frame_samp: &wgpu::Sampler,
     env: &crate::hd_env::HdEnv,
+    cookies: &crate::cookies::Cookies,
 ) -> wgpu::BindGroup {
     let [s2, s3, s4] = shadows.bind_entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1482,6 +1559,10 @@ fn light_bind_group(
             wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&env.vol_view) },
             wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&env.env_view) },
             wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(&env.env_samp) },
+            // Advanced's sun shadow map (passes/sun_map.rs).
+            wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&shadows.sun.view) },
+            // The light cookies (cookies.rs).
+            wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&cookies.view) },
         ],
     })
 }
@@ -1679,10 +1760,13 @@ impl Gfx {
                 e10,
                 e11,
                 e12,
+                crate::passes::sun_map::layout_entry(),
+                crate::cookies::layout_entry(),
             ],
         });
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
         let hd_env = crate::hd_env::HdEnv::new(&device, &queue);
+        let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
         let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
         let frame_stand_in = {
@@ -1707,6 +1791,7 @@ impl Gfx {
             [&frame_stand_in.colour, &frame_stand_in.depth],
             &frame_stand_in.samp,
             &hd_env,
+            &cookies,
         );
         let layout3d = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -1952,6 +2037,7 @@ impl Gfx {
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
             hd_env,
+            cookies,
             hd_outdoor_exposure: 1.0,
             hd_sky: Default::default(),
             caster_boxes: Vec::new(),
@@ -2121,6 +2207,7 @@ impl Gfx {
                         [&f.colour, &f.depth],
                         &f.samp,
                         &self.hd_env,
+                        &self.cookies,
                     );
                 }
                 q.write_buffer(&self.cluster_buf, 0, data);
@@ -2148,10 +2235,24 @@ impl Gfx {
         {
             use crate::passes::ScenePass;
             fio_prof::scope!("shadow maps");
+            // Advanced's sun casts its shadow map (`_env_sun_shadows`).
+            let sun = self.look.sun.filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced && self.look.shadow_strength > 0.0);
+            let want = sun.map(|s| crate::passes::sun_map::SunWant { dir: s.dir, size: self.hd_preset.shadow_size });
+            self.shadows.set_sun(want);
             self.shadows.sync(&mut s);
         }
+        // The Lights' cookie images, loaded as they first appear.
+        let cookies_grown = {
+            fio_prof::scope!("light cookies");
+            let scene = &mut *s.scene;
+            let textures = &mut scene.textures;
+            self.cookies.sync(d, q, &scene.cookies, |p| textures.as_mut().and_then(|t| t.asset_bytes(p)))
+        };
         n += s.uploaded;
         self.uploaded_last += n;
+        if cookies_grown {
+            self.rebind_lights();
+        }
         if self.renderer == fio_app::renderers::Renderer::Advanced {
             self.sync_env(scene);
         }
@@ -2440,6 +2541,9 @@ impl Gfx {
                     }
                     {
                         use crate::passes::ScenePass;
+                        // The sun's map frames this view (around it in a
+                        // wide world) before the key and the rows read it.
+                        self.shadows.sun.update_frame(cam.pos.map(f64::from));
                         self.shadows.key().hash(&mut h);
                     }
                     let aspect = t.size[0] as f32 / t.size[1] as f32;
@@ -2464,7 +2568,10 @@ impl Gfx {
                     // Advanced's environment: the sky's ambient, the sky
                     // light volume, the reflections' fallbacks, the sun.
                     let fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
-                    u.extend(self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections));
+                    let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections);
+                    let at = env.len() - 28;
+                    env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
+                    u.extend(env);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
                     let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
                         // The clear colour is a display colour too, held as
@@ -2576,8 +2683,9 @@ impl Gfx {
             self.shadows.prepare(enc, &view);
         }
         // A new shadow array: the light group is made again.
-        if self.shadows.bind_version != self.shadow_bind_seen {
-            self.shadow_bind_seen = self.shadows.bind_version;
+        let bind_version = self.shadows.bind_version + (self.shadows.sun.bind_version << 32);
+        if bind_version != self.shadow_bind_seen {
+            self.shadow_bind_seen = bind_version;
             self.rebind_lights();
         }
         // What the frame reads from itself as it is drawn, Advanced's
@@ -2724,6 +2832,7 @@ impl Gfx {
             [colour, depth],
             &self.frame_stand_in.samp,
             &self.hd_env,
+            &self.cookies,
         );
         t.frame_bind = Some((key, bind));
     }
@@ -2741,6 +2850,7 @@ impl Gfx {
             [&self.frame_stand_in.colour, &self.frame_stand_in.depth],
             &self.frame_stand_in.samp,
             &self.hd_env,
+            &self.cookies,
         );
     }
 

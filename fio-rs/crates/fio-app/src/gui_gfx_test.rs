@@ -96,6 +96,8 @@ fn setup() -> Option<Setup> {
             e10,
             e11,
             e12,
+            crate::passes::sun_map::layout_entry(),
+            crate::cookies::layout_entry(),
         ],
     });
     let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
@@ -105,7 +107,8 @@ fn setup() -> Option<Setup> {
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
     let env = crate::hd_env::HdEnv::new(&device, &queue);
-    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp, &env);
+    let cookies = crate::cookies::Cookies::new(&device);
+    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp, &env, &cookies);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),
