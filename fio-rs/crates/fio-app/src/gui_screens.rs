@@ -52,7 +52,12 @@ const DARK_LAYOUT: &str = r#"{"size": [16, 16], "background": "", "background_co
 const TERMINAL_LAYOUT: &str = r#"{"size": [640, 480], "background": "", "background_colour": [22, 26, 32], "border": [90, 160, 210], "border_width": 0, "rotation": 0, "cursor": false, "enabled": true, "params": {}, "style": "terminal", "phosphor": "green", "columns": 80, "bezel": false, "bezel_colour": [40, 38, 35], "pages": [], "page": "", "elements": [{"type": "text", "name": "Title", "visible": true, "rect": [8.0, 0.0, 624.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "HCMAIL V2.3   HALVERSON-CREE                           MESSAGE 1 OF 4", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": true, "large": false}, {"type": "text", "name": "Page", "visible": true, "rect": [16.0, 40.0, 608.0, 180.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "Date:    26 Oct 1978 0914-BST\nFrom:    ADMIN at HQ\nTo:      ALL STAFF\nSubject: WEEKLY BULLETIN\n----------------------------------------------------------------------------\nPlease note the canteen will close early on Friday.\nTimesheets are due with section heads by noon.\nThe lift in the north core is out of service.", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": false, "large": false}, {"type": "text", "name": "Commands", "visible": true, "rect": [8.0, 440.0, 624.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": " N=NEXT  P=PREV  R=REPLY  F=FORWARD  D=DELETE  Q=QUIT", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": true, "large": false}, {"type": "text", "name": "Prompt", "visible": true, "rect": [16.0, 460.0, 608.0, 20.0], "visible_if": "", "animation": "none", "anim_speed": 60.0, "page": "", "text": "MAIL> _", "font": "Fio UI", "size": 28, "colour": [235, 240, 245], "align": "left", "frame": false, "inverse": false, "large": false}]}"#;
 
 fn parse_layout(text: &str) -> Arc<Map> {
-    Arc::new(fio_json::parse(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default())
+    Arc::new(
+        fio_json::parse(text)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default(),
+    )
 }
 
 /// One corner of a screen's triangles: where it is and its place on the
@@ -135,6 +140,8 @@ pub struct GuiScreens {
     thing_cursor: Option<Cursor>,
     /// Whether the faces were derived for Play (bare model screens dark).
     play: bool,
+    /// The Play movers' generation the brush faces were placed for.
+    moved: Option<u64>,
     solver: fio_geometry::brush::GeoCache,
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
@@ -168,6 +175,7 @@ impl GuiScreens {
             brush_cursor: None,
             thing_cursor: None,
             play: false,
+            moved: None,
             solver: Default::default(),
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
@@ -195,29 +203,54 @@ impl GuiScreens {
         if path.is_empty() {
             return Vec::new();
         }
-        self.models.get(&mut self.assets, &path).iter().map(|s| s.material.clone()).collect()
+        self.models
+            .get(&mut self.assets, &path)
+            .iter()
+            .map(|s| s.material.clone())
+            .collect()
     }
 
     /// `collect` for one carrier: its screens and where they are.
-    fn derive(&mut self, world: &World, carrier: ObjectRef) -> Vec<Face> {
+    /// A brush's faces are placed where Play's `runtime` has it now (a
+    /// mover, a door, a follower riding one), as `face_frame` does.
+    fn derive(
+        &mut self,
+        world: &World,
+        carrier: ObjectRef,
+        runtime: Option<&dyn fio_physics::MoverRuntime>,
+    ) -> Vec<Face> {
         let mut out = Vec::new();
         match carrier {
             ObjectRef::Brush(h) => {
-                let Some(rec) = world.brushes.record(h) else { return out };
+                let Some(rec) = world.brushes.record(h) else {
+                    return out;
+                };
                 if !gui::carries_layouts(rec) || rec.get("hidden").is_some_and(Value::truthy) {
                     return out;
                 }
+                let now = runtime.and_then(|r| r.runtime(h));
                 for face in gui::brush_gui_faces(rec) {
                     let layout = gui::layout_for(rec, &face);
-                    let Some(frame) = gui::brush_face_frame(rec, &face, layout, &self.solver, None) else {
+                    let Some(frame) =
+                        gui::brush_face_frame(rec, &face, layout, &self.solver, now.as_ref())
+                    else {
                         continue;
                     };
                     let layout = layout.map(|l| Arc::new(l.clone()));
-                    out.push(Face { carrier, face, shows: Shows::Own, layout, frame, range: (0, 0) });
+                    out.push(Face {
+                        carrier,
+                        face,
+                        shows: Shows::Own,
+                        layout,
+                        frame,
+                        range: (0, 0),
+                    });
                 }
             }
             ObjectRef::Thing(h) => {
-                let Some(r) = world.things.row(h) else { return out };
+                let Some(r) = world.things.row(h) else {
+                    return out;
+                };
                 let props = &world.things.props[r];
                 if props.get("hidden").is_some_and(Value::truthy) {
                     return out;
@@ -235,10 +268,18 @@ impl GuiScreens {
                 let terminal = props
                     .get(gui_models_shared_key())
                     .filter(|v| v.truthy())
-                    .is_some_and(|v| fio_geometry::py::py_str(v).trim().to_lowercase() == "terminal");
-                let (basis, pos) = gui_models::placement_of(props, world.things.pos[r].to_array(), Default::default());
+                    .is_some_and(|v| {
+                        fio_geometry::py::py_str(v).trim().to_lowercase() == "terminal"
+                    });
+                let (basis, pos) = gui_models::placement_of(
+                    props,
+                    world.things.pos[r].to_array(),
+                    Default::default(),
+                );
                 for s in screens.iter() {
-                    let layout = held.and_then(|m| m.get(&s.material)).and_then(Value::as_object);
+                    let layout = held
+                        .and_then(|m| m.get(&s.material))
+                        .and_then(Value::as_object);
                     let shows = match (layout, terminal, self.play) {
                         (Some(_), _, _) => Shows::Own,
                         (None, true, _) => Shows::Terminal,
@@ -249,7 +290,14 @@ impl GuiScreens {
                         continue;
                     };
                     let layout = layout.map(|l| Arc::new(l.clone()));
-                    out.push(Face { carrier, face: s.material.clone(), shows, layout, frame, range: (0, 0) });
+                    out.push(Face {
+                        carrier,
+                        face: s.material.clone(),
+                        shows,
+                        layout,
+                        frame,
+                        range: (0, 0),
+                    });
                 }
             }
         }
@@ -258,10 +306,27 @@ impl GuiScreens {
 
     /// Follow the world's journals: re-derive the carriers that changed.
     /// Returns whether any screen changed.
-    fn follow(&mut self, world: &mut World, play: bool) -> bool {
+    fn follow(
+        &mut self,
+        world: &mut World,
+        play: bool,
+        runtime: Option<&dyn fio_physics::MoverRuntime>,
+    ) -> bool {
         let mut full = play != self.play;
         self.play = play;
         let mut touched: Vec<Slot> = Vec::new();
+        // Play moved a brush: every brush carrier placed again (a lift's
+        // panel is drawn on its face where the lift is now).
+        let moved = runtime.map(|r| r.generation());
+        if moved != self.moved {
+            self.moved = moved;
+            touched.extend(
+                self.carriers
+                    .keys()
+                    .filter(|s| matches!(s, Slot::Brush(_)))
+                    .copied(),
+            );
+        }
         match self.brush_cursor {
             None => {
                 self.brush_cursor = Some(world.subscribe_brushes(ALL));
@@ -269,7 +334,9 @@ impl GuiScreens {
             }
             Some(c) => match world.drain_brushes(c) {
                 Drained::Overflow => full = true,
-                Drained::Rows(rows) => touched.extend(rows.into_iter().map(|(s, _)| Slot::Brush(s))),
+                Drained::Rows(rows) => {
+                    touched.extend(rows.into_iter().map(|(s, _)| Slot::Brush(s)))
+                }
             },
         }
         match self.thing_cursor {
@@ -279,12 +346,20 @@ impl GuiScreens {
             }
             Some(c) => match world.drain_things(c) {
                 Drained::Overflow => full = true,
-                Drained::Rows(rows) => touched.extend(rows.into_iter().map(|(s, _)| Slot::Thing(s))),
+                Drained::Rows(rows) => {
+                    touched.extend(rows.into_iter().map(|(s, _)| Slot::Thing(s)))
+                }
             },
         }
         let refs = |world: &World, slot: Slot| match slot {
-            Slot::Brush(s) => world.brushes.slot_row(s).map(|r| ObjectRef::Brush(world.brushes.handle(r))),
-            Slot::Thing(s) => world.things.slot_row(s).map(|r| ObjectRef::Thing(world.things.handle(r))),
+            Slot::Brush(s) => world
+                .brushes
+                .slot_row(s)
+                .map(|r| ObjectRef::Brush(world.brushes.handle(r))),
+            Slot::Thing(s) => world
+                .things
+                .slot_row(s)
+                .map(|r| ObjectRef::Thing(world.things.handle(r))),
         };
         if full {
             self.carriers.clear();
@@ -293,8 +368,10 @@ impl GuiScreens {
                 .chain((0..world.things.len()).map(|r| Slot::Thing(world.things.handle(r).slot)))
                 .collect();
             for slot in slots {
-                let Some(carrier) = refs(world, slot) else { continue };
-                let faces = self.derive(world, carrier);
+                let Some(carrier) = refs(world, slot) else {
+                    continue;
+                };
+                let faces = self.derive(world, carrier, runtime);
                 if !faces.is_empty() {
                     self.carriers.insert(slot, faces);
                 }
@@ -303,10 +380,15 @@ impl GuiScreens {
             return false;
         } else {
             let mut changed = false;
+            touched.sort_unstable_by_key(|s| match *s {
+                Slot::Brush(i) => (0, i),
+                Slot::Thing(i) => (1, i),
+            });
+            touched.dedup();
             for slot in touched {
                 let before = self.carriers.remove(&slot);
                 let faces = match refs(world, slot) {
-                    Some(carrier) => self.derive(world, carrier),
+                    Some(carrier) => self.derive(world, carrier, runtime),
                     None => Vec::new(),
                 };
                 changed |= before.is_some() || !faces.is_empty();
@@ -361,19 +443,40 @@ impl GuiScreens {
     }
 
     fn faces(&self) -> impl Iterator<Item = &Face> {
-        self.order.iter().filter_map(|s| self.carriers.get(s)).flatten()
+        self.order
+            .iter()
+            .filter_map(|s| self.carriers.get(s))
+            .flatten()
     }
 
     /// Bring the screens up to date for a frame seen from `eye`: in Play
     /// with `session` (its values and its aim), else as the editor shows
     /// them. `near`: [`GUI_DRAW_DISTANCE`] (0 or less: every screen shows
     /// its GUI).
-    pub fn sync(&mut self, world: &mut World, session: Option<&mut PlaySession>, eye: [f64; 3], near: f64) {
+    pub fn sync(
+        &mut self,
+        world: &mut World,
+        session: Option<&mut PlaySession>,
+        eye: [f64; 3],
+        near: f64,
+    ) {
         let play = session.is_some();
-        let changed = self.follow(world, play);
+        let changed = {
+            let runtime = session.as_deref().map(|s| s.brush_runtime());
+            self.follow(
+                world,
+                play,
+                runtime
+                    .as_ref()
+                    .map(|r| r as &dyn fio_physics::MoverRuntime),
+            )
+        };
         let world: &World = world;
-        let own: Vec<(ObjectRef, String)> =
-            self.faces().filter(|f| f.shows == Shows::Own).map(|f| (f.carrier, f.face.clone())).collect();
+        let own: Vec<(ObjectRef, String)> = self
+            .faces()
+            .filter(|f| f.shows == Shows::Own)
+            .map(|f| (f.carrier, f.face.clone()))
+            .collect();
         let (views, focus): (&GuiViews, Option<Published>) = match session {
             Some(s) => {
                 let focus = s.gui_focus();
@@ -411,13 +514,19 @@ impl GuiScreens {
             let distance2 = dot(d, d);
             let (key, layout, views) = match f.shows {
                 Shows::Dark => (PictureKey::Dark, self.dark.clone(), self.empty.clone()),
-                Shows::Terminal => (PictureKey::Terminal, self.terminal.clone(), self.empty.clone()),
+                Shows::Terminal => (
+                    PictureKey::Terminal,
+                    self.terminal.clone(),
+                    self.empty.clone(),
+                ),
                 Shows::Own => {
                     let reach = near + 0.5 * (fr.width + fr.height);
                     if near > 0.0 && distance2 > reach * reach {
                         (PictureKey::Dark, self.dark.clone(), self.empty.clone())
                     } else {
-                        let Some(layout) = f.layout.clone() else { continue };
+                        let Some(layout) = f.layout.clone() else {
+                            continue;
+                        };
                         let v = views
                             .faces
                             .get(&(f.carrier, f.face.clone()))
@@ -428,8 +537,18 @@ impl GuiScreens {
                 }
             };
             let focused = matches!(key, PictureKey::Face(..))
-                && focus.as_ref().is_some_and(|p| p.carrier == f.carrier && p.face == f.face);
-            list.push(Shown { key, layout, views, range: f.range, facing, focused, distance2 });
+                && focus
+                    .as_ref()
+                    .is_some_and(|p| p.carrier == f.carrier && p.face == f.face);
+            list.push(Shown {
+                key,
+                layout,
+                views,
+                range: f.range,
+                facing,
+                focused,
+                distance2,
+            });
         }
         // Bake what is drawn and changed (`collect` leaves out the faces
         // turned away; their pictures are kept), the nearest first, within
@@ -453,7 +572,8 @@ impl GuiScreens {
             let picture = self.baker.bake(&w.layout, &w.views);
             self.uploads.retain(|(k, _)| *k != w.key);
             self.uploads.push((w.key.clone(), picture));
-            self.baked.insert(w.key.clone(), (w.layout.clone(), w.views.clone()));
+            self.baked
+                .insert(w.key.clone(), (w.layout.clone(), w.views.clone()));
             baked_any = true;
         }
         let mut draws: Vec<Draw> = Vec::new();
@@ -464,11 +584,25 @@ impl GuiScreens {
             if !w.facing || !self.baked.contains_key(&w.key) {
                 continue;
             }
-            let uniform = screen_uniform(&w.layout, &w.views, if w.focused { focus.as_ref() } else { None });
-            draws.push(Draw { picture: w.key.clone(), first: w.range.0, count: w.range.1, uniform });
+            let uniform = screen_uniform(
+                &w.layout,
+                &w.views,
+                if w.focused { focus.as_ref() } else { None },
+            );
+            draws.push(Draw {
+                picture: w.key.clone(),
+                first: w.range.0,
+                count: w.range.1,
+                uniform,
+            });
         }
         // Pictures nothing in range shows any more.
-        let gone: Vec<PictureKey> = self.baked.keys().filter(|k| !shown.contains(*k)).cloned().collect();
+        let gone: Vec<PictureKey> = self
+            .baked
+            .keys()
+            .filter(|k| !shown.contains(*k))
+            .cloned()
+            .collect();
         for k in gone {
             self.baked.remove(&k);
             self.uploads.retain(|(u, _)| *u != k);
@@ -500,11 +634,19 @@ fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame) {
     if n < 3 || frame.uv.len() != n {
         return;
     }
-    let lift = [frame.normal[0] * LIFT, frame.normal[1] * LIFT, frame.normal[2] * LIFT];
+    let lift = [
+        frame.normal[0] * LIFT,
+        frame.normal[1] * LIFT,
+        frame.normal[2] * LIFT,
+    ];
     let v = |i: usize| {
         let p = frame.polygon[i];
         GuiVertex {
-            pos: [(p[0] + lift[0]) as f32, (p[1] + lift[1]) as f32, (p[2] + lift[2]) as f32],
+            pos: [
+                (p[0] + lift[0]) as f32,
+                (p[1] + lift[1]) as f32,
+                (p[2] + lift[2]) as f32,
+            ],
             uv: [frame.uv[i][0] as f32, frame.uv[i][1] as f32],
         }
     };
@@ -517,7 +659,11 @@ fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame) {
 
 /// `highlight_rect(layout, hit, lookup)` with the element's enabled state
 /// as resolved (`views`).
-fn hover_rect(layout: &Map, hit: Option<gui::Hit>, views: &[ElementView]) -> Option<(f64, f64, f64, f64)> {
+fn hover_rect(
+    layout: &Map,
+    hit: Option<gui::Hit>,
+    views: &[ElementView],
+) -> Option<(f64, f64, f64, f64)> {
     let (index, row) = hit?;
     let e = gui::elements(layout).get(index)?.as_object()?;
     if !views.get(index).is_some_and(|v| v.enabled) {
@@ -529,14 +675,23 @@ fn hover_rect(layout: &Map, hit: Option<gui::Hit>, views: &[ElementView]) -> Opt
             return None;
         }
         let rh = gui::list_row_height(e, Some(layout));
-        return Some((x + 2.0, y + gui::list_top(e, Some(layout)) + row as f64 * rh, (w - 4.0).max(0.0), rh));
+        return Some((
+            x + 2.0,
+            y + gui::list_top(e, Some(layout)) + row as f64 * rh,
+            (w - 4.0).max(0.0),
+            rh,
+        ));
     }
     Some((x, y, w, h))
 }
 
 /// `_draw_face`'s and `_layout_uniforms`' values for a screen showing
 /// `layout`; `focus` when it is the aimed-at one.
-pub fn screen_uniform(layout: &Map, views: &[ElementView], focus: Option<&Published>) -> ScreenUniform {
+pub fn screen_uniform(
+    layout: &Map,
+    views: &[ElementView],
+    focus: Option<&Published>,
+) -> ScreenUniform {
     let (cw, ch) = gui::canvas_size(layout);
     let (cw, ch) = (cw as f64, ch as f64);
     let mut u = ScreenUniform {
@@ -550,8 +705,18 @@ pub fn screen_uniform(layout: &Map, views: &[ElementView], focus: Option<&Publis
     if gui::is_terminal(layout) {
         let (ink, _) = Baker::phosphor(layout);
         let (gx, gy, gw, gh) = gui_bake::glass_rect(layout);
-        u.term = [ink[0] as f32 / 255.0, ink[1] as f32 / 255.0, ink[2] as f32 / 255.0, 1.0];
-        u.glass = [(gx / cw) as f32, (gy / ch) as f32, ((gx + gw) / cw) as f32, ((gy + gh) / ch) as f32];
+        u.term = [
+            ink[0] as f32 / 255.0,
+            ink[1] as f32 / 255.0,
+            ink[2] as f32 / 255.0,
+            1.0,
+        ];
+        u.glass = [
+            (gx / cw) as f32,
+            (gy / ch) as f32,
+            ((gx + gw) / cw) as f32,
+            ((gy + gh) / ch) as f32,
+        ];
         u.canvas[2] = (ch / gui_bake::SCANLINE_PERIOD) as f32;
     }
     // A still GUI, or one switched off: drawn as it is.
@@ -560,7 +725,12 @@ pub fn screen_uniform(layout: &Map, views: &[ElementView], focus: Option<&Publis
         return u;
     };
     if let Some((x, y, w, h)) = hover_rect(layout, p.hit, views) {
-        u.hover = [(x / cw) as f32, (y / ch) as f32, ((x + w) / cw) as f32, ((y + h) / ch) as f32];
+        u.hover = [
+            (x / cw) as f32,
+            (y / ch) as f32,
+            ((x + w) / cw) as f32,
+            ((y + h) / ch) as f32,
+        ];
         if let Some((index, -1)) = p.hit {
             if let Some(e) = gui::elements(layout).get(index).and_then(Value::as_object) {
                 let (code, size) = gui::cut_corner_size(e);
@@ -628,7 +798,8 @@ mod tests {
         // The vertices lie LIFT in front of the face.
         let p = s.verts[0].pos;
         let o = faces_origin(&s);
-        let off = (p[0] as f64 - o[0]) * n[0] + (p[1] as f64 - o[1]) * n[1] + (p[2] as f64 - o[2]) * n[2];
+        let off =
+            (p[0] as f64 - o[0]) * n[0] + (p[1] as f64 - o[1]) * n[1] + (p[2] as f64 - o[2]) * n[2];
         assert!((off - LIFT).abs() < 1e-3, "{off}");
     }
 
@@ -656,7 +827,10 @@ mod tests {
             pressed: true,
         };
         let u = screen_uniform(&layout, &views, Some(&p));
-        assert_eq!(u.hover, [100.0 / 512.0, 100.0 / 384.0, 300.0 / 512.0, 200.0 / 384.0]);
+        assert_eq!(
+            u.hover,
+            [100.0 / 512.0, 100.0 / 384.0, 300.0 / 512.0, 200.0 / 384.0]
+        );
         assert_eq!(u.cut[0], 1.0);
         assert_eq!(u.cut[2], 1.0);
         assert_eq!(u.cursor, [0.25, 0.5, 1.0, 0.0]);
