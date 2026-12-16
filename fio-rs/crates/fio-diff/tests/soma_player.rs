@@ -123,6 +123,7 @@ fn proxy_of(v: &Value) -> Option<Proxy> {
             let t = arr(&a[2]);
             std::array::from_fn(|k| f(&t[k]))
         }),
+        serial: 0,
     })
 }
 

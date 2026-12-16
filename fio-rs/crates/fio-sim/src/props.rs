@@ -338,8 +338,10 @@ impl PropPhysics {
                 self.refresh_flags(world);
                 self.soma.player_push(p);
                 {
+                    // The body the player stands on (`_proxy_row[id(ground)]`).
+                    let ground = self.soma.ground_row(p.ground_object);
                     let mut intact = Self::intact(world, &self.things, &self.written);
-                    self.soma.player_clear(grid, p, None, &mut intact, &mut writes);
+                    self.soma.player_clear(grid, p, ground, &mut intact, &mut writes);
                 }
                 self.apply(world, log, &mut writes);
             }
@@ -356,7 +358,8 @@ impl PropPhysics {
                 let w: &World = world;
                 let placement = |row: usize| Self::placement(w, things[row]);
                 let intact = Self::intact(w, things, &self.written);
-                self.soma.fixed_step(grid, field, player.as_deref_mut(), None, placement, intact, &mut writes, &mut audit);
+                let ground = player.as_deref().and_then(|p| self.soma.ground_row(p.ground_object));
+                self.soma.fixed_step(grid, field, player.as_deref_mut(), ground, placement, intact, &mut writes, &mut audit);
             }
             self.apply(world, log, &mut writes);
             if !audit.is_empty() {
@@ -365,6 +368,16 @@ impl PropPhysics {
         }
         self.audit = audit;
         self.writes = writes;
+    }
+
+    /// `logic_player._bodies_near(player)`: the bodies near the player as
+    /// the colliders its collision meets this tick (`Soma::body_colliders`);
+    /// none for a player whose own physics is off.
+    pub fn body_colliders(&mut self, player: &Player, out: &mut Vec<fio_physics::Collider>) {
+        out.clear();
+        if player.physics_enabled && !self.soma.is_empty() {
+            self.soma.body_colliders(player, out);
+        }
     }
 
     /// `get_body(thing)`: the row of the thing's body.

@@ -154,6 +154,7 @@ impl Soma {
             crush_check: _,
             proxy_epoch: _,
             player_scratch: _,
+            proxy_cache: _,
             // -- after the step and gravity (soma::after, soma::gravity) --
             gravity_known,
             gravity_grace,
@@ -370,6 +371,7 @@ impl Soma {
             crush_check: _,
             proxy_epoch: _,
             player_scratch: _,
+            proxy_cache: _,
             // -- after the step and gravity (soma::after, soma::gravity) --
             gravity_known,
             gravity_grace,

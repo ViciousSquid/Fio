@@ -181,7 +181,7 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
         }
         let ground = match session.player.ground_object {
             None => -1,
-            Some(Ground::Terrain) => -2,
+            Some(Ground::Terrain | Ground::Body(_)) => -2,
             Some(Ground::Brush(h)) => world.brushes.row(h).map_or(-2, |r| r as i64),
         };
         if ground != want_ground {

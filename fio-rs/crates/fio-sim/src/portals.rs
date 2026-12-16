@@ -905,6 +905,7 @@ impl Portals {
                 holes: &self.holes,
                 meshes,
                 frame: None,
+                bodies: &[],
             };
             if !hole.touches(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
                 || Player::box_fits(scene, &ex, lo, hi)
@@ -1091,6 +1092,7 @@ impl Portals {
             holes: &self.holes,
             meshes,
             frame: None,
+            bodies: &[],
         };
         let fits = |c: P3| {
             Player::box_fits(

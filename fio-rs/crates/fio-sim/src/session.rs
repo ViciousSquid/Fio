@@ -240,6 +240,8 @@ pub struct PlaySession {
     pub props: crate::props::PropPhysics,
     /// Scratch: the bodies that crossed a cell on the last step.
     crossed: Vec<fio_world::Handle>,
+    /// Scratch: the bodies the player's collision meets this tick.
+    body_colliders: Vec<fio_physics::Collider>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`),
@@ -410,6 +412,7 @@ impl PlaySession {
             cutscene: Default::default(),
             props: Default::default(),
             crossed: Vec::new(),
+            body_colliders: Vec::new(),
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
@@ -558,6 +561,12 @@ impl PlaySession {
         &mut self.write_log
     }
 
+    /// `physics.set_kinematic(prop, value)` from outside the tick (scripts,
+    /// tests): through the write log, as the props runtime does it.
+    pub fn set_body_kinematic(&mut self, world: &mut World, h: fio_world::Handle, value: bool) {
+        self.props.set_kinematic(world, &mut self.write_log, h, value);
+    }
+
     /// The sky cycle with the write log its light writes go through (the
     /// `skycycle` console command's `seek`, `stage`, `restart`).
     pub fn sky_cycle_mut(&mut self) -> (&mut crate::sky_cycle::SkyCycleRuntime, &mut WriteLog) {
@@ -685,6 +694,10 @@ impl PlaySession {
             }
             Some(state)
         };
+        // `bodies=self._bodies_near(player)`: the Soma bodies near the
+        // player (none while its own physics is off).
+        let mut bodies = std::mem::take(&mut self.body_colliders);
+        self.props.body_colliders(&self.player, &mut bodies);
         let scene = Scene {
             world,
             grid: Some(&self.grid),
@@ -700,6 +713,7 @@ impl PlaySession {
             holes: self.portals.holes(),
             meshes: Some(&self.meshes),
             frame: None,
+            bodies: &bodies,
         };
         match state {
             None => self.player.update_with(TICK_DT, held.to_move(), &scene, &extras),
@@ -713,6 +727,7 @@ impl PlaySession {
                 &extras,
             ),
         }
+        self.body_colliders = bodies;
         self.ticks += 1;
         self.clock += TICK_DT;
     }
@@ -809,7 +824,10 @@ impl PlaySession {
         self.gameplay.state.things_touched = false;
         let _span = fio_prof::Scope::new("physics");
         let field = Some(&self.gameplay.state.gravity);
-        self.props.step(world, &mut self.write_log, &self.grid, field, Some(&mut self.player), TICK_DT);
+        // A player whose own physics is off (noclip, a spectator's free
+        // camera) touches no body: it pushes nothing and is pushed by nothing.
+        let player = if self.player.physics_enabled { Some(&mut self.player) } else { None };
+        self.props.step(world, &mut self.write_log, &self.grid, field, player, TICK_DT);
         drop(_span);
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {

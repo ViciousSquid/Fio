@@ -370,6 +370,12 @@ impl Monsters {
         } = parts;
         self.refresh(world);
         if self.handles.is_empty() {
+            // `MonsterAI.update` runs with no monsters too: its death check
+            // (after all monsters processed) still notices a player killed
+            // by anything else -- a trigger, a crushing body.
+            if self.combat.health <= 0.0 && !self.combat.dead {
+                self.combat.dead = true;
+            }
             return;
         }
         let view = PlayerView {
