@@ -756,6 +756,35 @@ impl PropPhysics {
     }
 }
 
+impl PropPhysics {
+    /// [`PropPhysics::meet_monster`] within a monster pass
+    /// (`crate::monster_physics`): the pose is handed back at
+    /// [`PropPhysics::flush_writes`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn meet_monster_deferred(&mut self, world: &World, grid: &SpatialGrid, row: usize, normal: [f64; 3], keep: f64, depth: f64) {
+        let intact = Self::intact(world, &self.things, &self.written);
+        self.soma.meet_monster(grid, row, normal, keep, depth, intact, &mut self.writes);
+    }
+
+    /// [`PropPhysics::pushed_by_monster`] within a monster pass, the pose
+    /// handed back at [`PropPhysics::flush_writes`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn pushed_by_monster_deferred(&mut self, world: &World, grid: &SpatialGrid, row: usize, direction: [f64; 3], target: f64, depth: f64) {
+        let intact = Self::intact(world, &self.things, &self.written);
+        self.soma.pushed_by_monster(grid, row, direction, target, depth, intact, &mut self.writes);
+    }
+
+    /// Write the poses the deferred calls handed back to their things.
+    pub fn flush_writes(&mut self, world: &mut World, log: &mut WriteLog) {
+        if self.writes.is_empty() {
+            return;
+        }
+        let mut writes = std::mem::take(&mut self.writes);
+        self.apply(world, log, &mut writes);
+        self.writes = writes;
+    }
+}
+
 /// The thing's `(disabled or hidden, _sim_tier or NEAR)`, as `_pack` and
 /// `_refresh_flags` read them.
 fn flags_of(world: &World, h: Handle) -> Option<(bool, i8)> {

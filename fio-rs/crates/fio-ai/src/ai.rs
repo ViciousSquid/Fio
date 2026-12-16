@@ -1591,7 +1591,7 @@ impl MonsterAi {
     }
 
     /// `_floor_clamp(thing, pos)`.
-    pub(crate) fn floor_clamp(&mut self, cx: &mut Cx, thing: Handle, pos: Vec3) -> Vec3 {
+    pub fn floor_clamp(&mut self, cx: &mut Cx, thing: Handle, pos: Vec3) -> Vec3 {
         self.flyer_floor_checks += 1;
         let half = monster_sprite_height(props(cx.world, thing)) * 0.5;
         if let Some(ground) = cx.grid.raycast_down(
