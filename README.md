@@ -12,8 +12,8 @@ This branch:
 Complete rewrite of Fio in the Rust language 
 
 - Experimental work in progress
-- Play simulation reproduces the Python engine's `tools/trace_play.py` digest bit for bit on all eight trace maps (`cd fio-rs && cargo run -p fio-diff`)
-- In progress: the asset browser, weapons and HUD, audio, the rest of the renderers — see `fio-rs/PARITY.md`
-- Out of scope for the Rust port: the standalone player (desktop/Android), plugins, packages and export
+- Play simulation reproduces the Python engine bit for bit  (`cd fio-rs && cargo run -p fio-diff`)
+
+- Unstable work in progress. Editor is not 1:1 parity with the Python version (frozen at 3.6.0.0)
 
 > cargo run -p fio-app -- --map ../maps/Office_1970s.json
