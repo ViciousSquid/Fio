@@ -6,6 +6,7 @@
 //! render-table publication) are integrated in later milestones.
 
 pub mod assets;
+pub mod brush_bodies;
 pub mod brush_table;
 pub mod cutscene;
 pub mod entity_rows;

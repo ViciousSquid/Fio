@@ -195,6 +195,10 @@ struct Item {
     /// A door's, mover's, trigger's (...) description for the 2D views
     /// (`type_labels`), derived with the brush.
     label: Option<Box<Label2D>>,
+    /// A brush Play may move (a mover, a door, a brush made prop_physics:
+    /// `brush_table`'s dynamic rows): the authored centre its runtime
+    /// transform carries it from (`placed_box`); `tris` stay authored.
+    home: Option<[f64; 3]>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
 }
@@ -375,6 +379,11 @@ pub struct Scene {
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
     labels_gen: Option<u64>,
+    /// Brush slots drawn away from where they were authored (Play's
+    /// runtime transforms), and the (runtime generation, scene generation)
+    /// they were last posed at ([`Scene::sync_brush_poses`]).
+    posed: HashSet<u32>,
+    pose_seen: Option<(Option<u64>, u64)>,
 }
 
 impl Default for Scene {
@@ -441,6 +450,8 @@ impl Scene {
             start_slots: Vec::new(),
             labels: Vec::new(),
             labels_gen: None,
+            posed: HashSet::new(),
+            pose_seen: None,
         }
     }
 
@@ -621,6 +632,7 @@ impl Scene {
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
+        self.posed.clear();
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -812,7 +824,12 @@ impl Scene {
             match k {
                 Key::Brush(_) => {
                     it.id = world.brushes.ids[row].clone();
-                    (it.lo, it.hi) = fio_editor::pick::brush_bounds(&world.brushes.records[row]);
+                    let rec = &world.brushes.records[row];
+                    (it.lo, it.hi) = fio_editor::pick::brush_bounds(rec);
+                    it.home = fio_geometry::placement::is_dynamic(rec).then(|| {
+                        let b = fio_geometry::placement::authored_box(rec, &brush::Solve);
+                        [b[0], b[1], b[2]]
+                    });
                 }
                 Key::Thing(_) => {
                     it.id = world.things.ids[row].clone();
@@ -902,6 +919,71 @@ impl Scene {
         self.look = look;
         self.look_version += 1;
         true
+    }
+
+    /// Draw the brushes Play moves where they are now: each mover's, door's
+    /// and brush body's triangles carried from its authored centre to its
+    /// runtime transform (`runtime`: `None` while editing), as Python's
+    /// renderer draws a render-table row from its `bounds` centre and `rot`
+    /// (`model_matrices`: `centre + R (p - home)`). Only when the runtime's
+    /// generation or the scene moved; only the dynamic brushes are looked
+    /// at, and a brush back home (Stop) is drawn as authored again. Returns
+    /// whether anything was written. Call after [`Scene::sync`].
+    pub fn sync_brush_poses(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
+        let key = (runtime.map(|r| r.generation()), self.generation);
+        if self.pose_seen == Some(key) || (runtime.is_none() && self.posed.is_empty()) {
+            self.pose_seen = Some(key);
+            return false;
+        }
+        let mut wrote = false;
+        let mut moved: Vec<Vertex> = Vec::new();
+        for slot in 0..self.brushes.len() {
+            let Some(it) = self.brushes[slot].as_mut() else { continue };
+            let Some(home) = it.home else { continue };
+            let slot = slot as u32;
+            let h = fio_world::Handle { slot, gen: it.gen };
+            let rt = runtime.filter(|_| world.brushes.row(h).is_some()).and_then(|r| r.runtime(h));
+            let Some(rt) = rt else {
+                if self.posed.remove(&slot) {
+                    // Back where it was authored.
+                    self.pools.write(it);
+                    wrote = true;
+                }
+                continue;
+            };
+            let (_, mats) = fio_geometry::placement::rotation_matrices(&[[rt.axis[0], rt.axis[1], rt.axis[2], rt.angle]]);
+            let r = mats.first().copied();
+            let n = if it.filtered { 0 } else { it.tris.len() };
+            moved.clear();
+            moved.extend(it.tris[..n].iter().map(|v| {
+                let mut o = *v;
+                let d = [v[0] as f64 - home[0], v[1] as f64 - home[1], v[2] as f64 - home[2]];
+                let (d, nm) = match r {
+                    Some(m) => {
+                        let nv = [v[3] as f64, v[4] as f64, v[5] as f64];
+                        let mul = |x: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| m[i][0] * x[0] + m[i][1] * x[1] + m[i][2] * x[2]);
+                        (mul(d), Some(mul(nv)))
+                    }
+                    None => (d, None),
+                };
+                for i in 0..3 {
+                    o[i] = (rt.centre[i] + d[i]) as f32;
+                    if let Some(nm) = nm {
+                        o[3 + i] = nm[i] as f32;
+                    }
+                }
+                o
+            }));
+            let sel = it.selected;
+            it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
+            self.posed.insert(slot);
+            wrote = true;
+        }
+        if wrote {
+            self.generation += 1;
+        }
+        self.pose_seen = Some((key.0, self.generation));
+        wrote
     }
 
     /// Lay every object out again tightly (drops retired spans).
@@ -1111,6 +1193,7 @@ fn empty_item() -> Item {
         fill: Default::default(),
         segs: Default::default(),
         label: None,
+        home: None,
         spans: [None; SPANS],
     }
 }

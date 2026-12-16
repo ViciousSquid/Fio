@@ -16,7 +16,20 @@ steps at Python's blended poses (`EntityTable::overlay_bodies`). Bit-exact on
 `soma_step` (drop, roll, topple, barrel on its side, a stack and a pile of
 drums), `soma_api`, `rigid_step`; trace parity unchanged. Owner rule: drums
 meet bodies as cylinders (and balls as spheres), never as mesh. Known gaps:
-`is_physics` brush bodies, one ulp of SVML `arccos`/`sin` in a held spin.
+one ulp of SVML `arccos`/`sin` in a held spin, monsters meeting bodies.
+
+**Brushes made prop_physics are Soma bodies in Play (2026-12-15):**
+`fio-sim::brush_bodies` (`prepare_physics_brushes`, `brush_body.prepare`,
+`_shape_of`, `_publish`): left out of the session's `SpatialGrid`, registered
+after the models in brush order, drawn at their bodies' published poses (the
+brush table's runtime source is now the movers plus `BrushPoses`). Exact on
+`soma_step`'s `physics_test`, `soma_brushes`, `soma_brush_chamber`
+(gravity_test still waits on `monster_physics`: its Flyer meets Drum_3 and the
+brush Crate_1). The 3D view now draws every dynamic brush (movers, doors,
+brush bodies) at its runtime transform (`Scene::sync_brush_poses`, driven by
+the runtime generation). Editor: Convert To > Prop Physics / Prop on Props
+(`convert_prop`, mass scaled with volume) and on brushes, with undo; masses
+rescale with `scale` in the property editor (no scale gizmo in Rust yet).
 
 | Crate | State | Evidence |
 |---|---|---|

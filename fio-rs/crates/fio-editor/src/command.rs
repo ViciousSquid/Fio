@@ -94,6 +94,14 @@ pub enum Command {
     /// The console's `spawn` and `portal_create`: add these entities, in
     /// order, as one step named `label`; `select` makes them the selection.
     AddEntities { label: String, entities: Vec<NewEntity>, select: bool },
+    /// The 2D views' Convert To > Prop Physics / Prop: the Props among
+    /// `things` made prop_physics (`physics`) or plain Props, as one step
+    /// (`View2D.set_prop_physics`).
+    ConvertProps { things: Vec<Handle>, physics: bool },
+    /// Convert To > Prop Physics on a brush, or Convert back to brush
+    /// (`physics`; `None`: whichever it is not), as one step
+    /// (`View2D.set_brush_physics`).
+    SetBrushPhysics { brush: Handle, physics: Option<bool> },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -134,6 +142,9 @@ pub enum Outcome {
     Area(Result<usize, &'static str>),
     /// The file it saved to, or why not.
     Saved(Result<PathBuf, String>),
+    /// A conversion's toast (empty: nothing to convert), or why it was
+    /// refused.
+    Converted(Result<String, String>),
 }
 
 fn err(e: EditorError) -> String {
@@ -238,6 +249,8 @@ impl Editor {
                 Ok(made) => Outcome::Made(made),
                 Err(e) => Outcome::Placed(Err(err(e))),
             },
+            C::ConvertProps { things, physics } => Outcome::Converted(self.convert_props(things, *physics)),
+            C::SetBrushPhysics { brush, physics } => Outcome::Converted(self.set_brush_physics(*brush, *physics)),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {

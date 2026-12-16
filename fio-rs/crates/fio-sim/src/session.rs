@@ -328,6 +328,9 @@ impl PlaySession {
         let start = pick_start(world)?;
         let solver = GeoCache::new();
         let mut grid = SpatialGrid::new();
+        // `prepare_physics_brushes`: the brushes made prop_physics are
+        // Soma's, out of the static world (crate::brush_bodies).
+        grid.set_physics_bodies(crate::brush_bodies::session_bodies(world));
         // `prepare_angled_brush_collision` runs before the grid is filled:
         // the solid angled brushes collide as Mesh from here on.
         grid.populate(world, &Still, &solver);
@@ -417,7 +420,7 @@ impl PlaySession {
         // their floors), then the spawn outputs fire (a start cutscene),
         // then `prepare_first_tick`.
         let mut assets = crate::assets::Assets::new(root);
-        s.props = crate::props::PropPhysics::start(world, &s.grid, &mut s.write_log, &mut assets);
+        s.props = crate::props::PropPhysics::start(world, &s.grid, &mut s.write_log, &mut assets, &s.solver);
         {
             let start = world.things.handle(s.start.row);
             let parts = crate::io_host::Parts {
@@ -450,7 +453,7 @@ impl PlaySession {
                 s.share_terrain();
             }
         }
-        s.props.prepare(world, &s.grid);
+        s.props.prepare(world, &s.grid, Some(&s.gameplay.state.gravity));
         s.props.prepare_recover(world, &mut s.write_log, &s.grid, Some(&s.gameplay.state.gravity));
         world.mode = Mode::Play;
         Some(s)
@@ -872,12 +875,15 @@ impl PlaySession {
     /// Publishers are added here as they are ported; a column nobody writes
     /// is simply absent from the frame.
     pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) {
+        // The movers' and Soma's brushes' transforms (`runtime_of`).
+        let play = session.map(|s| s.brush_runtime());
         crate::brush_table::publish(
             world,
             session.map(|s| &s.solver as _),
-            session.map_or(&Still as &dyn fio_physics::MoverRuntime, |s| {
-                &s.gameplay.state.movers
-            }),
+            match &play {
+                Some(rt) => rt as &dyn fio_physics::MoverRuntime,
+                None => &Still,
+            },
             frame,
         );
         crate::entity_table::publish(world, session, frame);

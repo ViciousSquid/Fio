@@ -17,14 +17,9 @@
 //!
 //! # Not ported yet
 //!
-//! * `step` / `_fixed_step`: the simulation itself (`rigid.step`), the
-//!   player's push and clearance, holding, events. [`Soma::step`] keeps the
-//!   fixed-step clock (accumulator, catch-up bound, `physics_steps`) but
-//!   moves nothing; a session whose bodies are awake diverges from Python
-//!   from its first fixed step.
-//! * `_recover` (parting bodies placed inside each other), gravity
-//!   volumes, simulation tiers' stowing, brushes made `prop_physics`,
-//!   Collision Shape Mesh triangles.
+//! * Collision Shape Mesh triangles (a meshed body, a clipped brush made
+//!   `prop_physics` with Mesh collision included, meets bodies as its box,
+//!   and the player as its box rather than its faces).
 
 use crate::grid::SpatialGrid;
 use crate::rigid::{self, Quat, BOX, CYLINDER, SPHERE};
@@ -104,6 +99,9 @@ pub struct Soma {
     pub support: Vec<i64>,
     pub quiet: Vec<bool>,
     pub meshed: Vec<bool>,
+    /// `body._brush is not None`: a brush made `prop_physics`
+    /// (`brush_body.py`), drawn where its body is ([`Soma::mark_brush`]).
+    pub brush: Vec<bool>,
     // -- holding (`hold` / `let_go` / `_steer_held`) --
     /// `_held`: carried as a body in the hands.
     pub held: Vec<bool>,
@@ -156,6 +154,10 @@ pub struct Soma {
     /// `brush_placement.note_runtime_change()` calls: a proxy's runtime
     /// transform changed.
     pub proxy_epoch: u64,
+    /// `_publish`'s brush part: each brush row published, with its pose as
+    /// a runtime transform then (`brush['_aabb_runtime']`), in order;
+    /// drained by the glue ([`Soma::take_brush_poses`]).
+    pub brush_poses: Vec<(usize, player::Transform)>,
     player_scratch: player::PlayerScratch,
     // -- after the step and gravity (soma::after, soma::gravity) --
     /// `_gravity_known`: asked since the volumes were last read.
@@ -363,6 +365,7 @@ impl Soma {
         self.support.push(-1);
         self.quiet.push(false);
         self.meshed.push(d.meshed);
+        self.brush.push(false);
         self.held.push(false);
         self.hold_up.push(None);
         self.hold_turn.push(rigid::UNTURNED);
@@ -393,6 +396,28 @@ impl Soma {
         self.settle_due = self.pending_settle.iter().any(|&p| p);
         self.wake_floating_pending = true;
         self.rows.position.len() - 1
+    }
+
+    /// `body._brush = brush`: row `row` stands for a brush made
+    /// `prop_physics` (`brush_body.BrushBody`); [`Soma::publish`] hands its
+    /// pose over ([`Soma::brush_poses`]).
+    pub fn mark_brush(&mut self, row: usize) {
+        self.brush[row] = true;
+    }
+
+    /// `rebuild`'s last part: `_publish(self._brushes)`, every brush row
+    /// drawn where its body is from the start.
+    pub fn publish_brushes(&mut self) {
+        let rows: Vec<usize> = (0..self.len()).filter(|&i| self.brush[i]).collect();
+        if !rows.is_empty() {
+            self.publish(&rows);
+        }
+    }
+
+    /// The brush rows published since the last call, with their poses
+    /// (appended to `out`, which is not cleared).
+    pub fn take_brush_poses(&mut self, out: &mut Vec<(usize, player::Transform)>) {
+        out.append(&mut self.brush_poses);
     }
 
     /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`

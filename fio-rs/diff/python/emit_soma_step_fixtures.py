@@ -7,8 +7,12 @@ every body's state after each 60 Hz tick (Soma steps at 30 Hz).
 Writes the scenario maps to `fio-rs/diff/maps/soma_*.json` (synthetic: a
 box dropped, a stack, a toppling tall box, a ball rolling down a ramp into a
 wall, a barrel on its side, a pile of crates, a drum held, thrown, put down and knocked by an impulse --
-`soma_hold`, whose fixture also carries the `ops` fed before each tick) and, per map (those and
-`maps/gravity_test.json`, whose drums fall into an up-gravity chamber), a
+`soma_hold`, whose fixture also carries the `ops` fed before each tick;
+brushes made prop_physics -- `soma_brushes`, and `soma_brush_chamber`,
+gravity_test without its monsters) and, per map (those and
+`maps/gravity_test.json`, whose drums and crate brushes fall into an
+up-gravity chamber, and `maps/physics_test.json`, a tower of eight crate
+brushes made prop_physics beside an explosive drum), a
 fixture `fio-rs/diff/fixtures/soma_step/<map>.json`: for each tick, each
 body's centre, orientation, velocity, spin and whether it is awake.
 
@@ -101,6 +105,42 @@ def scenarios():
         prop("Light", (120, 30, 40), DRUM, mass=5.0),
         prop("Pushed", (-150, 30, -60), DRUM, topples=True),
     ]))
+    # Brushes made prop_physics (engine.physics.brush_body): a crate dropped
+    # on a drum, an offset stack, a dense crate on a light one, a rolling
+    # one, a bouncing one, one that does not fall, one not solid, and a
+    # clipped one that collides as its box.
+    def crate(name, pos, size, **over):
+        b = brush(name, pos, size, is_physics=True)
+        brush_body.make(b)
+        b.update(over)
+        return b
+    from engine.physics import brush_body
+    from engine import brush_geometry
+    wedge = crate("wedge", (-300, 40, 300), (80, 80, 80), physics_collision="aabb")
+    n = (0.6, 0.8, 0.0)
+    brush_geometry.clip_brush(wedge, n, n[0] * -300 + n[1] * 50)
+    wedge = {k: v for k, v in wedge.items() if not k.startswith('_')}     # caches
+    out.append(level("soma_brushes", [
+        crate("on_drum", (0, 150, 0), (64, 48, 64)),
+        crate("s0", (200, 40, 0), (80, 80, 80)), crate("s1", (210, 130, 6), (64, 64, 64)),
+        crate("s2", (196, 210, -5), (48, 48, 48), physics_topples=True),
+        crate("dense", (-200, 200, 0), (40, 40, 40), physics_density=6.0),
+        crate("light", (-200, 16, 0), (96, 32, 96), physics_density=0.25),
+        crate("ball", (0, 120, -250), (40, 40, 40), physics_rolls=True, physics_bounciness=0.5),
+        crate("bouncy", (150, 200, -250), (32, 32, 32), physics_bounciness=0.8, physics_friction=0.2),
+        crate("float", (-150, 300, -250), (32, 32, 32), physics_gravity=False),
+        crate("ghost", (300, 200, 250), (32, 32, 32), physics_solid=False),
+        wedge,
+    ], [
+        prop("Under", (0, 30, 0), DRUM),
+    ]))
+    # gravity_test's chamber without its monsters (a Flyer meets the bodies,
+    # and Soma.meet_monster is not wired in Rust yet).
+    with open('maps/gravity_test.json') as f:
+        chamber = json.load(f)
+    chamber['things'] = [t for t in chamber['things'] if t.get('type') != 'monster']
+    chamber['_name'] = 'soma_brush_chamber'
+    out.append(chamber)
     return out
 
 
@@ -190,6 +230,7 @@ def main():
             json.dump(doc, f, indent=1)
         levels.append(path)
     levels.append('maps/gravity_test.json')
+    levels.append('maps/physics_test.json')
     only = sys.argv[1:]
     for path in levels:
         name = os.path.splitext(os.path.basename(path))[0]

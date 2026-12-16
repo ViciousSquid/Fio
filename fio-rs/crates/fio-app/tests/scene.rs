@@ -452,3 +452,51 @@ fn the_sky_cycle_reaches_the_look_and_the_lights_only_on_a_change() {
     assert!(s.sync_look(&ed.world, None));
     assert_eq!(s.look, map_look);
 }
+
+/// The vertex bounds of everything the 3D view draws (null filler left out).
+fn drawn_bounds(s: &Scene) -> ([f32; 3], [f32; 3]) {
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for t in s.triangles() {
+        for v in t {
+            for i in 0..3 {
+                lo[i] = lo[i].min(v[i]);
+                hi[i] = hi[i].max(v[i]);
+            }
+        }
+    }
+    (lo, hi)
+}
+
+/// Play's runtime transforms move a dynamic brush's triangles (a brush made
+/// prop_physics here: Soma's published pose), turned about its centre, and
+/// Stop draws it where it was authored again.
+#[test]
+fn a_brush_is_drawn_at_its_runtime_transform() {
+    use fio_geometry::placement::Runtime;
+    use fio_physics::{MoverRuntime, RuntimeTable};
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[{"id":"c","pos":[0,16,0],"size":[64,32,16],"is_physics":true}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(&doc, fio_editor::default_registry(None), EntityContext::deterministic(), || {
+        "2026-01-01T00:00:00".into()
+    })
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    assert_eq!(drawn_bounds(&s), ([-32.0, 0.0, -8.0], [32.0, 32.0, 8.0]));
+    let h = ed.world.brushes.handle(0);
+    let mut rt = RuntimeTable::default();
+    rt.set(h, Runtime { centre: [100.0, 50.0, 0.0], axis: [0.0, 1.0, 0.0], angle: 90.0 });
+    assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    let (lo, hi) = drawn_bounds(&s);
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3);
+    assert!(near(lo, [92.0, 34.0, -32.0]) && near(hi, [108.0, 66.0, 32.0]), "{lo:?} {hi:?}");
+    // Nothing moved since: nothing written.
+    assert!(!s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
+    // Stop: back where it was authored.
+    assert!(s.sync_brush_poses(&ed.world, None));
+    assert_eq!(drawn_bounds(&s), ([-32.0, 0.0, -8.0], [32.0, 32.0, 8.0]));
+    assert!(!s.sync_brush_poses(&ed.world, None));
+}

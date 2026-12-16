@@ -441,6 +441,9 @@ impl App {
             g.playing = playing;
         }
         self.scene.sync(&mut self.ed.world, &self.ed.selection);
+        // Play's movers, doors and brush bodies drawn where they are now.
+        let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        self.scene.sync_brush_poses(&self.ed.world, runtime.as_ref().map(|r| r as &dyn fio_physics::MoverRuntime));
         // Picking leaves out what the filters hide: copied when that changes.
         if self.ui.filtered_seen != Some(self.scene.filtered_version) {
             self.ui.filtered_seen = Some(self.scene.filtered_version);

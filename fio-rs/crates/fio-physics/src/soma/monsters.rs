@@ -125,6 +125,7 @@ impl Soma {
         self.rows.position[row] = [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
         self.forget_boxes();
         self.sync(&[row], intact, writes);
+        self.publish(&[row]);
     }
 
     /// `_into_world([row], [shift])`: whether moving the row by `shift`

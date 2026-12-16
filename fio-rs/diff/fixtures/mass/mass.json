@@ -1,0 +1,2898 @@
+{
+ "convert": [
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 40.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 40.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 40.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 40.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "scale": [
+     2.0,
+     1.0,
+     1.0
+    ],
+    "name": "A",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "db2ad158-04a2-461e-9d32-d977ca6125c0",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 2.5,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 2.5,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "after": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 2.5,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 2.5,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "after": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "scale": 0.5,
+    "name": "B",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "b5957ab2-93be-44ba-8d7f-1492f59ab758",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  },
+  {
+   "physics": true,
+   "before": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 67.5,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 67.5,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 67.5,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 67.5,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "render_mode": "billboard",
+    "sprite_path": "assets/sprites/pickup.png",
+    "scale": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "name": "C",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "d0c7cb7b-e176-4de7-bf91-b95296d5c62b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "model_path": "",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 20.0,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 20.0,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 20.0,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "mass": 20.0,
+    "topples": false,
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/prop_book.obj",
+    "render_mode": "model",
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "name": "D",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "c8b25aa5-653a-4d64-941e-a160f195d26b",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 14.0625,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 14.0625,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 14.0625,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "rolls": false,
+    "topples": true,
+    "bounciness": 0.0,
+    "carry_distance": 55.0,
+    "mass": 14.0625,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "physics_enabled": true
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/Oil_Drum_Grey.obj",
+    "render_mode": "model",
+    "scale": [
+     0.75,
+     1.25,
+     0.75
+    ],
+    "name": "E",
+    "lock": false,
+    "type": "prop",
+    "io_enabled": true,
+    "id": "f4074d06-2ac1-4aac-9af6-3db40ef69105",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 20.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "changed": true
+  },
+  {
+   "physics": true,
+   "before": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 20.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "after": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 20.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "changed": false
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop_physics",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "gravity": true,
+    "carry_enabled": true,
+    "physics_enabled": true,
+    "rolls": true,
+    "topples": false,
+    "bounciness": 0.5,
+    "carry_distance": 55.0,
+    "mass": 20.0,
+    "carry_reach": 110.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12
+   },
+   "after": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": true
+  },
+  {
+   "physics": false,
+   "before": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "after": {
+    "model_path": "assets/models/ball_numbers.obj",
+    "render_mode": "model",
+    "scale": "bad",
+    "name": "F",
+    "type": "prop",
+    "io_enabled": true,
+    "id": "bc9622c1-689e-4206-80cd-04f1e0f1b528",
+    "_io_connections": [],
+    "no_collision": false,
+    "collision_shape": "simple",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "changed": false
+  }
+ ],
+ "scaled_mass": [
+  {
+   "mass": 20.0,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    2,
+    2,
+    2
+   ],
+   "out": 160.0
+  },
+  {
+   "mass": 20.0,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    1.1,
+    1.3,
+    0.7
+   ],
+   "out": 20.02
+  },
+  {
+   "mass": 7.77777,
+   "old": [
+    3,
+    1,
+    1
+   ],
+   "new": [
+    1,
+    1,
+    1
+   ],
+   "out": 2.5926
+  },
+  {
+   "mass": 20.0,
+   "old": null,
+   "new": [
+    2,
+    2,
+    2
+   ],
+   "out": 20.0
+  },
+  {
+   "mass": "12.5",
+   "old": 2,
+   "new": 3,
+   "out": 42.1875
+  },
+  {
+   "mass": 0.3,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    0.1,
+    0.1,
+    0.1
+   ],
+   "out": 0.2
+  },
+  {
+   "mass": 1.00005,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    1,
+    1,
+    1.0000000001
+   ],
+   "out": 1.0001
+  },
+  {
+   "mass": 3.3333333,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    2.5,
+    1,
+    1
+   ],
+   "out": 8.3333
+  },
+  {
+   "mass": 20.0,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    -2,
+    1,
+    1
+   ],
+   "out": 40.0
+  },
+  {
+   "mass": 20.0,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    0,
+    1,
+    1
+   ],
+   "out": 20.0
+  },
+  {
+   "mass": "heavy",
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    2,
+    2,
+    2
+   ],
+   "out": "heavy"
+  },
+  {
+   "mass": 5,
+   "old": 1.5,
+   "new": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "out": 5.0
+  },
+  {
+   "mass": 12.34565,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    1,
+    1,
+    1.0000001
+   ],
+   "out": 12.3457
+  },
+  {
+   "mass": 0.00015,
+   "old": [
+    1,
+    1,
+    1
+   ],
+   "new": [
+    10,
+    10,
+    10
+   ],
+   "out": 0.2
+  }
+ ]
+}

@@ -13,6 +13,7 @@
 pub mod area;
 pub mod bounds;
 pub mod command;
+pub mod convert;
 pub mod delta;
 pub mod editor;
 pub mod gesture;

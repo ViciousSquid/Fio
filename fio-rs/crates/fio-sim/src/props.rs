@@ -22,9 +22,16 @@
 //! the bodies through [`PropPhysics::row_of`] and re-files the ones that
 //! crossed a cell through [`PropPhysics::changed_cell`].
 //!
-//! Not ported: `update_rotations`, brushes made `prop_physics`, the simulation step itself (see
-//! `fio_physics::soma`), and the collision boxes of scenery models in the
-//! grid (a body is settled onto brush floors only).
+//! Brushes made `prop_physics` (`brush_body.py`) are bodies too, registered
+//! after the models (`crate::brush_bodies`): their rows have no thing
+//! ([`NO_THING`] in `things`, the brush in `brushes`), Soma's pose writes
+//! for them go nowhere but `written` (Python writes them to the
+//! `BrushBody` stand-in, which nothing else writes), and their published
+//! poses ([`fio_physics::soma::Soma::brush_poses`]) become the brushes'
+//! runtime transforms ([`PropPhysics::brush_poses`]).
+//!
+//! Not ported: `update_rotations`, and the collision boxes of scenery
+//! models in the grid (a body is settled onto brush floors only).
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
@@ -159,12 +166,22 @@ pub fn body_of(
     })
 }
 
+/// `things[row]` of a row that stands for a brush made `prop_physics`: no
+/// thing (it resolves to none).
+pub const NO_THING: Handle = Handle { slot: u32::MAX, gen: u32::MAX };
+
 /// The session's physics world and the things its rows stand for.
 #[derive(Default)]
 pub struct PropPhysics {
     pub soma: Soma,
-    /// Row -> thing.
+    /// Row -> thing ([`NO_THING`] for a brush body).
     pub things: Vec<Handle>,
+    /// Row -> brush, for the brushes made `prop_physics` (`body._brush`).
+    pub brushes: Vec<Option<Handle>>,
+    /// Their poses as published (`Soma.runtime_entries` for brushes).
+    pub brush_poses: crate::brush_bodies::BrushPoses,
+    /// Scratch for [`Soma::take_brush_poses`].
+    published: Vec<(usize, fio_physics::soma::player::Transform)>,
     /// What `_sync` last wrote to each row's entity (`_written`).
     written: Vec<(Option<[f64; 3]>, Option<[f64; 3]>)>,
     writes: Vec<SyncWrite>,
@@ -190,11 +207,17 @@ impl PropPhysics {
     /// Play start: `Soma(grid)` + `rebuild(_physics_body_brushes)`: every
     /// physics model registered in thing order, the sunk ones lifted onto
     /// their floors and written back.
+    ///
+    /// The brushes made `prop_physics` that `grid` leaves to Soma
+    /// ([`SpatialGrid::is_physics_body`]) are registered after the models,
+    /// in brush order (`_bodies_of`), and drawn where their bodies are from
+    /// the start (`rebuild`'s `_publish(self._brushes)`).
     pub fn start(
         world: &mut World,
         grid: &SpatialGrid,
         log: &mut WriteLog,
         assets: &mut Assets,
+        solver: &dyn fio_geometry::brush::Solver,
     ) -> PropPhysics {
         let mut p = PropPhysics {
             soma: Soma::new(),
@@ -219,11 +242,25 @@ impl PropPhysics {
             ) {
                 p.soma.register(&desc);
                 p.things.push(t.handle(r));
+                p.brushes.push(None);
+                p.written.push((None, None));
+            }
+        }
+        let store = &world.brushes;
+        for r in 0..store.len() {
+            let h = store.handle(r);
+            if grid.is_physics_body(h) {
+                let desc = crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h));
+                let row = p.soma.register(&desc);
+                p.soma.mark_brush(row);
+                p.things.push(NO_THING);
+                p.brushes.push(Some(h));
                 p.written.push((None, None));
             }
         }
         let mut writes = std::mem::take(&mut p.writes);
         p.soma.settle_sunk_bodies(grid, &mut writes);
+        p.soma.publish_brushes();
         p.apply(world, log, &mut writes);
         p.writes = writes;
         p.bounds = bounds;
@@ -235,6 +272,16 @@ impl PropPhysics {
     /// `set_positions` / `set_turns` for the rows `_sync` chose.
     fn apply(&mut self, world: &mut World, log: &mut WriteLog, writes: &mut Vec<SyncWrite>) {
         for w in writes.drain(..) {
+            if self.brushes[w.row].is_some() {
+                // The `BrushBody` stand-in, written by Soma alone.
+                if w.pos.is_some() {
+                    self.written[w.row].0 = w.pos;
+                }
+                if w.turn.is_some() {
+                    self.written[w.row].1 = w.turn;
+                }
+                continue;
+            }
             let h = self.things[w.row];
             if let Some(pos) = w.pos {
                 log.set_thing_pos(world, h, DVec3::from_array(pos), false);
@@ -255,17 +302,30 @@ impl PropPhysics {
                 self.written[w.row].1 = Some(turn);
             }
         }
+        self.take_brush_poses();
+    }
+
+    /// The brush bodies Soma published since the last call, drawn where
+    /// their bodies were then. Called after every Soma call that may
+    /// publish, before rows can be renumbered.
+    fn take_brush_poses(&mut self) {
+        self.soma.take_brush_poses(&mut self.published);
+        for (row, t) in self.published.drain(..) {
+            if let Some(Some(h)) = self.brushes.get(row) {
+                self.brush_poses.publish(*h, t);
+            }
+        }
     }
 
     /// `prepare_first_tick`'s physics part (`Soma.prepare`): the flags
     /// written since the bodies were made taken in (streaming parked the
     /// world), then the bodies placed in the air woken.
-    pub fn prepare(&mut self, world: &mut World, grid: &SpatialGrid) {
+    pub fn prepare(&mut self, world: &mut World, grid: &SpatialGrid, field: Option<&GravityVolumes>) {
         if self.soma.is_empty() {
             return;
         }
         self.refresh_flags(world);
-        self.soma.prepare_play(grid);
+        self.soma.prepare_play(grid, field);
     }
 
     /// `prepare()`'s last part: bodies placed inside each other parted
@@ -396,7 +456,10 @@ impl PropPhysics {
             let cell = cell_of_point(o[0], o[2], CELL_SIZE);
             if cell != self.reported_cell[row] {
                 self.reported_cell[row] = cell;
-                out.push(self.things[row]);
+                // A brush body is filed nowhere by cell.
+                if self.things[row] != NO_THING {
+                    out.push(self.things[row]);
+                }
             }
         }
     }
@@ -464,6 +527,7 @@ impl PropPhysics {
                 Some((inactive, tier)) if !stow::parked(inactive, tier) => {
                     self.soma.unstow(at, inactive, tier);
                     self.things.push(self.stowed.remove(at));
+                    self.brushes.push(None);
                     self.written.push((None, None));
                 }
                 _ => {}
@@ -475,6 +539,7 @@ impl PropPhysics {
                 self.stowed.push(self.things[row]);
             }
             self.soma.follow_rows(&mut self.things);
+            self.soma.follow_rows(&mut self.brushes);
             self.soma.follow_rows(&mut self.written);
         }
         self.parked = parked;
@@ -490,8 +555,12 @@ impl PropPhysics {
         written: &'a [(Option<[f64; 3]>, Option<[f64; 3]>)],
     ) -> impl FnMut(usize) -> (bool, bool) + 'a {
         move |row| {
-            let (pos, rotation) = Self::placement(world, things[row]);
             let (wp, wr) = written[row];
+            if things[row] == NO_THING {
+                // A brush body's stand-in: only Soma writes it.
+                return (wp.is_some(), wr.is_some());
+            }
+            let (pos, rotation) = Self::placement(world, things[row]);
             if wp.is_none() && wr.is_none() {
                 return (false, false); // never written here
             }
@@ -516,6 +585,7 @@ impl PropPhysics {
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
         self.things.push(h);
+        self.brushes.push(None);
         self.written.push((None, None));
         self.apply(world, log, &mut writes);
         self.writes = writes;
@@ -539,6 +609,7 @@ impl PropPhysics {
             if let Some(d) = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds) {
                 descs.push(d);
                 self.things.push(h);
+                self.brushes.push(None);
                 self.written.push((None, None));
             }
         }
@@ -557,6 +628,7 @@ impl PropPhysics {
         let cleared = if let Some(row) = self.row_of(h) {
             let cleared = self.soma.remove_body(row);
             self.soma.follow_rows(&mut self.things);
+            self.soma.follow_rows(&mut self.brushes);
             self.soma.follow_rows(&mut self.written);
             cleared
         } else if let Some(k) = self.stowed.iter().position(|t| *t == h) {
@@ -568,6 +640,7 @@ impl PropPhysics {
         if cleared {
             // `clear()`: nothing is left to report crossing a cell.
             self.things.clear();
+            self.brushes.clear();
             self.written.clear();
             self.stowed.clear();
             self.reported_cell.clear();
@@ -745,7 +818,7 @@ mod tests {
         grid.populate(world, &Still, &GeoCache::new());
         let mut log = WriteLog::default();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let p = PropPhysics::start(world, &grid, &mut log, &mut Assets::new(&root));
+        let p = PropPhysics::start(world, &grid, &mut log, &mut Assets::new(&root), &GeoCache::new());
         (p, log)
     }
 

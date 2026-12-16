@@ -156,6 +156,11 @@ impl App {
                     Ok(_) => format!("Placed {class}"),
                     Err(e) => format!("Place {class} failed: {e}"),
                 }),
+                // View2D's Convert To toasts (nothing said when nothing changed).
+                (C::ConvertProps { .. } | C::SetBrushPhysics { .. }, O::Converted(r)) => match r {
+                    Ok(m) if m.is_empty() => None,
+                    Ok(m) | Err(m) => Some(m.clone()),
+                },
                 (C::AreaSelect { op, .. }, O::Area(r)) => Some(match r {
                     Ok(0) => format!("{}: nothing found", op.label()),
                     Ok(n) => format!("{}: {n} object(s)", op.label()),
