@@ -2316,3 +2316,15 @@ Inspect. The Tag colours have no icons: Python's `circ_*.png` files are not in
 the repository. Test: `hierarchy_menu::tests` (menus and edits).
 Screenshots: `scratchpad/pb/hier_1.png` (menu), `hier_2.png` (Tag), `hier_3.png`
 (Add to Group... opened the dialog).
+
+## GUI screens ride their lifts (`fio-app/src/gui_screens.rs`, 2026-12-16)
+
+A GUI face on a moving brush (a lift's car panel, a follower of a mover or
+door) was drawn where it was authored while the brush moved, so the moving
+face showed its `tools/GUI` placeholder and the panel worked invisibly. The
+brush carriers' screens are now placed with Play's mover runtime (Python's
+`face_frame`), again whenever a mover moves; Edit and Stop place them as
+authored. Test: `gui_screens::tests::a_screen_on_a_moving_brush_is_drawn_where_the_brush_is`.
+Checked on Lift_1970s_Test riding to floor 2, both renderers
+(`scratchpad/pb/lift_grid.png`: ticks 30, 120 mid-travel, 600 at floor 2).
+Not covered: a Prop screen turned by a Rotate entity (the editor's turn is used).
