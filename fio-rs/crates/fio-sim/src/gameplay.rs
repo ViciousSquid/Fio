@@ -78,8 +78,9 @@ impl Gameplay {
         }
     }
 
-    /// `fire_player_spawn_outputs` (the spawn start's `OnPlayerSpawn`;
-    /// start-on speakers are sounds: not ported), then `init_logic_timers`.
+    /// `fire_player_spawn_outputs` (`start_speakers_on_spawn`: each Speaker
+    /// with `play_on_start`, in the things' order, gets `PlaySound`; then
+    /// the spawn start's `OnPlayerSpawn`), then `init_logic_timers`.
     pub fn spawn(&mut self, parts: Parts<'_>, spawn_start: Option<Handle>) {
         let Gameplay {
             io,
@@ -88,6 +89,20 @@ impl Gameplay {
             ..
         } = self;
         let mut host = Host::new(parts, state);
+        let speakers: Vec<(String, String)> = {
+            let t = &host.world.things;
+            (0..t.len())
+                .filter(|&r| &*t.kind[r] == "speaker" && t.props[r].get("play_on_start").is_some_and(Value::truthy))
+                .map(|r| {
+                    let p = &t.props[r];
+                    let text = |k: &str| p.get(k).map(fio_geometry::py::py_str).unwrap_or_default();
+                    (text("name"), text("id"))
+                })
+                .collect()
+        };
+        for (name, id) in &speakers {
+            io.execute_input(&mut host, name, "PlaySound", "", "PlayerSpawn", id, None, "", "");
+        }
         if let Some(start) = spawn_start {
             let e = host.thing_ref(start);
             io.fire_output(&mut host, e, "OnPlayerSpawn", None, None);
@@ -119,6 +134,7 @@ impl Gameplay {
         };
         movers::tick_movers(&mut cx, TICK_DT);
         movers::tick_doors(&mut cx, TICK_DT);
+        door_sounds(&mut host.state);
     }
 
     /// `io_manager.update`, `update_logic_timers`, `update_light_fades`.
@@ -614,4 +630,41 @@ pub fn monster_spawn_health(world: &World) -> std::collections::HashMap<String, 
         }
     }
     out
+}
+
+/// `_door_sounds()`: a door that has just started to move makes its sound,
+/// where it is -- a swinging door as it starts to open, a sliding door each
+/// time it starts to open or to close -- seen by the state codes changing
+/// since the last tick, whatever started the move.
+fn door_sounds(state: &mut GameState) {
+    use crate::movers::{CLOSED, CLOSING, OPEN, OPENING};
+    use crate::sounds::*;
+    let GameState { movers, door_codes, sounds, .. } = state;
+    let doors = &movers.doors;
+    let codes = match door_codes {
+        Some(codes) if codes.len() == doors.len() => codes,
+        _ => {
+            *door_codes = Some(doors.iter().map(|d| d.code).collect());
+            return;
+        }
+    };
+    for (row, d) in doors.iter().enumerate() {
+        let (was, now) = (codes[row], d.code);
+        if was == now {
+            continue;
+        }
+        codes[row] = now;
+        let opens = (was == CLOSED || was == CLOSING) && (now == OPENING || now == OPEN);
+        let closes = (was == OPEN || was == OPENING) && (now == CLOSING || now == CLOSED);
+        let sound = if movers.is_swing(row) {
+            opens.then_some(DOOR_SWING_SOUND)
+        } else {
+            (opens || closes).then_some(DOOR_SLIDE_SOUND)
+        };
+        if let Some(file) = sound {
+            sounds.push(SoundRequest::Play(
+                Play::new(file, DOOR_SOUND_VOLUME).at(d.pos, Some(DOOR_SOUND_RADIUS)),
+            ));
+        }
+    }
 }

@@ -49,7 +49,6 @@
 //!
 //! * Parked rows (`PARKED_HIDDEN_KEY`; the BigWorld streaming plugin's
 //!   closed-form catch-up `_after`/`settle`) -- every row is walked.
-//! * Door sounds (`_door_sounds`): nothing consumes sounds yet.
 //! * `resync` briefly resetting a swung door's `turned` half-extents until
 //!   its next tick (a Python cache artefact between an input and the next
 //!   door tick): readers here derive the turned box from the transform.

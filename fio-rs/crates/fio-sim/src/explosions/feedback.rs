@@ -10,7 +10,6 @@
 //! the view ([`ShakeRuntime::wobble`]), draws the scorch decals, and the
 //! audio layer drains the sounds.
 
-use fio_json::Value;
 
 /// `SHAKE_DEFAULTS['duration']`, `SHAKE_DURATION_RANGE`.
 pub const SHAKE_DEFAULT_DURATION: f64 = 1.0;
@@ -123,64 +122,6 @@ impl ShakeRuntime {
             across: w[3] * offset,
             up: w[4] * offset,
         })
-    }
-}
-
-/// One `game_state.queue_sound(...)` call.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Sound {
-    /// `{'action': 'play', 'file', 'volume', 'position', ['looping',
-    /// 'entity_id', 'radius']}`.
-    Play {
-        file: &'static str,
-        volume: f64,
-        position: [f64; 3],
-        looping: bool,
-        /// `('barrel_fire', id(prop))`: the burning barrel the loop is of.
-        entity: Option<fio_world::Handle>,
-        /// `radius` (`None`: the audio layer's default).
-        radius: Option<f64>,
-    },
-    /// `{'action': 'stop', 'entity_id': ('barrel_fire', id(prop))}`.
-    Stop { entity: fio_world::Handle },
-}
-
-impl Sound {
-    /// The dict Python queues, for comparisons with the oracle.
-    pub fn to_value(&self) -> Value {
-        let mut m = fio_json::Map::new();
-        match self {
-            Sound::Play {
-                file,
-                volume,
-                position,
-                looping,
-                entity,
-                radius,
-            } => {
-                m.insert("action", Value::Str("play".into()));
-                m.insert("file", Value::Str((*file).into()));
-                m.insert("volume", Value::Float(*volume));
-                m.insert(
-                    "position",
-                    Value::Array(position.iter().map(|v| Value::Float(*v)).collect()),
-                );
-                if *looping {
-                    m.insert("looping", Value::Bool(true));
-                }
-                if entity.is_some() {
-                    m.insert("entity", Value::Bool(true));
-                }
-                if let Some(r) = radius {
-                    m.insert("radius", Value::Float(*r));
-                }
-            }
-            Sound::Stop { .. } => {
-                m.insert("action", Value::Str("stop".into()));
-                m.insert("entity", Value::Bool(true));
-            }
-        }
-        Value::Object(m)
     }
 }
 

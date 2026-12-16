@@ -119,6 +119,10 @@ pub struct Mark {
 pub struct Arms {
     /// `items`: the session's compiled registry.
     pub items: ItemRegistry,
+    /// Weapon switches started since the session last queued their sound
+    /// (`WEAPON_SWITCH_SOUND`, once as each switch starts):
+    /// [`Arms::take_switch_sounds`].
+    pub switch_sounds: u32,
     /// `active_weapon`: a slot of [`ITEM_IDS`].
     pub active: Option<usize>,
     /// `weapons`: the slots the player has.
@@ -180,6 +184,7 @@ impl Default for Arms {
             weapon_offset: 0.0,
             gui_lower: 0.0,
             weapon_switch_serial: 0,
+            switch_sounds: 0,
             marks: Vec::new(),
             marks_version: 0,
             muzzle_flash_active: false,
@@ -302,6 +307,16 @@ impl Arms {
         }
     }
 
+    /// The switches' sounds started since the last call, onto `sounds`.
+    pub fn take_switch_sounds(&mut self, sounds: &mut Vec<crate::sounds::SoundRequest>) {
+        for _ in 0..std::mem::take(&mut self.switch_sounds) {
+            sounds.push(crate::sounds::SoundRequest::Play(crate::sounds::Play::new(
+                crate::sounds::WEAPON_SWITCH_SOUND,
+                1.0,
+            )));
+        }
+    }
+
     /// `select_slot(slot)` (1-5).
     pub fn select_slot(&mut self, slot: u8) {
         if (1..=ITEM_IDS.len() as u8).contains(&slot) {
@@ -323,6 +338,8 @@ impl Arms {
                     return; // already in hand: no switch
                 }
                 self.hud_weapon = previous;
+                // Once as a switch starts, from the player, as the shots are.
+                self.switch_sounds += 1;
                 if previous.is_none() {
                     // Nothing to put away.
                     self.hud_weapon = Some(slot);
@@ -435,6 +452,12 @@ impl Arms {
         self.last_shot = now;
         self.muzzle_flash_active = true;
         self.shots += 1;
+        if !weapon.sound.is_empty() {
+            cx.gameplay.state.sounds.push(crate::sounds::SoundRequest::Play(crate::sounds::Play::new(
+                weapon.sound.clone(),
+                1.0,
+            )));
+        }
         let (origin, dir) = aim(cx.parts.player);
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         if weapon.mode == Mode::Projectile {
@@ -610,6 +633,7 @@ impl Arms {
                         let new_health = health - weapon.damage;
                         ax.world
                             .set_thing_property(target, "health", Value::Int(new_health));
+                        ax.host.queue_sound(crate::sounds::HIT_SOUND, 1.0, target);
                         ax.host.fire_output(ax.world, target, "OnDamaged");
                         if new_health > 0 {
                             // Shot from out of its sight: it goes to look.
@@ -733,7 +757,8 @@ impl Arms {
                     at[2] - player_at[2],
                 ];
                 if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq {
-                    cx.monsters.combat.apply_player_damage(damage);
+                    let at = crate::sounds::player_at(cx.parts.player);
+                    cx.monsters.combat.hurt_player(damage, at, &mut cx.gameplay.state.sounds);
                     continue;
                 }
             }

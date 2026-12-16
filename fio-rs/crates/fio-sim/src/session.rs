@@ -282,6 +282,9 @@ pub struct PlaySession {
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
     pub explosions: crate::explosions::Explosions,
+    /// `LogicPlayer._player_was_in_water` / `_waterwalk_timer`.
+    was_in_water: bool,
+    waterwalk_timer: f64,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -446,6 +449,8 @@ impl PlaySession {
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
             explosions: Default::default(),
+            was_in_water: false,
+            waterwalk_timer: 0.0,
         };
         // `effect_store.begin_session(things)`, `explosion_runtime.start()`,
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
@@ -678,6 +683,8 @@ impl PlaySession {
             self.portal_rows = bodies.rows;
         }
         self.portals.end_update();
+        self.portals
+            .transit_sounds_since(exit_pushes, &mut self.gameplay.state.sounds);
         for t in &transits {
             self.plugin_events.emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
                 entity: t.entity,
@@ -862,6 +869,7 @@ impl PlaySession {
             .sync(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
         self.player_phase(world, false);
+        self.water_sounds();
         drop(_span);
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
         // before doors do.
@@ -885,6 +893,7 @@ impl PlaySession {
             };
             self.pickups.tick(&mut cx, TICK_DT, use_key);
         }
+        self.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
         // `physics_world.step(delta, player)`, after the player and props.
         // (Soma reads the flags the journal names in each step itself.)
         self.gameplay.state.things_touched = false;
@@ -900,7 +909,12 @@ impl PlaySession {
         drop(_span);
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
-            self.monsters.combat.apply_player_damage(fio_physics::rules::CRUSH_DAMAGE as f64);
+            let at = crate::sounds::player_at(&self.player);
+            self.monsters.combat.hurt_player(
+                fio_physics::rules::CRUSH_DAMAGE as f64,
+                at,
+                &mut self.gameplay.state.sounds,
+            );
         }
         if wanted {
             self.emit_physics_events();
@@ -950,8 +964,9 @@ impl PlaySession {
         drop(_span);
         self.explosions.run_requests(&mut blast_cx!(self, world, now));
         // `_apply_player_damage` of the hurt triggers, on the player's health.
-        for damage in self.gameplay.state.pending_player_damage.drain(..) {
-            self.monsters.combat.apply_player_damage(damage as f64);
+        let at = crate::sounds::player_at(&self.player);
+        for damage in std::mem::take(&mut self.gameplay.state.pending_player_damage) {
+            self.monsters.combat.hurt_player(damage as f64, at, &mut self.gameplay.state.sounds);
         }
         // The streaming tick (`plugins.tick`: after triggers, before the portals).
         if let Some(streaming) = self.streaming.as_mut() {
@@ -976,6 +991,7 @@ impl PlaySession {
         for i in 0..self.last_slots.len() {
             self.arms.select_slot(self.last_slots[i]);
         }
+        self.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
         // Aimed at a screen, the fire button presses it (no shot); a Zoom
         // screen holding the player takes it whatever it is on.
         let mut shot = self.last_shot;
@@ -1027,6 +1043,49 @@ impl PlaySession {
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
         self.explosions.effects.project(world, &mut self.monsters.combat.rng);
+    }
+
+    /// `update_water_sounds(delta)`: a splash going into and out of water
+    /// (heard by monsters too), and the wading splash every
+    /// `WATERWALK_INTERVAL` while walking through shallow water.
+    fn water_sounds(&mut self) {
+        use crate::sounds::*;
+        let p = &self.player;
+        let in_water = p.in_water;
+        let at = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
+        let sounds = &mut self.gameplay.state.sounds;
+        let combat = &mut self.monsters.combat;
+        if in_water && !self.was_in_water {
+            sounds.push(SoundRequest::Play(Play::new(ENTER_WATER_SOUND, 1.0)));
+            combat.noise.emit(at, "water_enter", WATER_LOUDNESS, self.clock);
+            self.waterwalk_timer = 0.0;
+        } else if !in_water && self.was_in_water {
+            sounds.push(SoundRequest::Play(Play::new(EXIT_WATER_SOUND, 1.0)));
+            combat.noise.emit(at, "water_exit", WATER_LOUDNESS, self.clock);
+        }
+        self.was_in_water = in_water;
+        let wading = in_water && !p.swimming && p.on_ground;
+        let (vx, vz) = (p.velocity.x as f64, p.velocity.z as f64);
+        if wading && vx.hypot(vz) > 20.0 {
+            self.waterwalk_timer -= TICK_DT;
+            if self.waterwalk_timer <= 0.0 {
+                sounds.push(SoundRequest::Play(Play::new(WATER_WALK_SOUND, 0.8)));
+                self.waterwalk_timer = WATERWALK_INTERVAL;
+            }
+        } else {
+            self.waterwalk_timer = 0.0;
+        }
+    }
+
+    /// The sounds asked for since the last call, in order
+    /// (`game_state.consume_sounds()`), for the audio layer.
+    pub fn take_sounds(&mut self) -> Vec<crate::sounds::SoundRequest> {
+        std::mem::take(&mut self.gameplay.state.sounds)
+    }
+
+    /// [`PlaySession::take_sounds`] into `out` (no allocation once warm).
+    pub fn drain_sounds(&mut self, out: &mut Vec<crate::sounds::SoundRequest>) {
+        out.append(&mut self.gameplay.state.sounds);
     }
 
     /// `for kind, entity, data in physics_world.drain_events():

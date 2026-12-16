@@ -17,9 +17,10 @@
 //! the collision grid and mover table hear of the change through the brush
 //! journal.
 //!
-//! Inputs that belong to systems this crate has not ported (sounds,
-//! effects, props, portals, cameras, gravity volumes, spawners, shakes,
-//! decals, light paths) are accepted and counted in
+//! Speakers' inputs queue sound requests (`io_sounds`). Inputs that belong
+//! to systems this crate has not ported (effects, props, portals, cameras,
+//! gravity volumes, spawners, shakes, decals, light paths) are accepted and
+//! counted in
 //! [`GameState::unported_inputs`]; they do nothing.
 
 use std::collections::BTreeSet;
@@ -115,6 +116,12 @@ pub struct GameState {
     pub portal_relink: bool,
     /// Gravity volumes' live state (`logic.gravity_runtime`).
     pub gravity: fio_physics::GravityVolumes,
+    /// `game_state.sound_queue`: the sounds asked for, in order, until the
+    /// application takes them (`PlaySession::take_sounds`).
+    pub sounds: Vec<crate::sounds::SoundRequest>,
+    /// The doors' state codes at the end of the last door tick
+    /// (`_door_codes`, for `_door_sounds`).
+    pub(crate) door_codes: Option<Vec<u8>>,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 
@@ -677,6 +684,7 @@ impl<'a> IoHost for Host<'a> {
                 self.spawner_input(io, target, input, call.parameter);
                 Ok(())
             }
+            ("speaker", input) => self.speaker_input(io, target, input, call.parameter),
             // `effect_explode`, `prop_explode`, `prop_damage`
             // (`editor/io_handlers.py`).
             ("effect", "explode") | ("prop", "explode") | ("prop", "damage") => {
