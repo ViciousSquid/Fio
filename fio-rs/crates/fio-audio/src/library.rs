@@ -1,0 +1,433 @@
+//! The decoded sounds, found by name as Python finds them.
+//!
+//! Python reference: `engine/view_audio.py` (`_init_sound_system`,
+//! `_get_sound_instance`, `_lookup_sound_instance`, `begin_level`,
+//! `_report_missing_sound`, `_toast_skipped`, `MISSING_SOUNDS_KEPT`).
+//!
+//! * A path naming `assets/sounds/...` or `assets/music/...` (any spelling
+//!   `fio_format::audio_paths::speaker_sound_path` accepts, with a slash) is
+//!   read from `assets/<folder>.fiopak` when that archive exists (it is
+//!   authoritative), else the loose file, else an end user's pack.
+//! * Anything else is a bare name in `assets/sounds` (its base name).
+//! * A name not found is remembered (at most [`MISSING_SOUNDS_KEPT`]) and not
+//!   looked for again until the next level starts; each miss is reported
+//!   once (`missing`) with who asked, and toasted once (`toasts`).
+//!
+//! Better than Python: the start-up preload of `assets/sounds` decodes on
+//! background threads, all cores, while the editor starts (Python decoded
+//! them one by one on the UI thread); a sound asked for before it is ready
+//! is decoded where it is asked for, as in Python. A level's sounds are
+//! decoded in parallel at Play start.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+
+use fio_format::audio_paths::{is_audio_name, is_music, speaker_sound_path, valid_member};
+
+use crate::decode::{decode, Pcm};
+
+/// Most missing names remembered; past it the set starts again.
+pub const MISSING_SOUNDS_KEPT: usize = 1024;
+
+/// A sound file not found: one line in the Debug Console's Missing list
+/// (`engine.missing_files.report_missing(rel, kind, wanted_by)`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Missing {
+    pub path: String,
+    /// `"music"` or `"sound"`.
+    pub kind: &'static str,
+    pub wanted_by: String,
+}
+
+/// Reads an asset from an end user's own `.fiopak` pack in `assets/`
+/// (`engine.asset_archives.asset_bytes`), given its `assets/...` path.
+pub type UserPacks = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+
+pub struct Library {
+    root: PathBuf,
+    pool: HashMap<String, Arc<Pcm>>,
+    core: HashSet<String>,
+    missing: HashSet<String>,
+    user_packs: Option<UserPacks>,
+    preload: Option<Receiver<(Vec<String>, Arc<Pcm>)>>,
+    /// Misses reported since the last drain (`_report_missing_sound`).
+    pub reports: Vec<Missing>,
+    /// `"Sound skipped: NAME (file not found)"` toasts since the last drain.
+    pub toasts: Vec<String>,
+    /// Who asks next (`_sound_wanted_by`): `"entity N"`, `"a speaker"`, ``.
+    pub wanted_by: String,
+    /// Decoding failures (`[Audio] Failed to load ...` lines).
+    pub errors: Vec<String>,
+}
+
+impl Library {
+    /// The sounds of the project at `root` (its `assets/`), none loaded.
+    pub fn new(root: &Path) -> Library {
+        Library {
+            root: root.to_path_buf(),
+            pool: HashMap::new(),
+            core: HashSet::new(),
+            missing: HashSet::new(),
+            user_packs: None,
+            preload: None,
+            reports: Vec::new(),
+            toasts: Vec::new(),
+            wanted_by: String::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    pub fn set_user_packs(&mut self, packs: UserPacks) {
+        self.user_packs = Some(packs);
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// How many decoded sounds are held (keys, aliases included).
+    pub fn len(&self) -> usize {
+        self.pool.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pool.is_empty()
+    }
+
+    /// `_init_sound_system`: the game's own sounds -- every member of
+    /// `assets/sounds.fiopak` (top-level ones also under their bare name), or
+    /// the loose files at the top of `assets/sounds` -- decoded in the
+    /// background. They are kept for good (`_core_sound_keys`).
+    pub fn start_preload(&mut self) {
+        let root = self.root.clone();
+        let (tx, rx) = channel();
+        self.preload = Some(rx);
+        let spawned = std::thread::Builder::new().name("audio preload".into()).spawn(move || {
+            let jobs = preload_jobs(&root);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(jobs.len().max(1));
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    let tx = tx.clone();
+                    let (jobs, next) = (&jobs, &next);
+                    s.spawn(move || loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((keys, bytes)) = jobs.get(i) else { break };
+                        let Some(bytes) = bytes.read() else { continue };
+                        if let Ok(pcm) = decode(&bytes) {
+                            if tx.send((keys.clone(), Arc::new(pcm))).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            });
+        });
+        if spawned.is_err() {
+            self.preload = None;
+        }
+    }
+
+    /// Wait for the start-up preload to finish (tests, offline renders).
+    pub fn finish_preload(&mut self) {
+        if let Some(rx) = self.preload.take() {
+            for (keys, pcm) in rx.iter() {
+                self.insert_core(keys, pcm);
+            }
+        }
+    }
+
+    /// Take in what the preload has decoded so far (once a frame).
+    pub fn poll(&mut self) {
+        let Some(rx) = self.preload.as_ref() else { return };
+        let mut done = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(item) => done.push(item),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.preload = None;
+                    break;
+                }
+            }
+        }
+        for (keys, pcm) in done {
+            self.insert_core(keys, pcm);
+        }
+    }
+
+    fn insert_core(&mut self, keys: Vec<String>, pcm: Arc<Pcm>) {
+        for k in keys {
+            self.core.insert(k.clone());
+            self.pool.entry(k).or_insert_with(|| pcm.clone());
+        }
+    }
+
+    /// `begin_level(things)`: the level's speaker sounds and music (their
+    /// `sound_file`s) are decoded now, in parallel, as Play starts; what
+    /// the last level loaded and this one does not use is let go (the
+    /// game's own sounds stay); misses are forgotten. Returns how many of
+    /// the level's sounds are loaded.
+    pub fn begin_level<'a>(&mut self, sound_files: impl IntoIterator<Item = &'a str>) -> usize {
+        self.poll();
+        self.missing.clear();
+        let mut names: Vec<String> = Vec::new();
+        let mut wanted: HashSet<String> = HashSet::new();
+        for value in sound_files {
+            let Some(rel) = speaker_sound_path(value) else { continue };
+            if !names.iter().any(|n| n == value) {
+                names.push(value.to_string());
+            }
+            wanted.insert(rel);
+            if !value.replace('\\', "/").contains('/') {
+                wanted.insert(basename(value).to_string());
+            }
+        }
+        let core = &self.core;
+        self.pool.retain(|k, _| core.contains(k) || wanted.contains(k));
+        names.sort();
+        // Read the files here, decode them on all cores.
+        let mut pending: Vec<(String, Vec<u8>)> = Vec::new();
+        for name in &names {
+            if self.peek(name).is_none() {
+                if let Some((_, bytes)) = self.find_bytes(name) {
+                    pending.push((name.clone(), bytes));
+                }
+            }
+        }
+        let decoded: Vec<(String, Result<Pcm, String>)> = std::thread::scope(|s| {
+            let handles: Vec<_> = pending
+                .iter()
+                .map(|(name, bytes)| s.spawn(move || (name.clone(), decode(bytes))))
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        let mut ready: HashMap<String, Pcm> = HashMap::new();
+        for (name, r) in decoded {
+            match r {
+                Ok(p) => {
+                    ready.insert(name, p);
+                }
+                Err(e) => self.errors.push(format!("[Audio] Failed to load {name}: {e}")),
+            }
+        }
+        let mut loaded = 0;
+        for name in &names {
+            self.wanted_by = "a speaker".into();
+            if let Some(pcm) = ready.remove(name) {
+                let keys = self.keys_for(name);
+                let pcm = Arc::new(pcm);
+                for k in keys {
+                    self.pool.insert(k, pcm.clone());
+                }
+            }
+            if self.get(name).is_some() {
+                loaded += 1;
+            }
+        }
+        loaded
+    }
+
+    /// The cache keys `_lookup_sound_instance` files `name` under.
+    fn keys_for(&self, name: &str) -> Vec<String> {
+        match explicit_rel(name) {
+            Some(rel) => vec![rel],
+            None => {
+                let clean = basename(name).to_string();
+                let member = format!("assets/sounds/{clean}");
+                vec![clean, member]
+            }
+        }
+    }
+
+    /// The cached sound for `name`, without looking further. A top-level
+    /// `assets/sounds/X` the preload holds as `X` is the same file, decoded
+    /// once (Python decodes it again under the path).
+    fn peek(&self, name: &str) -> Option<Arc<Pcm>> {
+        match explicit_rel(name) {
+            Some(rel) => self.pool.get(&rel).cloned().or_else(|| {
+                let bare = rel.strip_prefix("assets/sounds/").filter(|b| !b.contains('/'))?;
+                let archive = self.root.join("assets").join("sounds.fiopak");
+                (!archive.is_file()).then(|| self.pool.get(bare).cloned()).flatten()
+            }),
+            None => self.pool.get(basename(name)).cloned(),
+        }
+    }
+
+    /// `_get_sound_instance(name)`: the sound, or `None`; a miss is
+    /// remembered, reported and toasted (unless `device_down`: nothing is
+    /// remembered while the mixer is down).
+    pub fn get(&mut self, name: &str) -> Option<Arc<Pcm>> {
+        if self.missing.contains(name) {
+            return None;
+        }
+        if let Some(p) = self.peek(name) {
+            return Some(p);
+        }
+        self.poll();
+        if let Some(p) = self.peek(name) {
+            return Some(p);
+        }
+        let found = self.lookup(name);
+        if found.is_none() {
+            if self.missing.len() >= MISSING_SOUNDS_KEPT {
+                self.missing.clear();
+            }
+            self.missing.insert(name.to_string());
+            self.toasts.push(format!("Sound skipped: {name} (file not found)"));
+        }
+        found
+    }
+
+    /// `_lookup_sound_instance(name)` past the cache.
+    fn lookup(&mut self, name: &str) -> Option<Arc<Pcm>> {
+        let (keys, bytes) = self.find_bytes(name)?;
+        match decode(&bytes) {
+            Ok(pcm) => {
+                let pcm = Arc::new(pcm);
+                for k in keys {
+                    self.pool.insert(k, pcm.clone());
+                }
+                Some(pcm)
+            }
+            Err(e) => {
+                self.errors.push(format!("[Audio] Failed to load {name}: {e}"));
+                None
+            }
+        }
+    }
+
+    /// The bytes of `name` and the keys to cache it under; a file not
+    /// there is reported (`_report_missing_sound`).
+    fn find_bytes(&mut self, name: &str) -> Option<(Vec<String>, Vec<u8>)> {
+        if let Some(rel) = explicit_rel(name) {
+            let folder = rel.split('/').nth(1).unwrap_or("sounds").to_string();
+            let archive = self.root.join("assets").join(format!("{folder}.fiopak"));
+            if archive.is_file() {
+                let data = read_member(&archive, &rel, &format!("assets/{folder}"));
+                if data.is_none() {
+                    self.report(&rel);
+                }
+                return data.map(|d| (vec![rel], d));
+            }
+            let path = self.root.join(&rel);
+            if path.is_file() {
+                return std::fs::read(&path).ok().map(|d| (vec![rel], d));
+            }
+            if let Some(d) = self.user_packs.as_mut().and_then(|f| f(&rel)) {
+                return Some((vec![rel], d));
+            }
+            self.report(&rel);
+            return None;
+        }
+        let clean = basename(name).to_string();
+        let member = format!("assets/sounds/{clean}");
+        let archive = self.root.join("assets").join("sounds.fiopak");
+        if archive.is_file() {
+            let data = read_member(&archive, &member, "assets/sounds");
+            if data.is_none() {
+                self.report(&member);
+            }
+            return data.map(|d| (vec![clean, member], d));
+        }
+        let path = self.root.join("assets").join("sounds").join(&clean);
+        if path.is_file() {
+            return std::fs::read(&path).ok().map(|d| (vec![clean, member], d));
+        }
+        if let Some(d) = self.user_packs.as_mut().and_then(|f| f(&member)) {
+            return Some((vec![clean, member], d));
+        }
+        self.report(&member);
+        None
+    }
+
+    fn report(&mut self, rel: &str) {
+        self.reports.push(Missing {
+            path: rel.to_string(),
+            kind: if is_music(rel) { "music" } else { "sound" },
+            wanted_by: self.wanted_by.clone(),
+        });
+    }
+}
+
+/// `speaker_sound_path(name)` when `name` has a slash, else `None` (a
+/// bare name).
+fn explicit_rel(name: &str) -> Option<String> {
+    if name.replace('\\', "/").contains('/') {
+        speaker_sound_path(name)
+    } else {
+        None
+    }
+}
+
+/// `os.path.basename` (POSIX: after the last `/`).
+fn basename(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// One preload job: the keys and where the bytes come from.
+enum Source {
+    File(PathBuf),
+    Member(PathBuf, String),
+}
+
+impl Source {
+    fn read(&self) -> Option<Vec<u8>> {
+        match self {
+            Source::File(p) => std::fs::read(p).ok(),
+            Source::Member(a, m) => read_member(a, m, "assets/sounds"),
+        }
+    }
+}
+
+fn preload_jobs(root: &Path) -> Vec<(Vec<String>, Source)> {
+    let archive = root.join("assets").join("sounds.fiopak");
+    let mut jobs = Vec::new();
+    if archive.is_file() {
+        let Ok(file) = std::fs::File::open(&archive) else { return jobs };
+        let Ok(zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)) else { return jobs };
+        let mut members: Vec<String> = zip
+            .names()
+            .filter(|n| !n.ends_with('/') && valid_member(n, "assets/sounds"))
+            .map(str::to_string)
+            .collect();
+        members.sort_by_key(|m| m.to_lowercase());
+        members.dedup();
+        for m in members {
+            let relative = m["assets/sounds/".len()..].to_string();
+            let mut keys = vec![m.clone()];
+            if !relative.contains('/') {
+                keys.push(relative);
+            }
+            jobs.push((keys, Source::Member(archive.clone(), m)));
+        }
+        return jobs;
+    }
+    let dir = root.join("assets").join("sounds");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return jobs };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| is_audio_name(n))
+        .collect();
+    names.sort();
+    for n in names {
+        jobs.push((vec![n.clone()], Source::File(dir.join(&n))));
+    }
+    jobs
+}
+
+/// `read_archive_audio(archive, member, asset_root)`: `None` for a member
+/// that is not a safe audio path or not there.
+fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>> {
+    if !valid_member(member, asset_root) {
+        return None;
+    }
+    let file = std::fs::File::open(archive).ok()?;
+    let mut zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    zip.entry(member)?;
+    zip.read(member).ok()
+}
