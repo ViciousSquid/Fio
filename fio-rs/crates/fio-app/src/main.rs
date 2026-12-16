@@ -191,6 +191,15 @@ pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
     }
 }
 
+/// `cam` with the shake's wobble applied (`fio_app::effects::shaken`).
+fn shaken_camera(cam: Camera, w: &fio_sim::explosions::Wobble) -> Camera {
+    let (f, _, u) = cam.basis();
+    let f64v = |v: [f32; 3]| v.map(f64::from);
+    let (eye, forward, up) = fio_app::effects::shaken(f64v(cam.pos), f64v(f), f64v(u), w);
+    let f32v = |v: [f64; 3]| v.map(|x| x as f32);
+    Camera { pos: f32v(eye), view: Some([f32v(forward), f32v(up)]), ..cam }
+}
+
 pub(crate) fn new_context() -> EntityContext {
     EntityContext::new(Box::new(RandomIds::new()))
 }
@@ -369,7 +378,14 @@ impl App {
         self.sync_scene();
         let s = self.session.as_ref().unwrap();
         // A zoomed GUI screen takes the camera.
-        self.play_cam = Some(camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.render_eye())));
+        let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.render_eye()));
+        // A Shake wobbles the view and nothing else (`ShakeRuntime.apply`).
+        let now = s.render_clock();
+        if let Some(w) = self.session.as_mut().unwrap().explosions.shake.wobble(now) {
+            cam = shaken_camera(cam, &w);
+        }
+        let s = self.session.as_ref().unwrap();
+        self.play_cam = Some(cam);
         self.gui_play.read(s);
         let interaction = &s.gameplay.state.interaction;
         self.key_hud
@@ -473,6 +489,8 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        // The Effects: their rows, fires and fireballs, scorch marks, lights.
+        self.scene.sync_effects(&self.ed.world, self.session.as_ref(), eye);
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
@@ -690,6 +708,8 @@ impl App {
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
             || materials_loading
             || self.pause_fx.fading()
+            // An Effect animates (a fire, a fireball, particles).
+            || self.scene.effects.animating
             || self.opts.max_frames.is_some()
             || self.ui.flying
             || full

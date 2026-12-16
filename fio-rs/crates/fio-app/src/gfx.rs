@@ -861,6 +861,25 @@ struct Target {
     /// Advanced's frame targets for this view (3D only, made on its first
     /// HD frame at this size).
     hd: Option<HdTarget>,
+    /// The copies the scene passes read (3D only, made when one is first
+    /// asked for at this size).
+    fx: Option<FxCopies>,
+}
+
+/// A view's copies of its opaque depth and of its frame so far
+/// (`passes::Copies`): Classic's colour, and Advanced's once drawn.
+struct FxCopies {
+    depth: wgpu::TextureView,
+    colour: wgpu::TextureView,
+    colour_hd: Option<wgpu::TextureView>,
+    id: u64,
+}
+
+/// Ids for [`FxCopies`] (bind groups holding them are made again on a new one).
+static FX_COPIES_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn fx_id() -> u64 {
+    FX_COPIES_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Advanced's frame (`postfx.py`): the floating-point scene, the display
@@ -1024,7 +1043,8 @@ impl Post {
     /// The HD frame's targets for a view of `w`x`h`.
     fn target(&self, device: &wgpu::Device, w: u32, h: u32) -> HdTarget {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let hdr = make_tex(device, w, h, HDR_FORMAT, usage);
+        // COPY_SRC: the haze reads a copy of the frame (`FxCopies`).
+        let hdr = make_tex(device, w, h, HDR_FORMAT, usage | wgpu::TextureUsages::COPY_SRC);
         let ldr = make_tex(device, w, h, LDR_FORMAT, usage);
         HdTarget { compose: self.bind(device, &hdr), fxaa: self.bind(device, &ldr), hdr, ldr }
     }
@@ -1149,6 +1169,12 @@ pub struct Gfx {
     light_bind: wgpu::BindGroup,
     /// `scene.lights_version` last packed, and how many lights that gave.
     lights_seen: Option<u64>,
+    /// The Effects' lights and exposure lamps packed (`effects::Effects`
+    /// versions), and the reach of every packed light: the light grid is
+    /// made again only when one moved or reached further (a flickering
+    /// fire changes its intensity alone).
+    fx_lights_seen: Option<(u64, u64)>,
+    reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
     light_layout: wgpu::BindGroupLayout,
     /// The light grid's uniform rows and its cells (built when the lights
@@ -1922,6 +1948,8 @@ impl Gfx {
             shadows,
             shadow_bind_seen: 0,
             lights_seen: None,
+            fx_lights_seen: None,
+            reach_seen: None,
             light_count: 0,
             light_layout,
             grid_params: fio_app::lightgrid::LightGrid::default().params(),
@@ -1989,34 +2017,59 @@ impl Gfx {
         }
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
-        if self.lights_seen != Some(scene.lights_version) {
+        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version);
+        if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
+            let lamps_moved = self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen.map(|f| f.1) != Some(fx_seen.1);
             self.lights_seen = Some(scene.lights_version);
-            let packed: Vec<f32> = scene.lights.iter().flatten().take(MAX_LIGHTS).flatten().copied().collect();
+            self.fx_lights_seen = Some(fx_seen);
+            // The entities' lights and the Effects' in slot order (an
+            // Effect's light is its thing slot's row, as in the entity
+            // table's light list).
+            let mut fx = scene.effects.lights.iter().peekable();
+            let mut rows: Vec<&[f32; 16]> = Vec::new();
+            for (slot, l) in scene.lights.iter().enumerate() {
+                while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
+                    rows.push(r);
+                }
+                if let Some(l) = l {
+                    rows.push(l);
+                }
+            }
+            rows.extend(fx.map(|(_, r)| r));
+            let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
-            // Advanced's indoor exposure, from every lamp of the map
-            // (`_env_lamps`: the light table's slots) and its ambient.
-            let lamps = scene.lights.iter().flatten().map(|r| {
-                let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
-                (r[3] as f64, r[7] as f64, c)
-            });
-            let ambient = [0.1; 3];
-            self.hd_base_exposure =
-                fio_app::hd::indoor_exposure(fio_app::hd::indoor_light(ambient, fio_app::hd::lamp_light(lamps)));
-            self.hd_exposure = fio_app::hd::final_exposure(self.hd_base_exposure, self.look.exposure_ev);
-            // The light grid, from the same rows.
+            if lamps_moved {
+                // Advanced's indoor exposure, from every lamp of the map
+                // (`_env_lamps`: the light table's slots, the Effects' kept
+                // while their number and reach stand) and its ambient.
+                let lamps = scene.lights.iter().flatten().map(|r| {
+                    let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
+                    (r[3] as f64, r[7] as f64, c)
+                });
+                let lamps = lamps.chain(scene.effects.lamps.iter().copied());
+                let ambient = [0.1; 3];
+                self.hd_base_exposure =
+                    fio_app::hd::indoor_exposure(fio_app::hd::indoor_light(ambient, fio_app::hd::lamp_light(lamps)));
+                self.hd_exposure = fio_app::hd::final_exposure(self.hd_base_exposure, self.look.exposure_ev);
+            }
+            // The light grid, from the same rows: made again only when a
+            // light's reach changed.
             let reach: Vec<_> = packed
                 .chunks_exact(16)
                 .map(|r| fio_app::lightgrid::reach_of(r.try_into().expect("16 floats")))
                 .collect();
-            let grid = fio_app::lightgrid::LightGrid::build(&reach);
-            self.grid_params = grid.params();
-            let data: &[u8] = bytemuck::cast_slice(&grid.masks);
-            if data.len() as u64 > self.cluster_buf.size() {
-                self.cluster_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::STORAGE);
-                self.light_bind = light_bind_group(d, &self.light_layout, &self.light_buf, &self.cluster_buf, &self.shadows);
+            if self.reach_seen.as_ref() != Some(&reach) {
+                let grid = fio_app::lightgrid::LightGrid::build(&reach);
+                self.reach_seen = Some(reach);
+                self.grid_params = grid.params();
+                let data: &[u8] = bytemuck::cast_slice(&grid.masks);
+                if data.len() as u64 > self.cluster_buf.size() {
+                    self.cluster_buf = buffer(d, (data.len() as u64).next_power_of_two(), wgpu::BufferUsages::STORAGE);
+                    self.light_bind = light_bind_group(d, &self.light_layout, &self.light_buf, &self.cluster_buf, &self.shadows);
+                }
+                q.write_buffer(&self.cluster_buf, 0, data);
+                n += data.len();
             }
-            q.write_buffer(&self.cluster_buf, 0, data);
-            n += data.len();
             if !packed.is_empty() {
                 let rows: Vec<f32> = packed
                     .chunks_exact(16)
@@ -2064,7 +2117,8 @@ impl Gfx {
                 w,
                 h,
                 DEPTH_FORMAT,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                // COPY_SRC: the scene passes' depth copy (`FxCopies`).
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             )
         });
         // 2D views map texels 1:1 to screen pixels: nearest keeps lines crisp.
@@ -2090,6 +2144,7 @@ impl Gfx {
             id,
             drawn: None,
             hd: None,
+            fx: None,
         });
         id
     }
@@ -2256,7 +2311,7 @@ impl Gfx {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (generation, t.size, self.lights_seen, self.look_seen, self.renderer).hash(&mut h);
+            (generation, t.size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
                     (self.textures.map_seen, self.gui.version, self.hd_materials.version).hash(&mut h);
@@ -2357,8 +2412,34 @@ impl Gfx {
                 ];
                 self.queue.write_buffer(&self.post.ubuf, 0, bytes(&p));
             }
+            // What the scene passes read back as they draw: the view's pass
+            // is split for it, after the sky (depth) and the effects (frame).
+            let copies = match job {
+                ViewJob::D3(_) => self.passes.iter().fold(crate::passes::Copies::default(), |a, p| {
+                    let c = p.copies();
+                    crate::passes::Copies { depth: a.depth || c.depth, colour: a.colour || c.colour }
+                }),
+                ViewJob::D2 { .. } => crate::passes::Copies::default(),
+            };
+            let split = copies.depth || copies.colour;
+            if split {
+                let t = self.targets[slot].as_mut().expect("target");
+                let (w, h) = (t.size[0], t.size[1]);
+                let copy = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+                let fx = t.fx.get_or_insert_with(|| FxCopies {
+                    depth: make_tex(&self.device, w, h, DEPTH_FORMAT, copy),
+                    colour: make_tex(&self.device, w, h, SCENE_FORMAT, copy),
+                    colour_hd: None,
+                    id: fx_id(),
+                });
+                if hd && fx.colour_hd.is_none() {
+                    fx.colour_hd = Some(make_tex(&self.device, w, h, HDR_FORMAT, copy));
+                    fx.id = fx_id();
+                }
+            }
             if let ViewJob::D3(cam) = job {
-                let size = self.targets[slot].as_ref().expect("target").size;
+                let t = self.targets[slot].as_ref().expect("target");
+                let size = t.size;
                 {
                     use crate::passes::ScenePass;
                     fio_prof::scope!("shadow maps");
@@ -2367,6 +2448,10 @@ impl Gfx {
                         cam,
                         size,
                         groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                        far: self.fog.far,
+                        depth_copy: None,
+                        colour_copy: None,
+                        copies_id: 0,
                     };
                     self.shadows.prepare(enc, &view);
                 }
@@ -2376,11 +2461,16 @@ impl Gfx {
                     self.light_bind =
                         light_bind_group(&self.device, &self.light_layout, &self.light_buf, &self.cluster_buf, &self.shadows);
                 }
+                let fx = t.fx.as_ref().filter(|_| split);
                 let view = crate::passes::View {
                     hd,
                     cam,
                     size,
                     groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                    far: self.fog.far,
+                    depth_copy: fx.map(|f| &f.depth),
+                    colour_copy: fx.map(|f| if hd { f.colour_hd.as_ref().unwrap_or(&f.colour) } else { &f.colour }),
+                    copies_id: fx.map_or(0, |f| f.id),
                 };
                 for p in &mut self.passes {
                     fio_prof::scope!(p.name());
@@ -2399,7 +2489,7 @@ impl Gfx {
                     view: d,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
+                        store: if split { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
                     }),
                     stencil_ops: None,
                 });
@@ -2416,16 +2506,24 @@ impl Gfx {
                 })],
                 depth_stencil_attachment: depth,
                 ..Default::default()
-            });
+            })
+            // Ended and begun again by hand when the passes read copies.
+            .forget_lifetime();
             pass.set_bind_group(0, &self.binds[slot], &[]);
             match job {
                 ViewJob::D3(cam) => {
                     use crate::passes::Stage;
+                    let fx = t.fx.as_ref().filter(|_| split);
+                    let colour_copy = fx.map(|f| if hd { f.colour_hd.as_ref().unwrap_or(&f.colour) } else { &f.colour });
                     let view = crate::passes::View {
                         hd,
                         cam,
                         size: t.size,
                         groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+                        far: self.fog.far,
+                        depth_copy: fx.map(|f| &f.depth),
+                        colour_copy,
+                        copies_id: fx.map_or(0, |f| f.id),
                     };
                     let passes = &self.passes;
                     let stage = |pass: &mut wgpu::RenderPass<'_>, stage: Stage| {
@@ -2451,7 +2549,43 @@ impl Gfx {
                     // what is seen through.
                     stage(&mut pass, Stage::Opaque);
                     stage(&mut pass, Stage::Sky);
+                    // The copies the passes after read: the pass is ended,
+                    // the copy made, and a pass begun again on what is there.
+                    let again = |enc: &mut wgpu::CommandEncoder| {
+                        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("view"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: colour_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                            })],
+                            depth_stencil_attachment: t.depth.as_ref().map(|d| wgpu::RenderPassDepthStencilAttachment {
+                                view: d,
+                                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                                stencil_ops: None,
+                            }),
+                            ..Default::default()
+                        });
+                        p.set_bind_group(0, &self.binds[slot], &[]);
+                        p.set_bind_group(1, &self.textures.bind, &[]);
+                        p.set_bind_group(2, &self.light_bind, &[]);
+                        p.forget_lifetime()
+                    };
+                    let size = wgpu::Extent3d { width: t.size[0], height: t.size[1], depth_or_array_layers: 1 };
+                    if let (Some(fx), Some(d)) = (fx, t.depth.as_ref()) {
+                        drop(pass);
+                        enc.copy_texture_to_texture(d.texture().as_image_copy(), fx.depth.texture().as_image_copy(), size);
+                        pass = again(enc);
+                    }
                     stage(&mut pass, Stage::Decals);
+                    stage(&mut pass, Stage::Effects);
+                    if let (Some(c), true) = (colour_copy, copies.colour) {
+                        drop(pass);
+                        enc.copy_texture_to_texture(colour_view.texture().as_image_copy(), c.texture().as_image_copy(), size);
+                        pass = again(enc);
+                    }
+                    stage(&mut pass, Stage::Haze);
                     stage(&mut pass, Stage::Sprites);
                     stage(&mut pass, Stage::Translucent);
                     // Classic's grade of the sky cycle's moment, after the

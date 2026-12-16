@@ -1194,6 +1194,13 @@ impl PlaySession {
         }
     }
 
+    /// The render clock (`time.perf_counter()` as the renderer reads it):
+    /// the session clock and the unspent part of a tick, so an Effect
+    /// animates smoothly between ticks.
+    pub fn render_clock(&self) -> f64 {
+        self.clock + self.accumulator
+    }
+
     /// The eye to render: position interpolated between the last two ticks
     /// by the unspent fraction of a tick, look including mouse motion not
     /// yet consumed (the next tick applies exactly this), so looking is

@@ -1,0 +1,1095 @@
+//! The Effects pass (`renderer/forward/passes.py::draw_effects_instanced`;
+//! Advanced's `hd_high/passes.py` is the same) and the scorch decals
+//! (`renderer/forward/decals.py::draw_decals`, the IMAGE kind).
+//!
+//! In Python's order: the scorch decals on the opaque world ([`Stage::Decals`]),
+//! then the FIRE / ORB / CUSTOM animations as billboards and the EXPLOSION
+//! fireballs from their sprite sheet ([`Stage::Effects`]), then over a copy
+//! of the frame so far the explosions' and the fires' heat haze, and the
+//! particle emitters ([`Stage::Haze`]); the sprites follow.
+//!
+//! The rows are made by `fio_app::effects` (only when an Effect starts,
+//! stops or moves, or the eye moves: the back-to-front order) and uploaded
+//! here when their version moves; the shaders take the playback position
+//! from the clock (`uTime`), as Python's do.
+//!
+//! Shaders: `effect.vert/frag`, `particle.vert/frag`,
+//! `explosion_haze.vert/frag`, `heat_haze.vert/frag`, `decal.vert/frag` and,
+//! for the fires, `sprite.vert/frag` (`engine/shaders.py`), in WGSL. The
+//! soft edges and the decals read a copy of the opaque scene's depth, the
+//! haze a copy of the frame; Advanced converts each classic program's
+//! output from a display colour to scene light (`hdr.classic_source`).
+
+use fio_app::effects::{DecalInstance, FireInstance};
+use fio_sim::effect_render::{EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS};
+
+use super::{Build, Copies, ScenePass, Stage, Sync, View};
+
+/// A GPU buffer grown to fit, uploaded when its version moves.
+struct Rows {
+    buf: wgpu::Buffer,
+    usage: wgpu::BufferUsages,
+    count: u32,
+    seen: Option<u64>,
+}
+
+impl Rows {
+    fn new(device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages) -> Rows {
+        let usage = usage | wgpu::BufferUsages::COPY_DST;
+        Rows {
+            buf: device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 256, usage, mapped_at_creation: false }),
+            usage,
+            count: 0,
+            seen: None,
+        }
+    }
+
+    /// Upload `data` (`count` rows) when `version` moved; the bytes sent.
+    fn sync(&mut self, s: &Sync<'_>, version: u64, data: &[u8], count: usize) -> (usize, bool) {
+        if self.seen == Some(version) {
+            return (0, false);
+        }
+        self.seen = Some(version);
+        let mut grown = false;
+        if data.len() as u64 > self.buf.size() {
+            self.buf = s.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("effects"),
+                size: (data.len() as u64).next_power_of_two(),
+                usage: self.usage,
+                mapped_at_creation: false,
+            });
+            grown = true;
+        }
+        if !data.is_empty() {
+            s.queue.write_buffer(&self.buf, 0, data);
+        }
+        self.count = count as u32;
+        (data.len(), grown)
+    }
+}
+
+/// One animation's frames, as a texture array, and its bind group.
+struct Anim {
+    bind: wgpu::BindGroup,
+}
+
+struct Pipes {
+    fire: wgpu::RenderPipeline,
+    explosion: wgpu::RenderPipeline,
+    explosion_haze: wgpu::RenderPipeline,
+    heat_haze: wgpu::RenderPipeline,
+    particle: wgpu::RenderPipeline,
+    decal: wgpu::RenderPipeline,
+}
+
+pub struct Effects {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    classic: Pipes,
+    hd: Pipes,
+    fx_layout: wgpu::BindGroupLayout,
+    fire_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    ubuf: wgpu::Buffer,
+    sheet: wgpu::TextureView,
+    scorch: wgpu::TextureView,
+    sheet_set: bool,
+    scorch_set: bool,
+    anims: Vec<Anim>,
+    fires: Rows,
+    fire_runs: Vec<(usize, u32, u32)>,
+    explosions: Rows,
+    explosion_haze: bool,
+    hazes: Rows,
+    particles: Rows,
+    decals: Rows,
+    time: f32,
+    animating: bool,
+    /// The group 3 bind group for the view's copies: `(copies id, hd,
+    /// particle buffer generation)` it was made for.
+    fx_bind: Option<((u64, bool, u64), wgpu::BindGroup)>,
+    particle_gen: u64,
+    /// A version that moves with anything drawn.
+    version: u64,
+}
+
+/// What the fx uniform holds besides the presets: `(time, proj00, proj11,
+/// 0)` and `(near, far, width, height)`.
+const FX_HEAD: usize = 8;
+const FX_FLOATS: usize = FX_HEAD + 36 * 4;
+
+fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
+    let tex = b.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    b.queue.write_texture(
+        tex.as_image_copy(),
+        &[0, 0, 0, 0],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    tex.create_view(&Default::default())
+}
+
+/// An image as a texture (array of `layers` frames, top row first), with
+/// its mip chain made on the CPU (box filter), as GL's glGenerateMipmap.
+fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: &[&[u8]], _srgb: bool, array: bool) -> wgpu::TextureView {
+    let levels = 32 - size.0.max(size.1).max(1).leading_zeros();
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("effects image"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers.len() as u32 },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (layer, rgba) in layers.iter().enumerate() {
+        let mut level: Vec<u8> = rgba.to_vec();
+        let (mut w, mut h) = size;
+        for mip in 0..levels {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &level,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            if mip + 1 == levels {
+                break;
+            }
+            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+            let mut next = vec![0u8; (nw * nh * 4) as usize];
+            for y in 0..nh {
+                for x in 0..nw {
+                    for c in 0..4 {
+                        let at = |xx: u32, yy: u32| level[((yy.min(h - 1) * w + xx.min(w - 1)) * 4 + c) as usize] as u32;
+                        let s = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
+                        next[((y * nw + x) * 4 + c) as usize] = ((s + 2) / 4) as u8;
+                    }
+                }
+            }
+            level = next;
+            (w, h) = (nw, nh);
+        }
+    }
+    tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(if array { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }),
+        ..Default::default()
+    })
+}
+
+impl Effects {
+    pub fn new(b: &Build<'_>) -> Effects {
+        let d = b.device;
+        let tex = |binding: u32, sample_type: wgpu::TextureSampleType, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture { sample_type, view_dimension: dim, multisampled: false },
+            count: None,
+        };
+        let float = wgpu::TextureSampleType::Float { filterable: true };
+        let fx_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("effects"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+                tex(1, float, wgpu::TextureViewDimension::D2),
+                tex(2, float, wgpu::TextureViewDimension::D2),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                tex(4, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2),
+                tex(5, float, wgpu::TextureViewDimension::D2),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let fire_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("effect frames"),
+            entries: &[
+                tex(0, float, wgpu::TextureViewDimension::D2Array),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("effects"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let module = b.module("effects", SHADER);
+        let fire_module = b.module("effect frames", FIRE_SHADER);
+        let fx = b.layout("effects", &[&fx_layout]);
+        let fires = b.layout("effect frames", &[&fire_layout]);
+        let blend = |src: wgpu::BlendFactor, dst: wgpu::BlendFactor| wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
+        use wgpu::BlendFactor as F;
+        let alpha = wgpu::BlendState::ALPHA_BLENDING;
+        let premultiplied = wgpu::BlendState { color: blend(F::One, F::OneMinusSrcAlpha), alpha: blend(F::One, F::OneMinusSrcAlpha) };
+        let colour_only = wgpu::BlendState { color: blend(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: blend(F::Zero, F::One) };
+        let stain = wgpu::BlendState { color: blend(F::Dst, F::OneMinusSrcAlpha), alpha: blend(F::DstAlpha, F::OneMinusSrcAlpha) };
+        let inst = |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
+            array_stride: stride as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: attrs,
+        };
+        const FIRE_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
+        const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        const HAZE_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
+        const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
+        ];
+        struct P<'a> {
+            module: &'a wgpu::ShaderModule,
+            layout: &'a wgpu::PipelineLayout,
+            vs: &'a str,
+            fs: &'a str,
+            buffers: Vec<Option<wgpu::VertexBufferLayout<'a>>>,
+            blend: wgpu::BlendState,
+            strip: bool,
+            cull: Option<wgpu::Face>,
+            depth: Option<wgpu::CompareFunction>,
+        }
+        let pipe = |p: P<'_>, format: wgpu::TextureFormat| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("effects"),
+                layout: Some(p.layout),
+                vertex: wgpu::VertexState { module: p.module, entry_point: Some(p.vs), compilation_options: Default::default(), buffers: &p.buffers },
+                fragment: Some(wgpu::FragmentState {
+                    module: p.module,
+                    entry_point: Some(p.fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(p.blend), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: if p.strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
+                    cull_mode: p.cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(p.depth.unwrap_or(wgpu::CompareFunction::Always)),
+                    ..b.depth(false)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipes = |hd: bool, format: wgpu::TextureFormat| {
+            let fs = |name: &'static str| -> &'static str {
+                match (name, hd) {
+                    ("fire", false) => "fire_fs",
+                    ("fire", true) => "fire_fs_hd",
+                    ("explosion", false) => "explosion_fs",
+                    ("explosion", true) => "explosion_fs_hd",
+                    ("explosion_haze", false) => "explosion_haze_fs",
+                    ("explosion_haze", true) => "explosion_haze_fs_hd",
+                    ("heat_haze", false) => "heat_haze_fs",
+                    ("heat_haze", true) => "heat_haze_fs_hd",
+                    ("particle", false) => "particle_fs",
+                    ("particle", true) => "particle_fs_hd",
+                    (_, false) => "decal_fs",
+                    (_, true) => "decal_fs_hd",
+                }
+            };
+            let less = Some(wgpu::CompareFunction::Less);
+            let lequal = Some(wgpu::CompareFunction::LessEqual);
+            Pipes {
+                fire: pipe(
+                    P { module: &fire_module, layout: &fires, vs: "fire_vs", fs: fs("fire"), buffers: vec![Some(inst(24, &FIRE_ATTRS))], blend: alpha, strip: true, cull: None, depth: less },
+                    format,
+                ),
+                explosion: pipe(
+                    P { module: &module, layout: &fx, vs: "explosion_vs", fs: fs("explosion"), buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))], blend: alpha, strip: true, cull: None, depth: lequal },
+                    format,
+                ),
+                explosion_haze: pipe(
+                    P { module: &module, layout: &fx, vs: "explosion_haze_vs", fs: fs("explosion_haze"), buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))], blend: colour_only, strip: true, cull: None, depth: lequal },
+                    format,
+                ),
+                heat_haze: pipe(
+                    P { module: &module, layout: &fx, vs: "heat_haze_vs", fs: fs("heat_haze"), buffers: vec![Some(inst(24, &HAZE_ATTRS))], blend: colour_only, strip: true, cull: None, depth: lequal },
+                    format,
+                ),
+                particle: pipe(
+                    P { module: &module, layout: &fx, vs: "particle_vs", fs: fs("particle"), buffers: vec![], blend: premultiplied, strip: true, cull: None, depth: lequal },
+                    format,
+                ),
+                decal: pipe(
+                    P { module: &module, layout: &fx, vs: "decal_vs", fs: fs("decal"), buffers: vec![Some(inst(144, &DECAL_ATTRS))], blend: stain, strip: false, cull: Some(wgpu::Face::Front), depth: None },
+                    format,
+                ),
+            }
+        };
+        let storage = wgpu::BufferUsages::STORAGE;
+        let vertex = wgpu::BufferUsages::VERTEX;
+        Effects {
+            device: d.clone(),
+            queue: b.queue.clone(),
+            classic: pipes(false, b.scene_format),
+            hd: pipes(true, b.hdr_format),
+            fx_layout,
+            fire_layout,
+            sampler,
+            ubuf: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("effects"),
+                size: (FX_FLOATS * 4) as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            sheet: one_pixel(b, "explosion sheet"),
+            scorch: one_pixel(b, "scorch"),
+            sheet_set: false,
+            scorch_set: false,
+            anims: Vec::new(),
+            fires: Rows::new(d, "fires", vertex),
+            fire_runs: Vec::new(),
+            explosions: Rows::new(d, "explosions", vertex),
+            explosion_haze: false,
+            hazes: Rows::new(d, "hazes", vertex),
+            particles: Rows::new(d, "particles", storage),
+            decals: Rows::new(d, "decals", vertex),
+            time: 0.0,
+            animating: false,
+            fx_bind: None,
+            particle_gen: 0,
+            version: 0,
+        }
+    }
+
+    fn pipes(&self, hd: bool) -> &Pipes {
+        if hd {
+            &self.hd
+        } else {
+            &self.classic
+        }
+    }
+}
+
+impl ScenePass for Effects {
+    fn name(&self) -> &'static str {
+        "effects"
+    }
+
+    fn sync(&mut self, s: &mut Sync<'_>) {
+        let fx = &s.scene.effects;
+        let mut moved = false;
+        // The images, once each.
+        if !self.sheet_set {
+            if let Some(img) = &fx.sheet {
+                self.sheet = upload(s.device, s.queue, img.size, &[&img.rgba], true, false);
+                self.sheet_set = true;
+                self.fx_bind = None;
+                s.uploaded += img.rgba.len();
+            }
+        }
+        if !self.scorch_set {
+            if let Some(img) = &fx.scorch_image {
+                self.scorch = upload(s.device, s.queue, img.size, &[&img.rgba], true, false);
+                self.scorch_set = true;
+                self.fx_bind = None;
+                s.uploaded += img.rgba.len();
+            }
+        }
+        while self.anims.len() < fx.anims.len() {
+            let a = &fx.anims[self.anims.len()];
+            let frames: Vec<&[u8]> = a.frames.iter().map(Vec::as_slice).collect();
+            let view = upload(s.device, s.queue, a.size, &frames, true, true);
+            let bind = s.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("effect frames"),
+                layout: &self.fire_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                ],
+            });
+            s.uploaded += frames.iter().map(|f| f.len()).sum::<usize>();
+            self.anims.push(Anim { bind });
+            moved = true;
+        }
+        let (n, _) = self.fires.sync(s, fx.fires_version, bytemuck::cast_slice::<FireInstance, u8>(&fx.fires), fx.fires.len());
+        if self.fire_runs != fx.fire_runs {
+            self.fire_runs = fx.fire_runs.clone();
+        }
+        s.uploaded += n;
+        let (n, _) = self.explosions.sync(s, fx.explosions_version, bytemuck::cast_slice::<[f32; EXPLOSION_FLOATS], u8>(&fx.explosions), fx.explosions.len());
+        s.uploaded += n;
+        self.explosion_haze = fx.explosions.iter().any(|r| r[11] > 0.5 && r[9] <= 0.5);
+        let (n, _) = self.hazes.sync(s, fx.hazes_version, bytemuck::cast_slice::<[f32; HAZE_FLOATS], u8>(&fx.hazes), fx.hazes.len());
+        s.uploaded += n;
+        let (n, grown) = self.particles.sync(s, fx.particles_version, bytemuck::cast_slice::<[f32; PARTICLE_FLOATS], u8>(&fx.particles), fx.particles.len());
+        s.uploaded += n;
+        if grown {
+            self.particle_gen += 1;
+        }
+        let (n, _) = self.decals.sync(s, fx.decals_version, bytemuck::cast_slice::<DecalInstance, u8>(&fx.decals), fx.decals.len());
+        s.uploaded += n;
+        moved |= n > 0;
+        if self.time != fx.time || self.animating != fx.animating {
+            self.time = fx.time;
+            self.animating = fx.animating;
+        }
+        if moved {
+            self.version += 1;
+        }
+    }
+
+    fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.version, self.fires.seen, self.explosions.seen, self.hazes.seen, self.particles.seen, self.decals.seen).hash(&mut h);
+        (self.sheet_set, self.scorch_set, self.anims.len()).hash(&mut h);
+        if self.animating {
+            self.time.to_bits().hash(&mut h);
+        }
+        h.finish()
+    }
+
+    fn copies(&self) -> Copies {
+        Copies {
+            depth: self.explosions.count > 0 || self.particles.count > 0 || self.decals.count > 0,
+            colour: self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze),
+        }
+    }
+
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (Some(depth), Some(colour)) = (view.depth_copy, view.colour_copy) else {
+            return;
+        };
+        // The uniform: the clock, the projection's scale and planes, the
+        // view's size, the particle presets.
+        let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
+        let t = (view.cam.fov_y.to_radians() / 2.0).tan();
+        let mut u = vec![self.time, 1.0 / (t * aspect), 1.0 / t, 0.0, view.cam.near, view.far, view.size[0] as f32, view.size[1] as f32];
+        for preset in PARTICLE_PRESETS.iter() {
+            for v in preset {
+                u.extend_from_slice(v);
+            }
+        }
+        debug_assert_eq!(u.len(), FX_FLOATS);
+        self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
+        let key = (view.copies_id, view.hd, self.particle_gen);
+        if matches!(&self.fx_bind, Some((k, _)) if *k == key) {
+            return;
+        }
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("effects"),
+            layout: &self.fx_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.sheet) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.scorch) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(depth) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(colour) },
+                wgpu::BindGroupEntry { binding: 6, resource: self.particles.buf.as_entire_binding() },
+            ],
+        });
+        self.fx_bind = Some((key, bind));
+    }
+
+    fn stages(&self) -> &'static [Stage] {
+        &[Stage::Decals, Stage::Effects, Stage::Haze]
+    }
+
+    fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
+        let p = self.pipes(view.hd);
+        let fx = self.fx_bind.as_ref().filter(|(k, _)| k.0 == view.copies_id && k.1 == view.hd).map(|(_, b)| b);
+        match stage {
+            Stage::Decals => {
+                if let (Some(fx), true) = (fx, self.decals.count > 0) {
+                    pass.set_pipeline(&p.decal);
+                    pass.set_bind_group(3, fx, &[]);
+                    pass.set_vertex_buffer(0, self.decals.buf.slice(..));
+                    pass.draw(0..36, 0..self.decals.count);
+                }
+            }
+            Stage::Effects => {
+                // The animations, back to front, one draw a run of one
+                // animation.
+                if self.fires.count > 0 {
+                    pass.set_pipeline(&p.fire);
+                    pass.set_vertex_buffer(0, self.fires.buf.slice(..));
+                    for &(anim, first, count) in &self.fire_runs {
+                        let Some(a) = self.anims.get(anim) else { continue };
+                        if first + count > self.fires.count {
+                            continue;
+                        }
+                        pass.set_bind_group(3, &a.bind, &[]);
+                        pass.draw(0..4, first..first + count);
+                    }
+                }
+                if let (Some(fx), true) = (fx, self.explosions.count > 0) {
+                    pass.set_pipeline(&p.explosion);
+                    pass.set_bind_group(3, fx, &[]);
+                    pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
+                    pass.draw(0..4, 0..self.explosions.count);
+                }
+            }
+            Stage::Haze => {
+                let Some(fx) = fx else { return };
+                pass.set_bind_group(3, fx, &[]);
+                if self.explosions.count > 0 && self.explosion_haze {
+                    pass.set_pipeline(&p.explosion_haze);
+                    pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
+                    pass.draw(0..4, 0..self.explosions.count);
+                }
+                if self.hazes.count > 0 {
+                    pass.set_pipeline(&p.heat_haze);
+                    pass.set_vertex_buffer(0, self.hazes.buf.slice(..));
+                    pass.draw(0..4, 0..self.hazes.count);
+                }
+                if self.particles.count > 0 {
+                    pass.set_pipeline(&p.particle);
+                    pass.draw(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+const SHADER: &str = r#"
+// ---- The Effects pass (passes/effects.rs) ----
+struct FX { a: vec4<f32>, b: vec4<f32>, presets: array<vec4<f32>, 36> };
+@group(3) @binding(0) var<uniform> fx: FX;
+@group(3) @binding(1) var sheet: texture_2d<f32>;
+@group(3) @binding(2) var scorch: texture_2d<f32>;
+@group(3) @binding(3) var fxsamp: sampler;
+@group(3) @binding(4) var scene_depth: texture_depth_2d;
+@group(3) @binding(5) var scene_colour: texture_2d<f32>;
+struct PRow { pos_seed: vec4<f32>, emit: vec4<f32>, extent: vec4<f32>, tint: vec4<f32>, light: vec4<f32> };
+@group(3) @binding(6) var<storage, read> prows: array<PRow>;
+
+const TIME_WRAP: f32 = 4096.0;
+const PREVIEW_T: f32 = 0.558823529;
+const SHEET_COLUMNS: f32 = 5.0;
+const FRAME_COUNT: f32 = 17.0;
+const CELL: vec2<f32> = vec2<f32>(0.2, 0.2);
+const SHEET_TOP: f32 = 0.1;
+const TAU: f32 = 6.28318530718;
+const FPI: f32 = 3.14159265359;
+
+fn cam_forward() -> vec3<f32> { return cross(u.up.xyz, u.right.xyz); }
+// View depth (distance along the view) of a depth-buffer value.
+fn linear_depth(d: f32) -> f32 {
+    let n = fx.b.x;
+    let f = fx.b.y;
+    return n * f / (f + d * (n - f));
+}
+fn scene_depth_at(p: vec4<f32>) -> f32 {
+    let dims = vec2<i32>(textureDimensions(scene_depth));
+    let q = clamp(vec2<i32>(p.xy), vec2<i32>(0), dims - vec2<i32>(1));
+    return textureLoad(scene_depth, q, 0);
+}
+fn fog_mix(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> { return mix(c, u.fog_col.rgb, fog_amount(wp)); }
+// hdr.fioSceneToDisplay on the HDR frame's linear light: the display
+// colour it is shown as (the compose pass's curve at the exposure).
+fn scene_to_display(c: vec3<f32>) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0)) * u.hd.x;
+    let t = clamp(x * (vec3<f32>(1.0) + x / 16.0) / (vec3<f32>(1.0) + x), vec3<f32>(0.0), vec3<f32>(1.0));
+    return pow(t, vec3<f32>(1.0 / 2.2));
+}
+
+// ---- EXPLOSION: effect.vert / effect.frag ----
+struct ExO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) wp: vec3<f32>,
+    @location(2) depth: f32,
+    @location(3) soft: f32,
+    @location(4) t: f32,
+    @location(5) colour: vec3<f32>,
+    @location(6) intensity: f32,
+};
+fn explosion_t(pos_start: vec4<f32>, size: vec4<f32>, info: vec4<f32>) -> f32 {
+    let lifetime = max(size.w, 0.001);
+    if (info.y > 0.5) { return PREVIEW_T; }
+    var elapsed = fx.a.x - pos_start.w;
+    if (elapsed < 0.0) { elapsed += TIME_WRAP; }
+    let skip = clamp(info.z, 0.0, 0.9);
+    return skip + (1.0 - skip) * clamp(elapsed / lifetime, 0.0, 1.0);
+}
+@vertex fn explosion_vs(@builtin(vertex_index) vi: u32, @location(0) pos_start: vec4<f32>, @location(1) size: vec4<f32>,
+                        @location(2) info: vec4<f32>, @location(3) colour: vec4<f32>) -> ExO {
+    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    let width = max(size.x, 0.01);
+    let height = max(size.y, 0.01);
+    let t = explosion_t(pos_start, size, info);
+    let growth = mix(1.0, 3.0, smoothstep(0.0, 0.28, t));
+    let w = width * growth;
+    let h = height * growth;
+    let centre = pos_start.xyz + vec3<f32>(0.0, 0.5 * h, 0.0);
+    let wp = centre + u.right.xyz * (a.x * w) + u.up.xyz * (a.y * h);
+    var o: ExO;
+    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.uv = a + vec2<f32>(0.5);
+    o.wp = wp;
+    o.depth = dot(wp - u.cam.xyz, cam_forward());
+    o.soft = max(0.25 * min(w, h), 1.0);
+    o.t = t;
+    o.colour = colour.rgb;
+    o.intensity = size.z;
+    return o;
+}
+// The sheet's frames from its top-left (images are stored top row first).
+fn atlas_uv(local: vec2<f32>, frame: f32) -> vec2<f32> {
+    let column = frame - SHEET_COLUMNS * floor(frame / SHEET_COLUMNS);
+    let row = floor(frame / SHEET_COLUMNS);
+    return vec2<f32>((column + local.x) * CELL.x, SHEET_TOP + row * CELL.y + (1.0 - local.y) * CELL.y);
+}
+fn explosion_colour(i: ExO) -> vec4<f32> {
+    if (i.intensity <= 0.0) { discard; }
+    let p = clamp(i.t * FRAME_COUNT - 0.5, 0.0, FRAME_COUNT - 1.0);
+    let f0 = floor(p);
+    let k = p - f0;
+    let a = textureSampleLevel(sheet, fxsamp, atlas_uv(i.uv, f0), 0.0);
+    let b = textureSampleLevel(sheet, fxsamp, atlas_uv(i.uv, min(f0 + 1.0, FRAME_COUNT - 1.0)), 0.0);
+    let sheet_alpha = mix(a.a, b.a, k);
+    if (sheet_alpha < 0.02) { discard; }
+    let sheet_rgb = mix(a.rgb * a.a, b.rgb * b.a, k) / sheet_alpha;
+    let envelope = 1.0 - smoothstep(0.70, 1.0, i.t);
+    let flash = exp(-i.t * i.t * 48.0);
+    let burst = 1.0 + flash * 2.2;
+    let tint = mix(vec3<f32>(1.0), max(i.colour, vec3<f32>(0.001)), 0.35);
+    let rgb = sheet_rgb * tint * i.intensity * burst;
+    var alpha = sheet_alpha * envelope;
+    // Soft edge against the opaque scene.
+    let scene = linear_depth(scene_depth_at(i.pos));
+    alpha *= clamp((scene - i.depth) / i.soft, 0.0, 1.0);
+    if (alpha < 0.01) { discard; }
+    return vec4<f32>(fog_mix(rgb, i.wp), alpha);
+}
+@fragment fn explosion_fs(i: ExO) -> @location(0) vec4<f32> { return explosion_colour(i); }
+@fragment fn explosion_fs_hd(i: ExO) -> @location(0) vec4<f32> {
+    let c = explosion_colour(i);
+    return vec4<f32>(display_to_scene(c.rgb), c.a);
+}
+
+// ---- Heat haze: explosion_haze.vert/frag and heat_haze.vert/frag ----
+struct HazeO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) at: vec2<f32>,
+    @location(1) strength: f32,
+    @location(2) seed: f32,
+    @location(3) bend: f32,
+};
+@vertex fn explosion_haze_vs(@builtin(vertex_index) vi: u32, @location(0) pos_start: vec4<f32>, @location(1) size: vec4<f32>,
+                             @location(2) info: vec4<f32>, @location(3) colour: vec4<f32>) -> HazeO {
+    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    var o: HazeO;
+    var elapsed = fx.a.x - pos_start.w;
+    if (elapsed < 0.0) { elapsed += TIME_WRAP; }
+    let s = elapsed / max(size.w, 0.05);
+    if (info.w <= 0.5 || info.y > 0.5 || s >= 1.0) {
+        o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        o.at = vec2<f32>(0.0);
+        o.strength = 0.0;
+        o.seed = 0.0;
+        o.bend = 0.0;
+        return o;
+    }
+    let sz = max(max(size.x, size.y) * 1.5, 1.0);
+    let centre = pos_start.xyz + vec3<f32>(0.0, 0.5 * size.y + 0.35 * sz * s, 0.0);
+    let wp = centre + (u.right.xyz * a.x + u.up.xyz * a.y) * sz;
+    let clip = u.vp * vec4<f32>(wp, 1.0);
+    o.pos = clip;
+    o.at = a * 2.0;
+    o.strength = smoothstep(0.0, 0.06, s) * pow(1.0 - s, 1.5);
+    o.seed = info.x;
+    o.bend = 0.04 * clamp(0.5 * fx.a.z * sz / max(clip.w, 1.0), 0.0, 1.0);
+    return o;
+}
+// The frame copy at this pixel moved by `bend` (GL's up is the image's -y).
+fn behind(p: vec4<f32>, bend_gl: vec2<f32>) -> vec3<f32> {
+    var bend = bend_gl;
+    bend.x *= fx.b.w / fx.b.z;
+    let uv = p.xy / fx.b.zw;
+    return textureSampleLevel(scene_colour, fxsamp, clamp(uv + vec2<f32>(bend.x, -bend.y), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+}
+fn explosion_haze(i: HazeO, hd: bool) -> vec4<f32> {
+    let r2 = dot(i.at, i.at);
+    if (r2 >= 1.0 || i.strength <= 0.0) { discard; }
+    let fall = 1.0 - r2;
+    let amount = fall * fall * i.strength;
+    if (amount < 0.003) { discard; }
+    let t = fx.a.x + i.seed * 5.17;
+    let p = vec2<f32>(i.at.x * 3.0, i.at.y * 3.0 - t * 2.4);
+    let ripple = vec2<f32>(sin(p.y * 3.3 + sin(p.x * 2.3 + t * 1.7)) + 0.5 * sin(p.y * 6.9 - p.x * 3.7 + t * 1.3),
+                           0.6 * sin(p.x * 4.1 + p.y * 5.3 - t * 2.9));
+    var c = behind(i.pos, ripple * i.bend * amount);
+    if (hd) { c = display_to_scene(scene_to_display(c)); }
+    return vec4<f32>(c, smoothstep(0.0, 0.15, amount));
+}
+@fragment fn explosion_haze_fs(i: HazeO) -> @location(0) vec4<f32> { return explosion_haze(i, false); }
+@fragment fn explosion_haze_fs_hd(i: HazeO) -> @location(0) vec4<f32> { return explosion_haze(i, true); }
+
+@vertex fn heat_haze_vs(@builtin(vertex_index) vi: u32, @location(0) at: vec4<f32>, @location(1) size: vec2<f32>) -> HazeO {
+    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    let width = size.x * 0.9;
+    let height = size.y * 1.6;
+    var right = vec3<f32>(u.right.x, 0.0, u.right.z);
+    if (dot(right, right) > 1e-8) { right = normalize(right); } else { right = vec3<f32>(1.0, 0.0, 0.0); }
+    let base = at.xyz;
+    let wp = base + right * (a.x * width) + vec3<f32>(0.0, (a.y + 0.5) * height, 0.0);
+    let clip = u.vp * vec4<f32>(wp, 1.0);
+    var o: HazeO;
+    o.pos = clip;
+    o.at = vec2<f32>(a.x * 2.0, a.y + 0.5);
+    o.strength = 1.0;
+    o.seed = at.w;
+    o.bend = 0.045 * clamp(0.5 * fx.a.z * height / max(clip.w, 1.0), 0.0, 1.0);
+    return o;
+}
+fn heat_haze(i: HazeO, hd: bool) -> vec4<f32> {
+    let across = 1.0 - i.at.x * i.at.x;
+    let amount = across * across * smoothstep(0.0, 0.15, i.at.y) * pow(max(1.0 - i.at.y, 0.0), 1.4);
+    if (amount < 0.003) { discard; }
+    let t = fx.a.x + i.seed * 7.31;
+    let p = vec2<f32>(i.at.x * 2.4, i.at.y * 5.0 - t * 2.6);
+    let ripple = vec2<f32>(sin(p.y * 3.3 + sin(p.x * 2.1 + t * 1.9)) + 0.5 * sin(p.y * 7.7 - p.x * 3.1 + t * 1.3),
+                           0.45 * sin(p.y * 5.9 + p.x * 4.3 - t * 2.7));
+    var c = behind(i.pos, ripple * i.bend * amount);
+    if (hd) { c = display_to_scene(scene_to_display(c)); }
+    return vec4<f32>(c, smoothstep(0.0, 0.15, amount));
+}
+@fragment fn heat_haze_fs(i: HazeO) -> @location(0) vec4<f32> { return heat_haze(i, false); }
+@fragment fn heat_haze_fs_hd(i: HazeO) -> @location(0) vec4<f32> { return heat_haze(i, true); }
+
+// ---- Particles: particle.vert / particle.frag, stateless ----
+struct PO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) colour: vec4<f32>,
+    @location(2) glow: vec4<f32>,
+    @location(3) shape: vec4<f32>,
+    @location(4) wp: vec3<f32>,
+    @location(5) depth: f32,
+    @location(6) noise: vec2<f32>,
+};
+fn hash_u(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+fn rand4(seed: u32, index: u32, cycle: u32, salt: u32) -> vec4<f32> {
+    let h = hash_u(seed ^ hash_u((index * 0x9E3779B9u) ^ hash_u(cycle * 0x85EBCA6Bu + salt)));
+    let a = hash_u(h);
+    let b = hash_u(a ^ 0x68E31DA4u);
+    let c = hash_u(b ^ 0xB5297A4Du);
+    let d = hash_u(c ^ 0x1B56C4E9u);
+    return vec4<f32>(f32(a), f32(b), f32(c), f32(d)) * (1.0 / 4294967295.0);
+}
+fn collapsed() -> PO {
+    var o: PO;
+    o.pos = vec4<f32>(0.0);
+    o.uv = vec2<f32>(0.0);
+    o.colour = vec4<f32>(0.0);
+    o.glow = vec4<f32>(0.0);
+    o.shape = vec4<f32>(0.0);
+    o.wp = vec3<f32>(0.0);
+    o.depth = 0.0;
+    o.noise = vec2<f32>(0.0);
+    return o;
+}
+@vertex fn particle_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PO {
+    let a_pos = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    let row = prows[ii / 48u];
+    let i = i32(ii % 48u);
+    let preset = i32(row.emit.x + 0.5);
+    let count = i32(row.emit.y + 0.5);
+    if (i >= count || preset <= 0 || preset >= 6) { return collapsed(); }
+    let bi = preset * 6;
+    let p0 = fx.presets[bi];
+    let p1 = fx.presets[bi + 1];
+    let p2 = fx.presets[bi + 2];
+    let p3 = fx.presets[bi + 3];
+    let p4 = fx.presets[bi + 4];
+    let p5 = fx.presets[bi + 5];
+    let scale = row.emit.z;
+    let mode = row.emit.w;
+    let life = max(p0.x, 0.05);
+    let seed = u32(row.pos_seed.w);
+    let index = u32(i);
+    var elapsed = fx.a.x - row.extent.z;
+    if (elapsed < 0.0) { elapsed += TIME_WRAP; }
+    var age: f32;
+    var cycle: u32;
+    if (mode < 0.5) {
+        let phase = rand4(seed, 0xFFFFu, 0u, 7u).x * life;
+        let t = elapsed + phase + f32(i) / f32(count) * life;
+        let c = floor(t / life);
+        age = t - c * life;
+        cycle = u32(c);
+    } else {
+        cycle = 0u;
+        age = select(elapsed, life * 0.35, mode > 1.5);
+    }
+    let r0 = rand4(seed, index, cycle, 0u);
+    let r1 = rand4(seed, index, cycle, 1u);
+    let r2 = rand4(seed, index, cycle, 2u);
+    if (mode > 0.5) { age -= r1.w * life * 0.15; }
+    let particle_life = life * (0.7 + 0.3 * r0.w);
+    if (age < 0.0 || age > particle_life) { return collapsed(); }
+    let a = age / particle_life;
+    let w = row.extent.x;
+    let h = row.extent.y;
+    var offset: vec3<f32>;
+    if (p4.x > 0.5) {
+        offset = vec3<f32>((r0.x - 0.5) * w, (r0.y - 0.5) * h, (r0.z - 0.5) * min(w * 0.05, 8.0));
+    } else {
+        let radius = sqrt(r0.x) * 0.5 * w;
+        let angle = r0.y * TAU;
+        offset = vec3<f32>(cos(angle) * radius, (r0.z - 0.5) * h, sin(angle) * radius);
+    }
+    if (row.extent.w > 0.0) {
+        offset *= vec3<f32>(0.45, 0.15, 0.45);
+        offset.y += h * row.extent.w;
+    }
+    let cos_t = 1.0 - r1.x * (1.0 - cos(p0.z * FPI));
+    let sin_t = sqrt(max(0.0, 1.0 - cos_t * cos_t));
+    let phi = r1.y * TAU;
+    let dir = vec3<f32>(cos(phi) * sin_t, cos_t, sin(phi) * sin_t);
+    let speed = p0.y * (0.6 + 0.8 * r1.z) * scale;
+    let drag = max(p0.w, 1e-3);
+    let decay = exp(-drag * age);
+    let gravity = p1.x * scale;
+    var pos = row.pos_seed.xyz + offset + dir * speed * (1.0 - decay) / drag + vec3<f32>(0.0, 0.5 * gravity * age * age, 0.0);
+    let vel = dir * speed * decay + vec3<f32>(0.0, gravity * age, 0.0);
+    let turbulence = p1.y * scale;
+    let ph = r2.xyz * TAU;
+    pos += turbulence * age * vec3<f32>(sin(age * 1.7 + ph.x), 0.35 * sin(age * 2.3 + ph.y), cos(age * 1.3 + ph.z));
+    let grow = 1.0 - (1.0 - a) * (1.0 - a);
+    let size = mix(p1.z, p1.w, grow) * (0.7 + 0.6 * r2.w) * scale;
+    var alpha = p3.x * smoothstep(0.0, max(p3.y, 1e-3), a) * (1.0 - smoothstep(p3.z, 1.0, a));
+    let depth = dot(pos - u.cam.xyz, cam_forward());
+    alpha *= smoothstep(4.0, 32.0, depth);
+    if (alpha < 0.002 || depth <= 0.0) { return collapsed(); }
+    let max_size = 0.35 * 2.0 * depth / max(fx.a.z, 1e-4);
+    let rotation = r1.w * TAU + (r2.x - 0.5) * 2.0 * p4.y * age;
+    var axis_x = vec2<f32>(cos(rotation), sin(rotation));
+    var axis_y = vec2<f32>(-axis_x.y, axis_x.x);
+    var size_x = size;
+    var size_y = size;
+    if (p4.z > 0.0) {
+        let v = vec2<f32>(dot(vel, u.right.xyz), dot(vel, u.up.xyz));
+        let speed_on_screen = length(v);
+        if (speed_on_screen > 1e-3) {
+            axis_y = v / speed_on_screen;
+            axis_x = vec2<f32>(axis_y.y, -axis_y.x);
+            size_y = size + speed_on_screen * p4.z;
+        }
+    }
+    size_x = min(size_x, max_size);
+    size_y = min(size_y, max_size);
+    let corner = axis_x * a_pos.x * size_x + axis_y * a_pos.y * size_y;
+    var o: PO;
+    o.pos = u.vp * vec4<f32>(pos, 1.0) + vec4<f32>(fx.a.y * corner.x, fx.a.z * corner.y, 0.0, 0.0);
+    o.uv = a_pos * 2.0;
+    o.colour = vec4<f32>(p2.rgb * row.tint.rgb, p3.w);
+    let glow = p5.x * row.tint.w * (1.0 - a) * (1.0 - a) * (1.0 - a);
+    o.glow = vec4<f32>(row.light.rgb * glow, p2.w);
+    o.shape = vec4<f32>(alpha, p5.y, p4.w, max(min(size_x, size_y) * 0.5, 1.0));
+    o.wp = pos;
+    o.depth = depth;
+    o.noise = r2.yz * 37.0;
+    return o;
+}
+fn hash12(p: vec2<f32>) -> f32 {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+fn value_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2<f32>(1.0, 0.0)), w.x),
+               mix(hash12(i + vec2<f32>(0.0, 1.0)), hash12(i + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+fn particle_colour(i: PO) -> vec4<f32> {
+    let r2 = dot(i.uv, i.uv);
+    if (r2 >= 1.0) { discard; }
+    let hardness = i.shape.y;
+    let falloff = pow(1.0 - r2, 1.0 + 2.0 * hardness);
+    let q = i.uv * 1.7 + i.noise;
+    let n = 0.65 * value_noise(q) + 0.35 * value_noise(q * 2.3 + 11.0);
+    let mask = falloff * mix(1.0, clamp(n * 1.6 - 0.15, 0.0, 1.0), i.shape.z);
+    var alpha = i.shape.x * mask;
+    let scene = linear_depth(scene_depth_at(i.pos));
+    alpha *= clamp((scene - i.depth) / i.shape.w, 0.0, 1.0);
+    if (alpha < 0.003) { discard; }
+    let light = mix(vec3<f32>(1.0), min(vec3<f32>(0.75) + u.ambient.rgb, vec3<f32>(1.5)), i.colour.a);
+    var rgb = i.colour.rgb * light + i.glow.rgb;
+    let opacity = i.glow.a;
+    let fog = fog_amount(i.wp);
+    rgb = mix(rgb * (1.0 - fog), mix(rgb, u.fog_col.rgb, fog), opacity);
+    return vec4<f32>(rgb * alpha, alpha * opacity);
+}
+@fragment fn particle_fs(i: PO) -> @location(0) vec4<f32> { return particle_colour(i); }
+@fragment fn particle_fs_hd(i: PO) -> @location(0) vec4<f32> {
+    let c = particle_colour(i);
+    return vec4<f32>(display_to_scene(c.rgb), c.a);
+}
+
+// ---- Scorch marks: decal.vert / decal.frag, a placed image ----
+struct DecO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) i0: vec4<f32>,
+    @location(1) @interpolate(flat) i1: vec4<f32>,
+    @location(2) @interpolate(flat) i2: vec4<f32>,
+    @location(3) @interpolate(flat) i3: vec4<f32>,
+    @location(4) @interpolate(flat) params: vec4<f32>,
+};
+// The unit cube, 36 corners, each face counter-clockwise seen from outside.
+fn cube_corner(vi: u32) -> vec3<f32> {
+    let face = vi / 6u;
+    let k = vi % 6u;
+    var st = vec2<f32>(-0.5, -0.5);
+    switch (k) {
+        case 1u: { st = vec2<f32>(0.5, -0.5); }
+        case 2u, 4u: { st = vec2<f32>(0.5, 0.5); }
+        case 5u: { st = vec2<f32>(-0.5, 0.5); }
+        default: {}
+    }
+    let axis = face % 3u;
+    let sg = select(-1.0, 1.0, face < 3u);
+    var n = vec3<f32>(0.0);
+    var t1 = vec3<f32>(0.0);
+    var t2 = vec3<f32>(0.0);
+    if (axis == 0u) { n = vec3<f32>(sg, 0.0, 0.0); t1 = vec3<f32>(0.0, sg, 0.0); t2 = vec3<f32>(0.0, 0.0, 1.0); }
+    else if (axis == 1u) { n = vec3<f32>(0.0, sg, 0.0); t1 = vec3<f32>(0.0, 0.0, sg); t2 = vec3<f32>(1.0, 0.0, 0.0); }
+    else { n = vec3<f32>(0.0, 0.0, sg); t1 = vec3<f32>(sg, 0.0, 0.0); t2 = vec3<f32>(0.0, 1.0, 0.0); }
+    return n * 0.5 + t1 * st.x + t2 * st.y;
+}
+@vertex fn decal_vs(@builtin(vertex_index) vi: u32,
+                    @location(0) m0: vec4<f32>, @location(1) m1: vec4<f32>, @location(2) m2: vec4<f32>, @location(3) m3: vec4<f32>,
+                    @location(4) i0: vec4<f32>, @location(5) i1: vec4<f32>, @location(6) i2: vec4<f32>, @location(7) i3: vec4<f32>,
+                    @location(8) params: vec4<f32>) -> DecO {
+    let model = mat4x4<f32>(m0, m1, m2, m3);
+    var o: DecO;
+    o.pos = u.vp * model * vec4<f32>(cube_corner(vi), 1.0);
+    o.i0 = i0;
+    o.i1 = i1;
+    o.i2 = i2;
+    o.i3 = i3;
+    o.params = params;
+    return o;
+}
+// What the decal multiplies the surface by (`dst * (rgb + 1 - a)`).
+fn decal_colour(i: DecO) -> vec4<f32> {
+    let to_box = mat4x4<f32>(i.i0, i.i1, i.i2, i.i3);
+    let uv = i.pos.xy / fx.b.zw;
+    let depth = scene_depth_at(i.pos);
+    // The surface's world position: along the pixel's ray, at its depth.
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let d = linear_depth(depth);
+    let world = u.cam.xyz + d * (cam_forward() + u.right.xyz * (ndc.x / fx.a.y) + u.up.xyz * (ndc.y / fx.a.z));
+    let local = (to_box * vec4<f32>(world, 1.0)).xyz;
+    var normal = normalize(cross(dpdx(world), dpdy(world)));
+    if (dot(normal, u.cam.xyz - world) < 0.0) { normal = -normal; }
+    let facing = normalize((to_box * vec4<f32>(normal, 0.0)).xyz);
+    let at = local.xy + facing.xy * local.z;
+    let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
+    let across = select(-at.x, at.x, mirrored);
+    let st = vec2<f32>(across + 0.5, 0.5 - at.y);
+    let texel = textureSampleGrad(scorch, fxsamp, st, dpdx(st), dpdy(st));
+    if (depth >= 0.99999) { discard; }
+    if (any(abs(local) > vec3<f32>(0.5))) { discard; }
+    if (facing.z > 0.35) { discard; }
+    if (any(abs(at) > vec2<f32>(0.5))) { discard; }
+    let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
+    let amount = texel.a * i.params.y * ends;
+    if (amount <= 0.004) { discard; }
+    // IMAGE_STRENGTH: modulate 2x.
+    return vec4<f32>(texel.rgb * (amount * 2.0), amount);
+}
+@fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> { return decal_colour(i); }
+// Advanced: Python converts the output to a gamma-encoded scene value and
+// multiplies its gamma-encoded frame; the HDR target here is linear, so
+// the factor is raised to 2.2 (the same picture).
+@fragment fn decal_fs_hd(i: DecO) -> @location(0) vec4<f32> {
+    let c = decal_colour(i);
+    let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
+    let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
+    return vec4<f32>(m - vec3<f32>(1.0 - c.a), c.a);
+}
+"#;
+
+const FIRE_SHADER: &str = r#"
+// ---- FIRE / ORB / CUSTOM: sprite.vert / sprite.frag, facing the camera ----
+struct FireO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) frame: u32,
+    @location(2) wp: vec3<f32>,
+};
+@group(3) @binding(0) var frames: texture_2d_array<f32>;
+@group(3) @binding(1) var frame_samp: sampler;
+@vertex fn fire_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
+                   @location(2) frame: u32) -> FireO {
+    let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
+    let wp = c + u.right.xyz * a.x * size.x + u.up.xyz * a.y * size.y;
+    var o: FireO;
+    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
+    o.frame = frame;
+    o.wp = wp;
+    return o;
+}
+fn fire_texel(i: FireO) -> vec4<f32> {
+    let t = textureSample(frames, frame_samp, i.uv, i.frame);
+    if (t.a < 0.1) { discard; }
+    return t;
+}
+@fragment fn fire_fs(i: FireO) -> @location(0) vec4<f32> {
+    let t = fire_texel(i);
+    return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a);
+}
+@fragment fn fire_fs_hd(i: FireO) -> @location(0) vec4<f32> {
+    let t = fire_texel(i);
+    return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a);
+}
+
+"#;

@@ -35,8 +35,8 @@ bytemuck = "1"
 # Settings > Appearance: the glasses thumbnails (assets/sprites/glasses/*.png).
 png = "0.18"
 # Brush and model textures (assets/textures, .fiopak; a model's own map_Kd): PNG,
-# JPEG, WebP and PNM (the oil drums' .ppm), decoded in Rust.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "pnm"] }
+# JPEG, WebP, GIF and PNM (the oil drums' .ppm), decoded in Rust.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "pnm", "gif"] }
 fio-editor = { path = "../fio-editor" }
 # Editor UI: immediate-mode panels, menus and text fields drawn with wgpu.
 # egui-wgpu 0.38 is built against wgpu 30 (hence wgpu 30 above).

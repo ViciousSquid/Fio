@@ -353,6 +353,9 @@ pub struct Scene {
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
     pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The Effects' rows, scorch decals and lights (`effects`): synced by
+    /// [`Scene::sync_effects`].
+    pub effects: crate::effects::Effects,
     /// The brush textures (None: untextured, as in tests without assets).
     pub textures: Option<crate::textures::Textures>,
     /// Entity classes for the filter groups (made on first use).
@@ -447,6 +450,7 @@ impl Scene {
             lights: Vec::new(),
             lights_version: 0,
             light_shadows: Vec::new(),
+            effects: Default::default(),
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
@@ -800,11 +804,13 @@ impl Scene {
                     let kind = &world.things.kind[row];
                     let (group, bits) = self.thing_class(kind, &world.things.props[row]);
                     // The sprite and model passes draw it from the entity
-                    // table; a row of a pass not ported yet (path nodes,
-                    // effects, portals) is still a marker box.
+                    // table, the Effects pass an Effect (`effects`); a row of
+                    // a pass not ported yet (path nodes, portals) is still a
+                    // marker box.
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
                         & (fio_sim::entity_rows::KIND_SPRITE | fio_sim::entity_rows::KIND_MODEL)
-                        != 0;
+                        != 0
+                        || &**kind == fio_sim::explosions::effects::EFFECT_KIND;
                     // What Play would draw it with: nothing makes its
                     // marker an editor-only one, hidden while playing.
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
@@ -893,6 +899,8 @@ impl Scene {
             self.thing_changes.dedup();
             self.entities.begin_frame_changes(world, session, &self.thing_changes);
         }
+        // The Effects read the same journal (at `sync_effects`).
+        self.effects.note_changes((!self.things_full).then_some(&self.thing_changes[..]));
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
@@ -910,6 +918,17 @@ impl Scene {
             models.update(&self.entities, play, eye, self.textures.as_mut());
         }
         sprites
+    }
+
+    /// The Effects for a frame at `now` (Play's render clock, or the
+    /// editor's), seen from `eye`: rows read again where the journal named
+    /// an Effect, instance rows made again where they changed, the lights.
+    pub fn sync_effects(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>, eye: [f64; 3]) {
+        let now = match session {
+            Some(s) => s.render_clock(),
+            None => self.effects.editor_clock(),
+        };
+        self.effects.sync(world, session, eye, now, self.textures.as_mut());
     }
 
     /// The look the 3D view is finished with: in Play with a sky cycle, its
