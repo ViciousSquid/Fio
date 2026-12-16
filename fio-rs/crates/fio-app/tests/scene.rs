@@ -4,7 +4,7 @@
 
 use fio_app::mapview::build_mesh;
 use fio_app::scene::{Scene, Uploads};
-use fio_sim::entity_rows::{render_kind, KIND_SPRITE};
+use fio_sim::entity_rows::{render_kind, KIND_MODEL, KIND_SPRITE};
 use fio_editor::{Arrow, Editor, Mods, Tool, ViewKind};
 use fio_entities::EntityContext;
 
@@ -94,17 +94,17 @@ fn incremental_scene_matches_full_build() {
     let n = ed.world.brushes.len();
     assert_eq!(s.rebuilt_last, n);
     // Brush triangles equal the viewer's whole-map mesh; each thing the
-    // sprite pass does not draw adds a 12-triangle marker box.
+    // sprite and model passes do not draw adds a 12-triangle marker box.
     let full = build_mesh(&ed.world);
     s.sync_entities(&ed.world, None, [0.0; 3]);
     let things = ed.world.things.len();
-    let sprites = (0..things)
-        .filter(|&r| render_kind(s.entities.class_bits(r), false, true) & KIND_SPRITE != 0)
-        .count();
-    assert!(sprites > 0, "Office_Floor has sprite things");
+    let kind = |r: usize| render_kind(s.entities.class_bits(r), false, true);
+    let sprites = (0..things).filter(|&r| kind(r) & KIND_SPRITE != 0).count();
+    let drawn = (0..things).filter(|&r| kind(r) & (KIND_SPRITE | KIND_MODEL) != 0).count();
+    assert!(sprites > 0 && drawn > sprites, "Office_Floor has sprite and model things");
     assert_eq!(
         s.triangles().len(),
-        full.indices.len() / 3 + 12 * (things - sprites)
+        full.indices.len() / 3 + 12 * (things - drawn)
     );
 
     // No change: nothing re-solved, nothing to upload.
@@ -326,6 +326,7 @@ fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
 /// face or entity marker, must turn counter-clockwise seen from outside.
 #[test]
 fn triangles_wind_counter_clockwise_from_outside() {
+    let mut markers = 0;
     for map in ["conference_room.json", "DevTest.json", "Angled_Brush_Test.json", "Office_Floor.json"] {
         let mut ed = editor(map);
         let mut s = Scene::new();
@@ -346,9 +347,13 @@ fn triangles_wind_counter_clockwise_from_outside() {
                 (false, true) => cw_u += 1,
             }
         }
-        assert!(ccw > 0 && ccw_u > 0, "{map}");
+        assert!(ccw > 0, "{map}");
+        markers += ccw_u;
         assert_eq!((cw, cw_u), (0, 0), "{map}: clockwise brush / marker triangles");
     }
+    // Models and sprites draw in their own passes: some maps still have
+    // marker boxes (path nodes, effects, triggers' things).
+    assert!(markers > 0, "no marker box was checked");
 }
 
 /// The scene build derives brushes on the worker pool: one thread and

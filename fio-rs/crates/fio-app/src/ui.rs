@@ -461,8 +461,14 @@ impl App {
         self.load_view_filters();
         // The texture table (and the GPU layers it journals) outlives a map.
         let textures = self.scene.textures.take();
+        // So do the models loaded (their GPU copies with them).
+        let models = self.scene.models.take().map(|mut m| {
+            m.reset();
+            m
+        });
         self.scene = fio_app::scene::Scene::new();
         self.scene.textures = textures;
+        self.scene.models = models;
         self.ui.filtered_seen = None;
         self.sync_scene();
         let (cam, speed) = start_camera(&self.ed, &self.scene);

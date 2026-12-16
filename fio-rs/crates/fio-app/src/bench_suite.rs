@@ -290,6 +290,9 @@ impl App {
             };
             let mut scene = fio_app::scene::Scene::new();
             scene.textures = Some(fio_app::textures::Textures::new(&self.root));
+            let mut models = fio_app::models::Models::new(&self.root);
+            models.blocking = true;
+            scene.models = Some(models);
             scene.sync(&mut ed.world, &ed.selection);
             scene.sync_entities(&ed.world, None, self.cam.pos.map(f64::from));
             load.push(ms(t));

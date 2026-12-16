@@ -1,0 +1,817 @@
+//! The model pass's data (`renderer/forward/passes.py::draw_models_instanced`,
+//! `_model_plan`, `instancing.py::_fill_model_instance_stream`,
+//! `core/entity_rows.py::_entity_visible`, `core/resources.py::load_model`;
+//! Advanced's the same): every entity row drawn as a model -- a Prop, a
+//! prop_physics, a monster or editor model, debris -- from the entity
+//! table's columns, its model loaded once per path in the background.
+//!
+//! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
+//!   and laid out on a loader thread (its files read in turn, parsed on the
+//!   background pool), once per path for the session, as
+//!   `ResourcesMixin.load_model` caches them; the GPU copy is made once
+//!   (`passes/models.rs`), and the CPU vertices dropped with it.
+//! * **Materials**: per model recipe (`(model_path, manual_texture,
+//!   colour, tint)`), its draw groups' values as `_model_plan` resolves
+//!   them -- texture or colour, tint, opacity, emission, Advanced's surface
+//!   -- appended once to [`Models::materials`].
+//! * **Instances**: the rows of each class -- opaque, the editor's own
+//!   (drawn after them, never from inside), fading (`render_alpha` below
+//!   1, drawn blended later) -- sorted into runs of one recipe
+//!   (`sort_into_runs`), one [`ModelInstance`] each. A frame re-plans only
+//!   when a row joins or leaves a class or changes recipe, a model arrives
+//!   or Edit/Play toggles; otherwise only the rows the entity table says it
+//!   wrote (`EntityTable::changes_since`: the things journal's rows, a
+//!   body's blended pose, a fade) are rewritten, and only they are
+//!   uploaded. An idle frame does three compares.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::mpsc;
+
+use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, KIND_MODEL};
+use fio_sim::entity_table::EntityTable;
+
+use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
+
+/// One model instance as the shader reads it: the model matrix (its
+/// rotation and scale, the row's position in its last column), the normal
+/// matrix's three columns (`normal[0][3]`: the row's opacity), and its
+/// recipe's materials (first index, and a mask: all ones to index them by
+/// the vertex's group, zero for a recipe drawn whole in one material).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ModelInstance {
+    pub model: [[f32; 4]; 4],
+    pub normal: [[f32; 4]; 3],
+    pub mat: [u32; 2],
+}
+
+/// One draw group's material as the shader reads it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GpuMaterial {
+    /// rgb: the colour (already tinted) of an untextured group, or the
+    /// tint of a textured one (white for none); a: the group's opacity.
+    pub colour: [f32; 4],
+    /// The classic renderer's emission (rgb).
+    pub emissive: [f32; 4],
+    /// Advanced's emission (rgb); w: 1 where the group has its own surface.
+    pub hd_emissive: [f32; 4],
+    /// Advanced's roughness and metalness (where w above is 1).
+    pub surface: [f32; 4],
+    /// The texture (a texture id, as a brush face's), and whether the group
+    /// is textured.
+    pub tex: u32,
+    pub textured: u32,
+    pub _pad: [u32; 2],
+}
+
+/// The classes the model pass draws, in draw order.
+pub const OPAQUE: u8 = 0;
+/// The editor's own models (the spawn sign's clear acrylic): after the
+/// other opaque models.
+pub const EDITOR: u8 = 1;
+/// Rows fading (`render_alpha` below 1): blended, without depth writes,
+/// after the opaque world.
+pub const FADING: u8 = 2;
+/// Not drawn by the model pass.
+const NONE: u8 = u8::MAX;
+
+/// A run: the instances of one recipe in one class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub class: u8,
+    /// [`ModelCache`] id of its model.
+    pub model: u32,
+    /// Its instances in [`Models::instances`].
+    pub instances: Range<u32>,
+    /// Vertices drawn opaque, then those drawn blended (clear groups).
+    pub opaque: Range<u32>,
+    pub clear: Range<u32>,
+}
+
+/// `PLAYER_HULL_SIZE / 2`: the spawn sign's world half size.
+const HULL_HALF: [f64; 3] = [32.0, 64.0, 32.0];
+
+/// `editor_models_around`: whether an editor model at `pos` holds the eye.
+pub fn editor_model_around(pos: [f64; 3], eye: [f64; 3]) -> bool {
+    (0..3).all(|a| (pos[a] - eye[a]).abs() <= HULL_HALF[a] + 1.0)
+}
+
+// -- the model cache --------------------------------------------------------------
+
+/// A model's state in the cache.
+#[derive(Debug)]
+pub enum Model {
+    Loading,
+    /// Loaded: its groups, vertex count and (until the GPU has them) its
+    /// vertices.
+    Ready { mesh: Mesh, count: u32 },
+    /// Missing or unreadable: never drawn (Python retries a failed path
+    /// after a while; a session here does not).
+    Failed,
+}
+
+/// Models by `model_path`, loaded on a background thread.
+pub struct ModelCache {
+    root: std::path::PathBuf,
+    ids: HashMap<String, u32>,
+    pub models: Vec<Model>,
+    tx: Option<mpsc::Sender<(u32, String)>>,
+    rx: Option<mpsc::Receiver<(u32, Option<Mesh>)>>,
+    loading: usize,
+    /// Bumped whenever a model finishes loading (or fails).
+    pub version: u64,
+}
+
+impl ModelCache {
+    pub fn new(root: &std::path::Path) -> ModelCache {
+        ModelCache {
+            root: root.to_path_buf(),
+            ids: HashMap::new(),
+            models: Vec::new(),
+            tx: None,
+            rx: None,
+            loading: 0,
+            version: 0,
+        }
+    }
+
+    /// The id of the model at `path`, starting its load the first time.
+    pub fn request(&mut self, path: &str) -> u32 {
+        if let Some(&id) = self.ids.get(path) {
+            return id;
+        }
+        let id = self.models.len() as u32;
+        self.ids.insert(path.to_string(), id);
+        self.models.push(Model::Loading);
+        if self.tx.is_none() {
+            let (tx, jobs) = mpsc::channel();
+            let (done, rx) = mpsc::channel();
+            let root = self.root.clone();
+            std::thread::Builder::new()
+                .name("fio-models".into())
+                .spawn(move || loader(root, jobs, done))
+                .expect("spawn the model loader");
+            self.tx = Some(tx);
+            self.rx = Some(rx);
+        }
+        let sent = self.tx.as_ref().is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
+        if sent {
+            self.loading += 1;
+        } else {
+            self.models[id as usize] = Model::Failed;
+        }
+        id
+    }
+
+    /// Take the models that finished; whether any did.
+    pub fn poll(&mut self) -> bool {
+        let mut got = Vec::new();
+        if let Some(rx) = &self.rx {
+            while self.loading > 0 {
+                match rx.try_recv() {
+                    Ok(done) => {
+                        self.loading -= 1;
+                        got.push(done);
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.loading = 0;
+                        break;
+                    }
+                }
+            }
+        }
+        let any = !got.is_empty();
+        for (id, mesh) in got {
+            self.finish(id, mesh);
+        }
+        any
+    }
+
+    /// Wait for every model requested (scripted runs draw the same frame
+    /// every time).
+    pub fn wait(&mut self) {
+        let mut got = Vec::new();
+        if let Some(rx) = &self.rx {
+            while self.loading > 0 {
+                match rx.recv() {
+                    Ok(done) => {
+                        self.loading -= 1;
+                        got.push(done);
+                    }
+                    Err(_) => self.loading = 0,
+                }
+            }
+        }
+        for (id, mesh) in got {
+            self.finish(id, mesh);
+        }
+        // A model the loader never answered for (it stopped): failed.
+        for m in &mut self.models {
+            if matches!(m, Model::Loading) {
+                *m = Model::Failed;
+            }
+        }
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading > 0
+    }
+
+    fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
+        self.models[id as usize] = match mesh {
+            Some(mesh) => {
+                let count = mesh.vertices.len() as u32;
+                Model::Ready { mesh, count }
+            }
+            None => Model::Failed,
+        };
+        self.version += 1;
+    }
+
+    /// The vertices of model `id` for the GPU, once (the CPU copy is
+    /// dropped).
+    pub fn take_vertices(&mut self, id: u32) -> Option<Vec<ModelVertex>> {
+        match self.models.get_mut(id as usize)? {
+            Model::Ready { mesh, .. } if !mesh.vertices.is_empty() => Some(std::mem::take(&mut mesh.vertices)),
+            _ => None,
+        }
+    }
+}
+
+impl Drop for ModelCache {
+    fn drop(&mut self) {
+        // Closing the job channel ends the loader once its batch is done.
+        self.tx = None;
+    }
+}
+
+/// The loader thread: takes the paths asked for in batches; reads each
+/// model's files in turn (the archives are indexed once, here), parses and
+/// lays out the batch on the background pool.
+fn loader(root: std::path::PathBuf, jobs: mpsc::Receiver<(u32, String)>, done: mpsc::Sender<(u32, Option<Mesh>)>) {
+    let mut assets = fio_sim::assets::Assets::new(&root);
+    while let Ok(first) = jobs.recv() {
+        let mut batch = vec![first];
+        batch.extend(jobs.try_iter());
+        // The OBJ files' text, read in turn.
+        let read: Vec<(u32, Option<(String, String)>)> = batch
+            .into_iter()
+            .map(|(id, path)| {
+                let file = model_obj::model_file(&mut assets, &root, &path);
+                let text = file.and_then(|f| {
+                    let bytes = assets.bytes(&f)?;
+                    (bytes.len() <= model_obj::MAX_OBJ_FILE_BYTES).then_some(())?;
+                    Some((f, String::from_utf8(bytes).ok()?))
+                });
+                (id, text)
+            })
+            .collect();
+        // Parsed on every core.
+        let parsed = fio_par::background(|| {
+            fio_par::map_owned(read, 1, |(id, text)| {
+                let parsed = text.and_then(|(file, text)| {
+                    if file.to_lowercase().ends_with(".glb") {
+                        return None; // GLB models: not ported yet.
+                    }
+                    Some((file, model_obj::parse_obj(&text)?))
+                });
+                (id, parsed)
+            })
+        });
+        // Their material libraries and textures, read in turn; then laid out.
+        let staged: Vec<_> = parsed
+            .into_iter()
+            .map(|(id, parsed)| {
+                let staged = parsed.map(|(file, d)| {
+                    let mut materials = Vec::new();
+                    if let Some(lib) = &d.mtllib {
+                        let dir = file.rfind('/').map_or("", |i| &file[..i]);
+                        if let Some(mtl) = model_obj::join_confined(&[dir, lib]) {
+                            if let Some(text) = assets.bytes(&mtl).and_then(|b| String::from_utf8(b).ok()) {
+                                let mtl_dir = mtl.rfind('/').map_or("", |i| &mtl[..i]).to_string();
+                                model_obj::parse_mtl(&text, &mtl_dir, &mut materials);
+                            }
+                        }
+                    }
+                    let refs: Vec<Option<TexRef>> = materials
+                        .iter()
+                        .map(|(_, m)| m.texture.as_deref().map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t)))
+                        .collect();
+                    (d, materials, refs)
+                });
+                (id, staged)
+            })
+            .collect();
+        let meshes = fio_par::background(|| {
+            fio_par::map_owned(staged, 1, |(id, staged)| {
+                let mesh = staged.and_then(|(d, materials, refs)| {
+                    let mesh = model_obj::build_mesh(&d, &materials, |dir, name| {
+                        materials
+                            .iter()
+                            .zip(&refs)
+                            .find_map(|((_, m), r)| (m.mtl_dir == dir && m.texture.as_deref() == Some(name)).then(|| r.clone()))
+                            .flatten()
+                            .unwrap_or(TexRef { direct: None, name: name.to_string() })
+                    });
+                    (!mesh.vertices.is_empty()).then_some(mesh)
+                });
+                (id, mesh)
+            })
+        });
+        for m in meshes {
+            if done.send(m).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// [`AssetSource`] for loads made on this thread (tests, tools).
+pub fn load_now(assets: &mut fio_sim::assets::Assets, root: &std::path::Path, path: &str) -> Option<Mesh> {
+    let file = model_obj::model_file(assets, root, path)?;
+    model_obj::load_obj(assets as &mut dyn AssetSource, &file)
+}
+
+// -- the pass's data ------------------------------------------------------------
+
+/// What a recipe draws with, once its model is loaded.
+#[derive(Clone, Debug)]
+struct RecipeDraw {
+    model: u32,
+    mat: [u32; 2],
+    opaque: Range<u32>,
+    clear: Range<u32>,
+}
+
+/// Python's `_tinted(colour, tint)`.
+fn tinted(c: [f32; 3], tint: Option<[f32; 3]>) -> [f32; 3] {
+    match tint {
+        Some(t) => [c[0] * t[0], c[1] * t[1], c[2] * t[2]],
+        None => c,
+    }
+}
+
+pub struct Models {
+    pub cache: ModelCache,
+    /// Scripted runs: wait for every model (and its textures) as soon as
+    /// it is asked for, so every run draws the same frame.
+    pub blocking: bool,
+    /// Per model recipe: its model id (requested when first seen).
+    recipe_model: Vec<u32>,
+    /// Per recipe: how it draws, once its model is loaded and its
+    /// textures resolved.
+    recipe_draw: Vec<Option<RecipeDraw>>,
+    /// Every recipe's materials, appended as recipes resolve.
+    pub materials: Vec<GpuMaterial>,
+    /// Bumped when `materials` grows.
+    pub materials_version: u64,
+    /// The table version, Edit/Play and cache version the plan was made
+    /// at; the editor models the eye was inside of.
+    seen: Option<(u64, bool, u64)>,
+    inside: Vec<u32>,
+    /// The editor-model rows (the only ones the eye can hide), and the eye
+    /// `inside` was found from.
+    editor_rows: Vec<u32>,
+    eye: [f64; 3],
+    /// Per table row: its class and recipe as planned, and its instance
+    /// (u32::MAX: none).
+    row_class: Vec<u8>,
+    row_recipe: Vec<i32>,
+    row_instance: Vec<u32>,
+    visible: Vec<bool>,
+    pub runs: Vec<Run>,
+    pub instances: Vec<ModelInstance>,
+    /// Bumped when the runs (and with them every instance) are rebuilt.
+    pub plan_version: u64,
+    /// Instances rewritten since the GPU last took them (a plan rebuild
+    /// uploads all of them instead).
+    pub dirty: Vec<u32>,
+    /// Bumped by any change to what the pass draws (its redraw key).
+    pub version: u64,
+    /// Rows looked at by the last update (tests: 0 on an idle frame).
+    pub rows_read: usize,
+}
+
+impl Models {
+    pub fn new(root: &std::path::Path) -> Models {
+        Models {
+            cache: ModelCache::new(root),
+            blocking: false,
+            recipe_model: Vec::new(),
+            recipe_draw: Vec::new(),
+            materials: Vec::new(),
+            materials_version: 0,
+            seen: None,
+            inside: Vec::new(),
+            editor_rows: Vec::new(),
+            eye: [f64::NAN; 3],
+            row_class: Vec::new(),
+            row_recipe: Vec::new(),
+            row_instance: Vec::new(),
+            visible: Vec::new(),
+            runs: Vec::new(),
+            instances: Vec::new(),
+            plan_version: 0,
+            dirty: Vec::new(),
+            version: 0,
+            rows_read: 0,
+        }
+    }
+
+    /// Another map: what was made for this one's entity table goes, the
+    /// models loaded stay (as Python's renderer keeps `loaded_models`).
+    pub fn reset(&mut self) {
+        self.recipe_model.clear();
+        self.recipe_draw.clear();
+        self.materials.clear();
+        self.materials_version += 1;
+        self.seen = None;
+        self.inside.clear();
+        self.editor_rows.clear();
+        self.row_class.clear();
+        self.row_recipe.clear();
+        self.row_instance.clear();
+        self.visible.clear();
+        self.runs.clear();
+        self.instances.clear();
+        self.dirty.clear();
+        self.plan_version += 1;
+        self.version += 1;
+    }
+
+    /// Bring the runs and instances up to date with `table` (Play or Edit)
+    /// seen from `eye`. `textures` resolves the models' textures (None:
+    /// every textured group draws white). Returns whether anything the
+    /// pass draws changed.
+    pub fn update(
+        &mut self,
+        table: &EntityTable,
+        play: bool,
+        eye: [f64; 3],
+        mut textures: Option<&mut crate::textures::Textures>,
+    ) -> bool {
+        self.rows_read = 0;
+        // Recipes seen for the first time: their models are asked for.
+        let recipes = table.model_recipes();
+        while self.recipe_model.len() < recipes.len() {
+            let r = &recipes[self.recipe_model.len()];
+            let id = self.cache.request(&r.path);
+            self.recipe_model.push(id);
+            self.recipe_draw.push(None);
+        }
+        if self.blocking && self.cache.loading() {
+            self.cache.wait();
+        }
+        self.cache.poll();
+        let cache_version = self.cache.version;
+        let replan = match self.seen {
+            Some((_, p, c)) => p != play || c != cache_version,
+            None => true,
+        };
+        let version = table.version();
+        let mut full = replan;
+        if !full {
+            let (seen_version, _, _) = self.seen.expect("seen");
+            match table.changes_since(seen_version) {
+                None => full = true,
+                Some(rows) => {
+                    for &row in rows {
+                        let row = row as usize;
+                        if row >= self.row_class.len() {
+                            full = true;
+                            break;
+                        }
+                        self.rows_read += 1;
+                        let class = self.classify(table, row, play);
+                        if class != self.row_class[row] || table.model_recipe_id(row) != self.row_recipe[row] {
+                            full = true;
+                            break;
+                        }
+                        let at = self.row_instance[row];
+                        if at != u32::MAX {
+                            let mat = self.instances[at as usize].mat;
+                            let inst = instance(table, row, mat);
+                            if self.instances[at as usize] != inst {
+                                self.instances[at as usize] = inst;
+                                self.dirty.push(at);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The editor models the eye is inside of (never drawn from there).
+        if !full && eye != self.eye && !self.editor_rows.is_empty() {
+            let inside = self.editor_inside(table, eye);
+            if inside != self.inside {
+                full = true;
+            }
+        }
+        self.eye = eye;
+        self.seen = Some((version, play, cache_version));
+        if full {
+            // Recipes whose model has arrived (or that are new) get their
+            // materials before the runs are made.
+            self.resolve_recipes(table, textures.as_deref_mut());
+            self.plan(table, play, eye);
+            self.version += 1;
+            return true;
+        }
+        if !self.dirty.is_empty() {
+            self.version += 1;
+            return true;
+        }
+        false
+    }
+
+    /// `_entity_visible`'s class of one visible row: not a model row
+    /// (`classify_slots`), no recipe, or fading / editor / opaque.
+    fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
+        if !self.visible.get(row).copied().unwrap_or(false) {
+            return NONE;
+        }
+        let bits = table.class_bits(row);
+        if render_kind(bits, table.hidden(row), !play) & KIND_MODEL == 0 || table.model_recipe_id(row) < 0 {
+            return NONE;
+        }
+        if table.render_alpha(row) < 1.0 {
+            FADING
+        } else if bits & ENT_EDITOR_MODEL != 0 {
+            EDITOR
+        } else {
+            OPAQUE
+        }
+    }
+
+    fn editor_inside(&self, table: &EntityTable, eye: [f64; 3]) -> Vec<u32> {
+        let around = |row: &&u32| editor_model_around(table.pos(**row as usize), eye);
+        self.editor_rows.iter().filter(around).copied().collect()
+    }
+
+    /// The materials of every recipe whose model has loaded and that has
+    /// none yet (`_model_plan`'s draws): a manual texture draws the whole
+    /// model in it; otherwise each group in its own material.
+    fn resolve_recipes(&mut self, table: &EntityTable, mut textures: Option<&mut crate::textures::Textures>) {
+        let recipes = table.model_recipes();
+        let grown_from = self.materials.len();
+        // The groups' image files, decoded together in the background.
+        if let Some(t) = textures.as_deref_mut() {
+            let mut paths = Vec::new();
+            for (r, draw) in self.recipe_draw.iter().enumerate() {
+                if draw.is_some() || recipes[r].texture.is_some() {
+                    continue;
+                }
+                if let Model::Ready { mesh, .. } = &self.cache.models[self.recipe_model[r] as usize] {
+                    paths.extend(mesh.groups.iter().filter_map(|g| g.texture.as_ref()?.direct.clone()));
+                }
+            }
+            if !paths.is_empty() {
+                t.preload_paths(paths.iter().map(String::as_str));
+                if self.blocking {
+                    t.wait();
+                }
+            }
+        }
+        for r in 0..self.recipe_draw.len() {
+            if self.recipe_draw[r].is_some() {
+                continue;
+            }
+            let model = self.recipe_model[r];
+            let Model::Ready { mesh, count } = &self.cache.models[model as usize] else { continue };
+            let recipe = &recipes[r];
+            let tint = recipe.tint.map(|t| t.map(|b| f64::from_bits(b) as f32));
+            let base = self.materials.len() as u32;
+            let white = [1.0f32; 3];
+            if let Some(manual) = &recipe.texture {
+                // `_manual_model_texture_id`: `load_texture(name, 'textures')`.
+                let tex = textures.as_deref_mut().map_or(crate::textures::MISSING, |t| t.resolve(manual).0);
+                self.materials.push(GpuMaterial {
+                    colour: [tint.unwrap_or(white)[0], tint.unwrap_or(white)[1], tint.unwrap_or(white)[2], 1.0],
+                    emissive: [0.0; 4],
+                    hd_emissive: [0.0; 4],
+                    surface: [0.0; 4],
+                    tex,
+                    textured: 1,
+                    _pad: [0; 2],
+                });
+                self.recipe_draw[r] = Some(RecipeDraw { model, mat: [base, 0], opaque: 0..*count, clear: *count..*count });
+                continue;
+            }
+            for g in &mesh.groups {
+                let (colour, tex, textured) = match &g.texture {
+                    Some(TexRef { direct, name }) => {
+                        let tex = match textures.as_deref_mut() {
+                            None => crate::textures::MISSING,
+                            Some(t) => direct
+                                .as_deref()
+                                .and_then(|p| t.resolve_path(p))
+                                .unwrap_or_else(|| t.resolve(name).0),
+                        };
+                        (tint.unwrap_or(white), tex, 1)
+                    }
+                    None => (tinted(g.colour, tint), crate::textures::MISSING, 0),
+                };
+                let e = g.emissive;
+                let h = g.hd_emissive;
+                let s = g.surface;
+                self.materials.push(GpuMaterial {
+                    colour: [colour[0], colour[1], colour[2], g.alpha],
+                    emissive: [e[0], e[1], e[2], 0.0],
+                    hd_emissive: [h[0], h[1], h[2], if s.is_some() { 1.0 } else { 0.0 }],
+                    surface: s.map_or([0.0; 4], |s| [s[0], s[1], 0.0, 0.0]),
+                    tex,
+                    textured,
+                    _pad: [0; 2],
+                });
+            }
+            self.recipe_draw[r] = Some(RecipeDraw {
+                model,
+                mat: [base, u32::MAX],
+                opaque: 0..mesh.opaque_end,
+                clear: mesh.opaque_end..*count,
+            });
+        }
+        if self.materials.len() != grown_from {
+            self.materials_version += 1;
+        }
+    }
+
+    /// The runs and every instance, from scratch (`_entity_visible` +
+    /// `_model_plan`): each class's rows sorted into runs by recipe
+    /// (stable: table order within a run), runs in recipe order.
+    fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3]) {
+        let n = table.count();
+        self.visible.clear();
+        self.visible.resize(n, false);
+        for slot in table.visible_slots() {
+            if slot < n {
+                self.visible[slot] = true;
+            }
+        }
+        self.row_class.clear();
+        self.row_recipe.clear();
+        self.row_instance.clear();
+        self.row_instance.resize(n, u32::MAX);
+        self.editor_rows.clear();
+        let mut classes: [Vec<(i32, usize)>; 3] = Default::default();
+        for row in 0..n {
+            let class = self.classify(table, row, play);
+            self.row_class.push(class);
+            self.row_recipe.push(table.model_recipe_id(row));
+            if class == EDITOR {
+                self.editor_rows.push(row as u32);
+                if editor_model_around(table.pos(row), eye) {
+                    continue;
+                }
+            }
+            if class != NONE {
+                classes[class as usize].push((table.model_recipe_id(row), row));
+            }
+        }
+        self.inside = self.editor_inside(table, eye);
+        self.runs.clear();
+        self.instances.clear();
+        self.dirty.clear();
+        for (class, rows) in classes.iter_mut().enumerate() {
+            rows.sort_by_key(|&(recipe, _)| recipe);
+            let mut i = 0;
+            while i < rows.len() {
+                let recipe = rows[i].0;
+                let mut j = i;
+                while j < rows.len() && rows[j].0 == recipe {
+                    j += 1;
+                }
+                if let Some(Some(draw)) = self.recipe_draw.get(recipe as usize) {
+                    let first = self.instances.len() as u32;
+                    for &(_, row) in &rows[i..j] {
+                        self.row_instance[row] = self.instances.len() as u32;
+                        self.instances.push(instance(table, row, draw.mat));
+                    }
+                    self.runs.push(Run {
+                        class: class as u8,
+                        model: draw.model,
+                        instances: first..self.instances.len() as u32,
+                        opaque: draw.opaque.clone(),
+                        clear: draw.clear.clone(),
+                    });
+                }
+                i = j;
+            }
+        }
+        self.plan_version += 1;
+    }
+}
+
+/// One row's instance (`_fill_model_instance_stream`): its base matrix
+/// with its position in the last column, the normal matrix
+/// (`transpose(inverse(mat3(model)))`), its opacity.
+fn instance(table: &EntityTable, row: usize, mat: [u32; 2]) -> ModelInstance {
+    let m = table.model_base_matrix(row);
+    let p = table.pos(row);
+    let model = [
+        [m[0], m[1], m[2], m[3]],
+        [m[4], m[5], m[6], m[7]],
+        [m[8], m[9], m[10], m[11]],
+        [p[0] as f32, p[1] as f32, p[2] as f32, m[15]],
+    ];
+    let n = normal_matrix([[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]]);
+    ModelInstance {
+        model,
+        normal: [
+            [n[0][0], n[0][1], n[0][2], table.render_alpha(row)],
+            [n[1][0], n[1][1], n[1][2], 0.0],
+            [n[2][0], n[2][1], n[2][2], 0.0],
+        ],
+        mat,
+    }
+}
+
+/// `transpose(inverse(m))` of a column-major 3x3 (identity when it cannot
+/// be inverted).
+pub fn normal_matrix(c: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    // Columns a, b, c: inverse = adjugate / det; its transpose's columns
+    // are the cross products of the other two columns.
+    let cross = |u: [f32; 3], v: [f32; 3]| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let r0 = cross(c[1], c[2]);
+    let r1 = cross(c[2], c[0]);
+    let r2 = cross(c[0], c[1]);
+    let det = c[0][0] * r0[0] + c[0][1] * r0[1] + c[0][2] * r0[2];
+    if det == 0.0 || !det.is_finite() {
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    let k = 1.0 / det;
+    [r0.map(|v| v * k), r1.map(|v| v * k), r2.map(|v| v * k)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normal_matrix_is_inverse_transpose() {
+        // Scale (2, 1, 4): normals scale by (1/2, 1, 1/4).
+        let n = normal_matrix([[2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 4.0]]);
+        assert_eq!(n, [[0.5, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.25]]);
+        // A rotation is its own inverse transpose.
+        let (s, c) = (0.6f32, 0.8f32);
+        let r = [[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]];
+        let n = normal_matrix(r);
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!((n[i][j] - r[i][j]).abs() < 1e-6);
+            }
+        }
+    }
+
+    fn world(things: &str) -> fio_world::World {
+        let doc = fio_json::parse(&format!(r#"{{"version":5,"brushes":[],"things":[{things}]}}"#)).unwrap();
+        fio_world::World::from_level(&doc).unwrap()
+    }
+
+    /// The journal rule: an idle frame reads no row and uploads nothing; a
+    /// moved prop rewrites its own instance only; the editor model is not
+    /// drawn from inside it.
+    #[test]
+    fn idle_frames_do_nothing_and_a_move_rewrites_one_instance() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut w = world(
+            r#"{"type":"playerstart","pos":[0,0,0],"properties":{"name":"S","id":"s"}},
+               {"type":"prop_physics","pos":[100,0,0],"properties":{"name":"A","id":"a","render_mode":"model","model_path":"assets/models/Oil_Drum.obj"}},
+               {"type":"prop_physics","pos":[200,0,0],"properties":{"name":"B","id":"b","render_mode":"model","model_path":"assets/models/Oil_Drum.obj"}}"#,
+        );
+        let mut t = EntityTable::default();
+        t.begin_frame(&w, None);
+        let mut m = Models::new(&root);
+        m.blocking = true;
+        let far = [0.0, 500.0, 0.0];
+        assert!(m.update(&t, false, far, None));
+        assert_eq!(m.instances.len(), 3, "the two drums and the start's sign");
+        let drums = m.runs.iter().find(|r| r.class == OPAQUE).expect("an opaque run");
+        assert_eq!(drums.instances, 0..2);
+        let plan = m.plan_version;
+        // Idle: nothing read, nothing to upload.
+        t.begin_frame_changes(&w, None, &[]);
+        assert!(!m.update(&t, false, far, None));
+        assert_eq!((m.rows_read, m.dirty.len(), m.plan_version), (0, 0, plan));
+        // B moves: its instance alone.
+        let b = w.things.handle(2);
+        w.set_thing_pos(b, fio_math::DVec3::from_array([250.0, 0.0, 0.0]));
+        t.begin_frame_changes(&w, None, &[b.slot]);
+        assert!(m.update(&t, false, far, None));
+        assert_eq!((m.dirty.as_slice(), m.plan_version), (&[1u32][..], plan));
+        assert_eq!(m.instances[1].model[3][0], 250.0);
+        // The eye steps into the sign: it is no longer drawn.
+        m.dirty.clear();
+        assert!(m.update(&t, false, [0.0, 10.0, 0.0], None));
+        assert_eq!(m.instances.len(), 2);
+    }
+
+    #[test]
+    fn the_spawn_sign_is_not_drawn_from_inside() {
+        assert!(editor_model_around([0.0, 0.0, 0.0], [10.0, 60.0, -30.0]));
+        assert!(!editor_model_around([0.0, 0.0, 0.0], [40.0, 0.0, 0.0]));
+    }
+}

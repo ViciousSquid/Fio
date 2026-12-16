@@ -269,6 +269,21 @@ pub struct EntityTable {
     /// Reconcile scratch, kept to avoid reallocating.
     scratch: Vec<u8>,
     old_slots: HashMap<Handle, u32>,
+    /// The rows written since the current refresh began, for readers that
+    /// patch what they built rather than rebuild it (the model pass): see
+    /// [`EntityTable::changes_since`].
+    changes: Changes,
+}
+
+/// [`EntityTable::changes_since`]'s log: the rows a refresh wrote (in write
+/// order, a row repeated only when other rows were written between), the
+/// version the refresh started at, and whether it changed more than rows
+/// (the row set or the visible slots).
+#[derive(Clone, Debug, Default)]
+struct Changes {
+    rows: Vec<u32>,
+    base: u64,
+    all: bool,
 }
 
 impl std::fmt::Debug for EntityTable {
@@ -318,6 +333,7 @@ impl Clone for EntityTable {
             published: false,
             scratch: Vec::new(),
             old_slots: HashMap::new(),
+            changes: Changes { all: true, ..Changes::default() },
         }
     }
 }
@@ -445,6 +461,38 @@ impl EntityTable {
             at.copy_from_slice(&bytes);
             self.dirty |= 1 << col;
             self.version += 1;
+            self.note_row(slot);
+        }
+    }
+
+    /// Log a written row (see [`EntityTable::changes_since`]).
+    #[inline]
+    fn note_row(&mut self, slot: usize) {
+        if self.changes.rows.last() != Some(&(slot as u32)) {
+            self.changes.rows.push(slot as u32);
+        }
+    }
+
+    /// Start the change log of a refresh.
+    fn start_changes(&mut self) {
+        self.changes.rows.clear();
+        self.changes.all = false;
+        self.changes.base = self.version;
+    }
+
+    /// The rows written since the table was at `version`, when the table
+    /// can say: `Some(rows)` (possibly repeated, never missing one) when
+    /// `version` is the current one or the one the last refresh started
+    /// at and that refresh changed rows only; `None` when the reader must
+    /// look at every row (it is further behind, or the row set or the
+    /// visible slots changed).
+    pub fn changes_since(&self, version: u64) -> Option<&[u32]> {
+        if version == self.version {
+            Some(&[])
+        } else if version == self.changes.base && !self.changes.all {
+            Some(&self.changes.rows)
+        } else {
+            None
         }
     }
 
@@ -523,6 +571,7 @@ impl EntityTable {
             if !live_monster && self.directions[row] != [-1; 8] {
                 self.directions[row] = [-1; 8];
                 self.version += 1;
+                self.note_row(row);
             }
             if live_monster {
                 // `sprite_direction_ids`, then `_intern_fight_frames`.
@@ -537,6 +586,7 @@ impl EntityTable {
                 if self.directions[row] != ids {
                     self.directions[row] = ids;
                     self.version += 1;
+                    self.note_row(row);
                 }
                 let last = rows::monster_sprite_candidates(props, MonsterState::Shooting, Some(8));
                 let dead = rows::monster_sprite_candidates(props, MonsterState::Dead, None);
@@ -603,6 +653,7 @@ impl EntityTable {
             self.collected[row] = collected;
             self.dirty |= 1 << VISIBLE;
             self.version += 1;
+            self.changes.all = true;
         }
     }
 
@@ -747,6 +798,7 @@ impl EntityTable {
         let _ = old_n;
         self.dirty = u16::MAX;
         self.version += 1;
+        self.changes.all = true;
     }
 
     /// `EntityTable.begin_frame` for this frame's things, then the visible
@@ -755,6 +807,7 @@ impl EntityTable {
         let things = &world.things;
         let n = things.len();
         self.rows_read = 0;
+        self.start_changes();
         self.note_play(session.is_some());
         let same_rows = n == self.count
             && self
@@ -786,6 +839,7 @@ impl EntityTable {
             return self.begin_frame(world, session);
         }
         self.rows_read = 0;
+        self.start_changes();
         self.note_play(session.is_some());
         for &s in slots {
             if let Some(row) = things.slot_row(s) {
@@ -803,6 +857,7 @@ impl EntityTable {
             if self.any_collected {
                 self.dirty |= 1 << VISIBLE;
                 self.version += 1;
+                self.changes.all = true;
             }
         }
     }
@@ -1139,6 +1194,37 @@ mod tests {
         let added = w.add_thing_record(&rec);
         changes.begin_frame_changes(&w, None, &[added.slot]);
         assert_eq!(changes.count(), 4);
+    }
+
+    /// The change log a renderer reads: the rows written since its version,
+    /// or None when it must look at every row.
+    #[test]
+    fn changes_since_names_the_written_rows() {
+        let mut w = world(&[LIGHT, MONSTER, START].join(","));
+        let mut t = EntityTable::default();
+        t.begin_frame(&w, None);
+        let v0 = t.version();
+        assert_eq!(t.changes_since(v0), Some(&[][..]));
+        assert_eq!(t.changes_since(0), None, "a reader from before the rows existed");
+        t.begin_frame_changes(&w, None, &[]);
+        assert_eq!(t.changes_since(v0), Some(&[][..]), "an idle frame");
+        let monster = w.things.handle(1);
+        w.set_thing_pos(monster, DVec3::from_array([10.0, 0.0, -5.0]));
+        t.begin_frame_changes(&w, None, &[monster.slot]);
+        let rows = t.changes_since(v0).expect("one refresh behind");
+        assert!(!rows.is_empty() && rows.iter().all(|&r| r == 1), "{rows:?}");
+        let v1 = t.version();
+        w.set_thing_pos(monster, DVec3::from_array([11.0, 0.0, -5.0]));
+        t.begin_frame_changes(&w, None, &[monster.slot]);
+        assert_eq!(t.changes_since(v0), None, "two refreshes behind");
+        assert!(t.changes_since(v1).is_some());
+        // A thing added: every row.
+        let v2 = t.version();
+        let rec = w.thing_record(0);
+        let added = w.add_thing_record(&rec);
+        t.begin_frame_changes(&w, None, &[added.slot]);
+        assert_eq!(t.changes_since(v2), None);
+        assert_eq!(t.clone().changes_since(t.version()), Some(&[][..]));
     }
 
     #[test]

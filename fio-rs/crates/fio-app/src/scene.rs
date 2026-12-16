@@ -353,6 +353,9 @@ pub struct Scene {
     /// writes the World, so it is journalled like an edit).
     pub entities: fio_sim::entity_table::EntityTable,
     pub sprites: crate::sprites::Sprites,
+    /// The model pass's data (`crate::models`): None draws no models (tests
+    /// without a project).
+    pub models: Option<crate::models::Models>,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -431,6 +434,7 @@ impl Scene {
             registry: None,
             entities: Default::default(),
             sprites: Default::default(),
+            models: None,
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,
@@ -771,11 +775,11 @@ impl Scene {
                     let p = world.things.pos[row];
                     let kind = &world.things.kind[row];
                     let (group, bits) = self.thing_class(kind, &world.things.props[row]);
-                    // The sprite pass draws it from the entity table; a
-                    // row of a pass not ported yet (models, path nodes,
+                    // The sprite and model passes draw it from the entity
+                    // table; a row of a pass not ported yet (path nodes,
                     // effects, portals) is still a marker box.
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
-                        & fio_sim::entity_rows::KIND_SPRITE
+                        & (fio_sim::entity_rows::KIND_SPRITE | fio_sim::entity_rows::KIND_MODEL)
                         != 0;
                     // What Play would draw it with: nothing makes its
                     // marker an editor-only one, hidden while playing.
@@ -870,8 +874,13 @@ impl Scene {
                 t.preload_paths(images.iter().map(String::as_str));
             }
         }
-        self.sprites
-            .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p))
+        let sprites = self
+            .sprites
+            .update(&self.entities, play, eye, |p| textures.as_mut()?.resolve_path(p));
+        if let Some(models) = self.models.as_mut() {
+            models.update(&self.entities, play, eye, self.textures.as_mut());
+        }
+        sprites
     }
 
     /// The look the 3D view is finished with: in Play with a sky cycle, its
