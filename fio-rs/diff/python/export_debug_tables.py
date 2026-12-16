@@ -70,13 +70,12 @@ def main():
     np.random.seed(1234)
     try:
         if a.camera:
+            # The 3D view's camera, handed to the logic thread as the view
+            # does (it only decides visible_brush_slots and the key
+            # microscope, which Rust does not export).
+            import glm
             x, y, z, yaw, pitch = (float(v) for v in a.camera.split(','))
-            cam = session.logic.camera
-            cam.pos.x, cam.pos.y, cam.pos.z = x, y, z
-            cam.yaw, cam.pitch = yaw, pitch
-            update = getattr(cam, 'update_vectors', None)
-            if callable(update):
-                update()
+            session.view.set_editor_camera(glm.vec3(x, y, z), yaw, pitch)
         session.publish()
         if a.ticks > 0:
             session.start_play()
