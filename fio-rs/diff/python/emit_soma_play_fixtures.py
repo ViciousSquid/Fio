@@ -1,0 +1,279 @@
+"""Emit Play fixtures of the player meeting Soma bodies, tick by tick.
+
+    PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen \\
+        python fio-rs/diff/python/emit_soma_play_fixtures.py [case ...]
+
+Plays the maps of ``emit_soma_player_fixtures.py`` (``fio-rs/diff/maps/
+soma_player_*.json``: walking and running into light bodies, a heavy one
+walked into, pinned and crushed against a wall, shoved in the open, a raft
+ridden and a ball slid off, held and carried bodies, a crowd, a wall-gravity
+volume) with the same keys and scripted ops, and three more written here:
+``soma_play_climb`` (a turned heavy crate jumped onto, stood on, walked off;
+a drum on its side), ``soma_play_noclip`` (walked through a drum with the
+player's physics off, then into it with it on) and ``soma_play_jump`` (a light
+drum jumped on and ridden as it is knocked).
+
+After every tick it records the player (``pos``, ``velocity``,
+``push_velocity``, ``on_ground``, what it stands on: a body by its thing's
+index, a brush by its index), its health, and every body's centre,
+orientation, velocity, spin and whether it is awake. Read by
+``fio-rs/crates/fio-diff/tests/soma_play.rs``, which replays the session
+through ``fio_sim::PlaySession`` and compares every value bit for bit.
+
+Python is held to the owner's rule for Rust Fio here as in
+``emit_soma_step_fixtures.py``: a drum meets other bodies as its cylinder,
+never as its model's mesh (``drums_as_cylinders``).
+"""
+import json
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
+MAPS_OUT = os.path.join('fio-rs', 'diff', 'maps')
+FIX_OUT = os.path.join('fio-rs', 'diff', 'fixtures', 'soma_play')
+
+sys.path.insert(0, HERE)
+import emit_soma_player_fixtures as player_fx  # noqa: E402
+
+prop, brush, level = player_fx.prop, player_fx.brush, player_fx.level
+DRUM, BALL, BOOK = player_fx.DRUM, player_fx.BALL, player_fx.BOOK
+
+
+def climb_case():
+    """A low, heavy drum turned about the vertical (met as its turned box)
+    is walked into, jumped onto, stood on and walked off; then a light drum
+    lying on its side (a box turned about z) is walked into and pushed."""
+    lvl = level([], [
+        prop("Crate", (0, 17, 0), DRUM, mass=400.0, rotation=[0, 30, 0], scale=[1.5, 0.5, 1.5]),
+        prop("Side", (0, 30, 260), DRUM, mass=2.0, rotation=[0, 0, 90]),
+    ], start=(0.0, 60.0, -160.0))
+
+    def keys(t):
+        if t < JUMP_AT:
+            return 'W'
+        if t < JUMP_AT + 4:
+            return 'W '
+        if t < 120:
+            return 'W'
+        if t < 140:
+            return ''
+        if t < 170:
+            return 'S'
+        if t < 175:
+            return ''
+        return 'W' if t < 320 else ''
+    return lvl, 360, keys, None
+
+
+JUMP_AT = 30
+
+
+def noclip_case():
+    """With its physics off the player walks through a drum and touches
+    nothing; with it back on, walks back into the drum."""
+    lvl = level([], [
+        prop("Ghost", (0, 30, 0), DRUM, mass=1.0),
+    ], start=(0.0, 60.0, -150.0))
+
+    def keys(t):
+        if t < 150:
+            return 'W'
+        if t < 170:
+            return ''
+        return 'S' if t < 320 else ''
+
+    def ops(t):
+        if t == 0:
+            return [{"op": "physics", "on": False}]
+        if t == 150:
+            return [{"op": "physics", "on": True}]
+        return []
+    return lvl, 360, keys, ops
+
+
+def jump_case():
+    """A wide, low, light drum jumped onto, stood on while it is knocked
+    along and spun (ridden), jumped on again and walked off."""
+    lvl = level([], [
+        prop("Raft", (0, 17, 0), DRUM, scale=[2.5, 0.5, 2.5], mass=2.0),
+    ], start=(0.0, 60.0, -160.0))
+
+    def keys(t):
+        if t < 24:
+            return 'W'
+        if t < 28:
+            return 'W '
+        if t < 46:
+            return 'W'
+        if 200 <= t < 204:
+            return ' '
+        if 204 <= t < 280:
+            return 'D'
+        return ''
+
+    def ops(t):
+        if t in (90, 130):
+            return [{"op": "impulse", "thing": 1, "j": [1500.0, 0.0, 300.0],
+                     "point": [0.0, 17.0, 40.0]}]
+        if t == 160:
+            return [{"op": "impulse", "thing": 1, "j": [0.0, 0.0, 0.0],
+                     "point": None, "spin": [0.0, 1.5, 0.0]}]
+        return []
+    return lvl, 320, keys, ops
+
+
+CASES = dict(player_fx.CASES)
+CASES.update({
+    'soma_play_climb': climb_case,
+    'soma_play_noclip': noclip_case,
+    'soma_play_jump': jump_case,
+})
+
+
+def drums_as_cylinders():
+    """The owner's rule for Rust Fio (see emit_soma_step_fixtures.py)."""
+    from engine.physics import soma as soma_mod
+    from engine.physics.rigid import CYLINDER
+    standing = soma_mod.Soma._standing_meshes
+
+    def _standing_meshes(self):
+        meshes = standing(self)
+        if meshes:
+            meshes = {i: m for i, m in meshes.items() if self._rows.kind[i] != CYLINDER} or None
+        return meshes
+
+    soma_mod.Soma._standing_meshes = _standing_meshes
+
+
+def _vec(v):
+    return [float(v[0]), float(v[1]), float(v[2])]
+
+
+def player_row(session, player, things, brushes):
+    g = getattr(player, 'ground_object', None)
+    ground = None
+    if isinstance(g, dict):
+        g = g.get('_src', g)
+        entity = g.get('_physics_proxy')
+        if entity is not None:
+            ground = ['body', next((k for k, t in enumerate(things) if t is entity), -1)]
+        else:
+            ground = ['brush', next((k for k, b in enumerate(brushes) if b is g), -1)]
+    elif g is not None:
+        ground = ['other']
+    pv = getattr(player, 'push_velocity', None)
+    return {'pos': _vec(player.pos), 'v': _vec(player.velocity),
+            'pv': None if pv is None else _vec(pv), 'on_ground': bool(player.on_ground),
+            'ground': ground,
+            'health': float(session.logic.player_runtime.player_health)}
+
+
+def body_rows(soma, things):
+    soma._pack()
+    rows = soma._rows
+    out = []
+    for i, e in enumerate(soma._entities):
+        out.append({
+            'thing': next((k for k, t in enumerate(things) if t is e), -1),
+            'x': rows.position[i].tolist(), 'q': rows.orientation[i].tolist(),
+            'v': rows.velocity[i].tolist(), 'w': rows.spin[i].tolist(),
+            'awake': bool(rows.awake[i]),
+        })
+    return out
+
+
+def apply_ops(session, soma, things, ops):
+    rest = []
+    player = session.logic.player_runtime.player
+    for op in ops or ():
+        if op['op'] == 'physics':
+            player.physics_enabled = op['on']
+        else:
+            rest.append(op)
+    player_fx.apply_ops(session, soma, things, rest)
+
+
+def run_case(app, name, build):
+    import random
+    import time
+    import numpy as np
+    from PyQt5.QtCore import Qt
+    from tests.helpers.session import FioTestSession
+    lvl, ticks, keys, ops = build()
+    path = os.path.join(MAPS_OUT, name + '.json')
+    if name in player_fx.CASES:
+        # Written by emit_soma_player_fixtures.py: the same map.
+        with open(path) as f:
+            assert json.load(f) == json.loads(json.dumps(lvl)), path
+    else:
+        with open(path, 'w') as f:
+            json.dump(lvl, f, indent=1)
+    table = {'W': Qt.Key_W, 'S': Qt.Key_S, 'A': Qt.Key_A, 'D': Qt.Key_D,
+             ' ': Qt.Key_Space, 'R': Qt.Key_Shift}
+    session = FioTestSession(app, path, size=(160, 120))
+    real_clocks = time.perf_counter, time.monotonic
+    clock = [real_clocks[0]() + 1000.0]
+    try:
+        time.perf_counter = time.monotonic = lambda: clock[0]
+        random.seed(1234)
+        np.random.seed(1234)
+        session.publish()
+        session.start_play()
+        logic = session.logic
+        soma = logic.session_runtime.physics_world
+        things = session.state.things
+        brushes = session.state.brushes
+        player = logic.player_runtime.player
+        record = [{'player': player_row(session, player, things, brushes),
+                   'bodies': body_rows(soma, things)}]
+        all_ops = []
+        on_body = 0
+        for tick in range(ticks):
+            clock[0] += 1.0 / 60.0
+            now = ops(tick) if ops else []
+            all_ops.append(now)
+            apply_ops(session, soma, things, now)
+            session.step(1, keys={table[c] for c in keys(tick)})
+            player = logic.player_runtime.player
+            row = player_row(session, player, things, brushes)
+            on_body += bool(row['ground'] and row['ground'][0] == 'body')
+            record.append({'player': row, 'bodies': body_rows(soma, things)})
+        doc = {'level': path.replace(os.sep, '/'),
+               'keys': [keys(t) for t in range(ticks)], 'ops': all_ops, 'ticks': record}
+        last = record[-1]
+        print(name, 'ticks', ticks, 'bodies', len(last['bodies']), 'steps', soma.physics_steps,
+              'on a body', on_body, 'health', last['player']['health'],
+              'player', [round(c, 2) for c in last['player']['pos']])
+    finally:
+        time.perf_counter, time.monotonic = real_clocks
+        try:
+            session.close()
+        except AssertionError:
+            pass
+    out = os.path.join(FIX_OUT, name + '.json')
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(doc, f, separators=(',', ':'))
+        f.write('\n')
+    sys.stdout.flush()
+
+
+def main():
+    os.chdir(REPO)
+    sys.path.insert(0, REPO)
+    if os.environ.get('PYTHONHASHSEED') != '0':
+        print("warning: PYTHONHASHSEED is not 0", file=sys.stderr)
+    from PyQt5.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    drums_as_cylinders()
+    os.makedirs(MAPS_OUT, exist_ok=True)
+    os.makedirs(FIX_OUT, exist_ok=True)
+    for name in sys.argv[1:] or list(CASES):
+        run_case(app, name, CASES[name])
+
+
+if __name__ == '__main__':
+    main()
+    sys.stdout.flush()
+    os._exit(0)

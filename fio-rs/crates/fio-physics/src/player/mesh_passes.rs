@@ -18,7 +18,7 @@
 use fio_math::Vec3;
 use fio_world::Handle;
 
-use super::{Ground, Player, Reach, ShapeEntry};
+use super::{Player, Reach, ShapeEntry};
 use crate::constants::PM_GROUND_NORMAL;
 use crate::grid::Collider;
 use crate::mesh::MeshProxy;
@@ -1173,7 +1173,7 @@ impl Player {
                 self.pos.y = st(p[1] + depth);
                 self.velocity.y = 0.0;
                 self.on_ground = true;
-                self.ground_object = Some(Ground::Brush(c.handle));
+                self.ground_object = Some(super::ground_of(c.handle));
             } else if axis == 1 {
                 self.pos.y = st(p[1] - (depth + 0.001));
                 if self.velocity.y > 0.0 {

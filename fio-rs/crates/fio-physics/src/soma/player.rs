@@ -15,7 +15,12 @@
 //!
 //! * The player's tick, before Soma's: [`Soma::player_colliders`] -- the
 //!   rows whose [`Proxy`] the player's collision meets this tick
-//!   (`logic_player._bodies_near`).
+//!   (`logic_player._bodies_near`); [`Soma::body_colliders`] hands them to
+//!   `Player::update` as colliders ([`proxy_collider`], `Extras::bodies`),
+//!   none for a player whose own physics is off. Standing on one, the
+//!   player's ground is `Ground::Body(serial)`; [`Soma::ground_row`] is
+//!   `_proxy_row[id(player.ground_object)]`.
+//! * `Soma.step` gets no player while its physics is off (`logic_thread`).
 //! * `Soma.step(delta, player)`, before the fixed steps, when there are
 //!   bodies and a player: [`Soma::set_player_axes`] (Python only when the
 //!   player's frame changed; it is a pure function of the frame, so every
@@ -57,10 +62,12 @@
 //! one's runtime entry, which Python leaves in `runtime_entries`, is not
 //! kept.
 
+use std::sync::Arc;
+
 use super::{Soma, SyncWrite};
 use crate::gravity_frame::GravityFrame;
-use crate::grid::SpatialGrid;
-use crate::player::Player;
+use crate::grid::{aabb_of, kind, Collider, Shape, SpatialGrid};
+use crate::player::{body_handle, body_of, Ground, Player};
 use crate::rigid::bodies::{cross, dot_c, norm_rows, radius, to_local, to_world, Bodies};
 use crate::rigid::pairs::{self, PairScratch};
 use crate::rigid::world::{self as rworld, WorldContacts};
@@ -126,6 +133,74 @@ pub struct Proxy {
     pub ball: Option<f64>,
     /// `runtime_entries[id(proxy)][1]` (`None`: not handed over yet).
     pub transform: Option<Transform>,
+    /// `id(proxy)`: which proxy this is (a body's new proxy gets a new
+    /// one). The player standing on it stands on `Ground::Body(serial)`.
+    pub serial: u32,
+}
+
+/// The proxies' serials, and the colliders [`Soma::body_colliders`] made
+/// of them, kept while their transforms hold (Python keeps a proxy's
+/// collision shape per runtime transform, `_collision_entry`).
+#[derive(Debug, Default)]
+pub struct ProxyCache {
+    /// The last serial handed out.
+    serial: u32,
+    /// The rows `player_colliders` found this tick.
+    rows: Vec<usize>,
+    /// `(serial, transform, collider)` of the proxies met lately.
+    made: Vec<(u32, Transform, Collider)>,
+    /// The entries of `made` this call used.
+    used: Vec<bool>,
+}
+
+/// The collider the player's collision meets for a body proxy (`_gather`'s
+/// view of the proxy brush: `pos` the origin, `size`, `is_mover`, its
+/// `_aabb_runtime` the proxy's transform): the box where the transform puts
+/// it (`constants.mover_box`: `world_box_at` widened by `turned_half` while
+/// turned, the AABB in GLM float32), and its solid shape -- a ball's faces
+/// (`collision_shape_at`'s `_ball_planes` branch), a turned box's six planes
+/// in its own frame -- or none (an unturned box: the AABB passes).
+pub fn proxy_collider(p: &Proxy, t: &Transform) -> Collider {
+    use fio_geometry::placement::{rotation_matrix, turned_half, Frame};
+    let half = [p.size[0] * 0.5, p.size[1] * 0.5, p.size[2] * 0.5];
+    let (centre, axis, angle) = ([t[0], t[1], t[2]], [t[3], t[4], t[5]], t[6]);
+    let h = if angle != 0.0 { turned_half(half[0], half[1], half[2], axis, angle) } else { half };
+    let cbox = [centre[0], centre[1], centre[2], h[0], h[1], h[2]];
+    let bounds = [centre[0] - h[0], centre[1] - h[1], centre[2] - h[2], centre[0] + h[0], centre[1] + h[1], centre[2] + h[2]];
+    let shape = match p.ball {
+        Some(key) => Some(Shape {
+            planes: (0..BALL_FACES.len()).map(|k| ball_plane(key, k)).collect(),
+            bounds: Some(([0.0 - key; 3], [0.0 + key; 3])),
+            frame: Some(Frame::new([0.0; 3], centre, None)),
+        }),
+        None if angle != 0.0 => rotation_matrix(axis, angle).map(|rotation| {
+            let [cx, cy, cz] = [0.0f64; 3];
+            let [hx, hy, hz] = half;
+            Shape {
+                planes: vec![
+                    [1.0, 0.0, 0.0, cx + hx],
+                    [-1.0, 0.0, 0.0, -(cx - hx)],
+                    [0.0, 1.0, 0.0, cy + hy],
+                    [0.0, -1.0, 0.0, -(cy - hy)],
+                    [0.0, 0.0, 1.0, cz + hz],
+                    [0.0, 0.0, -1.0, -(cz - hz)],
+                ],
+                bounds: Some(([cx - hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz + hz])),
+                frame: Some(Frame::new([cx, cy, cz], centre, Some(rotation))),
+            }
+        }),
+        None => None,
+    };
+    Collider {
+        handle: body_handle(p.serial, p.ball.is_some()),
+        aabb: aabb_of(&cbox),
+        bounds,
+        shape: shape.map(Arc::new),
+        // `kind_of` of a brush with `is_mover`: a mover, moving, shaped.
+        kind: kind::MOVER | kind::MOVING | kind::MOVER_KEY | kind::SHAPED,
+        // `_blocks_player`: a solid, enabled, non-trigger box.
+        blocks_player: true,
+    }
 }
 
 /// `ball_planes(radius)[1]`: the key a ball's planes are shared by,
@@ -619,10 +694,12 @@ impl Soma {
                 Some(p) => p.size != size || p.ball.is_some() != ball,
             };
             if stale {
+                self.proxy_cache.serial = self.proxy_cache.serial.wrapping_add(1);
                 self.proxy[i] = Some(Proxy {
                     size,
                     ball: ball.then(|| ball_key(radius(half))),
                     transform: None,
+                    serial: self.proxy_cache.serial,
                 });
             }
             if self.proxy[i].is_some_and(|p| p.transform.is_none()) {
@@ -636,6 +713,57 @@ impl Soma {
         if changed {
             self.proxy_epoch += 1;
         }
+    }
+
+    /// `logic_player._bodies_near(player)`: [`Soma::player_colliders`]'
+    /// bodies as the colliders the player's collision meets (`bodies=`),
+    /// in its order, into `out` (cleared). A proxy's collider is made again
+    /// only when its transform has changed.
+    pub fn body_colliders(&mut self, player: &Player, out: &mut Vec<Collider>) {
+        out.clear();
+        let mut rows = std::mem::take(&mut self.proxy_cache.rows);
+        self.player_colliders(player, &mut rows);
+        let mut cache = std::mem::take(&mut self.proxy_cache);
+        cache.rows = rows;
+        cache.used.clear();
+        cache.used.resize(cache.made.len(), false);
+        for &i in &cache.rows {
+            let Some(p) = self.proxy[i] else { continue };
+            let Some(t) = p.transform else { continue };
+            let held = cache.made.iter().position(|(serial, _, _)| *serial == p.serial);
+            let k = match held {
+                Some(k) if cache.made[k].1.iter().zip(&t).all(|(a, b)| a.to_bits() == b.to_bits()) => k,
+                Some(k) => {
+                    cache.made[k] = (p.serial, t, proxy_collider(&p, &t));
+                    k
+                }
+                None => {
+                    cache.made.push((p.serial, t, proxy_collider(&p, &t)));
+                    cache.used.push(false);
+                    cache.made.len() - 1
+                }
+            };
+            cache.used[k] = true;
+            out.push(cache.made[k].2.clone());
+        }
+        // Keep only what was met this time.
+        let mut k = 0;
+        cache.made.retain(|_| {
+            k += 1;
+            cache.used[k - 1]
+        });
+        self.proxy_cache = cache;
+    }
+
+    /// `_proxy_row[id(player.ground_object)]`: the row of the body whose
+    /// proxy the player stands on, if it stands on one.
+    pub fn ground_row(&self, ground: Option<Ground>) -> Option<usize> {
+        let serial = match ground? {
+            Ground::Body(serial) => serial,
+            Ground::Brush(h) => body_of(h)?,
+            Ground::Terrain => return None,
+        };
+        self.proxy.iter().position(|p| p.is_some_and(|p| p.serial == serial))
     }
 
     /// `_apply(rows_, impulse, point)` for one body of a batch: velocity by

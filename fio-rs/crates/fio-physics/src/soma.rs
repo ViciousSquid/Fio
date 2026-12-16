@@ -157,6 +157,9 @@ pub struct Soma {
     /// transform changed.
     pub proxy_epoch: u64,
     player_scratch: player::PlayerScratch,
+    /// The proxies' serials and the colliders made of them
+    /// (`Soma::body_colliders`).
+    proxy_cache: player::ProxyCache,
     // -- after the step and gravity (soma::after, soma::gravity) --
     /// `_gravity_known`: asked since the volumes were last read.
     pub gravity_known: Vec<bool>,

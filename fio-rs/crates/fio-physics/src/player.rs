@@ -25,9 +25,16 @@
 //! and the caller (`gravity_frame::step_player`) carries the player in and
 //! out.
 //!
+//! Soma's bodies near the player (`bodies=`, `Soma.player_colliders`) come
+//! in through [`Extras::bodies`]: each body's proxy as a collider, gathered
+//! after the grid's colliders as Python appends them. A proxy collider's
+//! handle is not a brush's ([`body_handle`]): the player standing on it
+//! stands on [`Ground::Body`], and a ball's proxy ([`is_ball`]) holds
+//! nobody up -- the player slides off it.
+//!
 //! Not ported (deferred, see `STATUS.md`): Prop model meshes as proxies
-//! (carried/turning `is_mover` meshes), physics-body colliders (Soma's
-//! `player_colliders`), and the editor-preview `overridden` movers.
+//! (carried/turning `is_mover` meshes) and the editor-preview `overridden`
+//! movers.
 
 mod mesh_passes;
 mod portal_fit;
@@ -52,6 +59,42 @@ use crate::rules::{py_max, py_min, SV_GRAVITY};
 pub enum Ground {
     Brush(Handle),
     Terrain,
+    /// A Soma body's proxy, by its serial (Python: the proxy dict, whose
+    /// `id` `Soma._proxy_row` maps to the body's row).
+    Body(u32),
+}
+
+/// The slot of a body proxy collider's handle (a box, turned or not).
+pub const BODY_SLOT: u32 = u32::MAX;
+/// The slot of a ball's proxy collider (`'_ball_planes' in brush`).
+pub const BALL_SLOT: u32 = u32::MAX - 1;
+
+/// The handle a body proxy's collider carries: no brush's (no store has
+/// these slots), unique per proxy (`serial`), and telling a ball apart.
+#[inline]
+pub fn body_handle(serial: u32, ball: bool) -> Handle {
+    Handle { slot: if ball { BALL_SLOT } else { BODY_SLOT }, gen: serial }
+}
+
+/// The proxy serial of a body proxy's collider handle.
+#[inline]
+pub fn body_of(h: Handle) -> Option<u32> {
+    (h.slot == BODY_SLOT || h.slot == BALL_SLOT).then_some(h.gen)
+}
+
+/// `'_ball_planes' in brush`: a ball's proxy, round all over.
+#[inline]
+pub fn is_ball(h: Handle) -> bool {
+    h.slot == BALL_SLOT
+}
+
+/// What standing on the collider with handle `h` stands on.
+#[inline]
+pub fn ground_of(h: Handle) -> Ground {
+    match body_of(h) {
+        Some(serial) => Ground::Body(serial),
+        None => Ground::Brush(h),
+    }
 }
 
 /// One tick's input (`move_dir`, `jump`, `crouch`, `sprint`).
@@ -102,6 +145,9 @@ pub struct Extras<'a> {
     pub meshes: Option<&'a MeshWorld>,
     /// The gravity frame the tick runs in (`frame=`; `None`: the world).
     pub frame: Option<GravityFrame>,
+    /// `bodies=`: the Soma bodies near the player as colliders
+    /// (`Soma::body_colliders`), met after the grid's colliders.
+    pub bodies: &'a [Collider],
 }
 
 /// `_Reach`: what the tick's mover broad phase covers.
@@ -577,7 +623,7 @@ impl Player {
 
         // --- colliders -----------------------------------------------------
         let mut model_ids: Vec<u32> = Vec::new();
-        let colliders: Vec<Collider> = match scene.grid {
+        let mut colliders: Vec<Collider> = match scene.grid {
             Some(grid) => {
                 let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT);
                 let horizontal_accel = py_max(PM_ACCELERATE, PM_AIRACCELERATE) * max_wish_speed;
@@ -625,6 +671,8 @@ impl Player {
                     .collect()
             }
         };
+        // `if bodies: colliders = list(colliders) + list(bodies)`.
+        colliders.extend_from_slice(ex.bodies);
         if let (Some(f), Some(w)) = (&frame, ex.meshes) {
             cache.prepare_models(f, w, &model_ids);
         }
@@ -1255,7 +1303,7 @@ impl Player {
                         self.pos.y = st(rd(self.pos.y) + d2);
                         self.velocity.y = 0.0;
                         self.on_ground = true;
-                        self.ground_object = Some(Ground::Brush(c.handle));
+                        self.ground_object = Some(ground_of(c.handle));
                     }
                 }
             }
@@ -1432,6 +1480,8 @@ impl Player {
         let mut ground_brush: Option<Handle> = None;
         let mut wall_normal: Option<[f64; 3]> = None;
         let mut hit_ceiling = false;
+        // On top of a physics ball: slid off.
+        let mut ball_normals: Vec<[f64; 3]> = Vec::new();
         let half = self.half;
         let (hx, hy, hz) = (rd(half.x), rd(half.y), rd(half.z));
         let reach = (hx * hx + hy * hy + hz * hz).sqrt();
@@ -1514,7 +1564,11 @@ impl Player {
             self.pos.y = st(rd(self.pos.y) + p[1]);
             self.pos.z = st(rd(self.pos.z) + p[2]);
             if n[1] >= PM_GROUND_NORMAL {
-                if ground_normal.map_or(true, |g| n[1] > g[1]) {
+                if is_ball(h) {
+                    // A physics ball is round all over: nowhere on top of
+                    // it to stand. The player slides along it, off it.
+                    ball_normals.push(n);
+                } else if ground_normal.map_or(true, |g| n[1] > g[1]) {
                     ground_normal = Some(n);
                     ground_brush = Some(h);
                 }
@@ -1530,7 +1584,7 @@ impl Player {
                 self.velocity.y = 0.0;
             }
             self.on_ground = true;
-            self.ground_object = ground_brush.map(Ground::Brush);
+            self.ground_object = ground_brush.map(ground_of);
         }
         if hit_ceiling && self.velocity.y > 0.0 {
             self.velocity.y = 0.0;
@@ -1540,6 +1594,16 @@ impl Player {
             if vn < 0.0 {
                 self.velocity.x = st(rd(self.velocity.x) - w[0] * vn);
                 self.velocity.z = st(rd(self.velocity.z) - w[2] * vn);
+            }
+        }
+        for [nx, ny, nz] in ball_normals {
+            // Off the top of a ball: whatever heads into it, falling
+            // included, goes along its surface instead.
+            let vn = rd(self.velocity.x) * nx + rd(self.velocity.y) * ny + rd(self.velocity.z) * nz;
+            if vn < 0.0 {
+                self.velocity.x = st(rd(self.velocity.x) - nx * vn);
+                self.velocity.y = st(rd(self.velocity.y) - ny * vn);
+                self.velocity.z = st(rd(self.velocity.z) - nz * vn);
             }
         }
         false
@@ -1573,7 +1637,8 @@ impl Player {
     ) -> Option<(Handle, [f64; 3])> {
         for i in 0..shapes.len() {
             let sh = shapes[i].shape;
-            if sh.planes.is_empty() {
+            if sh.planes.is_empty() || is_ball(shapes[i].handle) {
+                // A physics ball holds nobody up: they slide off it.
                 continue;
             }
             let (px, py, pz) = self.shape_point(sh);
@@ -1620,16 +1685,16 @@ impl Player {
         self.ground_object = None;
         let mut support: Option<(Ground, [f64; 3])> = None;
         if let Some((h, n)) = self.find_model_mesh_support(models, shapes, aabb, offsets, radius) {
-            support = Some((Ground::Brush(h), n));
+            support = Some((ground_of(h), n));
         }
         if support.is_none() {
             if let Some(h) = self.find_aabb_support(aabb) {
-                support = Some((Ground::Brush(h), [0.0, 1.0, 0.0]));
+                support = Some((ground_of(h), [0.0, 1.0, 0.0]));
             }
         }
         if support.is_none() {
             if let Some((h, n)) = self.find_convex_support(shapes, offsets, radius) {
-                support = Some((Ground::Brush(h), n));
+                support = Some((ground_of(h), n));
             }
         }
         if support.is_none() {
