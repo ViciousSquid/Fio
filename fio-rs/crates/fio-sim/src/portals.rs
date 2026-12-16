@@ -846,6 +846,28 @@ impl Portals {
             .collect()
     }
 
+    /// `_play_transit_sound(portal_a, portal_b)` for each transit queued
+    /// after `mark`: the pair's sound from both ends, where they are now.
+    /// Only a path in `assets/sounds` or `assets/music` that is not the
+    /// water enter/exit sound plays.
+    pub fn transit_sounds_since(&self, mark: usize, out: &mut Vec<crate::sounds::SoundRequest>) {
+        use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
+        for e in self.events.get(mark..).unwrap_or(&[]) {
+            let PortalEvent::Sound { name, from, to } = e else { continue };
+            let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else { continue };
+            if is_water_transition_sound(name) {
+                continue;
+            }
+            for h in [*from, *to] {
+                if let Some(r) = self.rows.iter().find(|r| r.handle == h) {
+                    out.push(SoundRequest::Play(
+                        Play::new(path.clone(), 1.0).at(r.pos, Some(TRANSIT_SOUND_RADIUS)),
+                    ));
+                }
+            }
+        }
+    }
+
     /// The events queued since the last call, oldest first.
     pub fn drain_events(&mut self) -> std::vec::Drain<'_, PortalEvent> {
         self.events.drain(..)

@@ -30,7 +30,8 @@ use fio_world::spatial::{PARKED_HIDDEN_KEY, SIM_TIER_KEY, TIER_DISTANT};
 use fio_world::{Handle, ObjectRef, World};
 
 use super::effects::{authored_type, EffectStore};
-use super::feedback::{Scorch, ShakeRuntime, Sound};
+use super::feedback::{Scorch, ShakeRuntime};
+use crate::sounds::{Owner, Play, SoundRequest};
 use super::*;
 use crate::assets::Assets;
 use crate::io_host::Parts;
@@ -102,7 +103,7 @@ pub struct Explosions {
     pub shake: ShakeRuntime,
     /// Sounds queued (`game_state.queue_sound`), for the audio layer to
     /// drain.
-    pub sounds: Vec<Sound>,
+    pub sounds: Vec<SoundRequest>,
     /// Scorch marks (the combat decal table's scorch rows).
     pub scorches: Vec<Scorch>,
     /// `session_runtime.physics_enabled` (the setting is not Off).
@@ -253,7 +254,7 @@ impl Explosions {
     pub fn stop(&mut self) -> bool {
         let changed = !self.exploded.is_empty() || !self.burning.is_empty();
         for b in std::mem::take(&mut self.burning) {
-            self.sounds.push(Sound::Stop { entity: b.prop });
+            self.sounds.push(SoundRequest::Stop(Owner::Fire(b.prop)));
         }
         self.reset();
         self.shake.stop();
@@ -651,14 +652,9 @@ impl Explosions {
             if let Some(i) = self.burning_index(h) {
                 self.burning[i].fire = Some(fire);
             }
-            self.sounds.push(Sound::Play {
-                file: FIRE_LOOP_SOUND,
-                volume: 0.8,
-                position: top,
-                looping: true,
-                entity: Some(h),
-                radius: Some(512.0),
-            });
+            let mut play = Play::new(FIRE_LOOP_SOUND, 0.8).owned(Owner::Fire(h)).at(top, Some(512.0));
+            play.looping = true;
+            cx.gameplay.state.sounds.push(SoundRequest::Play(play));
             if !quiet {
                 self.fire_output(cx, h, "OnBurn", None);
             }
@@ -681,7 +677,7 @@ impl Explosions {
         if let Some(fire) = entry.fire {
             self.remove_session_things(cx, &[fire]);
         }
-        self.sounds.push(Sound::Stop { entity: h });
+        cx.gameplay.state.sounds.push(SoundRequest::Stop(Owner::Fire(h)));
     }
 
     // -- session things ---------------------------------------------------
@@ -853,7 +849,8 @@ impl Explosions {
                     && py - half <= crown
                     && py + half >= foot
                 {
-                    cx.monsters.combat.apply_player_damage(BURN_DAMAGE as f64);
+                    let at = crate::sounds::player_at(cx.parts.player);
+                    cx.monsters.combat.hurt_player(BURN_DAMAGE as f64, at, &mut cx.gameplay.state.sounds);
                 }
             }
             let parts = cx.parts.reborrow();
@@ -1170,7 +1167,7 @@ impl Explosions {
             .trigger_explosion(world, effect, now, Some(&return_to), &mut cx.monsters.combat.rng);
         let props = props_of(world, effect).cloned().unwrap_or_default();
         let pos = pos_of(world, effect);
-        self.queue_explosion_sound(pos, &props);
+        queue_explosion_sound(&mut cx.gameplay.state.sounds, pos, &props);
         let centre = blast_centre(pos, &props);
         let (damage, radius, force) = blast_settings(&props);
         self.shake_for_explosion(cx, centre, radius, explosion_shake(&props));
@@ -1186,22 +1183,6 @@ impl Explosions {
             self.blast(cx, centre, radius, damage, force, source, false);
         }
         return_to
-    }
-
-    /// `queue_explosion_sound(game_state, effect)`.
-    fn queue_explosion_sound(&mut self, pos: [f64; 3], props: &Map) {
-        let volume = explosion_volume(props);
-        if volume <= 0.0 {
-            return;
-        }
-        self.sounds.push(Sound::Play {
-            file: EXPLOSION_SOUND,
-            volume,
-            position: pos,
-            looping: false,
-            entity: None,
-            radius: None,
-        });
     }
 
     /// `shake_for_explosion(logic, centre, radius, strength, now)`: the
@@ -1237,7 +1218,7 @@ impl Explosions {
         self.effects.trigger_explosion(world, effect, now, Some(&authored), rng);
         let pos = pos_of(world, effect);
         let props = props.clone();
-        self.queue_explosion_sound(pos, &props);
+        queue_explosion_sound(&mut self.sounds, pos, &props);
     }
 
     /// `finish_explosions(logic, now)`: every explosion that has played
@@ -1332,7 +1313,8 @@ impl Explosions {
             let d = ((px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz)).powf(0.5);
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
-                    cx.monsters.combat.apply_player_damage(hurt(d));
+                    let at = crate::sounds::player_at(cx.parts.player);
+                    cx.monsters.combat.hurt_player(hurt(d), at, &mut cx.gameplay.state.sounds);
                 }
                 let push = force * ACTOR_PUSH * falloff(d);
                 if push > 0.0 {
@@ -1585,4 +1567,14 @@ fn hurt_monster(ai: &mut fio_ai::MonsterAi, ax: &mut fio_ai::Cx<'_>, m: Handle, 
         ax.world.remove_thing_property(m, "_aggro_target");
         ax.world.set_thing_property(m, "awake", Value::Bool(true));
     }
+}
+
+/// `queue_explosion_sound(game_state, effect)`: the explosion's sound from
+/// where it is (positional), at its `explosion_volume`.
+fn queue_explosion_sound(sounds: &mut Vec<SoundRequest>, pos: [f64; 3], props: &Map) {
+    let volume = explosion_volume(props);
+    if volume <= 0.0 {
+        return;
+    }
+    sounds.push(SoundRequest::Play(Play::new(EXPLOSION_SOUND, volume).at(pos, None)));
 }

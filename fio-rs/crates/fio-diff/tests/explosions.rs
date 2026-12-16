@@ -15,7 +15,11 @@
 
 use fio_diff::{input_of, load_world, workspace_root};
 use fio_json::{Map, Value};
+use fio_sim::sounds::SoundRequest;
 use fio_sim::PlaySession;
+
+/// `SOUNDS`: the explosions' own files.
+const SOUNDS: [&str; 2] = ["assets/sounds/explode.mp3", "assets/sounds/fireloop.mp3"];
 use fio_world::{Handle, World};
 
 fn fixtures() -> Vec<std::path::PathBuf> {
@@ -187,24 +191,40 @@ fn state(s: &mut PlaySession, world: &World) -> Map {
 
 /// The tick's sounds, outputs and scorch marks, taken from the session.
 fn events(s: &mut PlaySession, scorches_seen: &mut usize) -> Vec<(&'static str, Value)> {
-    let ex = &mut s.explosions;
-    let sounds: Vec<Value> = ex
-        .sounds
-        .drain(..)
-        .map(|sound| {
-            let v = sound.to_value();
-            let get = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
+    // The emitter records the explosions' sounds (and every stop) of the
+    // session's queue.
+    let sounds: Vec<Value> = s
+        .take_sounds()
+        .into_iter()
+        .filter(|r| match r {
+            SoundRequest::Play(p) => SOUNDS.contains(&&*p.file),
+            SoundRequest::Stop(_) => true,
+        })
+        .map(|r| {
             let mut m = Map::new();
-            m.insert("action", get("action"));
-            m.insert("file", get("file"));
-            m.insert("volume", get("volume"));
-            m.insert("position", get("position"));
-            m.insert("looping", Value::Bool(v.get("looping").is_some_and(Value::truthy)));
-            m.insert("radius", get("radius"));
-            m.insert("entity", Value::Bool(v.get("entity").is_some_and(Value::truthy)));
+            match &r {
+                SoundRequest::Play(p) => {
+                    m.insert("action", Value::Str("play".into()));
+                    m.insert("file", Value::Str(p.file.to_string()));
+                    m.insert("volume", f(p.volume));
+                    m.insert("position", p.position.map_or(Value::Null, vec3));
+                    m.insert("looping", Value::Bool(p.looping));
+                    m.insert("radius", opt(p.radius));
+                }
+                SoundRequest::Stop(_) => {
+                    m.insert("action", Value::Str("stop".into()));
+                    m.insert("file", Value::Null);
+                    m.insert("volume", Value::Null);
+                    m.insert("position", Value::Null);
+                    m.insert("looping", Value::Bool(false));
+                    m.insert("radius", Value::Null);
+                }
+            }
+            m.insert("entity", Value::Bool(r.owner().is_some()));
             Value::Object(m)
         })
         .collect();
+    let ex = &mut s.explosions;
     let outputs: Vec<Value> = ex
         .outputs
         .as_mut()

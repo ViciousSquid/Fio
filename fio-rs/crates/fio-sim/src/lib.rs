@@ -23,6 +23,7 @@ pub mod input;
 pub mod interact;
 pub mod io_host;
 pub mod io_world_inputs;
+mod io_sounds;
 pub mod model_bounds;
 pub mod model_collision;
 pub mod model_rotate;
@@ -40,6 +41,7 @@ pub mod publish;
 pub mod runner;
 pub mod session;
 pub mod sky_cycle;
+pub mod sounds;
 pub mod sha256;
 pub mod writes;
 

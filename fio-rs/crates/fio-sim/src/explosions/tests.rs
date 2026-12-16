@@ -206,7 +206,7 @@ fn a_burning_barrel_scalds_and_its_fire_goes_with_it() {
     // On its top: 64 high, the flame's foot BURN_FIRE_SINK into it.
     let at = world.things.pos[world.things.row(fire).unwrap()];
     assert_eq!(at.y, 64.0 + 40.0 - 10.0);
-    assert!(matches!(s.explosions.sounds[0], Sound::Play { looping: true, .. }));
+    assert!(matches!(&s.gameplay.state.sounds[0], crate::sounds::SoundRequest::Play(p) if p.looping));
     // One pulse after it catches the flame burns the player standing in it.
     for _ in 0..40 {
         s.step(&mut world, &TickInput::default());
@@ -218,10 +218,11 @@ fn a_burning_barrel_scalds_and_its_fire_goes_with_it() {
     assert!(s.explosions.is_exploded(b));
     assert!(world.things.row(fire).is_none(), "the fire is put out");
     assert!(s
-        .explosions
+        .gameplay
+        .state
         .sounds
         .iter()
-        .any(|x| matches!(x, Sound::Stop { entity } if *entity == b)));
+        .any(|x| *x == crate::sounds::SoundRequest::Stop(crate::sounds::Owner::Fire(b))));
     s.stop(&mut world);
 }
 

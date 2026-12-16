@@ -100,10 +100,19 @@ impl Combat {
         }
     }
 
-    /// `_apply_player_damage(damage)`.
-    pub fn apply_player_damage(&mut self, damage: f64) {
+    /// `_apply_player_damage(damage)` with its cry queued, heard from
+    /// `at` (the player's position as the blow lands).
+    pub fn hurt_player(&mut self, damage: f64, at: [f64; 3], sounds: &mut Vec<crate::sounds::SoundRequest>) {
+        if let Some(file) = self.apply_player_damage(damage) {
+            sounds.push(crate::sounds::cry(file, at));
+        }
+    }
+
+    /// `_apply_player_damage(damage)`: the cry it plays, if any (the death
+    /// cry for the blow that kills, else a pain cry drawn).
+    pub fn apply_player_damage(&mut self, damage: f64) -> Option<&'static str> {
         if self.god_mode {
-            return;
+            return None;
         }
         let was_alive = self.health > 0.0;
         let absorbed = self.armor.min(if damage > 0.0 { damage } else { 0.0 });
@@ -116,8 +125,11 @@ impl Combat {
         let became_dead = was_alive && self.health <= 0.0;
         if was_alive && damage > 0.0 && !became_dead {
             // `random.choice(PAIN_SOUNDS)`; the death cry draws nothing.
-            self.last_pain = Some(pain_sound_index(&mut self.rng));
+            let i = pain_sound_index(&mut self.rng);
+            self.last_pain = Some(i);
+            return Some(crate::sounds::PAIN_SOUNDS[i]);
         }
+        (became_dead && damage > 0.0).then_some(crate::sounds::DEATH_SOUND)
     }
 }
 
@@ -215,7 +227,14 @@ impl MonsterHost for Host<'_> {
         true
     }
     fn damage_player(&mut self, _world: &mut World, damage: f64, _source: [f64; 3]) {
-        self.combat.apply_player_damage(damage);
+        let at = crate::sounds::player_at(self.player);
+        self.combat.hurt_player(damage, at, &mut self.gameplay.state.sounds);
+    }
+    fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
+        use crate::sounds::{Owner, Play, SoundRequest};
+        self.gameplay.state.sounds.push(SoundRequest::Play(
+            Play::new(file.to_owned(), volume).owned(Owner::Thing(monster)),
+        ));
     }
     fn spawn_projectile(&mut self, spawn: ProjectileSpawn) {
         self.combat.projectiles.add(

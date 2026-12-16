@@ -13,6 +13,7 @@
 //! | [`ids`] | `uuid.uuid4()` behind a trait (deterministic in tests) |
 //! | [`pycompat`] | `repr`, `int()`, `float()`, `posixpath` details the messages depend on |
 
+pub mod audio_paths;
 pub mod crc32;
 pub mod fileio;
 pub mod fiopak;

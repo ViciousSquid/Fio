@@ -27,9 +27,10 @@
 //! or a layout turned a quarter, is seen with the world's up (pitch held
 //! within [`ZOOM_PITCH_LIMIT`]).
 //!
-//! Not ported: the beep as the cursor comes onto a button and the
-//! split-flap clatter (`_beep_on_new_button`, `_tick_boards`: the Rust
-//! session plays no sounds); Prop physics bodies other than brushes and
+//! The beep as the cursor comes onto a button (`_beep_on_new_button`)
+//! queues on the session's sounds. Not ported: the split-flap clatter
+//! (`_tick_boards`, wall-clock paced: the app's board motion,
+//! `fio-app/src/gui_flap.rs`, is where it would go); Prop physics bodies other than brushes and
 //! curve meshes do not block the aim (`_blocked` walks Python's collision
 //! rows, which include them).
 
@@ -599,6 +600,38 @@ impl GuiRuntime {
         }
     }
 
+    /// `_beep_on_new_button(previous, current)`: a gentle beep as the
+    /// cursor comes onto a usable button -- one it was not on the tick
+    /// before (a greyed-out button stays silent; a list row never beeps).
+    fn beep_on_new_button(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
+        let Some(cur) = current else { return };
+        let Some(hit) = cur.hit else { return };
+        if hit.1 >= 0 {
+            return;
+        }
+        if let Some(p) = previous {
+            if p.carrier == cur.carrier && p.face == cur.face && p.hit.is_some_and(|h| h.0 == hit.0) {
+                return;
+            }
+        }
+        let Some(layout) = Self::layout(cx.world, cur.carrier, &cur.face).cloned() else { return };
+        let Some(item) = gui::elements(&layout).get(hit.0).and_then(Value::as_object) else { return };
+        if item.get("type").and_then(Value::as_str) != Some("button") {
+            return;
+        }
+        let enabled = cx.with_lookup(|lk| {
+            let lk = gui::LayoutLookup { layout: &layout, inner: lk };
+            gui::element_enabled(item, Some(&lk))
+        });
+        if enabled {
+            use crate::sounds::{Play, SoundRequest, GUI_BEEP_SOUND, GUI_BEEP_VOLUME};
+            cx.gameplay
+                .state
+                .sounds
+                .push(SoundRequest::Play(Play::new(GUI_BEEP_SOUND, GUI_BEEP_VOLUME)));
+        }
+    }
+
     /// Mouse motion while a Zoom screen is engaged (the tick applies it to
     /// the cursor instead of the view).
     pub fn add_cursor_motion(&mut self, dx: f64, dy: f64) {
@@ -662,6 +695,7 @@ impl GuiRuntime {
         }
         let current = self.focus.clone();
         Self::announce(cx, previous.as_ref(), current.as_ref());
+        Self::beep_on_new_button(cx, previous.as_ref(), current.as_ref());
         if use_pressed {
             if self.focus.is_some() {
                 self.press(cx);
