@@ -600,10 +600,9 @@ without embedding a developer machine's absolute checkout path.
   HD_High 65 ms median, Classic 42 ms. Compared by eye with a Python
   HD_High capture of conference_room: same brightness and tone on the
   brick and floor. Not yet: material maps (`_n` / `_m` / `.mat.json`,
-  normal and parallax mapping), bloom, AO, SSR (the polished floor's
-  reflections), sky, sun and shadows, generated material maps, the
-  PlayerStart `hd_*` properties; the grain noise is a seeded LCG, not
-  NumPy's `default_rng(20261123)`.
+  normal and parallax mapping), sky, sun and shadows, generated material
+  maps. Bloom, AO, SSR, sun shafts and the exact grain: "Advanced post"
+  below.
 * Light walk (both renderers): where it went (Office_1970s, Classic): of
   ~41 ms, ~7 ms geometry, ~21 ms the light loop (~10 ms of it the loop's
   own loads, ~10 ms the maths); 97% of the lights a pixel walks are light
@@ -629,6 +628,36 @@ without embedding a developer machine's absolute checkout path.
 * Result (llvmpipe, release, 1280x720, Office_1970s, 60-frame medians):
   Classic 41 -> 34 ms, HD_High 65 -> 47 ms; conference_room Classic
   ~30 ms.
+* Advanced post (lane R4; `hd_post.rs` with `hd_bloom.rs`, `hd_ao.rs`,
+  `hd_ssr.rs`, `hd_noise.rs`; ports `postfx.py`): Python's order. The
+  opaque world is drawn with a second target (`fs_hd` writes `hd_data`:
+  packed normal, sky light, roughness), the other opaque and sky passes
+  after it; then the resolve (SAO, its 9-tap blur, the reflection colour
+  chain and the SSR trace with Python's fallbacks: probe-less env, indoor
+  ground colour, sky light), the blended passes onto the resolved target,
+  then bloom (5 levels, threshold of the exposed picture, firefly damping,
+  tent up-chain added One/One), sun shafts (when the sky has a sun on
+  screen), compose and FXAA. Python filters gamma-encoded values; where it
+  does, the Rust passes encode the four texels before blending, so the
+  linear-light target gives the same filtered values. Settings as Python's
+  `hd_graphics.apply`: map/look bloom and AO times the preset, shafts 0.35
+  times the preset with a sun, `ao_taps`, `ssr_steps`, `fxaa`;
+  `--hd-preset key=value,...` changes HD_HIGH (`hd::HdPreset`). Grain:
+  NumPy's `default_rng(20261123).integers(0, 256, (256, 256, 4), uint8)`
+  bit for bit (SeedSequence + PCG64, `hd_noise::tests::matches_numpy`),
+  sampled with Python's offset of `time % 64`; time advances only on
+  frames that are drawn (an unchanged view is still not redrawn).
+  Textures and bind groups are made per view size, uniforms written per
+  drawn frame. Checked against Python captures of conference_room and
+  Office_1970s with each effect off; SSR checked with every surface at
+  roughness 0.3 in both (stock maps have none smoother than 0.82 until
+  material maps land). Office_1970s 1280x720 on llvmpipe with other
+  lanes building (60-frame medians, two runs each): all effects ~210 ms,
+  none ~130 ms.
+  Not the same: bloom is stored as Rgba16Float (Python R11G11B10F); the
+  reflection chain's odd-size mips are box-filtered, not GL's
+  `generateMipmap`. Models and other `Stage::Opaque` passes write no
+  `hd_data` (not traced, no AO normal) until they add the second target.
 * Tried and measured, not kept (llvmpipe, 1280x720, Office_1970s): a depth
   pre-pass with an equal-depth, first-fragment stencil colour pass
   (pixel-identical, but 40 -> 90 ms: back-face culling leaves little
@@ -1737,7 +1766,7 @@ State when this was written (commits ahead of the main branch):
 | R1 models and props drawn in both renderers | `lane-r1-render` | started |
 | R2 sky/backgrounds, glass, water | `lane-r2-render` | started |
 | R3 shadows (lamp cube maps, Advanced sun) | `lane-r3-render` | started |
-| R4 Advanced post: bloom, AO, SSR, exact grain | `lane-r4-render` | started |
+| R4 Advanced post: bloom, AO, SSR, exact grain | `lane-r4-render` | 2 commits, done |
 
 Proposed identical-result optimisations from lane E (may simply be done): keep read
 models across Play sessions; build scenery box colliders straight from centre/size;

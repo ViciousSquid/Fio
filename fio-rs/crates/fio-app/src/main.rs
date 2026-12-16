@@ -18,7 +18,9 @@
 //! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
-//! run only), `--bench N [--bench-size WxH]` (time N offscreen 3D frames).
+//! run only), `--hd-preset key=value,...` (Advanced's effects for this run,
+//! as `hd_graphics.HD_HIGH`'s keys: `bloom=0,reflections=0`), `--bench N
+//! [--bench-size WxH]` (time N offscreen 3D frames).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -35,6 +37,10 @@ mod io_ui;
 mod props_ui;
 mod forms_ui;
 mod gfx;
+mod hd_ao;
+mod hd_bloom;
+mod hd_post;
+mod hd_ssr;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -82,6 +88,9 @@ pub(crate) struct Opts {
     bench: Option<(u32, u32, u32)>,
     /// `--renderer NAME`: draw with it this run, leaving settings.ini alone.
     renderer: Option<fio_app::renderers::Renderer>,
+    /// `--hd-preset key=value,...`: Advanced's `HD_HIGH` with these values
+    /// replaced, this run only (measuring or comparing an effect).
+    hd_preset: fio_app::hd::HdPreset,
 }
 
 pub(crate) struct App {
@@ -692,6 +701,7 @@ impl ApplicationHandler for App {
         let mut gfx = Gfx::new(window.clone());
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
+        gfx.set_hd_preset(self.opts.hd_preset);
         gfx.set_anisotropy(self.ui.settings.anisotropy);
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
@@ -990,7 +1000,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         gui_screens,
         cam,
         fly_speed: 300.0,
-        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None },
+        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None, hd_preset: Default::default() },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -1029,6 +1039,7 @@ fn main() {
     let mut select_brush: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
+    let mut hd_preset = fio_app::hd::HdPreset::default();
     let mut bench_size = (1280u32, 720u32);
     let mut suite_out: Option<PathBuf> = None;
     let mut suite_frames = 300u32;
@@ -1063,6 +1074,10 @@ fn main() {
             }
             "--renderer" => {
                 renderer = Some(fio_app::renderers::normalise(&args.next().expect("--renderer needs a name")))
+            }
+            "--hd-preset" => {
+                hd_preset = fio_app::hd::HdPreset::parse(&args.next().expect("--hd-preset needs key=value,..."))
+                    .unwrap_or_else(|e| panic!("--hd-preset: {e}"))
             }
             "--bench-suite" => suite_out = Some(PathBuf::from(args.next().expect("--bench-suite needs a path"))),
             "--suite-frames" => suite_frames = num(args.next(), "--suite-frames") as u32,
@@ -1189,6 +1204,7 @@ fn main() {
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             renderer,
+            hd_preset,
         },
         frames: 0,
         keys: HashSet::new(),

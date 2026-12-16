@@ -252,7 +252,26 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
 // The lit and textured programs' HD main, then fioShade, for a map with no
 // sky (hd_sky none, the default without a sky image): the map's lamps and
 // ambient, the environment's one colour for reflections, distance fog.
-@fragment fn fs_hd(i: VO) -> @location(0) vec4<f32> {
+// The surfaces' data (surface.py `FragData`), the HD frame's second
+// target, for the resolve pass (hd_post.rs): the shading normal (world,
+// octahedral), how much sky light reaches the point (no sky light volume
+// yet: all of it), the roughness; (0.5, 0.5, 1, 1) where nothing set it.
+var<private> hd_data: vec4<f32> = vec4<f32>(0.5, 0.5, 1.0, 1.0);
+struct HdOut { @location(0) colour: vec4<f32>, @location(1) data: vec4<f32> };
+// fioPackNormal: a unit vector in two numbers (octahedral), 0..1 each.
+fn pack_normal(v: vec3<f32>) -> vec2<f32> {
+    let n = v / (abs(v.x) + abs(v.y) + abs(v.z));
+    var o = n.xy;
+    if (n.z < 0.0) {
+        o = (vec2<f32>(1.0) - abs(n.yx)) * vec2<f32>(select(-1.0, 1.0, n.x >= 0.0), select(-1.0, 1.0, n.y >= 0.0));
+    }
+    return o * 0.5 + 0.5;
+}
+@fragment fn fs_hd(i: VO) -> HdOut {
+    let c = shade_hd(i);
+    return HdOut(c, hd_data);
+}
+fn shade_hd(i: VO) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     let nx = dpdx(i.n);
@@ -345,8 +364,12 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
     // Linear: Python writes encode(result) and its compose pass decodes it
     // again first; the float target keeps linear light as well, so both
-    // pow calls are left out (the same picture, to rounding).
-    return vec4<f32>(max(result, vec3<f32>(0.0)), 1.0);
+    // pow calls are left out (the same picture, to rounding). Alpha below 1
+    // asks the reflection pass for this pixel, and tells it the surface's
+    // reflectance.
+    hd_data = vec4<f32>(pack_normal(ng), 1.0, rough);
+    let marker = clamp(max(f0.r, max(f0.g, f0.b)), 0.02, 0.95);
+    return vec4<f32>(max(result, vec3<f32>(0.0)), select(1.0, marker, traced));
 }
 "#;
 
@@ -362,76 +385,6 @@ const TINT_SHADER: &str = r#"
 }
 @fragment fn tint_fs() -> @location(0) vec4<f32> {
     return vec4<f32>(1.0);
-}
-"#;
-
-/// Advanced's finish (`postfx.py`): COMPOSE_FRAG (exposure, the tone curve,
-/// contrast, saturation, vignette, grain; luma in alpha) into a display
-/// target, then FXAA_FRAG into the view.
-const POST_SHADER: &str = r#"
-struct P { a: vec4<f32>, b: vec4<f32>, tint: vec4<f32>, texel: vec4<f32> };
-@group(0) @binding(0) var<uniform> p: P;
-@group(0) @binding(1) var src: texture_2d<f32>;
-@group(0) @binding(2) var samp: sampler;
-@group(0) @binding(3) var noise: texture_2d<f32>;
-@group(0) @binding(4) var nsamp: sampler;
-struct FO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
-@vertex fn full_vs(@builtin(vertex_index) vi: u32) -> FO {
-    let x = f32((vi << 1u) & 2u) * 2.0 - 1.0;
-    let y = f32(vi & 2u) * 2.0 - 1.0;
-    var o: FO;
-    o.pos = vec4<f32>(x, y, 0.0, 1.0);
-    o.uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    return o;
-}
-fn tone(x: vec3<f32>) -> vec3<f32> {
-    return clamp(x * (1.0 + x / 16.0) / (1.0 + x), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-// p.a: exposure, bloom, saturation, contrast; p.b: vignette, grain, shafts,
-// time; p.tint: white balance.
-@fragment fn compose_fs(i: FO) -> @location(0) vec4<f32> {
-    // The HDR frame holds linear light (fs_hd): no decode. Read at this
-    // pixel exactly, so a load, not a filtered sample.
-    var colour = textureLoad(src, vec2<i32>(i.pos.xy), 0).rgb;
-    colour *= p.tint.rgb * p.a.x;
-    colour = tone(colour);
-    colour = pow(colour, vec3<f32>(1.0 / 2.2));
-    colour = clamp((colour - 0.5) * p.a.w + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
-    let luma = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
-    colour = clamp(mix(vec3<f32>(luma), colour, p.a.z), vec3<f32>(0.0), vec3<f32>(1.0));
-    let from_centre = i.uv - 0.5;
-    colour *= 1.0 - p.b.x * smoothstep(0.25, 1.1, dot(from_centre, from_centre) * 2.4);
-    let grain = textureSampleLevel(noise, nsamp, i.pos.xy / 256.0 + vec2<f32>(p.b.w * 7.31, p.b.w * 3.17), 0.0).r - 0.5;
-    colour += grain * p.b.y * (1.0 - luma * 0.6);
-    colour = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(colour, dot(colour, vec3<f32>(0.299, 0.587, 0.114)));
-}
-fn at(uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(src, samp, uv, 0.0); }
-// A pixel exactly (clamped to the picture, as the clamp sampler is).
-fn px(q: vec2<i32>) -> vec4<f32> {
-    return textureLoad(src, clamp(q, vec2<i32>(0), vec2<i32>(textureDimensions(src)) - 1), 0);
-}
-@fragment fn fxaa_fs(i: FO) -> @location(0) vec4<f32> {
-    let q = vec2<i32>(i.pos.xy);
-    let centre = px(q);
-    if (p.texel.z < 0.5) { return vec4<f32>(centre.rgb, 1.0); }
-    let tx = p.texel.xy;
-    let luma_nw = px(q + vec2<i32>(-1, -1)).a;
-    let luma_ne = px(q + vec2<i32>(1, -1)).a;
-    let luma_sw = px(q + vec2<i32>(-1, 1)).a;
-    let luma_se = px(q + vec2<i32>(1, 1)).a;
-    let luma_m = centre.a;
-    let luma_min = min(luma_m, min(min(luma_nw, luma_ne), min(luma_sw, luma_se)));
-    let luma_max = max(luma_m, max(max(luma_nw, luma_ne), max(luma_sw, luma_se)));
-    if (luma_max - luma_min < max(0.0312, luma_max * 0.125)) { return vec4<f32>(centre.rgb, 1.0); }
-    var dir = vec2<f32>(-((luma_nw + luma_ne) - (luma_sw + luma_se)), (luma_nw + luma_sw) - (luma_ne + luma_se));
-    let reduce = max((luma_nw + luma_ne + luma_sw + luma_se) * 0.03125, 0.0078125);
-    let scale = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-    dir = clamp(dir * scale, vec2<f32>(-8.0), vec2<f32>(8.0)) * tx;
-    let a = 0.5 * (at(i.uv + dir * (1.0 / 3.0 - 0.5)) + at(i.uv + dir * (2.0 / 3.0 - 0.5)));
-    let b = a * 0.5 + 0.25 * (at(i.uv - dir * 0.5) + at(i.uv + dir * 0.5));
-    if (b.a < luma_min || b.a > luma_max) { return vec4<f32>(a.rgb, 1.0); }
-    return vec4<f32>(b.rgb, 1.0);
 }
 "#;
 
@@ -724,175 +677,11 @@ struct Target {
     drawn: Option<u64>,
     /// Advanced's frame targets for this view (3D only, made on its first
     /// HD frame at this size).
-    hd: Option<HdTarget>,
-}
-
-/// Advanced's frame (`postfx.py`): the floating-point scene, the display
-/// picture the compose pass writes, and the passes' bind groups.
-struct HdTarget {
-    hdr: wgpu::TextureView,
-    ldr: wgpu::TextureView,
-    compose: wgpu::BindGroup,
-    fxaa: wgpu::BindGroup,
-}
-
-/// Advanced's full-screen passes and what they share.
-struct Post {
-    layout: wgpu::BindGroupLayout,
-    compose: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
-    ubuf: wgpu::Buffer,
-    clamp: wgpu::Sampler,
-    noise: wgpu::TextureView,
-    repeat: wgpu::Sampler,
+    hd: Option<crate::hd_post::HdTarget>,
 }
 
 /// The HDR target's format.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// The display picture between the compose pass and FXAA.
-const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
-impl Post {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Post {
-        let tex = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let smp = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("post"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                tex(1),
-                smp(2),
-                tex(3),
-                smp(4),
-            ],
-        });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("post"),
-            source: wgpu::ShaderSource::Wgsl(POST_SHADER.into()),
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("post"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipe = |fs: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(fs),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("full_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let compose = pipe("compose_fs", LDR_FORMAT);
-        let fxaa = pipe("fxaa_fs", SCENE_FORMAT);
-        let sampler = |mode: wgpu::AddressMode| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("post"),
-                address_mode_u: mode,
-                address_mode_v: mode,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            })
-        };
-        // A 256x256 tileable texture of random values for the film grain
-        // (`_env_noise`; Python's numpy stream is not reproduced, only its
-        // kind: uniform bytes, seeded, the same every run).
-        let mut seed = 20261123u64;
-        let noise_bytes: Vec<u8> = (0..256 * 256 * 4)
-            .map(|_| {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (seed >> 56) as u8
-            })
-            .collect();
-        let size = wgpu::Extent3d { width: 256, height: 256, depth_or_array_layers: 1 };
-        let noise_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("noise"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            noise_tex.as_image_copy(),
-            &noise_bytes,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256 * 4), rows_per_image: Some(256) },
-            size,
-        );
-        Post {
-            layout,
-            compose,
-            fxaa,
-            ubuf: buffer(device, 64, wgpu::BufferUsages::UNIFORM),
-            clamp: sampler(wgpu::AddressMode::ClampToEdge),
-            noise: noise_tex.create_view(&Default::default()),
-            repeat: sampler(wgpu::AddressMode::Repeat),
-        }
-    }
-
-    fn bind(&self, device: &wgpu::Device, src: &wgpu::TextureView) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("post"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(src) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.clamp) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.noise) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.repeat) },
-            ],
-        })
-    }
-
-    /// The HD frame's targets for a view of `w`x`h`.
-    fn target(&self, device: &wgpu::Device, w: u32, h: u32) -> HdTarget {
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let hdr = make_tex(device, w, h, HDR_FORMAT, usage);
-        let ldr = make_tex(device, w, h, LDR_FORMAT, usage);
-        HdTarget { compose: self.bind(device, &hdr), fxaa: self.bind(device, &ldr), hdr, ldr }
-    }
-}
 
 /// A GPU copy of one scene pool.
 struct GpuPool {
@@ -971,7 +760,11 @@ pub struct Gfx {
     gui: crate::gui_gfx::GuiPass,
     /// The scene passes (passes.rs), in draw order within each stage.
     passes: Vec<Box<dyn crate::passes::ScenePass>>,
-    post: Post,
+    post: crate::hd_post::Post,
+    /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
+    hd_preset: fio_app::hd::HdPreset,
+    /// When the renderer started (`_env_started`: the grain's drift).
+    started: std::time::Instant,
     /// The renderer the 3D view draws with (the bottom bar's Renderer box).
     renderer: fio_app::renderers::Renderer,
     /// Advanced's exposure: the base (`hd_graphics.base_exposure`, indoor,
@@ -1572,7 +1365,9 @@ impl Gfx {
                 module: &shader,
                 entry_point: Some("fs_hd"),
                 compilation_options: Default::default(),
-                targets: &[Some(HDR_FORMAT.into())],
+                // The colour, and the surfaces' data for the resolve pass
+                // (hd_post.rs).
+                targets: &[Some(HDR_FORMAT.into()), Some(crate::hd_post::DATA_FORMAT.into())],
             }),
             primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -1657,7 +1452,7 @@ impl Gfx {
             hdr_format: HDR_FORMAT,
             depth_format: DEPTH_FORMAT,
         });
-        let post = Post::new(&device, &queue);
+        let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT);
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1733,6 +1528,8 @@ impl Gfx {
             pipeline_hd,
             gui,
             post,
+            hd_preset: Default::default(),
+            started: std::time::Instant::now(),
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
@@ -1888,7 +1685,8 @@ impl Gfx {
                 w,
                 h,
                 DEPTH_FORMAT,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                // Advanced's occlusion, reflections and shafts read it.
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             )
         });
         // 2D views map texels 1:1 to screen pixels: nearest keeps lines crisp.
@@ -1951,6 +1749,17 @@ impl Gfx {
 
     pub fn renderer(&self) -> fio_app::renderers::Renderer {
         self.renderer
+    }
+
+    /// What Advanced switches on (`hd_graphics.HD_HIGH`, or `--hd-preset`'s
+    /// values for this run): the 3D view is drawn again with it.
+    pub fn set_hd_preset(&mut self, p: fio_app::hd::HdPreset) {
+        if self.hd_preset != p {
+            self.hd_preset = p;
+            if let Some(t) = self.targets[0].as_mut() {
+                t.drawn = None;
+            }
+        }
     }
 
     /// `--bench`: render the 3D view offscreen at `w`x`h` from each camera,
@@ -2066,7 +1875,7 @@ impl Gfx {
                     // the fog colour as scene light.
                     let e = self.hd_exposure;
                     let fog = fio_app::hd::display_to_scene(fu.color.map(f64::from), e);
-                    u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground([0.0; 3]) as f32, fio_app::hd::ROUGHNESS]);
+                    u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground(fu.ambient.map(f64::from)) as f32, fio_app::hd::ROUGHNESS]);
                     u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
                     let (_, right, up) = cam.basis();
                     u.extend([right[0], right[1], right[2], 0.0]);
@@ -2126,21 +1935,12 @@ impl Gfx {
             }
             let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
             if hd {
+                // Advanced's frame targets, made at this size once.
                 let t = self.targets[slot].as_mut().expect("target");
                 if t.hd.is_none() {
-                    t.hd = Some(self.post.target(&self.device, t.size[0], t.size[1]));
+                    let depth = t.depth.as_ref().expect("the 3D view has depth");
+                    t.hd = Some(self.post.target(&self.device, t.size, depth));
                 }
-                // The compose pass's values (`_postfx_finish`): exposure,
-                // no bloom yet, the look (the map's HD sky, or the sky
-                // cycle's moment), FXAA on.
-                let l = &self.look;
-                let p = [
-                    self.hd_exposure as f32, 0.0, l.saturation, l.contrast,
-                    l.vignette, l.grain, 0.0, 0.0,
-                    l.tint[0], l.tint[1], l.tint[2], 0.0,
-                    1.0 / t.size[0] as f32, 1.0 / t.size[1] as f32, 1.0, 0.0,
-                ];
-                self.queue.write_buffer(&self.post.ubuf, 0, bytes(&p));
             }
             if let ViewJob::D3(cam) = job {
                 let size = self.targets[slot].as_ref().expect("target").size;
@@ -2155,11 +1955,12 @@ impl Gfx {
                     p.prepare(enc, &view);
                 }
             }
+            if let (true, ViewJob::D3(cam)) = (hd, job) {
+                self.draw_hd(enc, slot, cam, clear);
+                continue;
+            }
             let t = self.targets[slot].as_ref().expect("target");
-            let colour_view = match (&t.hd, hd) {
-                (Some(x), true) => &x.hdr,
-                _ => &t.view,
-            };
+            let colour_view = &t.view;
             let depth = t
                 .depth
                 .as_ref()
@@ -2252,27 +2053,114 @@ impl Gfx {
                 }
             }
             drop(pass);
-            if let (true, Some(x)) = (hd, &t.hd) {
-                // Tone map and grade into the display picture, then FXAA
-                // into the view.
-                for (bind, pipe, out) in [(&x.compose, &self.post.compose, None), (&x.fxaa, &self.post.fxaa, Some(&t.view))] {
-                    let view = out.unwrap_or(&x.ldr);
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("post"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                        })],
-                        ..Default::default()
-                    });
-                    pass.set_pipeline(pipe);
-                    pass.set_bind_group(0, bind, &[]);
-                    pass.draw(0..3, 0..1);
-                }
+        }
+    }
+
+    /// An Advanced 3D view (`render_scene` between `_env_begin` and
+    /// `_postfx_end`): the opaque world into the HDR target with its
+    /// surfaces' data, the other opaque passes and the sky, the resolve
+    /// (occlusion, reflections), the blended passes onto its result, then
+    /// the finish (bloom, shafts, compose, FXAA) into the view.
+    fn draw_hd(&mut self, enc: &mut wgpu::CommandEncoder, slot: usize, cam: &Camera, clear: wgpu::Color) {
+        use crate::passes::Stage;
+        let t = self.targets[slot].as_ref().expect("target");
+        let x = t.hd.as_ref().expect("made by draw_views");
+        let depth = t.depth.as_ref().expect("the 3D view has depth");
+        let aspect = t.size[0] as f32 / t.size[1] as f32;
+        let (near, far) = (cam.near, self.fog.far);
+        let tn = (cam.fov_y.to_radians() / 2.0).tan();
+        let (f, s, up) = cam.basis();
+        let frame = crate::hd_post::Frame {
+            fx: fio_app::hd::Effects::new(&self.look, &self.hd_preset),
+            exposure: self.hd_exposure,
+            look: self.look,
+            basis: [f, s, up],
+            // Camera::view_proj's projection terms.
+            proj: [1.0 / (tn * aspect), 1.0 / tn, far / (near - far), near * far / (near - far)],
+            size: t.size,
+            time: self.started.elapsed().as_secs_f64(),
+            indoor: fio_app::hd::indoor_ground(self.fog.ambient.map(f64::from)),
+        };
+        self.post.begin(&self.queue, enc, &frame);
+        let view = crate::passes::View {
+            hd: true,
+            cam,
+            size: t.size,
+            groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
+        };
+        fn attach(v: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+            Some(wgpu::RenderPassColorAttachment {
+                view: v,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })
+        }
+        let depth_ops = |load: wgpu::LoadOp<f32>, store: wgpu::StoreOp| {
+            Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load, store }),
+                stencil_ops: None,
+            })
+        };
+        let groups = |pass: &mut wgpu::RenderPass<'_>| {
+            pass.set_bind_group(0, &self.binds[slot], &[]);
+            pass.set_bind_group(1, &self.textures.bind, &[]);
+            pass.set_bind_group(2, &self.light_bind, &[]);
+        };
+        let passes = &self.passes;
+        let stage = |pass: &mut wgpu::RenderPass<'_>, stage: Stage| {
+            for p in passes.iter().filter(|p| p.stages().contains(&stage)) {
+                p.draw(stage, pass, &view);
+            }
+        };
+        {
+            // The world's surfaces, with their data (`_env_phase` 1).
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hd opaque"),
+                color_attachments: &[attach(&x.hdr, wgpu::LoadOp::Clear(clear)), attach(&x.data, wgpu::LoadOp::Clear(clear))],
+                depth_stencil_attachment: depth_ops(wgpu::LoadOp::Clear(1.0), wgpu::StoreOp::Store),
+                ..Default::default()
+            });
+            groups(&mut pass);
+            if self.tris.len > 0 {
+                pass.set_pipeline(&self.pipeline_hd);
+                pass.set_vertex_buffer(0, self.tris.buf.slice(..));
+                // The chunks the culling pass kept, in pool order.
+                pass.multi_draw_indirect(&self.cull.args, 0, self.cull.chunks());
             }
         }
+        {
+            // The other opaque passes, then the sky behind them.
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hd opaque passes"),
+                color_attachments: &[attach(&x.hdr, wgpu::LoadOp::Load)],
+                depth_stencil_attachment: depth_ops(wgpu::LoadOp::Load, wgpu::StoreOp::Store),
+                ..Default::default()
+            });
+            groups(&mut pass);
+            stage(&mut pass, Stage::Opaque);
+            stage(&mut pass, Stage::Sky);
+        }
+        // The opaque world is complete: occlusion and reflections onto it,
+        // before anything blended is drawn over.
+        let resolved = self.post.resolve(enc, x, &frame.fx);
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hd blended"),
+                color_attachments: &[attach(if resolved { &x.resolved } else { &x.hdr }, wgpu::LoadOp::Load)],
+                depth_stencil_attachment: depth_ops(wgpu::LoadOp::Load, wgpu::StoreOp::Discard),
+                ..Default::default()
+            });
+            groups(&mut pass);
+            stage(&mut pass, Stage::Decals);
+            stage(&mut pass, Stage::Sprites);
+            stage(&mut pass, Stage::Translucent);
+            // The GUI screens over the scene (`_draw_gui_surfaces`).
+            self.gui.draw(&mut pass, true, &self.textures.bind, &self.light_bind);
+            stage(&mut pass, Stage::Overlay);
+        }
+        self.post.finish(enc, x, &frame, resolved, &t.view);
     }
 
     /// Draw one frame: the views whose content changed into their targets,
