@@ -605,7 +605,7 @@ impl PropPhysics {
             let wants = !blown.contains(&h)
                 && world.things.row(h).is_some_and(|r| {
                     let t = &world.things;
-                    body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds).is_some()
+                    body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision).is_some()
                 });
             match (has(self, h), wants) {
                 (true, false) => remove.push(h),

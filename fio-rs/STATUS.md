@@ -1714,3 +1714,33 @@ two of a box's walls show the texture mirrored. Demo:
 `fio-rs/diff/demo/cardboard_demo.json` (`make_cardboard_demo.py`), nine
 box brushes, `is_physics` with `physics_collision: aabb`. Note: a
 PlayerStart's `angle` 90 faces -z.
+
+## Work in flight (handoff, 2026-12-16 ~04:00 UTC)
+
+The owner made the renderers the priority ("Prioritise the renderers"; "dont stop the
+existing work"). Helper lanes run in git worktrees under `.claude/worktrees/`, each on
+its own LOCAL branch (not pushed; only `claude/fervent-wright-w73sxj` is pushed). Shared
+briefs: scratchpad `briefs/common.md`, `briefs/R_common.md`, `briefs/A.md`..`F.md`.
+State when this was written (commits ahead of the main branch):
+
+| Lane | Branch | State |
+|---|---|---|
+| E collision meshes + Soma mesh bodies + scenery Props collide in Play | `worktree-agent-a2c2020199f96b8a4` | **merged** (cd767a7); see the Collision row in PARITY |
+| A player vs Soma bodies | `worktree-agent-ab9c936e8feee9d98` | 1 checkpoint (a59799a), running |
+| B combat + monsters vs bodies | `worktree-agent-a016f8bc5d9ff36ef` | 1 checkpoint (3d8fd4d), running |
+| C is_physics brush bodies (BOX primary) + convert_prop + gizmo mass | `lane-c-brush-bodies` | uncommitted work, running |
+| D portals, events, saves, picking, console | `worktree-agent-a38bb37033e47168c` | 2 commits, running |
+| G collision visualise / EDIT in the editor | `lane-g-collision-edit` | uncommitted work, running |
+| F effects rendering (fireball, fire, particles, haze, scorch, shake) | `lane-f-effects` | 1 commit (45fe25d: effect render rows, exact), running |
+| H Advanced material maps, normal + parallax occlusion mapping, `r_parallax`, `r_lodbias`/`image_lodbias` (owner-requested Rust additions) | `lane-h-parallax` | running |
+| Volumetric fog toggle (3D density texture, raymarched; owner approves screenshots before merge) | `worktree-agent-ae007265321a5286d` | running |
+| R1 models and props drawn in both renderers | `lane-r1-render` | started |
+| R2 sky/backgrounds, glass, water | `lane-r2-render` | started |
+| R3 shadows (lamp cube maps, Advanced sun) | `lane-r3-render` | started |
+| R4 Advanced post: bloom, AO, SSR, exact grain | `lane-r4-render` | started |
+
+Proposed identical-result optimisations from lane E (may simply be done): keep read
+models across Play sessions; build scenery box colliders straight from centre/size;
+cache generated simplified meshes on disk. Big World deferral of far Props' collision
+(changes only when they are built) needs the owner's OK. Earlier proposal still open:
+`svml::acos` (exact, ~100 ns) vs libm (~15 ns) per held body per step.
