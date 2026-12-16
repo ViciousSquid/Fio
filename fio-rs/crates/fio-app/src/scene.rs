@@ -204,6 +204,8 @@ struct Item {
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
+    /// In Play, `caster` where the brush's runtime transform has carried it.
+    posed_caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
 }
 
 /// The pools, apart from the item tables so an item can be written while
@@ -1044,11 +1046,12 @@ impl Scene {
     /// whether anything was written. Call after [`Scene::sync`].
     pub fn sync_brush_poses(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
         let key = (runtime.map(|r| r.generation()), self.generation);
-        if self.pose_seen == Some(key) || (runtime.is_none() && self.posed.is_empty()) {
+        if self.pose_seen == Some(key) || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed()) {
             self.pose_seen = Some(key);
             return false;
         }
-        let mut wrote = false;
+        // Glass and water are drawn by their own passes.
+        let mut wrote = self.see_through.pose(world, runtime);
         let mut moved: Vec<Vertex> = Vec::new();
         for slot in 0..self.brushes.len() {
             let Some(it) = self.brushes[slot].as_mut() else { continue };
@@ -1059,34 +1062,23 @@ impl Scene {
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
+                    it.posed_caster = None;
                     self.pools.write(it);
                     wrote = true;
                 }
                 continue;
             };
-            let (_, mats) = fio_geometry::placement::rotation_matrices(&[[rt.axis[0], rt.axis[1], rt.axis[2], rt.angle]]);
-            let r = mats.first().copied();
+            let pose = crate::see_through::Pose::new(home, &rt);
             let n = if it.filtered { 0 } else { it.tris.len() };
             moved.clear();
             moved.extend(it.tris[..n].iter().map(|v| {
                 let mut o = *v;
-                let d = [v[0] as f64 - home[0], v[1] as f64 - home[1], v[2] as f64 - home[2]];
-                let (d, nm) = match r {
-                    Some(m) => {
-                        let nv = [v[3] as f64, v[4] as f64, v[5] as f64];
-                        let mul = |x: [f64; 3]| std::array::from_fn::<f64, 3, _>(|i| m[i][0] * x[0] + m[i][1] * x[1] + m[i][2] * x[2]);
-                        (mul(d), Some(mul(nv)))
-                    }
-                    None => (d, None),
-                };
-                for i in 0..3 {
-                    o[i] = (rt.centre[i] + d[i]) as f32;
-                    if let Some(nm) = nm {
-                        o[3 + i] = nm[i] as f32;
-                    }
-                }
+                pose.vertex(&mut o, true);
                 o
             }));
+            // Its shadow goes with it (a new caster: the shadow pass places
+            // it again).
+            it.posed_caster = it.caster.as_ref().map(|c| std::sync::Arc::new(c.posed(&pose)));
             let sel = it.selected;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             self.posed.insert(slot);
@@ -1132,7 +1124,7 @@ impl Scene {
             if it.filtered {
                 return None;
             }
-            Some((slot as u32, it.caster.as_ref()?))
+            Some((slot as u32, it.posed_caster.as_ref().or(it.caster.as_ref())?))
         })
     }
 
@@ -1332,6 +1324,7 @@ fn empty_item() -> Item {
         home: None,
         spans: [None; SPANS],
         caster: None,
+        posed_caster: None,
     }
 }
 
