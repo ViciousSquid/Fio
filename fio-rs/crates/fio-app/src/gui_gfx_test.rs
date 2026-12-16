@@ -64,12 +64,42 @@ fn setup() -> Option<Setup> {
             s2,
             s3,
             s4,
+            // The frame's reads (gfx.rs): colour copy, depth, sampler.
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ],
     });
     let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
     let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
-    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows);
+    let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
+    let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
+    let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
+    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),
