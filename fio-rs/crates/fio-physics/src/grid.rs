@@ -341,6 +341,10 @@ pub struct SpatialGrid {
     /// world's brushes by every population, as Python's
     /// `world_collision_brushes()` lists them.
     scenery: Vec<Collider>,
+    /// The scenery proxies a brush group carries or Rotate turns
+    /// (`logic_groups.CarriedModels`): their records (`is_mover`, with
+    /// `_carried_travel`), filed as movers under their scenery handle.
+    scenery_carried: HashMap<usize, Map>,
     /// The angled brushes baked to Mesh collision at Play start
     /// (`prepare_angled_brush_collision`), by handle: their triangles'
     /// columns as baked (`None`: no usable triangle, its box).
@@ -513,7 +517,22 @@ impl SpatialGrid {
                 }
                 Filing::Moving => {
                     let rt = movers.runtime(h);
-                    let c = collider_from_record(h, rec, solver, rt.as_ref(), passes);
+                    self.file_moving(h, rec, solver, rt, passes);
+                }
+            }
+        }
+        self.file_scenery(Some(movers));
+        self.mover_generation = Some(movers.generation());
+        self.recompute_off_range();
+        self.build_los();
+        self.world_epoch = world.epoch;
+    }
+
+    /// File a mover or door (`populate`'s moving branch): a row where it is
+    /// now, filed for every centre its travel can give it.
+    fn file_moving(&mut self, h: Handle, rec: &Map, solver: &dyn Solver, rt: Option<Runtime>, passes: u32) {
+        let cs = self.cell_size;
+        let c = collider_from_record(h, rec, solver, rt.as_ref(), passes);
                     let now = c.bounds;
                     let mut travel = travel_range(rec, solver);
                     let reach = travel.reach;
@@ -552,21 +571,19 @@ impl SpatialGrid {
                         always_off,
                     });
                     self.index.insert(row, filed[0], filed[2], filed[3], filed[5]);
-                }
-            }
-        }
-        self.file_scenery();
-        self.mover_generation = Some(movers.generation());
-        self.recompute_off_range();
-        self.build_los();
-        self.world_epoch = world.epoch;
     }
 
     /// File the scenery boxes after the brushes (`populate`'s list goes on
     /// with `_model_collision_brushes`; a box too large is left out).
-    fn file_scenery(&mut self) {
+    fn file_scenery(&mut self, movers: Option<&dyn MoverRuntime>) {
         let cs = self.cell_size;
         for i in 0..self.scenery.len() {
+            if let Some(rec) = self.scenery_carried.get(&i).cloned() {
+                let h = scenery_handle(i);
+                let rt = movers.and_then(|m| m.runtime(h));
+                self.file_moving(h, &rec, &fio_geometry::brush::Solve, rt, 0);
+                continue;
+            }
             let c = self.scenery[i].clone();
             if travel_cells(&c.bounds, cs) > MAX_STATIC_CELLS {
                 eprintln!(
@@ -601,8 +618,17 @@ impl SpatialGrid {
     pub fn set_scenery(&mut self, boxes: Vec<Collider>) {
         debug_assert!(self.scenery.is_empty(), "scenery is set once per session");
         self.scenery = boxes;
-        self.file_scenery();
+        self.file_scenery(None);
+        self.recompute_off_range();
         self.build_los();
+    }
+
+    /// [`set_scenery`](Self::set_scenery), with the proxies a brush group
+    /// carries or Rotate turns (`(index, record)`: `is_mover`, with its
+    /// `_carried_travel`) filed as movers.
+    pub fn set_scenery_carried(&mut self, boxes: Vec<Collider>, carried: Vec<(usize, Map)>) {
+        self.scenery_carried = carried.into_iter().collect();
+        self.set_scenery(boxes);
     }
 
     /// The scenery boxes given by [`set_scenery`](Self::set_scenery).

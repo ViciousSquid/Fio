@@ -17,6 +17,10 @@ name, as the console's ``ent_fire``) before a tick; no keys are held. Layout::
      "frames": [{"t": 1,
                  "b": [[i, x, y, z, angle], ...],   # position_of, spin angle
                  "e": [[i, x, y, z], ...],          # thing positions
+                 "m": [[i, cx, cy, cz, ax, ay, az, angle] or [i], ...],
+                     # each carried or turning model's collision proxy
+                     # (CarriedModels.runtime_entries, by thing index;
+                     # [i]: where it was built)
                  "p": [x, y, z], "ground": brush index or -1 / -2}, ...]}
 
 A frame lists only what changed since the frame before.
@@ -70,6 +74,19 @@ def snapshot(session, last, tick, brushes, things):
             rows.append(rec)
     if rows:
         frame['e'] = rows
+    models = logic.mover_runtime.groups.models
+    entries = models.runtime_entries
+    rows = []
+    for item in models._carried:
+        proxy, thing = item[0], item[1]
+        i = next(k for k, t in enumerate(state.things) if t is thing)
+        entry = entries.get(id(proxy))
+        rec = [i] + ([float(v) for v in entry[1]] if entry is not None else [])
+        if last.get(('m', i)) != rec:
+            last[('m', i)] = rec
+            rows.append(rec)
+    if rows:
+        frame['m'] = rows
     player = logic.player_runtime.player
     p = [float(player.pos.x), float(player.pos.y), float(player.pos.z)]
     if last.get('p') != p:
