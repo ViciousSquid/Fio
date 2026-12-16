@@ -327,6 +327,11 @@ impl App {
             }
             DockId::View2D(v) => self.view2d(ui, body, v),
             DockId::Properties => self.properties_dock(ui, body, playing),
+            DockId::Assets => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                    ui.add_enabled_ui(!playing, |ui| self.asset_browser_dock(ui, body));
+                });
+            }
         }
     }
 
@@ -334,7 +339,7 @@ impl App {
     fn separator(&mut self, ui: &mut egui::Ui, h: Handle, r: Rect, full: Rect) {
         let hit = r.expand(2.0);
         let resp = ui.interact(hit, sid(("dock-separator", h as u8)), Sense::drag());
-        let icon = if h == Handle::Rows { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
+        let icon = if matches!(h, Handle::Rows | Handle::Assets) { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal };
         if resp.hovered() || resp.dragged() {
             ui.ctx().set_cursor_icon(icon);
             ui.painter().rect_filled(r, 0.0, crate::qt::p().accent.gamma_multiply(0.6));
@@ -350,7 +355,8 @@ impl App {
 
     /// View menu: a check per dock (Qt's toggleViewActions).
     pub(super) fn dock_toggles(&mut self, ui: &mut egui::Ui) {
-        let ids: Vec<DockId> = self.ui.docks.docks.iter().map(|d| d.id).collect();
+        // The Asset Browser has its own item (View > Asset Browser).
+        let ids: Vec<DockId> = self.ui.docks.docks.iter().map(|d| d.id).filter(|&id| id != DockId::Assets).collect();
         for id in ids {
             let mut on = self.ui.docks.get(id).is_some_and(|d| d.visible);
             let label = id.menu_name();
@@ -411,6 +417,7 @@ fn edge_rect(full: Rect, a: Area) -> Rect {
         Area::Centre => full,
         Area::Right => Rect::from_min_max(pos2(full.max.x - w, full.min.y), pos2(full.max.x, full.center().y)),
         Area::Below => Rect::from_min_max(pos2(full.max.x - w, full.center().y), full.max),
+        Area::Bottom => Rect::from_min_max(pos2(full.min.x, full.max.y - w), full.max),
     }
 }
 

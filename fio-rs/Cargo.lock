@@ -815,6 +815,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "fio-format",
+ "fio-json",
  "nanomp3",
 ]
 

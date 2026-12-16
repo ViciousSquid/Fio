@@ -1,6 +1,7 @@
 //! The editor's dock windows, as the Python editor's `QMainWindow` docks
 //! them (`editor/ui.py`): Scene Hierarchy on the left; the 3D View; beside
 //! it the 2D views over Properties (3D : 2D 50:50, 2D : Properties
+//! 600:300); the Asset Browser under the 3D view (3D : Asset Browser
 //! 600:300). Every dock can float in its own window and dock again
 //! (`editor/dock_floating.py`: a floating dock stays where it is dropped;
 //! dragged with Shift held it docks where it is let go; a double click on
@@ -28,6 +29,8 @@ pub enum DockId {
     /// Front 1, Side 2).
     View2D(usize),
     Properties,
+    /// The Asset Browser (`asset_browser_dock`).
+    Assets,
 }
 
 impl DockId {
@@ -42,6 +45,7 @@ impl DockId {
             DockId::View2D(1) => "Front (XY)",
             DockId::View2D(_) => "Side (YZ)",
             DockId::Properties => " ",
+            DockId::Assets => "Asset Browser",
         }
     }
 
@@ -65,9 +69,11 @@ pub enum Area {
     Right = 2,
     /// Properties, under the 2D views.
     Below = 3,
+    /// The Asset Browser, under the 3D view.
+    Bottom = 4,
 }
 
-pub const AREAS: [Area; 4] = [Area::Left, Area::Centre, Area::Right, Area::Below];
+pub const AREAS: [Area; 5] = [Area::Left, Area::Centre, Area::Right, Area::Below, Area::Bottom];
 
 /// The 2D docks' tab order: Top, Side, Front (Python's `right_tabs`).
 pub const TAB_ORDER: [usize; 3] = [0, 2, 1];
@@ -90,6 +96,8 @@ pub enum Handle {
     Columns,
     /// 2D | Properties.
     Rows,
+    /// 3D | Asset Browser.
+    Assets,
 }
 
 pub const SEPARATOR: f32 = 4.0;
@@ -109,13 +117,15 @@ pub struct Docks {
     /// Tab order within each area.
     pub docks: Vec<Dock>,
     /// The shown dock of each area (others are its tabs).
-    pub current: [Option<DockId>; 4],
+    pub current: [Option<DockId>; 5],
     pub scene_w: f32,
     pub scene_collapsed: bool,
     /// 3D column's share of the width right of Scene.
     pub col_frac: f32,
     /// 2D area's share of the right column's height.
     pub row_frac: f32,
+    /// 3D area's share of its column's height (over the Asset Browser).
+    pub assets_frac: f32,
 }
 
 /// `[Layout] toolbar`: the tool strip's place (the native editor's own key;
@@ -196,7 +206,7 @@ impl ToolbarPlace {
 /// Where each area and separator is, for one window size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arranged {
-    pub areas: [Option<Rect>; 4],
+    pub areas: [Option<Rect>; 5],
     pub handles: Vec<(Handle, Rect)>,
 }
 
@@ -216,15 +226,17 @@ impl Docks {
             }
         }
         docks.push(Dock { id: DockId::Properties, area: Area::Below, visible: true, floating: None });
+        docks.push(Dock { id: DockId::Assets, area: Area::Bottom, visible: true, floating: None });
         let mut d = Docks {
             layout,
             toolbar: ToolbarPlace::Right,
             docks,
-            current: [None; 4],
+            current: [None; 5],
             scene_w: SCENE_W,
             scene_collapsed: false,
             col_frac: 0.5,
             row_frac: 600.0 / 900.0,
+            assets_frac: 600.0 / 900.0,
         };
         for a in AREAS {
             d.current[a as usize] = d.tabs(a).first().copied();
@@ -372,11 +384,11 @@ impl Docks {
         }
     }
 
-    /// Lay the docked areas out in `full`: Scene, then the 3D column and
-    /// the right column (2D over Properties). An empty area gives its room
-    /// to its neighbour.
+    /// Lay the docked areas out in `full`: Scene, then the 3D column (3D
+    /// over the Asset Browser) and the right column (2D over Properties).
+    /// An empty area gives its room to its neighbour.
     pub fn arrange(&self, full: Rect) -> Arranged {
-        let mut areas = [None; 4];
+        let mut areas = [None; 5];
         let mut handles = Vec::new();
         let has = |a: Area| !self.tabs(a).is_empty();
         let mut x0 = full.min.x;
@@ -390,7 +402,8 @@ impl Docks {
         }
         let rest = Rect::from_min_max(pos2(x0, full.min.y), full.max);
         let right_col = has(Area::Right) || has(Area::Below);
-        let (centre, right) = match (has(Area::Centre), right_col) {
+        let centre_col = has(Area::Centre) || has(Area::Bottom);
+        let (centre, right) = match (centre_col, right_col) {
             (true, true) => {
                 let w = (rest.width() - SEPARATOR).max(0.0);
                 let a = (w * self.col_frac).clamp(MIN_AREA.min(w * 0.5), (w - MIN_AREA).max(w * 0.5));
@@ -405,7 +418,21 @@ impl Docks {
             (false, true) => (None, Some(rest)),
             (false, false) => (None, None),
         };
-        areas[Area::Centre as usize] = centre;
+        if let Some(col) = centre {
+            match (has(Area::Centre), has(Area::Bottom)) {
+                (true, true) => {
+                    let h = (col.height() - SEPARATOR).max(0.0);
+                    let a = (h * self.assets_frac).clamp(MIN_AREA.min(h * 0.5), (h - MIN_AREA).max(h * 0.5));
+                    let split = col.min.y + a;
+                    handles.push((Handle::Assets, Rect::from_min_max(pos2(col.min.x, split), pos2(col.max.x, split + SEPARATOR))));
+                    areas[Area::Centre as usize] = Some(Rect::from_min_max(col.min, pos2(col.max.x, split)));
+                    areas[Area::Bottom as usize] = Some(Rect::from_min_max(pos2(col.min.x, split + SEPARATOR), col.max));
+                }
+                (true, false) => areas[Area::Centre as usize] = Some(col),
+                (false, true) => areas[Area::Bottom as usize] = Some(col),
+                (false, false) => {}
+            }
+        }
         if let Some(col) = right {
             match (has(Area::Right), has(Area::Below)) {
                 (true, true) => {
@@ -430,7 +457,7 @@ impl Docks {
         match h {
             Handle::Left => self.scene_w = (at.x - full.min.x).clamp(SCENE_MIN_W, SCENE_MAX_W),
             Handle::Columns => {
-                if let (Some(c), Some(r)) = (arr.areas[1], arr.areas[2].or(arr.areas[3])) {
+                if let (Some(c), Some(r)) = (arr.areas[1].or(arr.areas[4]), arr.areas[2].or(arr.areas[3])) {
                     let w = r.max.x - c.min.x - SEPARATOR;
                     if w > 0.0 {
                         self.col_frac = ((at.x - c.min.x) / w).clamp(0.1, 0.9);
@@ -442,6 +469,14 @@ impl Docks {
                     let h = b.max.y - t.min.y - SEPARATOR;
                     if h > 0.0 {
                         self.row_frac = ((at.y - t.min.y) / h).clamp(0.1, 0.9);
+                    }
+                }
+            }
+            Handle::Assets => {
+                if let (Some(t), Some(b)) = (arr.areas[1], arr.areas[4]) {
+                    let h = b.max.y - t.min.y - SEPARATOR;
+                    if h > 0.0 {
+                        self.assets_frac = ((at.y - t.min.y) / h).clamp(0.1, 0.9);
                     }
                 }
             }
@@ -462,6 +497,8 @@ impl Docks {
             Some(Area::Below)
         } else if p.x > full.max.x - edge {
             Some(Area::Right)
+        } else if p.y > full.max.y - edge {
+            Some(Area::Bottom)
         } else {
             None
         }
@@ -486,6 +523,7 @@ impl DockId {
             DockId::View2D(1) => "front",
             DockId::View2D(_) => "side",
             DockId::Properties => "properties",
+            DockId::Assets => "assets",
         }
     }
 
@@ -498,6 +536,7 @@ impl DockId {
             "front" => DockId::View2D(1),
             "side" => DockId::View2D(2),
             "properties" => DockId::Properties,
+            "assets" => DockId::Assets,
             _ => return None,
         })
     }
@@ -509,7 +548,7 @@ fn area_from(n: &str) -> Option<Area> {
 
 impl Docks {
     /// The arrangement as one `[Layout] docks` value:
-    /// `1|col_frac,row_frac|current per area|dock;dock...`, a dock being
+    /// `1|col_frac,row_frac[,assets_frac]|current per area|dock;dock...`, a dock being
     /// `key,area,visible[,x,y,w,h]` (the rect while floating), in tab order.
     pub fn to_value(&self) -> String {
         let cur: Vec<&str> = self.current.iter().map(|c| c.map(DockId::key).unwrap_or("-")).collect();
@@ -524,7 +563,7 @@ impl Docks {
                 e
             })
             .collect();
-        format!("1|{},{}|{}|{}", self.col_frac, self.row_frac, cur.join(","), docks.join(";"))
+        format!("1|{},{},{}|{}|{}", self.col_frac, self.row_frac, self.assets_frac, cur.join(","), docks.join(";"))
     }
 
     /// Restore what [`Docks::to_value`] wrote, as far as it fits this
@@ -558,11 +597,14 @@ impl Docks {
             }
         }
         self.docks = docks;
-        if let [c, r] = fr[..] {
+        if let [c, r, ..] = fr[..] {
             self.col_frac = c.clamp(0.1, 0.9);
             self.row_frac = r.clamp(0.1, 0.9);
         }
-        for (i, c) in parts[2].split(',').enumerate().take(4) {
+        if let [_, _, a] = fr[..] {
+            self.assets_frac = a.clamp(0.1, 0.9);
+        }
+        for (i, c) in parts[2].split(',').enumerate().take(AREAS.len()) {
             self.current[i] = DockId::from_key(c).filter(|id| self.get(*id).is_some());
         }
     }
@@ -632,13 +674,15 @@ mod tests {
         let d = Docks::new(ViewLayout::Radiant);
         assert_eq!(d.tabs(Area::Right), vec![DockId::Views2D]);
         let a = d.arrange(full());
-        let [l, c, r, b] = a.areas.map(Option::unwrap);
+        let [l, c, r, b, assets] = a.areas.map(Option::unwrap);
         assert_eq!(l.width(), SCENE_W);
-        // 3D : 2D 50:50; 2D : Properties 600:300.
+        // 3D : 2D 50:50; 2D : Properties 600:300; 3D : Asset Browser 600:300.
         assert!((c.width() - r.width()).abs() < 1.0);
         assert!((r.height() / b.height() - 2.0).abs() < 0.02);
         assert_eq!(r.max.y + SEPARATOR, b.min.y);
-        assert_eq!(a.handles.len(), 3);
+        assert!((c.height() / assets.height() - 2.0).abs() < 0.02);
+        assert_eq!((c.max.y + SEPARATOR, c.width()), (assets.min.y, assets.width()));
+        assert_eq!(a.handles.len(), 4);
     }
 
     #[test]
@@ -676,6 +720,7 @@ mod tests {
         assert!(a.areas[Area::Below as usize].is_none());
         assert_eq!(a.areas[Area::Right as usize].unwrap().height(), full().height());
         d.float(DockId::View3D, full());
+        d.close(DockId::Assets);
         let a = d.arrange(full());
         assert!(a.areas[Area::Centre as usize].is_none());
         assert_eq!(a.areas[Area::Right as usize].unwrap().min.x, SCENE_W + SEPARATOR);
@@ -743,6 +788,13 @@ mod tests {
         // Garbage changes nothing.
         let mut g = Docks::new(ViewLayout::Radiant);
         g.apply_value("1|x|y|scene,9,1");
+        assert_eq!(g, Docks::new(ViewLayout::Radiant));
+        // A value saved before the Asset Browser: it keeps its default place.
+        let mut old = Docks::new(ViewLayout::Radiant);
+        old.apply_value("1|0.4,0.6|scene,view3d,views2d,properties|scene,0,1;view3d,1,1;views2d,2,1;properties,3,1");
+        assert_eq!(old.col_frac, 0.4);
+        assert_eq!(old.get(DockId::Assets).unwrap().area, Area::Bottom);
+        assert!(old.is_showing(DockId::Assets));
         assert_eq!(g, Docks::new(ViewLayout::Radiant));
     }
 }

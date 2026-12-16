@@ -14,6 +14,8 @@ use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
 
+#[path = "asset_browser_ui.rs"]
+mod asset_browser_ui;
 #[path = "dock_ui.rs"]
 mod dock_ui;
 #[path = "menus.rs"]
@@ -109,6 +111,8 @@ pub(crate) struct UiState {
     /// `r_viewdistance`, `r_fog*`, `ambient`); the renderer is given a copy
     /// when it changes.
     pub view_distance: fio_app::view_distance::ViewDistance,
+    /// The Asset Browser dock (`asset_browser_ui`).
+    pub(crate) assets: asset_browser_ui::Browser,
 }
 
 impl UiState {
@@ -160,6 +164,11 @@ impl UiState {
             console_tab: false,
             console_overlay: false,
             view_distance: Default::default(),
+            assets: {
+                let mut b = asset_browser_ui::Browser::default();
+                b.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
+                b
+            },
             settings,
         }
     }
@@ -352,6 +361,15 @@ impl App {
             // The Properties dock's toggle action (shortcut P).
             let on = self.ui.docks.get(fio_app::docks::DockId::Properties).is_some_and(|d| d.visible);
             self.ui.docks.set_visible(fio_app::docks::DockId::Properties, !on);
+        }
+
+        // F: the Asset Browser's FACE button; Esc leaves Face Mode.
+        if k(Modifiers::NONE, Key::F) {
+            let on = self.ui.assets.face_mode;
+            self.toggle_face_mode(!on);
+        }
+        if self.ui.assets.face_mode && k(Modifiers::NONE, Key::Escape) {
+            self.toggle_face_mode(false);
         }
 
         if k(Modifiers::NONE, Key::OpenBracket) {
@@ -749,6 +767,10 @@ impl App {
                     self.cam.pos[k] += f[k] * scroll * self.fly_speed * 0.01;
                 }
             }
+        }
+        // Face Mode and the middle click's face pick (the Asset Browser).
+        if self.view3d_faces(ui, rect, &resp) {
+            return;
         }
         if resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {

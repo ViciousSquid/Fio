@@ -4,6 +4,10 @@
 //! the renderer.
 
 pub mod clock;
+pub mod asset_browser;
+pub mod asset_index;
+pub mod asset_loader;
+pub mod asset_thumbs;
 pub mod collision;
 pub mod console;
 pub mod props;

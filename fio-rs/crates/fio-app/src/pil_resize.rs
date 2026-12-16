@@ -65,6 +65,47 @@ fn clip8(v: i32) -> u8 {
 /// `Image.open(...).convert("RGB").resize((w, h))` (BICUBIC, the whole
 /// image) of an RGBA8 image `sw` x `sh`, as RGB8.
 pub fn bicubic_rgb(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
+    resample::<3>(rgba, sw, sh, w, h)
+}
+
+/// `Image.resize((w, h))` (BICUBIC) of an RGBA image, as RGBA8 (Pillow
+/// resamples the four bands alike, not premultiplied).
+pub fn bicubic_rgba(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
+    resample::<4>(rgba, sw, sh, w, h)
+}
+
+/// `Image.reduce((fx, fy))` of an RGBA8 image (`libImaging/Reduce.c`):
+/// each `fx` x `fy` block averaged, rounded as Pillow rounds (the last row
+/// and column of blocks over what is left). Returns the image and its size.
+pub fn reduce_rgba(rgba: &[u8], sw: u32, sh: u32, fx: u32, fy: u32) -> (Vec<u8>, u32, u32) {
+    let (sw, sh, fx, fy) = (sw as usize, sh as usize, fx.max(1) as usize, fy.max(1) as usize);
+    let (w, h) = (sw.div_ceil(fx), sh.div_ceil(fy));
+    let mut out = vec![0u8; w * h * 4];
+    for oy in 0..h {
+        let (y0, y1) = (oy * fy, ((oy + 1) * fy).min(sh));
+        for ox in 0..w {
+            let (x0, x1) = (ox * fx, ((ox + 1) * fx).min(sw));
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let mut sum = [0u32; 4];
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = &rgba[(y * sw + x) * 4..];
+                    for c in 0..4 {
+                        sum[c] += p[c] as u32;
+                    }
+                }
+            }
+            let multiplier = 1.0 / n as f64;
+            for c in 0..4 {
+                out[(oy * w + ox) * 4 + c] = ((sum[c] + n / 2) as f64 * multiplier) as u8;
+            }
+        }
+    }
+    (out, w as u32, h as u32)
+}
+
+/// The resize over the first `C` bands of an RGBA8 image.
+fn resample<const C: usize>(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
     let (sw, sh, w, h) = (sw as usize, sh as usize, w as usize, h as usize);
     let (kh, bh, ch) = coeffs(sw, w);
     let (kv, bv, cv) = coeffs(sh, h);
@@ -76,50 +117,50 @@ pub fn bicubic_rgb(rgba: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
     let half = 1i32 << (PRECISION_BITS - 1);
     let (tmp, tw, row0) = if need_h {
         let rows = last - first;
-        let mut out = vec![0u8; w * rows * 3];
+        let mut out = vec![0u8; w * rows * C];
         for yy in 0..rows {
             let src = &rgba[(yy + first) * sw * 4..];
             for xx in 0..w {
                 let (xmin, n) = bh[xx];
                 let k = &ch[xx * kh..];
-                let mut s = [half; 3];
+                let mut s = [half; C];
                 for x in 0..n {
                     let p = &src[(x + xmin) * 4..];
-                    for c in 0..3 {
+                    for c in 0..C {
                         s[c] += p[c] as i32 * k[x];
                     }
                 }
-                for c in 0..3 {
-                    out[(yy * w + xx) * 3 + c] = clip8(s[c]);
+                for c in 0..C {
+                    out[(yy * w + xx) * C + c] = clip8(s[c]);
                 }
             }
         }
         (out, w, first)
     } else {
-        let mut out = vec![0u8; sw * sh * 3];
+        let mut out = vec![0u8; sw * sh * C];
         for i in 0..sw * sh {
-            out[i * 3..i * 3 + 3].copy_from_slice(&rgba[i * 4..i * 4 + 3]);
+            out[i * C..i * C + C].copy_from_slice(&rgba[i * 4..i * 4 + C]);
         }
         (out, sw, 0)
     };
     if !need_v {
         return tmp;
     }
-    let mut out = vec![0u8; tw * h * 3];
+    let mut out = vec![0u8; tw * h * C];
     for yy in 0..h {
         let (ymin, n) = bv[yy];
         let ymin = ymin - row0;
         let k = &cv[yy * kv..];
         for xx in 0..tw {
-            let mut s = [half; 3];
+            let mut s = [half; C];
             for y in 0..n {
-                let p = &tmp[((y + ymin) * tw + xx) * 3..];
-                for c in 0..3 {
+                let p = &tmp[((y + ymin) * tw + xx) * C..];
+                for c in 0..C {
                     s[c] += p[c] as i32 * k[y];
                 }
             }
-            for c in 0..3 {
-                out[(yy * tw + xx) * 3 + c] = clip8(s[c]);
+            for c in 0..C {
+                out[(yy * tw + xx) * C + c] = clip8(s[c]);
             }
         }
     }
