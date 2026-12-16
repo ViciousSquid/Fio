@@ -5,8 +5,8 @@
 //!
 //! The casters are the shadow pass's pool (shadows.rs): brushes are drawn
 //! with the faces toward the sun culled (closed solids: a lit face cannot
-//! shadow itself), polygon offset (1, 1); models both sides, pushed back
-//! more (2.5, 4). Python keeps the standing casters in a map of their own
+//! shadow itself), polygon offset (1, 1); the models pass's meshes
+//! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4). Python keeps the standing casters in a map of their own
 //! and draws the movers over a copy; here the one map is drawn again when
 //! any caster, the sun or the frame changes, which is the same depth.
 //! Idle frames draw nothing.
@@ -33,14 +33,15 @@ pub struct SunMap {
     pub view: wgpu::TextureView,
     size: u32,
     brush_pipe: wgpu::RenderPipeline,
-    model_pipe: wgpu::RenderPipeline,
+    /// The models pass's meshes (`ScenePass::draw_sun_casters`).
+    pub mesh_pipe: wgpu::RenderPipeline,
+    pub bind: wgpu::BindGroup,
     ubuf: wgpu::Buffer,
-    bind: wgpu::BindGroup,
     /// The standing casters' box (whole units), with the scene it is of.
     pub frame_box: Option<([f64; 3], [f64; 3])>,
     pub frame: Option<SunFrame>,
     /// What the map holds: the pool's version and the frame drawn with.
-    drawn: Option<(u64, [u32; 16], u32)>,
+    drawn: Option<(u64, [u32; 16], u32, u64)>,
     /// Bumped when the texture is made again (the light group follows).
     pub bind_version: u64,
     /// Bumped when what the map holds changes (the view key).
@@ -127,7 +128,40 @@ impl SunMap {
         // Brushes wind counter-clockwise outward (fio_geometry): the faces
         // toward the sun are the front ones.
         let brush_pipe = pipe(Some(wgpu::Face::Front), 1, 1.0);
-        let model_pipe = pipe(None, 4, 2.5);
+        // Models need not be closed: both sides, pushed back more.
+        let mesh_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sun depth models"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("sun_mesh_vs"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::model_obj::ModelVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<fio_app::models::ModelInstance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4],
+                    }),
+                ],
+            },
+            fragment: None,
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: 4, slope_scale: 2.5, clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun matrix"),
             size: 64,
@@ -148,7 +182,7 @@ impl SunMap {
             view,
             size: 1,
             brush_pipe,
-            model_pipe,
+            mesh_pipe,
             ubuf,
             bind,
             frame_box: None,
@@ -172,11 +206,13 @@ impl SunMap {
         }
     }
 
-    /// Draw the map when the casters, the sun or its frame changed.
-    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer) {
+    /// Draw the map's brushes when the casters, the sun or its frame
+    /// changed (`models`: the models pass's key). Whether it was drawn
+    /// again: the models' meshes then go over it (`draw_sun_casters`).
+    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer, models: u64) -> bool {
         let (Some(want), Some(frame)) = (self.want, self.frame) else {
             self.drawn = None;
-            return;
+            return false;
         };
         if want.size != self.size {
             let (tex, view) = depth_tex(&self.device, want.size);
@@ -184,17 +220,16 @@ impl SunMap {
             self.bind_version += 1;
             self.drawn = None;
         }
-        let key = (pool.version, frame.matrix.map(f32::to_bits), want.size);
+        let key = (pool.version, frame.matrix.map(f32::to_bits), want.size, models);
         if self.drawn == Some(key) {
-            return;
+            return false;
         }
         self.drawn = Some(key);
         self.version += 1;
         self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
-        let (mut brushes, mut models) = (Vec::new(), Vec::new());
-        for (k, e) in &pool.entries {
-            if e.model { models.push(*k) } else { brushes.push(*k) }
-        }
+        // A model's entry in the pool is its marker box (the lamps' maps);
+        // the sun takes its mesh instead.
+        let brushes: Vec<_> = pool.entries.iter().filter(|(_, e)| !e.model).map(|(k, _)| *k).collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
@@ -205,20 +240,16 @@ impl SunMap {
             }),
             ..Default::default()
         });
-        if pool.data.is_empty() {
-            return;
+        if pool.data.is_empty() || brushes.is_empty() {
+            return true;
         }
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, pool_buf.slice(..));
-        for (pipe, keys) in [(&self.brush_pipe, &brushes), (&self.model_pipe, &models)] {
-            if keys.is_empty() {
-                continue;
-            }
-            pass.set_pipeline(pipe);
-            for r in pool.runs(keys) {
-                pass.draw(r, 0..1);
-            }
+        pass.set_pipeline(&self.brush_pipe);
+        for r in pool.runs(&brushes) {
+            pass.draw(r, 0..1);
         }
+        true
     }
 
     /// The shader's rows from `sun_dir` on: toward the sun, its radiance,
@@ -245,5 +276,9 @@ const SHADER: &str = r#"
 @group(0) @binding(0) var<uniform> m: mat4x4<f32>;
 @vertex fn sun_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
     return m * vec4<f32>(p, 1.0);
+}
+@vertex fn sun_mesh_vs(@location(0) p: vec3<f32>, @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>,
+                       @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>) -> @builtin(position) vec4<f32> {
+    return m * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
 }
 "#;

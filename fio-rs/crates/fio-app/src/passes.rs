@@ -337,6 +337,17 @@ pub trait ScenePass: Send {
     /// bound; nothing, the default.
     fn draw_surfaces(&self, _pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {}
 
+    /// Advanced's sun map (sun_map.rs): draw the meshes that cast the
+    /// sun's shadow, vertex buffer 0 a model's vertices
+    /// (`model_obj::ModelVertex`), 1 its instances (`models::ModelInstance`);
+    /// the pipeline and group 0 are bound. Nothing, the default.
+    fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
+
+    /// Moves when what `draw_sun_casters` draws may have.
+    fn sun_casters_key(&self) -> u64 {
+        0
+    }
+
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).
     /// Asked once a drawn view, before `prepare`; nothing, the default.

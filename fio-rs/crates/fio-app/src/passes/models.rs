@@ -280,6 +280,21 @@ impl ScenePass for Models {
         self.key
     }
 
+    /// The opaque groups of every row that does not fade, as Python's sun
+    /// map draws the models that cast (`_kept_shadow_models`).
+    fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(1, self.inst_buf.slice(..));
+        for run in self.runs.iter().filter(|r| r.class != FADING && !r.opaque.is_empty()) {
+            let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(run.opaque.clone(), run.instances.clone());
+        }
+    }
+
+    fn sun_casters_key(&self) -> u64 {
+        self.key
+    }
+
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Opaque, Stage::Decals]
     }

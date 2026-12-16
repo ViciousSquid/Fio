@@ -71,6 +71,10 @@ pub struct Shadows {
     pub sun: super::sun_map::SunMap,
     /// The scene the sun's framing box is of.
     sun_box_seen: Option<u64>,
+    /// The models pass's sun casters' key (set by the renderer), and
+    /// whether the last `prepare` drew the sun's map again.
+    pub sun_models_key: u64,
+    pub sun_redrawn: bool,
 }
 
 /// The light group's shadow bindings (2: the slots and faces, 3: the
@@ -264,6 +268,8 @@ impl Shadows {
             faces_drawn_last: 0,
             sun: super::sun_map::SunMap::new(device, queue),
             sun_box_seen: None,
+            sun_models_key: 0,
+            sun_redrawn: false,
         }
     }
 
@@ -454,7 +460,7 @@ impl ScenePass for Shadows {
     /// passes read.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         self.faces_drawn_last = 0;
-        self.sun.prepare(enc, &self.pool, &self.pool_buf);
+        self.sun_redrawn = self.sun.prepare(enc, &self.pool, &self.pool_buf, self.sun_models_key);
         let mut block = initial_block();
         if !self.enabled {
             self.send_block(block);

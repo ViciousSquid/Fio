@@ -2680,7 +2680,27 @@ impl Gfx {
                 device: &self.device,
                 queue: &self.queue,
             };
+            self.shadows.sun_models_key = self.passes.iter().fold(0u64, |h, p| h.rotate_left(7) ^ p.sun_casters_key());
             self.shadows.prepare(enc, &view);
+            // The models' meshes over the sun's brushes, when it was drawn.
+            if self.shadows.sun_redrawn {
+                let sun = &self.shadows.sun;
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("sun shadow models"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &sun.view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&sun.mesh_pipe);
+                pass.set_bind_group(0, &sun.bind, &[]);
+                for p in &self.passes {
+                    p.draw_sun_casters(&mut pass);
+                }
+            }
         }
         // A new shadow array: the light group is made again.
         let bind_version = self.shadows.bind_version + (self.shadows.sun.bind_version << 32);
