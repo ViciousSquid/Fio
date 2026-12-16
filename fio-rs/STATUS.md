@@ -2062,3 +2062,50 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
 * Checked under Xvfb: `diff/demo/effects_demo.json` (fires, smoke, orb,
   an explosion preview) against Python's editor, Classic and Advanced;
   the physics demo's barrel blast in Play (fireball, sparks, scorch).
+
+## Debug Tables as the oracle (`fio-sim::debug_tables`, `fio-diff::tables`) — 2026-12-16
+
+Python's Debug > Debug Tables export (`fio-debug-tables-v1`) is now produced
+by both programs, headless, and compared column by column.
+
+* **Python side**: `diff/python/export_debug_tables.py --map M --ticks N
+  --out Z [--select-*] [--camera]` starts the real editor
+  (`tests/helpers/session.py`, `trace_play`'s clock, seeds and scripted
+  input), opens `DebugTablesWindow` and runs its own `export_snapshot` with
+  the save dialog answered; it appends `row_ids.json` (each table's id per
+  live row). No Python source is changed.
+* **Rust side**: `fio_format::npy` (NumPy `.npy`, header bytes as `np.save`
+  writes them); `fio_sim::debug_tables::Snapshot::capture` copies the tables
+  from the published `Frame`, the World and the session (RenderTable,
+  EntityTable, MonsterTable, SomaRows via `Soma::debug_columns`,
+  GravityVolumes, PortalSight); `export_zip` writes Python's layout;
+  `scripted` runs `trace_play`'s input as `session.py::step` orders it.
+  `fio-app --debug-tables-export Z [--play-ticks N]` (headless, exits) or
+  with `--frames N` (the app's own state after its last frame);
+  `fio-diff export-tables MAP Z --ticks N`.
+* **Window**: Debug > Debug Tables has Python's tabs, the followed row
+  highlighted and scrolled to, SELECTION dump, MEMORY map, Export to a path;
+  the old pool stats and work counters are in PIPELINE. It copies at most
+  every 250 ms and only while open (nothing added to closed-window frames).
+  Checked under Xvfb by mouse (Debug > Debug Tables, ENTITYTABLE with a
+  monster selected).
+* **Comparison**: `fio-diff tables PY.zip RS.zip` — rows matched by id
+  (anonymous rows by order), live rows only, `atol`/`rtol` 1e-6, slot lists
+  whole; exit 1 on a difference. `tests/debug_tables.rs` replays 4 committed
+  Python exports (`diff/fixtures/debug_tables`) and ratchets
+  `diff/debug_tables_parity.json`.
+* **Results** (`diff/DEBUG_TABLES.md` has the mapping and details):
+  conference_room, Portal_Test, MonsterTest agree on every shared column in
+  Edit and after 120 and 600 ticks; physics_test only on Soma's `_hold_*`
+  rest values (NaN/identity vs zeros). Findings for other lanes:
+  gravity_test's monster in the gravity volume (Python: on the ceiling,
+  skipped, upside-down sprite code; Rust: on the floor, scalar — monster
+  gravity `g_*` not ported) and one up-falling body's velocity (3e-4 at 600
+  ticks); Office_1970s Edit resident set under BigWorld editor streaming
+  differs (Python 5595 things / 4484 brushes, Rust 4905 / 3975), and in Play
+  332 entity positions (settled bodies), `sprite_key_id` (239 rows) and
+  `model_recipe_id` (intern order) differ.
+* **Gaps**: TerrainTable, the RenderTable cold columns and the
+  light/portal/effect/pickup EntityTable columns have no Rust table to
+  export; `visible_brush_slots` / key microscope are absent by design (GPU
+  chunk culling); `pipeline.json` timings are the app's own (zero headless).

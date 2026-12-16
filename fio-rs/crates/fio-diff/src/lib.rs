@@ -16,6 +16,8 @@
 //! to reach. `tests/trace.rs` fails when a component regresses below it and
 //! tells you to raise it when one improves.
 
+pub mod tables;
+
 use std::path::{Path, PathBuf};
 
 use fio_entities::{EntityContext, EntityEnv, Registry};
@@ -479,4 +481,16 @@ pub fn render(report: &Report) -> String {
         }
     }
     out
+}
+
+/// The Rust Debug Tables export of `map` (a path; repo-relative paths are
+/// read from the Python checkout root): Edit, or Play after `ticks` ticks of
+/// `tools/trace_play.py`'s input. What `diff/python/export_debug_tables.py`
+/// does to the Python editor.
+pub fn export_tables(map: &Path, ticks: u64) -> Result<Vec<u8>, String> {
+    let path = if map.exists() { map.to_path_buf() } else { workspace_root().join("..").join(map) };
+    let mut world = load_world(&path)?;
+    let (snap, _session) = fio_sim::debug_tables::scripted(&mut world, ticks);
+    let extras = fio_sim::debug_tables::Extras { renderer: "-".into(), ..Default::default() };
+    fio_sim::debug_tables::export_zip(&snap, &extras)
 }

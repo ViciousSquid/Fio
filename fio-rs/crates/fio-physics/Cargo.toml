@@ -11,6 +11,9 @@ fio-math.workspace = true
 fio-geometry = { path = "../fio-geometry" }
 fio-world = { path = "../fio-world" }
 fio-par = { path = "../fio-par" }
+# `.npy` arrays for Soma's Debug Tables rows (`soma::debug_rows`); already
+# a dependency of fio-world.
+fio-format = { path = "../fio-format" }
 
 [dev-dependencies]
 # Only to load shipped maps through fio_world::load::load_map in tests.

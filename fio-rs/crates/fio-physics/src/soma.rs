@@ -265,6 +265,7 @@ pub mod after;
 pub mod gravity;
 pub mod player;
 pub mod fixed;
+pub mod debug_rows;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.

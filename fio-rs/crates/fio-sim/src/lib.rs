@@ -10,6 +10,7 @@ pub mod body_transit;
 pub mod brush_bodies;
 pub mod brush_table;
 pub mod cutscene;
+pub mod debug_tables;
 pub mod entity_rows;
 pub mod effect_render;
 pub mod entity_table;

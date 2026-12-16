@@ -41,6 +41,7 @@ mod console_io;
 mod console_tests;
 mod console_ui;
 mod console_view;
+mod debug_tables_ui;
 mod io_ui;
 mod props_ui;
 mod forms_ui;
@@ -107,6 +108,9 @@ pub(crate) struct Opts {
     /// `--hd-preset key=value,...`: Advanced's `HD_HIGH` with these values
     /// replaced, this run only (measuring or comparing an effect).
     hd_preset: fio_app::hd::HdPreset,
+    /// `--debug-tables-export ZIP` with `--frames N`: Debug Tables' Export
+    /// of the last frame (`debug_tables_ui`).
+    debug_tables: Option<PathBuf>,
 }
 
 pub(crate) struct App {
@@ -745,6 +749,12 @@ impl App {
                 }
             }
             self.sim_home();
+            if let Some(p) = self.opts.debug_tables.clone() {
+                match self.export_debug_tables(&p) {
+                    Ok(n) => println!("fio-app: debug tables written to {} ({n} bytes)", p.display()),
+                    Err(e) => eprintln!("fio-app: debug tables export: {e}"),
+                }
+            }
             if let Some(s) = &self.session {
                 report(s, "final");
                 println!("fio-app: {} ticks ran on the simulation thread", self.sim_ticks);
@@ -1129,7 +1139,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         gui_screens,
         cam,
         fly_speed: 300.0,
-        opts: Opts { max_frames: None, screenshot: None, view_shot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None, hd_preset: Default::default() },
+        opts: Opts { max_frames: None, screenshot: None, view_shot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None, hd_preset: Default::default(), debug_tables: None },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -1183,6 +1193,8 @@ fn main() {
     let mut audit_out: Option<PathBuf> = None;
     let mut console_lines: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
+    let mut dt_export: Option<PathBuf> = None;
+    let mut play_ticks = 0u64;
     let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
     let mut map = root
@@ -1254,6 +1266,14 @@ fn main() {
                 assert!(n.len() == 5, "--camera needs x,y,z,yaw,pitch (degrees)");
                 camera = Some(n);
             }
+            // Debug Tables' Export (`fio-debug-tables-v1`). Without
+            // `--frames`: headless, after `--play-ticks N` ticks of
+            // `tools/trace_play.py`'s input (0: Edit), as
+            // `diff/python/export_debug_tables.py` drives Python.
+            "--debug-tables-export" => {
+                dt_export = Some(PathBuf::from(args.next().expect("--debug-tables-export needs a path")))
+            }
+            "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
             "--play" => play = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
@@ -1333,6 +1353,25 @@ fn main() {
             ed.set_selection([fio_world::ObjectRef::Thing(h)]);
         }
     }
+    if let (Some(out), None) = (&dt_export, max_frames) {
+        let selected = followed_id(&ed);
+        let (mut snap, _session) = fio_sim::debug_tables::scripted(&mut ed.world, play_ticks);
+        snap.select(selected);
+        let extras = fio_sim::debug_tables::Extras { renderer: "-".into(), ..Default::default() };
+        let code = match fio_sim::debug_tables::export_zip(&snap, &extras).map_err(|e| e.to_string()).and_then(|b| {
+            std::fs::write(out, &b).map(|_| b.len()).map_err(|e| e.to_string())
+        }) {
+            Ok(n) => {
+                println!("fio-app: debug tables written to {} ({n} bytes)", out.display());
+                0
+            }
+            Err(e) => {
+                eprintln!("fio-app: debug tables export: {e}");
+                1
+            }
+        };
+        std::process::exit(code);
+    }
     let (mut cam, fly_speed) = start_camera(&ed, &scene);
     if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
         cam.pos = [n[0], n[1], n[2]];
@@ -1399,6 +1438,7 @@ fn main() {
             parallax,
             lod_bias,
             hd_preset,
+            debug_tables: dt_export,
         },
         frames: 0,
         keys: HashSet::new(),
@@ -1445,4 +1485,14 @@ fn main() {
         }
     }
     el.run_app(&mut app).expect("run");
+}
+
+/// The primary selection's authored id (Debug Tables' FOLLOW SELECTION).
+pub(crate) fn followed_id(ed: &Editor) -> Result<String, &'static str> {
+    let w = &ed.world;
+    let id = match ed.primary().ok_or("NO SELECTION")? {
+        fio_world::ObjectRef::Brush(h) => w.brushes.row(h).map(|r| w.brushes.ids[r].to_string()),
+        fio_world::ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.ids[r].to_string()),
+    };
+    id.filter(|s| !s.is_empty()).ok_or("SELECTION HAS NO ID")
 }
