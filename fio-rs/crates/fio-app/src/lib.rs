@@ -3,6 +3,7 @@
 //! headless. The `fio-app` binary adds the window, the egui editor UI and
 //! the renderer.
 
+pub mod clock;
 pub mod collision;
 pub mod console;
 pub mod props;

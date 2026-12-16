@@ -425,7 +425,7 @@ impl ScenePass for Water {
             return;
         }
         // The water's clock: it moves every frame the water is drawn.
-        let time = self.started.elapsed().as_secs_f64() as f32;
+        let time = fio_app::clock::since(self.started) as f32;
         let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, 1.0, 0.0];
         s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
         s.uploaded += 16;

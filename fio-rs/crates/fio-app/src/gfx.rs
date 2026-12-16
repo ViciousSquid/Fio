@@ -1008,8 +1008,23 @@ pub struct Gfx {
     /// Bytes uploaded / views rendered by the last frame (status bar).
     pub uploaded_last: usize,
     pub views_drawn_last: usize,
+    /// The last drawn 3D view's pass work (kept while nothing is drawn).
+    pub view_work: ViewWork,
     /// The adapter in use (`--bench` reports it).
     pub adapter_info: wgpu::AdapterInfo,
+}
+
+/// What drawing a 3D view took: the render passes begun on its target
+/// (one, plus one each time the pass is ended mid-frame and begun again),
+/// the texture copies made of its colour and of its depth, and the work
+/// done outside its pass between two stages (hooks, Advanced's resolve).
+/// `--frames` prints it for the last drawn view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewWork {
+    pub passes: u32,
+    pub colour_copies: u32,
+    pub depth_copies: u32,
+    pub hooks: u32,
 }
 
 /// GPU chunk culling of the triangle table (`fio_app::cull`).
@@ -1826,6 +1841,7 @@ impl Gfx {
             depth_ids: 0,
             uploaded_last: 0,
             views_drawn_last: 0,
+            view_work: ViewWork::default(),
             adapter_info: adapter.get_info(),
         };
         // Every view target has its egui texture id from the start, so the
@@ -2463,6 +2479,7 @@ impl Gfx {
                     // the haze (`Copies`); the frame and its depth before a
                     // stage a pass reads it at (`reads_scene`).
                     let size = wgpu::Extent3d { width: t.size[0], height: t.size[1], depth_or_array_layers: 1 };
+                    let mut work = ViewWork { passes: 1, ..Default::default() };
                     for st in [
                         Stage::Opaque,
                         Stage::Sky,
@@ -2481,13 +2498,18 @@ impl Gfx {
                             if scene {
                                 let c = t.copy.as_ref().expect("scene copy");
                                 copy_frame(enc, colour_view, t.depth.as_ref(), c);
+                                work.colour_copies += 1;
+                                work.depth_copies += t.depth.is_some() as u32;
                             }
                             if let (true, Some(f), Some(d)) = (depth_now, fx, t.depth.as_ref()) {
                                 enc.copy_texture_to_texture(d.texture().as_image_copy(), f.depth.texture().as_image_copy(), size);
+                                work.depth_copies += 1;
                             }
                             if let (true, Some(c)) = (colour_now, colour_copy) {
                                 enc.copy_texture_to_texture(colour_view.texture().as_image_copy(), c.texture().as_image_copy(), size);
+                                work.colour_copies += 1;
                             }
+                            work.passes += 1;
                             pass = begin_view(enc, colour_view, t.depth.as_ref(), None, true);
                             pass.set_bind_group(0, &self.binds[slot], &[]);
                             pass.set_bind_group(1, &self.textures.bind, &[]);
@@ -2502,7 +2524,9 @@ impl Gfx {
                             for p in passes.iter().filter(|p| p.reads_depth() == Some(st)) {
                                 fio_prof::scope!(p.name());
                                 p.resolve(enc, &view, colour_view);
+                                work.hooks += 1;
                             }
+                            work.passes += 1;
                             pass = begin_view(enc, colour_view, t.depth.as_ref(), None, true);
                             pass.set_bind_group(0, &self.binds[slot], &[]);
                             pass.set_bind_group(1, &self.textures.bind, &[]);
@@ -2520,6 +2544,9 @@ impl Gfx {
                     // The GUI screens over the scene (`_draw_gui_surfaces`).
                     self.gui.draw(&mut pass, hd, &self.textures.bind, &self.light_bind);
                     stage(&mut pass, Stage::Overlay);
+                    drop(pass);
+                    self.view_work = work;
+                    continue;
                 }
                 ViewJob::D2 { pool, u, .. } => {
                     if u.grid > 0.0 {
@@ -2575,7 +2602,7 @@ impl Gfx {
             // Camera::view_proj's projection terms.
             proj: [1.0 / (tn * aspect), 1.0 / tn, far / (near - far), near * far / (near - far)],
             size: t.size,
-            time: self.started.elapsed().as_secs_f64(),
+            time: fio_app::clock::since(self.started),
             indoor: fio_app::hd::indoor_ground(self.fog.ambient.map(f64::from)),
         };
         self.post.begin(&self.queue, enc, &frame);
@@ -2655,6 +2682,9 @@ impl Gfx {
         // The opaque world is complete: occlusion and reflections onto it,
         // before anything blended is drawn over.
         let resolved = self.post.resolve(enc, x, &frame.fx);
+        // The world's pass with its data, the other opaque passes', and
+        // the resolve between them and the blended ones.
+        let mut work = ViewWork { passes: 2, hooks: resolved as u32, ..Default::default() };
         {
             let target = if resolved { &x.resolved } else { &x.hdr };
             // Kept when the pass is broken for a copy, else let go.
@@ -2665,6 +2695,7 @@ impl Gfx {
             // decals and the frame before the haze (`Copies`), the frame and
             // its depth before a stage a pass reads it at (`reads_scene`).
             let size = wgpu::Extent3d { width: t.size[0], height: t.size[1], depth_or_array_layers: 1 };
+            work.passes += 1;
             for st in [Stage::Decals, Stage::Effects, Stage::Haze, Stage::Blended, Stage::Sprites, Stage::Translucent] {
                 let scene = reads.contains(&st);
                 let depth_now = st == Stage::Decals && fx.is_some();
@@ -2674,13 +2705,18 @@ impl Gfx {
                     if scene {
                         let c = t.copy.as_ref().expect("scene copy");
                         copy_frame(enc, target, Some(depth), c);
+                        work.colour_copies += 1;
+                        work.depth_copies += 1;
                     }
                     if let (true, Some(f)) = (depth_now, fx) {
                         enc.copy_texture_to_texture(depth.texture().as_image_copy(), f.depth.texture().as_image_copy(), size);
+                        work.depth_copies += 1;
                     }
                     if let (true, Some(c)) = (colour_now, colour_copy) {
                         enc.copy_texture_to_texture(target.texture().as_image_copy(), c.texture().as_image_copy(), size);
+                        work.colour_copies += 1;
                     }
+                    work.passes += 1;
                     pass = begin_view(enc, target, Some(depth), None, true);
                     groups(&mut pass);
                 }
@@ -2692,7 +2728,9 @@ impl Gfx {
                     for p in passes.iter().filter(|p| p.reads_depth() == Some(st)) {
                         fio_prof::scope!(p.name());
                         p.resolve(enc, &view, target);
+                        work.hooks += 1;
                     }
+                    work.passes += 1;
                     pass = begin_view(enc, target, Some(depth), None, true);
                     groups(&mut pass);
                 }
@@ -2702,6 +2740,7 @@ impl Gfx {
             stage(&mut pass, Stage::Overlay);
         }
         self.post.finish(enc, x, &frame, resolved, &t.view);
+        self.view_work = work;
     }
 
     /// Draw one frame: the views whose content changed into their targets,

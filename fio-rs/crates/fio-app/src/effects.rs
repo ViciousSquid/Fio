@@ -276,7 +276,7 @@ impl Effects {
 
     /// The editor's render clock: seconds since its first frame.
     pub fn editor_clock(&mut self) -> f64 {
-        self.editor_start.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f64()
+        crate::clock::since(*self.editor_start.get_or_insert_with(std::time::Instant::now))
     }
 
     fn anim(&mut self, path: &str, textures: &mut Option<&mut crate::textures::Textures>) -> Option<usize> {

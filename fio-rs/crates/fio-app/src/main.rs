@@ -15,7 +15,8 @@
 //! opens the pause menu).
 //!
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
-//! FILE.ppm` (with --frames: write the last frame), `--select-brush ROW`,
+//! FILE.ppm` (with --frames: write the last frame), `--view-shot FILE.ppm`
+//! (with --frames: the 3D view's own target, no UI), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
 //! run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
@@ -90,6 +91,9 @@ pub(crate) const FLY_NEAR: f32 = 0.1;
 pub(crate) struct Opts {
     max_frames: Option<u32>,
     screenshot: Option<PathBuf>,
+    /// `--view-shot FILE.ppm`: with --frames, the 3D view's target as
+    /// drawn last (no UI), for before / after comparisons.
+    view_shot: Option<PathBuf>,
     walk: bool,
     /// `--bench N [--bench-size WxH]`: render the 3D view N times along
     /// a camera path, report the frame times and exit.
@@ -517,6 +521,10 @@ impl App {
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        // A scripted run's render clocks are its frames (`fio_app::clock`).
+        if self.opts.max_frames.is_some() {
+            fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
+        }
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene.sync_effects(&self.ed.world, self.session.as_ref(), eye);
         // Volumetric fog's density field, while it is on: a new step
@@ -740,6 +748,20 @@ impl App {
             if let Some(s) = &self.session {
                 report(s, "final");
                 println!("fio-app: {} ticks ran on the simulation thread", self.sim_ticks);
+            }
+            if let (Some(g), Some(p)) = (&self.gfx, &self.opts.view_shot) {
+                match g.read_target(0).map(|c| c.write_ppm(p)) {
+                    Some(Ok(())) => println!("fio-app: 3D view written to {}", p.display()),
+                    Some(Err(e)) => eprintln!("fio-app: view shot {}: {e}", p.display()),
+                    None => eprintln!("fio-app: view shot: no 3D view"),
+                }
+            }
+            if let Some(g) = &self.gfx {
+                let w = g.view_work;
+                println!(
+                    "fio-app: last 3D view: {} render passes, {} colour copies, {} depth copies, {} hooks",
+                    w.passes, w.colour_copies, w.depth_copies, w.hooks
+                );
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
             el.exit();
@@ -1107,7 +1129,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         gui_screens,
         cam,
         fly_speed: 300.0,
-        opts: Opts { max_frames: None, screenshot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None, hd_preset: Default::default() },
+        opts: Opts { max_frames: None, screenshot: None, view_shot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None, hd_preset: Default::default() },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -1145,6 +1167,7 @@ fn main() {
     let mut walk = false;
     let mut play = false;
     let mut screenshot = None;
+    let mut view_shot = None;
     let mut select_brush: Option<usize> = None;
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
@@ -1182,6 +1205,7 @@ fn main() {
                     args.next().expect("--screenshot needs a path"),
                 ))
             }
+            "--view-shot" => view_shot = Some(PathBuf::from(args.next().expect("--view-shot needs a path"))),
             "--bench" => bench = Some(num(args.next(), "--bench") as u32),
             "--bench-size" => {
                 let v = args.next().expect("--bench-size needs WxH");
@@ -1368,6 +1392,7 @@ fn main() {
         opts: Opts {
             max_frames,
             screenshot,
+            view_shot,
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             renderer,
