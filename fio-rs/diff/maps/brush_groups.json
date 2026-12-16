@@ -1,0 +1,225 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "id": "f5df2db1-b5d8-5642-aa12-f31beb7fc4c8",
+   "name": "Floor",
+   "pos": [
+    0.0,
+    -8.0,
+    0.0
+   ],
+   "size": [
+    1024.0,
+    16.0,
+    1024.0
+   ]
+  },
+  {
+   "id": "8da48b67-de6e-5cc4-9022-66d9b3df5adc",
+   "name": "Plat",
+   "pos": [
+    200.0,
+    8.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    16.0,
+    64.0
+   ],
+   "is_mover": true,
+   "start_on": true,
+   "distance": 96.0,
+   "speed": 32.0,
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "brush_group": "Plat"
+  },
+  {
+   "id": "a0a61b01-1313-55cd-85f8-c7c64134db93",
+   "name": "Plat_Step",
+   "pos": [
+    296.0,
+    8.0,
+    0.0
+   ],
+   "size": [
+    128.0,
+    16.0,
+    128.0
+   ],
+   "brush_group": "Plat"
+  },
+  {
+   "id": "acde58a0-085f-5dd5-b9b2-85655fad3055",
+   "name": "Plat_Rail",
+   "pos": [
+    200.0,
+    40.0,
+    30.0
+   ],
+   "size": [
+    64.0,
+    48.0,
+    4.0
+   ],
+   "brush_group": "Plat"
+  },
+  {
+   "id": "240d420d-13d9-5f76-983f-6c7a8a5eb0b8",
+   "name": "Spinner",
+   "pos": [
+    -200.0,
+    40.0,
+    0.0
+   ],
+   "size": [
+    16.0,
+    64.0,
+    16.0
+   ],
+   "is_mover": true,
+   "start_on": true,
+   "rotate": true,
+   "speed": 45.0,
+   "distance": 0.0,
+   "brush_group": "Spin"
+  },
+  {
+   "id": "2fc6d555-621c-51d7-815a-02d308c60c52",
+   "name": "Spinner_Arm",
+   "pos": [
+    -152.0,
+    40.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    8.0,
+    8.0
+   ],
+   "brush_group": "Spin"
+  },
+  {
+   "id": "80639046-469e-53e8-bdd3-ad4eaf1095ad",
+   "name": "Gate",
+   "pos": [
+    0.0,
+    56.0,
+    200.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    8.0
+   ],
+   "is_door": true,
+   "door_mode": "swing",
+   "door_hinge": "min",
+   "door_swing_angle": 90.0,
+   "door_swing_side": "positive",
+   "door_speed": 90.0,
+   "open_time": 2.0,
+   "door_locked": false,
+   "door_auto_open": false,
+   "brush_group": "Gate"
+  },
+  {
+   "id": "625ba5ea-1ed3-5cf2-8bf5-793129804037",
+   "name": "Gate_Glass",
+   "pos": [
+    0.0,
+    64.0,
+    200.0
+   ],
+   "size": [
+    64.0,
+    48.0,
+    4.0
+   ],
+   "shader": "Glass",
+   "glass_opacity": 0.3,
+   "brush_group": "Gate"
+  },
+  {
+   "id": "9165a6e5-23fc-51d2-bf8c-b2a1afa3be01",
+   "name": "Slide",
+   "pos": [
+    -300.0,
+    56.0,
+    200.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    8.0
+   ],
+   "is_door": true,
+   "door_direction": "up",
+   "door_distance": 80.0,
+   "door_lip": 8.0,
+   "door_speed": 64.0,
+   "open_time": 2.0,
+   "door_locked": false,
+   "brush_group": "Slide"
+  },
+  {
+   "id": "c06233b5-bdff-5415-b3dc-f7eea9993d83",
+   "name": "Slide_Trim",
+   "pos": [
+    -300.0,
+    108.0,
+    200.0
+   ],
+   "size": [
+    96.0,
+    8.0,
+    12.0
+   ],
+   "brush_group": "Slide"
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    296.0,
+    66.0,
+    0.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart_1",
+    "angle": 0.0,
+    "primary": true,
+    "id": "0406072c-e869-5874-b05d-ea5fdc2d0776"
+   }
+  },
+  {
+   "type": "light",
+   "pos": [
+    200.0,
+    96.0,
+    0.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Plat_Lamp",
+    "radius": 256.0,
+    "intensity": 1.0,
+    "colour": [
+     255,
+     255,
+     255
+    ],
+    "state": "on",
+    "brush_group": "Plat",
+    "id": "ca7f128b-0363-5a1d-bfe4-a1caacd8a639"
+   }
+  }
+ ]
+}
