@@ -146,6 +146,9 @@ pub(crate) struct Browser {
     decal: bool,
     before_decals: Option<(String, Option<String>, bool)>,
     tree_open: bool,
+    /// The toolbar strip's scroll and its buttons' whole length.
+    strip_scroll: f32,
+    strip_len: f32,
     wireframe: bool,
     filters: ab::Filters,
     /// The Tint dialog, open with its colour.
@@ -182,6 +185,8 @@ impl Default for Browser {
             decal: false,
             before_decals: None,
             tree_open: false,
+            strip_scroll: 0.0,
+            strip_len: 0.0,
             wireframe: false,
             filters: Default::default(),
             tint: None,
@@ -478,17 +483,20 @@ impl App {
         // The toolbar: a narrow vertical strip down the right, drawn like
         // the Properties dock's side tabs (owner's choice; Python: a 50 px
         // bar above the grid).
-        // It wraps into another column, to its left, when the dock is too
-        // short for it.
+        // One column; it scrolls (mouse wheel) when the dock is too short.
         let sw = crate::qt::vertical_strip_width(ui);
         let below = tabs.max.y + 6.0;
-        let strip = Rect::from_min_max(pos2(body.max.x - 6.0 - sw, below), pos2(body.max.x - 6.0, body.max.y - 4.0));
-        let rest = |used: f32| Rect::from_min_max(pos2(body.min.x, below), pos2(body.max.x - 12.0 - used, body.max.y));
+        let (strip, rest) = if strip_on_right() {
+            let strip = Rect::from_min_max(pos2(body.max.x - 6.0 - sw, below), pos2(body.max.x - 6.0, body.max.y - 4.0));
+            (strip, Rect::from_min_max(pos2(body.min.x, below), pos2(strip.min.x - 6.0, body.max.y)))
+        } else {
+            let strip = Rect::from_min_max(pos2(body.min.x + 6.0, below), pos2(body.min.x + 6.0 + sw, body.max.y - 4.0));
+            (strip, Rect::from_min_max(pos2(strip.max.x + 6.0, below), body.max))
+        };
+        self.action_strip(ui, strip);
         match self.ui.assets.tab {
-            2 => self.maps_tab(ui, strip, rest(sw)),
+            2 => self.maps_tab(ui, rest),
             t => {
-                let used = self.action_strip(ui, strip);
-                let rest = rest(used);
                 let at = asset_tab(t).unwrap();
                 let mut grid = rest;
                 if self.ui.assets.tree_open {
@@ -510,9 +518,23 @@ impl App {
     fn asset_tabs(&mut self, ui: &mut egui::Ui, r: Rect) {
         let q = crate::qt::p();
         let painter = ui.painter_at(r.expand(4.0));
-        let w = ((r.width() - 18.0) / 4.0).min(112.0);
+        // The folder panel's toggle (a hamburger), fixed left of the first
+        // tab on every tab (the Maps tab has no folders: off there).
+        let hb = Rect::from_min_size(r.min, vec2(r.height(), r.height()));
+        let t = self.ui.assets.tab;
+        let open = self.ui.assets.tree_open;
+        let (resp, col) = crate::qt::vertical_button(ui, hb, ui.scope_id().with("asset-tree"), "", open && t != 2, t != 2, "Toggle Folder Panel");
+        if resp.clicked() {
+            self.ui.assets.tree_open = !open;
+        }
+        let hs = hb.width() * 0.28;
+        for dy in [-hs * 0.7, 0.0, hs * 0.7] {
+            painter.line_segment([hb.center() + vec2(-hs, dy), hb.center() + vec2(hs, dy)], Stroke::new(1.5, col));
+        }
+        let x0 = hb.max.x + 6.0;
+        let w = ((r.max.x - x0 - 18.0) / 4.0).min(112.0);
         for (i, t) in TabKind::ALL.iter().enumerate() {
-            let tr = Rect::from_min_size(pos2(r.min.x + (w + 6.0) * i as f32, r.min.y), vec2(w, r.height()));
+            let tr = Rect::from_min_size(pos2(x0 + (w + 6.0) * i as f32, r.min.y), vec2(w, r.height()));
             let resp = ui.interact(tr, ui.scope_id().with(("asset-tab", i)), Sense::click());
             if resp.clicked() && self.ui.assets.tab != i {
                 // A sound preview stops when its tab is left.
@@ -535,48 +557,42 @@ impl App {
     /// the tab's own buttons (Textures: FACE, FIT, Inspector, Tint, DECAL;
     /// Models: add; Audio: Sounds / Music, Give to Speaker).
     /// Returns the width it takes.
-    fn action_strip(&mut self, ui: &mut egui::Ui, strip: Rect) -> f32 {
+    fn action_strip(&mut self, ui: &mut egui::Ui, strip: Rect) {
         let id = ui.scope_id().with("asset-bar");
         let w = strip.width();
-        let mut y = strip.min.y;
-        let mut column = 0.0f32;
-        let mut next = |ui: &egui::Ui, text: &str, gap: f32| {
-            // FACE and FIT: the icon over the label.
-            let icon = if matches!(text, "FACE" | "FIT") { w * 0.8 } else { 0.0 };
-            let h = crate::qt::vertical_button_height(ui, text) + icon;
-            if y > strip.min.y && y + h > strip.max.y {
-                column += 1.0;
-                y = strip.min.y;
+        // Clipped to the strip, scrolled by the wheel over it (no bar).
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
+        child.set_clip_rect(strip.intersect(ui.clip_rect()));
+        let ui = &mut child;
+        {
+            let b = &mut self.ui.assets;
+            if ui.rect_contains_pointer(strip) {
+                b.strip_scroll -= ui.input(|i| i.smooth_scroll_delta.y);
             }
-            let r = Rect::from_min_size(pos2(strip.min.x - column * (w + 4.0), y), vec2(w, h));
+            b.strip_scroll = b.strip_scroll.clamp(0.0, (b.strip_len - strip.height()).max(0.0));
+        }
+        let top = strip.min.y - self.ui.assets.strip_scroll;
+        let mut y = top;
+        let mut next = |ui: &egui::Ui, text: &str, gap: f32| {
+            let h = crate::qt::vertical_button_height(ui, text);
+            let r = Rect::from_min_size(pos2(strip.min.x, y), vec2(w, h));
             y += h + gap;
             r
         };
         let s = w * 0.3;
-        // The folder panel's toggle (a hamburger).
-        let open = self.ui.assets.tree_open;
-        let r = next(ui, "", 6.0);
-        let (resp, col) = crate::qt::vertical_button(ui, r, id.with("tree"), "", open, true, "Toggle Folder Panel");
-        if resp.clicked() {
-            self.ui.assets.tree_open = !open;
-        }
-        for dy in [-s * 0.7, 0.0, s * 0.7] {
-            ui.painter().line_segment([r.center() + vec2(-s, dy), r.center() + vec2(s, dy)], Stroke::new(1.5, col));
-        }
         let t = self.ui.assets.tab;
         let sel = asset_tab(t).and_then(|a| self.ui.assets.tabs[a].selected_item().cloned());
         let playing = self.playing();
         match t {
             0 => {
-                // FACE and FIT: an icon over the label, as the vertical
-                // toolbar's Play button.
+                // FACE and FIT: icons only (their names in the tooltips).
                 let on = self.ui.assets.face_mode;
                 let r = next(ui, "FACE", 6.0);
-                if icon_button(ui, r, id.with("face"), Some("FACE"), on, !playing, FACE_TIP, face_icon).clicked() {
+                if icon_button(ui, r, id.with("face"), None, on, !playing, FACE_TIP, face_icon).clicked() {
                     self.toggle_face_mode(!on);
                 }
                 let r = next(ui, "FIT", 12.0);
-                if icon_button(ui, r, id.with("fit"), Some("FIT"), false, !playing, FIT_TIP, fit_icon).clicked() {
+                if icon_button(ui, r, id.with("fit"), None, false, !playing, FIT_TIP, fit_icon).clicked() {
                     self.fit_textures();
                 }
                 let r = next(ui, "", 6.0);
@@ -610,6 +626,17 @@ impl App {
                 ui.painter().line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], Stroke::new(2.0, col));
                 ui.painter().line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(2.0, col));
             }
+            2 => {
+                // Python's "Showing: Maps" link, as a toggle.
+                let packages = self.ui.assets.maps_packages;
+                let label = if packages { "Packages" } else { "Maps" };
+                let r = next(ui, label, 6.0);
+                let tip = if packages { "Showing packages: click for maps" } else { "Showing maps: click for packages" };
+                if crate::qt::vertical_button(ui, r, id.with("maps-link"), label, false, true, tip).0.clicked() {
+                    self.ui.assets.maps_packages = !packages;
+                    self.ui.assets.maps = None;
+                }
+            }
             _ => {
                 // Audio: Python's "Showing: Sounds" link, as a toggle.
                 let music = self.ui.assets.audio_mode == "music";
@@ -620,13 +647,49 @@ impl App {
                     self.audio.view.stop_preview();
                     self.ui.assets.set_audio_mode(if music { "sounds" } else { "music" });
                 }
-                let r = next(ui, "Give to Speaker", 6.0);
-                if crate::qt::vertical_button(ui, r, id.with("give"), "Give to Speaker", false, sel.is_some() && !playing, GIVE_TIP).0.clicked() {
+                // Give to Speaker: the Speaker thing's own sprite.
+                let r = next(ui, "", 6.0);
+                let enabled = sel.is_some() && !playing;
+                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("give"), "", false, enabled, GIVE_TIP);
+                let ctx = ui.ctx().clone();
+                if let Some(tex) = self.ui.icons.get(&ctx, &self.root, SPEAKER_SPRITE) {
+                    let tint = if enabled { Color32::WHITE } else { Color32::from_white_alpha(90) };
+                    let sr = Rect::from_center_size(pos2(r.max.x - w * 0.38, r.center().y), vec2(w * 0.68, w * 0.68));
+                    ui.painter().image(tex.id(), sr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+                }
+                // An arrow on its left, pointing at it: "give to".
+                let ac = if enabled { ORANGE } else { crate::qt::p().note };
+                let (cy, x0) = (r.center().y, r.min.x);
+                ui.painter().line_segment([pos2(x0 + w * 0.08, cy), pos2(x0 + w * 0.36, cy)], Stroke::new(2.0, ac));
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![pos2(x0 + w * 0.48, cy), pos2(x0 + w * 0.3, cy - w * 0.14), pos2(x0 + w * 0.3, cy + w * 0.14)],
+                    ac,
+                    Stroke::NONE,
+                ));
+                if resp.clicked() {
                     self.give_to_speakers();
+                }
+                // Rust only: a new Speaker with this sound, ahead of the
+                // 3D view's eye. The plus green while pointed at.
+                let r = next(ui, "", 6.0);
+                let tip = if sel.is_some() { SPEAKER_ADD_TIP } else { "Add a Speaker playing the selected sound\n(select a sound first)" };
+                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("add-speaker"), "", false, enabled, tip);
+                let col = if !enabled {
+                    crate::qt::p().note
+                } else if resp.hovered() || resp.is_pointer_button_down_on() {
+                    Color32::from_rgb(0x4C, 0xAF, 0x50)
+                } else {
+                    Color32::from_gray(0xA0)
+                };
+                let c = r.center();
+                ui.painter().line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], Stroke::new(2.5, col));
+                ui.painter().line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(2.5, col));
+                if resp.clicked() {
+                    self.add_speaker();
                 }
             }
         }
-        (column + 1.0) * w + column * 4.0
+        self.ui.assets.strip_len = y - top;
     }
 
     fn folder_panel(&mut self, ui: &mut egui::Ui, t: usize, r: Rect) {
@@ -872,17 +935,7 @@ impl App {
         }
     }
 
-    fn maps_tab(&mut self, ui: &mut egui::Ui, strip: Rect, rest: Rect) {
-        // Python's "Showing: Maps" link, as a toggle in the strip.
-        let packages = self.ui.assets.maps_packages;
-        let label = if packages { "Packages" } else { "Maps" };
-        let h = crate::qt::vertical_button_height(ui, label);
-        let r = Rect::from_min_size(strip.min, vec2(strip.width(), h));
-        let tip = if packages { "Showing packages: click for maps" } else { "Showing maps: click for packages" };
-        if crate::qt::vertical_button(ui, r, ui.scope_id().with("maps-link"), label, false, true, tip).0.clicked() {
-            self.ui.assets.maps_packages = !packages;
-            self.ui.assets.maps = None;
-        }
+    fn maps_tab(&mut self, ui: &mut egui::Ui, rest: Rect) {
         let f = crate::qt::font(ui);
         let folder = self.root.join(if self.ui.assets.maps_packages { "packages" } else { "maps" });
         let b = &mut self.ui.assets;
@@ -1103,6 +1156,29 @@ impl App {
         let name = e.props.get("name").and_then(Value::as_str).unwrap_or("").to_string();
         self.edit(Command::AddEntities { label: "Add model".into(), entities: vec![e], select: true });
         self.ui.status = format!("Added {name}");
+    }
+
+    /// Rust only: a Speaker playing the selected sound (the property Give
+    /// to Speaker sets), 64 units ahead of the 3D view's eye where it
+    /// looks, short of walls and out of brushes; selected; one undo step.
+    fn add_speaker(&mut self) {
+        if self.playing() {
+            return;
+        }
+        let Some(path) = self.ui.assets.tabs[2].selected_item().map(|i| i.path.clone()) else { return };
+        let Some(sound) = ab::speaker_value(&path).filter(|s| *s == path) else {
+            self.ui.status = "Speakers play only from assets/sounds and assets/music".into();
+            return;
+        };
+        let eye = self.cam.pos.map(f64::from);
+        let dir = self.cam.forward().map(f64::from);
+        let half = [fio_editor::placement::POINT_HALF; 3];
+        let pos = fio_editor::placement::placement_along_view(eye, dir, 64.0, half, &self.ed.world.brushes.records);
+        let mut props = fio_json::Map::new();
+        props.insert("sound_file", Value::Str(sound.clone()));
+        let e = fio_editor::NewEntity { class: "Speaker".into(), pos: Value::vec3(pos), ctor: None, props };
+        self.edit(Command::AddEntities { label: "Add Speaker".into(), entities: vec![e], select: true });
+        self.ui.status = format!("Added Speaker: {}", ab::basename(&sound));
     }
 
     /// Give to Speaker (`assign_to_speakers`): every selected Speaker's
@@ -1446,6 +1522,12 @@ fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
     p.line_segment([o + vec2(r * 0.55, r * 0.55), o + vec2(r * 1.35, r * 1.35)], Stroke::new(r * 0.38, ORANGE));
 }
 
+/// The toolbar strip's edge: left (the owner's choice); true puts it on
+/// the right (the hamburger stays in the tab row either way).
+fn strip_on_right() -> bool {
+    false
+}
+
 /// A strip button with `icon` drawn above its turned `label` (alone and
 /// centred with no label).
 #[allow(clippy::too_many_arguments)]
@@ -1524,4 +1606,7 @@ const FIT_TIP: &str = "Fit (Shift+5)\nStretch the texture to span the face exact
 const INSPECTOR_TIP: &str = "Open the Surface Inspector (T)\n(not in the native editor yet)";
 const DECAL_TIP: &str = "Decal Tool\nShows textures/decals. Click again to go back to the folder you were in.";
 const ADD_TIP: &str = "Add the selected model to the scene\n(double-clicking a model does the same)";
-const GIVE_TIP: &str = "Set the selected sound as the sound file of every selected Speaker\n(double-click a sound does the same). Speakers play only from\nassets/sounds and assets/music.";
+const SPEAKER_ADD_TIP: &str = "Add a Speaker playing the selected sound\nahead of the 3D view, where it looks";
+/// The Speaker thing's sprite (`sprites.rs`), the Give to Speaker icon.
+const SPEAKER_SPRITE: &str = "assets/sprites/speaker.png";
+const GIVE_TIP: &str = "Give to Speaker\nSet the selected sound as the sound file of every selected Speaker\n(double-click a sound does the same). Speakers play only from\nassets/sounds and assets/music.";
