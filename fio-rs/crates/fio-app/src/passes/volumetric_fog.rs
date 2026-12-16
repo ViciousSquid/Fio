@@ -8,8 +8,9 @@
 //!   toggle is off the scene holds no field, so this pass holds no texture,
 //!   names no depth stage and draws nothing: the view is drawn exactly as
 //!   without it.
-//! * **March.** After the opaque world, the sky and the decals
-//!   ([`ScenePass::reads_depth`] `Decals`), a full-screen pass at half
+//! * **March.** After the opaque world, the sky and the decals (a hook
+//!   before [`Stage::Effects`] reading the depth, [`ScenePass::reads`]), a
+//!   full-screen pass at half
 //!   resolution: each pixel's ray from the eye, clipped to the field's box
 //!   and stopped at the scene's depth (the world position rebuilt from the
 //!   depth buffer; the sky's ray runs to the far plane, so to the box's
@@ -46,7 +47,7 @@
 
 use fio_app::fog_field::{FogField, NX, NY, NZ, PHASE_G, SIGMA_T, STEPS};
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
 
 /// The march's target: in-scattered light and transmittance.
 const MARCH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -67,10 +68,9 @@ const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// field's box (its bits) and the renderer (Advanced bakes scene light).
 type LitKey = ((u64, u64, u64), [u32; 6], bool);
 
-/// The half-resolution target and the bind groups made for one view size
-/// and depth buffer.
+/// The half-resolution target and the bind groups made for one view size.
 struct Half {
-    key: ([u32; 2], u64),
+    key: [u32; 2],
     view: wgpu::TextureView,
     march: wgpu::BindGroup,
     composite: wgpu::BindGroup,
@@ -124,9 +124,9 @@ impl VolumetricFog {
                 entry(0, uniform()),
                 entry(1, texture(S::Float { filterable: true }, D::D3)),
                 entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-                entry(3, texture(S::Depth, D::D2)),
+                // (The depth is the view's `frame_depth`.)
+                entry(3, texture(S::Float { filterable: true }, D::D3)),
                 entry(4, texture(S::Float { filterable: true }, D::D3)),
-                entry(5, texture(S::Float { filterable: true }, D::D3)),
             ],
         });
         let bake_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -143,7 +143,6 @@ impl VolumetricFog {
             entries: &[
                 entry(0, uniform()),
                 entry(1, texture(S::Float { filterable: false }, D::D2)),
-                entry(2, texture(S::Depth, D::D2)),
             ],
         });
         let march_module = b.module("fog march", &format!("{COMMON}{MARCH}"));
@@ -188,16 +187,9 @@ impl VolumetricFog {
                 cache: None,
             })
         };
-        // The upsample needs nothing of the 3D prelude.
-        let comp_module = b.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fog composite"),
-            source: wgpu::ShaderSource::Wgsl(format!("{COMMON}{COMPOSITE}").into()),
-        });
-        let comp_pl = b.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fog composite"),
-            bind_group_layouts: &[Some(&composite_layout)],
-            immediate_size: 0,
-        });
+        // The upsample reads the view's depth (`frame_depth`, group 2).
+        let comp_module = b.module("fog composite", &format!("{COMMON}{COMPOSITE}"));
+        let comp_pl = b.layout("fog composite", &[&composite_layout]);
         // `colour * T + light`: the march's light as it is, the view's
         // colour times its alpha (the transmittance); the view's alpha kept.
         let blend = wgpu::BlendState {
@@ -407,19 +399,22 @@ impl ScenePass for VolumetricFog {
 
     fn draw(&self, _stage: Stage, _pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {}
 
-    fn reads_depth(&self) -> Option<Stage> {
-        self.volume.as_ref().map(|_| Stage::Decals)
+    /// After the decals: the depth, and the march and its upsample outside
+    /// the view's pass.
+    fn reads(&self, r: &mut Reads) {
+        if self.volume.is_some() {
+            r.before(Stage::Effects, Read::DEPTH | Read::HOOK);
+        }
     }
 
     /// The half-resolution target and bind groups for this view (made
-    /// again only when its size or depth buffer changed), and the view's
-    /// uniform.
+    /// again only when its size changed), and the view's uniform.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let (Some(volume), Some(lit), Some((depth, depth_id))) = (self.volume.as_ref(), self.lit.as_ref(), view.depth) else {
+        let (Some(volume), Some(lit)) = (self.volume.as_ref(), self.lit.as_ref()) else {
             return;
         };
         let size = [view.size[0].div_ceil(2).max(1), view.size[1].div_ceil(2).max(1)];
-        let key = (view.size, depth_id);
+        let key = view.size;
         if self.half.as_ref().is_none_or(|h| h.key != key) {
             let target = view
                 .device
@@ -449,13 +444,12 @@ impl ScenePass for VolumetricFog {
                     self.ubuf.as_entire_binding(),
                     R::TextureView(volume),
                     R::Sampler(&self.sampler),
-                    R::TextureView(depth),
                     R::TextureView(&lit[0]),
                     R::TextureView(&lit[1]),
                 ],
             );
             let composite =
-                bind(&self.composite_layout, &[self.ubuf.as_entire_binding(), R::TextureView(&target), R::TextureView(depth)]);
+                bind(&self.composite_layout, &[self.ubuf.as_entire_binding(), R::TextureView(&target)]);
             self.half = Some(Half { key, view: target, march, composite });
         }
         view.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&self.uniform(view, size)));
@@ -472,7 +466,7 @@ impl ScenePass for VolumetricFog {
         }
     }
 
-    fn resolve(&self, enc: &mut wgpu::CommandEncoder, view: &View<'_>, colour: &wgpu::TextureView) {
+    fn hook(&self, _stage: Stage, enc: &mut wgpu::CommandEncoder, view: &View<'_>, colour: &wgpu::TextureView) {
         let Some(h) = self.half.as_ref() else { return };
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -503,7 +497,10 @@ impl ScenePass for VolumetricFog {
             ..Default::default()
         });
         pass.set_pipeline(if view.hd { &self.composite_hd } else { &self.composite_classic });
-        pass.set_bind_group(0, &h.composite, &[]);
+        for (i, g) in view.groups.iter().enumerate() {
+            pass.set_bind_group(i as u32, *g, &[]);
+        }
+        pass.set_bind_group(3, &h.composite, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -536,9 +533,8 @@ const MARCH: &str = r#"
 @group(3) @binding(0) var<uniform> fv: F;
 @group(3) @binding(1) var density: texture_3d<f32>;
 @group(3) @binding(2) var density_samp: sampler;
-@group(3) @binding(3) var depth_tex: texture_depth_2d;
-@group(3) @binding(4) var lit_light: texture_3d<f32>;
-@group(3) @binding(5) var lit_dir: texture_3d<f32>;
+@group(3) @binding(3) var lit_light: texture_3d<f32>;
+@group(3) @binding(4) var lit_dir: texture_3d<f32>;
 // Henyey-Greenstein, 1 for an isotropic medium (fog_field::phase_hg).
 fn phase_hg(c: f32, g: f32) -> f32 {
     let g2 = g * g;
@@ -566,7 +562,7 @@ fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
 fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
     let full = vec2<i32>(fv.px.xy);
     let src = min(vec2<i32>(pos.xy) * 2, full - 1);
-    let d = textureLoad(depth_tex, src, 0);
+    let d = textureLoad(frame_depth, src, 0);
     let pf = vec2<f32>(src) + 0.5;
     let ndc = vec2<f32>(pf.x / fv.px.x * 2.0 - 1.0, 1.0 - pf.y / fv.px.y * 2.0);
     let dir = fv.fwd.xyz + fv.rx.xyz * ndc.x + fv.uy.xyz * ndc.y;
@@ -693,13 +689,12 @@ fn fog_bake(pos: vec4<f32>, z: u32, hd: bool) -> BakeOut {{
 /// The upsample: the march's four nearest pixels, weighted by distance and
 /// by depth, blended `colour * T + light` by the pipeline.
 const COMPOSITE: &str = r#"
-@group(0) @binding(0) var<uniform> fv: F;
-@group(0) @binding(1) var fog_tex: texture_2d<f32>;
-@group(0) @binding(2) var depth_tex: texture_depth_2d;
+@group(3) @binding(0) var<uniform> fv: F;
+@group(3) @binding(1) var fog_tex: texture_2d<f32>;
 @fragment fn composite_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let full = vec2<i32>(fv.px.xy);
-    let half = vec2<i32>(fv.px.zw);
-    let z = fog_view_depth(textureLoad(depth_tex, vec2<i32>(pos.xy), 0));
+    let half_px = vec2<i32>(fv.px.zw);
+    let z = fog_view_depth(textureLoad(frame_depth, vec2<i32>(pos.xy), 0));
     let c = pos.xy * 0.5 - 0.5;
     let base = vec2<i32>(floor(c));
     let f = c - floor(c);
@@ -709,8 +704,8 @@ const COMPOSITE: &str = r#"
     var nearest_dz = 1e30;
     for (var j = 0; j < 2; j++) {
         for (var i = 0; i < 2; i++) {
-            let h = clamp(base + vec2<i32>(i, j), vec2<i32>(0), half - 1);
-            let zn = fog_view_depth(textureLoad(depth_tex, min(h * 2, full - 1), 0));
+            let h = clamp(base + vec2<i32>(i, j), vec2<i32>(0), half_px - 1);
+            let zn = fog_view_depth(textureLoad(frame_depth, min(h * 2, full - 1), 0));
             let dz = abs(zn - z);
             let wx = select(1.0 - f.x, f.x, i == 1);
             let wy = select(1.0 - f.y, f.y, j == 1);

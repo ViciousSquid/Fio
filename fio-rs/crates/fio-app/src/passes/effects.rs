@@ -23,7 +23,7 @@
 use fio_app::effects::{DecalInstance, FireInstance};
 use fio_sim::effect_render::{EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS};
 
-use super::{Build, Copies, ScenePass, Stage, Sync, View};
+use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
 
 /// A GPU buffer grown to fit, uploaded when its version moves.
 struct Rows {
@@ -105,9 +105,9 @@ pub struct Effects {
     decals: Rows,
     time: f32,
     animating: bool,
-    /// The group 3 bind group for the view's copies: `(copies id, hd,
-    /// particle buffer generation)` it was made for.
-    fx_bind: Option<((u64, bool, u64), wgpu::BindGroup)>,
+    /// The group 3 bind group, and the particle buffer generation it was
+    /// made for.
+    fx_bind: Option<(u64, wgpu::BindGroup)>,
     particle_gen: u64,
     /// A version that moves with anything drawn.
     version: u64,
@@ -218,8 +218,6 @@ impl Effects {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                tex(4, wgpu::TextureSampleType::Depth, wgpu::TextureViewDimension::D2),
-                tex(5, float, wgpu::TextureViewDimension::D2),
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
                     visibility: wgpu::ShaderStages::VERTEX,
@@ -482,17 +480,25 @@ impl ScenePass for Effects {
         h.finish()
     }
 
-    fn copies(&self) -> Copies {
-        Copies {
-            depth: self.explosions.count > 0 || self.particles.count > 0 || self.decals.count > 0,
-            colour: self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze),
+    /// The opaque depth for the decals, the fireballs' and the particles'
+    /// soft edges (taken before the decals, as Python's
+    /// `_capture_scene_depth`); the frame before the heat haze.
+    fn reads(&self, r: &mut Reads) {
+        if self.explosions.count > 0 || self.particles.count > 0 || self.decals.count > 0 {
+            r.before(Stage::Decals, Read::DEPTH);
+        }
+        if self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze) {
+            r.before(Stage::Haze, Read::COLOUR);
         }
     }
 
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let (Some(depth), Some(colour)) = (view.depth_copy, view.colour_copy) else {
+        // Only what reads the frame uses the uniform and group 3.
+        let mut r = Reads::default();
+        self.reads(&mut r);
+        if r == Reads::default() {
             return;
-        };
+        }
         // The uniform: the clock, the projection's scale and planes, the
         // view's size, the particle presets.
         let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
@@ -505,7 +511,7 @@ impl ScenePass for Effects {
         }
         debug_assert_eq!(u.len(), FX_FLOATS);
         self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
-        let key = (view.copies_id, view.hd, self.particle_gen);
+        let key = self.particle_gen;
         if matches!(&self.fx_bind, Some((k, _)) if *k == key) {
             return;
         }
@@ -517,8 +523,6 @@ impl ScenePass for Effects {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.sheet) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.scorch) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(depth) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(colour) },
                 wgpu::BindGroupEntry { binding: 6, resource: self.particles.buf.as_entire_binding() },
             ],
         });
@@ -531,7 +535,7 @@ impl ScenePass for Effects {
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let p = self.pipes(view.hd);
-        let fx = self.fx_bind.as_ref().filter(|(k, _)| k.0 == view.copies_id && k.1 == view.hd).map(|(_, b)| b);
+        let fx = self.fx_bind.as_ref().filter(|(k, _)| *k == self.particle_gen).map(|(_, b)| b);
         match stage {
             Stage::Decals => {
                 if let (Some(fx), true) = (fx, self.decals.count > 0) {
@@ -593,8 +597,6 @@ struct FX { a: vec4<f32>, b: vec4<f32>, presets: array<vec4<f32>, 36> };
 @group(3) @binding(1) var sheet: texture_2d<f32>;
 @group(3) @binding(2) var scorch: texture_2d<f32>;
 @group(3) @binding(3) var fxsamp: sampler;
-@group(3) @binding(4) var scene_depth: texture_depth_2d;
-@group(3) @binding(5) var scene_colour: texture_2d<f32>;
 struct PRow { pos_seed: vec4<f32>, emit: vec4<f32>, extent: vec4<f32>, tint: vec4<f32>, light: vec4<f32> };
 @group(3) @binding(6) var<storage, read> prows: array<PRow>;
 
@@ -615,9 +617,9 @@ fn linear_depth(d: f32) -> f32 {
     return n * f / (f + d * (n - f));
 }
 fn scene_depth_at(p: vec4<f32>) -> f32 {
-    let dims = vec2<i32>(textureDimensions(scene_depth));
+    let dims = vec2<i32>(textureDimensions(frame_depth));
     let q = clamp(vec2<i32>(p.xy), vec2<i32>(0), dims - vec2<i32>(1));
-    return textureLoad(scene_depth, q, 0);
+    return textureLoad(frame_depth, q, 0);
 }
 fn fog_mix(c: vec3<f32>, wp: vec3<f32>) -> vec3<f32> { return mix(c, u.fog_col.rgb, fog_amount(wp)); }
 // hdr.fioSceneToDisplay on the HDR frame's linear light: the display
@@ -742,7 +744,7 @@ fn behind(p: vec4<f32>, bend_gl: vec2<f32>) -> vec3<f32> {
     var bend = bend_gl;
     bend.x *= fx.b.w / fx.b.z;
     let uv = p.xy / fx.b.zw;
-    return textureSampleLevel(scene_colour, fxsamp, clamp(uv + vec2<f32>(bend.x, -bend.y), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+    return textureSampleLevel(frame_colour, frame_samp, clamp(uv + vec2<f32>(bend.x, -bend.y), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
 }
 fn explosion_haze(i: HazeO, hd: bool) -> vec4<f32> {
     let r2 = dot(i.at, i.at);
@@ -1066,7 +1068,7 @@ struct FireO {
     @location(2) wp: vec3<f32>,
 };
 @group(3) @binding(0) var frames: texture_2d_array<f32>;
-@group(3) @binding(1) var frame_samp: sampler;
+@group(3) @binding(1) var anim_samp: sampler;
 @vertex fn fire_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                    @location(2) frame: u32) -> FireO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
@@ -1079,7 +1081,7 @@ struct FireO {
     return o;
 }
 fn fire_texel(i: FireO) -> vec4<f32> {
-    let t = textureSample(frames, frame_samp, i.uv, i.frame);
+    let t = textureSample(frames, anim_samp, i.uv, i.frame);
     if (t.a < 0.1) { discard; }
     return t;
 }
