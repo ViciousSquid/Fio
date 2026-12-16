@@ -3,8 +3,8 @@
 //! change goes through `fio_editor::Editor`, so undo/redo, selection and the
 //! saved map follow the Python editor's rules (`fio-editor` tests).
 
-use crate::qt::ShowDialog;
 use crate::gfx::{View2DUniform, ViewJob};
+use crate::qt::ShowDialog;
 use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
 use fio_app::settings::{Settings, ViewLayout};
@@ -25,8 +25,12 @@ mod toolbar;
 
 pub(crate) enum Dialog {
     None,
-    Open { filter: String },
-    SaveAs { path: String },
+    Open {
+        filter: String,
+    },
+    SaveAs {
+        path: String,
+    },
     /// View > Reset Layout's question.
     ResetLayout,
     /// "You have unsaved changes." before New, Open or Exit.
@@ -37,7 +41,11 @@ pub(crate) enum Dialog {
     About,
     /// The console's `delete all <type>` (`_confirm_bulk_delete`): what
     /// would go, the type as typed, and the question.
-    DeleteAll { objects: Vec<fio_world::ObjectRef>, type_name: String, question: String },
+    DeleteAll {
+        objects: Vec<fio_world::ObjectRef>,
+        type_name: String,
+        question: String,
+    },
 }
 pub(crate) struct UiState {
     pub tool: Tool,
@@ -176,8 +184,17 @@ impl UiState {
 
     /// Ask the console's "Delete all" question (the answer runs
     /// `App::delete_all_answered`).
-    pub fn ask_delete_all(&mut self, objects: Vec<fio_world::ObjectRef>, type_name: String, question: String) {
-        self.dialog = Dialog::DeleteAll { objects, type_name, question };
+    pub fn ask_delete_all(
+        &mut self,
+        objects: Vec<fio_world::ObjectRef>,
+        type_name: String,
+        question: String,
+    ) {
+        self.dialog = Dialog::DeleteAll {
+            objects,
+            type_name,
+            question,
+        };
     }
 }
 
@@ -295,7 +312,9 @@ impl App {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
         self.shortcuts(ui);
         let screen = ui.ctx().content_rect();
-        ui.ctx().layer_painter(egui::LayerId::background()).rect_filled(screen, 0.0, crate::qt::p().backdrop);
+        ui.ctx()
+            .layer_painter(egui::LayerId::background())
+            .rect_filled(screen, 0.0, crate::qt::p().backdrop);
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
         // Qt's order: the status bar spans the window; the tool strip runs
@@ -335,7 +354,11 @@ impl App {
         // apart are ignored.
         if k(Modifiers::NONE, Key::F11) {
             let now = std::time::Instant::now();
-            if self.ui.renderer_cycled.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+            if self
+                .ui
+                .renderer_cycled
+                .is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5)
+            {
                 self.ui.renderer_cycled = Some(now);
                 let next = self.renderer.next();
                 self.choose_renderer(next);
@@ -360,8 +383,14 @@ impl App {
         }
         if k(Modifiers::NONE, Key::P) {
             // The Properties dock's toggle action (shortcut P).
-            let on = self.ui.docks.get(fio_app::docks::DockId::Properties).is_some_and(|d| d.visible);
-            self.ui.docks.set_visible(fio_app::docks::DockId::Properties, !on);
+            let on = self
+                .ui
+                .docks
+                .get(fio_app::docks::DockId::Properties)
+                .is_some_and(|d| d.visible);
+            self.ui
+                .docks
+                .set_visible(fio_app::docks::DockId::Properties, !on);
         }
 
         // F: the Asset Browser's FACE button; Esc leaves Face Mode.
@@ -373,6 +402,19 @@ impl App {
             self.toggle_face_mode(false);
         }
 
+        // Shift+R: the free-rotate tool on / off; Esc aborts its drag, or
+        // leaves it.
+        if k(Modifiers::SHIFT, Key::R) {
+            let on = !self.ed.rotate_mode;
+            self.edit(Command::SetRotateMode(on));
+        }
+        if self.ed.rotate_mode && k(Modifiers::NONE, Key::Escape) {
+            if self.ed.rotating().is_some_and(|r| r.dragging) {
+                self.edit(Command::CancelRotate);
+            } else {
+                self.edit(Command::SetRotateMode(false));
+            }
+        }
         if k(Modifiers::NONE, Key::OpenBracket) {
             self.edit(Command::GridHalve);
         }
@@ -472,7 +514,14 @@ impl App {
         self.ui.view_filters_written = f.level_version;
         let (groups, cordon) = if f.used() {
             let w = &self.ed.world;
-            let live: std::collections::HashSet<&str> = w.brushes.ids.iter().chain(w.things.ids.iter()).map(|i| &**i).filter(|i| !i.is_empty()).collect();
+            let live: std::collections::HashSet<&str> = w
+                .brushes
+                .ids
+                .iter()
+                .chain(w.things.ids.iter())
+                .map(|i| &**i)
+                .filter(|i| !i.is_empty())
+                .collect();
             let (g, c) = f.to_level_data(Some(&live));
             (Some(g), Some(c))
         } else {
@@ -485,7 +534,9 @@ impl App {
     /// The map's visgroups and cordon (`load_level_data`).
     pub(crate) fn load_view_filters(&mut self) {
         let w = &self.ed.world;
-        self.ui.view_filters.load_level_data(w.level_value("visgroups"), w.level_value("cordon"));
+        self.ui
+            .view_filters
+            .load_level_data(w.level_value("visgroups"), w.level_value("cordon"));
         self.ui.view_filters_written = self.ui.view_filters.level_version;
     }
 
@@ -524,7 +575,8 @@ impl App {
             let spin = |ui: &mut egui::Ui, label: &str, v: i64, tip: &str| {
                 ui.label(label);
                 let mut v = v;
-                ui.add_enabled(false, egui::DragValue::new(&mut v)).on_disabled_hover_text(format!("{tip}\n\n{not_yet}"));
+                ui.add_enabled(false, egui::DragValue::new(&mut v))
+                    .on_disabled_hover_text(format!("{tip}\n\n{not_yet}"));
                 ui.add_space(8.0);
             };
             spin(ui, "Grid Size:", 1024, "The 2D views' world size");
@@ -532,7 +584,9 @@ impl App {
             let combo = |ui: &mut egui::Ui, label: &str, id: &str, text: &str| {
                 ui.label(label);
                 ui.add_enabled_ui(false, |ui| {
-                    egui::ComboBox::from_id_salt(id).selected_text(text).show_ui(ui, |_| {});
+                    egui::ComboBox::from_id_salt(id)
+                        .selected_text(text)
+                        .show_ui(ui, |_| {});
                 })
                 .response
                 .on_disabled_hover_text(not_yet);
@@ -558,8 +612,15 @@ impl App {
                         (&mut distance, "Distance fog", "bar-fog-distance"),
                         (&mut volumetric, "Volumetric fog", "bar-fog-volumetric"),
                     ] {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(190.0, 28.0), egui::Sense::hover());
-                        crate::qt::check(ui, r, egui::Id::NULL.with(egui::IdSalt::new(id)), on, label);
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(190.0, 28.0), egui::Sense::hover());
+                        crate::qt::check(
+                            ui,
+                            r,
+                            egui::Id::NULL.with(egui::IdSalt::new(id)),
+                            on,
+                            label,
+                        );
                     }
                 })
                 .response
@@ -570,7 +631,8 @@ impl App {
             }
             if volumetric != self.ui.view_distance.volumetric {
                 self.cmd_fog_volumetric(if volumetric { "on" } else { "off" });
-                self.ui.status = format!("Volumetric fog: {}", if volumetric { "ON" } else { "OFF" });
+                self.ui.status =
+                    format!("Volumetric fog: {}", if volumetric { "ON" } else { "OFF" });
             }
             ui.add_space(8.0);
             // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
@@ -652,16 +714,35 @@ impl App {
         let inner = strip.shrink2(vec2(6.0, 5.0));
         let w = (inner.width() - 12.0) / 3.0;
         for (t, label) in TAB_LABELS.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(inner.min.x + (w + 6.0) * t as f32, inner.min.y), vec2(w, inner.height()));
+            let r = Rect::from_min_size(
+                pos2(inner.min.x + (w + 6.0) * t as f32, inner.min.y),
+                vec2(w, inner.height()),
+            );
             let resp = ui.interact(r, ui.scope_id().with(("tab2d", t)), Sense::click());
             if resp.clicked() {
                 self.ui.tab = t;
             }
             let sel = t == self.ui.tab;
-            let fill = if sel { look.accent } else if resp.hovered() { look.field_hover } else { look.field };
+            let fill = if sel {
+                look.accent
+            } else if resp.hovered() {
+                look.field_hover
+            } else {
+                look.field
+            };
             painter.rect_filled(r, 0.0, fill);
-            let f = if sel { crate::qt::bold(ui) } else { crate::qt::font(ui) };
-            painter.text(r.center(), egui::Align2::CENTER_CENTER, *label, f, if sel { Color32::WHITE } else { look.dim });
+            let f = if sel {
+                crate::qt::bold(ui)
+            } else {
+                crate::qt::font(ui)
+            };
+            painter.text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                *label,
+                f,
+                if sel { Color32::WHITE } else { look.dim },
+            );
         }
     }
 
@@ -723,14 +804,24 @@ impl App {
             } else {
                 "3D"
             };
-            crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), label, egui::FontId::proportional(13.0));
+            crate::qt::view_label(
+                &painter,
+                rect.min + vec2(8.0, 6.0),
+                label,
+                egui::FontId::proportional(13.0),
+            );
             self.play_hud.edit_fps(&painter, rect);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
             // under everything else drawn over it.
             if let Some(tint) = self.underwater {
-                underwater_overlay(&painter, rect, tint, self.underwater_clock.elapsed().as_secs_f64());
+                underwater_overlay(
+                    &painter,
+                    rect,
+                    tint,
+                    self.underwater_clock.elapsed().as_secs_f64(),
+                );
             }
             // The HUD (`crate::hud`), with the use prompt (`[E] Open`, a
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
@@ -739,7 +830,8 @@ impl App {
             if let Some(cam) = self.play_cam {
                 let p = cam.pos;
                 let player = [p[0] as f64, p[1] as f64, p[2] as f64];
-                self.play_hud.draw(&painter, rect, &self.root, &cam, player, &mut self.key_hud);
+                self.play_hud
+                    .draw(&painter, rect, &self.root, &cam, player, &mut self.key_hud);
                 if self.play_hud.animating() {
                     ui.ctx().request_repaint();
                 }
@@ -847,14 +939,20 @@ impl App {
             );
             crate::qt::paint_view(&painter, tex, rect);
             let u = self.view2d_uniform(kind, &v, ppp);
-            self.ui.jobs.push(ViewJob::D2 { slot: 1 + idx, pool: idx, u });
+            self.ui.jobs.push(ViewJob::D2 {
+                slot: 1 + idx,
+                pool: idx,
+                u,
+            });
         }
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
         type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
         // The selected models' collision while the Properties' Show is on.
-        crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| v.to_screen(c, w));
+        crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
+            v.to_screen(c, w)
+        });
         match self.ed.gesture() {
             Some(Gesture2D::Draw {
                 view,
@@ -891,7 +989,62 @@ impl App {
         if label.0 != grid || label.1.is_empty() {
             *label = (grid, format!("{}   grid {}", kind.label(), grid));
         }
-        crate::qt::view_label(&painter, rect.min + vec2(8.0, 6.0), &label.1, egui::FontId::proportional(13.0));
+        crate::qt::view_label(
+            &painter,
+            rect.min + vec2(8.0, 6.0),
+            &label.1,
+            egui::FontId::proportional(13.0),
+        );
+        // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
+        // angle turned so far.
+        if self.ed.rotate_mode {
+            let mode = if self.ed.grid.snap {
+                format!(
+                    "{}° steps, grid {} - [ ] to change",
+                    self.ed.rotate_snap_deg(),
+                    grid
+                )
+            } else {
+                "free".to_string()
+            };
+            painter.text(
+                rect.min + vec2(10.0, 30.0),
+                egui::Align2::LEFT_TOP,
+                format!("ROTATE MODE ({mode}) — drag to spin the selection  (Esc to exit)"),
+                egui::FontId::proportional(13.0),
+                Color32::from_rgb(255, 200, 0),
+            );
+            if let Some(r) = self.ed.rotating().filter(|r| r.view == kind) {
+                let c = to_s(r.pivot);
+                let dash = egui::Shape::dashed_line(
+                    &(0..=48)
+                        .map(|i| {
+                            c + 26.0
+                                * vec2(
+                                    (i as f32 / 48.0 * std::f32::consts::TAU).cos(),
+                                    (i as f32 / 48.0 * std::f32::consts::TAU).sin(),
+                                )
+                        })
+                        .collect::<Vec<_>>(),
+                    Stroke::new(1.0, Color32::from_rgb(255, 210, 0)),
+                    4.0,
+                    3.0,
+                );
+                painter.extend(dash);
+                let white = Stroke::new(1.0, Color32::WHITE);
+                painter.line_segment([c - vec2(6.0, 0.0), c + vec2(6.0, 0.0)], white);
+                painter.line_segment([c - vec2(0.0, 6.0), c + vec2(0.0, 6.0)], white);
+                if r.dragging {
+                    painter.text(
+                        c + vec2(30.0, 4.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        format!("{:+.0}°", r.applied),
+                        egui::FontId::proportional(13.0),
+                        Color32::from_rgb(60, 220, 90),
+                    );
+                }
+            }
+        }
 
         // Input.
         let (ptr, pressed, released, down, m, scroll, sec_pressed) = ui.input(|i| {
@@ -936,7 +1089,13 @@ impl App {
         if pressed && hovered && self.ui.pressing.is_none() {
             if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(ptr) {
                 let (tool, at) = (self.ui.tool, to_w(p));
-                self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
+                self.edit(Command::Press2d {
+                    view: kind,
+                    tool,
+                    at,
+                    mods,
+                    zoom,
+                });
                 self.ui.pressing = Some(idx);
             }
         }
@@ -980,14 +1139,32 @@ impl App {
                     ("State Store", Some("LogicState")),
                 ],
             ),
-            ("Nodes", &[("_Camera", Some("LogicCamera")), ("PathNode", Some("PathNode"))]),
-            ("Portal", &[("Portal (single)", Some("Portal")), ("Portal Pair (linked)", None)]),
+            (
+                "Nodes",
+                &[
+                    ("_Camera", Some("LogicCamera")),
+                    ("PathNode", Some("PathNode")),
+                ],
+            ),
+            (
+                "Portal",
+                &[
+                    ("Portal (single)", Some("Portal")),
+                    ("Portal Pair (linked)", None),
+                ],
+            ),
         ];
         let mut place: Option<&'static str> = None;
         let mut convert: Option<Command> = None;
         let targets = &self.ui.menu_targets;
-        let item = |ui: &mut egui::Ui, label: &str, class: Option<&'static str>, place: &mut Option<&'static str>| {
-            if ui.add_enabled(class.is_some(), egui::Button::new(label)).clicked() {
+        let item = |ui: &mut egui::Ui,
+                    label: &str,
+                    class: Option<&'static str>,
+                    place: &mut Option<&'static str>| {
+            if ui
+                .add_enabled(class.is_some(), egui::Button::new(label))
+                .clicked()
+            {
                 *place = class;
                 ui.close();
             }
@@ -1081,7 +1258,11 @@ impl App {
             self.edit(c);
         }
         if let Some(class) = place {
-            self.edit(Command::PlaceEntity { class: class.into(), view: kind, at });
+            self.edit(Command::PlaceEntity {
+                class: class.into(),
+                view: kind,
+                at,
+            });
         }
     }
 
@@ -1137,13 +1318,17 @@ impl App {
                         ui.label("Do you want to save your changes?");
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Save").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            if ui.button("Save").clicked()
+                                || ui.input(|i| i.key_pressed(Key::Enter))
+                            {
                                 choice = Some(0);
                             }
                             if ui.button("Discard").clicked() {
                                 choice = Some(1);
                             }
-                            if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            if ui.button("Cancel").clicked()
+                                || ui.input(|i| i.key_pressed(Key::Escape))
+                            {
                                 choice = Some(2);
                             }
                         });
@@ -1177,18 +1362,21 @@ impl App {
                     .default_size([420.0, 480.0])
                     .show_dialog(ctx, |ui| {
                         egui::ScrollArea::vertical().show(ui, |ui| {
-                            egui::Grid::new("keys").striped(true).num_columns(2).show(ui, |ui| {
-                                for (label, key, _) in menus::bound() {
-                                    ui.monospace(key);
-                                    ui.label(label);
-                                    ui.end_row();
-                                }
-                                for (key, what) in menus::OTHER_KEYS {
-                                    ui.monospace(*key);
-                                    ui.label(*what);
-                                    ui.end_row();
-                                }
-                            });
+                            egui::Grid::new("keys")
+                                .striped(true)
+                                .num_columns(2)
+                                .show(ui, |ui| {
+                                    for (label, key, _) in menus::bound() {
+                                        ui.monospace(key);
+                                        ui.label(label);
+                                        ui.end_row();
+                                    }
+                                    for (key, what) in menus::OTHER_KEYS {
+                                        ui.monospace(*key);
+                                        ui.label(*what);
+                                        ui.end_row();
+                                    }
+                                });
                         });
                     });
                 close = !open_;
@@ -1204,10 +1392,21 @@ impl App {
                     .show_dialog(ctx, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading("Fio");
-                            ui.label(egui::RichText::new("Real-time world machine").strong().color(Color32::from_gray(0xcc)));
+                            ui.label(
+                                egui::RichText::new("Real-time world machine")
+                                    .strong()
+                                    .color(Color32::from_gray(0xcc)),
+                            );
                             ui.label(&version);
-                            ui.hyperlink_to("https://github.com/ViciousSquid/Fio", "https://github.com/ViciousSquid/Fio");
-                            ui.hyperlink_to(egui::RichText::new("view the wiki").color(Color32::from_rgb(0xA7, 0xB4, 0x54)), "https://github.com/ViciousSquid/Fio/wiki");
+                            ui.hyperlink_to(
+                                "https://github.com/ViciousSquid/Fio",
+                                "https://github.com/ViciousSquid/Fio",
+                            );
+                            ui.hyperlink_to(
+                                egui::RichText::new("view the wiki")
+                                    .color(Color32::from_rgb(0xA7, 0xB4, 0x54)),
+                                "https://github.com/ViciousSquid/Fio/wiki",
+                            );
                             ui.add_space(6.0);
                             if ui.button("OK").clicked() {
                                 close = true;
@@ -1267,7 +1466,10 @@ impl App {
                         });
                     });
                 if let Some(yes) = answer {
-                    if let Dialog::DeleteAll { objects, type_name, .. } = std::mem::replace(&mut self.ui.dialog, Dialog::None) {
+                    if let Dialog::DeleteAll {
+                        objects, type_name, ..
+                    } = std::mem::replace(&mut self.ui.dialog, Dialog::None)
+                    {
                         self.delete_all_answered(objects, &type_name, yes);
                     }
                 }
@@ -1313,7 +1515,10 @@ fn type_labels_2d(
         if hull.len() < 3 {
             continue;
         }
-        let outline: Vec<[f64; 2]> = hull.iter().map(|p| v.to_screen(c, [p[0] as f64, p[1] as f64])).collect();
+        let outline: Vec<[f64; 2]> = hull
+            .iter()
+            .map(|p| v.to_screen(c, [p[0] as f64, p[1] as f64]))
+            .collect();
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for p in &outline {
             for k in 0..2 {
@@ -1321,7 +1526,10 @@ fn type_labels_2d(
                 hi[k] = hi[k].max(p[k]);
             }
         }
-        let bounds = Rect::from_min_max(pos2(lo[0] as f32, lo[1] as f32), pos2(hi[0] as f32, hi[1] as f32));
+        let bounds = Rect::from_min_max(
+            pos2(lo[0] as f32, lo[1] as f32),
+            pos2(hi[0] as f32, hi[1] as f32),
+        );
         if !bounds.intersects(rect) || bounds.width() < 12.0 && bounds.height() < 12.0 {
             continue;
         }
@@ -1330,7 +1538,9 @@ fn type_labels_2d(
             let g = painter.layout_no_wrap(l.text.to_string(), font(points), text_colour);
             (g.size().x as f64, g.size().y as f64)
         };
-        let Some(fit) = fit_label(&outline, motion.is_some(), measure) else { continue };
+        let Some(fit) = fit_label(&outline, motion.is_some(), measure) else {
+            continue;
+        };
         let galley = painter.layout_no_wrap(l.text.to_string(), font(fit.points), text_colour);
         let (w, h) = (galley.size().x, galley.size().y);
         let a = fit.angle.to_radians() as f32;
@@ -1338,17 +1548,26 @@ fn type_labels_2d(
         let (cs, sn) = (a.cos(), a.sin());
         // The galley turns about its top-left: put its centre on tc.
         let half = vec2(w / 2.0, h / 2.0);
-        let corner = pos2(tc[0] as f32, tc[1] as f32) - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
+        let corner = pos2(tc[0] as f32, tc[1] as f32)
+            - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
         painter.add(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a));
         if let (true, Some(deg)) = (fit.arrow, motion) {
             let ac = fit.arrow_centre();
             let o = pos2(ac[0] as f32, ac[1] as f32);
             let r = (deg as f32).to_radians();
-            let turn = |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
+            let turn =
+                |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
             let s = MOTION_ARROW as f32;
-            painter.line_segment([turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)], Stroke::new(1.5, arrow_colour));
+            painter.line_segment(
+                [turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)],
+                Stroke::new(1.5, arrow_colour),
+            );
             painter.add(egui::Shape::convex_polygon(
-                vec![turn(s / 2.0, 0.0), turn(s / 2.0 - 4.0, -3.0), turn(s / 2.0 - 4.0, 3.0)],
+                vec![
+                    turn(s / 2.0, 0.0),
+                    turn(s / 2.0 - 4.0, -3.0),
+                    turn(s / 2.0 - 4.0, 3.0),
+                ],
                 arrow_colour,
                 Stroke::NONE,
             ));
@@ -1366,8 +1585,24 @@ fn underwater_overlay(painter: &egui::Painter, rect: egui::Rect, tint: [f64; 3],
     };
     let stops = [
         (0.0, c(r, g, b, (95.0 + wobble) as i32)),
-        (0.55, c((r as f64 * 0.6) as i32, (g as f64 * 0.7) as i32, (b as f64 * 0.75) as i32, 130)),
-        (1.0, c((r as f64 * 0.3) as i32, (g as f64 * 0.4) as i32, (b as f64 * 0.5) as i32, 165)),
+        (
+            0.55,
+            c(
+                (r as f64 * 0.6) as i32,
+                (g as f64 * 0.7) as i32,
+                (b as f64 * 0.75) as i32,
+                130,
+            ),
+        ),
+        (
+            1.0,
+            c(
+                (r as f64 * 0.3) as i32,
+                (g as f64 * 0.4) as i32,
+                (b as f64 * 0.5) as i32,
+                165,
+            ),
+        ),
     ];
     let mut mesh = egui::Mesh::default();
     for (k, (at, colour)) in stops.iter().enumerate() {

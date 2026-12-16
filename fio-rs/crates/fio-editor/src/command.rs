@@ -32,35 +32,83 @@ pub enum Command {
     /// Drop selected objects that no longer exist.
     PruneSelection,
     /// A 2D view's left button went down.
-    Press2d { view: ViewKind, tool: Tool, at: [f64; 2], mods: Mods, zoom: f64 },
+    Press2d {
+        view: ViewKind,
+        tool: Tool,
+        at: [f64; 2],
+        mods: Mods,
+        zoom: f64,
+    },
     /// The pointer moved with the button held.
-    Move2d { at: [f64; 2] },
+    Move2d {
+        at: [f64; 2],
+    },
     /// The button came up: ends a drag, draw or marquee.
-    Release2d { mods: Mods, zoom: f64 },
+    Release2d {
+        mods: Mods,
+        zoom: f64,
+    },
+    /// Shift+R: the free-rotate tool on or off (`set_rotate_mode`); off,
+    /// or Esc mid-drag ([`Command::CancelRotate`]), aborts a drag.
+    SetRotateMode(bool),
+    /// Esc during a rotate drag (`cancel_rotate`).
+    CancelRotate,
     /// A click in the 3D view: select what the ray hits first.
-    Click3d { origin: DVec3, dir: DVec3 },
-    Nudge { view: ViewKind, arrow: Arrow, shift: bool },
+    Click3d {
+        origin: DVec3,
+        dir: DVec3,
+    },
+    Nudge {
+        view: ViewKind,
+        arrow: Arrow,
+        shift: bool,
+    },
     Delete,
     Hide,
     UnhideAll,
     /// Shift+Space, offset along the view the pointer is over.
-    Clone { view: Option<ViewKind> },
+    Clone {
+        view: Option<ViewKind>,
+    },
     Copy,
     Paste,
     Undo,
     Redo,
     /// The 2D views' context menu: place an entity of `class` at `at`.
-    PlaceEntity { class: String, view: ViewKind, at: [f64; 2] },
+    PlaceEntity {
+        class: String,
+        view: ViewKind,
+        at: [f64; 2],
+    },
     /// The inspector: a brush field (`pos`, `size`, or any other).
-    SetBrushField { brush: Handle, key: String, value: Value },
-    SetThingPos { thing: Handle, pos: [f64; 3] },
-    SetThingProperty { thing: Handle, key: String, value: Value },
+    SetBrushField {
+        brush: Handle,
+        key: String,
+        value: Value,
+    },
+    SetThingPos {
+        thing: Handle,
+        pos: [f64; 3],
+    },
+    SetThingProperty {
+        thing: Handle,
+        key: String,
+        value: Value,
+    },
     /// The property editor: the brush's whole record becomes `record`, as
     /// one step named `label` (a brush made a trigger, a door, water...).
-    SetBrushRecord { brush: Handle, label: String, record: fio_json::Map },
+    SetBrushRecord {
+        brush: Handle,
+        label: String,
+        record: fio_json::Map,
+    },
     /// The property editor: an entity's properties become `props`, as one
     /// step named `label` (a monster's type with its sprite size ...).
-    SetThingProps { thing: Handle, label: String, props: fio_json::Map },
+    SetThingProps {
+        thing: Handle,
+        label: String,
+        props: fio_json::Map,
+    },
     /// The property editor's I/O tab (`IOEditorWidget`): `object`'s output
     /// connections become `connections` (`OutputConnection.to_dict()`
     /// records), as one step named `label`; `name_target` names (and gives
@@ -77,9 +125,16 @@ pub enum Command {
     MakePrimaryStart(Handle),
     /// Several commands as one undo step named `label` (one `save_state`
     /// before a panel edit that writes more than one object).
-    Together { label: String, commands: Vec<Command> },
+    Together {
+        label: String,
+        commands: Vec<Command>,
+    },
     /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
-    AreaSelect { op: AreaSelect, view: ViewKind, skip_locked: bool },
+    AreaSelect {
+        op: AreaSelect,
+        view: ViewKind,
+        skip_locked: bool,
+    },
     /// The property panel filled the shown entity's defaults.
     ShowInPanel,
     GridHalve,
@@ -87,29 +142,56 @@ pub enum Command {
     /// The console's `connect` / `disconnect`
     /// (`console_commands.cmd_connect_io` / `cmd_disconnect_io`): `object`'s
     /// I/O connections become `io` (records as saved), as one step.
-    SetConnections { object: ObjectRef, label: String, io: Vec<Value> },
+    SetConnections {
+        object: ObjectRef,
+        label: String,
+        io: Vec<Value>,
+    },
     /// The console's `delete`, `delete all <type>` and `portal_delete`
     /// (`_remove_entities`): remove these objects, as one step named `label`.
-    RemoveObjects { label: String, objects: Vec<ObjectRef> },
+    RemoveObjects {
+        label: String,
+        objects: Vec<ObjectRef>,
+    },
     /// The console's `spawn` and `portal_create`: add these entities, in
     /// order, as one step named `label`; `select` makes them the selection.
-    AddEntities { label: String, entities: Vec<NewEntity>, select: bool },
+    AddEntities {
+        label: String,
+        entities: Vec<NewEntity>,
+        select: bool,
+    },
     /// The 2D views' Convert To > Prop Physics / Prop: the Props among
     /// `things` made prop_physics (`physics`) or plain Props, as one step
     /// (`View2D.set_prop_physics`).
-    ConvertProps { things: Vec<Handle>, physics: bool },
+    ConvertProps {
+        things: Vec<Handle>,
+        physics: bool,
+    },
     /// Convert To > Prop Physics on a brush, or Convert back to brush
     /// (`physics`; `None`: whichever it is not), as one step
     /// (`View2D.set_brush_physics`).
-    SetBrushPhysics { brush: Handle, physics: Option<bool> },
+    SetBrushPhysics {
+        brush: Handle,
+        physics: Option<bool>,
+    },
     /// A model's Collision tab (`editor/collision_edit.py`): Edit puts
     /// `thing`'s collision into the scene as clip brushes made of `pieces`
     /// (model space), or selects its pieces already there; Save writes them
     /// to the model's collision file (`rel` under `root`) and takes them
     /// out; Discard takes them out. Each one undo step.
-    CollisionEdit { thing: Handle, pieces: Vec<Vec<[f64; 3]>> },
-    CollisionSave { thing: Handle, root: PathBuf, rel: String, model_name: String },
-    CollisionDiscard { thing: Handle },
+    CollisionEdit {
+        thing: Handle,
+        pieces: Vec<Vec<[f64; 3]>>,
+    },
+    CollisionSave {
+        thing: Handle,
+        root: PathBuf,
+        rel: String,
+        model_name: String,
+    },
+    CollisionDiscard {
+        thing: Handle,
+    },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -155,6 +237,8 @@ pub enum Outcome {
     Converted(Result<String, String>),
     /// A collision Edit / Save / Discard: what Python's toast says.
     Collision(crate::collision_edit::Note),
+    /// What the editor's toast says (an error when `Err`).
+    Toast(Result<String, String>),
 }
 
 fn err(e: EditorError) -> String {
@@ -178,17 +262,61 @@ impl Editor {
                 self.prune_selection();
                 Outcome::Done
             }
-            C::Press2d { view, tool, at, mods, zoom } => {
+            C::Press2d {
+                view,
+                tool,
+                at,
+                mods,
+                zoom,
+            } => {
+                if self.rotate_mode {
+                    // `begin_rotate`: the free-rotate tool takes the press.
+                    self.gesture = None;
+                    return if self.begin_rotate(*view, *at) {
+                        Outcome::Done
+                    } else {
+                        Outcome::Toast(Err("Rotate: select something first".into()))
+                    };
+                }
                 self.press_2d(*view, *tool, *at, *mods, *zoom);
                 Outcome::Done
             }
+            C::SetRotateMode(on) => {
+                self.cancel_rotate();
+                self.rotate_mode = *on;
+                Outcome::Toast(Ok(if *on {
+                    "Rotate tool ON — hold and drag in a 2D view to spin (grid snap on = 15° steps, off = free; Esc exits)".into()
+                } else {
+                    "Rotate tool OFF".into()
+                }))
+            }
+            C::CancelRotate => {
+                self.cancel_rotate();
+                Outcome::Done
+            }
             C::Move2d { at } => {
+                if self.rotating().is_some_and(|r| r.dragging) {
+                    self.update_rotate(*at);
+                    return Outcome::Done;
+                }
                 self.move_2d(*at);
                 Outcome::Done
             }
+            C::Release2d { .. } if self.rotating().is_some_and(|r| r.dragging) => {
+                // `commit_rotate`: "Rotated 90°"; a drag back to no turn
+                // leaves no step and says nothing.
+                match self.commit_rotate() {
+                    Some(a) if a.abs() >= 1e-6 => {
+                        Outcome::Changed(Some(format!("Rotated {a:.0}°")))
+                    }
+                    _ => Outcome::Changed(None),
+                }
+            }
             C::Release2d { mods, zoom } => {
                 let changed = self.release_2d(*mods, *zoom);
-                Outcome::Changed(changed.then(|| self.history.undo_label().unwrap_or("").to_string()))
+                Outcome::Changed(
+                    changed.then(|| self.history.undo_label().unwrap_or("").to_string()),
+                )
             }
             C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
             C::Nudge { view, arrow, shift } => {
@@ -209,23 +337,45 @@ impl Editor {
                 let label = self.history.redo_label().map(str::to_string);
                 Outcome::Stepped(self.redo().then(|| label.unwrap_or_default()))
             }
-            C::PlaceEntity { class, view, at } => Outcome::Placed(self.place_entity(class, *view, *at).map_err(err)),
-            C::SetBrushField { brush, key, value } => {
-                Outcome::Changed(self.set_brush_field(*brush, key, value.clone()).then(String::new))
+            C::PlaceEntity { class, view, at } => {
+                Outcome::Placed(self.place_entity(class, *view, *at).map_err(err))
             }
-            C::SetThingPos { thing, pos } => Outcome::Changed(self.set_thing_pos(*thing, *pos).then(String::new)),
-            C::SetBrushRecord { brush, label, record } => {
-                Outcome::Changed(self.set_brush_record(*brush, label, record.clone()).then(|| label.clone()))
-            }
-            C::SetThingProps { thing, label, props } => {
-                Outcome::Changed(self.set_thing_props(*thing, label, props.clone()).then(|| label.clone()))
-            }
-            C::EditConnections { object, label, connections, name_target } => Outcome::Changed(
-                self.edit_connections(*object, label, connections.clone(), name_target.clone()).then(|| label.clone()),
+            C::SetBrushField { brush, key, value } => Outcome::Changed(
+                self.set_brush_field(*brush, key, value.clone())
+                    .then(String::new),
             ),
-            C::MakePrimaryStart(h) => {
-                Outcome::Changed(self.make_primary_start(*h).then(|| "Make Primary Start".to_string()))
+            C::SetThingPos { thing, pos } => {
+                Outcome::Changed(self.set_thing_pos(*thing, *pos).then(String::new))
             }
+            C::SetBrushRecord {
+                brush,
+                label,
+                record,
+            } => Outcome::Changed(
+                self.set_brush_record(*brush, label, record.clone())
+                    .then(|| label.clone()),
+            ),
+            C::SetThingProps {
+                thing,
+                label,
+                props,
+            } => Outcome::Changed(
+                self.set_thing_props(*thing, label, props.clone())
+                    .then(|| label.clone()),
+            ),
+            C::EditConnections {
+                object,
+                label,
+                connections,
+                name_target,
+            } => Outcome::Changed(
+                self.edit_connections(*object, label, connections.clone(), name_target.clone())
+                    .then(|| label.clone()),
+            ),
+            C::MakePrimaryStart(h) => Outcome::Changed(
+                self.make_primary_start(*h)
+                    .then(|| "Make Primary Start".to_string()),
+            ),
             C::Together { label, commands } => {
                 self.begin(label);
                 let mut changed = false;
@@ -235,10 +385,15 @@ impl Editor {
                 self.commit();
                 Outcome::Changed(changed.then(|| label.clone()))
             }
-            C::SetThingProperty { thing, key, value } => {
-                Outcome::Changed(self.set_thing_property(*thing, key, value.clone()).then(String::new))
-            }
-            C::AreaSelect { op, view, skip_locked } => Outcome::Area(self.area_select(*op, *view, *skip_locked)),
+            C::SetThingProperty { thing, key, value } => Outcome::Changed(
+                self.set_thing_property(*thing, key, value.clone())
+                    .then(String::new),
+            ),
+            C::AreaSelect {
+                op,
+                view,
+                skip_locked,
+            } => Outcome::Area(self.area_select(*op, *view, *skip_locked)),
             C::ShowInPanel => {
                 self.show_in_panel();
                 Outcome::Done
@@ -251,20 +406,36 @@ impl Editor {
                 self.grid.double();
                 Outcome::Done
             }
-            C::SetConnections { object, label, io } => {
-                Outcome::Changed(self.set_connections(*object, label, io.clone()).then(|| label.clone()))
+            C::SetConnections { object, label, io } => Outcome::Changed(
+                self.set_connections(*object, label, io.clone())
+                    .then(|| label.clone()),
+            ),
+            C::RemoveObjects { label, objects } => {
+                Outcome::Count(self.remove_objects(label, objects))
             }
-            C::RemoveObjects { label, objects } => Outcome::Count(self.remove_objects(label, objects)),
-            C::AddEntities { label, entities, select } => match self.add_entities(label, entities, *select) {
+            C::AddEntities {
+                label,
+                entities,
+                select,
+            } => match self.add_entities(label, entities, *select) {
                 Ok(made) => Outcome::Made(made),
                 Err(e) => Outcome::Placed(Err(err(e))),
             },
-            C::ConvertProps { things, physics } => Outcome::Converted(self.convert_props(things, *physics)),
-            C::SetBrushPhysics { brush, physics } => Outcome::Converted(self.set_brush_physics(*brush, *physics)),
-            C::CollisionEdit { thing, pieces } => Outcome::Collision(self.collision_edit(*thing, pieces)),
-            C::CollisionSave { thing, root, rel, model_name } => {
-                Outcome::Collision(self.collision_save(*thing, root, rel, model_name))
+            C::ConvertProps { things, physics } => {
+                Outcome::Converted(self.convert_props(things, *physics))
             }
+            C::SetBrushPhysics { brush, physics } => {
+                Outcome::Converted(self.set_brush_physics(*brush, *physics))
+            }
+            C::CollisionEdit { thing, pieces } => {
+                Outcome::Collision(self.collision_edit(*thing, pieces))
+            }
+            C::CollisionSave {
+                thing,
+                root,
+                rel,
+                model_name,
+            } => Outcome::Collision(self.collision_save(*thing, root, rel, model_name)),
             C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),

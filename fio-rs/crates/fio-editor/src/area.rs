@@ -46,7 +46,7 @@ pub const NEED_ONE_BRUSH: &str = "Select exactly one brush to use as the region"
 type Box3 = ([f64; 3], [f64; 3]);
 
 impl Editor {
-    fn object_bounds(&self, o: ObjectRef) -> Option<Box3> {
+    pub(crate) fn object_bounds(&self, o: ObjectRef) -> Option<Box3> {
         match o {
             ObjectRef::Brush(h) => {
                 let r = self.world.brushes.row(h)?;
@@ -78,7 +78,12 @@ impl Editor {
     /// Tall pair's plane). Locked objects are left out when `skip_locked`
     /// (the app passes `locked_not_selectable_2d`). Returns the size of the new selection (Touching's
     /// includes the region brush; 0 = nothing found), or why it could not run.
-    pub fn area_select(&mut self, op: AreaSelect, view: ViewKind, skip_locked: bool) -> Result<usize, &'static str> {
+    pub fn area_select(
+        &mut self,
+        op: AreaSelect,
+        view: ViewKind,
+        skip_locked: bool,
+    ) -> Result<usize, &'static str> {
         let brushes: Vec<ObjectRef> = self
             .selection
             .iter()
@@ -92,8 +97,10 @@ impl Editor {
         let (a1, a2) = view.axes();
         let truthy = |m: &fio_json::Map, k: &str| m.get(k).is_some_and(Value::truthy);
         let mut hits = Vec::new();
-        let brushes = (0..self.world.brushes.len()).map(|r| ObjectRef::Brush(self.world.brushes.handle(r)));
-        let things = (0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r)));
+        let brushes =
+            (0..self.world.brushes.len()).map(|r| ObjectRef::Brush(self.world.brushes.handle(r)));
+        let things =
+            (0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r)));
         for o in brushes.chain(things) {
             if o == marker {
                 continue;
@@ -112,12 +119,20 @@ impl Editor {
             if hidden || (skip_locked && locked) {
                 continue;
             }
-            let Some((bl, bh)) = self.object_bounds(o) else { continue };
+            let Some((bl, bh)) = self.object_bounds(o) else {
+                continue;
+            };
             let hit = match op {
-                AreaSelect::Touching => (0..3).all(|i| bl[i] <= hi[i] + 1.0 && bh[i] >= lo[i] - 1.0),
+                AreaSelect::Touching => {
+                    (0..3).all(|i| bl[i] <= hi[i] + 1.0 && bh[i] >= lo[i] - 1.0)
+                }
                 AreaSelect::Inside => (0..3).all(|i| bl[i] >= lo[i] && bh[i] <= hi[i]),
-                AreaSelect::PartialTall => [a1, a2].iter().all(|&i| !(bl[i] > hi[i] || bh[i] < lo[i])),
-                AreaSelect::CompleteTall => [a1, a2].iter().all(|&i| !(bh[i] > hi[i] || bl[i] < lo[i])),
+                AreaSelect::PartialTall => {
+                    [a1, a2].iter().all(|&i| !(bl[i] > hi[i] || bh[i] < lo[i]))
+                }
+                AreaSelect::CompleteTall => {
+                    [a1, a2].iter().all(|&i| !(bh[i] > hi[i] || bl[i] < lo[i]))
+                }
             };
             if hit {
                 hits.push(o);

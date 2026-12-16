@@ -128,6 +128,10 @@ pub struct Editor {
     drag: Option<Drag>,
     /// A draw or marquee in progress (`gesture.rs`).
     pub(crate) gesture: Option<crate::gesture::Gesture2D>,
+    /// The free-rotate drag, or the pivot the last one left (`rotate.rs`).
+    pub(crate) rotate: Option<crate::rotate::RotateDrag>,
+    /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
+    pub rotate_mode: bool,
     saved_serial: u64,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
@@ -168,6 +172,8 @@ impl Editor {
             txn: None,
             drag: None,
             gesture: None,
+            rotate: None,
+            rotate_mode: false,
             saved_serial: 0,
             level_dirty: false,
             revision: 0,
@@ -208,8 +214,9 @@ impl Editor {
         now: impl FnOnce() -> String,
     ) -> Result<Self, EditorError> {
         let mut ids = fio_format::ids::OsUuids;
-        let (world, report) = fio_world::load::load_map_owned(doc, &registry, &mut cx, &mut ids, now)
-            .map_err(|e| EditorError::Load(format!("{e:?}")))?;
+        let (world, report) =
+            fio_world::load::load_map_owned(doc, &registry, &mut cx, &mut ids, now)
+                .map_err(|e| EditorError::Load(format!("{e:?}")))?;
         for w in report.warnings.iter().take(5) {
             eprintln!("map warning: {w}");
         }
@@ -328,6 +335,17 @@ impl Editor {
             depth: 1,
             ..Default::default()
         });
+    }
+
+    /// Abandon the open operation: every change it made is undone and the
+    /// selection is as it was; no step is pushed (redo kept).
+    pub fn abort(&mut self) {
+        let Some(t) = self.txn.take() else { return };
+        for c in t.changes.iter().rev() {
+            self.apply_change(c, false);
+        }
+        self.selection.clear();
+        self.restore_selection(&t.sel_before);
     }
 
     /// End an operation: the PlayerStart invariant is settled inside it
@@ -926,7 +944,11 @@ impl Editor {
     /// first is still the one that was grabbed.
     pub fn with_mates(&self, objects: &[ObjectRef]) -> Vec<ObjectRef> {
         let mut out: Vec<ObjectRef> = objects.to_vec();
-        let names: HashSet<String> = objects.iter().map(|o| self.group_of(*o)).filter(|n| !n.is_empty()).collect();
+        let names: HashSet<String> = objects
+            .iter()
+            .map(|o| self.group_of(*o))
+            .filter(|n| !n.is_empty())
+            .collect();
         if names.is_empty() {
             return out;
         }
@@ -1057,7 +1079,12 @@ impl Editor {
             Value::Int(dz * distance),
         ];
         // The unlocked selection, then its group mates (unlocked).
-        let unlocked: Vec<ObjectRef> = self.selection.iter().copied().filter(|o| !self.is_locked(*o)).collect();
+        let unlocked: Vec<ObjectRef> = self
+            .selection
+            .iter()
+            .copied()
+            .filter(|o| !self.is_locked(*o))
+            .collect();
         if unlocked.is_empty() {
             return false;
         }
@@ -1130,7 +1157,9 @@ impl Editor {
                 ObjectRef::Brush(h) => self.edit_brush(h, |r| {
                     r.insert("hidden", Value::Bool(true));
                 }),
-                ObjectRef::Thing(h) => self.edit_thing(h, |r| set_property(r, "hidden", Value::Bool(true))),
+                ObjectRef::Thing(h) => {
+                    self.edit_thing(h, |r| set_property(r, "hidden", Value::Bool(true)))
+                }
             };
             n += changed as usize;
         }
@@ -1143,7 +1172,11 @@ impl Editor {
     /// hidden brush and entity gets `hidden = false`, as one step.
     pub fn unhide_all(&mut self) -> usize {
         let brushes: Vec<Handle> = (0..self.world.brushes.len())
-            .filter(|&r| self.world.brushes.records[r].get("hidden").is_some_and(Value::truthy))
+            .filter(|&r| {
+                self.world.brushes.records[r]
+                    .get("hidden")
+                    .is_some_and(Value::truthy)
+            })
             .map(|r| self.world.brushes.handle(r))
             .collect();
         let things: Vec<Handle> = (0..self.world.things.len())
@@ -1374,7 +1407,11 @@ impl Editor {
     pub fn group_of(&self, o: ObjectRef) -> String {
         let v = match o {
             ObjectRef::Brush(h) => self.world.brushes.record(h).and_then(|r| r.get(GROUP_KEY)),
-            ObjectRef::Thing(h) => self.world.things.row(h).and_then(|r| self.world.things.props[r].get(GROUP_KEY)),
+            ObjectRef::Thing(h) => self
+                .world
+                .things
+                .row(h)
+                .and_then(|r| self.world.things.props[r].get(GROUP_KEY)),
         };
         match v {
             Some(v) if v.truthy() => fio_entities::pyval::py_str(v).trim().to_string(),
@@ -1405,8 +1442,13 @@ impl Editor {
         }
         let scene = (0..self.world.brushes.len())
             .map(|r| ObjectRef::Brush(self.world.brushes.handle(r)))
-            .chain((0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r))));
-        let mut taken: HashSet<String> = scene.map(|o| self.group_of(o)).filter(|n| !n.is_empty()).collect();
+            .chain(
+                (0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r))),
+            );
+        let mut taken: HashSet<String> = scene
+            .map(|o| self.group_of(o))
+            .filter(|n| !n.is_empty())
+            .collect();
         for (name, copied) in by_group {
             let new = if copied.len() < 2 {
                 String::new()
@@ -1818,15 +1860,26 @@ impl Editor {
     /// each `hd_*` key from the primary start, else the first other start
     /// that has it.
     pub fn hd_sky_properties(&self) -> Vec<(&'static str, Value)> {
-        let present = |v: &Value| !matches!(v, Value::Null) && !matches!(v, Value::Str(s) if s.trim().is_empty());
-        let mut order: Vec<usize> = self.primary_start().and_then(|h| self.world.things.row(h)).into_iter().collect();
+        let present = |v: &Value| {
+            !matches!(v, Value::Null) && !matches!(v, Value::Str(s) if s.trim().is_empty())
+        };
+        let mut order: Vec<usize> = self
+            .primary_start()
+            .and_then(|h| self.world.things.row(h))
+            .into_iter()
+            .collect();
         order.extend(self.other_starts());
         HD_KEYS
             .iter()
             .filter_map(|k| {
                 order
                     .iter()
-                    .find_map(|&r| self.world.things.props[r].get(k).filter(|v| present(v)).cloned())
+                    .find_map(|&r| {
+                        self.world.things.props[r]
+                            .get(k)
+                            .filter(|v| present(v))
+                            .cloned()
+                    })
                     .map(|v| (*k, v))
             })
             .collect()
@@ -1835,13 +1888,17 @@ impl Editor {
     /// `canonicalize_hd_sky_ownership(resolved)`: the HD sky on the primary
     /// start, and no `hd_*` key on any other.
     pub fn canonicalize_hd_sky(&mut self, resolved: &[(&'static str, Value)]) {
-        let Some(primary) = self.primary_start() else { return };
+        let Some(primary) = self.primary_start() else {
+            return;
+        };
         let r = self.world.things.row(primary).unwrap();
         let p = &self.world.things.props[r];
-        let touched = HD_KEYS.iter().any(|k| match resolved.iter().find(|(rk, _)| rk == k) {
-            Some((_, v)) => p.get(k) != Some(v),
-            None => p.contains_key(k),
-        });
+        let touched = HD_KEYS
+            .iter()
+            .any(|k| match resolved.iter().find(|(rk, _)| rk == k) {
+                Some((_, v)) => p.get(k) != Some(v),
+                None => p.contains_key(k),
+            });
         if touched {
             self.edit_thing(primary, |rec| {
                 if let Some(Value::Object(p)) = rec.get_mut("properties") {
@@ -1859,7 +1916,10 @@ impl Editor {
             });
         }
         for r in self.other_starts() {
-            if HD_KEYS.iter().any(|k| self.world.things.props[r].contains_key(k)) {
+            if HD_KEYS
+                .iter()
+                .any(|k| self.world.things.props[r].contains_key(k))
+            {
                 let h = self.world.things.handle(r);
                 self.edit_thing(h, |rec| {
                     if let Some(Value::Object(p)) = rec.get_mut("properties") {
@@ -1877,8 +1937,12 @@ impl Editor {
     /// it has none (`sky_cycle_panel.move_to_primary`), and the sky image
     /// and HD sky stay the map's, now on it.
     pub fn make_primary_start(&mut self, h: Handle) -> bool {
-        let Some(row) = self.world.things.row(h) else { return false };
-        if &*self.world.things.kind[row] != "playerstart" || self.world.things.props[row].get("primary") == Some(&Value::Bool(true)) {
+        let Some(row) = self.world.things.row(h) else {
+            return false;
+        };
+        if &*self.world.things.kind[row] != "playerstart"
+            || self.world.things.props[row].get("primary") == Some(&Value::Bool(true))
+        {
             return false;
         }
         let sky = self.sky_image_path();
@@ -1899,7 +1963,10 @@ impl Editor {
         if let Some(old) = old.filter(|o| *o != h) {
             let old_row = self.world.things.row(old).unwrap();
             if let Some(cycle) = sky_cycle_value(&self.world.things.props[old_row]) {
-                let raw = self.world.things.props[old_row].get(SKY_CYCLE).cloned().unwrap_or(cycle);
+                let raw = self.world.things.props[old_row]
+                    .get(SKY_CYCLE)
+                    .cloned()
+                    .unwrap_or(cycle);
                 if sky_cycle_value(&self.world.things.props[row]).is_none() {
                     self.edit_thing(h, |rec| {
                         if let Some(Value::Object(p)) = rec.get_mut("properties") {

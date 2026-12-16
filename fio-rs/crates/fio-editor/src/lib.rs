@@ -24,9 +24,12 @@ pub mod io_edit;
 pub mod pick;
 pub mod placement;
 pub mod pynum;
+pub mod rotate;
 
 pub use command::{Command, NewEntity, Outcome};
-pub use editor::{sky_cycle_value, Arrow, Clip, Editor, EditorError, HD_KEYS, PLACEABLE, SKY_CYCLE};
+pub use editor::{
+    sky_cycle_value, Arrow, Clip, Editor, EditorError, HD_KEYS, PLACEABLE, SKY_CYCLE,
+};
 pub use gesture::{Gesture2D, Mods, Pressed, Tool};
 pub use grid::{Grid, ViewKind};
 

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 
-use crate::kernel::{cross, dot, mat_vec, normalize, plane_nd, rotation_matrix_rows, weld, EPS};
+use crate::kernel::{cross, dot, normalize, plane_nd, rotation_matrix_rows, weld, EPS};
 use crate::py::{get_some, key_bits, list_copy, num, pair, pval, py_float, py_round, vec3, vval};
 
 /// Box face tags with their outward normals, in `box_planes` order.
@@ -38,7 +38,13 @@ pub const FACE_MATCH_DOT: f64 = 0.99;
 pub const PLANE_SAME_DOT: f64 = 1.0 - 1e-9;
 
 /// `make_plane(normal, point, texture, uv_scale, face)`.
-pub fn make_plane(normal: DVec3, point: DVec3, texture: Option<Value>, uv_scale: Option<(f64, f64)>, face: Option<Value>) -> Map {
+pub fn make_plane(
+    normal: DVec3,
+    point: DVec3,
+    texture: Option<Value>,
+    uv_scale: Option<(f64, f64)>,
+    face: Option<Value>,
+) -> Map {
     let n = normalize(normal);
     let d = dot(n, point);
     let mut plane = Map::with_capacity(5);
@@ -64,7 +70,12 @@ pub fn plane_from_points(p1: DVec3, p2: DVec3, p3: DVec3) -> Map {
 
 /// `box_planes(pos, size, textures, uv_scale)`: six tagged planes, each
 /// face's texture / scale taken from the per-tag dicts when given.
-pub fn box_planes(pos: DVec3, size: DVec3, textures: Option<&Map>, uv_scale: Option<&Map>) -> Vec<Map> {
+pub fn box_planes(
+    pos: DVec3,
+    size: DVec3,
+    textures: Option<&Map>,
+    uv_scale: Option<&Map>,
+) -> Vec<Map> {
     let h = size * 0.5;
     BOX_FACES
         .iter()
@@ -102,7 +113,11 @@ fn vec3_loose(v: &Value) -> Option<DVec3> {
     if a.len() < 3 {
         return None;
     }
-    Some(DVec3::new(py_float(&a[0])?, py_float(&a[1])?, py_float(&a[2])?))
+    Some(DVec3::new(
+        py_float(&a[0])?,
+        py_float(&a[1])?,
+        py_float(&a[2])?,
+    ))
 }
 
 /// `plane_uv_axes(plane)`: its basis, else [`render_uv_axes`] of its normal.
@@ -150,7 +165,8 @@ pub fn translate_planes(planes: &[Map], delta: DVec3) -> Vec<Map> {
         .map(|p| {
             let (n, d) = plane_nd(p);
             let mut q = p.clone();
-            q.insert("d", Value::Float(d + dot(n, delta)));
+            // `float(_v(p['n']) @ t)`: a 1-D NumPy dot (OpenBLAS ddot).
+            q.insert("d", Value::Float(d + crate::kernel::dot_ddot(n, delta)));
             q
         })
         .collect()
@@ -165,14 +181,15 @@ pub fn rotate_planes(planes: &[Map], angle_deg: f64, axis: DVec3, pivot: DVec3) 
         .map(|p| {
             let (n, d) = plane_nd(p);
             let point = n * d;
-            let n2 = mat_vec(&r, n);
-            let point2 = mat_vec(&r, point - pivot) + pivot;
+            let n2 = crate::kernel::mat_vec_gemv(&r, n);
+            let point2 = crate::kernel::mat_vec_gemv(&r, point - pivot) + pivot;
             let mut q = p.clone();
             q.insert("n", vval(n2));
-            q.insert("d", Value::Float(dot(n2, point2)));
+            // `n2 @ point2`: a 1-D NumPy dot (OpenBLAS ddot).
+            q.insert("d", Value::Float(crate::kernel::dot_ddot(n2, point2)));
             let (u, v) = plane_uv_axes(p);
-            q.insert("uv_u", vval(mat_vec(&r, u)));
-            q.insert("uv_v", vval(mat_vec(&r, v)));
+            q.insert("uv_u", vval(crate::kernel::mat_vec_gemv(&r, u)));
+            q.insert("uv_v", vval(crate::kernel::mat_vec_gemv(&r, v)));
             q
         })
         .collect()
@@ -182,7 +199,7 @@ pub fn rotate_planes(planes: &[Map], angle_deg: f64, axis: DVec3, pivot: DVec3) 
 /// [`rotate_planes`].
 pub fn rotate_point(point: DVec3, angle_deg: f64, axis: DVec3, pivot: DVec3) -> DVec3 {
     let r = rotation_matrix_rows(normalize(axis), angle_deg.to_radians());
-    mat_vec(&r, point - pivot) + pivot
+    crate::kernel::mat_vec_gemv(&r, point - pivot) + pivot
 }
 
 /// `scale_planes(planes, scale, translate)`: the affine map
@@ -199,7 +216,10 @@ pub fn scale_planes(planes: &[Map], scale: DVec3, translate: DVec3) -> Vec<Map> 
             }
             let mut q = p.clone();
             let d_new = d + dot(m, translate);
-            q.insert("n", vval(DVec3::new(m.x / length, m.y / length, m.z / length)));
+            q.insert(
+                "n",
+                vval(DVec3::new(m.x / length, m.y / length, m.z / length)),
+            );
             q.insert("d", Value::Float(d_new / length));
             q
         })
@@ -208,12 +228,16 @@ pub fn scale_planes(planes: &[Map], scale: DVec3, translate: DVec3) -> Vec<Map> 
 
 /// `_dominant_texture`: the first truthy plane texture.
 pub fn dominant_texture(planes: &[Map]) -> Option<Value> {
-    planes.iter().find_map(|p| p.get("texture").filter(|t| t.truthy()).cloned())
+    planes
+        .iter()
+        .find_map(|p| p.get("texture").filter(|t| t.truthy()).cloned())
 }
 
 /// `_dominant_uv_scale`: the first truthy plane `uv_scale` (a list copy).
 pub fn dominant_uv_scale(planes: &[Map]) -> Option<Value> {
-    planes.iter().find_map(|p| p.get("uv_scale").filter(|t| t.truthy()).map(list_copy))
+    planes
+        .iter()
+        .find_map(|p| p.get("uv_scale").filter(|t| t.truthy()).map(list_copy))
 }
 
 /// `_plane_in_set`: whether `(n, d)` is already one of `planes`.
@@ -251,13 +275,21 @@ pub fn clip_planes(
         return kept;
     }
     let texture = texture.or_else(|| dominant_texture(planes));
-    let uv_scale = uv_scale.or_else(|| dominant_uv_scale(planes)).and_then(|v| pair(&v));
+    let uv_scale = uv_scale
+        .or_else(|| dominant_uv_scale(planes))
+        .and_then(|v| pair(&v));
     kept.push(make_plane(n, n * d, texture, uv_scale, face));
     kept
 }
 
 /// `clip_by_points`: clip by the plane through three points.
-pub fn clip_by_points(planes: &[Map], p1: DVec3, p2: DVec3, p3: DVec3, keep_positive: bool) -> Vec<Map> {
+pub fn clip_by_points(
+    planes: &[Map],
+    p1: DVec3,
+    p2: DVec3,
+    p3: DVec3,
+    keep_positive: bool,
+) -> Vec<Map> {
     let cut = plane_from_points(p1, p2, p3);
     let (n, d) = plane_nd(&cut);
     clip_planes(planes, n, d, keep_positive, None, None, None)

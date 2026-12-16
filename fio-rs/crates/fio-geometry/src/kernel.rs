@@ -286,6 +286,18 @@ pub fn mat_vec(r: &[[f64; 3]; 3], v: DVec3) -> DVec3 {
     )
 }
 
+/// `R @ v` for a 3x3 float64 matrix, as NumPy computes it through OpenBLAS
+/// `dgemv` (each row [`dot_gemv_row`] with three rows).
+#[inline]
+pub fn mat_vec_gemv(r: &[[f64; 3]; 3], v: DVec3) -> DVec3 {
+    let row = |i: usize| DVec3::new(r[i][0], r[i][1], r[i][2]);
+    DVec3::new(
+        dot_gemv_row(row(0), v, 3),
+        dot_gemv_row(row(1), v, 3),
+        dot_gemv_row(row(2), v, 3),
+    )
+}
+
 #[cfg(test)]
 mod blas_dot_tests {
     use super::*;

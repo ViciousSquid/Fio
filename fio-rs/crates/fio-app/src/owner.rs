@@ -85,19 +85,40 @@ impl App {
             return;
         }
         let commands = std::mem::take(&mut self.cmds);
-        let spare = self.spare.take().expect("a spare editor while the editor is home");
+        let spare = self
+            .spare
+            .take()
+            .expect("a spare editor while the editor is home");
         let ed = std::mem::replace(&mut self.ed, spare);
         self.away_play = false;
-        self.owner.send(Owned { ed, session: None }, Work { commands, advance: None });
+        self.owner.send(
+            Owned { ed, session: None },
+            Work {
+                commands,
+                advance: None,
+            },
+        );
     }
 
     /// Hand the editor and the session to the owner thread to advance Play.
     pub(crate) fn send_ticks(&mut self, session: PlaySession, elapsed: f64, held: Held) {
-        let spare = self.spare.take().expect("a spare editor while the editor is home");
+        let spare = self
+            .spare
+            .take()
+            .expect("a spare editor while the editor is home");
         let ed = std::mem::replace(&mut self.ed, spare);
         let commands = std::mem::take(&mut self.cmds);
         self.away_play = true;
-        self.owner.send(Owned { ed, session: Some(session) }, Work { commands, advance: Some((elapsed, held)) });
+        self.owner.send(
+            Owned {
+                ed,
+                session: Some(session),
+            },
+            Work {
+                commands,
+                advance: Some((elapsed, held)),
+            },
+        );
     }
 
     /// Take the editor (and Play's session) back from the owner thread,
@@ -149,9 +170,11 @@ impl App {
                 (C::Undo, O::Stepped(Some(l))) => Some(format!("Undo {l}")),
                 (C::Redo, O::Stepped(Some(l))) => Some(format!("Redo {l}")),
                 (C::Release2d { .. }, O::Changed(Some(l))) => Some(l.clone()),
-                (C::Click3d { .. }, O::Picked(Some(h))) => {
-                    Some(format!("Selected {}", crate::ui::object_label(&self.ed, *h)))
-                }
+                (_, O::Toast(Ok(m) | Err(m))) => Some(m.clone()),
+                (C::Click3d { .. }, O::Picked(Some(h))) => Some(format!(
+                    "Selected {}",
+                    crate::ui::object_label(&self.ed, *h)
+                )),
                 (C::PlaceEntity { class, .. }, O::Placed(r)) => Some(match r {
                     Ok(_) => format!("Placed {class}"),
                     Err(e) => format!("Place {class} failed: {e}"),
@@ -173,7 +196,10 @@ impl App {
                     }
                     Err(e) => format!("Save failed: {e}"),
                 }),
-                (C::CollisionEdit { .. } | C::CollisionSave { .. } | C::CollisionDiscard { .. }, O::Collision(note)) => {
+                (
+                    C::CollisionEdit { .. } | C::CollisionSave { .. } | C::CollisionDiscard { .. },
+                    O::Collision(note),
+                ) => {
                     self.collision_note(matches!(c, C::CollisionSave { .. }), note);
                     None
                 }
