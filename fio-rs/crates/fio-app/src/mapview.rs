@@ -139,11 +139,14 @@ pub fn brush_mesh(
     }
     let convex = brush::brush_has_geometry(rec);
     let tint = rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour"));
-    // A glowing Glow brush (`CLASS_GLOW`): the lit pass in its colour plus
-    // `min(colour * glow_intensity, 10)`, which saturates: drawn unlit in
-    // that sum, clamped.
+    // A glowing Glow brush (`CLASS_GLOW`, `draw_glow_brushes`): the lit
+    // pass in its overbright colour `min(colour * glow_intensity, 10)`
+    // (`RenderTable.glow_colour`), so the lamps and ambient still shade it
+    // (Advanced takes what is over 1 as emission). An emissive one (neon)
+    // is drawn with no lamps; that is still drawn unlit here, clamped.
     let glow = rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glow")
         && !rec.get("glow_off").is_some_and(fio_json::Value::truthy);
+    let neon = glow && rec.get("emissive").is_some_and(fio_json::Value::truthy);
     let textured = !glow && faces::is_textured(rec);
     let mut col = if textured { [1.0; 3] } else { normalize_color(tint) };
     if glow {
@@ -156,7 +159,11 @@ pub fn brush_mesh(
             Some(v) => v.as_f64().unwrap_or(10.0),
             None => 10.0,
         } as f32;
-        col = [0, 1, 2].map(|i| (0.1 * col[i] + (base[i] * k).min(10.0)).clamp(0.0, 1.0));
+        col = if neon {
+            [0, 1, 2].map(|i| (0.1 * col[i] + (base[i] * k).min(10.0)).clamp(0.0, 1.0))
+        } else {
+            [0, 1, 2].map(|i| (base[i] * k).min(10.0))
+        };
     }
     let vec = |k: &str| match rec.get(k) {
         Some(fio_json::Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0)),
@@ -184,7 +191,7 @@ pub fn brush_mesh(
         }
         let bits = if nodraw {
             FACE_NODRAW
-        } else if glow {
+        } else if neon {
             FACE_UNLIT
         } else {
             0.0
