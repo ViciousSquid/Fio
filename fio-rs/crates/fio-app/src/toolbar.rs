@@ -110,7 +110,7 @@ pub(crate) struct Icons {
 }
 
 impl Icons {
-    fn get(&mut self, ctx: &egui::Context, root: &std::path::Path, path: &'static str) -> Option<egui::TextureHandle> {
+    pub(crate) fn get(&mut self, ctx: &egui::Context, root: &std::path::Path, path: &'static str) -> Option<egui::TextureHandle> {
         if let Some(t) = self.tex.get(path) {
             return t.clone();
         }

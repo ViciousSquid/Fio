@@ -81,6 +81,28 @@ pub fn placement_ahead(camera: [f64; 3], yaw_degrees: f64, brushes: &[Map], grid
     [x, y, z]
 }
 
+/// Rust only (the Asset Browser's Audio `+`): a point thing of half size
+/// `half` placed `reach` ahead of `eye` along `dir` (any length), stopped
+/// short of the first solid brush the ray meets (by `half` and a little),
+/// then nudged out of any brush it still overlaps ([`clear_of_solid`]).
+pub fn placement_along_view(eye: [f64; 3], dir: [f64; 3], reach: f64, half: [f64; 3], brushes: &[Map]) -> [f64; 3] {
+    let d = DVec3::from(dir);
+    let len = d.length();
+    let d = if len > 1e-9 { d / len } else { DVec3::new(1.0, 0.0, 0.0) };
+    let o = DVec3::from(eye);
+    let margin = half.iter().cloned().fold(0.0, f64::max) + 8.0;
+    let mut dist = reach;
+    for b in &solid_boxes(brushes) {
+        if let Some(t) = ray_box_entry(b, o, d, 1e-6) {
+            if t < dist + margin {
+                dist = (t - margin).max(0.0);
+            }
+        }
+    }
+    let p = o + d * dist;
+    clear_of_solid([p.x, p.y, p.z], half, brushes, None)
+}
+
 /// `thing_half_extents(thing)` from its properties.
 pub fn thing_half_extents(props: &Map) -> [f64; 3] {
     let kind = props.get("type").and_then(Value::as_str).unwrap_or("");
@@ -230,6 +252,22 @@ mod tests {
         m.insert("pos", Value::vec3(pos));
         m.insert("size", Value::vec3(size));
         m
+    }
+
+    #[test]
+    fn along_view_stops_short_and_nudges_out() {
+        let half = [POINT_HALF; 3];
+        // A wall whose near face is at x = 100.
+        let wall = vec![boxb([116.0, 0.0, 0.0], [32.0, 256.0, 256.0])];
+        // Far from it: the whole reach.
+        assert_eq!(placement_along_view([0.0, 0.0, 0.0], [2.0, 0.0, 0.0], 64.0, half, &wall), [64.0, 0.0, 0.0]);
+        // Reaching past it: stopped short by half + 8.
+        assert_eq!(placement_along_view([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 200.0, half, &wall), [84.0, 0.0, 0.0]);
+        // Starting inside a floor slab (top at y = 0): pushed out the
+        // shortest way, up onto it, clear by its half size.
+        let floor = vec![boxb([0.0, -8.0, 0.0], [512.0, 16.0, 512.0])];
+        let p = placement_along_view([0.0, -4.0, 0.0], [1.0, 0.0, 0.0], 64.0, half, &floor);
+        assert_eq!(p, [64.0, 8.0, 0.0]);
     }
 
     // tests/editor/test_created_clear_of_solid.py (shape): a point inside a
