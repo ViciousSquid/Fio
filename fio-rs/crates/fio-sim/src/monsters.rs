@@ -22,8 +22,10 @@
 //! session's door table (`crate::movers`).
 //!
 //! The player's shots and the flight of projectiles are `crate::combat`,
-//! which reaches the AI's hooks through [`Monsters::with_ai`]. Not wired
-//! (explosions are not ported): explosive barrels never take a shot.
+//! which reaches the AI's hooks through [`Monsters::with_ai`]. A human
+//! monster's shot that meets an explosive barrel damages it
+//! (`MonsterAI._shot_hits_barrel`, `crate::explosions`); the fire it may
+//! catch is made after the step.
 
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
@@ -44,6 +46,7 @@ use fio_ai::host::DoorView;
 use fio_geometry::GeoCache;
 
 use crate::cutscene::CutsceneRuntime;
+use crate::explosions::{Blame, Explosions};
 use crate::gameplay::Gameplay;
 use crate::index::EntityIndex;
 use crate::io_host::Parts;
@@ -130,6 +133,8 @@ struct Host<'a> {
     solver: &'a GeoCache,
     cutscene: &'a mut CutsceneRuntime,
     root: &'a Path,
+    /// `lt.explosion_runtime` (`None` where explosions call the AI).
+    barrels: Option<&'a mut Explosions>,
 }
 
 impl MonsterHost for Host<'_> {
@@ -176,6 +181,38 @@ impl MonsterHost for Host<'_> {
             .state
             .movers
             .request_monster_open(door, from, hold);
+    }
+    /// `_shot_hits_barrel(thing, start, end, damage)`: an explosive barrel
+    /// standing in the line of fire takes the shot, and the shooter takes
+    /// the blame for its blast. Its fire is made after the AI's step (its
+    /// draw of `random` taken now).
+    fn shot_hits_barrel(
+        &mut self,
+        world: &mut World,
+        shooter: Handle,
+        start: [f64; 3],
+        end: [f64; 3],
+        damage: i64,
+    ) -> bool {
+        let Some(barrels) = self.barrels.as_deref_mut() else {
+            return false;
+        };
+        if !barrels.any_standing(world) {
+            return false;
+        }
+        let [sx, sy, sz] = start;
+        let (dx, dy, dz) = (end[0] - sx, end[1] - sy, end[2] - sz);
+        let reach = (dx * dx + dy * dy + dz * dz).sqrt();
+        if reach < 1e-6 {
+            return false;
+        }
+        let direction = [dx / reach, dy / reach, dz / reach];
+        let Some((barrel, _)) = barrels.trace(world, self.root, start, direction, reach) else {
+            return false;
+        };
+        barrels.damage_prop(world, barrel, damage as f64, 0.0, self.now, Some(Blame::Monster(shooter)));
+        barrels.predraw(&mut self.combat.rng);
+        true
     }
     fn damage_player(&mut self, _world: &mut World, damage: f64, _source: [f64; 3]) {
         self.combat.apply_player_damage(damage);
@@ -320,6 +357,7 @@ impl Monsters {
         grid: &SpatialGrid,
         delta: f64,
         now: f64,
+        barrels: Option<&mut Explosions>,
     ) {
         let Parts {
             world,
@@ -350,6 +388,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            barrels,
         };
         let mut cx = Cx {
             world,
@@ -399,6 +438,7 @@ impl Monsters {
             solver,
             cutscene,
             root,
+            barrels: None,
         };
         let mut cx = Cx {
             world,

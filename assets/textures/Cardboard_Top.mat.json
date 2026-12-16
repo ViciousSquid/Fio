@@ -1,0 +1,13 @@
+{
+  "ao_strength": 1.0,
+  "detail": 0.5,
+  "emission": 1.0,
+  "emission_mask": null,
+  "emission_threshold": null,
+  "height_strength": 0.4,
+  "invert": false,
+  "metal": 0.0,
+  "parallax": 0.6,
+  "roughness_base": 0.85,
+  "roughness_range": 0.15
+}

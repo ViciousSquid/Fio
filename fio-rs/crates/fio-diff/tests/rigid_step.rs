@@ -310,4 +310,8 @@ fn numpy_kernels_match() {
     for (x, want) in fs(&s[0]).into_iter().zip(fs(&s[1])) {
         assert_eq!(svml::asin(x).to_bits(), want.to_bits(), "np.arcsin({x:e})");
     }
+    let c = arr(doc.get("arccos").unwrap());
+    for (x, want) in fs(&c[0]).into_iter().zip(fs(&c[1])) {
+        assert_eq!(svml::acos(x).to_bits(), want.to_bits(), "np.arccos({x:e})");
+    }
 }

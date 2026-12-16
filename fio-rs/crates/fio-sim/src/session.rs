@@ -267,6 +267,10 @@ pub struct PlaySession {
     pub gui: crate::gui_runtime::GuiRuntime,
     /// What each GUI screen shows now, for the renderer.
     pub gui_views: crate::gui_runtime::GuiViews,
+    /// Explosive Props, Effect explosions and blasts
+    /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
+    /// sounds and the scorch marks).
+    pub explosions: crate::explosions::Explosions,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -299,6 +303,21 @@ macro_rules! gui_cx {
             rotations: &$s.rotations,
             combat: &$s.monsters.combat,
             now: $s.clock,
+        }
+    };
+}
+
+/// The session's fields the explosions borrow for one call, at `$now`.
+macro_rules! blast_cx {
+    ($s:expr, $world:expr, $now:expr) => {
+        crate::explosions::Cx {
+            parts: parts!($s, $world),
+            gameplay: &mut $s.gameplay,
+            monsters: &mut $s.monsters,
+            grid: &$s.grid,
+            physics: &mut $s.props,
+            pickups: &mut $s.pickups,
+            now: $now,
         }
     };
 }
@@ -408,7 +427,12 @@ impl PlaySession {
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
+            explosions: Default::default(),
         };
+        // `effect_store.begin_session(things)`, `explosion_runtime.start()`,
+        // `shake_runtime.stop()`: each Effect's row afresh (one draw of
+        // `random` each, in thing order).
+        s.explosions.start(world, &mut s.monsters.combat.rng);
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The solid curves' proxies are rows of Python's grid (`curves`):
         // physics meets them triangle by triangle.
@@ -444,6 +468,8 @@ impl PlaySession {
             };
             s.gameplay.spawn(parts, Some(start));
         }
+        let now = s.clock;
+        s.explosions.run_requests(&mut blast_cx!(s, world, now));
         if std::mem::take(&mut s.gameplay.state.things_touched) {
             s.props.refresh_flags(world);
         }
@@ -492,6 +518,10 @@ impl PlaySession {
         // Commit any in-place mutation whose caller has opened a write-log
         // transaction but has not explicitly flushed it yet.
         self.write_log.flush(world);
+        // `explosion_runtime.stop()`: the fires' sounds stop; the barrels'
+        // records come back with the write log, the fires, fireballs and
+        // debris with the session's things.
+        self.explosions.stop();
         self.gameplay.stop(world);
         self.write_log.restore(world, policy);
         // `remove_session_things()`: a spawner's things go with the session.
@@ -715,6 +745,11 @@ impl PlaySession {
     /// `advance`) runs exactly this.
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
+        // The tick's `time.perf_counter()` (the clock this tick ends on).
+        let now = self.clock + TICK_DT;
+        // `_tick`: explosions that have played go back to their type (a
+        // FIRE burns again), before the play tick (`finish_explosions`).
+        self.explosions.finish_explosions(&mut blast_cx!(self, world, now));
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
         let _span = fio_prof::Scope::new("movers");
@@ -723,6 +758,7 @@ impl PlaySession {
         self.rotations.update(world, TICK_DT);
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
@@ -758,6 +794,7 @@ impl PlaySession {
             self.input.consume_tick();
             self.ticks += 1;
             self.clock += TICK_DT;
+            self.explosions.effects.project(world, &mut self.monsters.combat.rng);
             return;
         }
         self.grid
@@ -773,6 +810,7 @@ impl PlaySession {
             self.last_use_key && !taken
         };
         self.gameplay.interact(parts!(self, world), use_key);
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             let mut cx = crate::pickups::Cx {
@@ -830,6 +868,7 @@ impl PlaySession {
             self.props.sync_entity_position(world, h, true);
         }
         drop(_span);
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         for damage in self.gameplay.state.pending_player_damage.drain(..) {
             self.monsters.combat.apply_player_damage(damage as f64);
@@ -866,7 +905,7 @@ impl PlaySession {
                 shot = false;
             }
         }
-        let now = self.clock;
+        debug_assert_eq!(now, self.clock);
         // Holding a body, the fire button throws it (`prop_runtime.throw()`).
         if shot && self.pickups.held.is_some() {
             let mut pcx = crate::pickups::Cx {
@@ -889,6 +928,9 @@ impl PlaySession {
             grid: &self.grid,
             meshes: &self.meshes,
             now,
+            explosions: &mut self.explosions,
+            pickups: &mut self.pickups,
+            physics: &mut self.props,
         };
         if shot {
             self.arms.handle_shooting(&mut cx);
@@ -899,6 +941,12 @@ impl PlaySession {
             .noise
             .prune(crate::combat::NOISE_KEPT_SECONDS, now);
         self.arms.update_projectiles(&mut cx, TICK_DT);
+        // Explosive Props that shots or blasts have finished off go up now
+        // (`explosion_runtime.update()`).
+        self.explosions.update(&mut blast_cx!(self, world, now));
+        // The frame's projection: Effects that came this tick get their rows
+        // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
+        self.explosions.effects.project(world, &mut self.monsters.combat.rng);
     }
 
     /// `for kind, entity, data in physics_world.drain_events():
@@ -931,18 +979,24 @@ impl PlaySession {
     pub fn fire_input(&mut self, world: &mut World, target: &str, input: &str, parameter: &str) {
         self.gameplay
             .input(parts!(self, world), target, input, parameter);
+        let now = self.clock;
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// [`PlaySession::fire_input`] to exactly the object with UUID
     /// `target_id` (`ent_fire`: the name found it; two objects may share it).
     pub fn fire_input_to(&mut self, world: &mut World, target: &str, target_id: &str, input: &str, parameter: &str) {
         self.gameplay.input_to(parts!(self, world), target, target_id, input, parameter);
+        let now = self.clock;
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
     /// console's `monster_kill`).
     pub fn fire_thing_output(&mut self, world: &mut World, source: Handle, output: &str) {
         self.gameplay.fire_thing_output(parts!(self, world), source, output);
+        let now = self.clock;
+        self.explosions.run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// `FioTestSession.step`'s tail: after the logic tick and its frame
@@ -963,8 +1017,19 @@ impl PlaySession {
             cutscene: &mut self.cutscene,
             root: &self.root,
         };
-        self.monsters
-            .step(parts, &mut self.gameplay, &self.grid, 2.0 * TICK_DT, now);
+        self.monsters.step(
+            parts,
+            &mut self.gameplay,
+            &self.grid,
+            2.0 * TICK_DT,
+            now,
+            Some(&mut self.explosions),
+        );
+        // The fires barrels the monsters' shots set burning catch, and any
+        // explosions input their outputs delivered.
+        let mut cx = blast_cx!(self, world, now);
+        self.explosions.light_fires(&mut cx);
+        self.explosions.run_requests(&mut cx);
     }
 
     /// Project the world into `frame` as the logic thread does after its

@@ -20,7 +20,7 @@ count; the full state every ``EVERY`` ticks and at the end (with
 Rust test then names the first contact that differs; ``RIGID_STEP_OUT``
 writes elsewhere).
 
-Also ``numerics.json``: NumPy's ``exp``, ``arctan2`` and ``arcsin`` on a
+Also ``numerics.json``: NumPy's ``exp``, ``arctan2``, ``arcsin`` and ``arccos`` on a
 sample of arguments (``rigid::svml``).
 
 Writes ``fio-rs/diff/fixtures/rigid_step/<scene>.json``; read by
@@ -226,9 +226,19 @@ def numerics():
     y2, x2 = r * np.sin(ang), r * np.cos(ang)
     y2[::50] = 0.0
     s = np.concatenate([rng.uniform(0.0, 0.04, 1000), rng.uniform(0.0, 1.0, 1000)])
+    # Soma's _steer_held: the cosine of a held body's half turn to go, near
+    # 1 mostly; and the edges (+-0, +-1, either side of +-1/2, denormals).
+    edge = np.array([0.0, -0.0, 1.0, -1.0, 0.5, -0.5, np.nextafter(0.5, 0.0),
+                     np.nextafter(0.5, 1.0), np.nextafter(-0.5, 0.0), np.nextafter(-0.5, -1.0),
+                     np.nextafter(1.0, 0.0), np.nextafter(-1.0, 0.0), 5e-324, -5e-324,
+                     np.finfo(np.float64).tiny, 1e-300, -1e-300])
+    c = np.concatenate([rng.uniform(-1.0, 1.0, 1000), np.cos(rng.uniform(0.0, 1e-3, 500)),
+                        1.0 - rng.uniform(0.0, 1e-9, 200), -1.0 + rng.uniform(0.0, 1e-9, 200),
+                        rng.uniform(-1e-8, 1e-8, 100), edge])
     return {'exp': [x.tolist(), np.exp(x).tolist()],
             'arctan2': [y2.tolist(), x2.tolist(), np.arctan2(y2, x2).tolist()],
-            'arcsin': [s.tolist(), np.arcsin(s).tolist()]}
+            'arcsin': [s.tolist(), np.arcsin(s).tolist()],
+            'arccos': [c.tolist(), np.arccos(c).tolist()]}
 
 
 def main():

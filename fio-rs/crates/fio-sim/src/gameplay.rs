@@ -193,10 +193,15 @@ impl Gameplay {
     /// `io_manager.fire_output(thing, output)` from outside the tick's own
     /// phases (the monster AI's outputs).
     pub fn fire_thing_output(&mut self, parts: Parts<'_>, source: Handle, output: &str) {
+        self.fire_thing_output_value(parts, source, output, None);
+    }
+
+    /// `io_manager.fire_output(thing, output, value=value)`.
+    pub fn fire_thing_output_value(&mut self, parts: Parts<'_>, source: Handle, output: &str, value: Option<&str>) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
         let e = host.thing_ref(source);
-        io.fire_output(&mut host, e, output, None, None);
+        io.fire_output(&mut host, e, output, value, None);
         host.flush();
     }
 

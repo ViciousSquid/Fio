@@ -9,7 +9,8 @@
 //! `_ray_mesh`), `_hitscan_monster_snapshot`, `_trace_monsters`, `_wound`,
 //! `_damage_monster`, `_update_bullet_marks`, `_emit_noise_event`,
 //! `prune_noise_events`, `launch_projectile`,
-//! `_update_monster_projectiles_scalar`, `_sweep_projectile` -- in the order
+//! `_update_monster_projectiles_scalar`, `_sweep_projectile`, `_jolt`,
+//! `_blame`, `_spend_armed`, `_first_wall`, `_set_off_blasts` -- in the order
 //! `engine/logic_thread.py::_tick_play_mode` runs them after the portals.
 //!
 //! ## Precision
@@ -39,10 +40,10 @@
 //!
 //! ## Not ported
 //!
-//! * Explosions (`engine/explosions.py`): explosive Props are never traced
-//!   (`explosions.trace`, `damage_prop`, `_jolt`), and an armed projectile
-//!   (the rocket) flies and hits but sets off no blast
-//!   ([`Arms::unported_blasts`]) and carries no light.
+//! * An armed projectile (the rocket) carries no light
+//!   (`_projectile_light`, `_carry_lights`). Its blast is ported
+//!   (`_spend_armed`, `_first_wall`, `_set_off_blasts`), as are the
+//!   explosive Props a shot or a projectile meets (`crate::explosions`).
 //! * Blood decals (`_spawn_blood`: render only), sounds, the
 //!   `player_shoot` / `noise` plugin events, the overhead camera's planar
 //!   aim, the gravity-frame aim.
@@ -66,6 +67,7 @@ use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
 use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
 use fio_world::{Handle, World};
 
+use crate::explosions::{self, Blame, BlastPush, Explosions};
 use crate::gameplay::Gameplay;
 use crate::io_host::Parts;
 use crate::items::{ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
@@ -90,6 +92,10 @@ pub const PROJECTILE_MONSTER_RADIUS: f64 = 64.0;
 pub const PROJECTILE_PLAYER_RADIUS: f64 = 32.0;
 pub const PROJECTILE_SWEEP_STEP: f64 = 16.0;
 pub const PROJECTILE_SWEEP_BITE: f64 = 0.5;
+/// `BARREL_WALL_SLACK`, `SHOT_PUSH`, `BLAST_STANDOFF`.
+pub const BARREL_WALL_SLACK: f64 = 0.01;
+pub const SHOT_PUSH: f64 = 12.0;
+pub const BLAST_STANDOFF: f64 = 4.0;
 /// How long a player noise is kept (`prune_noise_events(3.0)`).
 pub const NOISE_KEPT_SECONDS: f64 = 3.0;
 
@@ -146,8 +152,11 @@ pub struct Arms {
     /// The blast `(damage, radius, force)` of each armed row of the
     /// projectile store, by row (shorter than the store: plain rows).
     blasts: Vec<Option<[f32; 3]>>,
-    /// Armed projectiles that stopped (their blast is not ported).
-    pub unported_blasts: u64,
+    /// `projectile_blasts`: armed projectiles' blasts set off.
+    pub projectile_blasts: u64,
+    /// `_blasts`: queued this pass, `(centre, damage, radius, force,
+    /// owner_id)`.
+    queued: Vec<([f64; 3], f64, f64, f64, i64)>,
     // -- scratch --
     monsters: Vec<Handle>,
     centres: Vec<[f32; 3]>,
@@ -178,7 +187,8 @@ impl Default for Arms {
             shots: 0,
             projectile_sweeps: 0,
             blasts: Vec::new(),
-            unported_blasts: 0,
+            projectile_blasts: 0,
+            queued: Vec::new(),
             monsters: Vec::new(),
             centres: Vec::new(),
             radii: Vec::new(),
@@ -200,6 +210,41 @@ pub struct Cx<'a> {
     pub meshes: &'a MeshWorld,
     /// `time.perf_counter()`.
     pub now: f64,
+    /// `logic.explosion_runtime`.
+    pub explosions: &'a mut Explosions,
+    /// The Prop index (`prop_runtime`), for a blast's push.
+    pub pickups: &'a mut crate::pickups::Pickups,
+    /// The physics world, through the blast seam.
+    pub physics: &'a mut crate::props::PropPhysics,
+}
+
+impl Cx<'_> {
+    /// The explosions and what they touch, for one call.
+    pub fn blast(&mut self) -> (&mut Explosions, explosions::Cx<'_>) {
+        (
+            &mut *self.explosions,
+            explosions::Cx {
+                parts: self.parts.reborrow(),
+                gameplay: &mut *self.gameplay,
+                monsters: &mut *self.monsters,
+                grid: self.grid,
+                physics: &mut *self.physics,
+                pickups: &mut *self.pickups,
+                now: self.now,
+            },
+        )
+    }
+}
+
+/// `_blame(owner_id)`: the player, the monster that fired it, or `None`
+/// when that monster is gone.
+pub fn blame(world: &World, owner_id: i64) -> Option<Blame> {
+    if owner_id == PLAYER_PROJECTILE_OWNER {
+        return Some(Blame::Player);
+    }
+    let m = owner_handle(owner_id)?;
+    let r = world.things.row(m)?;
+    (&*world.things.kind[r] == MONSTER_KIND).then_some(Blame::Monster(m))
 }
 
 impl Arms {
@@ -464,6 +509,24 @@ impl Arms {
                 rays.push((d, dist, point));
             }
         }
+        // Explosive Props in the way (none on most maps: one check). A
+        // barrel stops the ray like a wall, but takes the hit; one flush
+        // with a wall in front of it is given `BARREL_WALL_SLACK`.
+        let mut barrels: Vec<Option<Handle>> = vec![None; rays.len()];
+        if cx.explosions.any_standing(cx.parts.world) {
+            let o = [origin.x as f64, origin.y as f64, origin.z as f64];
+            for (k, ray) in rays.iter_mut().enumerate() {
+                let d = [ray.0.x as f64, ray.0.y as f64, ray.0.z as f64];
+                let reach = (ray.1 + BARREL_WALL_SLACK).min(reach);
+                if let Some((barrel, at)) = cx.explosions.trace(cx.parts.world, cx.parts.root, o, d, reach) {
+                    barrels[k] = Some(barrel);
+                    // Never past the wall: a monster in the slack behind
+                    // it is not hit through it.
+                    ray.1 = ray.1.min(at);
+                    ray.2 = None;
+                }
+            }
+        }
         // `_hitscan_monster_snapshot()`: the shootable monsters, in things
         // order, with their hit spheres.
         self.monsters.clear();
@@ -517,9 +580,11 @@ impl Arms {
             cutscene: &mut *cx.parts.cutscene,
             root: cx.parts.root,
         };
+        let barrels_hit = &mut *cx.explosions;
+        let physics = &mut *cx.physics;
         cx.monsters
             .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                for &(d, wall, point) in &rays {
+                for (k, &(d, wall, point)) in rays.iter().enumerate() {
                     trace_monsters(origin, d, reach, wall, centres, radii, hits);
                     let target = hits
                         .iter()
@@ -560,6 +625,14 @@ impl Arms {
                         continue;
                     }
                     any_miss = true;
+                    if let Some(barrel) = barrels[k] {
+                        let damage = weapon.damage as f64;
+                        barrels_hit.damage_prop(ax.world, barrel, damage, 0.0, now, Some(Blame::Player));
+                        if barrels_hit.physics_enabled {
+                            jolt(ax.world, physics, barrel, d, damage);
+                        }
+                        continue;
+                    }
                     // A melee strike leaves no mark on the wall it meets.
                     if let (Some(point), true) = (point, hitscan) {
                         landed.push([point.x as f64, point.y as f64, point.z as f64]);
@@ -580,6 +653,9 @@ impl Arms {
                     ai.shot_landed(ax, origin64, landed);
                 }
             });
+        // The fire a barrel the shot set burning catches (`_ignite`).
+        let (barrels, mut ecx) = cx.blast();
+        barrels.light_fires(&mut ecx);
         any_miss
     }
 
@@ -707,6 +783,16 @@ impl Arms {
                 cx.monsters.combat.projectile_owner = None;
                 continue;
             }
+            if cx.explosions.any_standing(cx.parts.world) {
+                let world = &*cx.parts.world;
+                if let Some(barrel) = cx.explosions.point_hit(world, cx.parts.root, at) {
+                    let source = blame(world, owner_id);
+                    cx.explosions.damage_prop(world, barrel, damage, 0.0, cx.now, source);
+                    let (barrels, mut ecx) = cx.blast();
+                    barrels.light_fires(&mut ecx);
+                    continue;
+                }
+            }
             let hit_wall = {
                 let world = &*cx.parts.world;
                 let movers = &cx.gameplay.state.movers;
@@ -746,8 +832,11 @@ impl Arms {
                 if self.survivors.get(next) == Some(&i) {
                     kept.push(self.blasts[i]);
                     next += 1;
-                } else if self.blasts[i].is_some() {
-                    self.unported_blasts += 1;
+                } else if let Some(blast) = self.blasts[i] {
+                    let centre = self.blast_centre(cx, i, delta);
+                    let [damage, radius, force] = blast.map(|v| v as f64);
+                    let owner = cx.monsters.combat.projectiles.owner_id[i];
+                    self.queued.push((centre, damage, radius, force, owner));
                 }
             }
             while kept.last() == Some(&None) {
@@ -760,6 +849,51 @@ impl Arms {
             store.clear();
         } else if self.survivors.len() != count {
             store.compact(&self.survivors);
+        }
+        if !self.queued.is_empty() {
+            self.set_off_blasts(cx);
+        }
+    }
+
+    /// `_spend_armed`'s centre of row `i`'s blast: where it stopped, or
+    /// `BLAST_STANDOFF` in front of the wall its last step met.
+    fn blast_centre(&self, cx: &Cx<'_>, i: usize, delta: f64) -> [f64; 3] {
+        let store = &cx.monsters.combat.projectiles;
+        let (pos, vel) = (store.pos[i], store.vel[i]);
+        let [ex, ey, ez] = pos.map(|v| v as f64);
+        let [vx, vy, vz] = vel.map(|v| v as f64);
+        let speed = (vx * vx + vy * vy + vz * vz).sqrt();
+        if !(speed > 0.0 && delta > 0.0) {
+            return [ex, ey, ez];
+        }
+        // Where its last step met a wall, if it did: from where it was
+        // (outside every wall) toward where it got to.
+        let (ux, uy, uz) = (vx / speed, vy / speed, vz / speed);
+        let step = speed * delta + 1.0;
+        let (sx, sy, sz) = (ex - ux * step, ey - uy * step, ez - uz * step);
+        match first_wall(cx, [sx, sy, sz], [ux, uy, uz], step) {
+            Some(dist) => {
+                let back = (dist - BLAST_STANDOFF).max(0.0);
+                [sx + ux * back, sy + uy * back, sz + uz * back]
+            }
+            None => [ex, ey, ez],
+        }
+    }
+
+    /// `_set_off_blasts()`: the blasts queued this pass go off, each blamed
+    /// on whoever fired it.
+    fn set_off_blasts(&mut self, cx: &mut Cx<'_>) {
+        for (centre, damage, radius, force, owner_id) in std::mem::take(&mut self.queued) {
+            if radius <= 0.0 {
+                continue;
+            }
+            self.projectile_blasts += 1;
+            let previous = cx.monsters.combat.projectile_owner;
+            cx.monsters.combat.projectile_owner = owner_handle(owner_id);
+            let source = blame(cx.parts.world, owner_id);
+            let (barrels, mut ecx) = cx.blast();
+            barrels.explode_at(&mut ecx, centre, damage, radius, force, source);
+            cx.monsters.combat.projectile_owner = previous;
         }
     }
 
@@ -865,6 +999,12 @@ impl Arms {
                 }
             }
         }
+        if cx.explosions.any_standing(cx.parts.world) {
+            let hit = cx.explosions.trace(cx.parts.world, cx.parts.root, prev, u, best);
+            if let Some((_, at)) = hit.filter(|h| h.1 < best) {
+                best = at;
+            }
+        }
         if best >= length {
             return false;
         }
@@ -881,6 +1021,48 @@ impl Arms {
 
 fn truthy(p: &Map, key: &str) -> bool {
     p.get(key).is_some_and(Value::truthy)
+}
+
+/// `_jolt(prop, direction, damage)`: a shot's push on the `prop_physics`
+/// it hit, along the shot, through the blast seam.
+fn jolt(world: &World, physics: &mut dyn BlastPush, prop: Handle, direction: Vec3, damage: f64) {
+    let Some(r) = world.things.row(prop) else { return };
+    if &*world.things.kind[r] != crate::pickups::PROP_PHYSICS_KIND {
+        return;
+    }
+    let push = SHOT_PUSH * damage.max(0.0);
+    let [dx, dy, dz] = [direction.x as f64, direction.y as f64, direction.z as f64];
+    if push > 0.0 {
+        physics.impulse(prop, [dx * push, dy * push, dz * push], None);
+    }
+}
+
+/// `_first_wall(start, direction, reach, rows, brushes)`: the distance
+/// along the unit ray to the first wall that stops shots within `reach`.
+fn first_wall(cx: &Cx<'_>, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
+    let world = &*cx.parts.world;
+    let movers = &cx.gameplay.state.movers;
+    let mut best: Option<f64> = None;
+    let mut keep = |dist: Option<f64>| {
+        if let Some(d) = dist {
+            if best.is_none_or(|b| d < b) {
+                best = Some(d);
+            }
+        }
+    };
+    for r in 0..world.brushes.len() {
+        if !stops_shots(&world.brushes.records[r]) {
+            continue;
+        }
+        let b = crate::movers::brush_world_bounds(world, cx.parts.solver, movers, world.brushes.handle(r));
+        keep(intersect_ray_aabb(start, u, &b, reach));
+    }
+    for p in &cx.meshes.proxies {
+        let (lo, hi) = mesh_bounds64(p.bounds);
+        let b = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+        keep(intersect_ray_aabb(start, u, &b, reach));
+    }
+    best.map(|d| d + 0.0)
 }
 
 /// A mesh proxy's `world_bounds`: `_mesh_box`'s centre -/+ half.
@@ -1583,7 +1765,10 @@ mod tests {
         }
         // 992 units at 15.83 a tick.
         assert_eq!(ticks, 62);
-        assert_eq!(s.arms.unported_blasts, 1);
+        // It explodes where it stopped: a fireball, heard by the monsters.
+        assert_eq!(s.arms.projectile_blasts, 1);
+        assert_eq!(s.explosions.transient.len(), 1);
+        assert_eq!(s.monsters.combat.noise.events.last().unwrap().source, "explosion");
         s.stop(&mut w);
     }
 }
