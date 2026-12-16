@@ -109,6 +109,7 @@ impl Soma {
             support,
             quiet,
             meshed,
+            brush,
             held,
             hold_up,
             hold_turn,
@@ -153,6 +154,7 @@ impl Soma {
             player_crushed: _,
             crush_check: _,
             proxy_epoch: _,
+            brush_poses: _,
             player_scratch: _,
             proxy_cache: _,
             // -- after the step and gravity (soma::after, soma::gravity) --
@@ -243,6 +245,7 @@ impl Soma {
         retain(support, keep);
         retain(quiet, keep);
         retain(meshed, keep);
+        retain(brush, keep);
         retain(held, keep);
         retain(hold_up, keep);
         retain(hold_turn, keep);
@@ -326,6 +329,7 @@ impl Soma {
             support,
             quiet,
             meshed,
+            brush,
             held,
             hold_up,
             hold_turn,
@@ -370,6 +374,7 @@ impl Soma {
             player_crushed: _,
             crush_check: _,
             proxy_epoch: _,
+            brush_poses: _,
             player_scratch: _,
             proxy_cache: _,
             // -- after the step and gravity (soma::after, soma::gravity) --
@@ -460,6 +465,7 @@ impl Soma {
         support.push(src.support[i]);
         quiet.push(src.quiet[i]);
         meshed.push(src.meshed[i].clone());
+        brush.push(src.brush[i]);
         held.push(src.held[i]);
         hold_up.push(src.hold_up[i]);
         hold_turn.push(src.hold_turn[i]);

@@ -47,6 +47,8 @@ pub(crate) struct UiState {
     hovered_view: Option<usize>,
     /// Snapped right-click point per view (the add-entity menu).
     menu_at: [[f64; 2]; 3],
+    /// What the last right-click may convert (the menu's "Convert To:").
+    menu_targets: fio_editor::convert::ConvertTargets,
     pub status: String,
     filter: String,
     pub(crate) dialog: Dialog,
@@ -116,6 +118,7 @@ impl UiState {
             pressing: None,
             hovered_view: None,
             menu_at: [[0.0; 2]; 3],
+            menu_targets: Default::default(),
             status: "Ready".into(),
             filter: String::new(),
             dialog: Dialog::None,
@@ -902,6 +905,8 @@ impl App {
                 }
                 if sec_pressed {
                     self.ui.menu_at[idx] = self.ed.grid.snap2(to_w(p));
+                    let zoom = self.ui.views[idx].zoom;
+                    self.ui.menu_targets = self.ed.convert_targets(kind, to_w(p), zoom);
                 }
             }
         }
@@ -961,6 +966,8 @@ impl App {
             ("Portal", &[("Portal (single)", Some("Portal")), ("Portal Pair (linked)", None)]),
         ];
         let mut place: Option<&'static str> = None;
+        let mut convert: Option<Command> = None;
+        let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui, label: &str, class: Option<&'static str>, place: &mut Option<&'static str>| {
             if ui.add_enabled(class.is_some(), egui::Button::new(label)).clicked() {
                 *place = class;
@@ -968,20 +975,93 @@ impl App {
             }
         };
         resp.context_menu(|ui| {
-            for (label, class) in THINGS {
-                item(ui, label, class, &mut place);
-            }
-            ui.separator();
-            for (title, rows) in SUBMENUS {
-                ui.menu_button(title, |ui| {
-                    for (label, class) in rows.iter().copied() {
-                        item(ui, label, class, &mut place);
+            // The object menu first (`contextMenuEvent`): what the selected
+            // brush under the cursor, the selected brushes and the Props
+            // can become, in one "Convert To:" submenu; back to a plain
+            // brush on the menu itself. (Light Volume, Terrain, Gravity
+            // Volume and Select Inside are not ported yet: shown disabled.)
+            let t = targets;
+            let mut conv = |ui: &mut egui::Ui, label: &str, c: Option<Command>, tip: &str| {
+                let enabled = c.is_some();
+                if ui.add_enabled(enabled, egui::Button::new(label)).on_hover_text(tip).clicked() {
+                    convert = c;
+                    ui.close();
+                }
+            };
+            let brush_forward = t.brush.is_some() && !t.brush_physics;
+            let has_convert = t.brush.is_some() || t.selected_brushes || t.any_plain || t.any_physics;
+            if has_convert {
+                ui.menu_button("Convert To:", |ui| {
+                    if let Some(b) = t.brush {
+                        conv(ui, "Light Volume", None, "Replace this brush with a light that lights exactly its box");
+                        if !t.brush_locked {
+                            conv(ui, "Terrain", None, "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor");
+                        }
+                        if !t.brush_physics {
+                            conv(
+                                ui,
+                                "Prop Physics",
+                                Some(Command::SetBrushPhysics { brush: b, physics: Some(true) }),
+                                "Make this brush a physics object: it falls, is pushed and tumbles in play, weighing as much as its size. It stays a brush to move, resize and clip.",
+                            );
+                        }
+                    }
+                    if t.selected_brushes {
+                        conv(ui, "Gravity Volume", None, "Make the selected brushes gravity volumes");
+                    }
+                    if t.any_plain {
+                        let label = if brush_forward { "Prop Physics (selected props)" } else { "Prop Physics" };
+                        conv(
+                            ui,
+                            label,
+                            Some(Command::ConvertProps { things: t.props.clone(), physics: true }),
+                            "Make this Prop a prop_physics: it falls, is pushed and can be carried in play. Its model, look, name and connections are kept.",
+                        );
+                    }
+                    if t.any_physics {
+                        conv(
+                            ui,
+                            "Prop",
+                            Some(Command::ConvertProps { things: t.props.clone(), physics: false }),
+                            "Make this prop_physics a plain Prop: still scenery that only collides. Its physics, carrying, collecting and exploding settings are dropped.",
+                        );
                     }
                     crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                 });
             }
+            if let (Some(b), true) = (t.brush, t.brush_physics) {
+                conv(
+                    ui,
+                    "Convert back to brush",
+                    Some(Command::SetBrushPhysics { brush: b, physics: Some(false) }),
+                    "Make this brush still scenery again",
+                );
+            }
+            if t.brush.is_some() {
+                conv(ui, "Select Inside", None, "");
+            }
+            if has_convert || t.brush.is_some() {
+                ui.separator();
+            }
+            if !t.on_object {
+                for (label, class) in THINGS {
+                    item(ui, label, class, &mut place);
+                }
+                ui.separator();
+                for (title, rows) in SUBMENUS {
+                    ui.menu_button(title, |ui| {
+                        for (label, class) in rows.iter().copied() {
+                            item(ui, label, class, &mut place);
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                }
+            }
             crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
         });
+        if let Some(c) = convert {
+            self.edit(c);
+        }
         if let Some(class) = place {
             self.edit(Command::PlaceEntity { class: class.into(), view: kind, at });
         }

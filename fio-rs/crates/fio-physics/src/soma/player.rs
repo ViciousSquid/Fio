@@ -55,9 +55,10 @@
 //!
 //! # Not ported
 //!
-//! A brush made `prop_physics` (`body._brush`, its runtime transform in
-//! `_publish`) and a Collision Shape Mesh's faces on the proxy
-//! (`proxy['geometry']`): Soma has no brush bodies yet. A proxy is
+//! A Collision Shape Mesh's faces on the proxy (`proxy['geometry']`, a
+//! clipped brush made `prop_physics`): the player meets its box. A
+//! brush body's own pose (`body._brush`) is queued by [`Soma::publish`]
+//! for the glue, which draws the brush there. A proxy is
 //! recreated when its size or ballness changes, as in Python; the stale
 //! one's runtime entry, which Python leaves in `runtime_entries`, is not
 //! kept.
@@ -651,10 +652,16 @@ impl Soma {
     }
 
     /// `_publish(rows_)`: the player's collision told where the bodies
-    /// `rows` are now (each proxy already handed over gets its pose).
+    /// `rows` are now (each proxy already handed over gets its pose), and a
+    /// brush made `prop_physics` drawn where its body is: its pose as a
+    /// runtime transform, queued in [`Soma::brush_poses`] for the glue.
     pub fn publish(&mut self, rows: &[usize]) {
         let mut changed = false;
         for &i in rows {
+            if self.brush[i] {
+                let t = Self::transform(self.rows.position[i], self.rows.orientation[i]);
+                self.brush_poses.push((i, t));
+            }
             if self.proxy[i].is_some_and(|p| p.transform.is_some()) {
                 let t = self.proxy_transform(i);
                 if let Some(p) = self.proxy[i].as_mut() {

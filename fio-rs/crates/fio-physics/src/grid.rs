@@ -347,6 +347,11 @@ pub struct SpatialGrid {
     baked: HashMap<Handle, Option<Arc<MeshColumns>>>,
     /// Per row: a baked brush's columns (`_mesh_columns`).
     row_mesh: Vec<Option<Arc<MeshColumns>>>,
+    /// The brushes made `prop_physics` that Soma simulates this session
+    /// (Python's `_physics_body` brushes, `prepare_physics_brushes`): left
+    /// out of the grid whatever their records say later
+    /// ([`set_physics_bodies`](Self::set_physics_bodies)).
+    bodies: HashSet<Handle>,
     // -- change tracking ----------------------------------------------------
     cursor: Option<Cursor>,
     world_epoch: u64,
@@ -458,7 +463,14 @@ impl SpatialGrid {
             let rec = &store.records[r];
             let h = store.handle(r);
             let passes = kinds::passes_mask(rec);
-            match classify::filing(rec, self.opts.physics_bodies) {
+            // `brush.get('_physics_body')`, after the hidden and fog test
+            // (both skip): a body is Soma's.
+            let filing = match classify::filing(rec, self.opts.physics_bodies) {
+                Filing::Skip => Filing::Skip,
+                _ if self.bodies.contains(&h) => Filing::Skip,
+                f => f,
+            };
+            match filing {
                 Filing::Skip => {}
                 Filing::Gravity => {
                     let b = placement::world_bounds(rec, solver, None);
@@ -609,7 +621,7 @@ impl SpatialGrid {
         let cs = self.cell_size;
         let mut touched: HashSet<Cell> = HashSet::default();
         for (h, rec) in recs {
-            if classify::authored_hidden(rec) || rec.get("is_fog").is_some_and(Value::truthy) || rec.get("_physics_body").is_some_and(Value::truthy) {
+            if classify::authored_hidden(rec) || rec.get("is_fog").is_some_and(Value::truthy) || rec.get("_physics_body").is_some_and(Value::truthy) || self.bodies.contains(&h) {
                 continue;
             }
             let passes = kinds::passes_mask(rec);
@@ -758,7 +770,7 @@ impl SpatialGrid {
                         }
                         self.water[w].hidden = rec.get("hidden").is_some_and(Value::truthy);
                         self.water[w].tint = water_tint(rec);
-                    } else if let Some(r) = world.brushes.slot_row(slot) {
+                    } else if let Some(r) = world.brushes.slot_row(slot).filter(|&r| !self.bodies.contains(&world.brushes.handle(r))) {
                         // Not filed (skipped: hidden at authoring, a trigger,
                         // fog, ...): one the grid would now file as a solid
                         // -- a hidden wall shown by I/O (Python's
@@ -962,6 +974,23 @@ impl SpatialGrid {
             }
         }
         self.baked.len()
+    }
+    /// `_collision_mode == 'mesh'` on a brush: baked to Mesh collision at
+    /// Play start ([`bake_angled`](Self::bake_angled)), whether or not it is
+    /// filed (a brush made `prop_physics` is not).
+    pub fn is_baked(&self, h: Handle) -> bool {
+        self.baked.contains_key(&h)
+    }
+    /// The brushes made `prop_physics` this session: Soma's bodies, left out
+    /// of the grid from the next [`populate`](Self::populate) on (Python
+    /// marks them `_physics_body` before it populates).
+    pub fn set_physics_bodies(&mut self, bodies: impl IntoIterator<Item = Handle>) {
+        self.bodies.clear();
+        self.bodies.extend(bodies);
+    }
+    /// Whether the brush is one of Soma's bodies this session.
+    pub fn is_physics_body(&self, h: Handle) -> bool {
+        self.bodies.contains(&h)
     }
     /// Whether `row` is a baked angled brush ([`bake_angled`](Self::bake_angled)).
     pub fn row_baked(&self, row: u32) -> bool {

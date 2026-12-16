@@ -267,6 +267,7 @@ impl Soma {
         self.rows.still[row] = 0.0;
         self.forget_boxes();
         self.sync(&[row], intact, writes);
+        self.publish(&[row]);
         true
     }
 
@@ -531,12 +532,16 @@ impl Soma {
     /// the world boxes kept as Python keeps them, and its points turned in
     /// NumPy's order. `_recover` (parting bodies placed inside each other)
     /// is not ported here: it is the step's.
-    pub fn prepare_play(&mut self, grid: &SpatialGrid) {
+    ///
+    /// Under the gravity volumes (`field`), as `_wake_floating_near_bodies`
+    /// asks `_gravity_live()`: a body resting on a floor in a chamber that
+    /// pulls up is in the air ([`Soma::wake_floating`]).
+    pub fn prepare_play(&mut self, grid: &SpatialGrid, field: Option<&crate::gravity_volumes::GravityVolumes>) {
         if self.is_empty() || !self.wake_floating_pending {
             return;
         }
         self.wake_floating_pending = false;
-        self.wake_floating_among(grid, None);
+        self.wake_floating(grid, field, None);
     }
 
     /// `_wake_floating_near_bodies(among)` under the world's gravity: wake

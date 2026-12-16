@@ -663,7 +663,10 @@ impl Soma {
                 }
             }
         }
-        self.boxes_into(&mut sc.lo, &mut sc.hi);
+        // `_world_boxes()`: kept for the queries after, as Python keeps them.
+        self.world_boxes();
+        sc.lo.clone_from(&self.boxes_lo);
+        sc.hi.clone_from(&self.boxes_hi);
         sc.others.clear();
         sc.others.extend((0..n).filter(|&o| self.solid[o] && !self.inactive[o] && self.physics_enabled[o]));
         for &i in &found {

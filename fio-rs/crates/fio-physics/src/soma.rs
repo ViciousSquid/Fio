@@ -112,6 +112,9 @@ pub struct Soma {
     /// while it stands as placed (`_standing_meshes`). Never a drum's or a
     /// ball's (owner rule: they meet bodies as their cylinder / ball).
     pub meshed: Vec<Option<std::sync::Arc<rigid::bodies::MeshModel>>>,
+    /// `body._brush is not None`: a brush made `prop_physics`
+    /// (`brush_body.py`), drawn where its body is ([`Soma::mark_brush`]).
+    pub brush: Vec<bool>,
     // -- holding (`hold` / `let_go` / `_steer_held`) --
     /// `_held`: carried as a body in the hands.
     pub held: Vec<bool>,
@@ -164,6 +167,10 @@ pub struct Soma {
     /// `brush_placement.note_runtime_change()` calls: a proxy's runtime
     /// transform changed.
     pub proxy_epoch: u64,
+    /// `_publish`'s brush part: each brush row published, with its pose as
+    /// a runtime transform then (`brush['_aabb_runtime']`), in order;
+    /// drained by the glue ([`Soma::take_brush_poses`]).
+    pub brush_poses: Vec<(usize, player::Transform)>,
     player_scratch: player::PlayerScratch,
     /// The proxies' serials and the colliders made of them
     /// (`Soma::body_colliders`).
@@ -383,6 +390,7 @@ impl Soma {
             })),
             _ => None,
         });
+        self.brush.push(false);
         self.held.push(false);
         self.hold_up.push(None);
         self.hold_turn.push(rigid::UNTURNED);
@@ -434,6 +442,28 @@ impl Soma {
             mb.model.clone_from(&self.meshed);
         }
         mb.stand(&self.rows.kind, &self.rows.orientation);
+    }
+
+    /// `body._brush = brush`: row `row` stands for a brush made
+    /// `prop_physics` (`brush_body.BrushBody`); [`Soma::publish`] hands its
+    /// pose over ([`Soma::brush_poses`]).
+    pub fn mark_brush(&mut self, row: usize) {
+        self.brush[row] = true;
+    }
+
+    /// `rebuild`'s last part: `_publish(self._brushes)`, every brush row
+    /// drawn where its body is from the start.
+    pub fn publish_brushes(&mut self) {
+        let rows: Vec<usize> = (0..self.len()).filter(|&i| self.brush[i]).collect();
+        if !rows.is_empty() {
+            self.publish(&rows);
+        }
+    }
+
+    /// The brush rows published since the last call, with their poses
+    /// (appended to `out`, which is not cleared).
+    pub fn take_brush_poses(&mut self, out: &mut Vec<(usize, player::Transform)>) {
+        out.append(&mut self.brush_poses);
     }
 
     /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`

@@ -1,0 +1,435 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    2048,
+    16,
+    2048
+   ]
+  },
+  {
+   "name": "on_drum",
+   "pos": [
+    0,
+    150,
+    0
+   ],
+   "size": [
+    64,
+    48,
+    64
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "s0",
+   "pos": [
+    200,
+    40,
+    0
+   ],
+   "size": [
+    80,
+    80,
+    80
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "s1",
+   "pos": [
+    210,
+    130,
+    6
+   ],
+   "size": [
+    64,
+    64,
+    64
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "s2",
+   "pos": [
+    196,
+    210,
+    -5
+   ],
+   "size": [
+    48,
+    48,
+    48
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": true
+  },
+  {
+   "name": "dense",
+   "pos": [
+    -200,
+    200,
+    0
+   ],
+   "size": [
+    40,
+    40,
+    40
+   ],
+   "is_physics": true,
+   "physics_density": 6.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "light",
+   "pos": [
+    -200,
+    16,
+    0
+   ],
+   "size": [
+    96,
+    32,
+    96
+   ],
+   "is_physics": true,
+   "physics_density": 0.25,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "ball",
+   "pos": [
+    0,
+    120,
+    -250
+   ],
+   "size": [
+    40,
+    40,
+    40
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.5,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": true,
+   "physics_topples": false
+  },
+  {
+   "name": "bouncy",
+   "pos": [
+    150,
+    200,
+    -250
+   ],
+   "size": [
+    32,
+    32,
+    32
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.2,
+   "physics_bounciness": 0.8,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "float",
+   "pos": [
+    -150,
+    300,
+    -250
+   ],
+   "size": [
+    32,
+    32,
+    32
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": true,
+   "physics_gravity": false,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "ghost",
+   "pos": [
+    300,
+    200,
+    250
+   ],
+   "size": [
+    32,
+    32,
+    32
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "mesh",
+   "physics_solid": false,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false
+  },
+  {
+   "name": "wedge",
+   "pos": [
+    -300,
+    40,
+    300
+   ],
+   "size": [
+    80.0,
+    80.0,
+    80.0
+   ],
+   "is_physics": true,
+   "physics_density": 1.0,
+   "physics_collision": "aabb",
+   "physics_solid": true,
+   "physics_gravity": true,
+   "physics_friction": 0.55,
+   "physics_bounciness": 0.0,
+   "physics_linear_damping": 0.08,
+   "physics_angular_damping": 0.12,
+   "physics_rolls": false,
+   "physics_topples": false,
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "d": 40.0,
+      "face": "east",
+      "uv_u": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       0.0,
+       -1.0
+      ]
+     },
+     {
+      "n": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "d": 40.0,
+      "face": "west",
+      "uv_u": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       0.0,
+       -1.0
+      ]
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "d": 40.0,
+      "face": "top"
+     },
+     {
+      "n": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "d": 40.0,
+      "face": "down"
+     },
+     {
+      "n": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "d": 40.0,
+      "face": "north"
+     },
+     {
+      "n": [
+       0.0,
+       0.0,
+       -1.0
+      ],
+      "d": 40.0,
+      "face": "south"
+     },
+     {
+      "n": [
+       0.6,
+       0.8,
+       0.0
+      ],
+      "d": 8.0
+     }
+    ]
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -900.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Under",
+    "id": "00000000-0000-5000-8000-795535339681",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  }
+ ]
+}

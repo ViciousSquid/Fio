@@ -4,8 +4,9 @@
 //! ticks they are listed at.
 //!
 //! `diff/python/emit_soma_step_fixtures.py` writes the scenario maps
-//! (`diff/maps/soma_*.json`) and, per map (those and
-//! `maps/gravity_test.json`), each body's centre, orientation, velocity,
+//! (`diff/maps/soma_*.json`) and, per map (those, `maps/gravity_test.json`
+//! and `maps/physics_test.json`, whose crates are brushes made
+//! prop_physics), each body's centre, orientation, velocity,
 //! spin and awake flag per tick (`diff/fixtures/soma_step/`). Compared here
 //! bit for bit; the report names, per map, the first tick and body where
 //! Rust leaves Python, and how far apart they are then.
@@ -58,7 +59,7 @@ fn apply_op(session: &mut PlaySession, world: &fio_world::World, op: &Value) {
 }
 
 /// The first divergence of one fixture: `None` when every tick is the same.
-fn first_divergence(path: &std::path::Path) -> Option<String> {
+fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String> {
     let root = workspace_root();
     let doc = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
     let level = doc.get("level").and_then(Value::as_str).unwrap();
@@ -86,6 +87,22 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
             if row != thing {
                 return Some(format!("{level}: body {i} is thing {row}, Python {thing}"));
             }
+            // A brush made prop_physics: the brush it stands for.
+            let brush = b.get("brush").and_then(Value::as_f64).map_or(-1, |v| v as i64);
+            let row = session
+                .props
+                .brushes
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|h| world.brushes.row(h))
+                .map_or(-1, |r| r as i64);
+            if row != brush {
+                return Some(format!("{level}: body {i} is brush {row}, Python {brush}"));
+            }
+            if only_brushes && brush < 0 {
+                continue;
+            }
             let x = arr::<3>(b.get("x").unwrap());
             let q = arr::<4>(b.get("q").unwrap());
             let v = arr::<3>(b.get("v").unwrap());
@@ -112,7 +129,10 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
 /// The scenes that still leave Python, and why. Each is reported; every
 /// other scene must be the same bit for bit.
 const KNOWN: &[(&str, &str)] = &[
-    ("gravity_test", "is_physics brushes are not Soma bodies yet (brush_body.py)"),
+    (
+        "gravity_test",
+        "the Flyer meets Drum_3 at tick 42 and the brush Crate_1 at tick 46 (monster_physics' Soma.meet_monster is not wired yet)",
+    ),
 ];
 
 #[test]
@@ -126,7 +146,7 @@ fn soma_steps_match_python() {
     files.sort();
     let mut report = Vec::new();
     for f in &files {
-        match first_divergence(f) {
+        match first_divergence(f, false) {
             None => eprintln!("{}: same", f.display()),
             Some(d) => {
                 let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -141,4 +161,28 @@ fn soma_steps_match_python() {
         }
     }
     assert!(report.is_empty(), "{} of {} maps diverge:\n{}", report.len(), files.len(), report.join("\n"));
+}
+
+/// The brushes made prop_physics alone (`brush_body.py`), on every scene
+/// not in `KNOWN` (gravity_test's Flyer meets its crates too; its chamber
+/// without monsters is `soma_brush_chamber`): each such body's state after
+/// every tick, bit for bit.
+#[test]
+fn brush_bodies_match_python() {
+    let dir = workspace_root().join("diff/fixtures/soma_step");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        eprintln!("skipped: no stepped soma fixtures (run diff/python/emit_soma_step_fixtures.py)");
+        return;
+    };
+    let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    files.sort();
+    let report: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            !KNOWN.iter().any(|(name, _)| *name == stem)
+        })
+        .filter_map(|f| first_divergence(f, true))
+        .collect();
+    assert!(report.is_empty(), "brush bodies diverge:\n{}", report.join("\n"));
 }

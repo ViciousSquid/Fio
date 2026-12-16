@@ -448,6 +448,30 @@ pub fn scale_volume(scale: Option<&Value>) -> Option<f64> {
     (volume > 0.0 && !volume.is_nan()).then_some(volume)
 }
 
+/// Python's `round(x, 4)`: the value correctly rounded to four decimals,
+/// a tie going to the even digit (Rust's formatting rounds the exact binary
+/// value the same way).
+pub fn py_round4(x: f64) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
+    format!("{x:.4}").parse().unwrap_or(x)
+}
+
+/// `scaled_mass(mass, old_scale, new_scale)`: `mass` for a body rescaled
+/// from `old_scale` to `new_scale` -- it goes with the volume, so twice the
+/// size is eight times the mass. `mass` as it is (a float) when either
+/// scale is not one, or they hold the same volume; `mass` untouched when it
+/// is not a number.
+pub fn scaled_mass(mass: &Value, old_scale: Option<&Value>, new_scale: Option<&Value>) -> Value {
+    let (old, new) = (scale_volume(old_scale), scale_volume(new_scale));
+    let Some(m) = py_float(mass) else { return mass.clone() };
+    match (old, new) {
+        (Some(old), Some(new)) if old != new => f(MIN_MASS.max(py_round4(m * new / old))),
+        _ => f(m),
+    }
+}
+
 /// `rescale_mass` on a prop_physics' properties whose scale was
 /// `old_scale`: its mass goes with the change in volume (`scaled_mass`).
 /// Returns whether the mass changed.
@@ -457,24 +481,99 @@ pub fn rescale_mass(props: &mut Map, old_scale: Option<&Value>) -> bool {
     }
     let mass = props.get("mass").cloned().unwrap_or(f(STANDARD_MASS));
     let (Some(old), Some(new)) = (scale_volume(old_scale), scale_volume(props.get("scale"))) else { return false };
-    let m = match &mass {
-        Value::Int(i) => *i as f64,
-        Value::Float(x) => *x,
-        Value::Str(t) => match t.trim().parse() {
-            Ok(x) => x,
-            Err(_) => return false,
-        },
-        _ => return false,
+    if old == new || !matches!(mass, Value::Int(_) | Value::Float(_) | Value::Str(_)) {
+        return false;
+    }
+    let out = scaled_mass(&mass, old_scale, props.get("scale"));
+    if !matches!(out, Value::Float(_)) || out == mass {
+        return false;
+    }
+    props.insert("mass", out);
+    true
+}
+
+/// `PROP_PHYSICS_DEFAULTS`, in order: what a newly placed prop_physics
+/// starts as, beneath what it is given.
+pub fn prop_physics_defaults() -> Vec<(&'static str, Value)> {
+    vec![
+        ("no_collision", b(false)),
+        ("gravity", b(true)),
+        ("collision_shape", s(PROP_PHYSICS_COLLISION_SHAPE)),
+        ("carry_enabled", b(true)),
+    ]
+}
+
+/// `is_physics_prop(thing)` on its properties.
+pub fn is_physics_prop(props: &Map) -> bool {
+    props.get("type").and_then(Value::as_str) == Some(PROP_PHYSICS_TYPE)
+}
+
+/// `set_physics(prop, enabled)` on a Prop's properties: a prop_physics
+/// (every physics setting it lacks given its default) or a plain Prop
+/// (every physics setting dropped). The record's own `type` is the
+/// caller's (`prop_physics` / `prop`). Returns whether its kind changed.
+pub fn set_physics(props: &mut Map, enabled: bool) -> bool {
+    let changed = is_physics_prop(props) != enabled;
+    if !enabled {
+        strip_physics_settings(props);
+        props.insert("type", s(PROP_TYPE));
+        return changed;
+    }
+    for (k, v) in physics_setting_defaults() {
+        if !props.contains_key(k) {
+            props.insert(k, v);
+        }
+    }
+    props.insert("physics_enabled", b(true));
+    props.insert("type", s(PROP_PHYSICS_TYPE));
+    physics_collision_shape(props);
+    changed
+}
+
+/// `convert_prop(prop, physics)`: the editor's Convert To on a Prop's
+/// properties -- a prop_physics (`physics`) or a plain Prop. Made a
+/// prop_physics it starts as a newly placed one does
+/// ([`prop_physics_defaults`]), with the material its model brings
+/// ([`model_settings`]: the Ball rolls and bounces, a barrel topples) and
+/// the standard mass scaled with its volume ([`scaled_mass`]); made a Prop
+/// it loses every physics setting. Returns whether it changed (`false`:
+/// already the kind asked for). The caller holds it to Props and sets the
+/// record's `type`.
+pub fn convert_prop(props: &mut Map, physics: bool) -> bool {
+    if is_physics_prop(props) == physics {
+        return false;
+    }
+    if !physics {
+        return set_physics(props, false);
+    }
+    let model = if props.get("render_mode").and_then(Value::as_str) == Some("model") {
+        props.get("model_path").cloned().unwrap_or(Value::Null)
+    } else {
+        s("")
     };
-    if old == new {
-        return false;
+    let material: Vec<(&'static str, Value)> = model_settings(&model_key(Some(&model)))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, _)| is_physics_setting(k))
+        .collect();
+    for (k, v) in prop_physics_defaults() {
+        props.insert(k, v);
     }
-    let scaled = ((m * new / old) * 1e4).round() / 1e4;
-    let out = scaled.max(MIN_MASS);
-    if Value::Float(out) == mass {
-        return false;
+    for (k, v) in &material {
+        props.insert(*k, v.clone());
     }
-    props.insert("mass", f(out));
+    physics_collision_shape(props);
+    if !material.iter().any(|(k, _)| *k == "mass") {
+        let one = fv(&[1.0, 1.0, 1.0]);
+        let mass = scaled_mass(&f(STANDARD_MASS), Some(&one), props.get("scale"));
+        props.insert("mass", mass);
+    }
+    if !props.contains_key("topples") {
+        let topples = model.truthy() && topples_by_default(Some(&model));
+        props.insert("topples", b(topples));
+    }
+    set_physics(props, true);
+    normalise_collect_type(props);
     true
 }
 
