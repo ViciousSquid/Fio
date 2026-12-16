@@ -228,6 +228,12 @@ pub enum Field {
     /// A plain Prop's Collision: Off, AABB, Mesh or Simplified, each a set
     /// of keys (`PROP_COLLISION_CHOICES`).
     PropCollision,
+    /// The collision Show box (`[Display] show_model_collision`), the
+    /// status line and Edit / Save / Discard
+    /// (`_add_collision_preview_rows`): three rows, as Python's.
+    CollisionShow,
+    CollisionStatus,
+    CollisionButtons,
     /// `self._section(text)`: an orange heading across the form.
     Heading(&'static str),
     /// One of a prop_physics's Interaction and Collection controls
@@ -1757,6 +1763,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::Vector { key, .. } | Field::File { key, .. } => out.push(key),
             Field::SpriteSize => out.push("sprite_size"),
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
+            Field::CollisionShow | Field::CollisionStatus | Field::CollisionButtons => {}
             Field::Heading(_) => {}
             Field::Collect(c) => out.extend(match c {
                 Collect::Interaction => &["carry_enabled", "collect_enabled"][..],
@@ -2690,7 +2697,10 @@ pub const PROP: &[Field] = &[
 ];
 
 /// A plain Prop's Collision tab.
-pub const PROP_COLLISION: &[Field] = &[Field::Section { title: "Collision", fields: &[Field::PropCollision] }];
+pub const PROP_COLLISION: &[Field] = &[Field::Section {
+    title: "Collision",
+    fields: &[Field::PropCollision, Field::CollisionShow, Field::CollisionStatus, Field::CollisionButtons],
+}];
 
 /// `_build_collect_ui`: a prop_physics's Interaction, then its Collection
 /// while it is Collectible, the rows narrowed to its kind
@@ -2944,6 +2954,9 @@ pub const PROP_PHYSICS_TAB: &[Field] = &[Field::Section {
             "Share of its speed the prop keeps when it hits the floor or a wall. Mass takes it away: from 200 kg it does not bounce at all.",
         ),
         Field::PhysicsShape,
+        Field::CollisionShow,
+        Field::CollisionStatus,
+        Field::CollisionButtons,
         Field::CollisionSize,
     ],
 }];

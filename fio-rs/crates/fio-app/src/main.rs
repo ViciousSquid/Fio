@@ -33,6 +33,7 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod bench_suite;
+mod collision_ui;
 mod console_cmds;
 mod console_io;
 #[cfg(test)]
@@ -193,6 +194,9 @@ pub(crate) struct App {
     edits_applied: u64,
     /// The clock volumetric fog's density field steps on (from the start).
     fog_clock: Instant,
+    /// Models' collision: the Collision rows and the overlay
+    /// (`collision_ui.rs`).
+    pub(crate) collision: collision_ui::CollisionState,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -528,6 +532,9 @@ impl App {
         } else {
             self.scene.volumetric = None;
         }
+        // The collision overlay: the selected models' (Show) and the
+        // console's, built again only when something it draws changed.
+        self.sync_collision_overlay();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
@@ -1127,6 +1134,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         targets: Default::default(),
         edits_applied: 0,
         fog_clock: Instant::now(),
+        collision: Default::default(),
     }
 }
 
@@ -1138,6 +1146,7 @@ fn main() {
     let mut play = false;
     let mut screenshot = None;
     let mut select_brush: Option<usize> = None;
+    let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
     let mut parallax: Option<f32> = None;
@@ -1166,6 +1175,7 @@ fn main() {
             "--frames" => max_frames = Some(num(args.next(), "--frames") as u32),
             "--ticks" => ticks = Some(num(args.next(), "--ticks")),
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
+            "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
             "--screenshot" => {
                 screenshot = Some(PathBuf::from(
@@ -1293,6 +1303,12 @@ fn main() {
             ed.set_selection([fio_world::ObjectRef::Brush(h)]);
         }
     }
+    if let Some(row) = select_thing {
+        if row < ed.world.things.len() {
+            let h = ed.world.things.handle(row);
+            ed.set_selection([fio_world::ObjectRef::Thing(h)]);
+        }
+    }
     let (mut cam, fly_speed) = start_camera(&ed, &scene);
     if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
         cam.pos = [n[0], n[1], n[2]];
@@ -1385,6 +1401,7 @@ fn main() {
         targets: Default::default(),
         edits_applied: 0,
         fog_clock: Instant::now(),
+        collision: Default::default(),
     };
     app.load_view_filters();
     for line in &console_lines {

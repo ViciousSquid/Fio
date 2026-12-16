@@ -220,6 +220,8 @@ pub const ACCEPTED: &[&str] = &[
     "r_shadows", "shadows",
     // Rust Fio's own ([`RUST_COMMANDS`]).
     "r_fogvolumetric", "fogvolumetric",
+    // Collision (`collision_ui.rs`).
+    "showcollision", "collisionvis", "collision", "collisions",
 ];
 
 /// Commands this console has that Python's does not: features of Rust Fio

@@ -373,6 +373,8 @@ pub struct Scene {
     /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
     /// it; the renderer's fog pass uploads it when its version moves.
     pub volumetric: Option<crate::fog_field::FogField>,
+    /// The collision overlay's lines (`crate::collision::Overlay`).
+    pub collision: crate::collision::Overlay,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -466,6 +468,7 @@ impl Scene {
             sprites: Default::default(),
             models: None,
             volumetric: None,
+            collision: Default::default(),
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,

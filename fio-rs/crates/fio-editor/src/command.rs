@@ -102,6 +102,14 @@ pub enum Command {
     /// (`physics`; `None`: whichever it is not), as one step
     /// (`View2D.set_brush_physics`).
     SetBrushPhysics { brush: Handle, physics: Option<bool> },
+    /// A model's Collision tab (`editor/collision_edit.py`): Edit puts
+    /// `thing`'s collision into the scene as clip brushes made of `pieces`
+    /// (model space), or selects its pieces already there; Save writes them
+    /// to the model's collision file (`rel` under `root`) and takes them
+    /// out; Discard takes them out. Each one undo step.
+    CollisionEdit { thing: Handle, pieces: Vec<Vec<[f64; 3]>> },
+    CollisionSave { thing: Handle, root: PathBuf, rel: String, model_name: String },
+    CollisionDiscard { thing: Handle },
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -145,6 +153,8 @@ pub enum Outcome {
     /// A conversion's toast (empty: nothing to convert), or why it was
     /// refused.
     Converted(Result<String, String>),
+    /// A collision Edit / Save / Discard: what Python's toast says.
+    Collision(crate::collision_edit::Note),
 }
 
 fn err(e: EditorError) -> String {
@@ -251,6 +261,11 @@ impl Editor {
             },
             C::ConvertProps { things, physics } => Outcome::Converted(self.convert_props(things, *physics)),
             C::SetBrushPhysics { brush, physics } => Outcome::Converted(self.set_brush_physics(*brush, *physics)),
+            C::CollisionEdit { thing, pieces } => Outcome::Collision(self.collision_edit(*thing, pieces)),
+            C::CollisionSave { thing, root, rel, model_name } => {
+                Outcome::Collision(self.collision_save(*thing, root, rel, model_name))
+            }
+            C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {
