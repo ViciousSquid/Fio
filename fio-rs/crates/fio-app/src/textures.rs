@@ -171,6 +171,12 @@ impl Textures {
         id
     }
 
+    /// A project file's bytes (loose or in a `.fiopak`): what the effect
+    /// pass decodes its animations and sheets from.
+    pub fn asset_bytes(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.assets.bytes(path)
+    }
+
     /// Start loading every one of `names` not known yet, without waiting
     /// for their pixels. The files are read in turn and their headers
     /// parsed on every core, so each name has its texture id and pixel

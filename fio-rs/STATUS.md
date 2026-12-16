@@ -1385,8 +1385,9 @@ commands (`editor/console_commands.py`), slice 1.
 * Checked under Xvfb on MonsterTest: editor shows Light, LogicCommand and
   Monster sprites upright and unmirrored; Play hides the editor-only ones
   and shows the monster and weapon pickup; HD_High draws them too.
-* Things drawn as sprites lose their marker box; models, path nodes,
-  effects and portals keep boxes until their passes are ported.
+* Things drawn as sprites lose their marker box (Effects too, drawn by
+  the Effects pass); models, path nodes and portals keep boxes until
+  their passes are ported.
 
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
@@ -1677,3 +1678,31 @@ and `combat.rs` / `monsters.rs` where Python calls it.
   `Explosions::scorches`; `shake.wobble(now)` each frame (it also prunes
   spent shakes); `Explosions::sounds` is a queue of plays and stops to
   drain.
+
+## Effects pass (`fio-sim::effect_render`, `fio-app::effects`, `passes/effects.rs`) — 2026-12-16
+
+* `EffectTable` holds the entity table's Effect columns: resolved from the
+  World where the things journal names an Effect (a full read when one
+  comes or goes), the execution state copied from `EffectStore` when its
+  generation moves, `advance(now)` per frame (alive, flash, flicker). Its
+  instance rows (`explosion_rows`, `particle_rows`, `haze_rows`) and
+  lights are exact against Python (fio-diff `effect_render`, 4 explosion
+  scenarios, every tick; the journal path equals a full read).
+* `fio_app::effects::Effects` (in `Scene`, synced by `Scene::sync_effects`
+  after the entities) makes the GPU rows only when the table's versions,
+  the eye or (while an emitter is there) the clock change them; GIFs are
+  decoded once per path with Pillow's timings; scorch rows (box matrix and
+  its f64 inverse) only when one is made or while one fades.
+* `passes/effects.rs`: scorch decals (Stage::Decals), fires and fireballs
+  (Stage::Effects), explosion/fire heat haze and particles (Stage::Haze),
+  Classic and Advanced. A pass can ask for copies (`ScenePass::copies`):
+  the view's pass is then split after the sky (opaque depth copied: soft
+  edges, decals) and after the effects (frame copied: haze); with no
+  Effect the view is one pass as before.
+* Effect lights join the light list in slot order; the light grid is made
+  again only when a light's reach changes (a flickering fire changes its
+  intensity alone); Advanced's exposure takes the Effects' lamps under
+  Python's `_env_lamps` key. Play's camera takes the Shake's wobble.
+* Checked under Xvfb: `diff/demo/effects_demo.json` (fires, smoke, orb,
+  an explosion preview) against Python's editor, Classic and Advanced;
+  the physics demo's barrel blast in Play (fireball, sparks, scorch).

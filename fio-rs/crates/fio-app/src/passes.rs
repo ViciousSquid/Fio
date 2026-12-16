@@ -22,6 +22,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+mod effects;
 mod sprites;
 
 /// Where in the 3D view's pass a pass draws, in draw order.
@@ -32,8 +33,12 @@ pub enum Stage {
     /// The sky and backgrounds, behind what the opaque passes left uncovered
     /// (`_draw_background_image(behind=True)`).
     Sky,
-    /// On the opaque world, before the sprites: decals, effects.
+    /// On the opaque world, before the sprites: decals.
     Decals,
+    /// The Effects drawn over the decals: fire animations, explosions.
+    Effects,
+    /// Over a copy of the frame so far: heat haze; then the particles.
+    Haze,
     /// The sprites, back to front (`draw_sprites`).
     Sprites,
     /// After the sprites: transparent brushes, water, glass, fog volumes.
@@ -101,6 +106,16 @@ pub struct Sync<'a> {
     pub uploaded: usize,
 }
 
+/// What a pass reads back from the view while drawing it ([`ScenePass::copies`]):
+/// a copy of the opaque scene's depth (taken after [`Stage::Sky`]; soft
+/// edges, decals), and a copy of the frame (taken after [`Stage::Effects`];
+/// heat haze). The view's pass is split there only when one is asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Copies {
+    pub depth: bool,
+    pub colour: bool,
+}
+
 /// One view a pass draws into.
 #[allow(dead_code)] // `cam`, `size`, `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
@@ -111,6 +126,14 @@ pub struct View<'a> {
     pub size: [u32; 2],
     /// The view's bind groups 0..2 (as [`Build::groups`]).
     pub groups: [&'a wgpu::BindGroup; 3],
+    /// The far plane of the view's projection.
+    pub far: f32,
+    /// The copies ([`Copies`]) of this view, when a pass asked for one
+    /// (both are made then), and an id that changes when they are made
+    /// again (a bind group holding them is made again then).
+    pub depth_copy: Option<&'a wgpu::TextureView>,
+    pub colour_copy: Option<&'a wgpu::TextureView>,
+    pub copies_id: u64,
 }
 
 /// One feature of the 3D view.
@@ -130,6 +153,11 @@ pub trait ScenePass: Send {
     /// Offscreen work before the view's pass, for a view that is drawn.
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>) {}
 
+    /// What it reads back from the view as it is drawn now.
+    fn copies(&self) -> Copies {
+        Copies::default()
+    }
+
     /// The stages it draws at.
     fn stages(&self) -> &'static [Stage];
 
@@ -141,5 +169,5 @@ pub trait ScenePass: Send {
 /// Every pass, in draw order within each stage. A new feature adds its
 /// constructor here.
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
-    vec![Box::new(sprites::Sprites::new(b))]
+    vec![Box::new(effects::Effects::new(b)), Box::new(sprites::Sprites::new(b))]
 }

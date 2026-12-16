@@ -543,7 +543,20 @@ impl EffectTable {
     pub fn sync(&mut self, world: &World, store: Option<&EffectStore>, changed: Option<&[u32]>) -> bool {
         let t = &world.things;
         let mut moved = false;
-        let full = changed.is_none() || self.epoch != Some(world.epoch);
+        let mut full = changed.is_none() || self.epoch != Some(world.epoch);
+        if let (false, Some(slots)) = (full, changed) {
+            // An Effect came or went (a blast's fireball spawned, a burnt
+            // one removed): the rows are read again, keeping the execution
+            // state of those that stay.
+            full = slots.iter().any(|&s| {
+                let live = t.slot_row(s).filter(|&r| &*t.kind[r] == EFFECT_KIND).map(|r| t.handle(r));
+                let known = self.rows.iter().any(|o| o.thing.slot == s && Some(o.thing) == live);
+                match live {
+                    Some(_) => !known,
+                    None => self.rows.iter().any(|o| o.thing.slot == s),
+                }
+            });
+        }
         if full {
             self.epoch = Some(world.epoch);
             let mut rows = Vec::new();

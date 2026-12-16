@@ -11,6 +11,7 @@ pub mod gui_flap;
 pub mod gui_props;
 pub mod gui_screens;
 pub mod cull;
+pub mod effects;
 pub mod docks;
 pub mod filters;
 pub mod brush_groups;

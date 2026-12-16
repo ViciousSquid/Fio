@@ -60,6 +60,11 @@ fn effect_render_rows_replay_exactly() {
         let mut world = load_world(&workspace_root().join("..").join(map)).unwrap();
         let mut session = PlaySession::start(&mut world).expect("play");
         let mut table = EffectTable::new(origin);
+        // The renderer's way: only the things the journal names are read
+        // again; it must hold the same rows as a full read every frame.
+        let mut journalled = EffectTable::new(origin);
+        let cursor = world.subscribe_things(fio_world::journal::ALL);
+        journalled.sync(&world, Some(&session.explosions.effects), None);
         for frame in fixture.get("frames").and_then(Value::as_array).unwrap() {
             let t = frame.get("t").and_then(Value::as_f64).unwrap() as u64;
             session.step(&mut world, &input_of(frame));
@@ -69,6 +74,13 @@ fn effect_render_rows_replay_exactly() {
             // store's rows when its generation moved, the clock's share.
             table.sync(&world, Some(&session.explosions.effects), None);
             table.advance(now, true);
+            let changed: Vec<u32> = match world.drain_things(cursor) {
+                fio_world::journal::Drained::Rows(rows) => rows.into_iter().map(|(s, _)| s).collect(),
+                fio_world::journal::Drained::Overflow => panic!("journal overflow"),
+            };
+            journalled.sync(&world, Some(&session.explosions.effects), Some(&changed));
+            journalled.advance(now, true);
+            assert_eq!(journalled.rows, table.rows, "journal-driven rows differ from a full read");
             let want = frame.get("render").unwrap();
             let at = format!("{} tick {t}", path.display());
 
