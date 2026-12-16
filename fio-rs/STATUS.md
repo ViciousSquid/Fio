@@ -2199,3 +2199,19 @@ capture is time-based, not tick-aligned).
   8/3/3 -> 7/3/0; no reader: Classic 1 -> 1, Advanced without resolve 3 -> 2 passes.
 * Gaps: copies merge only when the stages between draw nothing (each stage has a
   pass listed, so in practice every colour reader still gets its own copy).
+
+## Brush groups in Play (`fio-sim/src/groups.rs`) — 2026-12-16
+
+Port of `engine/logic_groups.py` (`attach`, `carried_entities`, `LogicGroups.update`). At Play start,
+before the physics brushes, the grid and the mover rows, each grouped brush that does not move gets
+`_follower_values` (is_mover, no travel, `group_follower`) as session-internal writes (Stop puts
+them back); each tick after the doors, a leader that moved places its followers at its carried
+offset and spin (`MoverTable::restore_placement`; a player standing on a follower is carried) and
+its grouped things (position). Rendering needs nothing new: followers are dynamic brushes, so the
+3D view, glass/water panes and shadows follow (`Scene::sync_brush_poses`). Checked against Python:
+`diff/python/emit_group_fixtures.py` -> `diff/fixtures/groups/{brush_groups,Elevator_Test,Lift_1970s_Test}.json`
+(per tick: every grouped brush's centre and spin, grouped things, the player and its ground; inputs
+fired by name as `ent_fire`); `fio-diff/tests/groups.rs` matches all three bit for bit over 600
+ticks and checks the world after Stop is the authored one (fails at tick 1 / 65 without groups).
+New test map `diff/maps/brush_groups.json`. Not ported: `CarriedModels` (a grouped solid model's
+collision stays where it was built), `_group_home` for saved games.
