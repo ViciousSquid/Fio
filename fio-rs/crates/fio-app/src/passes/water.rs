@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Build, Read, Reads, ScenePass, SkyShare, Stage, Sync, View};
+use super::{Build, EffectShare, Read, Reads, ScenePass, SkyShare, Stage, Sync, View};
 
 /// The surface grid's cells a side (`_create_water_surface_vao`).
 const GRID: u32 = 64;
@@ -27,6 +27,11 @@ const GRID: u32 = 64;
 const VERTEX: usize = 8;
 /// Floats a water's record (`WaterB`).
 const RECORD: usize = 24;
+/// Effects one water pass reflects (`MAX_REFLECTED_EFFECTS`).
+const MAX_EFFECTS: usize = 4;
+/// How far across the water an effect's reflection is looked for, as a
+/// multiple of its height above the surface (`EFFECT_REFLECTION_REACH`).
+const EFFECT_REACH: f32 = 4.0;
 
 /// `geometry.CUBE_VERTICES`: the unit cube Python's brushes are drawn
 /// from (its first 24 vertices are the four walls).
@@ -73,10 +78,22 @@ pub struct Water {
     reflect_sky: bool,
     started: std::time::Instant,
     version: u64,
+    /// The Effects' animations (the effects pass's), a 1x1 stand-in for an
+    /// empty slot, the sampler, and the reflected effects' quads.
+    fx: std::sync::Arc<std::sync::Mutex<EffectShare>>,
+    no_frames: wgpu::TextureView,
+    fx_samp: wgpu::Sampler,
+    fx_params: wgpu::Buffer,
+    /// The animation bound in each slot, and how many are reflected.
+    fx_slots: [Option<usize>; MAX_EFFECTS],
+    fx_views: [Option<wgpu::TextureView>; MAX_EFFECTS],
+    fx_count: usize,
+    /// The waters' bounds together (low corner, high corner).
+    bounds: ([f32; 3], [f32; 3]),
 }
 
 impl Water {
-    pub fn new(b: &Build<'_>, sky: std::sync::Arc<std::sync::Mutex<SkyShare>>) -> Water {
+    pub fn new(b: &Build<'_>, sky: std::sync::Arc<std::sync::Mutex<SkyShare>>, fx: std::sync::Arc<std::sync::Mutex<EffectShare>>) -> Water {
         let d = b.device;
         let tex2d = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -84,6 +101,16 @@ impl Water {
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let frames = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2Array,
                 multisampled: false,
             },
             count: None,
@@ -123,6 +150,22 @@ impl Water {
                     },
                     count: None,
                 },
+                // The reflected effects: their quads, their frames.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 9,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                frames(10),
+                frames(11),
+                frames(12),
+                frames(13),
+                samp(14),
             ],
         });
         let module = b.module("water", SHADER);
@@ -218,6 +261,10 @@ impl Water {
             ..Default::default()
         });
         let no_pano = solid(d, b.queue, [0, 0, 0, 255]);
+        let no_frames = solid(d, b.queue, [0, 0, 0, 0]).texture().create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
         Water {
             pipes: [pipe("water_fs", b.scene_format), pipe("water_fs_hd", b.hdr_format)],
             geometry,
@@ -242,6 +289,24 @@ impl Water {
             reflect_sky: false,
             started: std::time::Instant::now(),
             version: 0,
+            fx,
+            no_frames,
+            fx_samp: d.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("water effects"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            fx_params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("water effects"),
+                size: (MAX_EFFECTS * 32) as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            fx_slots: [None; MAX_EFFECTS],
+            fx_views: Default::default(),
+            fx_count: 0,
+            bounds: ([0.0; 3], [0.0; 3]),
         }
     }
 }
@@ -321,6 +386,7 @@ impl Water {
         }
         let pano = self.pano.as_ref().unwrap_or(&self.no_pano);
         let tv = wgpu::BindingResource::TextureView;
+        let frames = |k: usize| tv(self.fx_views[k].as_ref().unwrap_or(&self.no_frames));
         let bind = |normal_samp: &wgpu::Sampler| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water"),
             layout: &self.own_layout,
@@ -331,9 +397,71 @@ impl Water {
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.pano_samp) },
                 wgpu::BindGroupEntry { binding: 7, resource: records.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 8, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 9, resource: self.fx_params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 10, resource: frames(0) },
+                wgpu::BindGroupEntry { binding: 11, resource: frames(1) },
+                wgpu::BindGroupEntry { binding: 12, resource: frames(2) },
+                wgpu::BindGroupEntry { binding: 13, resource: frames(3) },
+                wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&self.fx_samp) },
             ],
         });
         self.bind = Some([bind(&self.normal_samp[0]), bind(&self.normal_samp[1])]);
+    }
+}
+
+impl Water {
+    /// The Effects the water reflects directly (`draw_water_brushes`'s
+    /// `_reflected_effects`): of the nearest few drawn this frame, those
+    /// above the water and near it, nearest first; their quads uploaded
+    /// (they move with every frame of their animation), their animations
+    /// bound (only when which ones changes).
+    fn sync_effects(&mut self, s: &mut Sync<'_>) {
+        let fx = &s.scene.effects;
+        let (lo, hi) = self.bounds;
+        let first = fx.fires.len().saturating_sub(MAX_EFFECTS);
+        let anim_of = |i: usize| {
+            fx.fire_runs
+                .iter()
+                .find(|r| (r.1 as usize..(r.1 + r.2) as usize).contains(&i))
+                .map(|r| r.0)
+        };
+        let mut slots = [None; MAX_EFFECTS];
+        let mut quads = [0.0f32; MAX_EFFECTS * 8];
+        let mut count = 0;
+        for i in (first..fx.fires.len()).rev() {
+            let e = &fx.fires[i];
+            let (c, w, h) = (e.pos, e.size[0], e.size[1]);
+            let height = c[1] - hi[1];
+            let dx = (lo[0] - c[0]).max(c[0] - hi[0]).max(0.0);
+            let dz = (lo[2] - c[2]).max(c[2] - hi[2]).max(0.0);
+            let reach = EFFECT_REACH * (height + h);
+            if height <= -h || dx * dx + dz * dz >= reach * reach {
+                continue;
+            }
+            let Some(anim) = anim_of(i) else { continue };
+            slots[count] = Some(anim);
+            quads[count * 4..count * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], w * 0.5]);
+            let at = MAX_EFFECTS * 4 + count * 4;
+            quads[at..at + 4].copy_from_slice(&[h * 0.5, e.frame as f32, 0.0, 0.0]);
+            count += 1;
+        }
+        let views = {
+            let share = self.fx.lock().expect("effect share");
+            slots.map(|a| a.and_then(|a| share.anims.get(a).cloned()))
+        };
+        // An animation not uploaded yet is not reflected yet.
+        let count = (0..count).take_while(|&k| views[k].is_some()).count();
+        self.fx_count = count;
+        if count > 0 {
+            s.queue.write_buffer(&self.fx_params, 0, bytemuck::cast_slice(&quads));
+            s.uploaded += quads.len() * 4;
+        }
+        let slots = std::array::from_fn(|k| if k < count { slots[k] } else { None });
+        if slots != self.fx_slots {
+            self.fx_slots = slots;
+            self.fx_views = std::array::from_fn(|k| if k < count { views[k].clone() } else { None });
+            self.rebind(s.device);
+        }
     }
 }
 
@@ -352,6 +480,7 @@ impl ScenePass for Water {
             self.seen = Some(key);
             self.waters.clear();
             let mut data: Vec<f32> = Vec::new();
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
             let filtered = &s.scene.filtered;
             for p in s.scene.see_through.water.values() {
                 // Water with a convex shape of its own is not drawn yet.
@@ -375,7 +504,12 @@ impl ScenePass for Water {
                 data.extend([p.params[6].clamp(0.0, 1.0), if w.high_quality { 1.0 } else { 0.0 }, w.flow[0], w.flow[1]]);
                 data.extend([if w.plane { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]);
                 self.waters.push((p.centre, (data.len() / RECORD - 1) as u32, !w.plane));
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p.centre[k] as f32 - size[k] * 0.5);
+                    hi[k] = hi[k].max(p.centre[k] as f32 + size[k] * 0.5);
+                }
             }
+            self.bounds = (lo, hi);
             self.bind = None;
             if !data.is_empty() {
                 let bytes: &[u8] = bytemuck::cast_slice(&data);
@@ -398,9 +532,10 @@ impl ScenePass for Water {
         if self.waters.is_empty() {
             return;
         }
+        self.sync_effects(s);
         // The water's clock: it moves every frame the water is drawn.
         let time = fio_app::clock::since(self.started) as f32;
-        let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, 1.0, 0.0];
+        let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, 1.0, self.fx_count as f32];
         s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
         s.uploaded += 16;
         self.version += 1;
@@ -461,8 +596,18 @@ const SHADER: &str = r#"
 // quality, flow velocity (x, z); surface only.
 struct WaterB { c: vec4<f32>, s: vec4<f32>, t: vec4<f32>, p: vec4<f32>, q: vec4<f32>, e: vec4<f32> };
 @group(3) @binding(7) var<storage, read> waters: array<WaterB>;
-// time, reflect the panorama, reflections of the scene on, unused.
+// time, reflect the panorama, reflections of the scene on, effects
+// reflected.
 @group(3) @binding(8) var<uniform> wu: vec4<f32>;
+// The effects reflected directly, nearest first: centre (world), half
+// width; half height, frame. Their animations' frames.
+struct WaterFx { q: array<vec4<f32>, 4>, e: array<vec4<f32>, 4> };
+@group(3) @binding(9) var<uniform> wfx: WaterFx;
+@group(3) @binding(10) var fx_frames0: texture_2d_array<f32>;
+@group(3) @binding(11) var fx_frames1: texture_2d_array<f32>;
+@group(3) @binding(12) var fx_frames2: texture_2d_array<f32>;
+@group(3) @binding(13) var fx_frames3: texture_2d_array<f32>;
+@group(3) @binding(14) var fx_samp: sampler;
 
 struct WaterO {
     @builtin(position) pos: vec4<f32>,
@@ -671,6 +816,58 @@ fn trace_reflection(origin: vec3<f32>, dir: vec3<f32>, hd: bool) -> vec4<f32> {
     }
     return vec4<f32>(0.0);
 }
+// How opaque effect `k`'s current frame is at `uv` (on its quad).
+fn fx_alpha(k: i32, uv: vec2<f32>, frame: i32) -> f32 {
+    switch k {
+        case 0: { return textureSampleLevel(fx_frames0, fx_samp, uv, frame, 0.0).a; }
+        case 1: { return textureSampleLevel(fx_frames1, fx_samp, uv, frame, 0.0).a; }
+        case 2: { return textureSampleLevel(fx_frames2, fx_samp, uv, frame, 0.0).a; }
+        default: { return textureSampleLevel(fx_frames3, fx_samp, uv, frame, 0.0).a; }
+    }
+}
+// `reflectEffects`: an effect is a flat, camera-facing quad the ray march
+// steps through or past; it is reflected directly. Where the reflected ray
+// passes the effect's centre, its offset from the centre says which texel
+// of the quad it meets; that texel is on screen, in the frame copy. It is
+// reflected where the animation's frame is at least half opaque there and
+// nothing opaque stands in front of it. (Python writes the effects' solid
+// texels into the depth buffer and tests that; here nothing draws depth
+// after the opaque stage, so the frame's own alpha is read instead: the
+// same texels.) The colour (rgb) and a confidence (a).
+fn reflect_effects(p: vec3<f32>, r: vec3<f32>, hd: bool) -> vec4<f32> {
+    var up_across = vec3<f32>(0.0, 1.0, 0.0) - r * r.y;
+    let up_length = length(up_across);
+    if (up_length < 0.001) { return vec4<f32>(0.0); }
+    up_across /= up_length;
+    var right_across = cross(up_across, r);
+    if (dot(right_across, u.right.xyz) < 0.0) { right_across = -right_across; }
+    let count = i32(wu.w);
+    for (var k = 0; k < 4; k++) {
+        if (k >= count) { break; }
+        let centre = wfx.q[k].xyz;
+        let half_width = wfx.q[k].w;
+        let half_height = wfx.e[k].x;
+        let along = dot(centre - p, r);
+        if (along <= 0.0) { continue; }
+        let offset = p + r * along - centre;
+        let ox = dot(offset, right_across);
+        let oy = dot(offset, up_across);
+        if (abs(ox) >= half_width || abs(oy) >= half_height) { continue; }
+        let texel = w_view_point(centre + u.right.xyz * ox + u.up.xyz * oy);
+        if (texel.z > -0.5) { continue; }
+        let uv = w_uv(w_clip(texel, 1.0));
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { continue; }
+        let quad_uv = vec2<f32>(ox / half_width * 0.5 + 0.5, 0.5 - oy / half_height * 0.5);
+        if (fx_alpha(k, quad_uv, i32(wfx.e[k].y)) < 0.5) { continue; }
+        let d = w_depth(uv);
+        let tolerance = 2.0 + abs(texel.z) * 0.004;
+        if (d < 0.99999 && w_view_from_depth(uv, d).z > texel.z + tolerance) { continue; }
+        let edge = smoothstep(vec2<f32>(0.0), vec2<f32>(0.04), uv)
+                 * smoothstep(vec2<f32>(0.0), vec2<f32>(0.04), vec2<f32>(1.0) - uv);
+        return vec4<f32>(w_scene(uv, hd), edge.x * edge.y);
+    }
+    return vec4<f32>(0.0);
+}
 fn sky_color(dir: vec3<f32>, sky_uv: vec2<f32>, ripple: vec2<f32>) -> vec3<f32> {
     if (wu.y > 0.5) {
         return textureSampleLevel(sky_pano, sky_samp, sky_uv + ripple * 0.03, 0.0).rgb;
@@ -853,6 +1050,18 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
         let ssr = trace_reflection(surface_view, normalize(w_view_dir(r)), hd);
         scene_reflection = ssr.a * (1.0 - roughness * 0.6) * ssr_fade;
         reflection = mix(reflection, ssr.rgb, scene_reflection);
+        if (wu.w > 0.5) {
+            // By the wave's own normal, with only a little of the ripple
+            // detail: a small object a few hundred units off, reflected by
+            // the full detail normal, scatters into speckle.
+            let calm = normalize(mix(geo_n, n, 0.2));
+            var effect = reflect_effects(i.wp, reflect(-view_dir, calm), hd);
+            effect.a *= ssr_fade;
+            if (effect.a > 0.0) {
+                reflection = mix(reflection, effect.rgb, effect.a);
+                scene_reflection = max(scene_reflection, effect.a);
+            }
+        }
     }
     var weight = max(fresnel, clamp(reflectivity, 0.0, 1.0) * 0.5);
     weight = max(weight, clamp(reflectivity, 0.0, 1.0) * 0.8 * scene_reflection);

@@ -23,7 +23,7 @@
 use fio_app::effects::{DecalInstance, FireInstance};
 use fio_sim::effect_render::{EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS};
 
-use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Build, EffectShare, Read, Reads, ScenePass, Stage, Sync, View};
 
 /// A GPU buffer grown to fit, uploaded when its version moves.
 struct Rows {
@@ -111,6 +111,8 @@ pub struct Effects {
     particle_gen: u64,
     /// A version that moves with anything drawn.
     version: u64,
+    /// The animations, for the water's reflections.
+    share: std::sync::Arc<std::sync::Mutex<EffectShare>>,
 }
 
 /// What the fx uniform holds besides the presets: `(time, proj00, proj11,
@@ -192,7 +194,7 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: 
 }
 
 impl Effects {
-    pub fn new(b: &Build<'_>) -> Effects {
+    pub fn new(b: &Build<'_>, share: std::sync::Arc<std::sync::Mutex<EffectShare>>) -> Effects {
         let d = b.device;
         let tex = |binding: u32, sample_type: wgpu::TextureSampleType, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
             binding,
@@ -389,6 +391,7 @@ impl Effects {
             fx_bind: None,
             particle_gen: 0,
             version: 0,
+            share,
         }
     }
 
@@ -439,6 +442,7 @@ impl ScenePass for Effects {
                 ],
             });
             s.uploaded += frames.iter().map(|f| f.len()).sum::<usize>();
+            self.share.lock().expect("effect share").anims.push(view);
             self.anims.push(Anim { bind });
             moved = true;
         }

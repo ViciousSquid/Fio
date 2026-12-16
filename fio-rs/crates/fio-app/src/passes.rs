@@ -374,16 +374,26 @@ pub struct SkyShare {
     pub version: u64,
 }
 
+/// The Effects' animations as the effects pass holds them (one texture
+/// array of frames each, in `fio_app::effects` `anims` order), for the
+/// water's reflections of them (`water.frag` `reflectEffects`). Written by
+/// the effects pass's sync, which runs before the water's.
+#[derive(Default)]
+pub struct EffectShare {
+    pub anims: Vec<wgpu::TextureView>,
+}
+
 /// Every pass, in draw order within each stage. A new feature adds its
 /// constructor here.
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
+    let fx = std::sync::Arc::new(std::sync::Mutex::new(EffectShare::default()));
     vec![
         Box::new(models::Models::new(b)),
-        Box::new(effects::Effects::new(b)),
+        Box::new(effects::Effects::new(b, fx.clone())),
         Box::new(sprites::Sprites::new(b)),
         Box::new(sky::Sky::new(b, sky.clone())),
-        Box::new(water::Water::new(b, sky)),
+        Box::new(water::Water::new(b, sky, fx)),
         Box::new(glass::Glass::new(b)),
         Box::new(volumetric_fog::VolumetricFog::new(b)),
         Box::new(collision::Collision::new(b)),
