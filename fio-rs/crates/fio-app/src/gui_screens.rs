@@ -765,7 +765,7 @@ mod tests {
         let root = fio_sim::assets::default_project_root();
         let mut w = world(PANEL);
         let mut s = GuiScreens::new(&root);
-        assert!(s.follow(&mut w, false));
+        assert!(s.follow(&mut w, false, None));
         let faces: Vec<&Face> = s.faces().collect();
         assert_eq!(faces.len(), 1);
         let n = faces[0].frame.normal;
@@ -801,6 +801,43 @@ mod tests {
         let off =
             (p[0] as f64 - o[0]) * n[0] + (p[1] as f64 - o[1]) * n[1] + (p[2] as f64 - o[2]) * n[2];
         assert!((off - LIFT).abs() < 1e-3, "{off}");
+    }
+
+    /// One brush carried by Play: `generation` moves with it.
+    struct Lift(fio_world::Handle, [f64; 3], u64);
+    impl fio_physics::MoverRuntime for Lift {
+        fn runtime(&self, brush: fio_world::Handle) -> Option<fio_geometry::placement::Runtime> {
+            (brush == self.0).then(|| fio_geometry::placement::Runtime::moved(self.1))
+        }
+        fn generation(&self) -> u64 {
+            self.2
+        }
+    }
+
+    #[test]
+    fn a_screen_on_a_moving_brush_is_drawn_where_the_brush_is() {
+        let root = fio_sim::assets::default_project_root();
+        let mut w = world(PANEL);
+        let mut s = GuiScreens::new(&root);
+        assert!(s.follow(&mut w, false, None));
+        let home = faces_origin(&s);
+        let v0 = s.verts[0].pos;
+        let h = w.brushes.handle(0);
+        // Play: the lift carries the panel up 200 (its centre was 0,100,0).
+        let lift = Lift(h, [0.0, 300.0, 0.0], 1);
+        assert!(s.follow(&mut w, true, Some(&lift)));
+        let now = faces_origin(&s);
+        assert_eq!([now[0], now[1] - 200.0, now[2]], home);
+        assert_eq!(s.verts[0].pos[1], v0[1] + 200.0);
+        // Nothing moved since: nothing placed again.
+        assert!(!s.follow(&mut w, true, Some(&lift)));
+        // Higher still.
+        let lift = Lift(h, [0.0, 340.0, 0.0], 2);
+        assert!(s.follow(&mut w, true, Some(&lift)));
+        assert_eq!(faces_origin(&s)[1], home[1] + 240.0);
+        // Stop: as authored again.
+        assert!(s.follow(&mut w, false, None));
+        assert_eq!(faces_origin(&s), home);
     }
 
     fn faces_origin(s: &GuiScreens) -> [f64; 3] {
