@@ -1193,6 +1193,8 @@ mod tests {
         (s, c(s, f), f)
     }
 
+    // Python builds the view matrix with glm in float32, so its bearings
+    // carry float32 rounding (about 2e-6 rad here).
     #[test]
     fn damage_bearing_is_pythons() {
         let eye = [10.0, 64.0, 20.0];
@@ -1214,7 +1216,7 @@ mod tests {
             let (s, u, f) = basis(yaw, pitch);
             let got = damage_bearing(s, u, f, eye, src);
             match (got, want) {
-                (Some(g), Some(w)) => assert!((g - w).abs() < 1e-6, "{yaw} {pitch} {src:?}: {g} vs {w}"),
+                (Some(g), Some(w)) => assert!((g - w).abs() < 1e-5, "{yaw} {pitch} {src:?}: {g} vs {w}"),
                 (g, w) => assert_eq!(g, w),
             }
         }
