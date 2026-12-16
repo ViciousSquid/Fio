@@ -6,6 +6,7 @@
 //! render-table publication) are integrated in later milestones.
 
 pub mod assets;
+pub mod body_transit;
 pub mod brush_bodies;
 pub mod brush_table;
 pub mod cutscene;
@@ -28,6 +29,10 @@ pub mod monsters;
 pub mod monster_physics;
 pub mod movers;
 pub mod obj_bounds;
+pub mod phys_console;
+pub mod pick;
+pub mod savegame_bodies;
+pub mod plugin_events;
 pub mod portals;
 pub mod props;
 pub mod publish;

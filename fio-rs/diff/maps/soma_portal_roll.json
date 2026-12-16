@@ -1,0 +1,280 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "name": "floor",
+   "pos": [
+    0,
+    -8,
+    0
+   ],
+   "size": [
+    4096,
+    16,
+    4096
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -900.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "PlayerStart",
+    "primary": true,
+    "angle": 0,
+    "id": "00000000-0000-5000-8000-000000000001"
+   }
+  },
+  {
+   "type": "portal",
+   "pos": [
+    0,
+    128,
+    400
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "In",
+    "id": "00000000-0000-5000-9000-000019165407",
+    "portal_target": "Out",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     180,
+     0,
+     0
+    ],
+    "angle": 180,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "io_enabled": true,
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "portal",
+   "pos": [
+    -900,
+    128,
+    -300
+   ],
+   "properties": {
+    "type": "portal",
+    "name": "Out",
+    "id": "00000000-0000-5000-9000-000032675448",
+    "portal_target": "In",
+    "width": 200,
+    "height": 256,
+    "rotation": [
+     90,
+     0,
+     0
+    ],
+    "angle": 90,
+    "active": true,
+    "color": [
+     255,
+     255,
+     255
+    ],
+    "show_rim": false,
+    "parent_mover": "",
+    "parent_offset": [
+     0,
+     0,
+     0
+    ],
+    "parent_local_pos": null,
+    "parent_local_yaw": 0,
+    "portal_direction": "both",
+    "io_enabled": true,
+    "shimmer": "feather",
+    "shimmer_pulse": true,
+    "glasses": false,
+    "fade_distance": 2048.0,
+    "transit_sound": "",
+    "auto_open": false,
+    "auto_open_distance": 512.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    20,
+    60,
+    200
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Ball",
+    "id": "00000000-0000-5000-8000-000003001301",
+    "model_path": "assets/models/ball.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.5,
+    "rolls": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -60,
+    30,
+    160
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Drum",
+    "id": "00000000-0000-5000-8000-000003230952",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1400,
+    30,
+    0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "io_enabled": true,
+    "name": "Crosser",
+    "id": "00000000-0000-5000-8000-000005836303",
+    "model_path": "assets/models/Oil_Drum.obj",
+    "render_mode": "model",
+    "carry_enabled": true,
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "mass": 20.0,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "aabb",
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "bounciness": 0.3
+   },
+   "io_connections": []
+  }
+ ]
+}
