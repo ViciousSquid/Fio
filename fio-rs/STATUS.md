@@ -1966,8 +1966,7 @@ Sprites, Translucent, Overlay; the depth buffer is always copyable and sampleabl
 lights cull by H's mapped normal and R3's shadow bias goes by the face normal.
 Workspace tests on `RUST` before the fog bake: 124 binaries, 1290 passed, 0 failed.
 Smoke renders (Glass_Test, Office_1970s, Fog_Test; Classic and Advanced): no
-validation errors. Still open from the lanes: unify the three mid-frame copy kinds
-into one copy; `gravity_test` in soma_step's KNOWN (not rechecked).
+validation errors. (The three mid-frame copy kinds are now one mechanism: see "Frame reads unified".) Still open from the lanes: `gravity_test` in soma_step's KNOWN (not rechecked).
 
 The owner made the renderers the priority ("Prioritise the renderers"; "dont stop the
 existing work"). Helper lanes run in git worktrees under `.claude/worktrees/`, each on
@@ -2165,3 +2164,38 @@ Still missing (not this fix): brush groups (`engine/logic_groups.py`: a lift car
 glass carried by the group's leader) are not ported: followers neither move nor collide, so the
 Office lifts' cars stay put while their floors ride. Python Play pixel capture not compared (its
 capture is time-based, not tick-aligned).
+
+## Frame reads unified (2026-12-16, lane U)
+
+* One mechanism replaces F's `Copies`, R2's `reads_scene` / `scene_copy` and the
+  fog's `reads_depth` / `resolve`: `ScenePass::reads(&mut Reads)` asks, before a
+  stage, for `Read::COLOUR` (a copy of the frame so far), `Read::DEPTH` (the opaque
+  depth) and/or `Read::HOOK` (`ScenePass::hook`, outside the view's pass).
+  `passes::Plan` merges a frame's reads into the fewest splits: one split serves
+  every later depth read; a colour copy is taken again only when the held one is
+  stale (something drew or a hook ran since); hooks run before the copy. No reader:
+  one pass, depth not stored, nothing copied. API and rules in `passes.rs`'s module doc.
+* No depth copies: nothing writes depth after `Stage::Opaque`, so after the first
+  split the view's pass holds its depth read-only and the same texture is sampled.
+  Readers use the light group (group 2) bindings `frame_colour`, `frame_depth`,
+  `frame_samp` (1x1 stand-ins until the split); passes' own groups no longer hold
+  copies. Classic and Advanced share `Gfx::draw_stages`; Advanced's resolve
+  (occlusion, reflections) is the first hook before the decals, so a non-resolving
+  Advanced frame has no break there. Advanced's depth is now kept when its shafts
+  read it at the finish (it was discarded when nothing split).
+* Tools: `--view-shot FILE.ppm` (the 3D target, no UI), `ViewWork` counters printed
+  by `--frames` ("render passes, colour copies, depth copies, hooks"), scripted
+  render clocks (`fio_app::clock`; Advanced's frame clock read on the main thread)
+  so captures repeat exactly.
+* Checked (Xvfb, lavapipe; `mesa-vulkan-drivers` had to be installed): before vs
+  after pixel-identical, Classic and Advanced, on Glass_Test, DevTest (water),
+  Fog_Test + `r_fogvolumetric 1`, effects_demo (explosion preview: decals, haze),
+  conference_room, a combined map with water + glass + effects (+ fog), and
+  Simple_Map_Test (no reader), plus Advanced without resolve. Per frame
+  (passes / colour copies / depth copies), before -> after: glass, water,
+  conference: Classic 2/1/1 -> 2/1/0, Advanced 4/1/1 -> 4/1/0; effects: Classic
+  3/1/1 -> 3/1/0, Advanced 5/1/1 -> 4/1/0; fog: unchanged (2/0/0, 4/0/0);
+  combined: Classic 5/3/3 -> 5/3/0, Advanced 7/3/3 -> 6/3/0; with fog 6/3/3 -> 6/3/0,
+  8/3/3 -> 7/3/0; no reader: Classic 1 -> 1, Advanced without resolve 3 -> 2 passes.
+* Gaps: copies merge only when the stages between draw nothing (each stage has a
+  pass listed, so in practice every colour reader still gets its own copy).
