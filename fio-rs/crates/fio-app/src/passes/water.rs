@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Build, ScenePass, SkyShare, Stage, Sync, View};
+use super::{Build, Read, Reads, ScenePass, SkyShare, Stage, Sync, View};
 
 /// The surface grid's cells a side (`_create_water_surface_vao`).
 const GRID: u32 = 64;
@@ -61,13 +61,10 @@ pub struct Water {
     no_pano: wgpu::TextureView,
     params: wgpu::Buffer,
     records: Option<wgpu::Buffer>,
-    /// The frame copy (`GL_LINEAR`, clamped): its number, colour, depth.
-    copy_samp: wgpu::Sampler,
-    copy: Option<(u64, wgpu::TextureView, wgpu::TextureView)>,
     /// The panorama reflected (or the stand-in).
     pano: Option<wgpu::TextureView>,
-    /// The bind group, and the copy number it was made with.
-    bind: Option<(u64, [wgpu::BindGroup; 2])>,
+    /// The bind group (with each renderer's normal-map sampler).
+    bind: Option<[wgpu::BindGroup; 2]>,
     /// Each water drawn: its centre, record and whether it has walls.
     waters: Vec<([f64; 3], u32, bool)>,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
@@ -100,20 +97,8 @@ impl Water {
         let own_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water"),
             entries: &[
-                // The frame copy: colour, its sampler, depth.
-                tex2d(0),
-                samp(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                // The ripples, the sky, the waters, the clock.
+                // (The frame copy and depth are the view's: `frame_colour`,
+                // `frame_depth`.) The ripples, the sky, the waters, the clock.
                 tex2d(3),
                 samp(4),
                 tex2d(5),
@@ -249,13 +234,6 @@ impl Water {
                 mapped_at_creation: false,
             }),
             records: None,
-            copy_samp: d.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("water scene"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
-            copy: None,
             pano: None,
             bind: None,
             waters: Vec::new(),
@@ -334,11 +312,10 @@ fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
 }
 
 impl Water {
-    /// The bind group, from the frame copy and what sync holds (when both
-    /// are there).
+    /// The bind group, from what sync holds.
     fn rebind(&mut self, device: &wgpu::Device) {
         self.bind = None;
-        let (Some((id, colour, depth)), Some(records)) = (&self.copy, &self.records) else { return };
+        let Some(records) = &self.records else { return };
         if self.waters.is_empty() {
             return;
         }
@@ -348,9 +325,6 @@ impl Water {
             label: Some("water"),
             layout: &self.own_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: tv(colour) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.copy_samp) },
-                wgpu::BindGroupEntry { binding: 2, resource: tv(depth) },
                 wgpu::BindGroupEntry { binding: 3, resource: tv(&self.normal_map) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(normal_samp) },
                 wgpu::BindGroupEntry { binding: 5, resource: tv(pano) },
@@ -359,7 +333,7 @@ impl Water {
                 wgpu::BindGroupEntry { binding: 8, resource: self.params.as_entire_binding() },
             ],
         });
-        self.bind = Some((*id, [bind(&self.normal_samp[0]), bind(&self.normal_samp[1])]));
+        self.bind = Some([bind(&self.normal_samp[0]), bind(&self.normal_samp[1])]);
     }
 }
 
@@ -440,20 +414,16 @@ impl ScenePass for Water {
         &[Stage::Blended]
     }
 
-    fn reads_scene(&self) -> Option<Stage> {
-        (!self.waters.is_empty()).then_some(Stage::Blended)
-    }
-
-    fn scene_copy(&mut self, device: &wgpu::Device, colour: &wgpu::TextureView, depth: &wgpu::TextureView, id: u64) {
-        if self.copy.as_ref().is_some_and(|(seen, _, _)| *seen == id) {
-            return;
+    /// The frame behind it and its depth (`_capture_glass_scene`,
+    /// `_capture_scene_depth`).
+    fn reads(&self, r: &mut Reads) {
+        if !self.waters.is_empty() {
+            r.before(Stage::Blended, Read::COLOUR | Read::DEPTH);
         }
-        self.copy = Some((id, colour.clone(), depth.clone()));
-        self.rebind(device);
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let Some((_, bind)) = &self.bind else { return };
+        let Some(bind) = &self.bind else { return };
         if self.waters.is_empty() {
             return;
         }
@@ -482,9 +452,6 @@ impl ScenePass for Water {
 }
 
 const SHADER: &str = r#"
-@group(3) @binding(0) var scene_tex: texture_2d<f32>;
-@group(3) @binding(1) var scene_samp: sampler;
-@group(3) @binding(2) var scene_depth: texture_depth_2d;
 @group(3) @binding(3) var normal_map: texture_2d<f32>;
 @group(3) @binding(4) var normal_samp: sampler;
 @group(3) @binding(5) var sky_pano: texture_2d<f32>;
@@ -552,9 +519,9 @@ fn w_view_from_depth(uv: vec2<f32>, d: f32) -> vec3<f32> {
     return vec3<f32>((uv.x * 2.0 - 1.0) * -z / p.x, (1.0 - uv.y * 2.0) * -z / p.y, z);
 }
 fn w_depth(uv: vec2<f32>) -> f32 {
-    let size = vec2<i32>(textureDimensions(scene_depth));
+    let size = vec2<i32>(textureDimensions(frame_depth));
     let q = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
-    return textureLoad(scene_depth, q, 0);
+    return textureLoad(frame_depth, q, 0);
 }
 
 // One Gerstner wave (`addWave`).
@@ -653,7 +620,7 @@ fn w_tone(x: vec3<f32>) -> vec3<f32> {
 }
 // The frame copy at `uv`; in Advanced, as the display colour it will be.
 fn w_scene(uv: vec2<f32>, hd: bool) -> vec3<f32> {
-    let c = textureSampleLevel(scene_tex, scene_samp, uv, 0.0).rgb;
+    let c = textureSampleLevel(frame_colour, frame_samp, uv, 0.0).rgb;
     if (hd) {
         return pow(w_tone(max(c, vec3<f32>(0.0)) * u.hd.x), vec3<f32>(1.0 / 2.2));
     }
@@ -817,7 +784,7 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
     let warp1 = vnoise(i.wp.xz * 0.08 + i.uv * 3.0);
     let warp2 = vnoise(i.wp.xy * 0.11 + i.uv * 5.0);
     let micro_warp = (vec2<f32>(warp1, warp2) - 0.5) * 0.020;
-    let screen = vec2<f32>(textureDimensions(scene_tex));
+    let screen = vec2<f32>(textureDimensions(frame_colour));
     let screen_uv = i.pos.xy / max(screen, vec2<f32>(1.0));
     let offset = (refraction_warp + normal_warp + micro_warp) * distortion;
     var refract_uv = clamp(screen_uv + vec2<f32>(offset.x, -offset.y), vec2<f32>(0.001), vec2<f32>(0.999));

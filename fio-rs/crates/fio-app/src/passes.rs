@@ -8,20 +8,61 @@
 //!    a pass uploads only what moved, so an idle frame uploads nothing;
 //! 2. folds every pass's [`ScenePass::key`] into the 3D view's redraw key:
 //!    a view is drawn again only when something it shows changed;
-//! 3. for a view it draws, lets each pass render offscreen first
-//!    ([`ScenePass::prepare`]: shadow maps, portal views);
+//! 3. for a view it draws, asks every pass what it reads from the frame
+//!    drawn so far ([`ScenePass::reads`]) and plans the view's pass from
+//!    that ([`Plan`]), then lets each pass render offscreen first
+//!    ([`ScenePass::prepare`]: shadow maps, portal views, the fog's bake);
 //! 4. calls [`ScenePass::draw`] at each [`Stage`] of the view's pass, in
 //!    Python's draw order (`renderer/forward/renderer.py::render_scene`;
-//!    Advanced's is the same outline), passes of one stage in list order;
-//! 5. for a pass that reads the depth buffer ([`ScenePass::reads_depth`]:
-//!    volumetric fog), ends the view's pass after that stage, lets it work
-//!    with the depth readable ([`ScenePass::resolve`]) and resumes the
-//!    view's pass with colour and depth loaded. While no pass asks, the
-//!    view is one render pass and its depth is never stored or sampled.
+//!    Advanced's is the same outline), passes of one stage in list order.
 //!
-//! Both renderers draw through the same passes: a pass draws Classic into
-//! the scene target and Advanced into the HDR target (`View::hd`), building
-//! one pipeline per target format ([`Build`]).
+//! # Reading the frame drawn so far
+//!
+//! One mechanism serves every pass that reads what is already drawn (heat
+//! haze, decals and soft particles, water, glass, volumetric fog) and
+//! Advanced's own resolve (occlusion, reflections). Before a stage a pass
+//! may ask ([`Read`], several flags at once) for
+//!
+//! * `colour`: a copy of the colour drawn so far (`_capture_glass_scene`);
+//! * `depth`: the opaque scene's depth (`_capture_scene_depth`);
+//! * `hook`: its [`ScenePass::hook`], run outside the view's pass, before
+//!   the stage, with the depth readable and the view's colour as target.
+//!
+//! The renderer merges every request of the frame into a [`Plan`]: the
+//! stages before which the view's pass is ended (a *split*) and begun again
+//! with colour and depth loaded, and at each split the hooks (Advanced's
+//! resolve first), then at most one colour copy. A colour copy is made
+//! only where the copy held is stale (something drew since it was taken,
+//! or a hook ran); one split serves every later depth read. A frame that
+//! reads nothing is one pass, its depth never stored, nothing copied.
+//!
+//! The depth is not copied at all. Nothing draws depth after
+//! [`Stage::Opaque`] (every later pipeline tests depth without writing
+//! it), so from the first split on the view's pass holds its depth
+//! read-only and the same texture is bound for sampling. **A pass drawing
+//! after `Opaque` must not write depth** (`Build::depth(false)`).
+//!
+//! Every pass reads the frame through the view's group 2, the lights'
+//! group, whose layout holds the frame's bindings beside the lights (the
+//! prelude declares them):
+//!
+//! ```wgsl
+//! @group(2) @binding(5) var frame_colour: texture_2d<f32>;   // the copy
+//! @group(2) @binding(6) var frame_depth: texture_depth_2d;   // textureLoad
+//! @group(2) @binding(7) var frame_samp: sampler;             // linear, clamped
+//! ```
+//!
+//! Until the first split those hold 1x1 stand-ins (the depth is being
+//! written then); from it on, the view's copy and its depth. A pass's own
+//! group 3 holds only its own data, so nothing of a pass is made again
+//! when the copy is. `frame_colour` is Classic's display colour or
+//! Advanced's HDR light, as the view's target holds it; it is only
+//! meaningful for a pass that asked for `colour` at or before the stage it
+//! reads it at, `frame_depth` for one that asked for `depth` (or a hook).
+//!
+//! Both renderers draw through the same passes and the same plan: a pass
+//! draws Classic into the scene target and Advanced into the HDR target
+//! (`View::hd`), building one pipeline per target format ([`Build`]).
 
 use fio_app::scene::Scene;
 
@@ -61,6 +102,126 @@ pub enum Stage {
     Translucent,
     /// Over everything, after the GUI screens: editor overlays.
     Overlay,
+}
+
+impl Stage {
+    /// Every stage, in draw order.
+    pub const ALL: [Stage; 9] = [
+        Stage::Opaque,
+        Stage::Sky,
+        Stage::Decals,
+        Stage::Effects,
+        Stage::Haze,
+        Stage::Blended,
+        Stage::Sprites,
+        Stage::Translucent,
+        Stage::Overlay,
+    ];
+}
+
+/// What a pass reads from the frame drawn so far, before one stage (see
+/// the module's doc). Requests combine with `|`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Read {
+    /// A copy of the colour drawn so far (`frame_colour`).
+    pub colour: bool,
+    /// The opaque depth (`frame_depth`).
+    pub depth: bool,
+    /// Its [`ScenePass::hook`], outside the view's pass.
+    pub hook: bool,
+}
+
+impl Read {
+    pub const COLOUR: Read = Read { colour: true, depth: false, hook: false };
+    pub const DEPTH: Read = Read { colour: false, depth: true, hook: false };
+    pub const HOOK: Read = Read { colour: false, depth: false, hook: true };
+
+    pub fn any(self) -> bool {
+        self.colour || self.depth || self.hook
+    }
+}
+
+impl std::ops::BitOr for Read {
+    type Output = Read;
+    fn bitor(self, o: Read) -> Read {
+        Read { colour: self.colour || o.colour, depth: self.depth || o.depth, hook: self.hook || o.hook }
+    }
+}
+
+/// A frame's reads: one [`Read`] a stage ([`ScenePass::reads`] adds its own).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reads([Read; Stage::ALL.len()]);
+
+impl Reads {
+    /// Ask for `r` before `stage`.
+    pub fn before(&mut self, stage: Stage, r: Read) {
+        let at = &mut self.0[stage as usize];
+        *at = *at | r;
+    }
+
+    pub fn at(&self, stage: Stage) -> Read {
+        self.0[stage as usize]
+    }
+}
+
+/// What the renderer does where it ends the view's pass before a stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Split {
+    /// Run the hooks asked for here (Advanced's resolve first).
+    pub hooks: bool,
+    /// Then copy the colour drawn so far (the copy held is stale).
+    pub copy_colour: bool,
+}
+
+/// Where a frame's view pass is split, from its [`Reads`]: as few splits
+/// and copies as give every reader what it asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Plan([Option<Split>; Stage::ALL.len()]);
+
+impl Plan {
+    /// The plan for `reads`; `draws(stage)` says whether anything may draw
+    /// colour at that stage (a copy taken before it is stale after it).
+    pub fn new(reads: &Reads, draws: impl Fn(Stage) -> bool) -> Plan {
+        let mut plan = Plan::default();
+        // Whether the view's pass has been split (its depth readable from
+        // then on), and whether the colour copy holds the frame as it is.
+        let mut split = false;
+        let mut fresh = false;
+        for st in Stage::ALL {
+            let r = reads.at(st);
+            debug_assert!(st != Stage::Opaque || !r.any(), "nothing is read before the opaque passes");
+            if r.hook || (r.colour && !fresh) || (r.depth && !split) {
+                // A hook may draw over the colour (the fog) or move it to
+                // another target (Advanced's resolve): a copy after it is new.
+                let copy_colour = r.colour && (r.hook || !fresh);
+                plan.0[st as usize] = Some(Split { hooks: r.hook, copy_colour });
+                split = true;
+                fresh = copy_colour || (fresh && !r.hook);
+            }
+            if draws(st) {
+                fresh = false;
+            }
+        }
+        plan
+    }
+
+    /// The split before `stage`, if there is one.
+    pub fn at(&self, stage: Stage) -> Option<Split> {
+        self.0[stage as usize]
+    }
+
+    /// Whether the view's pass is split at all (its depth is then kept and
+    /// read).
+    pub fn splits(&self) -> bool {
+        self.0.iter().any(Option::is_some)
+    }
+
+    /// The splits and the colour copies it makes.
+    pub fn counts(&self) -> (u32, u32) {
+        let splits = self.0.iter().flatten().count() as u32;
+        let copies = self.0.iter().flatten().filter(|s| s.copy_colour).count() as u32;
+        (splits, copies)
+    }
 }
 
 /// What a pass builds its pipelines from (once, at start).
@@ -122,16 +283,6 @@ pub struct Sync<'a> {
     pub uploaded: usize,
 }
 
-/// What a pass reads back from the view while drawing it ([`ScenePass::copies`]):
-/// a copy of the opaque scene's depth (taken after [`Stage::Sky`]; soft
-/// edges, decals), and a copy of the frame (taken after [`Stage::Effects`];
-/// heat haze). The view's pass is split there only when one is asked for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Copies {
-    pub depth: bool,
-    pub colour: bool,
-}
-
 /// One view a pass draws into.
 #[allow(dead_code)] // `groups`: for the offscreen passes (shadows, portals).
 pub struct View<'a> {
@@ -142,22 +293,14 @@ pub struct View<'a> {
     pub size: [u32; 2],
     /// The projection's far plane (the view distance).
     pub far: f32,
-    /// The view's bind groups 0..2 (as [`Build::groups`]).
+    /// The view's bind groups 0..2 (as [`Build::groups`]); group 2 with
+    /// the frame's copy and depth when the frame is split (see the
+    /// module's doc), as a hook binds it.
     pub groups: [&'a wgpu::BindGroup; 3],
-    /// The copies ([`Copies`]) of this view, when a pass asked for one
-    /// (both are made then), and an id that changes when they are made
-    /// again (a bind group holding them is made again then).
-    pub depth_copy: Option<&'a wgpu::TextureView>,
-    pub colour_copy: Option<&'a wgpu::TextureView>,
-    pub copies_id: u64,
     /// For a pass's own per-view targets and uniforms (made and written
     /// in `prepare`).
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
-    /// The view's depth buffer and an id that changes whenever it is made
-    /// again, while some pass reads it ([`ScenePass::reads_depth`]);
-    /// sampleable as `texture_depth_2d`.
-    pub depth: Option<(&'a wgpu::TextureView, u64)>,
 }
 
 /// One feature of the 3D view.
@@ -177,48 +320,26 @@ pub trait ScenePass: Send {
     /// Offscreen work before the view's pass, for a view that is drawn.
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>) {}
 
-    /// What it reads back from the view as it is drawn now.
-    fn copies(&self) -> Copies {
-        Copies::default()
-    }
-
     /// The stages it draws at.
     fn stages(&self) -> &'static [Stage];
-
-    /// The stage before which it reads the frame drawn so far (glass, water:
-    /// `_capture_glass_scene`), when it has something to draw there. The
-    /// view's pass is then broken there and the frame copied
-    /// ([`ScenePass::scene_copy`]); no copy is made for a view without one.
-    fn reads_scene(&self) -> Option<Stage> {
-        None
-    }
-
-    /// The copy of the frame a pass that reads it binds: its colour
-    /// (Classic's or Advanced's format) and depth, numbered `id` (a new
-    /// number when it is made again: another size or renderer). Called
-    /// before the view's pass for a view that is drawn.
-    fn scene_copy(&mut self, _device: &wgpu::Device, _colour: &wgpu::TextureView, _depth: &wgpu::TextureView, _id: u64) {}
 
     /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
 
-    /// The stage after which this pass reads the depth buffer, this frame
-    /// (`None`, the default: never). The renderer then splits the view's
-    /// pass there (the earliest stage any pass names) and calls
-    /// [`ScenePass::resolve`]; `View::depth` is set for `prepare` too.
-    fn reads_depth(&self) -> Option<Stage> {
-        None
-    }
+    /// What it reads from the frame drawn so far, this frame, before
+    /// which stages (`r.before(stage, Read::...)`; see the module's doc).
+    /// Asked once a drawn view, before `prepare`; nothing, the default.
+    fn reads(&self, _r: &mut Reads) {}
 
-    /// Work outside the view's pass, between the stage [`reads_depth`]
-    /// names and the next, with the depth written so far readable
-    /// (`view.depth`); `colour` is the view's target (Advanced's HDR one,
-    /// before tone mapping). Its own render passes, so it may draw over
-    /// `colour`.
+    /// Work outside the view's pass, before `stage` (where [`reads`] asked
+    /// for a hook), with the depth drawn so far readable through
+    /// `view.groups[2]`; `colour` is the view's target (Advanced's HDR
+    /// one, before tone mapping). Its own render passes, so it may draw
+    /// over `colour`.
     ///
-    /// [`reads_depth`]: ScenePass::reads_depth
-    fn resolve(&self, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>, _colour: &wgpu::TextureView) {}
+    /// [`reads`]: ScenePass::reads
+    fn hook(&self, _stage: Stage, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>, _colour: &wgpu::TextureView) {}
 }
 
 /// The map's sky panorama as the sky pass holds it, for the passes that
@@ -246,4 +367,68 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(volumetric_fog::VolumetricFog::new(b)),
         Box::new(collision::Collision::new(b)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan(reads: &[(Stage, Read)], drawn: &[Stage]) -> Plan {
+        let mut r = Reads::default();
+        for &(st, read) in reads {
+            r.before(st, read);
+        }
+        Plan::new(&r, |st| drawn.contains(&st))
+    }
+
+    const EVERY: [Stage; 9] = Stage::ALL;
+
+    #[test]
+    fn nothing_read_is_one_pass() {
+        let p = plan(&[], &EVERY);
+        assert!(!p.splits());
+        assert_eq!(p.counts(), (0, 0));
+    }
+
+    #[test]
+    fn one_split_serves_every_depth_read() {
+        // Decals, the fog, water's depth: the first split makes the depth
+        // readable for the rest of the frame.
+        let p = plan(&[(Stage::Decals, Read::DEPTH), (Stage::Blended, Read::DEPTH), (Stage::Translucent, Read::DEPTH)], &EVERY);
+        assert_eq!(p.at(Stage::Decals), Some(Split { hooks: false, copy_colour: false }));
+        assert_eq!(p.counts(), (1, 0));
+    }
+
+    #[test]
+    fn a_copy_is_made_again_only_when_stale() {
+        // The haze, water and glass, with every stage drawing: a copy each.
+        let all = [(Stage::Decals, Read::DEPTH), (Stage::Haze, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH), (Stage::Translucent, Read::COLOUR)];
+        assert_eq!(plan(&all, &EVERY).counts(), (4, 3));
+        // Nothing drawn at Haze or Blended or Sprites: the haze's copy
+        // serves the water and the glass too.
+        let p = plan(&all, &[Stage::Opaque, Stage::Sky, Stage::Decals, Stage::Effects, Stage::Overlay]);
+        assert_eq!(p.counts(), (2, 1));
+        assert_eq!(p.at(Stage::Haze), Some(Split { hooks: false, copy_colour: true }));
+        assert_eq!(p.at(Stage::Blended), None);
+        // Two readers at one stage share one copy.
+        assert_eq!(plan(&[(Stage::Blended, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH)], &EVERY).counts(), (1, 1));
+    }
+
+    #[test]
+    fn hooks_split_and_stale_the_copy() {
+        // A hook always splits; a copy asked with it is taken after it.
+        let p = plan(&[(Stage::Effects, Read::DEPTH | Read::HOOK)], &EVERY);
+        assert_eq!(p.at(Stage::Effects), Some(Split { hooks: true, copy_colour: false }));
+        let p = plan(&[(Stage::Haze, Read::COLOUR), (Stage::Blended, Read::HOOK | Read::COLOUR)], &[]);
+        assert_eq!(p.at(Stage::Blended), Some(Split { hooks: true, copy_colour: true }));
+        // A copy before a hook is stale after it, even with nothing drawn.
+        let p = plan(&[(Stage::Decals, Read::HOOK), (Stage::Effects, Read::COLOUR), (Stage::Haze, Read::HOOK), (Stage::Blended, Read::COLOUR)], &[]);
+        assert_eq!(p.counts(), (4, 2));
+    }
+
+    #[test]
+    fn stages_are_in_draw_order() {
+        assert!(Stage::ALL.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(Stage::ALL.len(), Stage::Overlay as usize + 1);
+    }
 }

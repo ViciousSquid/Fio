@@ -203,7 +203,7 @@ pub struct Frame {
 
 impl Frame {
     /// The sun on screen and its shafts' strength, when shafts are drawn.
-    fn sun(&self) -> Option<([f64; 2], f64)> {
+    pub(crate) fn sun(&self) -> Option<([f64; 2], f64)> {
         let sun = self.look.sun?;
         if self.fx.sun_shafts <= 0.0 {
             return None;
@@ -316,7 +316,7 @@ fn texture(
         dimension: wgpu::TextureDimension::D2,
         format,
         // COPY_SRC: the passes that read the frame mid-way copy the HDR
-        // targets (`gfx::FxCopies`, `gfx::SceneCopy`).
+        // targets.
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,

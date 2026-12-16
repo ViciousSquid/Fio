@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Build, ScenePass, Stage, Sync, View};
+use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
 
 /// Position, normal, `glass_color`, `glass_params` (opacity, distortion,
 /// refraction index, roughness, Fresnel).
@@ -29,11 +29,6 @@ pub struct Glass {
     /// `[classic, hd]` x `[box (far faces), convex (near faces)]`.
     pipes: [[wgpu::RenderPipeline; 2]; 2],
     buf: Option<wgpu::Buffer>,
-    /// The frame copy's layout and sampler (`GL_LINEAR`, clamped), and its
-    /// bind group with the copy's number.
-    copy_layout: wgpu::BindGroupLayout,
-    copy_samp: wgpu::Sampler,
-    copy: Option<(u64, wgpu::BindGroup)>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
     /// `(see_through.version, filtered_version)` taken.
@@ -43,35 +38,9 @@ pub struct Glass {
 
 impl Glass {
     pub fn new(b: &Build<'_>) -> Glass {
-        let copy_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("glass"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let copy_samp = b.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("glass scene"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let module = b.module("glass", SHADER);
-        let layout = b.layout("glass", &[&copy_layout]);
+        // The frame copy is the view's (`frame_colour`, `GL_LINEAR`, clamped).
+        let layout = b.layout("glass", &[]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
         let pipe = |entry: &str, format: wgpu::TextureFormat, cull: wgpu::Face| {
             b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -110,9 +79,6 @@ impl Glass {
                 [pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Front), pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Back)],
             ],
             buf: None,
-            copy_layout,
-            copy_samp,
-            copy: None,
             panes: Vec::new(),
             seen: None,
             version: 0,
@@ -172,27 +138,14 @@ impl ScenePass for Glass {
         &[Stage::Translucent]
     }
 
-    fn reads_scene(&self) -> Option<Stage> {
-        (!self.panes.is_empty()).then_some(Stage::Translucent)
-    }
-
-    fn scene_copy(&mut self, device: &wgpu::Device, colour: &wgpu::TextureView, _depth: &wgpu::TextureView, id: u64) {
-        if self.copy.as_ref().is_some_and(|(seen, _)| *seen == id) {
-            return;
+    fn reads(&self, r: &mut Reads) {
+        if !self.panes.is_empty() {
+            r.before(Stage::Translucent, Read::COLOUR);
         }
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("glass"),
-            layout: &self.copy_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(colour) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.copy_samp) },
-            ],
-        });
-        self.copy = Some((id, bind));
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let (Some(buf), Some((_, scene))) = (&self.buf, &self.copy) else { return };
+        let Some(buf) = &self.buf else { return };
         if self.panes.is_empty() {
             return;
         }
@@ -214,7 +167,6 @@ impl ScenePass for Glass {
             if bound != Some(convex) {
                 pass.set_pipeline(&pipes[convex as usize]);
                 if bound.is_none() {
-                    pass.set_bind_group(3, scene, &[]);
                     pass.set_vertex_buffer(0, buf.slice(..));
                 }
                 bound = Some(convex);
@@ -225,8 +177,6 @@ impl ScenePass for Glass {
 }
 
 const SHADER: &str = r#"
-@group(3) @binding(0) var scene_tex: texture_2d<f32>;
-@group(3) @binding(1) var scene_samp: sampler;
 struct GlassO {
     @builtin(position) pos: vec4<f32>,
     @location(0) wp: vec3<f32>,
@@ -259,7 +209,7 @@ fn glass_tone(x: vec3<f32>) -> vec3<f32> {
 // The copy at `uv`; in Advanced, the display colour it will be shown as
 // (`fioSceneTex`).
 fn glass_scene(uv: vec2<f32>, hd: bool) -> vec3<f32> {
-    let c = textureSampleLevel(scene_tex, scene_samp, uv, 0.0).rgb;
+    let c = textureSampleLevel(frame_colour, frame_samp, uv, 0.0).rgb;
     if (hd) {
         return pow(glass_tone(max(c, vec3<f32>(0.0)) * u.hd.x), vec3<f32>(1.0 / 2.2));
     }
@@ -291,7 +241,7 @@ fn glass_colour(i: GlassO, hd: bool) -> vec4<f32> {
     let grazing = 1.0 - clamp(abs(dot(view_dir, base_n)), 0.0, 1.0);
     let refraction_warp = delta.xy * scale * (0.055 + 0.035 * grazing);
     let normal_warp = normal_view * (0.012 + 0.010 * grazing);
-    let size = vec2<f32>(textureDimensions(scene_tex));
+    let size = vec2<f32>(textureDimensions(frame_colour));
     let screen_uv = i.pos.xy / size;
     let offset = (refraction_warp + normal_warp) * distortion;
     let refract_uv = clamp(screen_uv + vec2<f32>(offset.x, -offset.y), vec2<f32>(0.001), vec2<f32>(0.999));
