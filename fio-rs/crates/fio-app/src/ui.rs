@@ -103,7 +103,8 @@ pub(crate) struct UiState {
     pub filtered_seen: Option<u64>,
     /// The Debug Console's log, history and input line (`console.rs`).
     pub console: fio_app::console::Console,
-    /// The Properties dock's shown tab: the properties, else the console.
+    /// The Properties dock's shown tab: the properties, else the console
+    /// (the console at launch: owner, 2026-12-16; Python opens on Properties).
     pub console_tab: bool,
     /// Play's console overlay (the key below Esc) is open.
     pub console_overlay: bool,
@@ -161,7 +162,7 @@ impl UiState {
             tool_drag: None,
             filtered_seen: None,
             console: Default::default(),
-            console_tab: false,
+            console_tab: true,
             console_overlay: false,
             view_distance: Default::default(),
             assets: {
