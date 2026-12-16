@@ -1152,31 +1152,6 @@ pub fn speaker_value(rel: &str) -> Option<String> {
     speaker_sound_path(rel)
 }
 
-// -- sound preview ------------------------------------------------------------
-
-/// The Audio tab's play button (`SoundPreview`): the seam the audio port
-/// plugs into. `preview` starts `path` (project-relative), stopping any
-/// other; false when nothing can play it.
-pub trait AudioPreview {
-    fn preview(&mut self, path: &str) -> bool;
-    fn stop_preview(&mut self);
-    /// The path playing, if any.
-    fn playing(&self) -> Option<&str>;
-}
-
-/// No audio output yet: nothing plays.
-pub struct NoAudio;
-
-impl AudioPreview for NoAudio {
-    fn preview(&mut self, _path: &str) -> bool {
-        false
-    }
-    fn stop_preview(&mut self) {}
-    fn playing(&self) -> Option<&str> {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

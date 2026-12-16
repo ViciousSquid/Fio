@@ -159,7 +159,6 @@ pub(crate) struct Browser {
     audio_mode: &'static str,
     lengths: HashMap<String, Option<f64>>,
     lengths_rx: Option<std::sync::mpsc::Receiver<Vec<(String, Option<f64>)>>>,
-    pub audio: Box<dyn ab::AudioPreview>,
     focused: bool,
     pub drag: Option<Drag>,
     /// The 3D view's rect last frame (drops onto it).
@@ -195,7 +194,6 @@ impl Default for Browser {
             audio_mode: "sounds",
             lengths: HashMap::new(),
             lengths_rx: None,
-            audio: Box::new(ab::NoAudio),
             focused: true,
             drag: None,
             view3d_rect: Rect::NOTHING,
@@ -328,7 +326,6 @@ impl Browser {
     fn set_audio_mode(&mut self, mode: &'static str) {
         self.audio_mode = mode;
         self.tabs[2] = Tab::new(Spec::audio(mode));
-        self.audio.stop_preview();
         self.go_home(2);
     }
 
@@ -514,7 +511,7 @@ impl App {
             let resp = ui.interact(tr, ui.scope_id().with(("asset-tab", i)), Sense::click());
             if resp.clicked() && self.ui.assets.tab != i {
                 // A sound preview stops when its tab is left.
-                self.ui.assets.audio.stop_preview();
+                self.audio.view.stop_preview();
                 self.ui.assets.tab = i;
                 if i == 2 {
                     self.ui.assets.maps = None;
@@ -631,6 +628,7 @@ impl App {
                 let resp = ui.interact(lr, id.with("audio-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.clicked() {
                     let next = if self.ui.assets.audio_mode == "sounds" { "music" } else { "sounds" };
+                    self.audio.view.stop_preview();
                     self.ui.assets.set_audio_mode(next);
                 }
                 let w = crate::qt::text_width(ui, "Give to Speaker", &crate::qt::bold(ui)) + 24.0;
@@ -812,6 +810,7 @@ impl App {
         painter.text(pos2(header.max.x - play_w - 6.0, header.center().y), Align2::RIGHT_CENTER, "Length", f.clone(), Color32::from_gray(0xaa));
         let list = Rect::from_min_max(pos2(r.min.x, header.max.y), r.max);
         let mut act: Option<(usize, u8)> = None;
+        let previewing = self.audio.view.previewing().map(str::to_string);
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
             let b = &mut self.ui.assets;
             let n = b.tabs[2].items.len();
@@ -837,7 +836,7 @@ impl App {
                     let len = b.lengths.get(&it.path).copied().flatten();
                     p.text(pos2(row.max.x - play_w - 6.0, row.center().y), Align2::RIGHT_CENTER, ab::format_length(len), f.clone(), Color32::from_gray(0xdd));
                     let play = Rect::from_center_size(pos2(row.max.x - play_w * 0.5, row.center().y), vec2(LIST_ROW_H - 6.0, LIST_ROW_H - 6.0));
-                    let playing = b.audio.playing() == Some(it.path.as_str());
+                    let playing = previewing.as_deref() == Some(it.path.as_str());
                     play_badge(p, play, playing);
                     let resp = resp.on_hover_text(&it.path);
                     if resp.double_clicked() {
@@ -858,10 +857,19 @@ impl App {
             let path = b.tabs[2].items[i].path.clone();
             match what {
                 1 => {
-                    if b.audio.playing() == Some(path.as_str()) {
-                        b.audio.stop_preview();
-                    } else if !b.audio.preview(&path) {
-                        self.ui.status = "Sound preview: not in the native editor yet".into();
+                    // `SoundPreview.toggle`: the playing one stops, another
+                    // starts (read through the index: loose or packed).
+                    if previewing.as_deref() == Some(path.as_str()) {
+                        self.audio.view.stop_preview();
+                    } else {
+                        let bytes = b.index.as_ref().and_then(|ix| ix.bytes(&path));
+                        let res = match bytes {
+                            Some(bytes) => self.audio.view.preview_bytes(&path, &bytes),
+                            None => Err(format!("{path}: not found")),
+                        };
+                        if let Err(e) = res {
+                            self.ui.status = format!("Sound preview: {e}");
+                        }
                     }
                 }
                 2 => self.give_to_speakers(),
