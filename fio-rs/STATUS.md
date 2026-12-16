@@ -2263,3 +2263,30 @@ vs 60.6; its black leather and lacquer models 2x darker in Rust. That is the res
   model took neither the environment term nor a reflection. New `ScenePass::draw_surfaces` (default
   nothing), called in gfx.rs's "hd opaque" pass; their clear groups stay at `Stage::Opaque`.
   Classic pixel-identical; Advanced changes only on smooth models.
+
+## Advanced: sky light, the sun, cookies (lane R6, 2026-12-16)
+
+Python HD_High is the oracle (captures by `diff/python/capture_hd_materials.py`,
+now with `--hide triggers` so the editor's trigger volumes do not tint the
+picture). Luma mean / std at 960x540, Rust vs Python:
+
+* conference_room (panorama sky light): cr1 78.7/51.9 vs 76.9/53.1 (before
+  sky light: 75.0); cr2 65.9/42.6 vs 68.4/48.3 (before 60.6). Percentiles
+  5..75 within 1-3 levels; the top end is the glass (linear blending, an
+  open deviation). Closed rooms (Lift, Elevator) unchanged; Classic
+  pixel-identical.
+* Glow brushes were drawn unlit and clamped white in both renderers; Python
+  lights them in their overbright colour (`draw_glow_brushes`). Fixed: the
+  conference room's pendant 196/185/160 vs Python 196/185/160 (Advanced),
+  152/144/128 vs 154/146/130 (Classic); the brown floor squares are its
+  downlights' reflections.
+* The sun on Office_1970s (azimuth 235, elevation 30, 3.2): sunlit floor
+  103.6 vs Python 107.1 (no sun: 100.8), shadowed floor 40.9 vs 41.2; a0
+  median 36 vs 39, a270 42 vs 43. Python's `out` view shows the BigWorld
+  cell-debug grid over the panorama city (an editor overlay), not shadow.
+* Projector_Test (cookie, both renderers): Classic 42.5 vs 41.8, Advanced
+  28.1 vs 27.0; only the projected square lights the screen.
+* Volumetric fog (Rust's own) scatters Advanced's sun through its map.
+
+Not done: reflection probes (no map has one); cloud shadows and the
+procedural sky (lit as none until it is drawn).
