@@ -135,7 +135,7 @@ mod tests {
     use super::*;
 
     fn vert(p: [f32; 3]) -> Vertex {
-        let mut v = [0.0; 13];
+        let mut v = [0.0; 16];
         v[..3].copy_from_slice(&p);
         v[4] = 1.0;
         v
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(b.rows[1][0], -50.0);
         // Retired vertices are left out; a chunk of nothing but is empty.
         for v in &mut data[..CHUNK_VERTS] {
-            *v = [0.0; 13];
+            *v = [0.0; 16];
         }
         assert_eq!(b.update(&data, &[0..CHUNK_VERTS]), 0..1);
         assert_eq!(b.rows[0], [0.0; 8]);

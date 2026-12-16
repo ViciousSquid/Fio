@@ -76,6 +76,10 @@ pub struct Textures {
     pub ready: Vec<(usize, u32)>,
     /// Background decode batches not fully received yet.
     pending: Vec<Pending>,
+    /// Every brush texture loaded by name, `(texture id, asset path)`, in
+    /// the order named; append-only (Advanced's material maps,
+    /// `hd_material::Materials::sync`, resolve what is new).
+    pub named: Vec<(u32, String)>,
 }
 
 /// The white layer and texture id 0. Python draws a texture that does not
@@ -113,6 +117,11 @@ impl Drop for Pending {
 }
 
 impl Textures {
+    /// The project folder the textures are read from.
+    pub fn root(&self) -> &std::path::Path {
+        self.assets.root()
+    }
+
     pub fn new(root: &std::path::Path) -> Textures {
         let mut t = Textures {
             assets: fio_sim::assets::Assets::new(root),
@@ -125,6 +134,7 @@ impl Textures {
             layers: Vec::new(),
             ready: Vec::new(),
             pending: Vec::new(),
+            named: Vec::new(),
         };
         let side = BUCKETS[0];
         let white = Decoded { bucket: 0, mips: mip_chain(vec![255; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
@@ -142,14 +152,16 @@ impl Textures {
         let id = match self.by_name.get(name) {
             Some(&id) => id,
             None => {
-                let decoded = asset_path(name)
-                    .and_then(|p| self.assets.bytes(&p))
-                    .and_then(|b| decode(&b));
+                let path = asset_path(name);
+                let decoded = path.as_ref().and_then(|p| self.assets.bytes(p)).and_then(|b| decode(&b));
                 let id = match decoded {
                     Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
                     _ => MISSING,
                 };
                 self.by_name.insert(name.to_string(), id);
+                if let (true, Some(p)) = (id != MISSING, path) {
+                    self.named.push((id, p));
+                }
                 id
             }
         };
@@ -189,8 +201,11 @@ impl Textures {
         }
         let paths: Vec<Option<String>> = todo.iter().map(|n| asset_path(n)).collect();
         let ids = self.start(&paths, MISSING);
-        for (name, id) in todo.into_iter().zip(ids) {
+        for ((name, id), path) in todo.into_iter().zip(ids).zip(paths) {
             self.by_name.insert(name.to_string(), id.unwrap_or(MISSING));
+            if let (Some(id), Some(p)) = (id, path) {
+                self.named.push((id, p));
+            }
         }
     }
 
@@ -415,7 +430,7 @@ pub fn asset_path(name: &str) -> Option<String> {
 
 /// Level 0 (`side` square) and each box-filtered half below it, down to
 /// 1 x 1.
-fn mip_chain(level0: Vec<u8>, side: u32) -> Vec<Vec<u8>> {
+pub fn mip_chain(level0: Vec<u8>, side: u32) -> Vec<Vec<u8>> {
     let mut out = vec![level0];
     let mut side = side as usize;
     while side > 1 {

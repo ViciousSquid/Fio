@@ -1,0 +1,319 @@
+{
+  "version": 5,
+  "mass_unit": "kg",
+  "brushes": [
+    {
+      "id": "81a189f8-1922-5bc0-98ac-d5121c0f22a7",
+      "name": "floor",
+      "pos": [
+        0.0,
+        -16.0,
+        0.0
+      ],
+      "size": [
+        2048.0,
+        32.0,
+        2048.0
+      ],
+      "textures": {
+        "east": "Stone_09-512x512.png",
+        "west": "Stone_09-512x512.png",
+        "top": "Stone_09-512x512.png",
+        "down": "Stone_09-512x512.png",
+        "north": "Stone_09-512x512.png",
+        "south": "Stone_09-512x512.png"
+      },
+      "is_trigger": false
+    },
+    {
+      "id": "ff1edfa9-1eb2-5cf1-a42e-8b5e8bc8174c",
+      "name": "wall_tile",
+      "pos": [
+        0.0,
+        256.0,
+        -1040.0
+      ],
+      "size": [
+        2048.0,
+        512.0,
+        32.0
+      ],
+      "textures": {
+        "east": "Tile_03-512x512.png",
+        "west": "Tile_03-512x512.png",
+        "top": "Tile_03-512x512.png",
+        "down": "Tile_03-512x512.png",
+        "north": "Tile_03-512x512.png",
+        "south": "Tile_03-512x512.png"
+      },
+      "is_trigger": false
+    },
+    {
+      "id": "94cd9b85-6398-5451-bfc1-266bad00a6b6",
+      "name": "wall_metal",
+      "pos": [
+        -1040.0,
+        256.0,
+        0.0
+      ],
+      "size": [
+        32.0,
+        512.0,
+        2048.0
+      ],
+      "textures": {
+        "east": "Metal_08-512x512.png",
+        "west": "Metal_08-512x512.png",
+        "top": "Metal_08-512x512.png",
+        "down": "Metal_08-512x512.png",
+        "north": "Metal_08-512x512.png",
+        "south": "Metal_08-512x512.png"
+      },
+      "is_trigger": false
+    },
+    {
+      "id": "1a0fe42b-2630-5e1f-bb61-a6b2d8cdaf5e",
+      "name": "wall_turned",
+      "pos": [
+        1024.0,
+        256.0,
+        0.0
+      ],
+      "size": [
+        32.0,
+        512.0,
+        2048.0
+      ],
+      "textures": {
+        "east": "Tile_03-512x512.png",
+        "west": "Tile_03-512x512.png",
+        "top": "Tile_03-512x512.png",
+        "down": "Tile_03-512x512.png",
+        "north": "Tile_03-512x512.png",
+        "south": "Tile_03-512x512.png"
+      },
+      "is_trigger": false,
+      "uv_angle": {
+        "east": 30.0,
+        "west": 30.0,
+        "top": 30.0,
+        "down": 30.0,
+        "north": 30.0,
+        "south": 30.0
+      },
+      "uv_scale": {
+        "east": [
+          3.0,
+          1.5
+        ],
+        "west": [
+          3.0,
+          1.5
+        ],
+        "top": [
+          3.0,
+          1.5
+        ],
+        "down": [
+          3.0,
+          1.5
+        ],
+        "north": [
+          3.0,
+          1.5
+        ],
+        "south": [
+          3.0,
+          1.5
+        ]
+      },
+      "uv_shift": {
+        "east": [
+          0.25,
+          0.1
+        ],
+        "west": [
+          0.25,
+          0.1
+        ],
+        "top": [
+          0.25,
+          0.1
+        ],
+        "down": [
+          0.25,
+          0.1
+        ],
+        "north": [
+          0.25,
+          0.1
+        ],
+        "south": [
+          0.25,
+          0.1
+        ]
+      }
+    },
+    {
+      "id": "94d6ad78-3309-54a9-81b4-5ab44d95bd89",
+      "name": "crate",
+      "pos": [
+        -300.0,
+        64.0,
+        -600.0
+      ],
+      "size": [
+        128.0,
+        128.0,
+        128.0
+      ],
+      "textures": {
+        "east": "WoodenCrate_512.jpg",
+        "west": "WoodenCrate_512.jpg",
+        "top": "WoodenCrate_512.jpg",
+        "down": "WoodenCrate_512.jpg",
+        "north": "WoodenCrate_512.jpg",
+        "south": "WoodenCrate_512.jpg"
+      },
+      "is_trigger": false
+    }
+  ],
+  "things": [
+    {
+      "type": "playerstart",
+      "pos": [
+        0.0,
+        0.0,
+        600.0
+      ],
+      "properties": {
+        "type": "playerstart",
+        "name": "PlayerStart",
+        "primary": true,
+        "angle": 0,
+        "id": "937b1502-4df4-5cac-b760-b36913109dbb"
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        0.0,
+        260.0,
+        -700.0
+      ],
+      "properties": {
+        "type": "light",
+        "name": "key",
+        "id": "69749cea-4539-5e7f-9e59-c59ffe96585c",
+        "intensity": 1.4,
+        "radius": 1400.0,
+        "colour": [
+          255,
+          244,
+          228
+        ],
+        "state": "on",
+        "io_enabled": true,
+        "casts_shadows": false
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        -500.0,
+        90.0,
+        -800.0
+      ],
+      "properties": {
+        "type": "light",
+        "name": "low",
+        "id": "ade8469a-c902-5724-ad81-f6ce0c33f4bd",
+        "intensity": 1.0,
+        "radius": 800.0,
+        "colour": [
+          255,
+          244,
+          228
+        ],
+        "state": "on",
+        "io_enabled": true,
+        "casts_shadows": false
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        200.0,
+        120.0,
+        100.0
+      ],
+      "properties": {
+        "type": "light",
+        "name": "floor",
+        "id": "81a189f8-1922-5bc0-98ac-d5121c0f22a7",
+        "intensity": 1.0,
+        "radius": 900.0,
+        "colour": [
+          255,
+          244,
+          228
+        ],
+        "state": "on",
+        "io_enabled": true,
+        "casts_shadows": false
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        760.0,
+        300.0,
+        0.0
+      ],
+      "properties": {
+        "type": "light",
+        "name": "east",
+        "id": "8b44500e-955b-5d44-866d-7ca6d4102529",
+        "intensity": 1.3,
+        "radius": 1000.0,
+        "colour": [
+          255,
+          244,
+          228
+        ],
+        "state": "on",
+        "io_enabled": true,
+        "casts_shadows": false
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        -760.0,
+        300.0,
+        250.0
+      ],
+      "properties": {
+        "type": "light",
+        "name": "west",
+        "id": "49cc9769-9650-5538-90e4-11f71500c109",
+        "intensity": 1.3,
+        "radius": 1000.0,
+        "colour": [
+          255,
+          244,
+          228
+        ],
+        "state": "on",
+        "io_enabled": true,
+        "casts_shadows": false
+      },
+      "io_connections": []
+    }
+  ]
+}

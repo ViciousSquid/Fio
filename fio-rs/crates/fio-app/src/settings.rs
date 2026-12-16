@@ -61,6 +61,11 @@ pub struct Settings {
     pub renderer: crate::renderers::Renderer,
     /// `[Controls] invert_mouse`: Play's mouse look turns up for down.
     pub invert_mouse: bool,
+    /// `[Renderer] parallax` and `[Renderer] lodbias` (Rust-only keys, the
+    /// owner's `r_parallax` / `r_lodbias`): Advanced's global parallax
+    /// scale and texture LOD bias (`hd_material`).
+    pub parallax: f32,
+    pub lod_bias: f32,
 }
 
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
@@ -235,6 +240,8 @@ impl Settings {
             renderer: crate::renderers::from_settings(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse")
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
+            parallax: crate::hd_material::parallax_from_settings(&text),
+            lod_bias: crate::hd_material::lod_bias_from_settings(&text),
         }
     }
 

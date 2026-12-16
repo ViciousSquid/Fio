@@ -73,9 +73,36 @@ struct VO {
     @location(3) @interpolate(flat) tex_id: u32,
     @location(4) @interpolate(flat) unlit: u32,
     @location(5) wp: vec3<f32>,
+    // Advanced only (vs_hd): the texture's material row and the face's
+    // axes of u and v (hd_material_gpu.rs).
+    @location(6) @interpolate(flat) mat: vec4<f32>,
+    @location(7) @interpolate(flat) tu: vec3<f32>,
+    @location(8) @interpolate(flat) tv: vec3<f32>,
 };
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
               @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32) -> VO {
+    return vs_common(p, n, c, bits, uv, layer);
+}
+// Advanced's: also the material row of the face's texture and its axes
+// (six halves in three words, `hd_material::pack_axes`).
+@vertex fn vs_hd(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
+                 @location(3) bits: f32, @location(4) uv: vec2<f32>, @location(5) layer: f32,
+                 @location(6) axes: vec3<u32>) -> VO {
+    var o = vs_common(p, n, c, bits, uv, layer);
+    o.mat = mat_row(u32(layer + 0.5));
+    o.tu = vec3<f32>(half(axes.x), half(axes.x >> 16u), half(axes.y));
+    o.tv = vec3<f32>(half(axes.y >> 16u), half(axes.z), half(axes.z >> 16u));
+    return o;
+}
+// The IEEE half in the low 16 bits of `h` (unpack2x16float needs a
+// capability not every adapter has).
+fn half(h: u32) -> f32 {
+    let e = i32((h >> 10u) & 31u);
+    let m = f32(h & 1023u);
+    let v = select(ldexp(1.0 + m / 1024.0, e - 15), ldexp(m, -24), e == 0);
+    return select(v, -v, (h & 0x8000u) != 0u);
+}
+fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>, layer: f32) -> VO {
     var o: VO;
     o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
     o.tex_id = tex_map[u32(layer + 0.5)];
@@ -253,39 +280,46 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
 // sky (hd_sky none, the default without a sky image): the map's lamps and
 // ambient, the environment's one colour for reflections, distance fog.
 @fragment fn fs_hd(i: VO) -> @location(0) vec4<f32> {
-    let dx = dpdx(i.uv);
-    let dy = dpdy(i.uv);
-    let nx = dpdx(i.n);
-    let ny = dpdy(i.n);
+    // The texture LOD bias (r_lodbias) as a scale on the gradients, for
+    // the diffuse and its maps alike.
+    let dx = dpdx(i.uv) * mat_params.p.y;
+    let dy = dpdy(i.uv) * mat_params.p.y;
     let cell = CELLS_OF(cell_bits(i.wp));
-    let t = texel(i.uv, i.tex_id, dx, dy);
-    if (i.unlit == 1u) { return vec4<f32>(display_to_scene(i.c), 1.0); }
-    if (t.a < 0.1) { discard; }
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
     if (dot(ng, to_eye) < 0.0) { ng = -ng; }
+    // The material maps: parallax first, so the diffuse (and its alpha
+    // test) is read where the maps are (hd_material_gpu.rs).
+    let ms = hd_surface(i.uv, i.mat, i.tu, i.tv, ng, to_eye, dx, dy);
+    let n = ms.n;
+    let nx = dpdx(n);
+    let ny = dpdy(n);
+    let t = texel(ms.uv, i.tex_id, dx, dy);
+    if (i.unlit == 1u) { return vec4<f32>(display_to_scene(i.c), 1.0); }
+    if (t.a < 0.1) { discard; }
     // An overbright colour is a light source (a glow brush, a neon tube).
     let base = t.rgb * i.c;
     let over = max(base.r, max(base.g, base.b));
     let albedo = to_lin(base / max(over, 1.0));
-    var emission = vec3<f32>(0.0);
-    if (over > 1.0) { emission = albedo * (over - 1.0) * EMISSIVE_GAIN; }
+    var emission = albedo * ms.glow;
+    if (over > 1.0) { emission += albedo * (over - 1.0) * EMISSIVE_GAIN; }
     // fioShade.
     let eye_dist = length(to_eye);
     let v = to_eye / max(eye_dist, 1e-4);
-    var rough = clamp(u.hd.w, 0.04, 1.0);
+    var rough = clamp(ms.rough, 0.04, 1.0);
     let spread = min(2.0 * 0.25 * (dot(nx, nx) + dot(ny, ny)), 0.36);
     rough = sqrt(clamp(rough * rough + spread, 0.0, 1.0));
-    let metal = u.hd_fog.w;
+    let metal = ms.metal;
+    let occlusion = ms.occlusion;
     let f0 = mix(vec3<f32>(0.04), albedo, metal);
     let diffuse = albedo * (1.0 - metal);
-    let nov = max(dot(ng, v), 1e-3);
+    let nov = max(dot(n, v), 1e-3);
     // No sky light; the map's own ambient is classic Fio's, a tenth plus
     // what the map adds.
-    var result = diffuse * to_lin(vec3<f32>(0.1) + u.ambient.xyz);
+    var result = diffuse * to_lin(vec3<f32>(0.1) + u.ambient.xyz) * occlusion;
     // Forward+: the lamps of this fragment's cell (fio_app::lightgrid),
     // merged across the subgroup as in `fs`.
-    let sf = surf(ng, v, diffuse, f0, rough);
+    let sf = surf(n, v, diffuse, f0, rough);
     for (var word = 0u; word < 4u; word++) {
       var bits = cell[word];
       while (bits != 0u) {
@@ -329,7 +363,7 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
             // like a colour.
             radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2);
         }
-        if (dot(ng, l) <= 0.0) { continue; }
+        if (dot(n, l) <= 0.0) { continue; }
         result += fio_light(sf, l, radiance);
       }
     }
@@ -339,7 +373,7 @@ fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> 
     let solid = t.a >= 0.999;
     let traced = solid && rough < 0.5;
     if (solid && !traced) {
-        result += vec3<f32>(u.hd.z) * env_brdf(f0, rough, nov);
+        result += vec3<f32>(u.hd.z) * env_brdf(f0, rough, nov) * mix(1.0, occlusion, 0.7);
     }
     result += emission;
     result = mix(result, u.hd_fog.rgb, fog_amount(i.wp));
@@ -438,11 +472,12 @@ fn px(q: vec2<i32>) -> vec4<f32> {
 /// The 3D shader: with subgroups, each fragment walks the lights of every
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
-fn shader_3d(subgroups: bool) -> String {
+pub(crate) fn shader_3d(subgroups: bool) -> String {
+    let all = format!("{SHADER}{}", crate::hd_material_gpu::WGSL);
     if subgroups {
-        SHADER.replace("CELLS_OF(", "subgroupOr(")
+        all.replace("CELLS_OF(", "subgroupOr(")
     } else {
-        SHADER.replace("CELLS_OF(", "(")
+        all.replace("CELLS_OF(", "(")
     }
 }
 
@@ -967,6 +1002,9 @@ pub struct Gfx {
     pipeline: wgpu::RenderPipeline,
     /// Advanced: its surface pipeline and its finishing passes.
     pipeline_hd: wgpu::RenderPipeline,
+    /// Advanced's material maps (normal, height, ORM), the parallax scale
+    /// and the LOD bias: the surface pipeline's group 3.
+    hd_materials: crate::hd_material_gpu::HdMaterials,
     /// The GUI screens' pass (gui_gfx.rs).
     gui: crate::gui_gfx::GuiPass,
     /// The scene passes (passes.rs), in draw order within each stage.
@@ -1554,18 +1592,26 @@ impl Gfx {
             multiview_mask: None,
             cache: None,
         });
-        // Advanced's surfaces: the same vertices, into the HDR target.
+        // Advanced's surfaces: the same vertices (with the faces' axes),
+        // into the HDR target, with the material maps as group 3.
+        let hd_materials = crate::hd_material_gpu::HdMaterials::new(&device);
+        let layout_hd = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("map hd"),
+            bind_group_layouts: &[Some(&bgl), Some(&tex_layout), Some(&light_layout), Some(&hd_materials.layout)],
+            immediate_size: 0,
+        });
+        let attrs_hd = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2, 5 => Float32, 6 => Uint32x3];
         let pipeline_hd = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("map hd"),
-            layout: Some(&layout3d),
+            layout: Some(&layout_hd),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs"),
+                entry_point: Some("vs_hd"),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<fio_app::mapview::Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attrs,
+                    attributes: &attrs_hd,
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -1731,6 +1777,7 @@ impl Gfx {
             egui,
             pipeline,
             pipeline_hd,
+            hd_materials,
             gui,
             post,
             renderer: Default::default(),
@@ -1808,6 +1855,11 @@ impl Gfx {
             // Pixels decoded in the background since the last frame.
             t.poll();
             n += self.textures.sync(d, q, &self.tex_layout, t);
+            // Advanced's material maps: resolved and uploaded only while it
+            // draws.
+            if self.renderer == fio_app::renderers::Renderer::Advanced {
+                n += self.hd_materials.sync(d, q, t);
+            }
         }
         // The 3D view's finish, copied when it changed (the map's HD look,
         // or a sky cycle's moment in Play): the exposure follows its EV.
@@ -1953,6 +2005,26 @@ impl Gfx {
         self.renderer
     }
 
+    /// Advanced's global parallax scale (`r_parallax`), live.
+    pub fn set_parallax(&mut self, scale: f32) {
+        self.hd_materials.set_parallax(scale);
+    }
+
+    /// Advanced's texture LOD bias (`r_lodbias`), live.
+    pub fn set_lod_bias(&mut self, bias: f32) {
+        self.hd_materials.set_lod_bias(bias);
+    }
+
+    /// Scripted runs: decode and upload every material map before drawing.
+    pub fn wait_for_materials(&mut self) {
+        self.hd_materials.wait = true;
+    }
+
+    /// Whether Advanced's material maps are still arriving.
+    pub fn materials_loading(&self) -> bool {
+        self.renderer == fio_app::renderers::Renderer::Advanced && self.hd_materials.loading()
+    }
+
     /// `--bench`: render the 3D view offscreen at `w`x`h` from each camera,
     /// waiting for the GPU after each, and return each frame's time in ms
     /// (encode, submit and GPU work). With `shot`, the last frame is read
@@ -2048,7 +2120,7 @@ impl Gfx {
             (generation, t.size, self.lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
-                    (self.textures.map_seen, self.gui.version).hash(&mut h);
+                    (self.textures.map_seen, self.gui.version, self.hd_materials.version).hash(&mut h);
                     for p in &self.passes {
                         p.key().hash(&mut h);
                     }
@@ -2206,6 +2278,9 @@ impl Gfx {
                     pass.set_bind_group(1, &self.textures.bind, &[]);
                     pass.set_bind_group(2, &self.light_bind, &[]);
                     if self.tris.len > 0 {
+                        if hd {
+                            pass.set_bind_group(3, &self.hd_materials.bind, &[]);
+                        }
                         pass.set_pipeline(if hd { &self.pipeline_hd } else { &self.pipeline });
                         pass.set_vertex_buffer(0, self.tris.buf.slice(..));
                         // The chunks the culling pass kept, in pool order.

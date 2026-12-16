@@ -1,0 +1,2523 @@
+{
+ "luma": [
+  [
+   [
+    0,
+    0,
+    0
+   ],
+   0
+  ],
+  [
+   [
+    255,
+    255,
+    255
+   ],
+   255
+  ],
+  [
+   [
+    255,
+    0,
+    0
+   ],
+   76
+  ],
+  [
+   [
+    0,
+    255,
+    0
+   ],
+   150
+  ],
+  [
+   [
+    0,
+    0,
+    255
+   ],
+   29
+  ],
+  [
+   [
+    12,
+    200,
+    77
+   ],
+   130
+  ],
+  [
+   [
+    128,
+    128,
+    128
+   ],
+   128
+  ],
+  [
+   [
+    1,
+    2,
+    3
+   ],
+   2
+  ],
+  [
+   [
+    250,
+    10,
+    128
+   ],
+   95
+  ],
+  [
+   [
+    99,
+    99,
+    98
+   ],
+   99
+  ]
+ ],
+ "sidecars": {
+  "textures/cookies/c.png": null,
+  "textures/nodraw.png": null,
+  "textures/v/bademit.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/bademit_m.png",
+   "normal": "assets/textures/v/bademit_n.png",
+   "parallax": 0.0
+  },
+  "textures/v/big.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/big_m.png",
+   "normal": "assets/textures/v/big_n.png",
+   "parallax": 1.2345678901234567e+19
+  },
+  "textures/v/broken.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/broken_m.png",
+   "normal": "assets/textures/v/broken_n.png",
+   "parallax": 1.0
+  },
+  "textures/v/deep.png": {
+   "emission": 3.0,
+   "height": null,
+   "material": "assets/textures/v/deep_m.webp",
+   "normal": "assets/textures/v/deep_n.webp",
+   "parallax": 2.5
+  },
+  "textures/v/flag.png": {
+   "emission": 0.0,
+   "height": null,
+   "material": "assets/textures/v/flag_m.png",
+   "normal": "assets/textures/v/flag_n.png",
+   "parallax": 1.0
+  },
+  "textures/v/inf.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/inf_m.png",
+   "normal": "assets/textures/v/inf_n.png",
+   "parallax": Infinity
+  },
+  "textures/v/jpgnormal.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/jpgnormal_m.jpg",
+   "normal": "assets/textures/v/jpgnormal_n.jpg",
+   "parallax": 0.0
+  },
+  "textures/v/null.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/null_m.png",
+   "normal": "assets/textures/v/null_n.png",
+   "parallax": 0.0
+  },
+  "textures/v/onlyn.png": "made",
+  "textures/v/order.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/order_m.jpg",
+   "normal": "assets/textures/v/order_n.png",
+   "parallax": 1.0
+  },
+  "textures/v/plain.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/plain_m.png",
+   "normal": "assets/textures/v/plain_n.png",
+   "parallax": 1.0
+  },
+  "textures/v/sep.jpg": {
+   "emission": 1.0,
+   "height": "assets/textures/v/sep_h.png",
+   "material": "assets/textures/v/sep_m.png",
+   "normal": "assets/textures/v/sep_n.jpg",
+   "parallax": 1.0
+  },
+  "textures/v/text.png": {
+   "emission": 10.0,
+   "height": null,
+   "material": "assets/textures/v/text_m.png",
+   "normal": "assets/textures/v/text_n.png",
+   "parallax": 0.75
+  },
+  "textures/v/under.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/v/under_m.png",
+   "normal": "assets/textures/v/under_n.png",
+   "parallax": 15.0
+  }
+ },
+ "stock": {
+  "textures/1970s/access_hatch.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/access_hatch_m.webp",
+   "normal": "assets/textures/1970s/access_hatch_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/access_hatch_m.webp": null,
+  "textures/1970s/access_hatch_n.webp": null,
+  "textures/1970s/aluminium_satin.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/aluminium_satin_m.webp",
+   "normal": "assets/textures/1970s/aluminium_satin_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/aluminium_satin_m.webp": null,
+  "textures/1970s/aluminium_satin_n.webp": null,
+  "textures/1970s/blotter.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/blotter_m.webp",
+   "normal": "assets/textures/1970s/blotter_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/blotter_m.webp": null,
+  "textures/1970s/blotter_n.webp": null,
+  "textures/1970s/brick_brown.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/brick_brown_m.webp",
+   "normal": "assets/textures/1970s/brick_brown_n.webp",
+   "parallax": 2.5
+  },
+  "textures/1970s/brick_brown_m.webp": null,
+  "textures/1970s/brick_brown_n.webp": null,
+  "textures/1970s/bronze_anodised.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/bronze_anodised_m.webp",
+   "normal": "assets/textures/1970s/bronze_anodised_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/bronze_anodised_m.webp": null,
+  "textures/1970s/bronze_anodised_n.webp": null,
+  "textures/1970s/calendar_1979.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/calendar_1979_m.webp",
+   "normal": "assets/textures/1970s/calendar_1979_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/calendar_1979_m.webp": null,
+  "textures/1970s/calendar_1979_n.webp": null,
+  "textures/1970s/calendar_sheet.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/calendar_sheet_m.webp",
+   "normal": "assets/textures/1970s/calendar_sheet_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/calendar_sheet_m.webp": null,
+  "textures/1970s/calendar_sheet_n.webp": null,
+  "textures/1970s/card_index.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/card_index_m.webp",
+   "normal": "assets/textures/1970s/card_index_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/card_index_m.webp": null,
+  "textures/1970s/card_index_n.webp": null,
+  "textures/1970s/carpet_avocado.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_avocado_m.webp",
+   "normal": "assets/textures/1970s/carpet_avocado_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_avocado_m.webp": null,
+  "textures/1970s/carpet_avocado_n.webp": null,
+  "textures/1970s/carpet_brown.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_brown_m.webp",
+   "normal": "assets/textures/1970s/carpet_brown_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_brown_m.webp": null,
+  "textures/1970s/carpet_brown_n.webp": null,
+  "textures/1970s/carpet_hex.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_hex_m.webp",
+   "normal": "assets/textures/1970s/carpet_hex_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_hex_m.webp": null,
+  "textures/1970s/carpet_hex_n.webp": null,
+  "textures/1970s/carpet_maroon.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_maroon_m.webp",
+   "normal": "assets/textures/1970s/carpet_maroon_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_maroon_m.webp": null,
+  "textures/1970s/carpet_maroon_n.webp": null,
+  "textures/1970s/carpet_maroon_worn.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_maroon_worn_m.webp",
+   "normal": "assets/textures/1970s/carpet_maroon_worn_n.webp",
+   "parallax": 1.2
+  },
+  "textures/1970s/carpet_maroon_worn_m.webp": null,
+  "textures/1970s/carpet_maroon_worn_n.webp": null,
+  "textures/1970s/carpet_mustard.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_mustard_m.webp",
+   "normal": "assets/textures/1970s/carpet_mustard_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_mustard_m.webp": null,
+  "textures/1970s/carpet_mustard_n.webp": null,
+  "textures/1970s/carpet_oatmeal.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_oatmeal_m.webp",
+   "normal": "assets/textures/1970s/carpet_oatmeal_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_oatmeal_m.webp": null,
+  "textures/1970s/carpet_oatmeal_n.webp": null,
+  "textures/1970s/carpet_ochre_grid.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_ochre_grid_m.webp",
+   "normal": "assets/textures/1970s/carpet_ochre_grid_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_ochre_grid_m.webp": null,
+  "textures/1970s/carpet_ochre_grid_n.webp": null,
+  "textures/1970s/carpet_orange.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_orange_m.webp",
+   "normal": "assets/textures/1970s/carpet_orange_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_orange_m.webp": null,
+  "textures/1970s/carpet_orange_n.webp": null,
+  "textures/1970s/carpet_rust.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/carpet_rust_m.webp",
+   "normal": "assets/textures/1970s/carpet_rust_n.webp",
+   "parallax": 1.5
+  },
+  "textures/1970s/carpet_rust_m.webp": null,
+  "textures/1970s/carpet_rust_n.webp": null,
+  "textures/1970s/cartoon_strip.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/cartoon_strip_m.webp",
+   "normal": "assets/textures/1970s/cartoon_strip_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/cartoon_strip_m.webp": null,
+  "textures/1970s/cartoon_strip_n.webp": null,
+  "textures/1970s/ceiling_diffuser.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ceiling_diffuser_m.webp",
+   "normal": "assets/textures/1970s/ceiling_diffuser_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s/ceiling_diffuser_m.webp": null,
+  "textures/1970s/ceiling_diffuser_n.webp": null,
+  "textures/1970s/ceiling_linear.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ceiling_linear_m.webp",
+   "normal": "assets/textures/1970s/ceiling_linear_n.webp",
+   "parallax": 0.3
+  },
+  "textures/1970s/ceiling_linear_m.webp": null,
+  "textures/1970s/ceiling_linear_n.webp": null,
+  "textures/1970s/ceiling_perforated.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ceiling_perforated_m.webp",
+   "normal": "assets/textures/1970s/ceiling_perforated_n.webp",
+   "parallax": 1.0
+  },
+  "textures/1970s/ceiling_perforated_m.webp": null,
+  "textures/1970s/ceiling_perforated_n.webp": null,
+  "textures/1970s/ceiling_suspended.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ceiling_suspended_m.webp",
+   "normal": "assets/textures/1970s/ceiling_suspended_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/ceiling_suspended_m.webp": null,
+  "textures/1970s/ceiling_suspended_n.webp": null,
+  "textures/1970s/chalk_notes.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/chalk_notes_m.webp",
+   "normal": "assets/textures/1970s/chalk_notes_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/chalk_notes_m.webp": null,
+  "textures/1970s/chalk_notes_n.webp": null,
+  "textures/1970s/concrete_board.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/concrete_board_m.webp",
+   "normal": "assets/textures/1970s/concrete_board_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/concrete_board_m.webp": null,
+  "textures/1970s/concrete_board_n.webp": null,
+  "textures/1970s/cookies/ohp_beam_nx.png": null,
+  "textures/1970s/cookies/ohp_beam_nz.png": null,
+  "textures/1970s/cookies/ohp_beam_px.png": null,
+  "textures/1970s/cookies/ohp_beam_pz.png": null,
+  "textures/1970s/cork_tiles.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/cork_tiles_m.webp",
+   "normal": "assets/textures/1970s/cork_tiles_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s/cork_tiles_m.webp": null,
+  "textures/1970s/cork_tiles_n.webp": null,
+  "textures/1970s/corkboard.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/corkboard_m.webp",
+   "normal": "assets/textures/1970s/corkboard_n.webp",
+   "parallax": 0.4
+  },
+  "textures/1970s/corkboard_b.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/corkboard_b_m.webp",
+   "normal": "assets/textures/1970s/corkboard_b_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/corkboard_b_m.webp": null,
+  "textures/1970s/corkboard_b_n.webp": null,
+  "textures/1970s/corkboard_c.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/corkboard_c_m.webp",
+   "normal": "assets/textures/1970s/corkboard_c_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/corkboard_c_m.webp": null,
+  "textures/1970s/corkboard_c_n.webp": null,
+  "textures/1970s/corkboard_d.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/corkboard_d_m.webp",
+   "normal": "assets/textures/1970s/corkboard_d_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/corkboard_d_m.webp": null,
+  "textures/1970s/corkboard_d_n.webp": null,
+  "textures/1970s/corkboard_m.webp": null,
+  "textures/1970s/corkboard_n.webp": null,
+  "textures/1970s/door_numbers.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/door_numbers_m.webp",
+   "normal": "assets/textures/1970s/door_numbers_n.webp",
+   "parallax": 0.3
+  },
+  "textures/1970s/door_numbers_m.webp": null,
+  "textures/1970s/door_numbers_n.webp": null,
+  "textures/1970s/door_walnut.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/door_walnut_m.webp",
+   "normal": "assets/textures/1970s/door_walnut_n.webp",
+   "parallax": 0.5
+  },
+  "textures/1970s/door_walnut_kick.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/door_walnut_kick_m.webp",
+   "normal": "assets/textures/1970s/door_walnut_kick_n.webp",
+   "parallax": 0.5
+  },
+  "textures/1970s/door_walnut_kick_m.webp": null,
+  "textures/1970s/door_walnut_kick_n.webp": null,
+  "textures/1970s/door_walnut_m.webp": null,
+  "textures/1970s/door_walnut_n.webp": null,
+  "textures/1970s/enamel_putty.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/enamel_putty_m.webp",
+   "normal": "assets/textures/1970s/enamel_putty_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/enamel_putty_m.webp": null,
+  "textures/1970s/enamel_putty_n.webp": null,
+  "textures/1970s/exit_sign.png": {
+   "emission": 2.2,
+   "height": null,
+   "material": "assets/textures/1970s/exit_sign_m.webp",
+   "normal": "assets/textures/1970s/exit_sign_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/exit_sign_m.webp": null,
+  "textures/1970s/exit_sign_n.webp": null,
+  "textures/1970s/fabric_taupe.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/fabric_taupe_m.webp",
+   "normal": "assets/textures/1970s/fabric_taupe_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s/fabric_taupe_m.webp": null,
+  "textures/1970s/fabric_taupe_n.webp": null,
+  "textures/1970s/flipchart_plans.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/flipchart_plans_m.webp",
+   "normal": "assets/textures/1970s/flipchart_plans_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/flipchart_plans_m.webp": null,
+  "textures/1970s/flipchart_plans_n.webp": null,
+  "textures/1970s/floor_directory.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/floor_directory_m.webp",
+   "normal": "assets/textures/1970s/floor_directory_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/floor_directory_m.webp": null,
+  "textures/1970s/floor_directory_n.webp": null,
+  "textures/1970s/floor_plan.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/floor_plan_m.webp",
+   "normal": "assets/textures/1970s/floor_plan_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/floor_plan_m.webp": null,
+  "textures/1970s/floor_plan_n.webp": null,
+  "textures/1970s/galvanised.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/galvanised_m.webp",
+   "normal": "assets/textures/1970s/galvanised_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/galvanised_m.webp": null,
+  "textures/1970s/galvanised_n.webp": null,
+  "textures/1970s/hessian_wall.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/hessian_wall_m.webp",
+   "normal": "assets/textures/1970s/hessian_wall_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s/hessian_wall_m.webp": null,
+  "textures/1970s/hessian_wall_n.webp": null,
+  "textures/1970s/holiday_sheet.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/holiday_sheet_m.webp",
+   "normal": "assets/textures/1970s/holiday_sheet_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/holiday_sheet_m.webp": null,
+  "textures/1970s/holiday_sheet_n.webp": null,
+  "textures/1970s/laminate_teak.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/laminate_teak_m.webp",
+   "normal": "assets/textures/1970s/laminate_teak_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/laminate_teak_m.webp": null,
+  "textures/1970s/laminate_teak_n.webp": null,
+  "textures/1970s/laminate_white.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/laminate_white_m.webp",
+   "normal": "assets/textures/1970s/laminate_white_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/laminate_white_m.webp": null,
+  "textures/1970s/laminate_white_n.webp": null,
+  "textures/1970s/ledger_page.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ledger_page_m.webp",
+   "normal": "assets/textures/1970s/ledger_page_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/ledger_page_m.webp": null,
+  "textures/1970s/ledger_page_n.webp": null,
+  "textures/1970s/legal_pad.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/legal_pad_m.webp",
+   "normal": "assets/textures/1970s/legal_pad_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/legal_pad_m.webp": null,
+  "textures/1970s/legal_pad_n.webp": null,
+  "textures/1970s/lino_greygreen.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/lino_greygreen_m.webp",
+   "normal": "assets/textures/1970s/lino_greygreen_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/lino_greygreen_m.webp": null,
+  "textures/1970s/lino_greygreen_n.webp": null,
+  "textures/1970s/ohp_screen.png": {
+   "emission": 3.0,
+   "height": null,
+   "material": "assets/textures/1970s/ohp_screen_m.webp",
+   "normal": "assets/textures/1970s/ohp_screen_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/ohp_screen_lit.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/ohp_screen_lit_m.webp",
+   "normal": "assets/textures/1970s/ohp_screen_lit_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/ohp_screen_lit_m.webp": null,
+  "textures/1970s/ohp_screen_lit_n.webp": null,
+  "textures/1970s/ohp_screen_m.webp": null,
+  "textures/1970s/ohp_screen_n.webp": null,
+  "textures/1970s/ohp_sheet.png": {
+   "emission": 9.0,
+   "height": null,
+   "material": "assets/textures/1970s/ohp_sheet_m.webp",
+   "normal": "assets/textures/1970s/ohp_sheet_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/ohp_sheet_m.webp": null,
+  "textures/1970s/ohp_sheet_n.webp": null,
+  "textures/1970s/paint_beige.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/paint_beige_m.webp",
+   "normal": "assets/textures/1970s/paint_beige_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/paint_beige_m.webp": null,
+  "textures/1970s/paint_beige_n.webp": null,
+  "textures/1970s/paint_grey_dark.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/paint_grey_dark_m.webp",
+   "normal": "assets/textures/1970s/paint_grey_dark_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/paint_grey_dark_m.webp": null,
+  "textures/1970s/paint_grey_dark_n.webp": null,
+  "textures/1970s/paint_orange.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/paint_orange_m.webp",
+   "normal": "assets/textures/1970s/paint_orange_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/paint_orange_m.webp": null,
+  "textures/1970s/paint_orange_n.webp": null,
+  "textures/1970s/paint_teal.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/paint_teal_m.webp",
+   "normal": "assets/textures/1970s/paint_teal_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/paint_teal_m.webp": null,
+  "textures/1970s/paint_teal_n.webp": null,
+  "textures/1970s/painting_field.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/painting_field_m.webp",
+   "normal": "assets/textures/1970s/painting_field_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/painting_field_m.webp": null,
+  "textures/1970s/painting_field_n.webp": null,
+  "textures/1970s/painting_stripes.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/painting_stripes_m.webp",
+   "normal": "assets/textures/1970s/painting_stripes_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/painting_stripes_m.webp": null,
+  "textures/1970s/painting_stripes_n.webp": null,
+  "textures/1970s/paving_slabs.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/paving_slabs_m.webp",
+   "normal": "assets/textures/1970s/paving_slabs_n.webp",
+   "parallax": 0.6
+  },
+  "textures/1970s/paving_slabs_m.webp": null,
+  "textures/1970s/paving_slabs_n.webp": null,
+  "textures/1970s/pencil_yellow.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/pencil_yellow_m.webp",
+   "normal": "assets/textures/1970s/pencil_yellow_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/pencil_yellow_m.webp": null,
+  "textures/1970s/pencil_yellow_n.webp": null,
+  "textures/1970s/photo_woodland.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/photo_woodland_m.webp",
+   "normal": "assets/textures/1970s/photo_woodland_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/photo_woodland_m.webp": null,
+  "textures/1970s/photo_woodland_n.webp": null,
+  "textures/1970s/plaster_cream.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/plaster_cream_m.webp",
+   "normal": "assets/textures/1970s/plaster_cream_n.webp",
+   "parallax": 0.5
+  },
+  "textures/1970s/plaster_cream_m.webp": null,
+  "textures/1970s/plaster_cream_n.webp": null,
+  "textures/1970s/plaster_faded.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/plaster_faded_m.webp",
+   "normal": "assets/textures/1970s/plaster_faded_n.webp",
+   "parallax": 0.5
+  },
+  "textures/1970s/plaster_faded_m.webp": null,
+  "textures/1970s/plaster_faded_n.webp": null,
+  "textures/1970s/plaster_sage.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/plaster_sage_m.webp",
+   "normal": "assets/textures/1970s/plaster_sage_n.webp",
+   "parallax": 0.5
+  },
+  "textures/1970s/plaster_sage_m.webp": null,
+  "textures/1970s/plaster_sage_n.webp": null,
+  "textures/1970s/poster_close_blinds.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_close_blinds_m.webp",
+   "normal": "assets/textures/1970s/poster_close_blinds_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_close_blinds_m.webp": null,
+  "textures/1970s/poster_close_blinds_n.webp": null,
+  "textures/1970s/poster_coast.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_coast_m.webp",
+   "normal": "assets/textures/1970s/poster_coast_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_coast_m.webp": null,
+  "textures/1970s/poster_coast_n.webp": null,
+  "textures/1970s/poster_conference.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_conference_m.webp",
+   "normal": "assets/textures/1970s/poster_conference_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_conference_m.webp": null,
+  "textures/1970s/poster_conference_n.webp": null,
+  "textures/1970s/poster_discretion.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_discretion_m.webp",
+   "normal": "assets/textures/1970s/poster_discretion_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_discretion_m.webp": null,
+  "textures/1970s/poster_discretion_n.webp": null,
+  "textures/1970s/poster_energy.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_energy_m.webp",
+   "normal": "assets/textures/1970s/poster_energy_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_energy_m.webp": null,
+  "textures/1970s/poster_energy_n.webp": null,
+  "textures/1970s/poster_level_4.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_level_4_m.webp",
+   "normal": "assets/textures/1970s/poster_level_4_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_level_4_m.webp": null,
+  "textures/1970s/poster_level_4_n.webp": null,
+  "textures/1970s/poster_lock_it_away.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_lock_it_away_m.webp",
+   "normal": "assets/textures/1970s/poster_lock_it_away_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_lock_it_away_m.webp": null,
+  "textures/1970s/poster_lock_it_away_n.webp": null,
+  "textures/1970s/poster_no_smoking.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_no_smoking_m.webp",
+   "normal": "assets/textures/1970s/poster_no_smoking_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_no_smoking_m.webp": null,
+  "textures/1970s/poster_no_smoking_n.webp": null,
+  "textures/1970s/poster_report_faults.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_report_faults_m.webp",
+   "normal": "assets/textures/1970s/poster_report_faults_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_report_faults_m.webp": null,
+  "textures/1970s/poster_report_faults_n.webp": null,
+  "textures/1970s/poster_safety.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_safety_m.webp",
+   "normal": "assets/textures/1970s/poster_safety_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_safety_m.webp": null,
+  "textures/1970s/poster_safety_n.webp": null,
+  "textures/1970s/poster_save_paper.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_save_paper_m.webp",
+   "normal": "assets/textures/1970s/poster_save_paper_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_save_paper_m.webp": null,
+  "textures/1970s/poster_save_paper_n.webp": null,
+  "textures/1970s/poster_shut_doors.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_shut_doors_m.webp",
+   "normal": "assets/textures/1970s/poster_shut_doors_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_shut_doors_m.webp": null,
+  "textures/1970s/poster_shut_doors_n.webp": null,
+  "textures/1970s/poster_switch_off.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_switch_off_m.webp",
+   "normal": "assets/textures/1970s/poster_switch_off_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_switch_off_m.webp": null,
+  "textures/1970s/poster_switch_off_n.webp": null,
+  "textures/1970s/poster_tidy.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_tidy_m.webp",
+   "normal": "assets/textures/1970s/poster_tidy_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_tidy_desk.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_tidy_desk_m.webp",
+   "normal": "assets/textures/1970s/poster_tidy_desk_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_tidy_desk_m.webp": null,
+  "textures/1970s/poster_tidy_desk_n.webp": null,
+  "textures/1970s/poster_tidy_m.webp": null,
+  "textures/1970s/poster_tidy_n.webp": null,
+  "textures/1970s/poster_travel.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/poster_travel_m.webp",
+   "normal": "assets/textures/1970s/poster_travel_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/poster_travel_m.webp": null,
+  "textures/1970s/poster_travel_n.webp": null,
+  "textures/1970s/price_list.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/price_list_m.webp",
+   "normal": "assets/textures/1970s/price_list_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/price_list_m.webp": null,
+  "textures/1970s/price_list_n.webp": null,
+  "textures/1970s/print_arcs.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/print_arcs_m.webp",
+   "normal": "assets/textures/1970s/print_arcs_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/print_arcs_m.webp": null,
+  "textures/1970s/print_arcs_n.webp": null,
+  "textures/1970s/print_circles.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/print_circles_m.webp",
+   "normal": "assets/textures/1970s/print_circles_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/print_circles_m.webp": null,
+  "textures/1970s/print_circles_n.webp": null,
+  "textures/1970s/prismatic_lens.png": {
+   "emission": 1.6,
+   "height": null,
+   "material": "assets/textures/1970s/prismatic_lens_m.webp",
+   "normal": "assets/textures/1970s/prismatic_lens_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/prismatic_lens_m.webp": null,
+  "textures/1970s/prismatic_lens_n.webp": null,
+  "textures/1970s/prismatic_lens_off.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/prismatic_lens_off_m.webp",
+   "normal": "assets/textures/1970s/prismatic_lens_off_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/prismatic_lens_off_m.webp": null,
+  "textures/1970s/prismatic_lens_off_n.webp": null,
+  "textures/1970s/quarry_tiles.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/quarry_tiles_m.webp",
+   "normal": "assets/textures/1970s/quarry_tiles_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/quarry_tiles_m.webp": null,
+  "textures/1970s/quarry_tiles_n.webp": null,
+  "textures/1970s/requisition_form.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/requisition_form_m.webp",
+   "normal": "assets/textures/1970s/requisition_form_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/requisition_form_m.webp": null,
+  "textures/1970s/requisition_form_n.webp": null,
+  "textures/1970s/return_grille.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/return_grille_m.webp",
+   "normal": "assets/textures/1970s/return_grille_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s/return_grille_m.webp": null,
+  "textures/1970s/return_grille_n.webp": null,
+  "textures/1970s/rock_bare.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/rock_bare_m.webp",
+   "normal": "assets/textures/1970s/rock_bare_n.webp",
+   "parallax": 1.0
+  },
+  "textures/1970s/rock_bare_m.webp": null,
+  "textures/1970s/rock_bare_n.webp": null,
+  "textures/1970s/room_plates.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/room_plates_m.webp",
+   "normal": "assets/textures/1970s/room_plates_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/room_plates_m.webp": null,
+  "textures/1970s/room_plates_n.webp": null,
+  "textures/1970s/rota.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/rota_m.webp",
+   "normal": "assets/textures/1970s/rota_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/rota_m.webp": null,
+  "textures/1970s/rota_n.webp": null,
+  "textures/1970s/rubber_black.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/rubber_black_m.webp",
+   "normal": "assets/textures/1970s/rubber_black_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/rubber_black_m.webp": null,
+  "textures/1970s/rubber_black_n.webp": null,
+  "textures/1970s/signs_70s.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/signs_70s_m.webp",
+   "normal": "assets/textures/1970s/signs_70s_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/signs_70s_m.webp": null,
+  "textures/1970s/signs_70s_n.webp": null,
+  "textures/1970s/soffit_dark.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/soffit_dark_m.webp",
+   "normal": "assets/textures/1970s/soffit_dark_n.webp",
+   "parallax": 0.3
+  },
+  "textures/1970s/soffit_dark_m.webp": null,
+  "textures/1970s/soffit_dark_n.webp": null,
+  "textures/1970s/steel_green.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/steel_green_m.webp",
+   "normal": "assets/textures/1970s/steel_green_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/steel_green_m.webp": null,
+  "textures/1970s/steel_green_n.webp": null,
+  "textures/1970s/steel_plate.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/steel_plate_m.webp",
+   "normal": "assets/textures/1970s/steel_plate_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/steel_plate_m.webp": null,
+  "textures/1970s/steel_plate_n.webp": null,
+  "textures/1970s/terrazzo.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/terrazzo_m.webp",
+   "normal": "assets/textures/1970s/terrazzo_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/terrazzo_m.webp": null,
+  "textures/1970s/terrazzo_n.webp": null,
+  "textures/1970s/terrazzo_polished.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/terrazzo_polished_m.webp",
+   "normal": "assets/textures/1970s/terrazzo_polished_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/terrazzo_polished_m.webp": null,
+  "textures/1970s/terrazzo_polished_n.webp": null,
+  "textures/1970s/troffer_lens_off.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/troffer_lens_off_m.webp",
+   "normal": "assets/textures/1970s/troffer_lens_off_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/troffer_lens_off_m.webp": null,
+  "textures/1970s/troffer_lens_off_n.webp": null,
+  "textures/1970s/typed_memo.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/typed_memo_m.webp",
+   "normal": "assets/textures/1970s/typed_memo_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/typed_memo_m.webp": null,
+  "textures/1970s/typed_memo_n.webp": null,
+  "textures/1970s/vinyl_tiles.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/vinyl_tiles_m.webp",
+   "normal": "assets/textures/1970s/vinyl_tiles_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/vinyl_tiles_m.webp": null,
+  "textures/1970s/vinyl_tiles_n.webp": null,
+  "textures/1970s/wall_calendar.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/wall_calendar_m.webp",
+   "normal": "assets/textures/1970s/wall_calendar_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/wall_calendar_m.webp": null,
+  "textures/1970s/wall_calendar_n.webp": null,
+  "textures/1970s/wall_planner.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/wall_planner_m.webp",
+   "normal": "assets/textures/1970s/wall_planner_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s/wall_planner_m.webp": null,
+  "textures/1970s/wall_planner_n.webp": null,
+  "textures/1970s/wall_socket.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/wall_socket_m.webp",
+   "normal": "assets/textures/1970s/wall_socket_n.webp",
+   "parallax": 0.3
+  },
+  "textures/1970s/wall_socket_m.webp": null,
+  "textures/1970s/wall_socket_n.webp": null,
+  "textures/1970s/wallpaper_ovals.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/wallpaper_ovals_m.webp",
+   "normal": "assets/textures/1970s/wallpaper_ovals_n.webp",
+   "parallax": 0.2
+  },
+  "textures/1970s/wallpaper_ovals_aged.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/wallpaper_ovals_aged_m.webp",
+   "normal": "assets/textures/1970s/wallpaper_ovals_aged_n.webp",
+   "parallax": 0.3
+  },
+  "textures/1970s/wallpaper_ovals_aged_m.webp": null,
+  "textures/1970s/wallpaper_ovals_aged_n.webp": null,
+  "textures/1970s/wallpaper_ovals_m.webp": null,
+  "textures/1970s/wallpaper_ovals_n.webp": null,
+  "textures/1970s/walnut_panel.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s/walnut_panel_m.webp",
+   "normal": "assets/textures/1970s/walnut_panel_n.webp",
+   "parallax": 1.0
+  },
+  "textures/1970s/walnut_panel_m.webp": null,
+  "textures/1970s/walnut_panel_n.webp": null,
+  "textures/1970s_halls/cable_trunking.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/cable_trunking_m.webp",
+   "normal": "assets/textures/1970s_halls/cable_trunking_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/cable_trunking_m.webp": null,
+  "textures/1970s_halls/cable_trunking_n.webp": null,
+  "textures/1970s_halls/concrete_board.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/concrete_board_m.webp",
+   "normal": "assets/textures/1970s_halls/concrete_board_n.webp",
+   "parallax": 1.0
+  },
+  "textures/1970s_halls/concrete_board_m.webp": null,
+  "textures/1970s_halls/concrete_board_n.webp": null,
+  "textures/1970s_halls/cream_enamel.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/cream_enamel_m.webp",
+   "normal": "assets/textures/1970s_halls/cream_enamel_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/cream_enamel_m.webp": null,
+  "textures/1970s_halls/cream_enamel_n.webp": null,
+  "textures/1970s_halls/dado_orange.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/dado_orange_m.webp",
+   "normal": "assets/textures/1970s_halls/dado_orange_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/dado_orange_m.webp": null,
+  "textures/1970s_halls/dado_orange_n.webp": null,
+  "textures/1970s_halls/dado_teal.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/dado_teal_m.webp",
+   "normal": "assets/textures/1970s_halls/dado_teal_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/dado_teal_m.webp": null,
+  "textures/1970s_halls/dado_teal_n.webp": null,
+  "textures/1970s_halls/display_circuits.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_circuits_m.webp",
+   "normal": "assets/textures/1970s_halls/display_circuits_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_circuits_m.webp": null,
+  "textures/1970s_halls/display_circuits_n.webp": null,
+  "textures/1970s_halls/display_clocks.png": {
+   "emission": 0.8,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_clocks_m.webp",
+   "normal": "assets/textures/1970s_halls/display_clocks_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_clocks_m.webp": null,
+  "textures/1970s_halls/display_clocks_n.webp": null,
+  "textures/1970s_halls/display_status.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_status_m.webp",
+   "normal": "assets/textures/1970s_halls/display_status_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_status_alert.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_status_alert_m.webp",
+   "normal": "assets/textures/1970s_halls/display_status_alert_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_status_alert_m.webp": null,
+  "textures/1970s_halls/display_status_alert_n.webp": null,
+  "textures/1970s_halls/display_status_m.webp": null,
+  "textures/1970s_halls/display_status_n.webp": null,
+  "textures/1970s_halls/display_traffic.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_traffic_m.webp",
+   "normal": "assets/textures/1970s_halls/display_traffic_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_traffic_m.webp": null,
+  "textures/1970s_halls/display_traffic_n.webp": null,
+  "textures/1970s_halls/display_world_map.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_world_map_m.webp",
+   "normal": "assets/textures/1970s_halls/display_world_map_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_world_map_alert.png": {
+   "emission": 2.4,
+   "height": null,
+   "material": "assets/textures/1970s_halls/display_world_map_alert_m.webp",
+   "normal": "assets/textures/1970s_halls/display_world_map_alert_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/display_world_map_alert_m.webp": null,
+  "textures/1970s_halls/display_world_map_alert_n.webp": null,
+  "textures/1970s_halls/display_world_map_m.webp": null,
+  "textures/1970s_halls/display_world_map_n.webp": null,
+  "textures/1970s_halls/duct_galv.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/duct_galv_m.webp",
+   "normal": "assets/textures/1970s_halls/duct_galv_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/duct_galv_m.webp": null,
+  "textures/1970s_halls/duct_galv_n.webp": null,
+  "textures/1970s_halls/duty_rota.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/duty_rota_m.webp",
+   "normal": "assets/textures/1970s_halls/duty_rota_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/duty_rota_m.webp": null,
+  "textures/1970s_halls/duty_rota_n.webp": null,
+  "textures/1970s_halls/fire_notice.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/fire_notice_m.webp",
+   "normal": "assets/textures/1970s_halls/fire_notice_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/fire_notice_m.webp": null,
+  "textures/1970s_halls/fire_notice_n.webp": null,
+  "textures/1970s_halls/hazard_stripe.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/hazard_stripe_m.webp",
+   "normal": "assets/textures/1970s_halls/hazard_stripe_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/hazard_stripe_m.webp": null,
+  "textures/1970s_halls/hazard_stripe_n.webp": null,
+  "textures/1970s_halls/kick_dark.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/kick_dark_m.webp",
+   "normal": "assets/textures/1970s_halls/kick_dark_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/kick_dark_m.webp": null,
+  "textures/1970s_halls/kick_dark_n.webp": null,
+  "textures/1970s_halls/org_chart.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/org_chart_m.webp",
+   "normal": "assets/textures/1970s_halls/org_chart_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/org_chart_m.webp": null,
+  "textures/1970s_halls/org_chart_n.webp": null,
+  "textures/1970s_halls/paint_white.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/paint_white_m.webp",
+   "normal": "assets/textures/1970s_halls/paint_white_n.webp",
+   "parallax": 0.2
+  },
+  "textures/1970s_halls/paint_white_m.webp": null,
+  "textures/1970s_halls/paint_white_n.webp": null,
+  "textures/1970s_halls/plaster_pale.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/plaster_pale_m.webp",
+   "normal": "assets/textures/1970s_halls/plaster_pale_n.webp",
+   "parallax": 0.4
+  },
+  "textures/1970s_halls/plaster_pale_m.webp": null,
+  "textures/1970s_halls/plaster_pale_n.webp": null,
+  "textures/1970s_halls/poster_clear_desk.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/poster_clear_desk_m.webp",
+   "normal": "assets/textures/1970s_halls/poster_clear_desk_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/poster_clear_desk_m.webp": null,
+  "textures/1970s_halls/poster_clear_desk_n.webp": null,
+  "textures/1970s_halls/poster_punctual.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/poster_punctual_m.webp",
+   "normal": "assets/textures/1970s_halls/poster_punctual_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/poster_punctual_m.webp": null,
+  "textures/1970s_halls/poster_punctual_n.webp": null,
+  "textures/1970s_halls/poster_security.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/poster_security_m.webp",
+   "normal": "assets/textures/1970s_halls/poster_security_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/poster_security_m.webp": null,
+  "textures/1970s_halls/poster_security_n.webp": null,
+  "textures/1970s_halls/quarry_tile.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/quarry_tile_m.webp",
+   "normal": "assets/textures/1970s_halls/quarry_tile_n.webp",
+   "parallax": 1.0
+  },
+  "textures/1970s_halls/quarry_tile_m.webp": null,
+  "textures/1970s_halls/quarry_tile_n.webp": null,
+  "textures/1970s_halls/rock_hewn.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/rock_hewn_m.webp",
+   "normal": "assets/textures/1970s_halls/rock_hewn_n.webp",
+   "parallax": 3.0
+  },
+  "textures/1970s_halls/rock_hewn_m.webp": null,
+  "textures/1970s_halls/rock_hewn_n.webp": null,
+  "textures/1970s_halls/sign_message_hall.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_message_hall_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_message_hall_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_message_hall_m.webp": null,
+  "textures/1970s_halls/sign_message_hall_n.webp": null,
+  "textures/1970s_halls/sign_no_admittance.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_no_admittance_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_no_admittance_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_no_admittance_m.webp": null,
+  "textures/1970s_halls/sign_no_admittance_n.webp": null,
+  "textures/1970s_halls/sign_operations.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_operations_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_operations_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_operations_m.webp": null,
+  "textures/1970s_halls/sign_operations_n.webp": null,
+  "textures/1970s_halls/sign_present_pass.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_present_pass_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_present_pass_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_present_pass_m.webp": null,
+  "textures/1970s_halls/sign_present_pass_n.webp": null,
+  "textures/1970s_halls/sign_restricted.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_restricted_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_restricted_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_restricted_m.webp": null,
+  "textures/1970s_halls/sign_restricted_n.webp": null,
+  "textures/1970s_halls/sign_section_A.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_A_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_A_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_A_m.webp": null,
+  "textures/1970s_halls/sign_section_A_n.webp": null,
+  "textures/1970s_halls/sign_section_B.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_B_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_B_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_B_m.webp": null,
+  "textures/1970s_halls/sign_section_B_n.webp": null,
+  "textures/1970s_halls/sign_section_C.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_C_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_C_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_C_m.webp": null,
+  "textures/1970s_halls/sign_section_C_n.webp": null,
+  "textures/1970s_halls/sign_section_D.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_D_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_D_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_D_m.webp": null,
+  "textures/1970s_halls/sign_section_D_n.webp": null,
+  "textures/1970s_halls/sign_section_E.png": null,
+  "textures/1970s_halls/sign_section_F.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_F_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_F_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_F_m.webp": null,
+  "textures/1970s_halls/sign_section_F_n.webp": null,
+  "textures/1970s_halls/sign_section_G.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_G_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_G_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_G_m.webp": null,
+  "textures/1970s_halls/sign_section_G_n.webp": null,
+  "textures/1970s_halls/sign_section_H.png": null,
+  "textures/1970s_halls/sign_section_I.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_I_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_I_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_I_m.webp": null,
+  "textures/1970s_halls/sign_section_I_n.webp": null,
+  "textures/1970s_halls/sign_section_J.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_J_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_J_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_J_m.webp": null,
+  "textures/1970s_halls/sign_section_J_n.webp": null,
+  "textures/1970s_halls/sign_section_K.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_K_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_K_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_K_m.webp": null,
+  "textures/1970s_halls/sign_section_K_n.webp": null,
+  "textures/1970s_halls/sign_section_L.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/sign_section_L_m.webp",
+   "normal": "assets/textures/1970s_halls/sign_section_L_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/sign_section_L_m.webp": null,
+  "textures/1970s_halls/sign_section_L_n.webp": null,
+  "textures/1970s_halls/steel_dark.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/steel_dark_m.webp",
+   "normal": "assets/textures/1970s_halls/steel_dark_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/steel_dark_m.webp": null,
+  "textures/1970s_halls/steel_dark_n.webp": null,
+  "textures/1970s_halls/steel_orange.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/steel_orange_m.webp",
+   "normal": "assets/textures/1970s_halls/steel_orange_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/steel_orange_m.webp": null,
+  "textures/1970s_halls/steel_orange_n.webp": null,
+  "textures/1970s_halls/steel_teal.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/steel_teal_m.webp",
+   "normal": "assets/textures/1970s_halls/steel_teal_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/steel_teal_m.webp": null,
+  "textures/1970s_halls/steel_teal_n.webp": null,
+  "textures/1970s_halls/terrazzo_dark.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/terrazzo_dark_m.webp",
+   "normal": "assets/textures/1970s_halls/terrazzo_dark_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/terrazzo_dark_m.webp": null,
+  "textures/1970s_halls/terrazzo_dark_n.webp": null,
+  "textures/1970s_halls/throughput_chart.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/throughput_chart_m.webp",
+   "normal": "assets/textures/1970s_halls/throughput_chart_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/throughput_chart_m.webp": null,
+  "textures/1970s_halls/throughput_chart_n.webp": null,
+  "textures/1970s_halls/vent_louvre.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/vent_louvre_m.webp",
+   "normal": "assets/textures/1970s_halls/vent_louvre_n.webp",
+   "parallax": 0.8
+  },
+  "textures/1970s_halls/vent_louvre_m.webp": null,
+  "textures/1970s_halls/vent_louvre_n.webp": null,
+  "textures/1970s_halls/vinyl_mottled.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/vinyl_mottled_m.webp",
+   "normal": "assets/textures/1970s_halls/vinyl_mottled_n.webp",
+   "parallax": 0.2
+  },
+  "textures/1970s_halls/vinyl_mottled_m.webp": null,
+  "textures/1970s_halls/vinyl_mottled_n.webp": null,
+  "textures/1970s_halls/wall_planner.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_halls/wall_planner_m.webp",
+   "normal": "assets/textures/1970s_halls/wall_planner_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_halls/wall_planner_m.webp": null,
+  "textures/1970s_halls/wall_planner_n.webp": null,
+  "textures/1970s_lift/car_panel_1_2.png": "made",
+  "textures/1970s_lift/car_panel_1_2_1.png": "made",
+  "textures/1970s_lift/car_panel_1_2_1_lit.png": "made",
+  "textures/1970s_lift/car_panel_1_2_2.png": "made",
+  "textures/1970s_lift/car_panel_1_2_2_lit.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_1.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_1_lit.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_2.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_2_lit.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_B.png": "made",
+  "textures/1970s_lift/car_panel_B_1_2_B_lit.png": "made",
+  "textures/1970s_lift/hall_call_down.png": "made",
+  "textures/1970s_lift/hall_call_down_down.png": "made",
+  "textures/1970s_lift/hall_call_down_down_lit.png": "made",
+  "textures/1970s_lift/hall_call_up.png": "made",
+  "textures/1970s_lift/hall_call_up_up.png": "made",
+  "textures/1970s_lift/hall_call_up_up_lit.png": "made",
+  "textures/1970s_lift/hall_call_updown.png": "made",
+  "textures/1970s_lift/hall_call_updown_down.png": "made",
+  "textures/1970s_lift/hall_call_updown_down_lit.png": "made",
+  "textures/1970s_lift/hall_call_updown_up.png": "made",
+  "textures/1970s_lift/hall_call_updown_up_lit.png": "made",
+  "textures/1970s_lift/hall_indicator.png": "made",
+  "textures/1970s_lift/led_0.png": "made",
+  "textures/1970s_lift/led_1.png": "made",
+  "textures/1970s_lift/led_2.png": "made",
+  "textures/1970s_lift/led_3.png": "made",
+  "textures/1970s_lift/led_4.png": "made",
+  "textures/1970s_lift/led_5.png": "made",
+  "textures/1970s_lift/led_6.png": "made",
+  "textures/1970s_lift/led_7.png": "made",
+  "textures/1970s_lift/led_8.png": "made",
+  "textures/1970s_lift/led_9.png": "made",
+  "textures/1970s_lift/led_b.png": "made",
+  "textures/1970s_lift/led_down.png": "made",
+  "textures/1970s_lift/led_up.png": "made",
+  "textures/1970s_lift/steel_brushed.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_lift/steel_brushed_m.webp",
+   "normal": "assets/textures/1970s_lift/steel_brushed_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_lift/steel_brushed_m.webp": null,
+  "textures/1970s_lift/steel_brushed_n.webp": null,
+  "textures/1970s_lift/steel_panel.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_lift/steel_panel_m.webp",
+   "normal": "assets/textures/1970s_lift/steel_panel_n.webp",
+   "parallax": 0.0
+  },
+  "textures/1970s_lift/steel_panel_m.webp": null,
+  "textures/1970s_lift/steel_panel_n.webp": null,
+  "textures/1970s_lift/walnut_rich.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/1970s_lift/walnut_rich_m.webp",
+   "normal": "assets/textures/1970s_lift/walnut_rich_n.webp",
+   "parallax": 0.6
+  },
+  "textures/1970s_lift/walnut_rich_m.webp": null,
+  "textures/1970s_lift/walnut_rich_n.webp": null,
+  "textures/BlackLodgeFloor.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/BlackLodgeFloor_m.webp",
+   "normal": "assets/textures/BlackLodgeFloor_n.webp",
+   "parallax": 0.0
+  },
+  "textures/BlackLodgeFloor_m.webp": null,
+  "textures/BlackLodgeFloor_n.webp": null,
+  "textures/CablesHang.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/CablesHang_m.webp",
+   "normal": "assets/textures/CablesHang_n.webp",
+   "parallax": 0.0
+  },
+  "textures/CablesHang_m.webp": null,
+  "textures/CablesHang_n.webp": null,
+  "textures/Dev/128.jpg": null,
+  "textures/Dev/256.jpg": null,
+  "textures/Dev/512.jpg": null,
+  "textures/Metal_08-512x512.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/Metal_08-512x512_m.webp",
+   "normal": "assets/textures/Metal_08-512x512_n.webp",
+   "parallax": 1.5
+  },
+  "textures/Metal_08-512x512_m.webp": null,
+  "textures/Metal_08-512x512_n.webp": null,
+  "textures/ScreenFrame.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/ScreenFrame_m.webp",
+   "normal": "assets/textures/ScreenFrame_n.webp",
+   "parallax": 0.0
+  },
+  "textures/ScreenFrame_m.webp": null,
+  "textures/ScreenFrame_n.webp": null,
+  "textures/Stone_09-512x512.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/Stone_09-512x512_m.webp",
+   "normal": "assets/textures/Stone_09-512x512_n.webp",
+   "parallax": 1.5
+  },
+  "textures/Stone_09-512x512_m.webp": null,
+  "textures/Stone_09-512x512_n.webp": null,
+  "textures/StripLight.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/StripLight_m.webp",
+   "normal": "assets/textures/StripLight_n.webp",
+   "parallax": 1.0
+  },
+  "textures/StripLight_m.webp": null,
+  "textures/StripLight_n.webp": null,
+  "textures/Tile_03-512x512.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/Tile_03-512x512_m.webp",
+   "normal": "assets/textures/Tile_03-512x512_n.webp",
+   "parallax": 0.5
+  },
+  "textures/Tile_03-512x512_m.webp": null,
+  "textures/Tile_03-512x512_n.webp": null,
+  "textures/Walnut-512x512.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/Walnut-512x512_m.webp",
+   "normal": "assets/textures/Walnut-512x512_n.webp",
+   "parallax": 1.5
+  },
+  "textures/Walnut-512x512_m.webp": null,
+  "textures/Walnut-512x512_n.webp": null,
+  "textures/WoodenCrate_512.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/WoodenCrate_512_m.webp",
+   "normal": "assets/textures/WoodenCrate_512_n.webp",
+   "parallax": 1.5
+  },
+  "textures/WoodenCrate_512_m.webp": null,
+  "textures/WoodenCrate_512_n.webp": null,
+  "textures/acoustic_black.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/acoustic_black_m.webp",
+   "normal": "assets/textures/acoustic_black_n.webp",
+   "parallax": 1.0
+  },
+  "textures/acoustic_black_m.webp": null,
+  "textures/acoustic_black_n.webp": null,
+  "textures/anodised_black.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/anodised_black_m.webp",
+   "normal": "assets/textures/anodised_black_n.webp",
+   "parallax": 0.0
+  },
+  "textures/anodised_black_m.webp": null,
+  "textures/anodised_black_n.webp": null,
+  "textures/black.jpeg": null,
+  "textures/ceiling_tile.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/ceiling_tile_m.webp",
+   "normal": "assets/textures/ceiling_tile_n.webp",
+   "parallax": 0.5
+  },
+  "textures/ceiling_tile_m.webp": null,
+  "textures/ceiling_tile_n.webp": null,
+  "textures/cobblestone.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/cobblestone_m.webp",
+   "normal": "assets/textures/cobblestone_n.webp",
+   "parallax": 2.5
+  },
+  "textures/cobblestone_m.webp": null,
+  "textures/cobblestone_n.webp": null,
+  "textures/concrete02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/concrete02_m.webp",
+   "normal": "assets/textures/concrete02_n.webp",
+   "parallax": 0.5
+  },
+  "textures/concrete02_m.webp": null,
+  "textures/concrete02_n.webp": null,
+  "textures/conference_floor.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/conference_floor_m.webp",
+   "normal": "assets/textures/conference_floor_n.webp",
+   "parallax": 0.5
+  },
+  "textures/conference_floor_m.webp": null,
+  "textures/conference_floor_n.webp": null,
+  "textures/cookies/Galaxy.jpg": null,
+  "textures/cookies/Galaxy2.jpeg": null,
+  "textures/cookies/Spot.jpg": null,
+  "textures/cookies/circuits.jpg": null,
+  "textures/cookies/orientation_test.png": null,
+  "textures/curtains.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/curtains_m.webp",
+   "normal": "assets/textures/curtains_n.webp",
+   "parallax": 0.5
+  },
+  "textures/curtains_m.webp": null,
+  "textures/curtains_n.webp": null,
+  "textures/dark_brick.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/dark_brick_m.webp",
+   "normal": "assets/textures/dark_brick_n.webp",
+   "parallax": 2.5
+  },
+  "textures/dark_brick_m.webp": null,
+  "textures/dark_brick_n.webp": null,
+  "textures/decals/Banner01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/Banner01_m.webp",
+   "normal": "assets/textures/decals/Banner01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/Banner01_m.webp": null,
+  "textures/decals/Banner01_n.webp": null,
+  "textures/decals/Decal02.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/Decal02_m.webp",
+   "normal": "assets/textures/decals/Decal02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/Decal02_m.webp": null,
+  "textures/decals/Decal02_n.webp": null,
+  "textures/decals/DecalLong01.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/DecalLong01_m.webp",
+   "normal": "assets/textures/decals/DecalLong01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/DecalLong01_m.webp": null,
+  "textures/decals/DecalLong01_n.webp": null,
+  "textures/decals/ScreenFrame.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/ScreenFrame_m.webp",
+   "normal": "assets/textures/decals/ScreenFrame_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/ScreenFrame_m.webp": null,
+  "textures/decals/ScreenFrame_n.webp": null,
+  "textures/decals/Signage.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/Signage_m.webp",
+   "normal": "assets/textures/decals/Signage_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/Signage_m.webp": null,
+  "textures/decals/Signage_n.webp": null,
+  "textures/decals/blood_floor_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_01_m.webp",
+   "normal": "assets/textures/decals/blood_floor_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_01_m.webp": null,
+  "textures/decals/blood_floor_01_n.webp": null,
+  "textures/decals/blood_floor_02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_02_m.webp",
+   "normal": "assets/textures/decals/blood_floor_02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_02_m.webp": null,
+  "textures/decals/blood_floor_02_n.webp": null,
+  "textures/decals/blood_floor_03.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_03_m.webp",
+   "normal": "assets/textures/decals/blood_floor_03_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_03_m.webp": null,
+  "textures/decals/blood_floor_03_n.webp": null,
+  "textures/decals/blood_floor_04.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_04_m.webp",
+   "normal": "assets/textures/decals/blood_floor_04_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_04_m.webp": null,
+  "textures/decals/blood_floor_04_n.webp": null,
+  "textures/decals/blood_floor_05.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_05_m.webp",
+   "normal": "assets/textures/decals/blood_floor_05_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_05_m.webp": null,
+  "textures/decals/blood_floor_05_n.webp": null,
+  "textures/decals/blood_floor_06.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_floor_06_m.webp",
+   "normal": "assets/textures/decals/blood_floor_06_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_floor_06_m.webp": null,
+  "textures/decals/blood_floor_06_n.webp": null,
+  "textures/decals/blood_wall_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_01_m.webp",
+   "normal": "assets/textures/decals/blood_wall_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_01_m.webp": null,
+  "textures/decals/blood_wall_01_n.webp": null,
+  "textures/decals/blood_wall_02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_02_m.webp",
+   "normal": "assets/textures/decals/blood_wall_02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_02_m.webp": null,
+  "textures/decals/blood_wall_02_n.webp": null,
+  "textures/decals/blood_wall_03.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_03_m.webp",
+   "normal": "assets/textures/decals/blood_wall_03_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_03_m.webp": null,
+  "textures/decals/blood_wall_03_n.webp": null,
+  "textures/decals/blood_wall_04.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_04_m.webp",
+   "normal": "assets/textures/decals/blood_wall_04_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_04_m.webp": null,
+  "textures/decals/blood_wall_04_n.webp": null,
+  "textures/decals/blood_wall_05.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_05_m.webp",
+   "normal": "assets/textures/decals/blood_wall_05_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_05_m.webp": null,
+  "textures/decals/blood_wall_05_n.webp": null,
+  "textures/decals/blood_wall_06.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_06_m.webp",
+   "normal": "assets/textures/decals/blood_wall_06_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_06_m.webp": null,
+  "textures/decals/blood_wall_06_n.webp": null,
+  "textures/decals/blood_wall_07.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_07_m.webp",
+   "normal": "assets/textures/decals/blood_wall_07_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_07_m.webp": null,
+  "textures/decals/blood_wall_07_n.webp": null,
+  "textures/decals/blood_wall_08.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/blood_wall_08_m.webp",
+   "normal": "assets/textures/decals/blood_wall_08_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/blood_wall_08_m.webp": null,
+  "textures/decals/blood_wall_08_n.webp": null,
+  "textures/decals/compscreen00.jpeg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen00_m.webp",
+   "normal": "assets/textures/decals/compscreen00_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen00_m.webp": null,
+  "textures/decals/compscreen00_n.webp": null,
+  "textures/decals/compscreen01.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen01_m.webp",
+   "normal": "assets/textures/decals/compscreen01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen01_m.webp": null,
+  "textures/decals/compscreen01_n.webp": null,
+  "textures/decals/compscreen02_256.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen02_256_m.webp",
+   "normal": "assets/textures/decals/compscreen02_256_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen02_256_m.webp": null,
+  "textures/decals/compscreen02_256_n.webp": null,
+  "textures/decals/compscreen03.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen03_m.webp",
+   "normal": "assets/textures/decals/compscreen03_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen03_m.webp": null,
+  "textures/decals/compscreen03_n.webp": null,
+  "textures/decals/compscreen04.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen04_m.webp",
+   "normal": "assets/textures/decals/compscreen04_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen04_m.webp": null,
+  "textures/decals/compscreen04_n.webp": null,
+  "textures/decals/compscreen05.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen05_m.webp",
+   "normal": "assets/textures/decals/compscreen05_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen05_m.webp": null,
+  "textures/decals/compscreen05_n.webp": null,
+  "textures/decals/compscreen06.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/compscreen06_m.webp",
+   "normal": "assets/textures/decals/compscreen06_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/compscreen06_m.webp": null,
+  "textures/decals/compscreen06_n.webp": null,
+  "textures/decals/grime_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/grime_01_m.webp",
+   "normal": "assets/textures/decals/grime_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/grime_01_m.webp": null,
+  "textures/decals/grime_01_n.webp": null,
+  "textures/decals/scorch_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/scorch_01_m.webp",
+   "normal": "assets/textures/decals/scorch_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/scorch_01_m.webp": null,
+  "textures/decals/scorch_01_n.webp": null,
+  "textures/decals/staindecal01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/staindecal01_m.webp",
+   "normal": "assets/textures/decals/staindecal01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/staindecal01_m.webp": null,
+  "textures/decals/staindecal01_n.webp": null,
+  "textures/decals/staindecal02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/staindecal02_m.webp",
+   "normal": "assets/textures/decals/staindecal02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/staindecal02_m.webp": null,
+  "textures/decals/staindecal02_n.webp": null,
+  "textures/decals/vent.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/vent_m.webp",
+   "normal": "assets/textures/decals/vent_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/vent_m.webp": null,
+  "textures/decals/vent_n.webp": null,
+  "textures/decals/wet_damp_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_damp_01_m.webp",
+   "normal": "assets/textures/decals/wet_damp_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_damp_01_m.webp": null,
+  "textures/decals/wet_damp_01_n.webp": null,
+  "textures/decals/wet_damp_02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_damp_02_m.webp",
+   "normal": "assets/textures/decals/wet_damp_02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_damp_02_m.webp": null,
+  "textures/decals/wet_damp_02_n.webp": null,
+  "textures/decals/wet_damp_03.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_damp_03_m.webp",
+   "normal": "assets/textures/decals/wet_damp_03_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_damp_03_m.webp": null,
+  "textures/decals/wet_damp_03_n.webp": null,
+  "textures/decals/wet_full.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_full_m.webp",
+   "normal": "assets/textures/decals/wet_full_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_full_m.webp": null,
+  "textures/decals/wet_full_n.webp": null,
+  "textures/decals/wet_puddle_01.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_01_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_01_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_01_m.webp": null,
+  "textures/decals/wet_puddle_01_n.webp": null,
+  "textures/decals/wet_puddle_02.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_02_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_02_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_02_m.webp": null,
+  "textures/decals/wet_puddle_02_n.webp": null,
+  "textures/decals/wet_puddle_03.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_03_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_03_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_03_m.webp": null,
+  "textures/decals/wet_puddle_03_n.webp": null,
+  "textures/decals/wet_puddle_04.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_04_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_04_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_04_m.webp": null,
+  "textures/decals/wet_puddle_04_n.webp": null,
+  "textures/decals/wet_puddle_05.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_05_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_05_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_05_m.webp": null,
+  "textures/decals/wet_puddle_05_n.webp": null,
+  "textures/decals/wet_puddle_06.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/decals/wet_puddle_06_m.webp",
+   "normal": "assets/textures/decals/wet_puddle_06_n.webp",
+   "parallax": 0.0
+  },
+  "textures/decals/wet_puddle_06_m.webp": null,
+  "textures/decals/wet_puddle_06_n.webp": null,
+  "textures/default.png": null,
+  "textures/door_frame.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/door_frame_m.webp",
+   "normal": "assets/textures/door_frame_n.webp",
+   "parallax": 1.5
+  },
+  "textures/door_frame_m.webp": null,
+  "textures/door_frame_n.webp": null,
+  "textures/e8_mtlwall2.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/e8_mtlwall2_m.webp",
+   "normal": "assets/textures/e8_mtlwall2_n.webp",
+   "parallax": 1.5
+  },
+  "textures/e8_mtlwall2_m.webp": null,
+  "textures/e8_mtlwall2_n.webp": null,
+  "textures/e8_mtlwall3.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/e8_mtlwall3_m.webp",
+   "normal": "assets/textures/e8_mtlwall3_n.webp",
+   "parallax": 1.5
+  },
+  "textures/e8_mtlwall3_m.webp": null,
+  "textures/e8_mtlwall3_n.webp": null,
+  "textures/e8crete03b.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/e8crete03b_m.webp",
+   "normal": "assets/textures/e8crete03b_n.webp",
+   "parallax": 1.5
+  },
+  "textures/e8crete03b_m.webp": null,
+  "textures/e8crete03b_n.webp": null,
+  "textures/e8crete03c.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/e8crete03c_m.webp",
+   "normal": "assets/textures/e8crete03c_n.webp",
+   "parallax": 1.5
+  },
+  "textures/e8crete03c_m.webp": null,
+  "textures/e8crete03c_n.webp": null,
+  "textures/effects/explosion.png": null,
+  "textures/effects/fire01.gif": null,
+  "textures/effects/fire02.gif": null,
+  "textures/effects/fire03.gif": null,
+  "textures/effects/fire04.gif": null,
+  "textures/effects/fire05.gif": null,
+  "textures/effects/firesheet.png": null,
+  "textures/effects/orb01.gif": null,
+  "textures/effects/orb02.gif": null,
+  "textures/effects/orb03.gif": null,
+  "textures/effects/orb04.gif": null,
+  "textures/effects/orb05.gif": null,
+  "textures/elevator_door_steel.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/elevator_door_steel_m.webp",
+   "normal": "assets/textures/elevator_door_steel_n.webp",
+   "parallax": 0.0
+  },
+  "textures/elevator_door_steel_m.webp": null,
+  "textures/elevator_door_steel_n.webp": null,
+  "textures/foxhex.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/foxhex_m.webp",
+   "normal": "assets/textures/foxhex_n.webp",
+   "parallax": 1.5
+  },
+  "textures/foxhex_m.webp": null,
+  "textures/foxhex_n.webp": null,
+  "textures/grate01_256.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/grate01_256_m.webp",
+   "normal": "assets/textures/grate01_256_n.webp",
+   "parallax": 2.0
+  },
+  "textures/grate01_256_m.webp": null,
+  "textures/grate01_256_n.webp": null,
+  "textures/led_smoke.gif": {
+   "emission": 2.0,
+   "height": null,
+   "material": "assets/textures/led_smoke_m.webp",
+   "normal": "assets/textures/led_smoke_n.webp",
+   "parallax": 0.0
+  },
+  "textures/led_smoke_m.webp": null,
+  "textures/led_smoke_n.webp": null,
+  "textures/mtlgrate.jpeg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/mtlgrate_m.webp",
+   "normal": "assets/textures/mtlgrate_n.webp",
+   "parallax": 2.0
+  },
+  "textures/mtlgrate_m.webp": null,
+  "textures/mtlgrate_n.webp": null,
+  "textures/oak_slats.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/oak_slats_m.webp",
+   "normal": "assets/textures/oak_slats_n.webp",
+   "parallax": 1.5
+  },
+  "textures/oak_slats_m.webp": null,
+  "textures/oak_slats_n.webp": null,
+  "textures/office_carpet.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/office_carpet_m.webp",
+   "normal": "assets/textures/office_carpet_n.webp",
+   "parallax": 0.5
+  },
+  "textures/office_carpet_m.webp": null,
+  "textures/office_carpet_n.webp": null,
+  "textures/office_door.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/office_door_m.webp",
+   "normal": "assets/textures/office_door_n.webp",
+   "parallax": 1.5
+  },
+  "textures/office_door_m.webp": null,
+  "textures/office_door_n.webp": null,
+  "textures/raised_floor.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/raised_floor_m.webp",
+   "normal": "assets/textures/raised_floor_n.webp",
+   "parallax": 0.5
+  },
+  "textures/raised_floor_m.webp": null,
+  "textures/raised_floor_n.webp": null,
+  "textures/ribbed.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/ribbed_m.webp",
+   "normal": "assets/textures/ribbed_n.webp",
+   "parallax": 1.5
+  },
+  "textures/ribbed_m.webp": null,
+  "textures/ribbed_n.webp": null,
+  "textures/sci_fi_metal_panel01.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/sci_fi_metal_panel01_m.webp",
+   "normal": "assets/textures/sci_fi_metal_panel01_n.webp",
+   "parallax": 1.5
+  },
+  "textures/sci_fi_metal_panel01_m.webp": null,
+  "textures/sci_fi_metal_panel01_n.webp": null,
+  "textures/sci_fi_metal_wall_panel.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/sci_fi_metal_wall_panel_m.webp",
+   "normal": "assets/textures/sci_fi_metal_wall_panel_n.webp",
+   "parallax": 1.5
+  },
+  "textures/sci_fi_metal_wall_panel_m.webp": null,
+  "textures/sci_fi_metal_wall_panel_n.webp": null,
+  "textures/sci_fi_mtlwall.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/sci_fi_mtlwall_m.webp",
+   "normal": "assets/textures/sci_fi_mtlwall_n.webp",
+   "parallax": 1.5
+  },
+  "textures/sci_fi_mtlwall_m.webp": null,
+  "textures/sci_fi_mtlwall_n.webp": null,
+  "textures/sci_fi_texture_275.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/sci_fi_texture_275_m.webp",
+   "normal": "assets/textures/sci_fi_texture_275_n.webp",
+   "parallax": 1.5
+  },
+  "textures/sci_fi_texture_275_m.webp": null,
+  "textures/sci_fi_texture_275_n.webp": null,
+  "textures/scifi_light_blu.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/scifi_light_blu_m.webp",
+   "normal": "assets/textures/scifi_light_blu_n.webp",
+   "parallax": 1.0
+  },
+  "textures/scifi_light_blu_m.webp": null,
+  "textures/scifi_light_blu_n.webp": null,
+  "textures/scifi_light_wht.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/scifi_light_wht_m.webp",
+   "normal": "assets/textures/scifi_light_wht_n.webp",
+   "parallax": 1.0
+  },
+  "textures/scifi_light_wht_m.webp": null,
+  "textures/scifi_light_wht_n.webp": null,
+  "textures/scifipnl01.jpeg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/scifipnl01_m.webp",
+   "normal": "assets/textures/scifipnl01_n.webp",
+   "parallax": 1.5
+  },
+  "textures/scifipnl01_m.webp": null,
+  "textures/scifipnl01_n.webp": null,
+  "textures/ship-panel-1024.jpeg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/ship-panel-1024_m.webp",
+   "normal": "assets/textures/ship-panel-1024_n.webp",
+   "parallax": 1.5
+  },
+  "textures/ship-panel-1024_m.webp": null,
+  "textures/ship-panel-1024_n.webp": null,
+  "textures/ship-panel-512.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/ship-panel-512_m.webp",
+   "normal": "assets/textures/ship-panel-512_n.webp",
+   "parallax": 1.5
+  },
+  "textures/ship-panel-512_m.webp": null,
+  "textures/ship-panel-512_n.webp": null,
+  "textures/terrain/crackedsand.png": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/crackedsand_m.webp",
+   "normal": "assets/textures/terrain/crackedsand_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/crackedsand_m.webp": null,
+  "textures/terrain/crackedsand_n.webp": null,
+  "textures/terrain/grass.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/grass_m.webp",
+   "normal": "assets/textures/terrain/grass_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/grass_m.webp": null,
+  "textures/terrain/grass_n.webp": null,
+  "textures/terrain/rock.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/rock_m.webp",
+   "normal": "assets/textures/terrain/rock_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/rock_m.webp": null,
+  "textures/terrain/rock_n.webp": null,
+  "textures/terrain/sand.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/sand_m.webp",
+   "normal": "assets/textures/terrain/sand_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/sand_m.webp": null,
+  "textures/terrain/sand_n.webp": null,
+  "textures/terrain/sandgrass.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/sandgrass_m.webp",
+   "normal": "assets/textures/terrain/sandgrass_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/sandgrass_m.webp": null,
+  "textures/terrain/sandgrass_n.webp": null,
+  "textures/terrain/snow.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/terrain/snow_m.webp",
+   "normal": "assets/textures/terrain/snow_n.webp",
+   "parallax": 0.0
+  },
+  "textures/terrain/snow_m.webp": null,
+  "textures/terrain/snow_n.webp": null,
+  "textures/tools/clip.jpg": null,
+  "textures/tools/gravity.jpg": null,
+  "textures/tools/gui.png": null,
+  "textures/tools/nodraw.jpg": null,
+  "textures/tools/trigger.jpg": null,
+  "textures/track.jpg": {
+   "emission": 1.0,
+   "height": null,
+   "material": "assets/textures/track_m.webp",
+   "normal": "assets/textures/track_n.webp",
+   "parallax": 1.5
+  },
+  "textures/track_m.webp": null,
+  "textures/track_n.webp": null,
+  "textures/water_normal.png": null
+ },
+ "surface": {
+  "./x.png": true,
+  "Black.JPEG": true,
+  "Dev/256.jpg": true,
+  "Stone_09-512x512.png": true,
+  "Tools/x.png": true,
+  "\\a\\b.png": true,
+  "a/Effects/x.png": false,
+  "a/dev/x.png": true,
+  "black.jpeg": true,
+  "clip.png": true,
+  "cookies/x.png": false,
+  "default.png": true,
+  "dev/x.png": true,
+  "devx/y.png": true,
+  "effects.png": true,
+  "gravity_up.png": true,
+  "nodraw.jpg": true,
+  "sub/default.png": true,
+  "sub/nodrawish.png": true,
+  "tools/x.png": true,
+  "trigger_x.png": true,
+  "water_normal.png": false,
+  "x.TGA": true,
+  "x.mat.json": false,
+  "x.txt": false,
+  "x_N.PNG": false,
+  "x_e.png": false,
+  "x_h.jpg": false,
+  "x_m.webp": false,
+  "x_n.png": false
+ },
+ "tool": {
+  "./x.png": false,
+  "Black.JPEG": true,
+  "Dev/256.jpg": true,
+  "Stone_09-512x512.png": false,
+  "Tools/x.png": true,
+  "\\a\\b.png": false,
+  "a/Effects/x.png": false,
+  "a/dev/x.png": true,
+  "anim.gif": false,
+  "black.jpeg": true,
+  "clip.png": true,
+  "cookies/x.png": false,
+  "default.png": true,
+  "dev/x.png": true,
+  "devx/y.png": false,
+  "effects.png": false,
+  "gravity_up.png": true,
+  "nodraw.jpg": true,
+  "sub/default.png": true,
+  "sub/nodrawish.png": true,
+  "tools/x.png": true,
+  "trigger_x.png": true,
+  "water_normal.png": false,
+  "x.TGA": false,
+  "x.mat.json": false,
+  "x.txt": false,
+  "x_N.PNG": false,
+  "x_e.png": false,
+  "x_h.jpg": false,
+  "x_m.webp": false,
+  "x_n.png": false
+ }
+}
