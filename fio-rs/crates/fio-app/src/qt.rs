@@ -247,7 +247,7 @@ pub fn note(ui: &Ui, r: Rect, text: &str, colour: Color32) -> f32 {
 
 /// Arrow glyphs of `assets/ui/controls/{up,down}.svg`: a chevron 10 wide in
 /// a 16 box, stroke 2.
-fn chevron(ui: &Ui, c: egui::Pos2, size: f32, up: bool, colour: Color32) {
+pub fn chevron(ui: &Ui, c: egui::Pos2, size: f32, up: bool, colour: Color32) {
     let s = size / 16.0;
     let (y0, y1) = if up { (3.0, -2.0) } else { (-2.5, 2.5) };
     let pts = [

@@ -42,6 +42,8 @@ pub(crate) struct VisgroupsWin {
     cache_key: Option<(u64, u64)>,
     counts: Vec<usize>,
     groups: Vec<(String, Vec<ObjectRef>)>,
+    /// The group dialog, while open (`BrushGroupDialog`).
+    group_dialog: Option<brush_groups::GroupDialog>,
 }
 
 impl App {
@@ -90,6 +92,7 @@ impl App {
 
     /// The window, while open.
     pub(crate) fn visgroups_window(&mut self, ctx: &egui::Context) {
+        self.group_dialog_window(ctx);
         if !self.ui.visgroups.open {
             return;
         }
@@ -382,17 +385,132 @@ impl App {
         let current = self.ui.visgroups.brush_group.clone().filter(|n| self.ui.visgroups.groups.iter().any(|(g, _)| g == n));
         let members = current.as_ref().and_then(|n| self.ui.visgroups.groups.iter().find(|(g, _)| g == n)).map(|(_, m)| m.clone()).unwrap_or_default();
         let has = current.is_some();
-        let not_yet = "The group dialog is not in the native editor yet";
         ui.add_space(6.0);
-        Self::button_row(ui, &[("Group Selection...", not_yet, false)]);
-        match Self::button_row(ui, &[("Select Members", "Select every brush and entity in this group", has), ("Edit...", not_yet, false)]) {
+        let selection = self.ed.selection.clone();
+        if Self::button_row(ui, &[("Group Selection...", "Attach the selected brushes and entities to one another: they always move together in the editor (and brushes in Play)", true)]).is_some() && !selection.is_empty() {
+            self.open_group_dialog(selection);
+        }
+        match Self::button_row(ui, &[("Select Members", "Select every brush and entity in this group", has), ("Edit...", "Rename this group, or add and remove members", has)]) {
             Some(0) => self.ed.set_selection(members.iter().copied()),
+            Some(1) if !members.is_empty() => self.open_group_dialog(members.clone()),
             _ => {}
         }
         if Self::button_row(ui, &[("Ungroup", "Dissolve this group (its members stay, detached)", has)]).is_some() {
             if let Some(c) = brush_groups::set_group(&self.ed.world, &members, "", "Ungroup") {
                 self.edit_now(c);
             }
+        }
+    }
+
+    // -- The group dialog (editor/brush_group_dialog.py) -------------------
+
+    /// `open_brush_group_dialog(objects)`: Add to Group... / Edit Group...
+    pub(crate) fn open_group_dialog(&mut self, chosen: Vec<ObjectRef>) {
+        self.ui.visgroups.group_dialog = Some(brush_groups::GroupDialog::new(&self.ed.world, chosen));
+    }
+
+    /// The dialog, while open: "Group", 340 x 380, as Qt draws it.
+    fn group_dialog_window(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.ui.visgroups.group_dialog.take() else { return };
+        let world = &self.ed.world;
+        let mut open = true;
+        let mut answer: Option<bool> = None; // Some(true): OK, Some(false): Ungroup
+        let mut close = false;
+        egui::Window::new("Group")
+            .id(sid("brush_group_dialog"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size(vec2(340.0, 380.0))
+            .default_pos(ctx.content_rect().center() - vec2(340.0, 380.0) * 0.5)
+            .show_dialog(ctx, |ui| {
+                let text = |ui: &mut egui::Ui, t: &str, c: Color32| {
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H - 4.0), Sense::hover());
+                    ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, t, qt::font(ui), c);
+                };
+                text(ui, "Group name:", qt::p().text);
+                // The editable combo box: the name, and the groups to join.
+                ui.horizontal(|ui| {
+                    let w = ui.available_width() - 28.0;
+                    ui.add(egui::TextEdit::singleline(&mut d.name).id(sid("brush_group_name")).desired_width(w))
+                        .on_hover_text("Type a new name, or pick a group to join");
+                    let drop = ui.menu_button("    ", |ui| {
+                        for (name, _) in brush_groups::groups(world) {
+                            if ui.button(&name).clicked() {
+                                d.name = name;
+                                ui.close();
+                            }
+                        }
+                    });
+                    // The combo box's arrow, as qt::combo paints it.
+                    qt::chevron(ui, drop.response.rect.center() - vec2(4.0, 0.0), 12.0, false, qt::p().dim);
+                });
+                d.refresh(world);
+                let (hint, red) = d.hint(world);
+                let colour = if red { Color32::from_rgb(0xff, 0x6b, 0x6b) } else { Color32::from_gray(0xaa) };
+                ui.add(egui::Label::new(egui::RichText::new(hint).color(colour)).wrap());
+                ui.add_space(4.0);
+                text(ui, "Members of the group (untick to take one out):", qt::p().text);
+                let list_h = (ui.available_height() - BUTTON_H - 16.0).max(80.0);
+                let frame = egui::Frame::new().fill(qt::p().field).stroke(egui::Stroke::new(1.0, Color32::from_gray(0x55))).inner_margin(3.0);
+                frame.show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("brush_group_members").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
+                        for i in 0..d.listed.len() {
+                            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+                            let label = crate::ui::object_label(&self.ed, d.listed[i]);
+                            let mut on = d.ticked[i];
+                            if qt::check(ui, r, sid(("brush_group_member", i)), &mut on, &label).clicked() {
+                                d.ticked[i] = on;
+                                d.refused = false;
+                            }
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                // Ungroup (the destructive role) on the left; OK, Cancel.
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), BUTTON_H), Sense::hover());
+                let bw = 80.0;
+                let ungroup = egui::Rect::from_min_size(r.min, vec2(bw, BUTTON_H));
+                if d.editing.is_empty() {
+                    ui.painter().rect_filled(ungroup, 0.0, qt::p().field);
+                    ui.painter().text(ungroup.center(), egui::Align2::CENTER_CENTER, "Ungroup", qt::font(ui), Color32::from_gray(0x77));
+                } else if qt::button(ui, ungroup, sid("brush_group_ungroup"), "Ungroup", false)
+                    .on_hover_text("Dissolve this group: its members stay, detached")
+                    .clicked()
+                {
+                    answer = Some(false);
+                }
+                let cancel = egui::Rect::from_min_size(egui::pos2(r.max.x - bw, r.min.y), vec2(bw, BUTTON_H));
+                let ok = cancel.translate(vec2(-(bw + 6.0), 0.0));
+                if qt::button(ui, ok, sid("brush_group_ok"), "OK", true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    answer = Some(true);
+                }
+                if qt::button(ui, cancel, sid("brush_group_cancel"), "Cancel", false).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    close = true;
+                }
+            });
+        let command = match answer {
+            // `accept()` refuses a second mover: the hint says so, in red.
+            Some(true) if !d.allowed(&self.ed.world) => {
+                d.refused = true;
+                None
+            }
+            Some(true) => {
+                close = true;
+                d.apply(&self.ed.world)
+            }
+            Some(false) => {
+                close = true;
+                d.ungroup(&self.ed.world)
+            }
+            None => None,
+        };
+        if open && !close {
+            self.ui.visgroups.group_dialog = Some(d);
+        }
+        if let Some(c) = command {
+            self.edit_now(c);
+            self.ui.visgroups.cache_key = None;
         }
     }
 

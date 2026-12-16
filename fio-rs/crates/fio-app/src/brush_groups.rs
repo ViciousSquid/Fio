@@ -103,6 +103,177 @@ pub fn rename(w: &World, old: &str, new: &str) -> Option<Command> {
     set_group(w, &members, new, "Rename Group")
 }
 
+/// `MAX_MOVERS_MESSAGE`: a group moves as one body in Play, carried by its
+/// one mover or door.
+pub const MAX_MOVERS_MESSAGE: &str = "Maximum of 1 mover per group";
+
+/// `members(scene_objects(state), name)`.
+pub fn members(w: &World, name: &str) -> Vec<ObjectRef> {
+    if name.is_empty() {
+        return Vec::new();
+    }
+    groups(w).into_iter().find(|(n, _)| n == name).map(|(_, m)| m).unwrap_or_default()
+}
+
+/// `is_mover(brush)`: a brush that moves by itself in Play (a mover or a
+/// door); an entity never is.
+pub fn is_mover(w: &World, o: ObjectRef) -> bool {
+    match o {
+        ObjectRef::Brush(h) => w
+            .brushes
+            .record(h)
+            .is_some_and(|r| r.get("is_mover").is_some_and(Value::truthy) || r.get("is_door").is_some_and(Value::truthy)),
+        ObjectRef::Thing(_) => false,
+    }
+}
+
+/// `too_many_movers(objects)`: whether they, as one group, would hold more
+/// than one mover.
+pub fn too_many_movers(w: &World, objects: &[ObjectRef]) -> bool {
+    let mut seen: Vec<ObjectRef> = Vec::new();
+    for &o in objects {
+        if !seen.contains(&o) && is_mover(w, o) {
+            seen.push(o);
+        }
+    }
+    seen.len() > 1
+}
+
+/// `unique_name(brushes, 'Group')`: `Group <n>`, the first not taken.
+pub fn unique_name(w: &World) -> String {
+    let taken: Vec<String> = groups(w).into_iter().map(|(n, _)| n).collect();
+    let mut number = 1;
+    while taken.iter().any(|n| *n == format!("Group {number}")) {
+        number += 1;
+    }
+    format!("Group {number}")
+}
+
+/// The group dialog's state and answers (`editor/brush_group_dialog.py`,
+/// Qt-free): Scene Hierarchy / Visgroups > Add to Group... / Edit Group...
+/// It names the group the chosen objects go in (a new name makes one, an
+/// existing name joins it) and lists that group's members, each of which
+/// can be unticked to take it out; when the chosen objects are already
+/// grouped, a name no group has renames their group.
+#[derive(Clone, Debug)]
+pub struct GroupDialog {
+    /// The objects the dialog was opened on.
+    pub chosen: Vec<ObjectRef>,
+    /// The group being edited: the one the chosen objects are already in.
+    pub editing: String,
+    /// The name box's text.
+    pub name: String,
+    /// The member list, and each row's tick.
+    pub listed: Vec<ObjectRef>,
+    pub ticked: Vec<bool>,
+    /// The name the list was built for (`currentTextChanged`).
+    listed_for: Option<String>,
+    /// A refused OK: the hint turns red.
+    pub refused: bool,
+}
+
+impl GroupDialog {
+    /// `BrushGroupDialog(parent, all_brushes, chosen, display_name)`.
+    pub fn new(w: &World, chosen: Vec<ObjectRef>) -> GroupDialog {
+        let editing = chosen.iter().map(|&o| group_of(w, o)).find(|n| !n.is_empty()).unwrap_or_default();
+        let name = if editing.is_empty() { unique_name(w) } else { editing.clone() };
+        let mut d = GroupDialog { chosen, editing, name, listed: Vec::new(), ticked: Vec::new(), listed_for: None, refused: false };
+        d.refresh(w);
+        d
+    }
+
+    /// `name()`: the name box, trimmed.
+    pub fn name(&self) -> &str {
+        self.name.trim()
+    }
+
+    /// `renaming()`: the chosen objects' group is being given a name no
+    /// group has.
+    pub fn renaming(&self, w: &World) -> bool {
+        let name = self.name();
+        !self.editing.is_empty() && !name.is_empty() && name != self.editing && !groups(w).iter().any(|(n, _)| n == name)
+    }
+
+    /// `_candidates()`: the named group's members (the edited group's while
+    /// it is being renamed), then the chosen objects not among them.
+    fn candidates(&self, w: &World) -> Vec<ObjectRef> {
+        let source = if self.renaming(w) { self.editing.clone() } else { self.name().to_string() };
+        let mut listed = members(w, &source);
+        for &o in &self.chosen {
+            if !listed.contains(&o) {
+                listed.push(o);
+            }
+        }
+        listed
+    }
+
+    /// `_refresh()` on a change of the name: the list rebuilt, every row
+    /// ticked. Nothing while the name is unchanged.
+    pub fn refresh(&mut self, w: &World) {
+        if self.listed_for.as_deref() == Some(self.name.as_str()) {
+            return;
+        }
+        self.listed_for = Some(self.name.clone());
+        self.refused = false;
+        self.listed = self.candidates(w);
+        self.ticked = vec![true; self.listed.len()];
+    }
+
+    /// The hint under the name box, and whether it is the refusal (red).
+    pub fn hint(&self, w: &World) -> (String, bool) {
+        if self.refused {
+            return (format!("{MAX_MOVERS_MESSAGE}: untick one of the movers."), true);
+        }
+        let name = self.name();
+        let text = if name.is_empty() {
+            "Give the group a name.".to_string()
+        } else if self.renaming(w) {
+            format!("Renames group '{}' to '{}'.", self.editing, name)
+        } else if groups(w).iter().any(|(n, _)| n == name) && name != self.editing {
+            format!("Adds the selected objects to group '{name}'.")
+        } else if name == self.editing {
+            "Grouped objects always move together in the editor; grouped brushes in Play too.".to_string()
+        } else {
+            format!("Makes a new group '{name}'.")
+        };
+        (text, false)
+    }
+
+    /// `kept()` / `dropped()`: the ticked rows, the unticked ones.
+    pub fn kept(&self) -> Vec<ObjectRef> {
+        self.listed.iter().zip(&self.ticked).filter(|(_, t)| **t).map(|(o, _)| *o).collect()
+    }
+    pub fn dropped(&self) -> Vec<ObjectRef> {
+        self.listed.iter().zip(&self.ticked).filter(|(_, t)| !**t).map(|(o, _)| *o).collect()
+    }
+
+    /// `allowed()`: a group holds at most one mover.
+    pub fn allowed(&self, w: &World) -> bool {
+        !too_many_movers(w, &self.kept())
+    }
+
+    /// `apply()` after OK, as one undo step: the unticked rows leave any
+    /// group, the ticked ones join the named one. `None`: nothing to do (no
+    /// name, too many movers, or nothing would change).
+    pub fn apply(&self, w: &World) -> Option<Command> {
+        let name = self.name();
+        if name.is_empty() || !self.allowed(w) {
+            return None;
+        }
+        let commands: Vec<Command> = [set_group(w, &self.dropped(), "", "Group"), set_group(w, &self.kept(), name, "Group")]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!commands.is_empty()).then(|| Command::Together { label: "Group".into(), commands })
+    }
+
+    /// `apply()` after Ungroup: the edited group dissolved (its members
+    /// stay, detached).
+    pub fn ungroup(&self, w: &World) -> Option<Command> {
+        set_group(w, &members(w, &self.editing), "", "Ungroup")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +306,53 @@ mod tests {
         assert!(ed.world.brushes.records[1].get(GROUP_KEY).is_none());
         ed.undo();
         assert_eq!(groups(&ed.world)[0].1.len(), 3);
+    }
+
+    #[test]
+    fn the_group_dialog_answers_as_python() {
+        let text = r#"{"brushes":[
+            {"id":"lift","pos":[0,0,0],"size":[64,64,64],"is_mover":true,"brush_group":"Lift"},
+            {"id":"rail","pos":[0,0,0],"size":[64,64,64],"brush_group":"Lift"},
+            {"id":"door","pos":[0,0,0],"size":[64,64,64],"is_door":true},
+            {"id":"step","pos":[0,0,0],"size":[64,64,64]}],
+          "things":[]}"#;
+        let doc = fio_json::parse(text).unwrap();
+        let mut ed = fio_editor::Editor::load_doc(&doc, fio_editor::default_registry(None), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
+        let b = |ed: &fio_editor::Editor, r: usize| ObjectRef::Brush(ed.world.brushes.handle(r));
+
+        // A new group for an ungrouped object.
+        let mut d = GroupDialog::new(&ed.world, vec![b(&ed, 3)]);
+        assert_eq!((d.editing.as_str(), d.name()), ("", "Group 1"));
+        assert_eq!(d.hint(&ed.world).0, "Makes a new group 'Group 1'.");
+        // Joining Lift lists its members first, then the chosen step.
+        d.name = "Lift".into();
+        d.refresh(&ed.world);
+        assert_eq!(d.listed, vec![b(&ed, 0), b(&ed, 1), b(&ed, 3)]);
+        assert_eq!(d.hint(&ed.world).0, "Adds the selected objects to group 'Lift'.");
+        d.ticked[1] = false; // the rail leaves
+        let c = d.apply(&ed.world).unwrap();
+        ed.apply(&c);
+        assert_eq!(members(&ed.world, "Lift"), vec![b(&ed, 0), b(&ed, 3)]);
+        assert_eq!(ed.history.undo_len(), 1);
+
+        // A second mover is refused.
+        let mut d = GroupDialog::new(&ed.world, vec![b(&ed, 2)]);
+        d.name = "Lift".into();
+        d.refresh(&ed.world);
+        assert!(!d.allowed(&ed.world) && d.apply(&ed.world).is_none());
+
+        // Editing: a new name renames; Ungroup dissolves.
+        let mut d = GroupDialog::new(&ed.world, vec![b(&ed, 3)]);
+        assert_eq!(d.editing, "Lift");
+        d.name = "Car".into();
+        d.refresh(&ed.world);
+        assert!(d.renaming(&ed.world));
+        assert_eq!(d.hint(&ed.world).0, "Renames group 'Lift' to 'Car'.");
+        let c = d.apply(&ed.world).unwrap();
+        ed.apply(&c);
+        assert_eq!(groups(&ed.world).iter().map(|(n, m)| (n.as_str(), m.len())).collect::<Vec<_>>(), [("Car", 2)]);
+        let d = GroupDialog::new(&ed.world, vec![b(&ed, 0)]);
+        ed.apply(&d.ungroup(&ed.world).unwrap());
+        assert!(groups(&ed.world).is_empty());
     }
 }
