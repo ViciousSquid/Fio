@@ -1029,7 +1029,8 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
                 if play_look =>
             {
-                if !self.hud_click() {
+                // A dead player's click does nothing (`mousePressEvent`).
+                if !self.hud_click() && !self.play_hud.state.dead {
                     self.shot = true;
                 }
                 window.request_redraw();
@@ -1546,6 +1547,8 @@ fn main() {
     app.load_view_filters();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
+    // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
+    app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
     for line in &console_lines {
         app.console_command(line, false);
     }

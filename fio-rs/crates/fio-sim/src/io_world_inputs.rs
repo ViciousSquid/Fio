@@ -489,6 +489,37 @@ mod tests {
     }
 
     #[test]
+    fn the_start_reports_the_players_death_once_and_the_player_freezes() {
+        // MonsterAI.update's death check: OnPlayerDeath from the spawn
+        // start, once; then `_tick_play_mode` freezes the player's input.
+        let start = format!(
+            r#"{{"type":"playerstart","pos":[0,2,-40],"properties":{{"name":"PlayerStart","primary":true,"angle":0}},{}}}"#,
+            opens_gate("OnPlayerDeath")
+        );
+        let mut w = world_spawn(&[], &start);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..4 {
+            step(&mut s, &mut w);
+        }
+        assert!(!gate_moved(&s) && !s.monsters.combat.dead);
+        s.step_monster_ai(&mut w);
+        assert!(!s.monsters.combat.dead);
+        s.monsters.combat.health = 0.0;
+        for _ in 0..2 {
+            step(&mut s, &mut w);
+            s.step_monster_ai(&mut w);
+        }
+        assert!(s.monsters.combat.dead, "noticed after the monster step");
+        assert!(gate_moved(&s), "OnPlayerDeath fired");
+        let at = s.player.pos;
+        let walk = TickInput { keys: crate::input::Keys::W, ..Default::default() };
+        for _ in 0..10 {
+            s.step(&mut w, &walk);
+        }
+        assert_eq!(s.player.pos, at, "a dead player does not move");
+    }
+
+    #[test]
     fn a_map_without_volumes_keeps_the_worlds_path() {
         let mut w = world(&[], &[]);
         let mut s = PlaySession::start(&mut w).unwrap();
