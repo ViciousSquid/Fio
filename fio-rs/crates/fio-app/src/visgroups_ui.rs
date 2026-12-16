@@ -67,6 +67,21 @@ impl App {
         w.open = open;
     }
 
+    /// `show_visgroup(group, rename)`: Visgroups & Cordon open on its User
+    /// tab with visgroup `i` chosen, its name ready to edit if `rename`.
+    pub(crate) fn show_visgroup(&mut self, i: Option<usize>, rename: bool) {
+        self.set_visgroups_open(true);
+        let g = i.and_then(|i| self.ui.view_filters.visgroups.get(i));
+        let w = &mut self.ui.visgroups;
+        w.tab = 0;
+        if let Some(g) = g {
+            w.current = Some(g.id.clone());
+            if rename {
+                w.renaming = Some((g.id.clone(), g.name.clone(), false));
+            }
+        }
+    }
+
     /// The UUIDs of the selected brushes and entities.
     fn selection_ids(&self) -> Vec<String> {
         let w = &self.ed.world;

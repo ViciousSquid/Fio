@@ -18,6 +18,8 @@ use fio_world::ObjectRef;
 mod asset_browser_ui;
 #[path = "dock_ui.rs"]
 mod dock_ui;
+#[path = "hierarchy_ui.rs"]
+mod hierarchy_ui;
 #[path = "menus.rs"]
 mod menus;
 #[path = "toolbar.rs"]
@@ -89,6 +91,8 @@ pub(crate) struct UiState {
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
     pub outline: Outline,
+    /// The objects the Scene Hierarchy's right-click menu is open on.
+    pub hierarchy_targets: Vec<ObjectRef>,
     /// Bytes uploaded and views rendered by the previous frame.
     pub uploaded: usize,
     pub views_drawn: usize,
@@ -154,6 +158,7 @@ impl UiState {
             profiler: Default::default(),
             visgroups: Default::default(),
             outline: Outline::default(),
+            hierarchy_targets: Vec::new(),
             uploaded: 0,
             views_drawn: 0,
             docks: {
@@ -678,6 +683,10 @@ impl App {
         let rows = &self.ui.outline.rows;
         let h = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
         let mut clicked = None;
+        // The right-click menu (`open_menu`): the row under the cursor is
+        // selected if it is not; the menu is for the selected rows.
+        let mut opened: Option<Vec<ObjectRef>> = None;
+        let mut chosen = None;
         egui::ScrollArea::vertical().auto_shrink(false).show_rows(
             ui,
             h,
@@ -685,15 +694,44 @@ impl App {
             |ui, range| {
                 for (o, text) in &rows[range] {
                     let sel = self.ed.is_selected(*o);
-                    if ui
-                        .add(egui::Button::selectable(sel, text.as_str()).truncate())
-                        .clicked()
-                    {
+                    let resp = ui.add(egui::Button::selectable(sel, text.as_str()).truncate());
+                    if resp.clicked() {
                         clicked = Some(*o);
                     }
+                    if resp.secondary_clicked() {
+                        opened = Some(if sel {
+                            rows.iter()
+                                .map(|(r, _)| *r)
+                                .filter(|r| self.ed.is_selected(*r))
+                                .collect()
+                        } else {
+                            vec![*o]
+                        });
+                    }
+                    let targets = opened.as_ref().unwrap_or(&self.ui.hierarchy_targets);
+                    resp.context_menu(|ui| {
+                        let entries = fio_app::hierarchy_menu::build(
+                            &self.ed.world,
+                            &self.ui.view_filters,
+                            targets,
+                        );
+                        if let Some(c) = hierarchy_ui::draw(ui, &entries) {
+                            chosen = Some(c);
+                        }
+                    });
                 }
             },
         );
+        if let Some(t) = opened {
+            if !t.iter().all(|o| self.ed.is_selected(*o)) {
+                self.edit(Command::Select(t.clone()));
+            }
+            self.ui.hierarchy_targets = t;
+        }
+        if let Some((a, checked)) = chosen {
+            let targets = self.ui.hierarchy_targets.clone();
+            self.run_hierarchy_act(targets, a, checked);
+        }
         if let Some(o) = clicked {
             if ui.input(|i| i.modifiers.command || i.modifiers.shift) {
                 self.edit(Command::ToggleSelected(o));

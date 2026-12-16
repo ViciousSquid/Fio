@@ -26,7 +26,9 @@ use fio_editor::Command;
 use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
-use fio_logic::index::{validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT};
+use fio_logic::index::{
+    validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
+};
 use fio_logic::manager::{entity_type_for_io, EntityKind, EntityRef};
 use fio_logic::pystr::{py_str, py_strip};
 use fio_logic::registry::IoRegistry;
@@ -128,7 +130,9 @@ fn text_of(p: &Map, key: &str) -> String {
 
 /// `_entity_name(entity)`: its current name, without changing it.
 fn name_of(w: &World, o: ObjectRef) -> String {
-    props_of(w, o).map(|p| text_of(p, "name")).unwrap_or_default()
+    props_of(w, o)
+        .map(|p| text_of(p, "name"))
+        .unwrap_or_default()
 }
 
 fn id_of(w: &World, o: ObjectRef) -> String {
@@ -138,10 +142,14 @@ fn id_of(w: &World, o: ObjectRef) -> String {
 /// `get_entity_type_for_io(entity)`.
 fn io_type_of(w: &World, o: ObjectRef) -> String {
     match (o, props_of(w, o)) {
-        (ObjectRef::Brush(_), Some(p)) => {
-            entity_type_for_io(Some(EntityKind::Brush), Some(p), fio_geometry::kinds::solid_tool_kind(p))
+        (ObjectRef::Brush(_), Some(p)) => entity_type_for_io(
+            Some(EntityKind::Brush),
+            Some(p),
+            fio_geometry::kinds::solid_tool_kind(p),
+        ),
+        (ObjectRef::Thing(_), Some(p)) => {
+            entity_type_for_io(Some(EntityKind::Thing), Some(p), None)
         }
-        (ObjectRef::Thing(_), Some(p)) => entity_type_for_io(Some(EntityKind::Thing), Some(p), None),
         _ => "unknown".into(),
     }
 }
@@ -155,7 +163,11 @@ fn find_by_name(w: &World, name: &str) -> Option<ObjectRef> {
     if let Some(r) = w.brushes.records.iter().position(is) {
         return Some(ObjectRef::Brush(w.brushes.handle(r)));
     }
-    w.things.props.iter().position(is).map(|r| ObjectRef::Thing(w.things.handle(r)))
+    w.things
+        .props
+        .iter()
+        .position(is)
+        .map(|r| ObjectRef::Thing(w.things.handle(r)))
 }
 
 /// `state.find_entity_by_id(entity_id)`.
@@ -169,11 +181,11 @@ fn find_by_id(w: &World, id: &str) -> Option<ObjectRef> {
 
 /// `GroupTarget`: a connection's target that is a group.
 #[derive(Clone, Debug, PartialEq)]
-struct Group {
+pub(crate) struct Group {
     name: String,
     /// The group's UUID; `""` for a brush group.
     id: String,
-    members: Vec<ObjectRef>,
+    pub(crate) members: Vec<ObjectRef>,
 }
 
 /// The scene as `engine.io_groups` reads it: visgroups, then brushes and
@@ -189,14 +201,33 @@ impl<'a> Scene<'a> {
     fn of(w: &'a World) -> Self {
         let nb = w.brushes.len();
         Scene {
-            visgroups: w.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default(),
-            brushes: w.brushes.records.iter().enumerate().map(|(r, m)| (EntityRef(r as u32), m)).collect(),
-            things: w.things.props.iter().enumerate().map(|(r, m)| (EntityRef((nb + r) as u32), m)).collect(),
+            visgroups: w
+                .level_value("visgroups")
+                .map(fio_logic::groups::visgroups_from_json)
+                .unwrap_or_default(),
+            brushes: w
+                .brushes
+                .records
+                .iter()
+                .enumerate()
+                .map(|(r, m)| (EntityRef(r as u32), m))
+                .collect(),
+            things: w
+                .things
+                .props
+                .iter()
+                .enumerate()
+                .map(|(r, m)| (EntityRef((nb + r) as u32), m))
+                .collect(),
             nb,
         }
     }
     fn groups(&self) -> GroupScene<'_> {
-        GroupScene { visgroups: &self.visgroups, brushes: &self.brushes, things: &self.things }
+        GroupScene {
+            visgroups: &self.visgroups,
+            brushes: &self.brushes,
+            things: &self.things,
+        }
     }
     fn object(&self, w: &World, e: EntityRef) -> ObjectRef {
         let i = e.0 as usize;
@@ -210,17 +241,25 @@ impl<'a> Scene<'a> {
 
 /// `resolve_group_target(state, name, group_id)`: the visgroup whose UUID
 /// is `group_id`, else the group called `name`.
-fn resolve_group(w: &World, name: &str, group_id: &str) -> Option<Group> {
+pub(crate) fn resolve_group(w: &World, name: &str, group_id: &str) -> Option<Group> {
     let scene = Scene::of(w);
     let g = scene.groups();
     let (name, id, members) = if let Some(m) = g.members_by_id(group_id) {
         let n = g.group_name_of(group_id);
-        (if n.is_empty() { name.to_string() } else { n }, group_id.to_string(), m)
+        (
+            if n.is_empty() { name.to_string() } else { n },
+            group_id.to_string(),
+            m,
+        )
     } else {
         let m = g.members_by_name(name)?;
         (name.to_string(), g.group_id_of(name), m)
     };
-    Some(Group { name, id, members: members.into_iter().map(|e| scene.object(w, e)).collect() })
+    Some(Group {
+        name,
+        id,
+        members: members.into_iter().map(|e| scene.object(w, e)).collect(),
+    })
 }
 
 /// What a connection's target resolves to.
@@ -273,8 +312,12 @@ fn output_names(w: &World, o: ObjectRef) -> Vec<String> {
 
 /// One row of `IOEditorWidget._refresh_table`.
 pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5] {
-    let c = OutputConnection::from_value(conn).unwrap_or_else(|_| OutputConnection::new("", "", ""));
-    let mut output = Cell { text: c.output_name.clone(), ..Default::default() };
+    let c =
+        OutputConnection::from_value(conn).unwrap_or_else(|_| OutputConnection::new("", "", ""));
+    let mut output = Cell {
+        text: c.output_name.clone(),
+        ..Default::default()
+    };
     let resolved = resolve_connection_target(w, &c);
     let target = match &resolved {
         Some(Resolved::Group(g)) => {
@@ -288,31 +331,59 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
             if !g.name.is_empty() && g.name != c.target_name {
                 tip += &format!("\nResolved by ID (was '{}')", c.target_name);
             }
-            let text = if g.name.is_empty() { c.target_name.clone() } else { g.name.clone() };
-            Cell { text, colour: None, tip: Some(tip) }
+            let text = if g.name.is_empty() {
+                c.target_name.clone()
+            } else {
+                g.name.clone()
+            };
+            Cell {
+                text,
+                colour: None,
+                tip: Some(tip),
+            }
         }
         Some(Resolved::Entity(o)) => {
             let current = name_of(w, *o);
             let tip = (!c.target_id.is_empty() && !current.is_empty() && current != c.target_name)
                 .then(|| format!("Resolved by ID (was '{}')", c.target_name));
-            let text = if current.is_empty() { c.target_name.clone() } else { current };
-            Cell { text, colour: None, tip }
+            let text = if current.is_empty() {
+                c.target_name.clone()
+            } else {
+                current
+            };
+            Cell {
+                text,
+                colour: None,
+                tip,
+            }
         }
-        None => Cell { text: c.target_name.clone(), colour: Some(MISSING), tip: Some("Target entity not found!".into()) },
+        None => Cell {
+            text: c.target_name.clone(),
+            colour: Some(MISSING),
+            tip: Some("Target entity not found!".into()),
+        },
     };
     // A connection naming an input the target does not accept is flagged
     // where the mistake was made.
-    let mut input = Cell { text: c.input_name.clone(), ..Default::default() };
+    let mut input = Cell {
+        text: c.input_name.clone(),
+        ..Default::default()
+    };
     let target_kind = match &resolved {
         None => ResolvedTarget::Missing,
-        Some(Resolved::Entity(o)) => ResolvedTarget::Entity { io_type: io_type_of(w, *o), own_inputs: Vec::new() },
+        Some(Resolved::Entity(o)) => ResolvedTarget::Entity {
+            io_type: io_type_of(w, *o),
+            own_inputs: Vec::new(),
+        },
         Some(Resolved::Group(g)) => ResolvedTarget::Group {
             name: g.name.clone(),
             member_types: g.members.iter().map(|&m| io_type_of(w, m)).collect(),
         },
     };
     let source_type = io_type_of(w, source);
-    for (code, message) in validate_connection(registry(), &c, Some(&source_type), &[], &target_kind) {
+    for (code, message) in
+        validate_connection(registry(), &c, Some(&source_type), &[], &target_kind)
+    {
         if code == PROBLEM_UNKNOWN_INPUT {
             input.colour = Some(UNKNOWN);
             input.tip = Some(message);
@@ -321,12 +392,32 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
             output.tip = Some(message);
         }
     }
-    let param = Cell { text: if c.parameter.is_empty() { "-".into() } else { c.parameter.clone() }, ..Default::default() };
-    let mut delay = if c.delay > 0.0 { format!("{:.2}s", c.delay) } else { "-".into() };
+    let param = Cell {
+        text: if c.parameter.is_empty() {
+            "-".into()
+        } else {
+            c.parameter.clone()
+        },
+        ..Default::default()
+    };
+    let mut delay = if c.delay > 0.0 {
+        format!("{:.2}s", c.delay)
+    } else {
+        "-".into()
+    };
     if c.fire_once {
         delay += " (once)";
     }
-    [output, target, input, param, Cell { text: delay, ..Default::default() }]
+    [
+        output,
+        target,
+        input,
+        param,
+        Cell {
+            text: delay,
+            ..Default::default()
+        },
+    ]
 }
 
 impl IoTab {
@@ -334,18 +425,29 @@ impl IoTab {
     /// `_create_io_tab_for_brush`).
     pub(crate) fn build(w: &World, o: ObjectRef) -> IoTab {
         let conns = match o {
-            ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.io[r].clone()).unwrap_or_default(),
+            ObjectRef::Thing(h) => w
+                .things
+                .row(h)
+                .map(|r| w.things.io[r].clone())
+                .unwrap_or_default(),
             ObjectRef::Brush(h) => w
                 .brushes
                 .record(h)
-                .and_then(|rec| rec.get("io_connections").or_else(|| rec.get("_io_connections")))
+                .and_then(|rec| {
+                    rec.get("io_connections")
+                        .or_else(|| rec.get("_io_connections"))
+                })
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default(),
         };
         let enabled = match o {
             // `bool(thing.properties.get('io_enabled', True))`.
-            ObjectRef::Thing(_) => Some(props_of(w, o).and_then(|p| p.get("io_enabled")).map_or(true, Value::truthy)),
+            ObjectRef::Thing(_) => Some(
+                props_of(w, o)
+                    .and_then(|p| p.get("io_enabled"))
+                    .map_or(true, Value::truthy),
+            ),
             ObjectRef::Brush(_) => None,
         };
         IoTab {
@@ -373,7 +475,12 @@ impl IoTab {
     }
 
     /// `object`'s connections become `list`, as one step.
-    fn apply(&self, label: &str, list: Vec<Value>, name_target: Option<(ObjectRef, String)>) -> Option<IoEdit> {
+    fn apply(
+        &self,
+        label: &str,
+        list: Vec<Value>,
+        name_target: Option<(ObjectRef, String)>,
+    ) -> Option<IoEdit> {
         Some(IoEdit::Apply(Command::EditConnections {
             object: self.object?,
             label: label.into(),
@@ -425,8 +532,16 @@ struct Picked {
 enum MenuLine {
     Section(&'static str),
     Separator,
-    Entity { label: String, object: ObjectRef },
-    Group { label: String, tip: String, name: String, id: String },
+    Entity {
+        label: String,
+        object: ObjectRef,
+    },
+    Group {
+        label: String,
+        tip: String,
+        name: String,
+        id: String,
+    },
     Empty,
 }
 
@@ -461,23 +576,29 @@ pub(crate) struct Dialog {
 
 /// `_ADJECTIVES` / `_NOUNS`: an unnamed target's name.
 const ADJECTIVES: [&str; 43] = [
-    "red", "blue", "green", "dark", "bright", "old", "new", "big", "small", "fast", "slow", "hot", "cold", "wild", "calm",
-    "sharp", "soft", "hard", "deep", "high", "low", "near", "far", "left", "right", "front", "back", "inner", "outer",
-    "upper", "lower", "main", "side", "alpha", "beta", "gamma", "delta", "prime", "mega", "super", "ultra", "hyper",
-    "nano",
+    "red", "blue", "green", "dark", "bright", "old", "new", "big", "small", "fast", "slow", "hot",
+    "cold", "wild", "calm", "sharp", "soft", "hard", "deep", "high", "low", "near", "far", "left",
+    "right", "front", "back", "inner", "outer", "upper", "lower", "main", "side", "alpha", "beta",
+    "gamma", "delta", "prime", "mega", "super", "ultra", "hyper", "nano",
 ];
 const NOUNS: [&str; 51] = [
-    "door", "gate", "lift", "mover", "block", "panel", "plate", "switch", "button", "lever", "valve", "hatch", "cover",
-    "shield", "barrier", "wall", "floor", "ceiling", "ramp", "stairs", "bridge", "tunnel", "box", "crate", "chest",
-    "locker", "cabinet", "shelf", "rack", "light", "lamp", "beacon", "torch", "flare", "spark", "glow", "unit", "node",
-    "hub", "core", "center", "point", "spot", "zone", "sector", "region", "area", "cell", "chunk", "piece", "part",
+    "door", "gate", "lift", "mover", "block", "panel", "plate", "switch", "button", "lever",
+    "valve", "hatch", "cover", "shield", "barrier", "wall", "floor", "ceiling", "ramp", "stairs",
+    "bridge", "tunnel", "box", "crate", "chest", "locker", "cabinet", "shelf", "rack", "light",
+    "lamp", "beacon", "torch", "flare", "spark", "glow", "unit", "node", "hub", "core", "center",
+    "point", "spot", "zone", "sector", "region", "area", "cell", "chunk", "piece", "part",
 ];
 
 /// `_generate_random_name()`: `'red_door_42'`.
 fn random_name() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     let x = h.finish();
     let adj = ADJECTIVES[(x % ADJECTIVES.len() as u64) as usize];
     let noun = NOUNS[((x >> 16) % NOUNS.len() as u64) as usize];
@@ -494,7 +615,9 @@ impl Dialog {
     /// The dialog for a new connection (`existing` `None`) or for row
     /// `editing` (`_populate_from_connection`).
     fn open(w: &World, tab: &IoTab, editing: Option<usize>) -> Dialog {
-        let existing = editing.and_then(|r| tab.conns.get(r)).and_then(|v| OutputConnection::from_value(v).ok());
+        let existing = editing
+            .and_then(|r| tab.conns.get(r))
+            .and_then(|v| OutputConnection::from_value(v).ok());
         let mut d = Dialog {
             editing,
             existing: existing.clone(),
@@ -544,7 +667,12 @@ impl Dialog {
         self.inputs_for = text.clone();
         self.input_options.clear();
         if !text.is_empty() {
-            let entity = self.picked.as_ref().map(|p| p.object).or_else(|| find_by_name(w, &text)).or_else(|| find_by_id(w, &text));
+            let entity = self
+                .picked
+                .as_ref()
+                .map(|p| p.object)
+                .or_else(|| find_by_name(w, &text))
+                .or_else(|| find_by_id(w, &text));
             if let Some(o) = entity {
                 self.input_options = input_names(w, o);
             } else if let Some(g) = self.typed_group(w, &text) {
@@ -574,8 +702,16 @@ impl Dialog {
     /// `_set_target_from_entity(entity)`.
     fn pick_entity(&mut self, w: &World, o: ObjectRef) {
         let own = name_of(w, o);
-        let (name, assign) = if own.is_empty() { (random_name(), true) } else { (own, false) };
-        self.picked = Some(Picked { object: o, name: name.clone(), assign });
+        let (name, assign) = if own.is_empty() {
+            (random_name(), true)
+        } else {
+            (own, false)
+        };
+        self.picked = Some(Picked {
+            object: o,
+            name: name.clone(),
+            assign,
+        });
         self.picked_group = None;
         self.target = name;
         self.update_input_options(w);
@@ -617,7 +753,14 @@ impl Dialog {
             // 3. The text is itself a UUID: the entity's real name shown.
             if let Some(o) = find_by_id(w, typed) {
                 let real = name_of(w, o);
-                return (if real.is_empty() { typed.to_string() } else { real }, typed.to_string());
+                return (
+                    if real.is_empty() {
+                        typed.to_string()
+                    } else {
+                        real
+                    },
+                    typed.to_string(),
+                );
             }
         }
         let existing = self.existing.as_ref().filter(|e| e.target_name == typed);
@@ -650,7 +793,10 @@ impl Dialog {
     /// The picked target to name with the edit: only when it is what the
     /// connection names.
     fn name_target(&self, typed: &str) -> Option<(ObjectRef, String)> {
-        self.picked.as_ref().filter(|p| p.assign && p.name == typed).map(|p| (p.object, p.name.clone()))
+        self.picked
+            .as_ref()
+            .filter(|p| p.assign && p.name == typed)
+            .map(|p| (p.object, p.name.clone()))
     }
 
     /// The completer's matches for the Target text: case-insensitive
@@ -712,7 +858,11 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
         if flag("is_door") || flag("is_mover") {
             let kind = if flag("is_door") { "door" } else { "mover" };
             let name = text_of(b, "name");
-            let shown = if name.is_empty() { format!("<unnamed {kind}>") } else { name };
+            let shown = if name.is_empty() {
+                format!("<unnamed {kind}>")
+            } else {
+                name
+            };
             doors.push((shown, ObjectRef::Brush(w.brushes.handle(r)), kind));
         }
     }
@@ -723,7 +873,11 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
             None => "thing".into(),
         };
         let name = text_of(p, "name");
-        let shown = if name.is_empty() { format!("<unnamed {kind}>") } else { name };
+        let shown = if name.is_empty() {
+            format!("<unnamed {kind}>")
+        } else {
+            name
+        };
         things.push((shown, ObjectRef::Thing(w.things.handle(r)), kind));
     }
     doors.sort_by_key(|d| d.0.to_lowercase());
@@ -732,7 +886,10 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
     if !doors.is_empty() {
         menu.push(MenuLine::Section("DOOR / MOVER BRUSHES"));
         for (shown, object, kind) in &doors {
-            menu.push(MenuLine::Entity { label: format!("{shown}  [{kind}]"), object: *object });
+            menu.push(MenuLine::Entity {
+                label: format!("{shown}  [{kind}]"),
+                object: *object,
+            });
         }
     }
     if !doors.is_empty() && !things.is_empty() {
@@ -741,7 +898,10 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
     if !things.is_empty() {
         menu.push(MenuLine::Section("ENTITIES (THINGS)"));
         for (shown, object, kind) in &things {
-            menu.push(MenuLine::Entity { label: format!("{shown}  [{kind}]"), object: *object });
+            menu.push(MenuLine::Entity {
+                label: format!("{shown}  [{kind}]"),
+                object: *object,
+            });
         }
     }
     let scene = Scene::of(w);
@@ -753,12 +913,20 @@ fn target_menu(w: &World) -> Vec<MenuLine> {
         menu.push(MenuLine::Section("GROUPS"));
         groups.sort_by_key(|g| g.1.to_lowercase());
         for (id, name) in groups {
-            let count = resolve_group(w, &name, &id).map(|g| g.members.len()).unwrap_or(0);
-            let mut tip = "Sends the input to every member; members without that input ignore it.".to_string();
+            let count = resolve_group(w, &name, &id)
+                .map(|g| g.members.len())
+                .unwrap_or(0);
+            let mut tip = "Sends the input to every member; members without that input ignore it."
+                .to_string();
             if !id.is_empty() {
                 tip += &format!("\nGroup ID: {id}");
             }
-            menu.push(MenuLine::Group { label: format!("{name}  [group: {count}]"), tip, name, id });
+            menu.push(MenuLine::Group {
+                label: format!("{name}  [group: {count}]"),
+                tip,
+                name,
+                id,
+            });
         }
     }
     if menu.is_empty() {
@@ -786,7 +954,12 @@ pub(crate) fn draw(ui: &mut egui::Ui, tab: &mut IoTab, w: &World) -> Vec<IoEdit>
         }
         ui.add_space(2.0);
     }
-    banner(ui, "Output Connections", if enabled { HEADER_OUT } else { HEADER_OFF }, enabled);
+    banner(
+        ui,
+        "Output Connections",
+        if enabled { HEADER_OUT } else { HEADER_OFF },
+        enabled,
+    );
     ui.add_space(4.0);
     if !enabled {
         disabled_word(ui);
@@ -796,7 +969,12 @@ pub(crate) fn draw(ui: &mut egui::Ui, tab: &mut IoTab, w: &World) -> Vec<IoEdit>
     ui.add_space(4.0);
     buttons(ui, tab, w, enabled, &mut edits);
     ui.add_space(4.0);
-    banner(ui, "Available Inputs (for targeting)", if enabled { HEADER_IN } else { HEADER_OFF }, enabled);
+    banner(
+        ui,
+        "Available Inputs (for targeting)",
+        if enabled { HEADER_IN } else { HEADER_OFF },
+        enabled,
+    );
     ui.add_space(2.0);
     pills(ui, &tab.inputs);
     if tab.dialog.is_some() {
@@ -816,23 +994,34 @@ fn banner(ui: &mut egui::Ui, title: &str, fill: Color32, on: bool) {
     let h = (f.size * 1.3 + 12.0).round();
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
     ui.painter().rect_filled(r, 0.0, fill);
-    ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, title, f, if on { Color32::WHITE } else { HEADER_OFF_TEXT });
+    ui.painter().text(
+        pos2(r.min.x + 8.0, r.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        f,
+        if on { Color32::WHITE } else { HEADER_OFF_TEXT },
+    );
 }
 
 /// `_DisabledWord`: the big "Disabled" in place of the table, 6 px under
 /// the header, as tall as the word.
 fn disabled_word(ui: &mut egui::Ui) {
     let f = FontId::proportional(64.0);
-    let galley = ui.painter().layout_no_wrap("Disabled".into(), f, DISABLED_WORD);
+    let galley = ui
+        .painter()
+        .layout_no_wrap("Disabled".into(), f, DISABLED_WORD);
     // The capitals' height: about 0.72 of the font size.
     let cap = 64.0 * 0.72;
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0 + cap + 12.0), Sense::hover());
+    let (r, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 6.0 + cap + 12.0), Sense::hover());
     ui.painter().rect_filled(r, 0.0, ROW_FILL);
     // The galley's top is the line's top; its capitals start below that.
     let line_h = galley.size().y;
     let top = r.min.y + 6.0 - (line_h - cap) * 0.55;
     let x = r.center().x - galley.size().x / 2.0;
-    ui.painter().with_clip_rect(r).galley(pos2(x, top), galley, DISABLED_WORD);
+    ui.painter()
+        .with_clip_rect(r)
+        .galley(pos2(x, top), galley, DISABLED_WORD);
 }
 
 /// The Output Connections table: Output, Target, Input, Param, Delay;
@@ -856,7 +1045,13 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
     let w3 = fit(3, ui);
     let w4 = fit(4, ui);
     let stretch = ((width - w3 - w4) / 3.0).max(40.0);
-    let widths = [stretch, stretch, stretch, w3, (width - 3.0 * stretch - w3).max(w4)];
+    let widths = [
+        stretch,
+        stretch,
+        stretch,
+        w3,
+        (width - 3.0 * stretch - w3).max(w4),
+    ];
     let h = head_h + row_h * tab.rows.len() as f32 + 2.0;
     let (area, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
     let p = ui.painter().clone();
@@ -874,7 +1069,13 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
         let r = Rect::from_min_size(pos2(*cx, area.min.y + 1.0), vec2(*cw, head_h));
         p.rect_filled(r, 0.0, TABLE_HEAD);
         p.rect_stroke(r, 0.0, Stroke::new(1.0, ROW_FILL), StrokeKind::Inside);
-        p.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, HEADS[c], fb.clone(), TABLE_TEXT);
+        p.with_clip_rect(r).text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            HEADS[c],
+            fb.clone(),
+            TABLE_TEXT,
+        );
     }
     let rows_top = area.min.y + 1.0 + head_h;
     let row_at = |y: f32| -> Option<usize> {
@@ -888,22 +1089,42 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
             tab.selected = row_at(pp.y);
         }
     }
-    let hovered = resp.hover_pos().and_then(|pp| row_at(pp.y).map(|r| (r, pp)));
+    let hovered = resp
+        .hover_pos()
+        .and_then(|pp| row_at(pp.y).map(|r| (r, pp)));
     for (i, row) in tab.rows.iter().enumerate() {
         let y = rows_top + row_h * i as f32;
         let sel = tab.selected == Some(i);
         for (c, (cx, cw)) in cols.iter().enumerate() {
             let r = Rect::from_min_size(pos2(*cx, y), vec2(*cw, row_h));
-            let fill = if sel { SELECTED } else if i % 2 == 1 { ROW_ALT } else { ROW_FILL };
+            let fill = if sel {
+                SELECTED
+            } else if i % 2 == 1 {
+                ROW_ALT
+            } else {
+                ROW_FILL
+            };
             p.rect_filled(r, 0.0, fill);
             p.rect_stroke(r, 0.0, Stroke::new(1.0, GRID), StrokeKind::Inside);
-            let colour = if sel { Color32::BLACK } else { row[c].colour.unwrap_or(TABLE_TEXT) };
-            p.with_clip_rect(r.shrink(1.0)).text(pos2(r.min.x + 6.0, r.center().y), Align2::LEFT_CENTER, &row[c].text, f.clone(), colour);
+            let colour = if sel {
+                Color32::BLACK
+            } else {
+                row[c].colour.unwrap_or(TABLE_TEXT)
+            };
+            p.with_clip_rect(r.shrink(1.0)).text(
+                pos2(r.min.x + 6.0, r.center().y),
+                Align2::LEFT_CENTER,
+                &row[c].text,
+                f.clone(),
+                colour,
+            );
         }
     }
     // The tooltip of the cell under the pointer.
     if let Some((i, pp)) = hovered {
-        let c = cols.iter().position(|(cx, cw)| pp.x >= *cx && pp.x < cx + cw);
+        let c = cols
+            .iter()
+            .position(|(cx, cw)| pp.x >= *cx && pp.x < cx + cw);
         if let Some(tip) = c.and_then(|c| tab.rows[i][c].tip.clone()) {
             resp.clone().on_hover_text(tip);
         }
@@ -948,8 +1169,19 @@ fn push_button(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, enabled: bool) ->
     }
     let p = ui.painter();
     p.rect_filled(r, 0.0, BUTTON_OFF_FILL);
-    p.rect_stroke(r, 0.0, Stroke::new(1.0, BUTTON_OFF_TEXT), StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, text, crate::qt::font(ui), BUTTON_OFF_TEXT);
+    p.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(1.0, BUTTON_OFF_TEXT),
+        StrokeKind::Inside,
+    );
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        crate::qt::font(ui),
+        BUTTON_OFF_TEXT,
+    );
     false
 }
 
@@ -959,7 +1191,12 @@ fn buttons(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, enabled: bool, edits: 
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let mut x = strip.min.x;
     let has = enabled && tab.selected.is_some();
-    for (text, on) in [("Add", enabled), ("Edit", has), ("Remove", has), ("Copy", has)] {
+    for (text, on) in [
+        ("Add", enabled),
+        ("Edit", has),
+        ("Remove", has),
+        ("Copy", has),
+    ] {
         let bw = crate::qt::text_width(ui, text, &f) + 28.0;
         let r = Rect::from_min_size(pos2(x, strip.min.y), vec2(bw, 28.0));
         x += bw + 4.0;
@@ -995,7 +1232,11 @@ fn pills(ui: &mut egui::Ui, names: &[String]) {
         x += pw + 6.0;
     }
     let note = names.is_empty();
-    let h = if note { 8.0 + pill_h + 8.0 } else { y + pill_h + 8.0 };
+    let h = if note {
+        8.0 + pill_h + 8.0
+    } else {
+        y + pill_h + 8.0
+    };
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 0.0, ROW_FILL);
@@ -1009,7 +1250,12 @@ fn pills(ui: &mut egui::Ui, names: &[String]) {
         job.append(
             "No inputs defined",
             0.0,
-            egui::TextFormat { font_id: crate::qt::font(ui), color: NOTE_TEXT, italics: true, ..Default::default() },
+            egui::TextFormat {
+                font_id: crate::qt::font(ui),
+                color: NOTE_TEXT,
+                italics: true,
+                ..Default::default()
+            },
         );
         let g = ui.painter().layout_job(job);
         let at = pos2(r.min.x + 8.0, r.center().y - g.size().y / 2.0);
@@ -1019,7 +1265,14 @@ fn pills(ui: &mut egui::Ui, names: &[String]) {
 
 /// An editable `QComboBox`: a text field and a drop-down of `options`
 /// (the Target Input's drop-down is a wide orange one).
-fn editable_combo(ui: &mut egui::Ui, id: Id, text: &mut String, options: &[String], width: f32, orange: bool) -> egui::Response {
+fn editable_combo(
+    ui: &mut egui::Ui,
+    id: Id,
+    text: &mut String,
+    options: &[String],
+    width: f32,
+    orange: bool,
+) -> egui::Response {
     let q = crate::qt::p();
     let (r, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
     let drop_w = if orange { 30.0 } else { 22.0 };
@@ -1027,109 +1280,204 @@ fn editable_combo(ui: &mut egui::Ui, id: Id, text: &mut String, options: &[Strin
     let field = Rect::from_min_max(r.min, pos2(drop.min.x, r.max.y));
     let te = ui.put(
         field,
-        egui::TextEdit::singleline(text).id(id.with("edit")).margin(vec2(8.0, 5.0)).desired_width(field.width()),
+        egui::TextEdit::singleline(text)
+            .id(id.with("edit"))
+            .margin(vec2(8.0, 5.0))
+            .desired_width(field.width()),
     );
     let b = ui.interact(drop, id.with("drop"), Sense::click());
     let p = ui.painter();
     if orange {
-        p.rect_filled(drop, 0.0, if b.hovered() { Color32::from_rgb(0xF5, 0x8B, 0x1a) } else { ORANGE });
+        p.rect_filled(
+            drop,
+            0.0,
+            if b.hovered() {
+                Color32::from_rgb(0xF5, 0x8B, 0x1a)
+            } else {
+                ORANGE
+            },
+        );
         let c = drop.center();
-        let tri = vec![pos2(c.x - 8.0, c.y - 5.0), pos2(c.x + 8.0, c.y - 5.0), pos2(c.x, c.y + 7.0)];
-        let colour = if b.hovered() { Color32::from_gray(0xee) } else { Color32::WHITE };
+        let tri = vec![
+            pos2(c.x - 8.0, c.y - 5.0),
+            pos2(c.x + 8.0, c.y - 5.0),
+            pos2(c.x, c.y + 7.0),
+        ];
+        let colour = if b.hovered() {
+            Color32::from_gray(0xee)
+        } else {
+            Color32::WHITE
+        };
         p.add(egui::Shape::convex_polygon(tri, colour, Stroke::NONE));
     } else {
         p.rect_filled(drop, 0.0, if b.hovered() { q.field_hover } else { q.field });
         let c = drop.center();
-        p.line(vec![pos2(c.x - 5.0, c.y - 2.5), pos2(c.x, c.y + 2.5), pos2(c.x + 5.0, c.y - 2.5)], Stroke::new(2.0, q.dim));
+        p.line(
+            vec![
+                pos2(c.x - 5.0, c.y - 2.5),
+                pos2(c.x, c.y + 2.5),
+                pos2(c.x + 5.0, c.y - 2.5),
+            ],
+            Stroke::new(2.0, q.dim),
+        );
     }
     egui::Popup::menu(&b)
         .id(id.with("popup"))
         .width(width)
         .gap(2.0)
-        .frame(egui::Frame::NONE.fill(q.popup).stroke(Stroke::new(1.0, q.popup_border)).inner_margin(4.0))
+        .frame(
+            egui::Frame::NONE
+                .fill(q.popup)
+                .stroke(Stroke::new(1.0, q.popup_border))
+                .inner_margin(4.0),
+        )
         .show(|ui| {
             ui.set_min_width(width - 8.0);
-            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                for o in options {
-                    let (row, rr) = ui.allocate_exact_size(vec2(width - 8.0, 24.0), Sense::click());
-                    let sel = rr.hovered() || (*o == *text && !ui.rect_contains_pointer(ui.min_rect()));
-                    if sel {
-                        ui.painter().rect_filled(row, 0.0, q.select);
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    for o in options {
+                        let (row, rr) =
+                            ui.allocate_exact_size(vec2(width - 8.0, 24.0), Sense::click());
+                        let sel = rr.hovered()
+                            || (*o == *text && !ui.rect_contains_pointer(ui.min_rect()));
+                        if sel {
+                            ui.painter().rect_filled(row, 0.0, q.select);
+                        }
+                        ui.painter().text(
+                            pos2(row.min.x + 8.0, row.center().y),
+                            Align2::LEFT_CENTER,
+                            o,
+                            crate::qt::font(ui),
+                            if sel { Color32::WHITE } else { q.text },
+                        );
+                        if rr.clicked() {
+                            *text = o.clone();
+                            ui.close();
+                        }
                     }
-                    ui.painter().text(pos2(row.min.x + 8.0, row.center().y), Align2::LEFT_CENTER, o, crate::qt::font(ui), if sel { Color32::WHITE } else { q.text });
-                    if rr.clicked() {
-                        *text = o.clone();
-                        ui.close();
-                    }
-                }
-            });
+                });
         });
     te
 }
 
 /// `IOConnectionDialog`, modal: OK validates and sends the edit.
 fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
-    let Some(mut d) = tab.dialog.take() else { return None };
-    let title = if d.editing.is_some() { "Edit Output Connection" } else { "Add Output Connection" };
+    let Some(mut d) = tab.dialog.take() else {
+        return None;
+    };
+    let title = if d.editing.is_some() {
+        "Edit Output Connection"
+    } else {
+        "Add Output Connection"
+    };
     let mut result: Option<bool> = None;
     let completer_was_open = d.completer_open;
     let modal = egui::Modal::new(sid("io-connection-dialog")).show_dialog(ctx, |ui| {
         ui.set_min_width(450.0);
-        ui.label(egui::RichText::new(title).strong().size(crate::qt::font(ui).size + 2.0));
+        ui.label(
+            egui::RichText::new(title)
+                .strong()
+                .size(crate::qt::font(ui).size + 2.0),
+        );
         ui.add_space(10.0);
         let field_w = 300.0;
-        egui::Grid::new("io-dialog-form").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
-            ui.label("My Output:");
-            editable_combo(ui, sid("io-output"), &mut d.output, &tab.outputs, field_w, false);
-            ui.end_row();
-
-            ui.label("Target Entity:");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let id = sid("io-target");
-                let te = ui.add(
-                    egui::TextEdit::singleline(&mut d.target)
-                        .id(id)
-                        .hint_text("Target entity name or UUID...")
-                        .margin(vec2(8.0, 5.0))
-                        .desired_width(field_w - 32.0),
+        egui::Grid::new("io-dialog-form")
+            .num_columns(2)
+            .spacing(vec2(10.0, 8.0))
+            .show(ui, |ui| {
+                ui.label("My Output:");
+                editable_combo(
+                    ui,
+                    sid("io-output"),
+                    &mut d.output,
+                    &tab.outputs,
+                    field_w,
+                    false,
                 );
-                if te.changed() {
-                    d.completer_open = true;
+                ui.end_row();
+
+                ui.label("Target Entity:");
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let id = sid("io-target");
+                    let te = ui.add(
+                        egui::TextEdit::singleline(&mut d.target)
+                            .id(id)
+                            .hint_text("Target entity name or UUID...")
+                            .margin(vec2(8.0, 5.0))
+                            .desired_width(field_w - 32.0),
+                    );
+                    if te.changed() {
+                        d.completer_open = true;
+                    }
+                    let (br, b) =
+                        ui.allocate_exact_size(vec2(28.0, te.rect.height()), Sense::click());
+                    let q = crate::qt::p();
+                    ui.painter().rect_filled(
+                        br,
+                        0.0,
+                        if b.hovered() { q.field_hover } else { q.field },
+                    );
+                    let c = br.center();
+                    let tri = vec![
+                        pos2(c.x - 5.0, c.y - 3.0),
+                        pos2(c.x + 5.0, c.y - 3.0),
+                        pos2(c.x, c.y + 4.0),
+                    ];
+                    ui.painter()
+                        .add(egui::Shape::convex_polygon(tri, q.text, Stroke::NONE));
+                    let b = b.on_hover_text("Click to show all entities in the level");
+                    target_dropdown(&b, &mut d, w);
+                    completer(ui, &te, &mut d);
+                });
+                ui.end_row();
+
+                ui.label("Target Input:");
+                // The choices follow the Target text, worked out when it changes.
+                if d.inputs_for != d.target {
+                    d.update_input_options(w);
                 }
-                let (br, b) = ui.allocate_exact_size(vec2(28.0, te.rect.height()), Sense::click());
-                let q = crate::qt::p();
-                ui.painter().rect_filled(br, 0.0, if b.hovered() { q.field_hover } else { q.field });
-                let c = br.center();
-                let tri = vec![pos2(c.x - 5.0, c.y - 3.0), pos2(c.x + 5.0, c.y - 3.0), pos2(c.x, c.y + 4.0)];
-                ui.painter().add(egui::Shape::convex_polygon(tri, q.text, Stroke::NONE));
-                let b = b.on_hover_text("Click to show all entities in the level");
-                target_dropdown(&b, &mut d, w);
-                completer(ui, &te, &mut d);
+                editable_combo(
+                    ui,
+                    sid("io-input"),
+                    &mut d.input,
+                    &d.input_options.clone(),
+                    field_w,
+                    true,
+                );
+                ui.end_row();
+
+                ui.label("Parameter:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut d.param)
+                        .hint_text("Optional parameter...")
+                        .margin(vec2(8.0, 5.0))
+                        .desired_width(field_w),
+                );
+                ui.end_row();
+
+                ui.label("Delay:");
+                ui.add(
+                    egui::DragValue::new(&mut d.delay)
+                        .range(0.0..=999.0)
+                        .speed(0.1)
+                        .fixed_decimals(2)
+                        .suffix(" sec"),
+                );
+                ui.end_row();
+
+                ui.label("");
+                let (r, _) = ui.allocate_exact_size(vec2(field_w, 26.0), Sense::hover());
+                crate::qt::check(
+                    ui,
+                    r,
+                    sid("io-fire-once"),
+                    &mut d.fire_once,
+                    "Only fire once per play session",
+                );
+                ui.end_row();
             });
-            ui.end_row();
-
-            ui.label("Target Input:");
-            // The choices follow the Target text, worked out when it changes.
-            if d.inputs_for != d.target {
-                d.update_input_options(w);
-            }
-            editable_combo(ui, sid("io-input"), &mut d.input, &d.input_options.clone(), field_w, true);
-            ui.end_row();
-
-            ui.label("Parameter:");
-            ui.add(egui::TextEdit::singleline(&mut d.param).hint_text("Optional parameter...").margin(vec2(8.0, 5.0)).desired_width(field_w));
-            ui.end_row();
-
-            ui.label("Delay:");
-            ui.add(egui::DragValue::new(&mut d.delay).range(0.0..=999.0).speed(0.1).fixed_decimals(2).suffix(" sec"));
-            ui.end_row();
-
-            ui.label("");
-            let (r, _) = ui.allocate_exact_size(vec2(field_w, 26.0), Sense::hover());
-            crate::qt::check(ui, r, sid("io-fire-once"), &mut d.fire_once, "Only fire once per play session");
-            ui.end_row();
-        });
         ui.add_space(10.0);
         help(ui);
         ui.add_space(10.0);
@@ -1168,7 +1516,12 @@ fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
             let (r, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
             ok = crate::qt::button(ui, r, sid("io-validation-ok"), "OK", true).clicked();
         });
-        if ok || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if ok
+            || ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+            })
+        {
             d.warning = None;
         }
         tab.dialog = Some(d);
@@ -1220,13 +1573,21 @@ fn help(ui: &mut egui::Ui) {
         ("Target Input", true),
         (" on the ", false),
         ("Target Entity", true),
-        (" (its name or UUID). If a UUID is used the link survives renaming the target.", false),
+        (
+            " (its name or UUID). If a UUID is used the link survives renaming the target.",
+            false,
+        ),
     ];
     for (t, bold) in parts {
         job.append(
             t,
             0.0,
-            egui::TextFormat { font_id: if bold { fb.clone() } else { f.clone() }, color: HELP_TEXT, italics: true, ..Default::default() },
+            egui::TextFormat {
+                font_id: if bold { fb.clone() } else { f.clone() },
+                color: HELP_TEXT,
+                italics: true,
+                ..Default::default()
+            },
         );
     }
     job.wrap.max_width = ui.available_width().max(300.0);
@@ -1240,37 +1601,47 @@ fn target_dropdown(button: &egui::Response, d: &mut Dialog, w: &World) {
     egui::Popup::menu(button)
         .id(sid("io-target-menu"))
         .gap(2.0)
-        .frame(egui::Frame::NONE.fill(q.popup).stroke(Stroke::new(1.0, q.popup_border)).inner_margin(4.0))
+        .frame(
+            egui::Frame::NONE
+                .fill(q.popup)
+                .stroke(Stroke::new(1.0, q.popup_border))
+                .inner_margin(4.0),
+        )
         .show(|ui| {
             ui.set_min_width(260.0);
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                for line in &d.menu {
-                    match line {
-                        MenuLine::Section(t) => {
-                            ui.add_space(2.0);
-                            ui.label(egui::RichText::new(*t).strong().color(q.dim));
-                        }
-                        MenuLine::Separator => {
-                            ui.separator();
-                        }
-                        MenuLine::Entity { label, .. } => {
-                            if ui.button(label).clicked() {
-                                chosen = Some(line.clone());
-                                ui.close();
+            egui::ScrollArea::vertical()
+                .max_height(420.0)
+                .show(ui, |ui| {
+                    for line in &d.menu {
+                        match line {
+                            MenuLine::Section(t) => {
+                                ui.add_space(2.0);
+                                ui.label(egui::RichText::new(*t).strong().color(q.dim));
                             }
-                        }
-                        MenuLine::Group { label, tip, .. } => {
-                            if ui.button(label).on_hover_text(tip).clicked() {
-                                chosen = Some(line.clone());
-                                ui.close();
+                            MenuLine::Separator => {
+                                ui.separator();
                             }
-                        }
-                        MenuLine::Empty => {
-                            ui.add_enabled(false, egui::Button::new("No door/mover brushes or entities in level"));
+                            MenuLine::Entity { label, .. } => {
+                                if ui.button(label).clicked() {
+                                    chosen = Some(line.clone());
+                                    ui.close();
+                                }
+                            }
+                            MenuLine::Group { label, tip, .. } => {
+                                if ui.button(label).on_hover_text(tip).clicked() {
+                                    chosen = Some(line.clone());
+                                    ui.close();
+                                }
+                            }
+                            MenuLine::Empty => {
+                                ui.add_enabled(
+                                    false,
+                                    egui::Button::new("No door/mover brushes or entities in level"),
+                                );
+                            }
                         }
                     }
-                }
-            });
+                });
         });
     let picked = chosen.is_some();
     match chosen {
@@ -1291,7 +1662,9 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
     if !d.completer_open {
         return;
     }
-    let over_list = d.completer_rect.is_some_and(|r| ui.rect_contains_pointer(r));
+    let over_list = d
+        .completer_rect
+        .is_some_and(|r| ui.rect_contains_pointer(r));
     let key = |k| ui.input(|i| i.key_pressed(k));
     if (!field.has_focus() && !over_list) || key(egui::Key::Escape) || key(egui::Key::Enter) {
         d.completer_open = false;
@@ -1310,20 +1683,33 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
         .order(egui::Order::Tooltip)
         .fixed_pos(field.rect.left_bottom() + vec2(0.0, 2.0))
         .show(ui.ctx(), |ui| {
-            egui::Frame::NONE.fill(q.popup).stroke(Stroke::new(1.0, q.popup_border)).inner_margin(2.0).show(ui, |ui| {
-                egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
-                    for m in &d.matches {
-                        let (row, rr) = ui.allocate_exact_size(vec2(width - 4.0, 22.0), Sense::click());
-                        if rr.hovered() {
-                            ui.painter().rect_filled(row, 0.0, q.select);
-                        }
-                        ui.painter().text(pos2(row.min.x + 6.0, row.center().y), Align2::LEFT_CENTER, m, crate::qt::font(ui), q.text);
-                        if rr.clicked() {
-                            picked = Some(m.clone());
-                        }
-                    }
+            egui::Frame::NONE
+                .fill(q.popup)
+                .stroke(Stroke::new(1.0, q.popup_border))
+                .inner_margin(2.0)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            for m in &d.matches {
+                                let (row, rr) =
+                                    ui.allocate_exact_size(vec2(width - 4.0, 22.0), Sense::click());
+                                if rr.hovered() {
+                                    ui.painter().rect_filled(row, 0.0, q.select);
+                                }
+                                ui.painter().text(
+                                    pos2(row.min.x + 6.0, row.center().y),
+                                    Align2::LEFT_CENTER,
+                                    m,
+                                    crate::qt::font(ui),
+                                    q.text,
+                                );
+                                if rr.clicked() {
+                                    picked = Some(m.clone());
+                                }
+                            }
+                        });
                 });
-            });
         });
     d.completer_rect = Some(shown.response.rect);
     if let Some(m) = picked {
@@ -1335,7 +1721,9 @@ fn completer(ui: &mut egui::Ui, field: &egui::Response, d: &mut Dialog) {
 
 /// `QMessageBox.question(self, "Remove Connection", ...)`: Yes removes.
 fn confirm_remove(ctx: &egui::Context, tab: &mut IoTab, row: usize) -> Option<IoEdit> {
-    let Some(c) = tab.conns.get(row).map(|v| OutputConnection::from_value(v).unwrap_or_else(|_| OutputConnection::new("", "", ""))) else {
+    let Some(c) = tab.conns.get(row).map(|v| {
+        OutputConnection::from_value(v).unwrap_or_else(|_| OutputConnection::new("", "", ""))
+    }) else {
         tab.confirm = None;
         return None;
     };
@@ -1343,7 +1731,10 @@ fn confirm_remove(ctx: &egui::Context, tab: &mut IoTab, row: usize) -> Option<Io
     egui::Modal::new(sid("io-remove")).show_dialog(ctx, |ui| {
         ui.label(egui::RichText::new("Remove Connection").strong());
         ui.add_space(6.0);
-        ui.label(format!("Remove connection: {} -> {}.{}?", c.output_name, c.target_name, c.input_name));
+        ui.label(format!(
+            "Remove connection: {} -> {}.{}?",
+            c.output_name, c.target_name, c.input_name
+        ));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let (yr, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
@@ -1423,13 +1814,22 @@ mod tests {
         // An input the light does not take, an output the trigger has not.
         let r = &tab.rows[2];
         assert_eq!(r[2].colour, Some(UNKNOWN));
-        assert_eq!(r[2].tip.as_deref(), Some("calls 'Opne', which light entities do not accept"));
+        assert_eq!(
+            r[2].tip.as_deref(),
+            Some("calls 'Opne', which light entities do not accept")
+        );
         assert_eq!(r[0].colour, Some(UNKNOWN));
-        assert_eq!(r[0].tip.as_deref(), Some("fires 'OnBogus', which trigger entities do not have"));
+        assert_eq!(
+            r[0].tip.as_deref(),
+            Some("fires 'OnBogus', which trigger entities do not have")
+        );
         // A brush group.
         let r = &tab.rows[3];
         assert_eq!(r[1].text, "crew");
-        assert_eq!(r[1].tip.as_deref(), Some("Group: 2 member(s) receive this input; members without it ignore it"));
+        assert_eq!(
+            r[1].tip.as_deref(),
+            Some("Group: 2 member(s) receive this input; members without it ignore it")
+        );
         assert_eq!(tab.enabled, None, "a brush has no I/O Enabled box");
         assert_eq!(tab.outputs, registry().get_output_names("trigger"));
         assert_eq!(tab.inputs, registry().get_input_names("trigger"));
@@ -1481,12 +1881,18 @@ mod tests {
 
     #[test]
     fn editing_keeps_an_unresolved_targets_id_and_rounds_the_delay() {
-        let doc = DOC.replace(r#""delay": 1.5"#, r#""delay": 1.257, "target_id": "gone-id""#);
+        let doc = DOC.replace(
+            r#""delay": 1.5"#,
+            r#""delay": 1.257, "target_id": "gone-id""#,
+        );
         let w = world(&doc);
         let tab = IoTab::build(&w, pad(&w));
         let d = Dialog::open(&w, &tab, Some(1));
         assert_eq!(d.target, "ghost");
-        assert_eq!(d.input, "Open", "the connection's input, not the first choice");
+        assert_eq!(
+            d.input, "Open",
+            "the connection's input, not the first choice"
+        );
         assert_eq!(d.delay, 1.26);
         let c = d.connection(&w);
         assert_eq!(c.get("target_id"), Some(&Value::Str("gone-id".into())));
@@ -1562,11 +1968,19 @@ mod tests {
     fn copy_and_remove_lists() {
         let w = world(DOC);
         let tab = IoTab::build(&w, pad(&w));
-        let Some(IoEdit::Apply(Command::EditConnections { connections, label, .. })) = tab.copy_row(1) else { panic!() };
+        let Some(IoEdit::Apply(Command::EditConnections {
+            connections, label, ..
+        })) = tab.copy_row(1)
+        else {
+            panic!()
+        };
         assert_eq!(label, "Copy Output");
         assert_eq!(connections.len(), 5);
         assert_eq!(connections[4], tab.conns[1]);
-        let Some(IoEdit::Apply(Command::EditConnections { connections, .. })) = tab.remove_row(0) else { panic!() };
+        let Some(IoEdit::Apply(Command::EditConnections { connections, .. })) = tab.remove_row(0)
+        else {
+            panic!()
+        };
         assert_eq!(connections, tab.conns[1..].to_vec());
     }
 }
