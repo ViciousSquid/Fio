@@ -238,6 +238,11 @@ pub struct PlaySession {
     pub cutscene: crate::cutscene::CutsceneRuntime,
     /// The physics world and its things (`session_runtime.physics_world`).
     pub props: crate::props::PropPhysics,
+    /// Where bodies and monsters meet after each Soma step
+    /// (`monster_ai.physics`, `crate::monster_physics`).
+    pub meet: crate::monster_physics::MonsterPhysics,
+    /// Scratch: the monsters the meeting pass is given.
+    meet_monsters: Vec<fio_world::Handle>,
     /// Scratch: the bodies that crossed a cell on the last step.
     crossed: Vec<fio_world::Handle>,
     /// Scratch: the bodies the player's collision meets this tick.
@@ -411,6 +416,8 @@ impl PlaySession {
             rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
             props: Default::default(),
+            meet: Default::default(),
+            meet_monsters: Vec::new(),
             crossed: Vec::new(),
             body_colliders: Vec::new(),
             root: root.to_path_buf(),
@@ -832,6 +839,22 @@ impl PlaySession {
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
             self.monsters.combat.apply_player_damage(fio_physics::rules::CRUSH_DAMAGE as f64);
+        }
+        // `meet.after_step(physics_world)`: bodies and monsters meet
+        // (`crate::monster_physics`); nothing at all on a map without
+        // monsters.
+        if !self.monsters.handles().is_empty() && self.meet.begin(&self.props.soma, true) {
+            let _span = fio_prof::Scope::new("monster physics");
+            let mut handles = std::mem::take(&mut self.meet_monsters);
+            handles.clear();
+            handles.extend_from_slice(self.monsters.handles());
+            let (meet, physics) = (&mut self.meet, &mut self.props);
+            let now = self.clock;
+            self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
+                meet.pass(ai, cx, &handles, physics)
+            });
+            self.props.flush_writes(world, &mut self.write_log);
+            self.meet_monsters = handles;
         }
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line.

@@ -24,6 +24,7 @@ pub mod model_bounds;
 pub mod model_collision;
 pub mod model_rotate;
 pub mod monsters;
+pub mod monster_physics;
 pub mod movers;
 pub mod obj_bounds;
 pub mod portals;

@@ -9,6 +9,12 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Monsters meet Soma bodies (2026-12-15):** `fio-sim::monster_physics`
+(`engine/monster_physics.py`) runs after each Soma step when the map has
+monsters: impact damage, crushing, shoves, shared momentum, pushes and the
+player's blame. Exact on `fio-diff` test `monster_physics` (two scenario
+maps, 360 ticks). Gravity-volume monsters and plugin actors not ported.
+
 **Owner rule (2026-12-15): Python is the implementation guide and the
 oracle.** Sensible optimisations over a 1:1 port are welcome, but any that
 would change results are proposed to the owner and approved first; ones
