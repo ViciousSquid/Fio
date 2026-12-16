@@ -741,9 +741,10 @@ without embedding a developer machine's absolute checkout path.
 * Gaps (app, toward pixel parity with the Python editor; reference captures:
   `diff/python/capture_editor.py`): Classic is started (textured brushes,
   point lights and light volumes, fog; see "Textured worlds"); not yet its
-  sky, glass/water/fog passes, models, decals, shadows, translucent
+  sky, glass/water/fog passes, decals, shadows, translucent
   triggers and clip brushes, the 3D overlay icons and wireframes, Solid Lit
-  / Wireframe modes; entity markers are still boxes, also in Play; no
+  / Wireframe modes; models are drawn (see "Model pass"); the remaining
+  entity markers (path nodes, effects, portals) are still boxes; no
   HD_High beyond slice 1 (above); 2D: entity icons, model
   wireframes, labels, type labels, dashed pens, resize handles, curve wires,
   light volumes, I/O links not drawn (entities are square markers); no asset
@@ -1802,3 +1803,30 @@ models across Play sessions; build scenery box colliders straight from centre/si
 cache generated simplified meshes on disk. Big World deferral of far Props' collision
 (changes only when they are built) needs the owner's OK. Earlier proposal still open:
 `svml::acos` (exact, ~100 ns) vs libm (~15 ns) per held body per step.
+
+## Model pass (`fio-app/src/{model_obj,models}.rs`, `passes/models.rs`) — 2026-12-16
+* Every row Python draws as a model (props, prop_physics, editor models,
+  drums, balls, `.fiopak` model packs) is drawn from its OBJ/MTL in Classic
+  and Advanced; marker boxes stay only for what Python does not draw as a
+  model or sprite. `model_obj.rs` ports `obj_loader.py` (tags, Z-up turn,
+  origin repair, groups, MTL, texture lookup). `ModelCache` loads models by
+  path on a background thread (files read, parsed on the cores, textures
+  resolved), uploaded once; `--frames` / bench runs wait for them.
+* Draw order as `forward/instancing.py`: opaque models in recipe runs
+  (opaque groups, then clear groups blended), editor models after them (not
+  from inside their box), fading props (render_alpha < 1) blended without
+  depth writes after the opaque world and before sprites. Double-sided.
+  Classic shades as `lit.frag`/`textured.frag` (same lamps, volumes, fog);
+  Advanced through `fioShade` (MTL Pr/Pm, Ke emission). Lane H's material
+  maps for models: hook in `model_hd`.
+* Journal: `EntityTable::changes_since(version)` lists the rows written by
+  the last refresh; the pass rewrites only those rows' instances (an idle
+  frame reads no row and uploads nothing; test
+  `idle_frames_do_nothing_and_a_move_rewrites_one_instance`).
+* Compared with Python captures (`diff/python/capture_editor.py`-style, both
+  renderers, Edit and Play) of `diff/model_views/*.json` (physics_test and
+  physics_demo with the start aimed at their props), conference_room,
+  Office_Floor and Office_1970s: same models, placement and shading.
+* Not yet: GLB models, `_discover_base_color_texture`, Play's model
+  distance cull (the far plane clips at the view distance instead), model
+  shadows.
