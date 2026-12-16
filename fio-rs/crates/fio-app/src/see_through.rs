@@ -1,0 +1,289 @@
+//! The brushes drawn by their own passes, seen through rather than
+//! opaque: glass (`CLASS_GLASS`) and water (`CLASS_WATER`), with the
+//! shader values Python's render table keeps for them
+//! (`RenderTable._SPECIAL_COLUMNS`).
+//!
+//! Kept from the brush journal by a cursor of its own: only brushes it
+//! names are looked at again, and [`SeeThrough::version`] moves only when a
+//! glass or water brush came, went or changed. GPU-free.
+
+use std::collections::BTreeMap;
+
+use fio_geometry::{brush, kinds};
+use fio_json::{Map, Value};
+use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::store::brush_flags as bf;
+use fio_world::{Handle, World};
+
+/// A vertex: position and normal.
+pub type Vertex = [f32; 6];
+
+/// One glass or water brush.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pane {
+    pub handle: Handle,
+    /// Its faces' triangles, every face (Python draws the whole box).
+    pub tris: Vec<Vertex>,
+    /// The AABB centre (`RenderTable.center`), for the back-to-front sort.
+    pub centre: [f64; 3],
+    /// The AABB's size (`RenderTable.half * 2`): water's unit box spans it.
+    pub size: [f64; 3],
+    /// A convex-geometry brush (`CLASS_HAS_GEOMETRY`), its mesh wound
+    /// counter-clockwise outward; else a box, which Python draws from its
+    /// unit cube, wound clockwise outward: culling GL_BACK there leaves the
+    /// box's far faces, seen from inside.
+    pub convex: bool,
+    /// Glass: `glass_color`. Water: `water_tint`.
+    pub colour: [f32; 3],
+    /// Glass (`glass_params`): opacity, distortion, refraction index,
+    /// roughness, Fresnel. Water (`water_params`): opacity, Fresnel, wave
+    /// height, waves on, distortion, refraction index, roughness.
+    pub params: [f32; 7],
+    /// Water only.
+    pub water: Water,
+}
+
+/// What else the water pass reads of a water brush.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Water {
+    /// `water_plane`: the surface alone, no walls.
+    pub plane: bool,
+    /// `water_wave_spread` (0..1).
+    pub spread: f32,
+    /// `water_high_quality(brush)`: depth-based colour, foam, caustics and
+    /// reflections of the scene.
+    pub high_quality: bool,
+    /// `water_flow_velocity(brush)`: world units a second, (x, z).
+    pub flow: [f32; 2],
+    /// An emissive water brush (`RenderTable.is_emissive`): it glows.
+    pub emissive: bool,
+}
+
+/// `constants._flag`: an authored on/off value (strings like `"false"`
+/// or `"0"` are off).
+pub fn flag(v: Option<&Value>, default: bool) -> bool {
+    match v {
+        None => default,
+        Some(Value::Str(s)) => !matches!(s.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off" | ""),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `water_flow_velocity(brush)`.
+pub fn water_flow(rec: &Map) -> [f32; 2] {
+    let dir = match rec.get("water_flow").and_then(Value::as_str).map(|s| s.trim().to_uppercase()) {
+        Some(d) if d == "N" => [0.0, 1.0],
+        Some(d) if d == "S" => [0.0, -1.0],
+        Some(d) if d == "E" => [1.0, 0.0],
+        Some(d) if d == "W" => [-1.0, 0.0],
+        _ => return [0.0, 0.0],
+    };
+    let speed = match rec.get("water_flow_speed") {
+        None => 40.0,
+        Some(v) => match v {
+            Value::Str(s) => s.trim().parse::<f64>().ok(),
+            Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+            v => v.as_f64(),
+        }
+        .map_or(40.0, |x| if x.is_nan() { 40.0 } else { x.clamp(1.0, 256.0) }),
+    };
+    [(dir[0] * speed) as f32, (dir[1] * speed) as f32]
+}
+
+#[derive(Default)]
+pub struct SeeThrough {
+    cursor: Option<Cursor>,
+    pub glass: BTreeMap<u32, Pane>,
+    pub water: BTreeMap<u32, Pane>,
+    /// Moves when a pane came, went or changed.
+    pub version: u64,
+}
+
+/// `normalize_color`: 0..255 components (any above 1) scaled to 0..1, each
+/// on its own; `default` unless a list of three or more.
+pub fn normalize_color(v: Option<&Value>, default: [f32; 3]) -> [f32; 3] {
+    match v.and_then(Value::as_array) {
+        Some(a) if a.len() >= 3 => [0, 1, 2].map(|i| {
+            let c = a[i].as_f64().unwrap_or(0.0);
+            (if c > 1.0 { c / 255.0 } else { c }) as f32
+        }),
+        _ => default,
+    }
+}
+
+/// `render_table._num`: an authored number as a finite float, else
+/// `default` (a numeric string parses, as `float()` does).
+pub fn num(v: Option<&Value>, default: f64) -> f64 {
+    let x = match v {
+        Some(Value::Str(s)) => s.trim().parse::<f64>().ok(),
+        Some(Value::Bool(b)) => Some(if *b { 1.0 } else { 0.0 }),
+        Some(v) => v.as_f64(),
+        None => None,
+    };
+    x.filter(|x| x.is_finite()).unwrap_or(default)
+}
+
+/// What the brush is drawn as here, if either.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Glass,
+    Water,
+}
+
+/// `_brush_class_bits`' order: a gravity volume is neither, water before
+/// fog, fog before glass.
+pub fn kind(rec: &Map) -> Option<Kind> {
+    if kinds::is_gravity_volume(rec) {
+        None
+    } else if kinds::is_water_brush(rec) {
+        Some(Kind::Water)
+    } else if kinds::is_fog(rec) {
+        None
+    } else if rec.get("shader").and_then(Value::as_str) == Some("Glass") {
+        Some(Kind::Glass)
+    } else {
+        None
+    }
+}
+
+/// The pane `rec` draws, if it is glass or water and shown.
+pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
+    let kind = kind(rec)?;
+    if flags & (bf::HIDDEN | bf::DISABLED) != 0 || brush::is_curve(rec) {
+        return None;
+    }
+    let shape = brush::get_shape(rec, &brush::Solve)?;
+    if !shape.is_valid() {
+        return None;
+    }
+    let mut tris = Vec::new();
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for face in shape.faces() {
+        if face.indices.len() < 3 {
+            continue;
+        }
+        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let p = |k: usize| {
+            let v = shape.mesh.verts[face.indices[k] as usize];
+            [v.x as f32, v.y as f32, v.z as f32, n[0], n[1], n[2]]
+        };
+        for t in 1..face.indices.len() - 1 {
+            tris.extend([p(0), p(t), p(t + 1)]);
+        }
+    }
+    for v in &shape.mesh.verts {
+        for (a, c) in [v.x, v.y, v.z].into_iter().enumerate() {
+            lo[a] = lo[a].min(c);
+            hi[a] = hi[a].max(c);
+        }
+    }
+    if tris.is_empty() {
+        return None;
+    }
+    let centre = [0, 1, 2].map(|a| (lo[a] + hi[a]) * 0.5);
+    let f = |k: &str, d: f64| num(rec.get(k), d) as f32;
+    let (colour, params) = match kind {
+        Kind::Glass => (
+            normalize_color(rec.get("glass_color"), [0.7, 0.85, 0.95]),
+            [
+                f("glass_opacity", 0.3),
+                f("glass_distortion", 0.5),
+                f("glass_refraction", 1.5),
+                f("glass_roughness", 0.0),
+                f("glass_fresnel", 0.5),
+                0.0,
+                0.0,
+            ],
+        ),
+        Kind::Water => (
+            normalize_color(rec.get("water_tint"), [0.0, 0.4, 0.6]),
+            [
+                f("water_opacity", 0.5),
+                num(rec.get("water_fresnel").or(rec.get("water_reflectivity")), 0.65) as f32,
+                f("water_wave_height", 0.5),
+                if rec.get("water_wave_enabled").is_none_or(Value::truthy) { 1.0 } else { 0.0 },
+                f("water_distortion", 0.5),
+                f("water_refraction", 1.333),
+                f("water_roughness", 0.0),
+            ],
+        ),
+    };
+    let convex = brush::brush_has_geometry(rec);
+    let size = [0, 1, 2].map(|a| hi[a] - lo[a]);
+    let water = match kind {
+        Kind::Glass => Water::default(),
+        Kind::Water => Water {
+            plane: rec.get("water_plane").is_some_and(Value::truthy),
+            spread: num(rec.get("water_wave_spread"), 1.0).clamp(0.0, 1.0) as f32,
+            high_quality: flag(rec.get("water_high_quality"), true),
+            flow: water_flow(rec),
+            // `_emissive_light`: a light it gives (a positive intensity and
+            // radius).
+            emissive: rec.get("emissive").is_some_and(Value::truthy)
+                && num(rec.get("emissive_intensity"), 1.0) > 0.0
+                && num(rec.get("emissive_radius"), 256.0) > 0.0,
+        },
+    };
+    Some((kind, Pane { handle, tris, centre, size, convex, colour, params, water }))
+}
+
+impl SeeThrough {
+    /// Take the brushes the journal names since the last call (all of them
+    /// the first time, or after the journal overflowed).
+    pub fn sync(&mut self, world: &mut World) -> bool {
+        let slots: Vec<u32> = match self.cursor {
+            None => {
+                self.cursor = Some(world.subscribe_brushes(ALL));
+                self.glass.clear();
+                self.water.clear();
+                (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
+            }
+            Some(c) => match world.drain_brushes(c) {
+                Drained::Overflow => {
+                    self.glass.clear();
+                    self.water.clear();
+                    self.version += 1;
+                    (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
+                }
+                Drained::Rows(rows) => rows.into_iter().map(|(s, _)| s).collect(),
+            },
+        };
+        let mut changed = false;
+        for s in slots {
+            let now = world.brushes.slot_row(s).and_then(|row| {
+                pane(&world.brushes.records[row], world.brushes.flags[row], world.brushes.handle(row))
+            });
+            let (glass, water) = match now {
+                Some((Kind::Glass, p)) => (Some(p), None),
+                Some((Kind::Water, p)) => (None, Some(p)),
+                None => (None, None),
+            };
+            for (map, p) in [(&mut self.glass, glass), (&mut self.water, water)] {
+                if map.get(&s) != p.as_ref() {
+                    changed = true;
+                    match p {
+                        Some(p) => map.insert(s, p),
+                        None => map.remove(&s),
+                    };
+                }
+            }
+        }
+        if changed {
+            self.version += 1;
+        }
+        changed
+    }
+}
+
+/// `_sort_slots_by_distance`: `panes` back to front by their centres'
+/// distance from `cam` across the ground (x, z), ties in slot order.
+pub fn back_to_front<'a>(panes: impl Iterator<Item = &'a Pane>, cam: [f64; 3]) -> Vec<&'a Pane> {
+    let mut v: Vec<(&Pane, f64)> = panes
+        .map(|p| {
+            let (dx, dz) = (p.centre[0] - cam[0], p.centre[2] - cam[2]);
+            (p, dx * dx + dz * dz)
+        })
+        .collect();
+    v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    v.into_iter().map(|(p, _)| p).collect()
+}

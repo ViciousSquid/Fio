@@ -24,6 +24,7 @@ pub mod user_paths;
 pub mod play;
 pub mod scene;
 pub mod sprites;
+pub mod see_through;
 pub mod sky;
 pub mod pil_resize;
 pub mod settings;

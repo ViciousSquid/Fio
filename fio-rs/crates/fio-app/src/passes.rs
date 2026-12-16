@@ -22,6 +22,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+mod glass;
 mod sky;
 mod sprites;
 
@@ -35,9 +36,12 @@ pub enum Stage {
     Sky,
     /// On the opaque world, before the sprites: decals, effects.
     Decals,
+    /// Blended, before the sprites: trigger volumes and water
+    /// (`draw_water_brushes`; sprites go after water).
+    Blended,
     /// The sprites, back to front (`draw_sprites`).
     Sprites,
-    /// After the sprites: transparent brushes, water, glass, fog volumes.
+    /// After the sprites: glass, fog volumes.
     Translucent,
     /// Over everything, after the GUI screens: editor overlays.
     Overlay,
@@ -134,6 +138,20 @@ pub trait ScenePass: Send {
     /// The stages it draws at.
     fn stages(&self) -> &'static [Stage];
 
+    /// The stage before which it reads the frame drawn so far (glass, water:
+    /// `_capture_glass_scene`), when it has something to draw there. The
+    /// view's pass is then broken there and the frame copied
+    /// ([`ScenePass::scene_copy`]); no copy is made for a view without one.
+    fn reads_scene(&self) -> Option<Stage> {
+        None
+    }
+
+    /// The copy of the frame a pass that reads it binds: its colour
+    /// (Classic's or Advanced's format) and depth, numbered `id` (a new
+    /// number when it is made again: another size or renderer). Called
+    /// before the view's pass for a view that is drawn.
+    fn scene_copy(&mut self, _device: &wgpu::Device, _colour: &wgpu::TextureView, _depth: &wgpu::TextureView, _id: u64) {}
+
     /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
@@ -157,5 +175,6 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     vec![
         Box::new(sprites::Sprites::new(b)),
         Box::new(sky::Sky::new(b, sky)),
+        Box::new(glass::Glass::new(b)),
     ]
 }

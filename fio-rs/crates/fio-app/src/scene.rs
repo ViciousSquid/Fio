@@ -374,6 +374,8 @@ pub struct Scene {
     /// The sky panorama the 3D view draws (`crate::sky`), and the map's
     /// own panorama with the `starts_version` it was read at.
     pub sky: crate::sky::SkyView,
+    /// The glass and water brushes their own passes draw.
+    pub see_through: crate::see_through::SeeThrough,
     sky_map: (Option<u64>, String),
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
@@ -444,6 +446,7 @@ impl Scene {
             starts_version: 0,
             start_slots: Vec::new(),
             sky: Default::default(),
+            see_through: Default::default(),
             sky_map: (None, String::new()),
             labels: Vec::new(),
             labels_gen: None,
@@ -538,6 +541,7 @@ impl Scene {
     /// Bring the pools up to date with `world` and the selection; returns
     /// whether anything changed (and so needs uploading and drawing).
     pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
+        self.see_through.sync(world);
         self.rebuilt_last = 0;
         // (object, geometry changed): journal rows re-derive; selection
         // flips only re-tint.
