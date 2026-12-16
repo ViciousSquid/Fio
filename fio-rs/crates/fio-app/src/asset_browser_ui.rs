@@ -31,8 +31,6 @@ use fio_app::docks::DockId;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The action bar's height (`ACTION_BAR_HEIGHT`).
-const ACTION_BAR_H: f32 = 50.0;
 /// The tab bar's height.
 const TABS_H: f32 = 35.0;
 /// The folder panel's width (`splitter.setSizes([180, ...])`).
@@ -47,7 +45,6 @@ fn rgb(c: [u8; 3]) -> Color32 {
 }
 const TILE_BG: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 const GRID_BG: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
-const BAR_BG: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
 const BAR_LINE: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
 const TREE_BG: Color32 = Color32::from_rgb(0x25, 0x25, 0x25);
 const ROW_SEL: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
@@ -478,12 +475,20 @@ impl App {
         // Tabs.
         let tabs = Rect::from_min_size(body.min + vec2(6.0, 4.0), vec2(body.width() - 12.0, TABS_H - 4.0));
         self.asset_tabs(ui, tabs);
-        let bar = Rect::from_min_max(pos2(body.min.x, tabs.max.y + 4.0), pos2(body.max.x, tabs.max.y + 4.0 + ACTION_BAR_H));
-        let rest = Rect::from_min_max(pos2(body.min.x, bar.max.y), body.max);
+        // The toolbar: a narrow vertical strip down the right, drawn like
+        // the Properties dock's side tabs (owner's choice; Python: a 50 px
+        // bar above the grid).
+        // It wraps into another column, to its left, when the dock is too
+        // short for it.
+        let sw = crate::qt::vertical_strip_width(ui);
+        let below = tabs.max.y + 6.0;
+        let strip = Rect::from_min_max(pos2(body.max.x - 6.0 - sw, below), pos2(body.max.x - 6.0, body.max.y - 4.0));
+        let rest = |used: f32| Rect::from_min_max(pos2(body.min.x, below), pos2(body.max.x - 12.0 - used, body.max.y));
         match self.ui.assets.tab {
-            2 => self.maps_tab(ui, bar, rest),
+            2 => self.maps_tab(ui, strip, rest(sw)),
             t => {
-                self.action_bar(ui, bar);
+                let used = self.action_strip(ui, strip);
+                let rest = rest(used);
                 let at = asset_tab(t).unwrap();
                 let mut grid = rest;
                 if self.ui.assets.tree_open {
@@ -526,118 +531,102 @@ impl App {
         }
     }
 
-    /// A text or drawn button of the action bar.
-    fn bar_button(ui: &mut egui::Ui, r: Rect, id: egui::Id, text: &str, on: bool, enabled: bool, tip: &str) -> egui::Response {
-        let q = crate::qt::p();
-        let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
-        let fill = if on {
-            q.accent
-        } else if enabled && resp.is_pointer_button_down_on() {
-            q.field_down
-        } else if enabled && resp.hovered() {
-            q.field_hover
-        } else {
-            q.field
-        };
-        let p = ui.painter();
-        p.rect_filled(r, 0.0, fill);
-        let col = if !enabled { q.note } else if on { Color32::WHITE } else { q.text };
-        if !text.is_empty() {
-            p.text(r.center(), Align2::CENTER_CENTER, text, crate::qt::bold(ui), col);
-        }
-        if tip.is_empty() {
-            resp
-        } else {
-            resp.on_hover_text(tip)
-        }
-    }
-
-    fn action_bar(&mut self, ui: &mut egui::Ui, bar: Rect) {
-        let painter = ui.painter_at(bar);
-        painter.rect_filled(bar, 0.0, BAR_BG);
-        painter.line_segment([bar.left_bottom() - vec2(0.0, 0.5), bar.right_bottom() - vec2(0.0, 0.5)], Stroke::new(1.0, BAR_LINE));
-        let inner = bar.shrink2(vec2(10.0, 9.0));
-        let h = inner.height();
+    /// The toolbar strip, top to bottom: the folder panel's toggle, then
+    /// the tab's own buttons (Textures: FACE, FIT, Inspector, Tint, DECAL;
+    /// Models: add; Audio: Sounds / Music, Give to Speaker).
+    /// Returns the width it takes.
+    fn action_strip(&mut self, ui: &mut egui::Ui, strip: Rect) -> f32 {
         let id = ui.scope_id().with("asset-bar");
+        let w = strip.width();
+        let mut y = strip.min.y;
+        let mut column = 0.0f32;
+        let mut next = |ui: &egui::Ui, text: &str, gap: f32| {
+            // FACE and FIT: the icon over the label.
+            let icon = if matches!(text, "FACE" | "FIT") { w * 0.8 } else { 0.0 };
+            let h = crate::qt::vertical_button_height(ui, text) + icon;
+            if y > strip.min.y && y + h > strip.max.y {
+                column += 1.0;
+                y = strip.min.y;
+            }
+            let r = Rect::from_min_size(pos2(strip.min.x - column * (w + 4.0), y), vec2(w, h));
+            y += h + gap;
+            r
+        };
+        let s = w * 0.3;
         // The folder panel's toggle (a hamburger).
-        let toggle = Rect::from_min_size(inner.min, vec2(h * 2.2, h));
         let open = self.ui.assets.tree_open;
-        if Self::bar_button(ui, toggle, id.with("tree"), "", open, true, "Toggle Folder Panel").clicked() {
+        let r = next(ui, "", 6.0);
+        let (resp, col) = crate::qt::vertical_button(ui, r, id.with("tree"), "", open, true, "Toggle Folder Panel");
+        if resp.clicked() {
             self.ui.assets.tree_open = !open;
         }
-        let c = toggle.center();
-        let col = if open { Color32::WHITE } else { crate::qt::p().text };
-        for dy in [-5.0, 0.0, 5.0] {
-            ui.painter().line_segment([c + vec2(-8.0, dy), c + vec2(8.0, dy)], Stroke::new(2.0, col));
+        for dy in [-s * 0.7, 0.0, s * 0.7] {
+            ui.painter().line_segment([r.center() + vec2(-s, dy), r.center() + vec2(s, dy)], Stroke::new(1.5, col));
         }
-        let mut x = toggle.max.x + 20.0;
         let t = self.ui.assets.tab;
         let sel = asset_tab(t).and_then(|a| self.ui.assets.tabs[a].selected_item().cloned());
+        let playing = self.playing();
         match t {
             0 => {
-                let face = Rect::from_min_size(pos2(x, inner.min.y), vec2(h * 2.6, h));
+                // FACE and FIT: an icon over the label, as the vertical
+                // toolbar's Play button.
                 let on = self.ui.assets.face_mode;
-                if Self::bar_button(ui, face, id.with("face"), "FACE", on, !self.playing(), FACE_TIP).clicked() {
+                let r = next(ui, "FACE", 6.0);
+                if icon_button(ui, r, id.with("face"), Some("FACE"), on, !playing, FACE_TIP, face_icon).clicked() {
                     self.toggle_face_mode(!on);
                 }
-                x = face.max.x + 12.0;
-                let fit = Rect::from_min_size(pos2(x, inner.min.y), vec2(h * 2.6, h));
-                if Self::bar_button(ui, fit, id.with("fit"), "FIT", false, !self.playing(), FIT_TIP).clicked() {
+                let r = next(ui, "FIT", 12.0);
+                if icon_button(ui, r, id.with("fit"), Some("FIT"), false, !playing, FIT_TIP, fit_icon).clicked() {
                     self.fit_textures();
                 }
-                // Right: the Inspector, Tint, DECAL.
-                let side = h;
-                let decal = Rect::from_min_size(pos2(inner.max.x - side * 1.6, inner.min.y), vec2(side * 1.6, side));
-                let tint = Rect::from_min_size(pos2(decal.min.x - 4.0 - side * 1.6, inner.min.y), vec2(side * 1.6, side));
-                let insp = Rect::from_min_size(pos2(tint.min.x - 12.0 - side * 1.6, inner.min.y), vec2(side * 1.6, side));
-                if Self::bar_button(ui, insp, id.with("insp"), "", false, true, INSPECTOR_TIP).clicked() {
+                let r = next(ui, "", 6.0);
+                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("insp"), "", false, true, INSPECTOR_TIP);
+                if resp.clicked() {
                     self.ui.status = "Surface Inspector: not in the native editor yet".into();
                 }
-                magnifier(ui.painter(), insp.center(), h * 0.32);
-                if Self::bar_button(ui, tint, id.with("tint"), "", false, !self.playing(), "Tint the selected brush").clicked() {
+                magnifier(ui.painter(), r.center(), w * 0.28);
+                let r = next(ui, "", 6.0);
+                if crate::qt::vertical_button(ui, r, id.with("tint"), "", false, !playing, "Tint the selected brush").0.clicked() {
                     self.open_tint();
                 }
-                tint_icon(ui.painter(), tint.center(), h * 0.36);
+                tint_icon(ui.painter(), r.center(), w * 0.32);
                 let d = self.ui.assets.decal;
-                if Self::bar_button(ui, decal, id.with("decal"), "", d, true, DECAL_TIP).clicked() {
+                let r = next(ui, "", 6.0);
+                if crate::qt::vertical_button(ui, r, id.with("decal"), "", d, true, DECAL_TIP).0.clicked() {
                     self.show_decal_folder(!d);
                 }
-                decal_icon(ui.painter(), decal.center(), h * 0.34);
+                decal_icon(ui.painter(), r.center(), w * 0.3);
             }
             1 => {
-                let add = Rect::from_min_size(pos2(inner.max.x - h * 1.6, inner.min.y), vec2(h * 1.6, h));
-                let enabled = sel.is_some() && !self.playing();
-                if Self::bar_button(ui, add, id.with("add"), "", false, enabled, ADD_TIP).clicked() {
+                let enabled = sel.is_some() && !playing;
+                let r = next(ui, "", 6.0);
+                let (resp, col) = crate::qt::vertical_button(ui, r, id.with("add"), "", false, enabled, ADD_TIP);
+                if resp.clicked() {
                     if let Some(it) = sel {
                         self.add_model(&it.path, None);
                     }
                 }
-                let c = add.center();
-                let s = h * 0.32;
-                let col = if enabled { Color32::from_gray(0xE6) } else { crate::qt::p().note };
-                ui.painter().line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], Stroke::new(h * 0.1, col));
-                ui.painter().line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(h * 0.1, col));
+                let c = r.center();
+                ui.painter().line_segment([c - vec2(s, 0.0), c + vec2(s, 0.0)], Stroke::new(2.0, col));
+                ui.painter().line_segment([c - vec2(0.0, s), c + vec2(0.0, s)], Stroke::new(2.0, col));
             }
             _ => {
-                // Audio: "Showing: Sounds" (a link), Give to Speaker.
-                let f = crate::qt::font(ui);
-                let at = pos2(x, inner.center().y);
-                let shown = ui.painter().text(at, Align2::LEFT_CENTER, "Showing: ", f.clone(), Color32::from_gray(0xdd));
-                let label = if self.ui.assets.audio_mode == "sounds" { "Sounds" } else { "Music" };
-                let lr = ui.painter().text(pos2(shown.max.x, at.y), Align2::LEFT_CENTER, label, f, ORANGE);
-                let resp = ui.interact(lr, id.with("audio-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.clicked() {
-                    let next = if self.ui.assets.audio_mode == "sounds" { "music" } else { "sounds" };
+                // Audio: Python's "Showing: Sounds" link, as a toggle.
+                let music = self.ui.assets.audio_mode == "music";
+                let label = if music { "Music" } else { "Sounds" };
+                let r = next(ui, label, 6.0);
+                let tip = if music { "Showing music: click for sounds" } else { "Showing sounds: click for music" };
+                if crate::qt::vertical_button(ui, r, id.with("audio-link"), label, false, true, tip).0.clicked() {
                     self.audio.view.stop_preview();
-                    self.ui.assets.set_audio_mode(next);
+                    self.ui.assets.set_audio_mode(if music { "sounds" } else { "music" });
                 }
-                let w = crate::qt::text_width(ui, "Give to Speaker", &crate::qt::bold(ui)) + 24.0;
-                let give = Rect::from_min_size(pos2(inner.max.x - w, inner.min.y), vec2(w, h));
-                if Self::bar_button(ui, give, id.with("give"), "Give to Speaker", false, sel.is_some() && !self.playing(), GIVE_TIP).clicked() {
+                let r = next(ui, "Give to Speaker", 6.0);
+                if crate::qt::vertical_button(ui, r, id.with("give"), "Give to Speaker", false, sel.is_some() && !playing, GIVE_TIP).0.clicked() {
                     self.give_to_speakers();
                 }
             }
         }
+        (column + 1.0) * w + column * 4.0
     }
 
     fn folder_panel(&mut self, ui: &mut egui::Ui, t: usize, r: Rect) {
@@ -883,18 +872,18 @@ impl App {
         }
     }
 
-    fn maps_tab(&mut self, ui: &mut egui::Ui, bar: Rect, rest: Rect) {
-        let painter = ui.painter_at(bar);
-        painter.rect_filled(bar, 0.0, BAR_BG);
-        let f = crate::qt::font(ui);
-        let at = pos2(bar.min.x + 10.0, bar.center().y);
-        let shown = painter.text(at, Align2::LEFT_CENTER, "Showing: ", f.clone(), Color32::from_gray(0xdd));
+    fn maps_tab(&mut self, ui: &mut egui::Ui, strip: Rect, rest: Rect) {
+        // Python's "Showing: Maps" link, as a toggle in the strip.
         let packages = self.ui.assets.maps_packages;
-        let lr = painter.text(pos2(shown.max.x, at.y), Align2::LEFT_CENTER, if packages { "Packages" } else { "Maps" }, f.clone(), ORANGE);
-        if ui.interact(lr, ui.scope_id().with("maps-link"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        let label = if packages { "Packages" } else { "Maps" };
+        let h = crate::qt::vertical_button_height(ui, label);
+        let r = Rect::from_min_size(strip.min, vec2(strip.width(), h));
+        let tip = if packages { "Showing packages: click for maps" } else { "Showing maps: click for packages" };
+        if crate::qt::vertical_button(ui, r, ui.scope_id().with("maps-link"), label, false, true, tip).0.clicked() {
             self.ui.assets.maps_packages = !packages;
             self.ui.assets.maps = None;
         }
+        let f = crate::qt::font(ui);
         let folder = self.root.join(if self.ui.assets.maps_packages { "packages" } else { "maps" });
         let b = &mut self.ui.assets;
         if b.maps.is_none() {
@@ -1455,6 +1444,53 @@ fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
     let o = c - vec2(r * 0.25, r * 0.25);
     p.circle_stroke(o, r * 0.75, Stroke::new(r * 0.3, ORANGE));
     p.line_segment([o + vec2(r * 0.55, r * 0.55), o + vec2(r * 1.35, r * 1.35)], Stroke::new(r * 0.38, ORANGE));
+}
+
+/// A strip button with `icon` drawn above its turned `label` (alone and
+/// centred with no label).
+#[allow(clippy::too_many_arguments)]
+fn icon_button(ui: &mut egui::Ui, r: Rect, id: egui::Id, label: Option<&str>, on: bool, enabled: bool, tip: &str, icon: fn(&egui::Painter, egui::Pos2, f32, Color32)) -> egui::Response {
+    let (resp, fg) = crate::qt::vertical_button(ui, r, id, "", on, enabled, tip);
+    let w = r.width();
+    let p = ui.painter();
+    let Some(label) = label else {
+        icon(p, r.center(), w * 0.3, fg);
+        return resp;
+    };
+    icon(p, pos2(r.center().x, r.min.y + w * 0.5), w * 0.3, fg);
+    let galley = p.layout_no_wrap(label.to_string(), crate::qt::bold(ui), fg);
+    crate::qt::turned_text(p, r.center().x, r.min.y + w * 0.8 + 8.0, galley, fg);
+    resp
+}
+
+/// FACE: a wire cube with its front face filled (Fio orange); unlike the
+/// main toolbar's Face tool (a grey bracket).
+fn face_icon(p: &egui::Painter, c: egui::Pos2, r: f32, col: Color32) {
+    let front = Rect::from_min_max(c + vec2(-r, -r * 0.6), c + vec2(r * 0.6, r));
+    let back = front.translate(vec2(r * 0.4, -r * 0.4));
+    let st = Stroke::new((r * 0.16).max(1.0), col);
+    for (a, b) in [
+        (front.left_top(), back.left_top()),
+        (front.right_top(), back.right_top()),
+        (front.right_bottom(), back.right_bottom()),
+        (back.left_top(), back.right_top()),
+        (back.right_top(), back.right_bottom()),
+    ] {
+        p.line_segment([a, b], st);
+    }
+    p.rect_filled(front, 0.0, ORANGE);
+}
+
+/// FIT: a ring with four arrowheads pointing out from its corners.
+fn fit_icon(p: &egui::Painter, c: egui::Pos2, r: f32, col: Color32) {
+    p.circle_stroke(c, r * 0.5, Stroke::new((r * 0.2).max(1.0), col));
+    for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let d = vec2(sx, sy) * std::f32::consts::FRAC_1_SQRT_2;
+        let perp = vec2(-d.y, d.x) * r * 0.3;
+        let base = c + d * r * 0.8;
+        let tip = c + d * r * 1.25;
+        p.add(egui::Shape::convex_polygon(vec![tip, base + perp, base - perp], col, Stroke::NONE));
+    }
 }
 
 fn tint_icon(p: &egui::Painter, c: egui::Pos2, r: f32) {

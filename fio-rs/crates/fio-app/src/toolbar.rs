@@ -348,11 +348,8 @@ impl App {
                 mesh.indices.extend([0, 1, 2, 0, 2, 3]);
                 ui.painter().add(egui::Shape::mesh(mesh));
             }
-            // Turned a quarter clockwise, text reads top to bottom; its
-            // anchor is its (turned) top-left, at the right of its line.
-            let tx = r.center().x + galley.size().y / 2.0;
-            let ty = top + icon_len + gap;
-            ui.painter().add(egui::epaint::TextShape::new(pos2(tx, ty), galley, Color32::WHITE).with_angle(std::f32::consts::FRAC_PI_2));
+            // Turned a quarter clockwise, text reads top to bottom.
+            crate::qt::turned_text(ui.painter(), r.center().x, top + icon_len + gap, galley, Color32::WHITE);
         } else {
             let left = r.center().x - total / 2.0;
             if let Some(tex) = tex {
