@@ -1029,7 +1029,8 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
                 if play_look =>
             {
-                if !self.hud_click() {
+                // A dead player's click does nothing (`mousePressEvent`).
+                if !self.hud_click() && !self.play_hud.state.dead {
                     self.shot = true;
                 }
                 window.request_redraw();
