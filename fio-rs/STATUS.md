@@ -2290,3 +2290,13 @@ picture). Luma mean / std at 960x540, Rust vs Python:
 
 Not done: reflection probes (no map has one); cloud shadows and the
 procedural sky (lit as none until it is drawn).
+
+## Shift+R free rotate (`fio-editor`, 2026-12-16)
+
+Port of `view_2d.py`'s free-rotate gesture (begin / update / commit / cancel),
+`apply_rotation_to_selection` and `selection_centre`: the selection, with its brush
+group mates, turns about its centre in the 2D view as one undo step. Esc puts the
+selection back exactly from the open step (Rust choice; Python rotates back and keeps
+the rounding). Plane turns round as NumPy does. Rotating on group bounding-box handles
+waits for those handles. The geometry-wide fixtures have not yet been rerun since the
+rounding change.
