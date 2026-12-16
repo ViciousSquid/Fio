@@ -71,7 +71,9 @@ pub(crate) struct UiState {
     pub tab: usize,
     pub settings: Settings,
     pub(crate) settings_win: Option<crate::settings_ui::SettingsWin>,
-    show_tables: bool,
+    pub(crate) show_tables: bool,
+    /// Debug > Debug Tables (`crate::debug_tables_ui`).
+    pub(crate) tables: crate::debug_tables_ui::DebugTablesUi,
     /// Debug > Profiler.
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
@@ -135,6 +137,7 @@ impl UiState {
             tab: 0,
             settings_win: None,
             show_tables: false,
+            tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
             outline: Outline::default(),
@@ -643,76 +646,13 @@ impl App {
         }
     }
 
-    /// Debug > Debug Tables: the dense tables the views draw from, and what
-    /// the last frames re-derived, uploaded and re-rendered (all zero while
-    /// nothing moves or changes).
+    /// Debug > Debug Tables (`crate::debug_tables_ui`): Python's tabs and
+    /// Export over Rust's tables, with the GPU pools and work counters in
+    /// its PIPELINE tab.
     fn debug_tables(&mut self, ctx: &egui::Context) {
-        if !self.ui.show_tables {
-            return;
+        if self.ui.show_tables {
+            self.debug_tables_window(ctx);
         }
-        let mut open = true;
-        egui::Window::new("Debug Tables")
-            .open(&mut open)
-            .default_width(420.0)
-            .show_dialog(ctx, |ui| {
-                egui::Grid::new("tables")
-                    .striped(true)
-                    .num_columns(4)
-                    .show(ui, |ui| {
-                        for h in ["table", "elements", "bytes", "retired"] {
-                            ui.strong(h);
-                        }
-                        ui.end_row();
-                        for (name, n, b, r) in self.scene.pools.stats() {
-                            ui.monospace(name);
-                            ui.monospace(n.to_string());
-                            ui.monospace(b.to_string());
-                            ui.monospace(r.to_string());
-                            ui.end_row();
-                        }
-                    });
-                ui.separator();
-                egui::Grid::new("work").num_columns(2).show(ui, |ui| {
-                    let rows = [
-                        ("frame time (ms)", format!("{:.1}", self.ui.frame_ms)),
-                        ("simulation (ms, own thread)", format!("{:.2}", self.ui.sim_ms)),
-                        ("render (ms, own thread)", format!("{:.2}", self.ui.render_ms)),
-                        ("scene generation", self.scene.generation.to_string()),
-                        ("objects filtered out", self.scene.filtered.len().to_string()),
-                        (
-                            "objects re-derived (last / total)",
-                            format!("{} / {}", self.scene.rebuilt_last, self.scene.rebuilt_total),
-                        ),
-                        ("bytes uploaded (last frame)", self.ui.uploaded.to_string()),
-                        (
-                            "views rendered (last frame)",
-                            self.ui.views_drawn.to_string(),
-                        ),
-                        ("outliner rebuilds", self.ui.outline.rebuilt.to_string()),
-                        (
-                            "bounds index refreshes (last / total)",
-                            format!(
-                                "{} / {}",
-                                self.ed.bounds.refreshed_last, self.ed.bounds.refreshed_total
-                            ),
-                        ),
-                        (
-                            "undo / redo steps",
-                            format!(
-                                "{} / {}",
-                                self.ed.history.undo_len(),
-                                self.ed.history.redo_len()
-                            ),
-                        ),
-                    ];
-                    for (k, v) in rows {
-                        ui.label(k);
-                        ui.monospace(v);
-                        ui.end_row();
-                    }
-                });
-            });
-        self.ui.show_tables = open;
     }
 
     /// Debug > Profiler (`crate::profiler`).

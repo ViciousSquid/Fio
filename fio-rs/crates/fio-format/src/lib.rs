@@ -18,6 +18,7 @@ pub mod fileio;
 pub mod fiopak;
 pub mod ids;
 pub mod level;
+pub mod npy;
 pub mod package;
 pub mod pycompat;
 pub mod savegame;
