@@ -113,7 +113,10 @@ impl Sprites {
                 cache: None,
             })
         };
-        // The bullet marks: `simple` in black at alpha 1, depth written.
+        // The bullet marks: `simple` in black at alpha 1. Python writes
+        // depth; here, as every pass after the opaque one, the marks only
+        // test it (the frame's depth is read-only from then on, passes.rs).
+        // A mark lies flat on its wall, so nothing drawn later can tell.
         let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
         let mark_pipe = |entry: &str, format: wgpu::TextureFormat| {
             b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -142,7 +145,7 @@ impl Sprites {
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     depth_compare: Some(wgpu::CompareFunction::Less),
-                    ..b.depth(true)
+                    ..b.depth(false)
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
