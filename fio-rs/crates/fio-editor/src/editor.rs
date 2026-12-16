@@ -22,6 +22,7 @@ use fio_world::journal;
 const GROUP_KEY: &str = "brush_group";
 use fio_world::{Handle, ObjectRef, World};
 use std::collections::{HashMap, HashSet};
+
 use std::path::{Path, PathBuf};
 
 /// The six box-face tags in the order a drawn brush lists them.
@@ -919,12 +920,35 @@ impl Editor {
         }
     }
 
-    /// Movable members of a group: locked objects stay
-    /// (`movable_with_mates`; brush groups are not modelled yet).
-    fn movable(&self, group: &[ObjectRef]) -> Vec<ObjectRef> {
-        group
-            .iter()
-            .copied()
+    /// `with_group_mates(objects)`: `objects` plus every brush and entity
+    /// grouped with one of them, each once -- what a move carries. Their
+    /// order is kept and the mates follow (brushes, then entities), so the
+    /// first is still the one that was grabbed.
+    pub fn with_mates(&self, objects: &[ObjectRef]) -> Vec<ObjectRef> {
+        let mut out: Vec<ObjectRef> = objects.to_vec();
+        let names: HashSet<String> = objects.iter().map(|o| self.group_of(*o)).filter(|n| !n.is_empty()).collect();
+        if names.is_empty() {
+            return out;
+        }
+        let mut seen: HashSet<ObjectRef> = out.iter().copied().collect();
+        let w = &self.world;
+        let every = (0..w.brushes.len())
+            .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
+            .chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
+        for o in every {
+            if !seen.contains(&o) && names.contains(&self.group_of(o)) {
+                seen.insert(o);
+                out.push(o);
+            }
+        }
+        out
+    }
+
+    /// `movable_with_mates(group)`: the group and its brush-group mates,
+    /// without the locked ones (a locked object does not move).
+    pub fn movable(&self, group: &[ObjectRef]) -> Vec<ObjectRef> {
+        self.with_mates(group)
+            .into_iter()
             .filter(|o| !self.is_locked(*o))
             .collect()
     }
@@ -1032,10 +1056,12 @@ impl Editor {
             Value::Int(dy * distance),
             Value::Int(dz * distance),
         ];
-        let group = self.movable(&self.selection.clone());
-        if group.is_empty() {
+        // The unlocked selection, then its group mates (unlocked).
+        let unlocked: Vec<ObjectRef> = self.selection.iter().copied().filter(|o| !self.is_locked(*o)).collect();
+        if unlocked.is_empty() {
             return false;
         }
+        let group = self.movable(&unlocked);
         let primary = if group.contains(&selected) {
             selected
         } else {
@@ -1345,7 +1371,7 @@ impl Editor {
 
     /// An object's `brush_group` (`brush_groups.group_of`): a brush keeps it
     /// on itself, an entity in its properties; `''` when ungrouped.
-    fn group_of(&self, o: ObjectRef) -> String {
+    pub fn group_of(&self, o: ObjectRef) -> String {
         let v = match o {
             ObjectRef::Brush(h) => self.world.brushes.record(h).and_then(|r| r.get(GROUP_KEY)),
             ObjectRef::Thing(h) => self.world.things.row(h).and_then(|r| self.world.things.props[r].get(GROUP_KEY)),

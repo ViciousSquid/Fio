@@ -412,3 +412,36 @@ fn console_remove_and_add_are_one_step_each() {
     ed.undo();
     assert_eq!(level(&ed), before);
 }
+
+/// `movable_with_mates`: a drag or a nudge carries the brushes and entities
+/// grouped with what is moved (`brush_group`), not the locked ones, in one
+/// undo step.
+#[test]
+fn a_move_carries_the_group_mates() {
+    let mut ed = editor(
+        r#"{"brushes": [
+            {"id": "a", "pos": [0.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0], "brush_group": "Lift"},
+            {"id": "b", "pos": [100.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0], "brush_group": " Lift "},
+            {"id": "c", "pos": [200.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0], "brush_group": "Lift", "lock": true},
+            {"id": "d", "pos": [300.0, 0.0, 0.0], "size": [64.0, 64.0, 64.0]}],
+            "things": [{"type": "light", "pos": [0, 100, 0], "properties": {"name": "lamp", "brush_group": "Lift"}}]}"#,
+    );
+    let a = ObjectRef::Brush(ed.world.brushes.handle(0));
+    let lamp = ObjectRef::Thing(ed.world.things.handle(0));
+    assert_eq!(ed.with_mates(&[a]).len(), 4, "a, b, c and the lamp");
+    ed.set_selection([a]);
+    let before = level(&ed);
+    ed.drag_begin(ViewKind::Top, a, [0.0, 0.0]);
+    ed.drag_to([64.0, 0.0]);
+    ed.drag_end();
+    let x = |ed: &Editor, r: usize| ed.world.brushes.records[r].get("pos").unwrap().as_array().unwrap()[0].as_f64().unwrap();
+    assert_eq!([x(&ed, 0), x(&ed, 1), x(&ed, 2), x(&ed, 3)], [64.0, 164.0, 200.0, 300.0]);
+    assert_eq!(ed.pos_value(lamp).unwrap()[0].as_f64(), Some(64.0));
+    assert_eq!(ed.history.undo_len(), 1);
+    ed.undo();
+    assert_eq!(level(&ed), before);
+    // A nudge carries them too.
+    ed.set_selection([lamp]);
+    assert!(ed.nudge(ViewKind::Top, Arrow::Right, false));
+    assert!(x(&ed, 0) > 0.0 && x(&ed, 1) > 100.0 && x(&ed, 2) == 200.0 && x(&ed, 3) == 300.0);
+}
