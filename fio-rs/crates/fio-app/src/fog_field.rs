@@ -388,6 +388,67 @@ pub fn phase_hg(cos: f64, g: f64) -> f64 {
     (1.0 - g2) / (1.0 + g2 - 2.0 * g * cos).max(1e-6).powf(1.5)
 }
 
+/// Luminance weights (Rec. 709) for the baked lamps' mean direction.
+const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
+
+/// The lamps' light at one cell of the field, baked when a light changes
+/// rather than summed lamp by lamp at every step of every ray (the shader's
+/// `fog_bake`): the light the lamps bring, and the luminance-weighted mean
+/// of the directions to them. That mean is a unit vector where one lamp
+/// lights the cell, and shorter where lamps on different sides share it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BakedLamps {
+    pub light: [f64; 3],
+    pub mean_dir: [f64; 3],
+}
+
+/// Bake one cell from its lamps: each lamp's light there (fall-off taken)
+/// and the unit direction from the cell to it.
+pub fn bake_lamps(lamps: impl IntoIterator<Item = ([f64; 3], [f64; 3])>) -> BakedLamps {
+    let mut light = [0.0; 3];
+    let mut dir = [0.0; 3];
+    let mut weight = 0.0;
+    for (l, d) in lamps {
+        let lum = l[0] * LUMA[0] + l[1] * LUMA[1] + l[2] * LUMA[2];
+        for k in 0..3 {
+            light[k] += l[k];
+            dir[k] += lum * d[k];
+        }
+        weight += lum;
+    }
+    let mean_dir = dir.map(|v| v / weight.max(1e-6));
+    BakedLamps { light, mean_dir }
+}
+
+/// The light a baked cell scatters towards the eye along the view ray `rd`
+/// (the shader's march): one Henyey-Greenstein lobe about the mean
+/// direction, its `g` scaled by the mean's length, so one lamp gives
+/// exactly the unbaked glow and lamps from opposite sides an even one.
+/// Averaged over all view directions it keeps the lamps' light.
+pub fn baked_scatter(b: &BakedLamps, rd: [f64; 3], g: f64) -> [f64; 3] {
+    let len = (b.mean_dir[0].powi(2) + b.mean_dir[1].powi(2) + b.mean_dir[2].powi(2)).sqrt().min(1.0);
+    let cos = if len > 1e-9 {
+        (rd[0] * b.mean_dir[0] + rd[1] * b.mean_dir[1] + rd[2] * b.mean_dir[2]) / len
+    } else {
+        0.0
+    };
+    let ph = phase_hg(cos.clamp(-1.0, 1.0), g * len);
+    b.light.map(|v| v * ph)
+}
+
+/// The same light summed lamp by lamp, each with its own lobe (the march
+/// before lamps were baked): the reference [`baked_scatter`] approximates.
+pub fn unbaked_scatter(lamps: &[([f64; 3], [f64; 3])], rd: [f64; 3], g: f64) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for (l, d) in lamps {
+        let ph = phase_hg(rd[0] * d[0] + rd[1] * d[1] + rd[2] * d[2], g);
+        for k in 0..3 {
+            out[k] += l[k] * ph;
+        }
+    }
+    out
+}
+
 /// One ray's march, as the shader does it: for each sample, its density
 /// `rho` and the light it scatters towards the eye, over steps of `ds`
 /// world units. Per step `alpha = 1 - exp(-sigma_t * rho * ds)`, composited
@@ -534,6 +595,76 @@ mod tests {
         let n = 20_000;
         let mean = (0..n).map(|i| phase_hg(-1.0 + (i as f64 + 0.5) * 2.0 / n as f64, g)).sum::<f64>() / n as f64;
         assert!((mean - 1.0).abs() < 1e-3, "{mean}");
+    }
+
+    /// Evenly spread unit vectors (a Fibonacci sphere).
+    fn sphere(n: usize) -> Vec<[f64; 3]> {
+        let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+        (0..n)
+            .map(|i| {
+                let y = 1.0 - 2.0 * (i as f64 + 0.5) / n as f64;
+                let r = (1.0 - y * y).sqrt();
+                let a = golden * i as f64;
+                [r * a.cos(), y, r * a.sin()]
+            })
+            .collect()
+    }
+
+    fn unit(v: [f64; 3]) -> [f64; 3] {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        v.map(|c| c / l)
+    }
+
+    #[test]
+    fn one_baked_lamp_glows_exactly_as_the_lamp_itself() {
+        let lamp = ([3.0, 2.0, 0.5], unit([0.3, -0.2, 0.9]));
+        let b = bake_lamps([lamp]);
+        for rd in sphere(200) {
+            let (baked, direct) = (baked_scatter(&b, rd, PHASE_G), unbaked_scatter(&[lamp], rd, PHASE_G));
+            for k in 0..3 {
+                assert!((baked[k] - direct[k]).abs() < 1e-9 * direct[k].max(1.0), "{rd:?}: {baked:?} vs {direct:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lamps_on_opposite_sides_bake_to_an_even_glow() {
+        let lamps = [([1.0; 3], [1.0, 0.0, 0.0]), ([1.0; 3], [-1.0, 0.0, 0.0])];
+        let b = bake_lamps(lamps);
+        for rd in sphere(50) {
+            assert!(baked_scatter(&b, rd, PHASE_G).iter().all(|v| (v - 2.0).abs() < 1e-9));
+        }
+        // No lamps: no light, and no division by zero.
+        assert_eq!(baked_scatter(&bake_lamps([]), [0.0, 0.0, 1.0], PHASE_G), [0.0; 3]);
+    }
+
+    #[test]
+    fn baking_keeps_the_light_and_dims_only_the_glow_of_shared_cells() {
+        // Two lamps a right angle apart, one brighter and warmer.
+        let lamps = [([2.0, 1.5, 1.0], [1.0, 0.0, 0.0]), ([0.6, 0.7, 1.0], [0.0, 0.0, 1.0])];
+        let b = bake_lamps(lamps);
+        let dirs = sphere(40_000);
+        let mean = |f: &dyn Fn([f64; 3]) -> [f64; 3]| {
+            let mut m = [0.0; 3];
+            for &rd in &dirs {
+                let v = f(rd);
+                for k in 0..3 {
+                    m[k] += v[k] / dirs.len() as f64;
+                }
+            }
+            m
+        };
+        // Over every view direction, both give the lamps' whole light.
+        let (baked, direct) = (mean(&|rd| baked_scatter(&b, rd, PHASE_G)), mean(&|rd| unbaked_scatter(&lamps, rd, PHASE_G)));
+        for k in 0..3 {
+            let total = lamps[0].0[k] + lamps[1].0[k];
+            assert!((baked[k] - total).abs() < 5e-3 * total, "baked {baked:?}");
+            assert!((direct[k] - total).abs() < 5e-3 * total, "direct {direct:?}");
+        }
+        // Looking straight into the brighter lamp: a glow, a little less.
+        let into = [1.0, 0.0, 0.0];
+        let (b1, d1) = (baked_scatter(&b, into, PHASE_G)[1], unbaked_scatter(&lamps, into, PHASE_G)[1]);
+        assert!(b1 < d1 && b1 > 0.3 * d1, "{b1} vs {d1}");
     }
 
     #[test]

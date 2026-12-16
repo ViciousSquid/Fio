@@ -19,10 +19,19 @@
 //!   (`colour += T * alpha * light`, `T *= 1 - alpha`), stopping when `T`
 //!   is below 0.01 (`fog_field::march` is the same on the CPU).
 //! * **Light.** The fog colour plus the ambient (the light the medium holds
-//!   everywhere, so thick fog looks like the distance fog), and each point
-//!   light of the sample's light-grid cell: its colour and level with the
-//!   surfaces' `(1 - d / r)^2` fall-off, times a Henyey-Greenstein phase
-//!   (forward scattering: a lamp seen through the fog glows). Classic in
+//!   everywhere, so thick fog looks like the distance fog), and the lamps'
+//!   light, baked (owner's choice, for speed): each cell of the field takes
+//!   the point lights of its light-grid cell, their colour and level with
+//!   the surfaces' `(1 - d / r)^2` fall-off, summed into one 3D texture,
+//!   and the light-weighted mean direction to them into another
+//!   (`fio_app::fog_field::bake_lamps`). The bake is drawn again only when
+//!   a light, the field's box or the renderer changed, never per step or
+//!   per frame. The march then reads two textures a step instead of
+//!   walking the lamps, and scatters the baked light with one
+//!   Henyey-Greenstein lobe about the mean direction, its `g` scaled by the
+//!   mean's length (`fog_field::baked_scatter`): one lamp glows as before
+//!   (forward scattering: a lamp seen through the fog glows), lamps on
+//!   different sides of a cell a little less sharply. Classic in
 //!   display units, its in-scattered light rolled off smoothly above 0.6 so
 //!   a hot halo never clips to a flat disc; Advanced in scene light (the lamps' decoded radiance,
 //!   as `fs_hd`), into the HDR target before tone mapping. Light volumes
@@ -50,6 +59,14 @@ const MARCH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const LIGHT_GAIN: f32 = 1.5;
 const LIGHT_GAIN_HD: f32 = 0.4;
 
+/// The baked lamps' textures (both `NX x NY x NZ`, `LIT_FORMAT`): the
+/// light, and the mean direction with the total luminance in alpha.
+const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// What the baked lamps were drawn from: the scene's light versions, the
+/// field's box (its bits) and the renderer (Advanced bakes scene light).
+type LitKey = ((u64, u64, u64), [u32; 6], bool);
+
 /// The half-resolution target and the bind groups made for one view size
 /// and depth buffer.
 struct Half {
@@ -64,12 +81,21 @@ pub struct VolumetricFog {
     march_hd: wgpu::RenderPipeline,
     composite_classic: wgpu::RenderPipeline,
     composite_hd: wgpu::RenderPipeline,
+    bake_classic: wgpu::RenderPipeline,
+    bake_hd: wgpu::RenderPipeline,
+    bake_bind: wgpu::BindGroup,
     march_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
     ubuf: wgpu::Buffer,
     sampler: wgpu::Sampler,
     /// The density texture, while the field exists.
     volume: Option<wgpu::TextureView>,
+    /// The baked lamps (light, mean direction), made with the density
+    /// texture, and what they were last baked from.
+    lit: Option<[wgpu::TextureView; 2]>,
+    lit_key: Option<LitKey>,
+    /// The scene's light versions, read at sync.
+    lights_seen: (u64, u64, u64),
     /// The field's version uploaded, and its box (low corner, size).
     seen: Option<u64>,
     box_lo: [f32; 3],
@@ -99,7 +125,18 @@ impl VolumetricFog {
                 entry(1, texture(S::Float { filterable: true }, D::D3)),
                 entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 entry(3, texture(S::Depth, D::D2)),
+                entry(4, texture(S::Float { filterable: true }, D::D3)),
+                entry(5, texture(S::Float { filterable: true }, D::D3)),
             ],
+        });
+        let bake_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fog bake"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: uniform(),
+                count: None,
+            }],
         });
         let composite_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fog composite"),
@@ -121,6 +158,28 @@ impl VolumetricFog {
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[Some(MARCH_FORMAT.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // The bake: a full-screen triangle a slice of the field, its slice
+        // the instance, into both baked textures.
+        let bake_module = b.module("fog bake", &format!("{COMMON}{}", bake_wgsl()));
+        let bake_pl = b.layout("fog bake", &[&bake_layout]);
+        let bake = |fs: &str| {
+            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("fog bake"),
+                layout: Some(&bake_pl),
+                vertex: wgpu::VertexState { module: &bake_module, entry_point: Some("fog_bake_vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &bake_module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(LIT_FORMAT.into()), Some(LIT_FORMAT.into())],
                 }),
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -171,19 +230,28 @@ impl VolumetricFog {
                 cache: None,
             })
         };
+        let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("fog"),
+            size: 128,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bake_bind = b.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fog bake"),
+            layout: &bake_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
+        });
         VolumetricFog {
+            bake_classic: bake("fog_bake_fs"),
+            bake_hd: bake("fog_bake_fs_hd"),
+            bake_bind,
             march_classic: march("march_fs"),
             march_hd: march("march_fs_hd"),
             composite_classic: composite(b.scene_format),
             composite_hd: composite(b.hdr_format),
             march_layout,
             composite_layout,
-            ubuf: b.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("fog"),
-                size: 128,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            ubuf,
             sampler: b.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fog density"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -194,6 +262,9 @@ impl VolumetricFog {
                 ..Default::default()
             }),
             volume: None,
+            lit: None,
+            lit_key: None,
+            lights_seen: (0, 0, 0),
             seen: None,
             box_lo: [0.0; 3],
             box_size: [1.0; 3],
@@ -215,6 +286,51 @@ impl VolumetricFog {
                 view_formats: &[],
             })
             .create_view(&Default::default())
+    }
+
+    /// The baked lamps' two textures (made with the density texture).
+    fn lit(device: &wgpu::Device) -> [wgpu::TextureView; 2] {
+        std::array::from_fn(|_| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("fog lamps"),
+                    size: wgpu::Extent3d { width: NX as u32, height: NY as u32, depth_or_array_layers: NZ as u32 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D3,
+                    format: LIT_FORMAT,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        })
+    }
+
+    /// Bake the lamps into the field's cells, one slice a pass (the view's
+    /// groups bound for the lights and their grid, the uniform as written
+    /// for this frame).
+    fn bake(&self, enc: &mut wgpu::CommandEncoder, view: &View<'_>, lit: &[wgpu::TextureView; 2]) {
+        fn attach(v: &wgpu::TextureView, z: u32) -> Option<wgpu::RenderPassColorAttachment<'_>> {
+            Some(wgpu::RenderPassColorAttachment {
+                view: v,
+                depth_slice: Some(z),
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })
+        }
+        for z in 0..NZ as u32 {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fog bake"),
+                color_attachments: &[attach(&lit[0], z), attach(&lit[1], z)],
+                ..Default::default()
+            });
+            pass.set_pipeline(if view.hd { &self.bake_hd } else { &self.bake_classic });
+            for (i, g) in view.groups.iter().enumerate() {
+                pass.set_bind_group(i as u32, *g, &[]);
+            }
+            pass.set_bind_group(3, &self.bake_bind, &[]);
+            pass.draw(0..3, z..z + 1);
+        }
     }
 
     /// The per-view values (`F` in the shaders): the eye and the frustum's
@@ -248,9 +364,12 @@ impl ScenePass for VolumetricFog {
     /// The density, when the field stepped; nothing between steps. With
     /// the toggle off the texture is let go.
     fn sync(&mut self, s: &mut Sync<'_>) {
+        self.lights_seen = (s.scene.lights_version, s.scene.effects.lights_version, s.scene.effects.lamps_version);
         let Some(field): Option<&FogField> = s.scene.volumetric.as_ref() else {
             if self.volume.is_some() {
                 self.volume = None;
+                self.lit = None;
+                self.lit_key = None;
                 self.half = None;
                 self.seen = None;
             }
@@ -261,6 +380,8 @@ impl ScenePass for VolumetricFog {
         }
         if self.volume.is_none() {
             self.volume = Some(Self::volume(s.device));
+            self.lit = Some(Self::lit(s.device));
+            self.lit_key = None;
             self.half = None;
         }
         let tex = self.volume.as_ref().expect("made above").texture();
@@ -293,8 +414,8 @@ impl ScenePass for VolumetricFog {
     /// The half-resolution target and bind groups for this view (made
     /// again only when its size or depth buffer changed), and the view's
     /// uniform.
-    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let (Some(volume), Some((depth, depth_id))) = (self.volume.as_ref(), view.depth) else {
+    fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (Some(volume), Some(lit), Some((depth, depth_id))) = (self.volume.as_ref(), self.lit.as_ref(), view.depth) else {
             return;
         };
         let size = [view.size[0].div_ceil(2).max(1), view.size[1].div_ceil(2).max(1)];
@@ -324,13 +445,31 @@ impl ScenePass for VolumetricFog {
             use wgpu::BindingResource as R;
             let march = bind(
                 &self.march_layout,
-                &[self.ubuf.as_entire_binding(), R::TextureView(volume), R::Sampler(&self.sampler), R::TextureView(depth)],
+                &[
+                    self.ubuf.as_entire_binding(),
+                    R::TextureView(volume),
+                    R::Sampler(&self.sampler),
+                    R::TextureView(depth),
+                    R::TextureView(&lit[0]),
+                    R::TextureView(&lit[1]),
+                ],
             );
             let composite =
                 bind(&self.composite_layout, &[self.ubuf.as_entire_binding(), R::TextureView(&target), R::TextureView(depth)]);
             self.half = Some(Half { key, view: target, march, composite });
         }
         view.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&self.uniform(view, size)));
+        // The lamps, baked again only when a light, the box or the renderer
+        // changed (the uniform written above holds the box).
+        let bits = |v: [f32; 3]| v.map(f32::to_bits);
+        let [a, b, c] = bits(self.box_lo);
+        let [d, e, f] = bits(self.box_size);
+        let key = (self.lights_seen, [a, b, c, d, e, f], view.hd);
+        if self.lit_key != Some(key) {
+            fio_prof::scope!("fog bake");
+            self.bake(enc, view, lit);
+            self.lit_key = Some(key);
+        }
     }
 
     fn resolve(&self, enc: &mut wgpu::CommandEncoder, view: &View<'_>, colour: &wgpu::TextureView) {
@@ -398,6 +537,8 @@ const MARCH: &str = r#"
 @group(3) @binding(1) var density: texture_3d<f32>;
 @group(3) @binding(2) var density_samp: sampler;
 @group(3) @binding(3) var depth_tex: texture_depth_2d;
+@group(3) @binding(4) var lit_light: texture_3d<f32>;
+@group(3) @binding(5) var lit_dir: texture_3d<f32>;
 // Henyey-Greenstein, 1 for an isotropic medium (fog_field::phase_hg).
 fn phase_hg(c: f32, g: f32) -> f32 {
     let g2 = g * g;
@@ -409,34 +550,18 @@ fn phase_hg(c: f32, g: f32) -> f32 {
 fn fog_jitter(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
-// The lamps' light a point of fog scatters along -rd, towards the eye:
-// the point lights of its light-grid cell, with the surfaces' fall-off.
-fn fog_lamps(p: vec3<f32>, rd: vec3<f32>, hd: bool) -> vec3<f32> {
-    var acc = vec3<f32>(0.0);
-    let cell = cell_bits(p);
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
-      while (bits != 0u) {
-        let k = i32(word * 32u + firstTrailingBit(bits));
-        bits = bits & (bits - 1u);
-        let a = lights.l[6 * k];
-        let b = lights.l[6 * k + 1];
-        if (lights.l[6 * k + 3].w > 0.0) { continue; }
-        let to = a.xyz - p;
-        let d2 = dot(to, to);
-        if (d2 >= lights.l[6 * k + 4].w) { continue; }
-        let d = sqrt(d2);
-        var att = 1.0 - d / b.w;
-        att = att * att;
-        let ph = phase_hg(dot(rd, to / max(d, 1e-3)), fv.lo.w);
-        if (hd) {
-            acc += lights.l[6 * k + 5].rgb * pow(max(a.w * att, 0.0), 2.2) * (ph * fv.k.x);
-        } else {
-            acc += b.rgb * (a.w * att * ph * fv.inv.w);
-        }
-      }
-    }
-    return acc;
+// The baked lamps' light a point of fog scatters along -rd, towards the
+// eye (fog_field::baked_scatter): one lobe about the cell's mean direction
+// to its lamps, as sharp as that mean is long.
+fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+    let light = textureSampleLevel(lit_light, density_samp, uvw, 0.0).rgb;
+    if (all(light <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
+    let d = textureSampleLevel(lit_dir, density_samp, uvw, 0.0);
+    let m = d.xyz / max(d.w, 1e-6);
+    let len = min(length(m), 1.0);
+    var c = 0.0;
+    if (len > 1e-6) { c = clamp(dot(rd, m) / len, -1.0, 1.0); }
+    return light * phase_hg(c, fv.lo.w * len);
 }
 fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
     let full = vec2<i32>(fv.px.xy);
@@ -472,10 +597,11 @@ fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
     var colour = vec3<f32>(0.0);
     for (var i = 0u; i < n; i++) {
         let p = fv.eye.xyz + rd * t;
-        let rho = textureSampleLevel(density, density_samp, (p - lo) * fv.inv.xyz, 0.0).r;
+        let uvw = (p - lo) * fv.inv.xyz;
+        let rho = textureSampleLevel(density, density_samp, uvw, 0.0).r;
         if (rho > 0.001) {
             let alpha = 1.0 - exp(-sigma_t * rho * ds);
-            let light = ambient + fog_lamps(p, rd, hd);
+            let light = ambient + fog_lamps(uvw, rd);
             colour += trans * alpha * light;
             trans *= 1.0 - alpha;
             if (trans < 0.01) { break; }
@@ -501,6 +627,68 @@ fn march(pos: vec4<f32>, hd: bool) -> vec4<f32> {
     return march(pos, true);
 }
 "#;
+
+/// The bake (appended to the 3D prelude: `u`, `lights`, `cell_bits`): each
+/// cell of the field its lamps' light and their light-weighted direction
+/// (fog_field::bake_lamps), Classic in display units, Advanced in scene
+/// light, the lamp gain taken.
+fn bake_wgsl() -> String {
+    format!(
+        r#"
+const FOG_N = vec3<f32>({NX}.0, {NY}.0, {NZ}.0);
+@group(3) @binding(0) var<uniform> fv: F;
+struct BakeVo {{ @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) z: u32 }};
+struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
+@vertex fn fog_bake_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BakeVo {{
+    let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return BakeVo(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), ii);
+}}
+fn fog_bake(pos: vec4<f32>, z: u32, hd: bool) -> BakeOut {{
+    // The cell's centre: texel (x, y, z) is sampled at (i + 0.5) / N.
+    let cell = vec3<f32>(floor(pos.xy), f32(z)) + 0.5;
+    let p = fv.lo.xyz + cell / FOG_N / fv.inv.xyz;
+    var light = vec3<f32>(0.0);
+    var dir = vec3<f32>(0.0);
+    var weight = 0.0;
+    let bits = cell_bits(p);
+    for (var word = 0u; word < 4u; word++) {{
+      var b = bits[word];
+      while (b != 0u) {{
+        let k = i32(word * 32u + firstTrailingBit(b));
+        b = b & (b - 1u);
+        let a = lights.l[6 * k];
+        let r = lights.l[6 * k + 1];
+        // Light volumes light surfaces, not the fog.
+        if (lights.l[6 * k + 3].w > 0.0) {{ continue; }}
+        let to = a.xyz - p;
+        let d2 = dot(to, to);
+        if (d2 >= lights.l[6 * k + 4].w) {{ continue; }}
+        let d = sqrt(d2);
+        var att = 1.0 - d / r.w;
+        att = att * att;
+        var l: vec3<f32>;
+        if (hd) {{
+            l = lights.l[6 * k + 5].rgb * pow(max(a.w * att, 0.0), 2.2) * fv.k.x;
+        }} else {{
+            l = r.rgb * (a.w * att * fv.inv.w);
+        }}
+        let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
+        light += l;
+        dir += lum * (to / max(d, 1e-3));
+        weight += lum;
+      }}
+    }}
+    return BakeOut(vec4<f32>(light, 1.0), vec4<f32>(dir, weight));
+}}
+@fragment fn fog_bake_fs(v: BakeVo) -> BakeOut {{
+    return fog_bake(v.pos, v.z, false);
+}}
+@fragment fn fog_bake_fs_hd(v: BakeVo) -> BakeOut {{
+    return fog_bake(v.pos, v.z, true);
+}}
+"#
+    )
+}
 
 /// The upsample: the march's four nearest pixels, weighted by distance and
 /// by depth, blended `colour * T + light` by the pipeline.

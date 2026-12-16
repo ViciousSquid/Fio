@@ -1614,6 +1614,22 @@ leaves the Prop untouched where Python keeps its new id/shape.
   builds), so absolute numbers are inflated: field step 13 ms on one
   thread (was 29 ms); GPU via llvmpipe (a CPU rasteriser), 1280x720,
   _SHOWCASE, median frame: Classic 302 -> 2092 ms, Advanced 516 -> 2614 ms.
+* Lamps baked into the field (owner's choice, 2026-12-16: faster, a little
+  less forward glow). A bake pass draws two `Rgba16Float` 3D textures the
+  field's size, slice by slice: each cell's lamps (light-grid cell, the
+  surfaces' fall-off, the lamp gains) summed, and their luminance-weighted
+  mean direction. It runs again only when the scene's or the Effects' light
+  versions, the field's box or the renderer change. The march reads the two
+  textures a step instead of walking the lamps, with one Henyey-Greenstein
+  lobe about the mean direction, `g` scaled by its length
+  (`fog_field::{bake_lamps, baked_scatter}`; tests: one lamp glows exactly as
+  before, opposite lamps give an even glow, the light over all view
+  directions is kept, a shared cell's peak glow is lower). Fog_Test renders
+  as before in both renderers. Measured on llvmpipe, _SHOWCASE (16 lights),
+  default view, median frame with fog on (off: Classic 63 ms, Advanced
+  101 ms): Classic 209 -> 147 ms (the fog's own cost 146 -> 84 ms, 1.7x),
+  Advanced 242 -> 235 ms (little change: its fog cost is elsewhere than the
+  lamps); Fog_Test (2 lamps): no gain. A real GPU is unmeasured.
 
 ## Brush render table (`fio-sim/src/brush_table.rs`)
 
@@ -1923,6 +1939,24 @@ box brushes, `is_physics` with `physics_collision: aabb`. Note: a
 PlayerStart's `angle` 90 faces -z.
 
 ## Work in flight (handoff, 2026-12-16 ~04:00 UTC)
+
+**All lanes merged into branch `RUST` (owner's request, 2026-12-16).** Order: A, B, C,
+D, R1, H, R3, F, R2, R4, volumetric fog (approved by the owner), G, on top of the
+main branch's 5694b72. Wiring made while merging: C's brush bodies take E's `mesh`
+field as `None` (a clipped brush with Mesh collision still meets bodies as its box:
+its triangles are not built yet); D's plugin events sit with A's player-physics
+switch and B's monster meet; the view's pass breaks for all three mid-frame reads in
+one stage loop (F's `Copies`: opaque depth before the decals, frame before the haze;
+R2's `reads_scene`: frame and depth before the stage that reads them; the fog's
+`reads_depth` / `resolve`: after its stage), in Classic and in R4's own Advanced
+path (`draw_hd`, which also binds H's material maps and writes H's mapped normal
+into the surface data); stage order Opaque, Sky, Decals, Effects, Haze, Blended,
+Sprites, Translucent, Overlay; the depth buffer is always copyable and sampleable;
+lights cull by H's mapped normal and R3's shadow bias goes by the face normal.
+Workspace tests on `RUST` before the fog bake: 124 binaries, 1290 passed, 0 failed.
+Smoke renders (Glass_Test, Office_1970s, Fog_Test; Classic and Advanced): no
+validation errors. Still open from the lanes: unify the three mid-frame copy kinds
+into one copy; `gravity_test` in soma_step's KNOWN (not rechecked).
 
 The owner made the renderers the priority ("Prioritise the renderers"; "dont stop the
 existing work"). Helper lanes run in git worktrees under `.claude/worktrees/`, each on
