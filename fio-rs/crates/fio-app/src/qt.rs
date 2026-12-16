@@ -88,8 +88,18 @@ pub fn apply_style(ctx: &egui::Context) {
         v.window_stroke = Stroke::new(1.0, q.popup_border);
         v.window_corner_radius = egui::CornerRadius::ZERO;
         v.menu_corner_radius = egui::CornerRadius::ZERO;
-        v.window_shadow = egui::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(110) };
-        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 16, spread: 0, color: Color32::from_black_alpha(90) };
+        v.window_shadow = egui::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(110),
+        };
+        v.popup_shadow = egui::Shadow {
+            offset: [0, 6],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(90),
+        };
         v.selection.bg_fill = q.accent;
         v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
         v.hyperlink_color = q.accent_hover;
@@ -100,7 +110,12 @@ pub fn apply_style(ctx: &egui::Context) {
         w.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_white_alpha(14));
         w.noninteractive.fg_stroke = Stroke::new(1.0, q.dim);
         w.noninteractive.corner_radius = r;
-        for (st, fill) in [(&mut w.inactive, q.field), (&mut w.hovered, q.field_hover), (&mut w.active, q.field_down), (&mut w.open, q.field_hover)] {
+        for (st, fill) in [
+            (&mut w.inactive, q.field),
+            (&mut w.hovered, q.field_hover),
+            (&mut w.active, q.field_down),
+            (&mut w.open, q.field_hover),
+        ] {
             st.bg_fill = fill;
             st.weak_bg_fill = fill;
             st.bg_stroke = Stroke::NONE;
@@ -137,7 +152,9 @@ pub fn view_label(painter: &egui::Painter, at: egui::Pos2, text: &str, f: FontId
 
 /// A bar's frame (menu, toolbar, status): on the backdrop, no border.
 pub fn bar_frame() -> egui::Frame {
-    egui::Frame::NONE.fill(PALETTE.backdrop).inner_margin(egui::Margin::symmetric(10, 5))
+    egui::Frame::NONE
+        .fill(PALETTE.backdrop)
+        .inner_margin(egui::Margin::symmetric(10, 5))
 }
 
 /// The bundled editor fonts (`editor/desktop_style.py`: "Fio UI", derived
@@ -175,8 +192,14 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
     }
     // The console's "Fio Mono" (IBM Plex Mono) is egui's monospace.
     if let Some(mono) = read("FioMono-Regular.ttf") {
-        defs.font_data.insert("Fio Mono".into(), std::sync::Arc::new(egui::FontData::from_owned(mono)));
-        defs.families.get_mut(&FontFamily::Monospace).unwrap().insert(0, "Fio Mono".into());
+        defs.font_data.insert(
+            "Fio Mono".into(),
+            std::sync::Arc::new(egui::FontData::from_owned(mono)),
+        );
+        defs.families
+            .get_mut(&FontFamily::Monospace)
+            .unwrap()
+            .insert(0, "Fio Mono".into());
     }
     // The Play HUD's fonts (`_HUD_FONT_FILES`), as families "hud1".."hud4"
     // falling back on the proportional ones for what they lack (the ammo's
@@ -186,11 +209,15 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
         let mut family = Vec::new();
         if let Ok(bytes) = std::fs::read(root.join("assets/fonts").join(file)) {
             let name = format!("HUD {file}");
-            defs.font_data.insert(name.clone(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+            defs.font_data.insert(
+                name.clone(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
             family.push(name);
         }
         family.extend(fallback.iter().cloned());
-        defs.families.insert(FontFamily::Name(format!("hud{style}").into()), family);
+        defs.families
+            .insert(FontFamily::Name(format!("hud{style}").into()), family);
     }
     crate::hud_text::load_units(root);
     ctx.set_fonts(defs);
@@ -266,7 +293,10 @@ pub fn check(ui: &mut Ui, r: Rect, id: Id, on: &mut bool, text: &str) -> Respons
     let q = p();
     let f = font(ui);
     let w = 22.0 + 6.0 + text_width(ui, text, &f);
-    let hit = Rect::from_min_size(pos2(r.min.x, r.center().y - 11.0), vec2(w.min(r.width()), 22.0));
+    let hit = Rect::from_min_size(
+        pos2(r.min.x, r.center().y - 11.0),
+        vec2(w.min(r.width()), 22.0),
+    );
     let resp = ui.interact(hit, id, Sense::click());
     if resp.clicked() {
         *on = !*on;
@@ -290,7 +320,13 @@ pub fn check(ui: &mut Ui, r: Rect, id: Id, on: &mut bool, text: &str) -> Respons
         let pts = [o + vec2(3.0, 8.0), o + vec2(6.0, 11.0), o + vec2(13.0, 4.0)];
         painter.line(pts.to_vec(), Stroke::new(2.0, Color32::WHITE));
     }
-    painter.text(pos2(ind.max.x + 8.0, hit.center().y), Align2::LEFT_CENTER, text, f, q.text);
+    painter.text(
+        pos2(ind.max.x + 8.0, hit.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        f,
+        q.text,
+    );
     resp
 }
 
@@ -307,15 +343,32 @@ fn field_frame(ui: &Ui, r: Rect, focused: bool, hovered: bool) {
 /// 16 px up/down buttons on the right. Typing edits it (clamped when
 /// the field loses focus); the buttons and the mouse wheel step it.
 #[allow(clippy::too_many_arguments)]
-pub fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut i64, min: i64, max: i64, step: i64, suffix: &str) -> Response {
+pub fn spin(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    v: &mut i64,
+    min: i64,
+    max: i64,
+    step: i64,
+    suffix: &str,
+) -> Response {
     let q = p();
     let pad = 10.0;
-    let buttons = Rect::from_min_max(pos2(r.max.x - 21.0, r.min.y + 1.0), pos2(r.max.x - 5.0, r.max.y - 1.0));
+    let buttons = Rect::from_min_max(
+        pos2(r.max.x - 21.0, r.min.y + 1.0),
+        pos2(r.max.x - 5.0, r.max.y - 1.0),
+    );
     let up = Rect::from_min_max(buttons.min, pos2(buttons.max.x, buttons.center().y));
     let down = Rect::from_min_max(pos2(buttons.min.x, buttons.center().y), buttons.max);
-    let text_r = Rect::from_min_max(pos2(r.min.x + pad, r.min.y + 2.0), pos2(buttons.min.x - 2.0, r.max.y - 2.0));
+    let text_r = Rect::from_min_max(
+        pos2(r.min.x + pad, r.min.y + 2.0),
+        pos2(buttons.min.x - 2.0, r.max.y - 2.0),
+    );
     let buf_id = id.with("buf");
-    let mut text: String = ui.data(|d| d.get_temp::<String>(buf_id)).unwrap_or_else(|| format!("{v}{suffix}"));
+    let mut text: String = ui
+        .data(|d| d.get_temp::<String>(buf_id))
+        .unwrap_or_else(|| format!("{v}{suffix}"));
     let te = egui::TextEdit::singleline(&mut text)
         .id(id.with("edit"))
         .frame(egui::Frame::NONE)
@@ -327,7 +380,10 @@ pub fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut i64, min: i64, max: i64, step:
     field_frame(ui, r, focused_before, ui.rect_contains_pointer(r));
     let resp = ui.put(text_r, te);
     if resp.has_focus() {
-        let digits: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '-').collect();
+        let digits: String = text
+            .chars()
+            .filter(|c| c.is_ascii_digit() || *c == '-')
+            .collect();
         if let Ok(n) = digits.parse::<i64>() {
             if (min..=max).contains(&n) {
                 *v = n;
@@ -343,7 +399,11 @@ pub fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut i64, min: i64, max: i64, step:
     let painter = ui.painter();
     for (b, is_up) in [(up, true), (down, false)] {
         let br = ui.interact(b, id.with(is_up), Sense::click());
-        let fill = if br.hovered() { q.sub_button_hover } else { q.sub_button };
+        let fill = if br.hovered() {
+            q.sub_button_hover
+        } else {
+            q.sub_button
+        };
         painter.rect_filled(b, 0.0, fill);
         chevron(ui, b.center(), 10.0, is_up, q.dim);
         if br.clicked() {
@@ -366,28 +426,54 @@ pub fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut i64, min: i64, max: i64, step:
 pub fn combo(ui: &mut Ui, r: Rect, id: Id, current: &mut usize, labels: &[&str]) -> bool {
     let q = p();
     let resp = ui.interact(r, id, Sense::click());
-    field_frame(ui, r, egui::Popup::is_id_open(ui.ctx(), id.with("popup")), resp.hovered());
-    let drop = Rect::from_min_max(pos2(r.max.x - 21.0, r.min.y + 1.0), pos2(r.max.x - 1.0, r.max.y - 1.0));
+    field_frame(
+        ui,
+        r,
+        egui::Popup::is_id_open(ui.ctx(), id.with("popup")),
+        resp.hovered(),
+    );
+    let drop = Rect::from_min_max(
+        pos2(r.max.x - 21.0, r.min.y + 1.0),
+        pos2(r.max.x - 1.0, r.max.y - 1.0),
+    );
     chevron(ui, drop.center() - vec2(4.0, 0.0), 12.0, false, q.dim);
     let shown = labels.get(*current).copied().unwrap_or("");
     let clip = Rect::from_min_max(r.min, pos2(drop.min.x - 2.0, r.max.y));
-    ui.painter().with_clip_rect(clip).text(pos2(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, shown, font(ui), q.text);
+    ui.painter().with_clip_rect(clip).text(
+        pos2(r.min.x + 10.0, r.center().y),
+        Align2::LEFT_CENTER,
+        shown,
+        font(ui),
+        q.text,
+    );
     let mut changed = false;
     egui::Popup::menu(&resp)
         .id(id.with("popup"))
         .width(r.width())
         .gap(4.0)
-        .frame(egui::Frame::NONE.fill(q.popup).stroke(Stroke::new(1.0, q.popup_border)).inner_margin(4.0))
+        .frame(
+            egui::Frame::NONE
+                .fill(q.popup)
+                .stroke(Stroke::new(1.0, q.popup_border))
+                .inner_margin(4.0),
+        )
         .show(|ui| {
             ui.set_min_width(r.width() - 6.0);
             let h = r.height() - 4.0;
             for (i, l) in labels.iter().enumerate() {
                 let (row, rr) = ui.allocate_exact_size(vec2(r.width() - 6.0, h), Sense::click());
-                let sel = rr.hovered() || (i == *current && !ui.rect_contains_pointer(ui.min_rect()));
+                let sel =
+                    rr.hovered() || (i == *current && !ui.rect_contains_pointer(ui.min_rect()));
                 if sel {
                     ui.painter().rect_filled(row, 0.0, q.select);
                 }
-                ui.painter().text(pos2(row.min.x + 8.0, row.center().y), Align2::LEFT_CENTER, *l, font(ui), if sel { Color32::WHITE } else { q.text });
+                ui.painter().text(
+                    pos2(row.min.x + 8.0, row.center().y),
+                    Align2::LEFT_CENTER,
+                    *l,
+                    font(ui),
+                    if sel { Color32::WHITE } else { q.text },
+                );
                 if rr.clicked() {
                     changed = *current != i;
                     *current = i;
@@ -415,9 +501,21 @@ pub fn slider(ui: &mut Ui, r: Rect, id: Id, v: &mut i64) -> Response {
     let painter = ui.painter();
     let groove = Rect::from_min_max(pos2(r.min.x, cy - 2.0), pos2(r.max.x, cy + 2.0));
     painter.rect_filled(groove, 0.0, q.field);
-    painter.rect_filled(Rect::from_min_max(groove.min, pos2(hx, groove.max.y)), 0.0, q.accent);
-    let hw = if resp.hovered() || resp.dragged() { 7.0 } else { 6.0 };
-    painter.rect_filled(Rect::from_center_size(pos2(hx, cy), vec2(hw * 2.0, 14.0)), 0.0, Color32::WHITE);
+    painter.rect_filled(
+        Rect::from_min_max(groove.min, pos2(hx, groove.max.y)),
+        0.0,
+        q.accent,
+    );
+    let hw = if resp.hovered() || resp.dragged() {
+        7.0
+    } else {
+        6.0
+    };
+    painter.rect_filled(
+        Rect::from_center_size(pos2(hx, cy), vec2(hw * 2.0, 14.0)),
+        0.0,
+        Color32::WHITE,
+    );
     resp
 }
 
@@ -437,7 +535,13 @@ pub fn button(ui: &mut Ui, r: Rect, id: Id, text: &str, default: bool) -> Respon
     };
     painter.rect_filled(r, 0.0, fill);
     let f = if default { bold(ui) } else { font(ui) };
-    painter.text(r.center(), Align2::CENTER_CENTER, text, f, if default { Color32::WHITE } else { q.text });
+    painter.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        f,
+        if default { Color32::WHITE } else { q.text },
+    );
     resp
 }
 
@@ -455,7 +559,13 @@ pub fn strong_button(ui: &mut Ui, r: Rect, id: Id, text: &str) -> Response {
     };
     let painter = ui.painter();
     painter.rect_filled(r, 0.0, fill);
-    painter.text(r.center(), Align2::CENTER_CENTER, text, bold(ui), Color32::WHITE);
+    painter.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        bold(ui),
+        Color32::WHITE,
+    );
     resp
 }
 
@@ -470,9 +580,20 @@ pub fn group_frame(ui: &Ui, r: Rect, title: &str, border: Color32) {
     let card = Rect::from_min_max(pos2(r.min.x, r.min.y + 2.0), r.max);
     painter.rect_filled(card, 0.0, q.card);
     if border != q.border {
-        painter.rect_stroke(card, 0.0, Stroke::new(1.0, border.gamma_multiply(0.7)), StrokeKind::Inside);
+        painter.rect_stroke(
+            card,
+            0.0,
+            Stroke::new(1.0, border.gamma_multiply(0.7)),
+            StrokeKind::Inside,
+        );
     }
-    painter.text(pos2(r.min.x + 15.0, r.min.y + th * 0.5 + 6.0), Align2::LEFT_CENTER, title, b, q.text);
+    painter.text(
+        pos2(r.min.x + 15.0, r.min.y + th * 0.5 + 6.0),
+        Align2::LEFT_CENTER,
+        title,
+        b,
+        q.text,
+    );
 }
 
 /// Inner margins of a group box's layout: from its widget rect to its
@@ -518,7 +639,13 @@ const SIDE_TAB_HOVER: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
 
 /// [`tab_bar`] standing on its side down the left edge (Qt's `West` tabs):
 /// each title reads bottom to top. Returns the strip's width.
-pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], current: &mut usize) -> f32 {
+pub fn vertical_tab_bar(
+    ui: &mut Ui,
+    at: egui::Pos2,
+    id: Id,
+    titles: &[&str],
+    current: &mut usize,
+) -> f32 {
     let q = p();
     let f = font(ui);
     let w = (f.size * 1.35 + 10.0).round();
@@ -546,7 +673,10 @@ pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], cu
         let galley = painter.layout_no_wrap(t.to_string(), tf, fg);
         let size = galley.size();
         let origin = pos2(r.center().x - size.y / 2.0, r.center().y + size.x / 2.0);
-        painter.add(egui::epaint::TextShape::new(origin, galley, fg).with_angle(-std::f32::consts::FRAC_PI_2));
+        painter.add(
+            egui::epaint::TextShape::new(origin, galley, fg)
+                .with_angle(-std::f32::consts::FRAC_PI_2),
+        );
         y += h + 6.0;
     }
     w
@@ -554,10 +684,19 @@ pub fn vertical_tab_bar(ui: &mut Ui, at: egui::Pos2, id: Id, titles: &[&str], cu
 
 /// `galley` turned a quarter clockwise (reading top to bottom), centred
 /// on `cx`, starting at `top`: the vertical toolbar's Play label.
-pub fn turned_text(painter: &egui::Painter, cx: f32, top: f32, galley: std::sync::Arc<egui::Galley>, colour: Color32) {
+pub fn turned_text(
+    painter: &egui::Painter,
+    cx: f32,
+    top: f32,
+    galley: std::sync::Arc<egui::Galley>,
+    colour: Color32,
+) {
     // Turned, its anchor is its top-left, at the right of its line.
     let tx = cx + galley.size().y / 2.0;
-    painter.add(egui::epaint::TextShape::new(pos2(tx, top), galley, colour).with_angle(std::f32::consts::FRAC_PI_2));
+    painter.add(
+        egui::epaint::TextShape::new(pos2(tx, top), galley, colour)
+            .with_angle(std::f32::consts::FRAC_PI_2),
+    );
 }
 
 /// The width of a [`vertical_tab_bar`] strip.
@@ -568,15 +707,35 @@ pub fn vertical_strip_width(ui: &Ui) -> f32 {
 /// The height a [`vertical_button`] with `text` takes (a square for no text).
 pub fn vertical_button_height(ui: &Ui, text: &str) -> f32 {
     let w = vertical_strip_width(ui);
-    if text.is_empty() { w } else { (text_width(ui, text, &bold(ui)) + 16.0).max(w) }
+    if text.is_empty() {
+        w
+    } else {
+        (text_width(ui, text, &bold(ui)) + 16.0).max(w)
+    }
 }
 
 /// A button drawn like a [`vertical_tab_bar`] tab: `on` looks chosen, the
 /// text (if any) reads bottom to top. Icons are the caller's, on the
 /// returned rect's centre, in the returned colour.
-pub fn vertical_button(ui: &mut Ui, r: Rect, id: Id, text: &str, on: bool, enabled: bool, tip: &str) -> (egui::Response, Color32) {
+pub fn vertical_button(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    text: &str,
+    on: bool,
+    enabled: bool,
+    tip: &str,
+) -> (egui::Response, Color32) {
     let q = p();
-    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(
+        r,
+        id,
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let (fill, fg) = if on {
         (SIDE_TAB_CHOSEN, Color32::WHITE)
     } else if enabled && resp.hovered() {
@@ -592,7 +751,11 @@ pub fn vertical_button(ui: &mut Ui, r: Rect, id: Id, text: &str, on: bool, enabl
         let top = r.center().y - galley.size().x / 2.0;
         turned_text(painter, r.center().x, top, galley, fg);
     }
-    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+    let resp = if tip.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(tip)
+    };
     (resp, fg)
 }
 
@@ -657,8 +820,13 @@ pub fn menu_strip(ui: &Ui, colour: Color32) {
     let m = ui.spacing().menu_margin;
     let r = ui.min_rect();
     let top = r.min.y - m.topf();
-    let strip = Rect::from_min_max(pos2(r.min.x - m.leftf(), top), pos2(r.max.x + m.rightf(), top + 3.0));
-    ui.ctx().layer_painter(ui.layer_id()).rect_filled(strip, 0.0, colour);
+    let strip = Rect::from_min_max(
+        pos2(r.min.x - m.leftf(), top),
+        pos2(r.max.x + m.rightf(), top + 3.0),
+    );
+    ui.ctx()
+        .layer_painter(ui.layer_id())
+        .rect_filled(strip, 0.0, colour);
 }
 
 /// A dialog's strip along the top of its title bar, at the menu strip's
@@ -668,7 +836,8 @@ pub fn menu_strip(ui: &Ui, colour: Color32) {
 pub fn title_strip(ctx: &egui::Context, shown: &Response, colour: Color32) {
     let r = shown.rect;
     let strip = Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + 3.0));
-    ctx.layer_painter(shown.layer_id).rect_filled(strip, 0.0, colour);
+    ctx.layer_painter(shown.layer_id)
+        .rect_filled(strip, 0.0, colour);
 }
 
 /// `show` for the editor's dialogs: egui's, then the title strip
@@ -677,18 +846,36 @@ pub fn title_strip(ctx: &egui::Context, shown: &Response, colour: Color32) {
 /// `show_child_dialog` for one opened from another dialog (green).
 pub trait ShowDialog: Sized {
     type Shown<R>;
-    fn show_strip<R>(self, ctx: &egui::Context, colour: Color32, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R>;
-    fn show_dialog<R>(self, ctx: &egui::Context, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+    fn show_strip<R>(
+        self,
+        ctx: &egui::Context,
+        colour: Color32,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> Self::Shown<R>;
+    fn show_dialog<R>(
+        self,
+        ctx: &egui::Context,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> Self::Shown<R> {
         self.show_strip(ctx, MENU_STRIP, add_contents)
     }
-    fn show_child_dialog<R>(self, ctx: &egui::Context, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+    fn show_child_dialog<R>(
+        self,
+        ctx: &egui::Context,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> Self::Shown<R> {
         self.show_strip(ctx, SUBMENU_STRIP, add_contents)
     }
 }
 
 impl ShowDialog for egui::Window<'_> {
     type Shown<R> = Option<egui::InnerResponse<Option<R>>>;
-    fn show_strip<R>(self, ctx: &egui::Context, colour: Color32, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+    fn show_strip<R>(
+        self,
+        ctx: &egui::Context,
+        colour: Color32,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> Self::Shown<R> {
         let shown = self.show(ctx, add_contents);
         if let Some(s) = &shown {
             title_strip(ctx, &s.response, colour);
@@ -699,7 +886,12 @@ impl ShowDialog for egui::Window<'_> {
 
 impl ShowDialog for egui::Modal {
     type Shown<R> = egui::ModalResponse<R>;
-    fn show_strip<R>(self, ctx: &egui::Context, colour: Color32, add_contents: impl FnOnce(&mut Ui) -> R) -> Self::Shown<R> {
+    fn show_strip<R>(
+        self,
+        ctx: &egui::Context,
+        colour: Color32,
+        add_contents: impl FnOnce(&mut Ui) -> R,
+    ) -> Self::Shown<R> {
         let shown = self.show(ctx, add_contents);
         title_strip(ctx, &shown.response, colour);
         shown

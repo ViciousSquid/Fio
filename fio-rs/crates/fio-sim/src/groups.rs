@@ -43,8 +43,17 @@ pub const ENTITY_HOME_KEY: &str = "_group_home";
 pub const CARRIED_TRAVEL_KEY: &str = "_carried_travel";
 
 /// The keys `_follower_values` writes, in its order.
-const FOLLOWER_KEYS: [&str; 9] =
-    ["is_mover", "start_on", "move_once", "path_target", "distance", "speed", "rotate", "rot_axis", FOLLOWER_KEY];
+const FOLLOWER_KEYS: [&str; 9] = [
+    "is_mover",
+    "start_on",
+    "move_once",
+    "path_target",
+    "distance",
+    "speed",
+    "rotate",
+    "rot_axis",
+    FOLLOWER_KEY,
+];
 
 fn truthy(m: &Map, k: &str) -> bool {
     m.get(k).is_some_and(Value::truthy)
@@ -52,7 +61,12 @@ fn truthy(m: &Map, k: &str) -> bool {
 
 /// `_group_name(props)`.
 fn group_name(m: &Map) -> String {
-    m.get(GROUP_KEY).filter(|v| v.truthy()).map(py_str).unwrap_or_default().trim().to_string()
+    m.get(GROUP_KEY)
+        .filter(|v| v.truthy())
+        .map(py_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 /// `_is_leader(brush)`.
@@ -64,7 +78,11 @@ fn is_leader(m: &Map) -> bool {
 fn follower_values(leader: &Map) -> [Value; 9] {
     let axis = match leader.get("rot_axis").filter(|v| v.truthy()) {
         Some(Value::Array(a)) => Value::Array(a.clone()),
-        _ => Value::Array(vec![Value::Float(0.0), Value::Float(1.0), Value::Float(0.0)]),
+        _ => Value::Array(vec![
+            Value::Float(0.0),
+            Value::Float(1.0),
+            Value::Float(0.0),
+        ]),
     };
     [
         Value::Bool(true),
@@ -98,8 +116,16 @@ fn brushes_by_group(world: &World) -> Vec<(String, Vec<usize>)> {
 /// `_leader_of(chosen)`: a door first, else the first mover.
 fn leader_of(world: &World, chosen: &[usize]) -> Option<usize> {
     let recs = &world.brushes.records;
-    let leaders: Vec<usize> = chosen.iter().copied().filter(|&r| is_leader(&recs[r])).collect();
-    leaders.iter().copied().find(|&r| truthy(&recs[r], "is_door")).or(leaders.first().copied())
+    let leaders: Vec<usize> = chosen
+        .iter()
+        .copied()
+        .filter(|&r| is_leader(&recs[r]))
+        .collect();
+    leaders
+        .iter()
+        .copied()
+        .find(|&r| truthy(&recs[r], "is_door"))
+        .or(leaders.first().copied())
 }
 
 /// One leader and what it carries (`LogicGroups._links` entry).
@@ -134,7 +160,9 @@ impl Groups {
         let mut leaders_by_name: Vec<(String, usize)> = Vec::new();
         let mut follow: Vec<(usize, usize)> = Vec::new();
         for (name, chosen) in &groups {
-            let Some(leader) = leader_of(world, chosen) else { continue };
+            let Some(leader) = leader_of(world, chosen) else {
+                continue;
+            };
             leaders_by_name.push((name.clone(), leader));
             for &r in chosen {
                 if !is_leader(&world.brushes.records[r]) {
@@ -146,7 +174,12 @@ impl Groups {
             match links.iter().position(|l| l.leader == leader) {
                 Some(i) => i,
                 None => {
-                    links.push(Link { leader, followers: Vec::new(), seen: None, entities: Vec::new() });
+                    links.push(Link {
+                        leader,
+                        followers: Vec::new(),
+                        seen: None,
+                        entities: Vec::new(),
+                    });
                     links.len() - 1
                 }
             }
@@ -162,7 +195,10 @@ impl Groups {
             let home = authored_box(&world.brushes.records[r], solver);
             let lead = authored_box(&world.brushes.records[leader], solver);
             let i = entry(&mut links, lh);
-            links[i].followers.push((fh, [home[0] - lead[0], home[1] - lead[1], home[2] - lead[2]]));
+            links[i].followers.push((
+                fh,
+                [home[0] - lead[0], home[1] - lead[1], home[2] - lead[2]],
+            ));
         }
         // `carried_entities(brushes, things)`.
         let mut carried: Vec<(Handle, usize)> = Vec::new();
@@ -171,11 +207,17 @@ impl Groups {
             for row in 0..t.len() {
                 let props = &t.props[row];
                 let name = group_name(props);
-                let Some(&(_, leader)) = leaders_by_name.iter().find(|(n, _)| *n == name) else { continue };
+                let Some(&(_, leader)) = leaders_by_name.iter().find(|(n, _)| *n == name) else {
+                    continue;
+                };
                 if name.is_empty() || truthy(props, "parent_mover") {
                     continue;
                 }
-                let path = props.get("path_target").filter(|v| v.truthy()).map(py_str).unwrap_or_default();
+                let path = props
+                    .get("path_target")
+                    .filter(|v| v.truthy())
+                    .map(py_str)
+                    .unwrap_or_default();
                 if &*t.kind[row] == "light" && !path.trim().is_empty() {
                     continue;
                 }
@@ -184,13 +226,22 @@ impl Groups {
         }
         let mut leader_of = Vec::new();
         for (th, leader) in carried {
-            let Some(row) = world.things.row(th) else { continue };
+            let Some(row) = world.things.row(th) else {
+                continue;
+            };
             // `props[ENTITY_HOME_KEY]`: written once, kept by a saved game.
-            let home = match world.things.props[row].get(ENTITY_HOME_KEY).and_then(Value::as_vec3) {
+            let home = match world.things.props[row]
+                .get(ENTITY_HOME_KEY)
+                .and_then(Value::as_vec3)
+            {
                 Some(h) => h,
                 None => {
                     let p = world.things.pos[row];
-                    let home = Value::Array(vec![Value::Float(p.x), Value::Float(p.y), Value::Float(p.z)]);
+                    let home = Value::Array(vec![
+                        Value::Float(p.x),
+                        Value::Float(p.y),
+                        Value::Float(p.z),
+                    ]);
                     writes.write_keys(world, ObjectRef::Thing(th), &[ENTITY_HOME_KEY], true, |m| {
                         m.insert(ENTITY_HOME_KEY, home);
                     });
@@ -199,10 +250,17 @@ impl Groups {
             };
             let lead = authored_box(&world.brushes.records[leader], solver);
             let i = entry(&mut links, world.brushes.handle(leader));
-            links[i].entities.push((th, [home[0] - lead[0], home[1] - lead[1], home[2] - lead[2]]));
+            links[i].entities.push((
+                th,
+                [home[0] - lead[0], home[1] - lead[1], home[2] - lead[2]],
+            ));
             leader_of.push((th, world.brushes.handle(leader)));
         }
-        Groups { links, leader_of, models: CarriedModels::default() }
+        Groups {
+            links,
+            leader_of,
+            models: CarriedModels::default(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -222,9 +280,15 @@ impl Groups {
     ) {
         self.models.items.clear();
         for (i, &thing) in scenery.things.iter().enumerate() {
-            let Some(row) = world.things.row(thing) else { continue };
+            let Some(row) = world.things.row(thing) else {
+                continue;
+            };
             let props = &world.things.props[row];
-            let leader = self.leader_of.iter().find(|(t, _)| *t == thing).map(|&(_, l)| l);
+            let leader = self
+                .leader_of
+                .iter()
+                .find(|(t, _)| *t == thing)
+                .map(|&(_, l)| l);
             let basis = turn_basis(props);
             if leader.is_none() && basis.is_none() {
                 continue;
@@ -232,7 +296,11 @@ impl Groups {
             let p = world.things.pos[row];
             let pos = [p.x, p.y, p.z];
             let h = fio_physics::grid::scenery_handle(i);
-            let rec = scenery.records.iter_mut().find(|(k, _)| *k == i).map(|(_, r)| r);
+            let rec = scenery
+                .records
+                .iter_mut()
+                .find(|(k, _)| *k == i)
+                .map(|(_, r)| r);
             let mesh = meshes.iter().position(|m| m.source == h);
             let centre = match (&rec, mesh) {
                 (Some(r), _) => {
@@ -241,7 +309,11 @@ impl Groups {
                 }
                 (None, Some(m)) => {
                     let (lo, hi) = meshes[m].bounds;
-                    [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5]
+                    [
+                        (lo[0] + hi[0]) * 0.5,
+                        (lo[1] + hi[1]) * 0.5,
+                        (lo[2] + hi[2]) * 0.5,
+                    ]
                 }
                 (None, None) => continue,
             };
@@ -256,7 +328,11 @@ impl Groups {
                 rec.insert("is_mover", Value::Bool(true));
                 rec.insert(
                     CARRIED_TRAVEL_KEY,
-                    Value::Array(vec![Value::vec3(low), Value::vec3(high), Value::Bool(basis.is_some())]),
+                    Value::Array(vec![
+                        Value::vec3(low),
+                        Value::vec3(high),
+                        Value::Bool(basis.is_some()),
+                    ]),
                 );
             }
             let axis = props_axis(world, thing);
@@ -288,8 +364,12 @@ impl Groups {
     ) {
         use fio_physics::MoverRuntime;
         for link in &mut self.links {
-            let Some(now) = table.position_of(link.leader) else { continue };
-            let spin = table.runtime(link.leader).filter(|r| r.angle != 0.0 || r.angle.is_nan());
+            let Some(now) = table.position_of(link.leader) else {
+                continue;
+            };
+            let spin = table
+                .runtime(link.leader)
+                .filter(|r| r.angle != 0.0 || r.angle.is_nan());
             let angle = spin.map_or(0.0, |s| s.angle);
             let key = (now, angle);
             if link.seen == Some(key) {
@@ -332,7 +412,10 @@ fn turn_basis(props: &Map) -> Option<Rot3> {
         return None;
     }
     let rotation = props.get("rotation").and_then(Value::as_vec3);
-    Some(fio_physics::collision_file::model_basis(Some(rotation.unwrap_or([0.0; 3])), [1.0; 3]))
+    Some(fio_physics::collision_file::model_basis(
+        Some(rotation.unwrap_or([0.0; 3])),
+        [1.0; 3],
+    ))
 }
 
 /// The Rotate axis index of a thing (`_rotate_axis`), 2 when it has none.
@@ -341,8 +424,17 @@ fn props_axis(_world: &World, _thing: Handle) -> u8 {
 }
 
 /// `_turn_travel(low, high, centre, pivot)`.
-fn turn_travel(low: [f64; 3], high: [f64; 3], centre: [f64; 3], pivot: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let offset = [centre[0] - pivot[0], centre[1] - pivot[1], centre[2] - pivot[2]];
+fn turn_travel(
+    low: [f64; 3],
+    high: [f64; 3],
+    centre: [f64; 3],
+    pivot: [f64; 3],
+) -> ([f64; 3], [f64; 3]) {
+    let offset = [
+        centre[0] - pivot[0],
+        centre[1] - pivot[1],
+        centre[2] - pivot[2],
+    ];
     let radius = (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
     (
         std::array::from_fn(|i| low[i] - radius - offset[i]),
@@ -351,10 +443,18 @@ fn turn_travel(low: [f64; 3], high: [f64; 3], centre: [f64; 3], pivot: [f64; 3])
 }
 
 /// `_carried_travel(thing, pos, leader)`.
-fn carried_travel(props: &Map, pos: [f64; 3], leader: &Map, solver: &dyn Solver) -> ([f64; 3], [f64; 3]) {
+fn carried_travel(
+    props: &Map,
+    pos: [f64; 3],
+    leader: &Map,
+    solver: &dyn Solver,
+) -> ([f64; 3], [f64; 3]) {
     let t = fio_physics::travel::travel_range(leader, solver);
     let lead = authored_box(leader, solver);
-    let home = props.get(ENTITY_HOME_KEY).and_then(Value::as_vec3).unwrap_or(pos);
+    let home = props
+        .get(ENTITY_HOME_KEY)
+        .and_then(Value::as_vec3)
+        .unwrap_or(pos);
     let mut low: [f64; 3] = std::array::from_fn(|i| t.lo[i] - lead[i]);
     let mut high: [f64; 3] = std::array::from_fn(|i| t.hi[i] - lead[i]);
     if t.turns {
@@ -366,7 +466,10 @@ fn carried_travel(props: &Map, pos: [f64; 3], leader: &Map, solver: &dyn Solver)
         }
     }
     let already: [f64; 3] = std::array::from_fn(|i| pos[i] - home[i]);
-    (std::array::from_fn(|i| low[i] - already[i]), std::array::from_fn(|i| high[i] - already[i]))
+    (
+        std::array::from_fn(|i| low[i] - already[i]),
+        std::array::from_fn(|i| high[i] - already[i]),
+    )
 }
 
 /// One carried or turning model's collision proxy.
@@ -418,11 +521,15 @@ impl CarriedModels {
         };
         let mut changed = false;
         for item in &mut self.items {
-            let Some(row) = world.things.row(item.thing) else { continue };
+            let Some(row) = world.things.row(item.thing) else {
+                continue;
+            };
             let p = world.things.pos[row];
             let pos = [p.x, p.y, p.z];
             let (angle, axis_index) = match item.basis {
-                Some(_) => angle_of(item.thing).map(|(a, x)| (if a.is_finite() { a } else { 0.0 }, x)).unwrap_or((0.0, item.axis)),
+                Some(_) => angle_of(item.thing)
+                    .map(|(a, x)| (if a.is_finite() { a } else { 0.0 }, x))
+                    .unwrap_or((0.0, item.axis)),
                 None => (0.0, item.axis),
             };
             let key = (pos, angle);
@@ -443,8 +550,19 @@ impl CarriedModels {
             let (home, built) = (item.home, item.built);
             let (centre, runtime) = match &turn {
                 None => {
-                    let c = [home[0] + pos[0] - built[0], home[1] + pos[1] - built[1], home[2] + pos[2] - built[2]];
-                    (c, Runtime { centre: c, axis: [0.0, 1.0, 0.0], angle: 0.0 })
+                    let c = [
+                        home[0] + pos[0] - built[0],
+                        home[1] + pos[1] - built[1],
+                        home[2] + pos[2] - built[2],
+                    ];
+                    (
+                        c,
+                        Runtime {
+                            centre: c,
+                            axis: [0.0, 1.0, 0.0],
+                            angle: 0.0,
+                        },
+                    )
                 }
                 Some(t) => {
                     let v = [home[0] - built[0], home[1] - built[1], home[2] - built[2]];
@@ -453,7 +571,14 @@ impl CarriedModels {
                         pos[1] + t[1][0] * v[0] + t[1][1] * v[1] + t[1][2] * v[2],
                         pos[2] + t[2][0] * v[0] + t[2][1] * v[1] + t[2][2] * v[2],
                     ];
-                    (c, Runtime { centre: c, axis, angle })
+                    (
+                        c,
+                        Runtime {
+                            centre: c,
+                            axis,
+                            angle,
+                        },
+                    )
                 }
             };
             if ground == Some(item.handle) {
@@ -490,7 +615,9 @@ impl CarriedModels {
                         ([place(c[0]), place(c[1]), place(c[2])], n)
                     })
                     .collect();
-                if let Some(proxy) = fio_physics::MeshProxy::new(item.handle, tris, meshes.cell_size) {
+                if let Some(proxy) =
+                    fio_physics::MeshProxy::new(item.handle, tris, meshes.cell_size)
+                {
                     if let Some(slot) = meshes.proxies.get_mut(*m) {
                         *slot = proxy;
                     }
@@ -504,8 +631,18 @@ impl CarriedModels {
 /// `_carry_rider(player, was_pos, was_turn, pos, turn)`: move a player
 /// standing on a model by how the model's motion moves the point they are
 /// at (`p' = pos + R R_was^T (p - pos_was)`).
-fn carry_rider(player: &mut fio_physics::player::Player, was_pos: [f64; 3], was_turn: Option<&Rot3>, pos: [f64; 3], turn: Option<&Rot3>) {
-    let (px, py, pz) = (f64::from(player.pos.x), f64::from(player.pos.y), f64::from(player.pos.z));
+fn carry_rider(
+    player: &mut fio_physics::player::Player,
+    was_pos: [f64; 3],
+    was_turn: Option<&Rot3>,
+    pos: [f64; 3],
+    turn: Option<&Rot3>,
+) {
+    let (px, py, pz) = (
+        f64::from(player.pos.x),
+        f64::from(player.pos.y),
+        f64::from(player.pos.z),
+    );
     let (mut dx, mut dy, mut dz) = (px - was_pos[0], py - was_pos[1], pz - was_pos[2]);
     if let Some(w) = was_turn {
         (dx, dy, dz) = (

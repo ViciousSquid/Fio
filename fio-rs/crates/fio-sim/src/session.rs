@@ -500,7 +500,10 @@ impl PlaySession {
         s.meshes.extend(std::mem::take(&mut scenery.meshes));
         // `carry_moving_models()`: the proxies of carried or turning models
         // become movers, before the grid files them.
-        s.gameplay.state.groups.carry_models(world, &mut scenery, &s.meshes.proxies, &s.solver);
+        s.gameplay
+            .state
+            .groups
+            .carry_models(world, &mut scenery, &s.meshes.proxies, &s.solver);
         let carried: Vec<(usize, fio_json::Map)> = scenery
             .records
             .iter()
@@ -511,10 +514,15 @@ impl PlaySession {
         s.scenery = scenery.things;
         // `kill_height()` over the collision list, the models' proxies and
         // the curves' meshes included.
-        s.kill_height = s.meshes.proxies.iter().map(|m| m.bounds.0[1] - KILL_MARGIN).fold(
-            crate::session::kill_height(&s.grid, s.start.pos[1]),
-            f64::min,
-        );
+        s.kill_height = s
+            .meshes
+            .proxies
+            .iter()
+            .map(|m| m.bounds.0[1] - KILL_MARGIN)
+            .fold(
+                crate::session::kill_height(&s.grid, s.start.pos[1]),
+                f64::min,
+            );
         s.player.kill_height = s.kill_height;
         s.props = crate::props::PropPhysics::start_with(
             world,
@@ -559,8 +567,14 @@ impl PlaySession {
                 s.share_terrain();
             }
         }
-        s.props.prepare(world, &s.grid, Some(&s.gameplay.state.gravity));
-        s.props.prepare_recover(world, &mut s.write_log, &s.grid, Some(&s.gameplay.state.gravity));
+        s.props
+            .prepare(world, &s.grid, Some(&s.gameplay.state.gravity));
+        s.props.prepare_recover(
+            world,
+            &mut s.write_log,
+            &s.grid,
+            Some(&s.gameplay.state.gravity),
+        );
         world.mode = Mode::Play;
         Some(s)
     }
@@ -576,7 +590,13 @@ impl PlaySession {
         groups.models.follow(
             &mut self.gameplay.state.movers,
             world,
-            |t| rotations.items().iter().find(|r| r.handle == t).map(|r| (r.motion.angle, r.axis)),
+            |t| {
+                rotations
+                    .items()
+                    .iter()
+                    .find(|r| r.handle == t)
+                    .map(|r| (r.motion.angle, r.axis))
+            },
             &mut self.meshes,
             &mut self.player,
         );
@@ -626,7 +646,8 @@ impl PlaySession {
     /// `physics.set_kinematic(prop, value)` from outside the tick (scripts,
     /// tests): through the write log, as the props runtime does it.
     pub fn set_body_kinematic(&mut self, world: &mut World, h: fio_world::Handle, value: bool) {
-        self.props.set_kinematic(world, &mut self.write_log, h, value);
+        self.props
+            .set_kinematic(world, &mut self.write_log, h, value);
     }
 
     /// The sky cycle with the write log its light writes go through (the
@@ -712,18 +733,20 @@ impl PlaySession {
                 meshes: &self.meshes,
                 rows: std::mem::take(&mut self.portal_rows),
             };
-            self.portals.update_bodies(&mut bodies, TICK_DT, &mut transits);
+            self.portals
+                .update_bodies(&mut bodies, TICK_DT, &mut transits);
             self.portal_rows = bodies.rows;
         }
         self.portals.end_update();
         self.portals
             .transit_sounds_since(exit_pushes, &mut self.gameplay.state.sounds);
         for t in &transits {
-            self.plugin_events.emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
-                entity: t.entity,
-                portal_from: t.from,
-                portal_to: t.to,
-            });
+            self.plugin_events
+                .emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
+                    entity: t.entity,
+                    portal_from: t.from,
+                    portal_to: t.to,
+                });
         }
         self.body_transits = transits;
     }
@@ -748,7 +771,8 @@ impl PlaySession {
             self.gui.add_cursor_motion(input.mouse.0, input.mouse.1);
         } else {
             p.angle -= input.mouse.0 * MOUSE_SENSITIVITY;
-            p.pitch = (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+            p.pitch =
+                (p.pitch - input.mouse.1 * MOUSE_SENSITIVITY).clamp(-PITCH_LIMIT, PITCH_LIMIT);
         }
         p.kill_height = self.kill_height;
         p.respawn_point = Some(self.start.pos);
@@ -791,9 +815,14 @@ impl PlaySession {
         } else {
             let p = self.player.pos;
             let at = [p.x as f64, p.y as f64, p.z as f64];
-            let (state, left, entered) = self.gameplay.state.gravity.player_gravity(&self.grid, at, TICK_DT);
+            let (state, left, entered) = self
+                .gameplay
+                .state
+                .gravity
+                .player_gravity(&self.grid, at, TICK_DT);
             if left.is_some() || entered.is_some() {
-                self.gameplay.gravity_player_outputs(parts!(self, world), left, entered);
+                self.gameplay
+                    .gravity_player_outputs(parts!(self, world), left, entered);
             }
             Some(state)
         };
@@ -819,7 +848,9 @@ impl PlaySession {
             bodies: &bodies,
         };
         match state {
-            None => self.player.update_with(TICK_DT, held.to_move(), &scene, &extras),
+            None => self
+                .player
+                .update_with(TICK_DT, held.to_move(), &scene, &extras),
             Some(state) => gravity_frame::step_player_with(
                 &mut self.player,
                 &state,
@@ -851,7 +882,8 @@ impl PlaySession {
         let now = self.clock + TICK_DT;
         // `_tick`: explosions that have played go back to their type (a
         // FIRE burns again), before the play tick (`finish_explosions`).
-        self.explosions.finish_explosions(&mut blast_cx!(self, world, now));
+        self.explosions
+            .finish_explosions(&mut blast_cx!(self, world, now));
         // `_tick_play_mode`, in its order. The head: movers and doors (for
         // platform carrying), then the Rotate animations.
         let _span = fio_prof::Scope::new("movers");
@@ -865,10 +897,17 @@ impl PlaySession {
         // `update_rotations` -> `groups.follow_models()`.
         self.follow_models(world);
         // A rider turns with what turned under them (owner, 2026-12-16).
-        crate::ride_spin::carry(spin, &self.gameplay.state.movers, world, &self.solver, &mut self.player);
+        crate::ride_spin::carry(
+            spin,
+            &self.gameplay.state.movers,
+            world,
+            &self.solver,
+            &mut self.player,
+        );
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
@@ -906,7 +945,9 @@ impl PlaySession {
             self.input.consume_tick();
             self.ticks += 1;
             self.clock += TICK_DT;
-            self.explosions.effects.project(world, &mut self.monsters.combat.rng);
+            self.explosions
+                .effects
+                .project(world, &mut self.monsters.combat.rng);
             return;
         }
         self.grid
@@ -933,7 +974,8 @@ impl PlaySession {
             self.last_use_key && !taken
         };
         self.gameplay.interact(parts!(self, world), use_key);
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
         // `prop_runtime.tick(delta, use_key)`: pickups, respawns, carrying.
         {
             let mut cx = crate::pickups::Cx {
@@ -947,7 +989,8 @@ impl PlaySession {
             };
             self.pickups.tick(&mut cx, TICK_DT, use_key);
         }
-        self.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
+        self.arms
+            .take_switch_sounds(&mut self.gameplay.state.sounds);
         // `physics_world.step(delta, player)`, after the player and props.
         // (Soma reads the flags the journal names in each step itself.)
         self.gameplay.state.things_touched = false;
@@ -958,8 +1001,19 @@ impl PlaySession {
         // Events are recorded only while a plugin is subscribed to one.
         let wanted = self.plugin_events.physics_wanted();
         self.props.soma.events_wanted = wanted;
-        let player = if self.player.physics_enabled { Some(&mut self.player) } else { None };
-        self.props.step(world, &mut self.write_log, &self.grid, field, player, TICK_DT);
+        let player = if self.player.physics_enabled {
+            Some(&mut self.player)
+        } else {
+            None
+        };
+        self.props.step(
+            world,
+            &mut self.write_log,
+            &self.grid,
+            field,
+            player,
+            TICK_DT,
+        );
         drop(_span);
         // `logic_thread`: a heavy body crushed the player.
         if std::mem::take(&mut self.props.soma.player_crushed) {
@@ -984,9 +1038,13 @@ impl PlaySession {
             handles.extend_from_slice(self.monsters.handles());
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
-            self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
-                meet.pass(ai, cx, &handles, physics)
-            });
+            self.monsters.with_ai(
+                parts!(self, world),
+                &mut self.gameplay,
+                &self.grid,
+                now,
+                |ai, cx| meet.pass(ai, cx, &handles, physics),
+            );
             self.props.flush_writes(world, &mut self.write_log);
             self.meet_monsters = handles;
         }
@@ -997,15 +1055,21 @@ impl PlaySession {
         self.props.changed_cell(&mut crossed);
         if !crossed.is_empty() {
             self.pickups.refile(world, &crossed);
-            if self.plugin_events.wants(crate::plugin_events::CROSSED_CELL_EVENT) {
+            if self
+                .plugin_events
+                .wants(crate::plugin_events::CROSSED_CELL_EVENT)
+            {
                 self.plugin_events
-                    .emit(crate::plugin_events::PluginEvent::CrossedCell { entities: crossed.clone() });
+                    .emit(crate::plugin_events::PluginEvent::CrossedCell {
+                        entities: crossed.clone(),
+                    });
             }
             if let Some(streaming) = self.streaming.as_mut() {
                 let at = self.player.pos;
                 let at = [at.x as f64, at.y as f64, at.z as f64];
                 if streaming.refile_things(world, &mut self.write_log, &crossed, at) {
-                    self.grid.sync(world, &self.gameplay.state.movers, &self.solver);
+                    self.grid
+                        .sync(world, &self.gameplay.state.movers, &self.solver);
                 }
             }
         }
@@ -1017,11 +1081,17 @@ impl PlaySession {
             self.props.sync_entity_position(world, h, true);
         }
         drop(_span);
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
         // `_apply_player_damage` of the hurt triggers, on the player's health.
         let at = crate::sounds::player_at(&self.player);
         for damage in std::mem::take(&mut self.gameplay.state.pending_player_damage) {
-            self.monsters.combat.hurt_player(damage as f64, None, at, &mut self.gameplay.state.sounds);
+            self.monsters.combat.hurt_player(
+                damage as f64,
+                None,
+                at,
+                &mut self.gameplay.state.sounds,
+            );
         }
         // The streaming tick (`plugins.tick`: after triggers, before the portals).
         if let Some(streaming) = self.streaming.as_mut() {
@@ -1046,7 +1116,8 @@ impl PlaySession {
         for i in 0..self.last_slots.len() {
             self.arms.select_slot(self.last_slots[i]);
         }
-        self.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
+        self.arms
+            .take_switch_sounds(&mut self.gameplay.state.sounds);
         // Aimed at a screen, the fire button presses it (no shot); a Zoom
         // screen holding the player takes it whatever it is on.
         let mut shot = self.last_shot;
@@ -1097,7 +1168,9 @@ impl PlaySession {
         self.explosions.update(&mut blast_cx!(self, world, now));
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
-        self.explosions.effects.project(world, &mut self.monsters.combat.rng);
+        self.explosions
+            .effects
+            .project(world, &mut self.monsters.combat.rng);
     }
 
     /// `update_water_sounds(delta)`: a splash going into and out of water
@@ -1112,11 +1185,15 @@ impl PlaySession {
         let combat = &mut self.monsters.combat;
         if in_water && !self.was_in_water {
             sounds.push(SoundRequest::Play(Play::new(ENTER_WATER_SOUND, 1.0)));
-            combat.noise.emit(at, "water_enter", WATER_LOUDNESS, self.clock);
+            combat
+                .noise
+                .emit(at, "water_enter", WATER_LOUDNESS, self.clock);
             self.waterwalk_timer = 0.0;
         } else if !in_water && self.was_in_water {
             sounds.push(SoundRequest::Play(Play::new(EXIT_WATER_SOUND, 1.0)));
-            combat.noise.emit(at, "water_exit", WATER_LOUDNESS, self.clock);
+            combat
+                .noise
+                .emit(at, "water_exit", WATER_LOUDNESS, self.clock);
         }
         self.was_in_water = in_water;
         let wading = in_water && !p.swimming && p.on_ground;
@@ -1153,10 +1230,25 @@ impl PlaySession {
         let things = &self.props.things;
         for e in &events {
             self.plugin_events.emit(match *e {
-                E::Rest { row } => P::Rest { entity: things[row] },
-                E::Landed { row, speed } => P::Landed { entity: things[row], speed },
-                E::Toppled { row, axis, sign } => P::Toppled { entity: things[row], axis, sign },
-                E::Contact { row, other, axis, speed, normal } => P::Contact {
+                E::Rest { row } => P::Rest {
+                    entity: things[row],
+                },
+                E::Landed { row, speed } => P::Landed {
+                    entity: things[row],
+                    speed,
+                },
+                E::Toppled { row, axis, sign } => P::Toppled {
+                    entity: things[row],
+                    axis,
+                    sign,
+                },
+                E::Contact {
+                    row,
+                    other,
+                    axis,
+                    speed,
+                    normal,
+                } => P::Contact {
                     entity: things[row],
                     other: other.map(|o| things[o]),
                     axis,
@@ -1174,23 +1266,35 @@ impl PlaySession {
         self.gameplay
             .input(parts!(self, world), target, input, parameter);
         let now = self.clock;
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// [`PlaySession::fire_input`] to exactly the object with UUID
     /// `target_id` (`ent_fire`: the name found it; two objects may share it).
-    pub fn fire_input_to(&mut self, world: &mut World, target: &str, target_id: &str, input: &str, parameter: &str) {
-        self.gameplay.input_to(parts!(self, world), target, target_id, input, parameter);
+    pub fn fire_input_to(
+        &mut self,
+        world: &mut World,
+        target: &str,
+        target_id: &str,
+        input: &str,
+        parameter: &str,
+    ) {
+        self.gameplay
+            .input_to(parts!(self, world), target, target_id, input, parameter);
         let now = self.clock;
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
     /// console's `monster_kill`).
     pub fn fire_thing_output(&mut self, world: &mut World, source: Handle, output: &str) {
-        self.gameplay.fire_thing_output(parts!(self, world), source, output);
+        self.gameplay
+            .fire_thing_output(parts!(self, world), source, output);
         let now = self.clock;
-        self.explosions.run_requests(&mut blast_cx!(self, world, now));
+        self.explosions
+            .run_requests(&mut blast_cx!(self, world, now));
     }
 
     /// `FioTestSession.step`'s tail: after the logic tick and its frame
@@ -1223,8 +1327,11 @@ impl PlaySession {
         // `MonsterAI.update`'s death check: the start this session began
         // at reports the death (`fire_output(start, 'OnPlayerDeath')`).
         if !was_dead && self.monsters.combat.dead {
-            if let Some(start) = (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row)) {
-                self.gameplay.fire_thing_output(parts!(self, world), start, "OnPlayerDeath");
+            if let Some(start) =
+                (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row))
+            {
+                self.gameplay
+                    .fire_thing_output(parts!(self, world), start, "OnPlayerDeath");
             }
         }
         // The fires barrels the monsters' shots set burning catch, and any
@@ -1341,9 +1448,17 @@ impl PlaySession {
         // In a gravity frame the look turns about the frame's up.
         let basis = now.basis.map(|_| {
             let (_, f, u) = gravity_frame::view_basis_looking(&self.player, angle, pitch);
-            [[f.x as f64, f.y as f64, f.z as f64], [u.x as f64, u.y as f64, u.z as f64]]
+            [
+                [f.x as f64, f.y as f64, f.z as f64],
+                [u.x as f64, u.y as f64, u.z as f64],
+            ]
         });
-        Eye { pos, angle, pitch, basis }
+        Eye {
+            pos,
+            angle,
+            pitch,
+            basis,
+        }
     }
 
     /// The window the Zoom pose is fitted to and mouse motion is counted in

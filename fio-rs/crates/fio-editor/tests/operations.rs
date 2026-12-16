@@ -309,7 +309,10 @@ fn hide_and_unhide_all() {
     assert_eq!(ed.world.brushes.flags[0] & brush_flags::HIDDEN, 0);
     assert_eq!(ed.world.things.flags[0] & thing_flags::HIDDEN, 0);
     let shown = level(&ed);
-    assert!(shown.contains(r#""hidden":false"#), "Python writes False, not a removal: {shown}");
+    assert!(
+        shown.contains(r#""hidden":false"#),
+        "Python writes False, not a removal: {shown}"
+    );
     assert_eq!(ed.unhide_all(), 0, "nothing hidden: no step");
     assert_eq!(ed.history.undo_len(), 2);
 }
@@ -324,8 +327,16 @@ fn commands_together_are_one_step() {
     let out = ed.apply(&Command::Together {
         label: "Set intensity".into(),
         commands: vec![
-            Command::SetThingProperty { thing: lamp, key: "intensity".into(), value: Value::Float(2.0) },
-            Command::SetBrushField { brush: wall, key: "locked".into(), value: Value::Bool(true) },
+            Command::SetThingProperty {
+                thing: lamp,
+                key: "intensity".into(),
+                value: Value::Float(2.0),
+            },
+            Command::SetBrushField {
+                brush: wall,
+                key: "locked".into(),
+                value: Value::Bool(true),
+            },
         ],
     });
     assert_eq!(out, Outcome::Changed(Some("Set intensity".into())));
@@ -333,7 +344,10 @@ fn commands_together_are_one_step() {
     ed.undo();
     assert_eq!(level(&ed), before, "one undo puts both back");
     // Nothing changed: no step.
-    let out = ed.apply(&Command::Together { label: "None".into(), commands: vec![] });
+    let out = ed.apply(&Command::Together {
+        label: "None".into(),
+        commands: vec![],
+    });
     assert_eq!(out, Outcome::Changed(None));
 }
 
@@ -361,7 +375,10 @@ fn making_a_start_primary_moves_the_sky_with_it_in_one_step() {
     ed.undo();
     assert_eq!(level(&ed), before, "one undo");
     // Already primary: nothing.
-    assert_eq!(ed.apply(&Command::MakePrimaryStart(a)), Outcome::Changed(None));
+    assert_eq!(
+        ed.apply(&Command::MakePrimaryStart(a)),
+        Outcome::Changed(None)
+    );
 }
 
 // The console's commands (editor/console_commands.py): connect/disconnect,
@@ -375,10 +392,21 @@ fn console_connections_are_one_step_on_a_brush_or_an_entity() {
     let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
     let lamp = ObjectRef::Thing(ed.world.things.handle(0));
     let conn = fio_json::parse(r#"{"output": "OnTrigger", "target": "lamp", "input": "TurnOff", "parameter": "", "delay": 0.0, "fire_once": false}"#).unwrap();
-    let out = ed.apply(&Command::SetConnections { object: wall, label: "Connect".into(), io: vec![conn.clone()] });
+    let out = ed.apply(&Command::SetConnections {
+        object: wall,
+        label: "Connect".into(),
+        io: vec![conn.clone()],
+    });
     assert_eq!(out, fio_editor::Outcome::Changed(Some("Connect".into())));
-    assert_eq!(ed.world.brushes.records[0].get("io_connections"), Some(&Value::Array(vec![conn.clone()])));
-    ed.apply(&Command::SetConnections { object: lamp, label: "Connect".into(), io: vec![conn.clone()] });
+    assert_eq!(
+        ed.world.brushes.records[0].get("io_connections"),
+        Some(&Value::Array(vec![conn.clone()]))
+    );
+    ed.apply(&Command::SetConnections {
+        object: lamp,
+        label: "Connect".into(),
+        io: vec![conn.clone()],
+    });
     assert_eq!(ed.world.things.io[0], vec![conn]);
     assert!(level(&ed).contains("TurnOff"));
     ed.undo();
@@ -393,22 +421,47 @@ fn console_remove_and_add_are_one_step_each() {
     let before = level(&ed);
     let wall = ObjectRef::Brush(ed.world.brushes.handle(0));
     let lamp = ObjectRef::Thing(ed.world.things.handle(0));
-    assert_eq!(ed.apply(&Command::RemoveObjects { label: "Delete".into(), objects: vec![wall, lamp] }), Outcome::Count(2));
+    assert_eq!(
+        ed.apply(&Command::RemoveObjects {
+            label: "Delete".into(),
+            objects: vec![wall, lamp]
+        }),
+        Outcome::Count(2)
+    );
     assert_eq!((ed.world.brushes.len(), ed.world.things.len()), (0, 0));
     ed.undo();
     assert_eq!(level(&ed), before);
     let mut props = fio_json::Map::new();
     props.insert("name", Value::Str("Light_1".into()));
-    let light = NewEntity { class: "Light".into(), pos: fio_json::parse("[0, 100, 0]").unwrap(), ctor: None, props };
-    let Outcome::Made(made) = ed.apply(&Command::AddEntities { label: "Spawn".into(), entities: vec![light.clone(), light], select: true }) else {
+    let light = NewEntity {
+        class: "Light".into(),
+        pos: fio_json::parse("[0, 100, 0]").unwrap(),
+        ctor: None,
+        props,
+    };
+    let Outcome::Made(made) = ed.apply(&Command::AddEntities {
+        label: "Spawn".into(),
+        entities: vec![light.clone(), light],
+        select: true,
+    }) else {
         panic!("spawn failed")
     };
     assert_eq!(made.len(), 2);
     assert_eq!(ed.selection, made);
     assert_eq!(ed.world.things.len(), 3);
-    assert_eq!(ed.world.things.props[1].get("name"), Some(&Value::Str("Light_1".into())));
-    assert!(level(&ed).contains(r#""pos":[0,100,0]"#), "Python's int position is kept: {}", level(&ed));
-    assert_ne!(ed.world.things.ids[1], ed.world.things.ids[2], "each gets its own UUID");
+    assert_eq!(
+        ed.world.things.props[1].get("name"),
+        Some(&Value::Str("Light_1".into()))
+    );
+    assert!(
+        level(&ed).contains(r#""pos":[0,100,0]"#),
+        "Python's int position is kept: {}",
+        level(&ed)
+    );
+    assert_ne!(
+        ed.world.things.ids[1], ed.world.things.ids[2],
+        "each gets its own UUID"
+    );
     ed.undo();
     assert_eq!(level(&ed), before);
 }
@@ -434,8 +487,19 @@ fn a_move_carries_the_group_mates() {
     ed.drag_begin(ViewKind::Top, a, [0.0, 0.0]);
     ed.drag_to([64.0, 0.0]);
     ed.drag_end();
-    let x = |ed: &Editor, r: usize| ed.world.brushes.records[r].get("pos").unwrap().as_array().unwrap()[0].as_f64().unwrap();
-    assert_eq!([x(&ed, 0), x(&ed, 1), x(&ed, 2), x(&ed, 3)], [64.0, 164.0, 200.0, 300.0]);
+    let x = |ed: &Editor, r: usize| {
+        ed.world.brushes.records[r]
+            .get("pos")
+            .unwrap()
+            .as_array()
+            .unwrap()[0]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(
+        [x(&ed, 0), x(&ed, 1), x(&ed, 2), x(&ed, 3)],
+        [64.0, 164.0, 200.0, 300.0]
+    );
     assert_eq!(ed.pos_value(lamp).unwrap()[0].as_f64(), Some(64.0));
     assert_eq!(ed.history.undo_len(), 1);
     ed.undo();

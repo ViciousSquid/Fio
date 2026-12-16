@@ -404,7 +404,10 @@ pub struct MoverTable {
 
 impl MoverRuntime for MoverTable {
     fn runtime(&self, brush: Handle) -> Option<Runtime> {
-        self.runtime.get(&brush).or_else(|| self.carried.get(&brush)).copied()
+        self.runtime
+            .get(&brush)
+            .or_else(|| self.carried.get(&brush))
+            .copied()
     }
     fn generation(&self) -> u64 {
         self.generation

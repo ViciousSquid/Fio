@@ -25,14 +25,24 @@ pub const PALETTE: [[u8; 3]; 12] = [
 ];
 
 fn name_in(v: Option<&Value>) -> String {
-    v.filter(|v| v.truthy()).map(fio_logic::pystr::py_str).unwrap_or_default().trim().to_string()
+    v.filter(|v| v.truthy())
+        .map(fio_logic::pystr::py_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 /// `group_of(obj)`: the group `o` is in, or `""`.
 pub fn group_of(w: &World, o: ObjectRef) -> String {
     match o {
-        ObjectRef::Brush(h) => w.brushes.row(h).map(|r| name_in(w.brushes.records[r].get(GROUP_KEY))),
-        ObjectRef::Thing(h) => w.things.row(h).map(|r| name_in(w.things.props[r].get(GROUP_KEY))),
+        ObjectRef::Brush(h) => w
+            .brushes
+            .row(h)
+            .map(|r| name_in(w.brushes.records[r].get(GROUP_KEY))),
+        ObjectRef::Thing(h) => w
+            .things
+            .row(h)
+            .map(|r| name_in(w.things.props[r].get(GROUP_KEY))),
     }
     .unwrap_or_default()
 }
@@ -42,8 +52,18 @@ pub fn group_of(w: &World, o: ObjectRef) -> String {
 pub fn groups(w: &World) -> Vec<(String, Vec<ObjectRef>)> {
     let mut out: Vec<(String, Vec<ObjectRef>)> = Vec::new();
     let every = (0..w.brushes.len())
-        .map(|r| (ObjectRef::Brush(w.brushes.handle(r)), w.brushes.records[r].get(GROUP_KEY)))
-        .chain((0..w.things.len()).map(|r| (ObjectRef::Thing(w.things.handle(r)), w.things.props[r].get(GROUP_KEY))));
+        .map(|r| {
+            (
+                ObjectRef::Brush(w.brushes.handle(r)),
+                w.brushes.records[r].get(GROUP_KEY),
+            )
+        })
+        .chain((0..w.things.len()).map(|r| {
+            (
+                ObjectRef::Thing(w.things.handle(r)),
+                w.things.props[r].get(GROUP_KEY),
+            )
+        }));
     for (o, v) in every {
         let name = name_in(v);
         if name.is_empty() {
@@ -85,11 +105,22 @@ pub fn set_group(w: &World, objects: &[ObjectRef], name: &str, label: &str) -> O
             m.insert(GROUP_KEY, Value::from(name));
         }
         commands.push(match o {
-            ObjectRef::Brush(_) => Command::SetBrushRecord { brush: w.brushes.handle(row), label: label.into(), record: m },
-            ObjectRef::Thing(_) => Command::SetThingProps { thing: w.things.handle(row), label: label.into(), props: m },
+            ObjectRef::Brush(_) => Command::SetBrushRecord {
+                brush: w.brushes.handle(row),
+                label: label.into(),
+                record: m,
+            },
+            ObjectRef::Thing(_) => Command::SetThingProps {
+                thing: w.things.handle(row),
+                label: label.into(),
+                props: m,
+            },
         });
     }
-    (!commands.is_empty()).then(|| Command::Together { label: label.into(), commands })
+    (!commands.is_empty()).then(|| Command::Together {
+        label: label.into(),
+        commands,
+    })
 }
 
 /// `rename(old, new)`: a name already in use merges the two groups; a blank
@@ -112,17 +143,21 @@ pub fn members(w: &World, name: &str) -> Vec<ObjectRef> {
     if name.is_empty() {
         return Vec::new();
     }
-    groups(w).into_iter().find(|(n, _)| n == name).map(|(_, m)| m).unwrap_or_default()
+    groups(w)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, m)| m)
+        .unwrap_or_default()
 }
 
 /// `is_mover(brush)`: a brush that moves by itself in Play (a mover or a
 /// door); an entity never is.
 pub fn is_mover(w: &World, o: ObjectRef) -> bool {
     match o {
-        ObjectRef::Brush(h) => w
-            .brushes
-            .record(h)
-            .is_some_and(|r| r.get("is_mover").is_some_and(Value::truthy) || r.get("is_door").is_some_and(Value::truthy)),
+        ObjectRef::Brush(h) => w.brushes.record(h).is_some_and(|r| {
+            r.get("is_mover").is_some_and(Value::truthy)
+                || r.get("is_door").is_some_and(Value::truthy)
+        }),
         ObjectRef::Thing(_) => false,
     }
 }
@@ -175,9 +210,25 @@ pub struct GroupDialog {
 impl GroupDialog {
     /// `BrushGroupDialog(parent, all_brushes, chosen, display_name)`.
     pub fn new(w: &World, chosen: Vec<ObjectRef>) -> GroupDialog {
-        let editing = chosen.iter().map(|&o| group_of(w, o)).find(|n| !n.is_empty()).unwrap_or_default();
-        let name = if editing.is_empty() { unique_name(w) } else { editing.clone() };
-        let mut d = GroupDialog { chosen, editing, name, listed: Vec::new(), ticked: Vec::new(), listed_for: None, refused: false };
+        let editing = chosen
+            .iter()
+            .map(|&o| group_of(w, o))
+            .find(|n| !n.is_empty())
+            .unwrap_or_default();
+        let name = if editing.is_empty() {
+            unique_name(w)
+        } else {
+            editing.clone()
+        };
+        let mut d = GroupDialog {
+            chosen,
+            editing,
+            name,
+            listed: Vec::new(),
+            ticked: Vec::new(),
+            listed_for: None,
+            refused: false,
+        };
         d.refresh(w);
         d
     }
@@ -191,13 +242,20 @@ impl GroupDialog {
     /// group has.
     pub fn renaming(&self, w: &World) -> bool {
         let name = self.name();
-        !self.editing.is_empty() && !name.is_empty() && name != self.editing && !groups(w).iter().any(|(n, _)| n == name)
+        !self.editing.is_empty()
+            && !name.is_empty()
+            && name != self.editing
+            && !groups(w).iter().any(|(n, _)| n == name)
     }
 
     /// `_candidates()`: the named group's members (the edited group's while
     /// it is being renamed), then the chosen objects not among them.
     fn candidates(&self, w: &World) -> Vec<ObjectRef> {
-        let source = if self.renaming(w) { self.editing.clone() } else { self.name().to_string() };
+        let source = if self.renaming(w) {
+            self.editing.clone()
+        } else {
+            self.name().to_string()
+        };
         let mut listed = members(w, &source);
         for &o in &self.chosen {
             if !listed.contains(&o) {
@@ -222,7 +280,10 @@ impl GroupDialog {
     /// The hint under the name box, and whether it is the refusal (red).
     pub fn hint(&self, w: &World) -> (String, bool) {
         if self.refused {
-            return (format!("{MAX_MOVERS_MESSAGE}: untick one of the movers."), true);
+            return (
+                format!("{MAX_MOVERS_MESSAGE}: untick one of the movers."),
+                true,
+            );
         }
         let name = self.name();
         let text = if name.is_empty() {
@@ -232,7 +293,8 @@ impl GroupDialog {
         } else if groups(w).iter().any(|(n, _)| n == name) && name != self.editing {
             format!("Adds the selected objects to group '{name}'.")
         } else if name == self.editing {
-            "Grouped objects always move together in the editor; grouped brushes in Play too.".to_string()
+            "Grouped objects always move together in the editor; grouped brushes in Play too."
+                .to_string()
         } else {
             format!("Makes a new group '{name}'.")
         };
@@ -241,10 +303,20 @@ impl GroupDialog {
 
     /// `kept()` / `dropped()`: the ticked rows, the unticked ones.
     pub fn kept(&self) -> Vec<ObjectRef> {
-        self.listed.iter().zip(&self.ticked).filter(|(_, t)| **t).map(|(o, _)| *o).collect()
+        self.listed
+            .iter()
+            .zip(&self.ticked)
+            .filter(|(_, t)| **t)
+            .map(|(o, _)| *o)
+            .collect()
     }
     pub fn dropped(&self) -> Vec<ObjectRef> {
-        self.listed.iter().zip(&self.ticked).filter(|(_, t)| !**t).map(|(o, _)| *o).collect()
+        self.listed
+            .iter()
+            .zip(&self.ticked)
+            .filter(|(_, t)| !**t)
+            .map(|(o, _)| *o)
+            .collect()
     }
 
     /// `allowed()`: a group holds at most one mover.
@@ -260,11 +332,17 @@ impl GroupDialog {
         if name.is_empty() || !self.allowed(w) {
             return None;
         }
-        let commands: Vec<Command> = [set_group(w, &self.dropped(), "", "Group"), set_group(w, &self.kept(), name, "Group")]
-            .into_iter()
-            .flatten()
-            .collect();
-        (!commands.is_empty()).then(|| Command::Together { label: "Group".into(), commands })
+        let commands: Vec<Command> = [
+            set_group(w, &self.dropped(), "", "Group"),
+            set_group(w, &self.kept(), name, "Group"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!commands.is_empty()).then(|| Command::Together {
+            label: "Group".into(),
+            commands,
+        })
     }
 
     /// `apply()` after Ungroup: the edited group dissolved (its members
@@ -286,17 +364,34 @@ mod tests {
             {"id":"b2","pos":[0,0,0],"size":[64,64,64],"brush_group":" Door "}],
           "things":[{"type":"Light","pos":[0,0,0],"properties":{"id":"t0","brush_group":"Lift"}}]}"#;
         let doc = fio_json::parse(text).unwrap();
-        let mut ed = fio_editor::Editor::load_doc(&doc, fio_editor::default_registry(None), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
+        let mut ed = fio_editor::Editor::load_doc(
+            &doc,
+            fio_editor::default_registry(None),
+            fio_entities::EntityContext::deterministic(),
+            || "2026-01-01T00:00:00".into(),
+        )
+        .unwrap();
         let w = &ed.world;
         let g = groups(w);
-        assert_eq!(g.iter().map(|(n, m)| (n.as_str(), m.len())).collect::<Vec<_>>(), [("Lift", 2), ("Door", 1)]);
+        assert_eq!(
+            g.iter()
+                .map(|(n, m)| (n.as_str(), m.len()))
+                .collect::<Vec<_>>(),
+            [("Lift", 2), ("Door", 1)]
+        );
         assert_eq!(group_of(w, g[0].1[1]), "Lift");
 
         // Renaming onto a name in use merges.
         let c = rename(w, "Door", "Lift").unwrap();
         assert!(rename(w, "Door", "  ").is_none() && rename(w, "Door", "Door").is_none());
         ed.apply(&c);
-        assert_eq!(groups(&ed.world).iter().map(|(n, m)| (n.clone(), m.len())).collect::<Vec<_>>(), [("Lift".to_string(), 3)]);
+        assert_eq!(
+            groups(&ed.world)
+                .iter()
+                .map(|(n, m)| (n.clone(), m.len()))
+                .collect::<Vec<_>>(),
+            [("Lift".to_string(), 3)]
+        );
 
         // Ungroup: the key goes, in one undo step.
         let members = groups(&ed.world)[0].1.clone();
@@ -317,7 +412,13 @@ mod tests {
             {"id":"step","pos":[0,0,0],"size":[64,64,64]}],
           "things":[]}"#;
         let doc = fio_json::parse(text).unwrap();
-        let mut ed = fio_editor::Editor::load_doc(&doc, fio_editor::default_registry(None), fio_entities::EntityContext::deterministic(), || "2026-01-01T00:00:00".into()).unwrap();
+        let mut ed = fio_editor::Editor::load_doc(
+            &doc,
+            fio_editor::default_registry(None),
+            fio_entities::EntityContext::deterministic(),
+            || "2026-01-01T00:00:00".into(),
+        )
+        .unwrap();
         let b = |ed: &fio_editor::Editor, r: usize| ObjectRef::Brush(ed.world.brushes.handle(r));
 
         // A new group for an ungrouped object.
@@ -328,7 +429,10 @@ mod tests {
         d.name = "Lift".into();
         d.refresh(&ed.world);
         assert_eq!(d.listed, vec![b(&ed, 0), b(&ed, 1), b(&ed, 3)]);
-        assert_eq!(d.hint(&ed.world).0, "Adds the selected objects to group 'Lift'.");
+        assert_eq!(
+            d.hint(&ed.world).0,
+            "Adds the selected objects to group 'Lift'."
+        );
         d.ticked[1] = false; // the rail leaves
         let c = d.apply(&ed.world).unwrap();
         ed.apply(&c);
@@ -350,7 +454,13 @@ mod tests {
         assert_eq!(d.hint(&ed.world).0, "Renames group 'Lift' to 'Car'.");
         let c = d.apply(&ed.world).unwrap();
         ed.apply(&c);
-        assert_eq!(groups(&ed.world).iter().map(|(n, m)| (n.as_str(), m.len())).collect::<Vec<_>>(), [("Car", 2)]);
+        assert_eq!(
+            groups(&ed.world)
+                .iter()
+                .map(|(n, m)| (n.as_str(), m.len()))
+                .collect::<Vec<_>>(),
+            [("Car", 2)]
+        );
         let d = GroupDialog::new(&ed.world, vec![b(&ed, 0)]);
         ed.apply(&d.ungroup(&ed.world).unwrap());
         assert!(groups(&ed.world).is_empty());

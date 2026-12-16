@@ -47,7 +47,11 @@ pub enum Shape {
 impl Shape {
     /// `str(props.get('collision_shape', 'aabb')).lower()`.
     pub fn of(props: &Map) -> Shape {
-        let s = props.get("collision_shape").map(fio_logic::pystr::py_str).unwrap_or_default().to_lowercase();
+        let s = props
+            .get("collision_shape")
+            .map(fio_logic::pystr::py_str)
+            .unwrap_or_default()
+            .to_lowercase();
         match s.as_str() {
             "mesh" => Shape::Mesh,
             "simple" => Shape::Simple,
@@ -82,7 +86,10 @@ impl ModelCollision {
             return found.clone();
         }
         let full = Self::resolved(assets, &path);
-        let found = assets.bytes(&full).and_then(|b| model_mesh::model_mesh(&path, &b)).map(Arc::new);
+        let found = assets
+            .bytes(&full)
+            .and_then(|b| model_mesh::model_mesh(&path, &b))
+            .map(Arc::new);
         self.meshes.insert(path, found.clone());
         found
     }
@@ -91,7 +98,11 @@ impl ModelCollision {
     pub fn simple(&mut self, assets: &mut Assets, model_path: &str) -> SimpleCollision {
         let path = model_file_path(model_path);
         if path.is_empty() {
-            return SimpleCollision { mesh: None, source: model_mesh::SimpleSource::None, candidate: None };
+            return SimpleCollision {
+                mesh: None,
+                source: model_mesh::SimpleSource::None,
+                candidate: None,
+            };
         }
         if let Some(found) = self.simple.get(&path) {
             return found.clone();
@@ -105,7 +116,11 @@ impl ModelCollision {
             }
             None => None,
         };
-        let model = if pieces.is_some() { None } else { self.model(assets, &path) };
+        let model = if pieces.is_some() {
+            None
+        } else {
+            self.model(assets, &path)
+        };
         let mut found = model_mesh::simple_collision(pieces.as_deref(), model.as_deref());
         if found.source == model_mesh::SimpleSource::None && pieces.is_some() {
             // Pieces that make no mesh: the model's own, simplified.
@@ -149,7 +164,10 @@ impl ModelCollision {
             })
             .collect();
         let read = fio_par::map_owned(jobs, 2, |(p, raw)| {
-            let found = raw.and_then(|r| r.finish()).and_then(|b| model_mesh::model_mesh(&p, &b)).map(Arc::new);
+            let found = raw
+                .and_then(|r| r.finish())
+                .and_then(|b| model_mesh::model_mesh(&p, &b))
+                .map(Arc::new);
             (p, found)
         });
         self.meshes.extend(read);
@@ -181,7 +199,14 @@ impl ModelCollision {
     /// model's triangles -- or, for `Simple`, its simplified mesh when it
     /// has a usable one -- where the Prop is. `None` when there are none
     /// (the Prop then collides as its box).
-    pub fn placed(&mut self, assets: &mut Assets, model_path: &str, shape: Shape, pos: [f64; 3], props: &Map) -> Option<PlacedMesh> {
+    pub fn placed(
+        &mut self,
+        assets: &mut Assets,
+        model_path: &str,
+        shape: Shape,
+        pos: [f64; 3],
+        props: &Map,
+    ) -> Option<PlacedMesh> {
         if shape == Shape::Aabb || model_file_path(model_path).is_empty() {
             return None;
         }
@@ -240,7 +265,11 @@ pub fn model_world_box(
 
 fn floats3(v: &Value) -> Option<[f64; 3]> {
     let a = v.as_array().filter(|a| a.len() >= 3)?;
-    Some([py_float_of(&a[0])?, py_float_of(&a[1])?, py_float_of(&a[2])?])
+    Some([
+        py_float_of(&a[0])?,
+        py_float_of(&a[1])?,
+        py_float_of(&a[2])?,
+    ])
 }
 
 /// `_float(rotation[i])` of `model_basis`: unturned when unreadable.
@@ -255,7 +284,14 @@ fn proxy_record(pos: [f64; 3], size: Vec<Value>, mode: &str) -> Map {
     let f = |v: [f64; 3]| Value::Array(v.iter().map(|x| Value::Float(*x)).collect());
     m.insert("pos", f(pos));
     m.insert("size", Value::Array(size));
-    for k in ["hidden", "is_trigger", "is_mover", "is_door", "is_water", "is_fog"] {
+    for k in [
+        "hidden",
+        "is_trigger",
+        "is_mover",
+        "is_door",
+        "is_water",
+        "is_fog",
+    ] {
         m.insert(k, Value::Bool(false));
     }
     m.insert("_model_collision", Value::Bool(true));
@@ -329,7 +365,15 @@ pub fn scenery(
             continue;
         }
         let shape = Shape::of(props);
-        if shape == Shape::Simple && edited.contains(&props.get("id").filter(|v| v.truthy()).map(py_str).unwrap_or_default()) {
+        if shape == Shape::Simple
+            && edited.contains(
+                &props
+                    .get("id")
+                    .filter(|v| v.truthy())
+                    .map(py_str)
+                    .unwrap_or_default(),
+            )
+        {
             continue;
         }
         let size = props
@@ -338,21 +382,34 @@ pub fn scenery(
             .filter(|a| a.len() == 3 && a.iter().any(|v| py_float_of(v).is_some_and(|f| f != 0.0)))
             .cloned();
         if size.is_none() {
-            let mode = props.get("render_mode").map(py_str).unwrap_or_else(|| "model".into());
+            let mode = props
+                .get("render_mode")
+                .map(py_str)
+                .unwrap_or_else(|| "model".into());
             if mode.to_lowercase() == "billboard" {
                 continue;
             }
         }
         let model_path = model_file_path(&py_str(props.get("model_path").unwrap()));
-        wants.push(Want { row: r, pos, scale, shape, model_path, size });
+        wants.push(Want {
+            row: r,
+            pos,
+            scale,
+            shape,
+            model_path,
+            size,
+        });
     }
     bounds.collect();
     for w in &wants {
         bounds.get(assets, &w.model_path);
     }
     bounds.read_asked(assets);
-    let meshes: Vec<(String, Shape)> =
-        wants.iter().filter(|w| w.size.is_none()).map(|w| (w.model_path.clone(), w.shape)).collect();
+    let meshes: Vec<(String, Shape)> = wants
+        .iter()
+        .filter(|w| w.size.is_none())
+        .map(|w| (w.model_path.clone(), w.shape))
+        .collect();
     collision.prefetch(assets, &meshes);
 
     let mut out = Scenery::default();
@@ -362,7 +419,13 @@ pub fn scenery(
         let h = scenery_handle(i);
         let mut boxed = |centre: [f64; 3], size: Vec<Value>| {
             let rec = proxy_record(centre, size, "aabb");
-            let c = collider_from_record(h, &rec, solver, None, fio_geometry::kinds::passes_mask(&rec));
+            let c = collider_from_record(
+                h,
+                &rec,
+                solver,
+                None,
+                fio_geometry::kinds::passes_mask(&rec),
+            );
             out.records.push((i, rec));
             c
         };
@@ -376,7 +439,13 @@ pub fn scenery(
         if w.shape != Shape::Aabb {
             let placed = collision.placed(assets, &w.model_path, w.shape, w.pos, props);
             let tris: Vec<Tri> = placed
-                .map(|p| p.corners.iter().zip(&p.normals).map(|(c, n)| (*c, *n)).collect())
+                .map(|p| {
+                    p.corners
+                        .iter()
+                        .zip(&p.normals)
+                        .map(|(c, n)| (*c, *n))
+                        .collect()
+                })
                 .unwrap_or_default();
             if let Some(proxy) = MeshProxy::new(h, tris, cell_size) {
                 out.meshes.push(proxy);

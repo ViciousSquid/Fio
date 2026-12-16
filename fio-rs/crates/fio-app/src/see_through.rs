@@ -64,14 +64,21 @@ pub struct Water {
 pub fn flag(v: Option<&Value>, default: bool) -> bool {
     match v {
         None => default,
-        Some(Value::Str(s)) => !matches!(s.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off" | ""),
+        Some(Value::Str(s)) => !matches!(
+            s.trim().to_lowercase().as_str(),
+            "0" | "false" | "no" | "off" | ""
+        ),
         Some(v) => v.truthy(),
     }
 }
 
 /// `water_flow_velocity(brush)`.
 pub fn water_flow(rec: &Map) -> [f32; 2] {
-    let dir = match rec.get("water_flow").and_then(Value::as_str).map(|s| s.trim().to_uppercase()) {
+    let dir = match rec
+        .get("water_flow")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_uppercase())
+    {
         Some(d) if d == "N" => [0.0, 1.0],
         Some(d) if d == "S" => [0.0, -1.0],
         Some(d) if d == "E" => [1.0, 0.0],
@@ -85,7 +92,13 @@ pub fn water_flow(rec: &Map) -> [f32; 2] {
             Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
             v => v.as_f64(),
         }
-        .map_or(40.0, |x| if x.is_nan() { 40.0 } else { x.clamp(1.0, 256.0) }),
+        .map_or(40.0, |x| {
+            if x.is_nan() {
+                40.0
+            } else {
+                x.clamp(1.0, 256.0)
+            }
+        }),
     };
     [(dir[0] * speed) as f32, (dir[1] * speed) as f32]
 }
@@ -116,8 +129,14 @@ pub struct Pose {
 
 impl Pose {
     pub fn new(home: [f64; 3], rt: &fio_geometry::placement::Runtime) -> Self {
-        let (_, mats) = fio_geometry::placement::rotation_matrices(&[[rt.axis[0], rt.axis[1], rt.axis[2], rt.angle]]);
-        Pose { home, centre: rt.centre, r: mats.first().copied() }
+        let (_, mats) = fio_geometry::placement::rotation_matrices(&[[
+            rt.axis[0], rt.axis[1], rt.axis[2], rt.angle,
+        ]]);
+        Pose {
+            home,
+            centre: rt.centre,
+            r: mats.first().copied(),
+        }
     }
 
     fn turn(&self, x: [f64; 3]) -> [f64; 3] {
@@ -128,7 +147,11 @@ impl Pose {
     }
 
     pub fn point64(&self, p: [f64; 3]) -> [f64; 3] {
-        let d = self.turn([p[0] - self.home[0], p[1] - self.home[1], p[2] - self.home[2]]);
+        let d = self.turn([
+            p[0] - self.home[0],
+            p[1] - self.home[1],
+            p[2] - self.home[2],
+        ]);
         std::array::from_fn(|i| self.centre[i] + d[i])
     }
 
@@ -222,7 +245,11 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
         if face.indices.len() < 3 {
             continue;
         }
-        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let n = [
+            face.normal.x as f32,
+            face.normal.y as f32,
+            face.normal.z as f32,
+        ];
         let p = |k: usize| {
             let v = shape.mesh.verts[face.indices[k] as usize];
             [v.x as f32, v.y as f32, v.z as f32, n[0], n[1], n[2]]
@@ -259,9 +286,16 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
             normalize_color(rec.get("water_tint"), [0.0, 0.4, 0.6]),
             [
                 f("water_opacity", 0.5),
-                num(rec.get("water_fresnel").or(rec.get("water_reflectivity")), 0.65) as f32,
+                num(
+                    rec.get("water_fresnel").or(rec.get("water_reflectivity")),
+                    0.65,
+                ) as f32,
                 f("water_wave_height", 0.5),
-                if rec.get("water_wave_enabled").is_none_or(Value::truthy) { 1.0 } else { 0.0 },
+                if rec.get("water_wave_enabled").is_none_or(Value::truthy) {
+                    1.0
+                } else {
+                    0.0
+                },
                 f("water_distortion", 0.5),
                 f("water_refraction", 1.333),
                 f("water_roughness", 0.0),
@@ -284,7 +318,19 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
                 && num(rec.get("emissive_radius"), 256.0) > 0.0,
         },
     };
-    Some((kind, Pane { handle, tris, centre, size, convex, colour, params, water }))
+    Some((
+        kind,
+        Pane {
+            handle,
+            tris,
+            centre,
+            size,
+            convex,
+            colour,
+            params,
+            water,
+        },
+    ))
 }
 
 impl SeeThrough {
@@ -298,7 +344,9 @@ impl SeeThrough {
                 self.water.clear();
                 self.dynamic.clear();
                 self.posed.clear();
-                (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
+                (0..world.brushes.len())
+                    .map(|r| world.brushes.handle(r).slot)
+                    .collect()
             }
             Some(c) => match world.drain_brushes(c) {
                 Drained::Overflow => {
@@ -307,7 +355,9 @@ impl SeeThrough {
                     self.dynamic.clear();
                     self.posed.clear();
                     self.version += 1;
-                    (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
+                    (0..world.brushes.len())
+                        .map(|r| world.brushes.handle(r).slot)
+                        .collect()
                 }
                 Drained::Rows(rows) => rows.into_iter().map(|(s, _)| s).collect(),
             },
@@ -315,7 +365,11 @@ impl SeeThrough {
         let mut changed = false;
         for s in slots {
             let now = world.brushes.slot_row(s).and_then(|row| {
-                pane(&world.brushes.records[row], world.brushes.flags[row], world.brushes.handle(row))
+                pane(
+                    &world.brushes.records[row],
+                    world.brushes.flags[row],
+                    world.brushes.handle(row),
+                )
             });
             let (glass, water) = match now {
                 Some((Kind::Glass, p)) => (Some(p), None),
@@ -325,10 +379,22 @@ impl SeeThrough {
             // A pane Play may move keeps its authored copy; it is drawn as
             // authored until the next `pose`.
             self.posed.remove(&s);
-            let dynamic = world.brushes.slot_row(s).filter(|&row| fio_geometry::placement::is_dynamic(&world.brushes.records[row]));
-            match (dynamic, glass.as_ref().map(|p| (Kind::Glass, p)).or(water.as_ref().map(|p| (Kind::Water, p)))) {
+            let dynamic = world
+                .brushes
+                .slot_row(s)
+                .filter(|&row| fio_geometry::placement::is_dynamic(&world.brushes.records[row]));
+            match (
+                dynamic,
+                glass
+                    .as_ref()
+                    .map(|p| (Kind::Glass, p))
+                    .or(water.as_ref().map(|p| (Kind::Water, p))),
+            ) {
                 (Some(row), Some((k, p))) => {
-                    let b = fio_geometry::placement::authored_box(&world.brushes.records[row], &brush::Solve);
+                    let b = fio_geometry::placement::authored_box(
+                        &world.brushes.records[row],
+                        &brush::Solve,
+                    );
                     self.dynamic.insert(s, (k, p.clone(), [b[0], b[1], b[2]]));
                 }
                 _ => {
@@ -364,7 +430,9 @@ impl SeeThrough {
         let mut changed = false;
         for (&slot, (kind, authored, home)) in &self.dynamic {
             let h = authored.handle;
-            let rt = runtime.filter(|_| world.brushes.row(h).is_some()).and_then(|r| r.runtime(h));
+            let rt = runtime
+                .filter(|_| world.brushes.row(h).is_some())
+                .and_then(|r| r.runtime(h));
             let now = match rt {
                 Some(rt) => {
                     self.posed.insert(slot);

@@ -7,8 +7,8 @@
 //! by `App::write_view_filters` on the next sync). The padlock keeps the
 //! window above the editor's other windows (`[Visgroups] always_on_top`).
 
-use crate::qt::ShowDialog;
 use crate::qt;
+use crate::qt::ShowDialog;
 use crate::App;
 use egui::{vec2, Color32, Id, Sense};
 use fio_app::brush_groups;
@@ -55,9 +55,13 @@ impl App {
     pub(crate) fn set_visgroups_open(&mut self, open: bool) {
         let w = &mut self.ui.visgroups;
         if open && !w.open {
-            w.on_top = fio_app::settings::get_ini(&self.ui.settings.read_text(), "Visgroups", "always_on_top")
-                .and_then(|v| fio_app::settings::parse_bool(&v))
-                .unwrap_or(false);
+            w.on_top = fio_app::settings::get_ini(
+                &self.ui.settings.read_text(),
+                "Visgroups",
+                "always_on_top",
+            )
+            .and_then(|v| fio_app::settings::parse_bool(&v))
+            .unwrap_or(false);
             w.cache_key = None;
         }
         w.open = open;
@@ -86,7 +90,18 @@ impl App {
         w.cache_key = Some(key);
         let world = &self.ed.world;
         // `_member_count`: members still in the map.
-        w.counts = self.ui.view_filters.visgroups.iter().map(|g| g.ids.iter().filter(|i| world.lookup_id(i).is_some()).count()).collect();
+        w.counts = self
+            .ui
+            .view_filters
+            .visgroups
+            .iter()
+            .map(|g| {
+                g.ids
+                    .iter()
+                    .filter(|i| world.lookup_id(i).is_some())
+                    .count()
+            })
+            .collect();
         w.groups = brush_groups::groups(world);
     }
 
@@ -98,7 +113,11 @@ impl App {
         }
         self.refresh_visgroups_cache();
         let mut open = true;
-        let order = if self.ui.visgroups.on_top { egui::Order::Foreground } else { egui::Order::Middle };
+        let order = if self.ui.visgroups.on_top {
+            egui::Order::Foreground
+        } else {
+            egui::Order::Middle
+        };
         egui::Window::new("Visgroups & Cordon")
             .open(&mut open)
             .order(order)
@@ -115,7 +134,11 @@ impl App {
                 let mut tab = self.ui.visgroups.tab;
                 let h = qt::tab_bar(ui, at, sid("visgroups_tabs"), &TABS, &mut tab);
                 self.ui.visgroups.tab = tab;
-                ui.allocate_ui_with_layout(vec2(ui.available_width(), h.max(30.0)), egui::Layout::right_to_left(egui::Align::Center), |ui| self.padlock(ui));
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), h.max(30.0)),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| self.padlock(ui),
+                );
                 ui.add_space(4.0);
                 match tab {
                     0 => self.visgroups_user_tab(ui),
@@ -141,17 +164,37 @@ impl App {
         };
         let p = ui.painter();
         p.rect_filled(r, 0.0, fill);
-        p.rect_stroke(r, 0.0, egui::Stroke::new(1.0, if on { fill } else { Color32::from_rgb(0x55, 0x55, 0x55) }), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            r,
+            0.0,
+            egui::Stroke::new(
+                1.0,
+                if on {
+                    fill
+                } else {
+                    Color32::from_rgb(0x55, 0x55, 0x55)
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
         // A padlock: the shackle over the body.
         let c = r.center();
         let ink = if on { Color32::WHITE } else { q.text };
-        p.rect_filled(egui::Rect::from_center_size(c + vec2(0.0, 3.0), vec2(14.0, 10.0)), 1.0, ink);
+        p.rect_filled(
+            egui::Rect::from_center_size(c + vec2(0.0, 3.0), vec2(14.0, 10.0)),
+            1.0,
+            ink,
+        );
         p.circle_stroke(c + vec2(0.0, -2.0), 4.5, egui::Stroke::new(2.0, ink));
         let resp = resp.on_hover_text("Keep this window on top of everything");
         if resp.clicked() {
             let on = !on;
             self.ui.visgroups.on_top = on;
-            let _ = self.ui.settings.save_key("Visgroups", "always_on_top", if on { "True" } else { "False" });
+            let _ = self.ui.settings.save_key(
+                "Visgroups",
+                "always_on_top",
+                if on { "True" } else { "False" },
+            );
         }
     }
 
@@ -162,13 +205,22 @@ impl App {
         let n = buttons.len() as f32;
         let w = (r.width() - 6.0 * (n - 1.0)) / n;
         for (i, (text, tip, enabled)) in buttons.iter().enumerate() {
-            let b = egui::Rect::from_min_size(r.min + vec2(i as f32 * (w + 6.0), 0.0), vec2(w, BUTTON_H));
+            let b = egui::Rect::from_min_size(
+                r.min + vec2(i as f32 * (w + 6.0), 0.0),
+                vec2(w, BUTTON_H),
+            );
             let id = sid(("visgroups_button", *text));
             let resp = if *enabled {
                 qt::button(ui, b, id, text, false)
             } else {
                 ui.painter().rect_filled(b, 0.0, qt::p().field);
-                ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, *text, qt::font(ui), Color32::from_gray(0x77));
+                ui.painter().text(
+                    b.center(),
+                    egui::Align2::CENTER_CENTER,
+                    *text,
+                    qt::font(ui),
+                    Color32::from_gray(0x77),
+                );
                 ui.interact(b, id, Sense::hover())
             };
             if resp.on_hover_text(*tip).clicked() && *enabled {
@@ -184,10 +236,28 @@ impl App {
         let p = ui.painter();
         p.rect_filled(r, 0.0, Color32::from_rgb(0x33, 0x33, 0x33));
         let split = r.min.x + (r.width() - 70.0).max(120.0);
-        p.text(r.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, cols[0], qt::font(ui), Color32::WHITE);
-        p.text(egui::pos2(split + 6.0, r.center().y), egui::Align2::LEFT_CENTER, cols[1], qt::font(ui), Color32::WHITE);
-        p.line_segment([egui::pos2(split, r.min.y), egui::pos2(split, r.max.y)], egui::Stroke::new(1.0, Color32::from_rgb(0x55, 0x55, 0x55)));
-        p.line_segment([r.left_bottom(), r.right_bottom()], egui::Stroke::new(1.0, Color32::from_rgb(0x55, 0x55, 0x55)));
+        p.text(
+            r.left_center() + vec2(6.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            cols[0],
+            qt::font(ui),
+            Color32::WHITE,
+        );
+        p.text(
+            egui::pos2(split + 6.0, r.center().y),
+            egui::Align2::LEFT_CENTER,
+            cols[1],
+            qt::font(ui),
+            Color32::WHITE,
+        );
+        p.line_segment(
+            [egui::pos2(split, r.min.y), egui::pos2(split, r.max.y)],
+            egui::Stroke::new(1.0, Color32::from_rgb(0x55, 0x55, 0x55)),
+        );
+        p.line_segment(
+            [r.left_bottom(), r.right_bottom()],
+            egui::Stroke::new(1.0, Color32::from_rgb(0x55, 0x55, 0x55)),
+        );
     }
 
     // -- User tab ---------------------------------------------------------
@@ -197,55 +267,83 @@ impl App {
         let list_h = LIST_H;
         let mut toggle = None;
         let mut rename_done = None;
-        egui::ScrollArea::vertical().id_salt("visgroups_user").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
-            let groups = &self.ui.view_filters.visgroups;
-            let w = &mut self.ui.visgroups;
-            for (i, g) in groups.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-                let chosen = w.current.as_deref() == Some(g.id.as_str());
-                if chosen {
-                    ui.painter().rect_filled(r, 0.0, qt::p().accent);
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
-                }
-                let split = r.min.x + (r.width() - 70.0).max(120.0);
-                // The visibility box.
-                let mut shown = g.visible;
-                let cb = egui::Rect::from_min_size(r.min + vec2(4.0, 3.0), vec2(18.0, 18.0));
-                if qt::check(ui, cb, sid(("visgroup_shown", &g.id)), &mut shown, "").clicked() {
-                    toggle = Some((i, shown));
-                }
-                let name_r = egui::Rect::from_min_max(egui::pos2(cb.max.x + 8.0, r.min.y), egui::pos2(split - 4.0, r.max.y));
-                match &mut w.renaming {
-                    Some((id, text, focused)) if *id == g.id => {
-                        let te = ui.put(name_r, egui::TextEdit::singleline(text).id(sid("visgroup_rename")));
-                        if !*focused {
-                            te.request_focus();
-                            *focused = true;
+        egui::ScrollArea::vertical()
+            .id_salt("visgroups_user")
+            .max_height(list_h)
+            .min_scrolled_height(list_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let groups = &self.ui.view_filters.visgroups;
+                let w = &mut self.ui.visgroups;
+                for (i, g) in groups.iter().enumerate() {
+                    let (r, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                    let chosen = w.current.as_deref() == Some(g.id.as_str());
+                    if chosen {
+                        ui.painter().rect_filled(r, 0.0, qt::p().accent);
+                    } else if resp.hovered() {
+                        ui.painter()
+                            .rect_filled(r, 0.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
+                    }
+                    let split = r.min.x + (r.width() - 70.0).max(120.0);
+                    // The visibility box.
+                    let mut shown = g.visible;
+                    let cb = egui::Rect::from_min_size(r.min + vec2(4.0, 3.0), vec2(18.0, 18.0));
+                    if qt::check(ui, cb, sid(("visgroup_shown", &g.id)), &mut shown, "").clicked() {
+                        toggle = Some((i, shown));
+                    }
+                    let name_r = egui::Rect::from_min_max(
+                        egui::pos2(cb.max.x + 8.0, r.min.y),
+                        egui::pos2(split - 4.0, r.max.y),
+                    );
+                    match &mut w.renaming {
+                        Some((id, text, focused)) if *id == g.id => {
+                            let te = ui.put(
+                                name_r,
+                                egui::TextEdit::singleline(text).id(sid("visgroup_rename")),
+                            );
+                            if !*focused {
+                                te.request_focus();
+                                *focused = true;
+                            }
+                            if te.lost_focus() {
+                                let keep = !ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                rename_done = Some((i, keep.then(|| text.clone())));
+                            }
                         }
-                        if te.lost_focus() {
-                            let keep = !ui.input(|i| i.key_pressed(egui::Key::Escape));
-                            rename_done = Some((i, keep.then(|| text.clone())));
+                        _ => {
+                            let colour = if chosen { Color32::BLACK } else { qt::p().text };
+                            ui.painter().text(
+                                name_r.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                &g.name,
+                                qt::font(ui),
+                                colour,
+                            );
                         }
                     }
-                    _ => {
-                        let colour = if chosen { Color32::BLACK } else { qt::p().text };
-                        ui.painter().text(name_r.left_center(), egui::Align2::LEFT_CENTER, &g.name, qt::font(ui), colour);
+                    let count = w.counts.get(i).copied().unwrap_or(0);
+                    let colour = if chosen { Color32::BLACK } else { qt::p().text };
+                    ui.painter().text(
+                        egui::pos2(split + 6.0, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        count.to_string(),
+                        qt::font(ui),
+                        colour,
+                    );
+                    // The UUID an I/O connection targeting the group stores.
+                    let resp = resp.on_hover_text(format!(
+                        "Group ID: {}\nI/O can target this group: every member receives the input.",
+                        g.id
+                    ));
+                    if resp.clicked() {
+                        w.current = Some(g.id.clone());
+                    }
+                    if resp.double_clicked() {
+                        w.renaming = Some((g.id.clone(), g.name.clone(), false));
                     }
                 }
-                let count = w.counts.get(i).copied().unwrap_or(0);
-                let colour = if chosen { Color32::BLACK } else { qt::p().text };
-                ui.painter().text(egui::pos2(split + 6.0, r.center().y), egui::Align2::LEFT_CENTER, count.to_string(), qt::font(ui), colour);
-                // The UUID an I/O connection targeting the group stores.
-                let resp = resp.on_hover_text(format!("Group ID: {}\nI/O can target this group: every member receives the input.", g.id));
-                if resp.clicked() {
-                    w.current = Some(g.id.clone());
-                }
-                if resp.double_clicked() {
-                    w.renaming = Some((g.id.clone(), g.name.clone(), false));
-                }
-            }
-        });
+            });
         let f = &mut self.ui.view_filters;
         if let Some((i, shown)) = toggle {
             f.set_visgroup_visible(i, shown);
@@ -257,11 +355,25 @@ impl App {
             self.ui.visgroups.renaming = None;
         }
 
-        let current = self.ui.visgroups.current.as_deref().and_then(|id| self.ui.view_filters.visgroup_by_id(id));
+        let current = self
+            .ui
+            .visgroups
+            .current
+            .as_deref()
+            .and_then(|id| self.ui.view_filters.visgroup_by_id(id));
         let has_group = current.is_some();
         let has_selection = !self.ed.selection.is_empty();
         ui.add_space(6.0);
-        if Self::button_row(ui, &[("New from Selection", "Make a visgroup of the selected objects", has_selection)]).is_some() {
+        if Self::button_row(
+            ui,
+            &[(
+                "New from Selection",
+                "Make a visgroup of the selected objects",
+                has_selection,
+            )],
+        )
+        .is_some()
+        {
             let ids = self.selection_ids();
             let f = &mut self.ui.view_filters;
             let name = format!("Visgroup {}", f.visgroups.len() + 1);
@@ -271,8 +383,16 @@ impl App {
         match Self::button_row(
             ui,
             &[
-                ("Add Selection", "Put the selected objects in this visgroup", has_group && has_selection),
-                ("Remove Selection", "Take the selected objects out of this visgroup", has_group && has_selection),
+                (
+                    "Add Selection",
+                    "Put the selected objects in this visgroup",
+                    has_group && has_selection,
+                ),
+                (
+                    "Remove Selection",
+                    "Take the selected objects out of this visgroup",
+                    has_group && has_selection,
+                ),
             ],
         ) {
             Some(0) => {
@@ -281,22 +401,33 @@ impl App {
             }
             Some(_) => {
                 let ids = self.selection_ids();
-                self.ui.view_filters.remove_from_visgroup(current.unwrap(), ids);
+                self.ui
+                    .view_filters
+                    .remove_from_visgroup(current.unwrap(), ids);
             }
             None => {}
         }
         match Self::button_row(
             ui,
             &[
-                ("Select Members", "Select every object in this visgroup", has_group),
-                ("Delete", "Delete this visgroup (its objects stay)", has_group),
+                (
+                    "Select Members",
+                    "Select every object in this visgroup",
+                    has_group,
+                ),
+                (
+                    "Delete",
+                    "Delete this visgroup (its objects stay)",
+                    has_group,
+                ),
             ],
         ) {
             Some(0) => {
                 let g = &self.ui.view_filters.visgroups[current.unwrap()];
                 let world = &self.ed.world;
                 // Brushes, then entities, in scene order (`select_members`).
-                let mut members: Vec<ObjectRef> = g.ids.iter().filter_map(|i| world.lookup_id(i)).collect();
+                let mut members: Vec<ObjectRef> =
+                    g.ids.iter().filter_map(|i| world.lookup_id(i)).collect();
                 members.sort_by_key(|&o| match o {
                     ObjectRef::Brush(h) => (0, world.brushes.row(h).unwrap_or(0)),
                     ObjectRef::Thing(h) => (1, world.things.row(h).unwrap_or(0)),
@@ -318,57 +449,93 @@ impl App {
         let list_h = LIST_H;
         let mut pick = None;
         let mut rename_done = None;
-        egui::ScrollArea::vertical().id_salt("visgroups_groups").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
-            let w = &mut self.ui.visgroups;
-            for (gi, (name, members)) in w.groups.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-                let chosen = w.brush_group.as_deref() == Some(name.as_str());
-                if chosen {
-                    ui.painter().rect_filled(r, 0.0, qt::p().accent);
-                }
-                let split = r.min.x + (r.width() - 70.0).max(120.0);
-                let [cr, cg, cb] = brush_groups::PALETTE[gi % brush_groups::PALETTE.len()];
-                let colour = if chosen { Color32::BLACK } else { Color32::from_rgb(cr, cg, cb) };
-                let name_r = egui::Rect::from_min_max(r.min + vec2(6.0, 0.0), egui::pos2(split - 4.0, r.max.y));
-                match &mut w.group_renaming {
-                    Some((old, text, focused)) if old == name => {
-                        let te = ui.put(name_r, egui::TextEdit::singleline(text).id(sid("brush_group_rename")));
-                        if !*focused {
-                            te.request_focus();
-                            *focused = true;
+        egui::ScrollArea::vertical()
+            .id_salt("visgroups_groups")
+            .max_height(list_h)
+            .min_scrolled_height(list_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let w = &mut self.ui.visgroups;
+                for (gi, (name, members)) in w.groups.iter().enumerate() {
+                    let (r, resp) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                    let chosen = w.brush_group.as_deref() == Some(name.as_str());
+                    if chosen {
+                        ui.painter().rect_filled(r, 0.0, qt::p().accent);
+                    }
+                    let split = r.min.x + (r.width() - 70.0).max(120.0);
+                    let [cr, cg, cb] = brush_groups::PALETTE[gi % brush_groups::PALETTE.len()];
+                    let colour = if chosen {
+                        Color32::BLACK
+                    } else {
+                        Color32::from_rgb(cr, cg, cb)
+                    };
+                    let name_r = egui::Rect::from_min_max(
+                        r.min + vec2(6.0, 0.0),
+                        egui::pos2(split - 4.0, r.max.y),
+                    );
+                    match &mut w.group_renaming {
+                        Some((old, text, focused)) if old == name => {
+                            let te = ui.put(
+                                name_r,
+                                egui::TextEdit::singleline(text).id(sid("brush_group_rename")),
+                            );
+                            if !*focused {
+                                te.request_focus();
+                                *focused = true;
+                            }
+                            if te.lost_focus() {
+                                let keep = !ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                rename_done = Some((old.clone(), keep.then(|| text.clone())));
+                            }
                         }
-                        if te.lost_focus() {
-                            let keep = !ui.input(|i| i.key_pressed(egui::Key::Escape));
-                            rename_done = Some((old.clone(), keep.then(|| text.clone())));
+                        _ => {
+                            ui.painter().text(
+                                name_r.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                name,
+                                qt::font(ui),
+                                colour,
+                            );
                         }
                     }
-                    _ => {
-                        ui.painter().text(name_r.left_center(), egui::Align2::LEFT_CENTER, name, qt::font(ui), colour);
-                    }
-                }
-                ui.painter().text(egui::pos2(split + 6.0, r.center().y), egui::Align2::LEFT_CENTER, members.len().to_string(), qt::font(ui), if chosen { Color32::BLACK } else { qt::p().text });
-                if resp.clicked() {
-                    w.brush_group = Some(name.clone());
-                }
-                if resp.double_clicked() {
-                    w.group_renaming = Some((name.clone(), name.clone(), false));
-                }
-                for &m in members {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
-                    }
-                    let label = crate::ui::object_label(&self.ed, m);
-                    ui.painter().text(r.left_center() + vec2(24.0, 0.0), egui::Align2::LEFT_CENTER, label, qt::font(ui), qt::p().text);
+                    ui.painter().text(
+                        egui::pos2(split + 6.0, r.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        members.len().to_string(),
+                        qt::font(ui),
+                        if chosen { Color32::BLACK } else { qt::p().text },
+                    );
                     if resp.clicked() {
                         w.brush_group = Some(name.clone());
                     }
                     if resp.double_clicked() {
-                        pick = Some(m);
+                        w.group_renaming = Some((name.clone(), name.clone(), false));
+                    }
+                    for &m in members {
+                        let (r, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+                        if resp.hovered() {
+                            ui.painter()
+                                .rect_filled(r, 0.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
+                        }
+                        let label = crate::ui::object_label(&self.ed, m);
+                        ui.painter().text(
+                            r.left_center() + vec2(24.0, 0.0),
+                            egui::Align2::LEFT_CENTER,
+                            label,
+                            qt::font(ui),
+                            qt::p().text,
+                        );
+                        if resp.clicked() {
+                            w.brush_group = Some(name.clone());
+                        }
+                        if resp.double_clicked() {
+                            pick = Some(m);
+                        }
                     }
                 }
-            }
-        });
+            });
         if let Some(m) = pick {
             self.ed.set_selection([m]);
         }
@@ -382,20 +549,52 @@ impl App {
             }
         }
 
-        let current = self.ui.visgroups.brush_group.clone().filter(|n| self.ui.visgroups.groups.iter().any(|(g, _)| g == n));
-        let members = current.as_ref().and_then(|n| self.ui.visgroups.groups.iter().find(|(g, _)| g == n)).map(|(_, m)| m.clone()).unwrap_or_default();
+        let current = self
+            .ui
+            .visgroups
+            .brush_group
+            .clone()
+            .filter(|n| self.ui.visgroups.groups.iter().any(|(g, _)| g == n));
+        let members = current
+            .as_ref()
+            .and_then(|n| self.ui.visgroups.groups.iter().find(|(g, _)| g == n))
+            .map(|(_, m)| m.clone())
+            .unwrap_or_default();
         let has = current.is_some();
         ui.add_space(6.0);
         let selection = self.ed.selection.clone();
         if Self::button_row(ui, &[("Group Selection...", "Attach the selected brushes and entities to one another: they always move together in the editor (and brushes in Play)", true)]).is_some() && !selection.is_empty() {
             self.open_group_dialog(selection);
         }
-        match Self::button_row(ui, &[("Select Members", "Select every brush and entity in this group", has), ("Edit...", "Rename this group, or add and remove members", has)]) {
+        match Self::button_row(
+            ui,
+            &[
+                (
+                    "Select Members",
+                    "Select every brush and entity in this group",
+                    has,
+                ),
+                (
+                    "Edit...",
+                    "Rename this group, or add and remove members",
+                    has,
+                ),
+            ],
+        ) {
             Some(0) => self.ed.set_selection(members.iter().copied()),
             Some(1) if !members.is_empty() => self.open_group_dialog(members.clone()),
             _ => {}
         }
-        if Self::button_row(ui, &[("Ungroup", "Dissolve this group (its members stay, detached)", has)]).is_some() {
+        if Self::button_row(
+            ui,
+            &[(
+                "Ungroup",
+                "Dissolve this group (its members stay, detached)",
+                has,
+            )],
+        )
+        .is_some()
+        {
             if let Some(c) = brush_groups::set_group(&self.ed.world, &members, "", "Ungroup") {
                 self.edit_now(c);
             }
@@ -406,12 +605,15 @@ impl App {
 
     /// `open_brush_group_dialog(objects)`: Add to Group... / Edit Group...
     pub(crate) fn open_group_dialog(&mut self, chosen: Vec<ObjectRef>) {
-        self.ui.visgroups.group_dialog = Some(brush_groups::GroupDialog::new(&self.ed.world, chosen));
+        self.ui.visgroups.group_dialog =
+            Some(brush_groups::GroupDialog::new(&self.ed.world, chosen));
     }
 
     /// The dialog, while open: "Group", 340 x 380, as Qt draws it.
     fn group_dialog_window(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.ui.visgroups.group_dialog.take() else { return };
+        let Some(mut d) = self.ui.visgroups.group_dialog.take() else {
+            return;
+        };
         let world = &self.ed.world;
         let mut open = true;
         let mut answer: Option<bool> = None; // Some(true): OK, Some(false): Ungroup
@@ -425,15 +627,28 @@ impl App {
             .default_pos(ctx.content_rect().center() - vec2(340.0, 380.0) * 0.5)
             .show_dialog(ctx, |ui| {
                 let text = |ui: &mut egui::Ui, t: &str, c: Color32| {
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H - 4.0), Sense::hover());
-                    ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, t, qt::font(ui), c);
+                    let (r, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), ROW_H - 4.0),
+                        Sense::hover(),
+                    );
+                    ui.painter().text(
+                        r.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        t,
+                        qt::font(ui),
+                        c,
+                    );
                 };
                 text(ui, "Group name:", qt::p().text);
                 // The editable combo box: the name, and the groups to join.
                 ui.horizontal(|ui| {
                     let w = ui.available_width() - 28.0;
-                    ui.add(egui::TextEdit::singleline(&mut d.name).id(sid("brush_group_name")).desired_width(w))
-                        .on_hover_text("Type a new name, or pick a group to join");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut d.name)
+                            .id(sid("brush_group_name"))
+                            .desired_width(w),
+                    )
+                    .on_hover_text("Type a new name, or pick a group to join");
                     let drop = ui.menu_button("    ", |ui| {
                         for (name, _) in brush_groups::groups(world) {
                             if ui.button(&name).clicked() {
@@ -443,49 +658,90 @@ impl App {
                         }
                     });
                     // The combo box's arrow, as qt::combo paints it.
-                    qt::chevron(ui, drop.response.rect.center() - vec2(4.0, 0.0), 12.0, false, qt::p().dim);
+                    qt::chevron(
+                        ui,
+                        drop.response.rect.center() - vec2(4.0, 0.0),
+                        12.0,
+                        false,
+                        qt::p().dim,
+                    );
                 });
                 d.refresh(world);
                 let (hint, red) = d.hint(world);
-                let colour = if red { Color32::from_rgb(0xff, 0x6b, 0x6b) } else { Color32::from_gray(0xaa) };
+                let colour = if red {
+                    Color32::from_rgb(0xff, 0x6b, 0x6b)
+                } else {
+                    Color32::from_gray(0xaa)
+                };
                 ui.add(egui::Label::new(egui::RichText::new(hint).color(colour)).wrap());
                 ui.add_space(4.0);
-                text(ui, "Members of the group (untick to take one out):", qt::p().text);
+                text(
+                    ui,
+                    "Members of the group (untick to take one out):",
+                    qt::p().text,
+                );
                 let list_h = (ui.available_height() - BUTTON_H - 16.0).max(80.0);
-                let frame = egui::Frame::new().fill(qt::p().field).stroke(egui::Stroke::new(1.0, Color32::from_gray(0x55))).inner_margin(3.0);
+                let frame = egui::Frame::new()
+                    .fill(qt::p().field)
+                    .stroke(egui::Stroke::new(1.0, Color32::from_gray(0x55)))
+                    .inner_margin(3.0);
                 frame.show(ui, |ui| {
-                    egui::ScrollArea::vertical().id_salt("brush_group_members").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
-                        for i in 0..d.listed.len() {
-                            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
-                            let label = crate::ui::object_label(&self.ed, d.listed[i]);
-                            let mut on = d.ticked[i];
-                            if qt::check(ui, r, sid(("brush_group_member", i)), &mut on, &label).clicked() {
-                                d.ticked[i] = on;
-                                d.refused = false;
+                    egui::ScrollArea::vertical()
+                        .id_salt("brush_group_members")
+                        .max_height(list_h)
+                        .min_scrolled_height(list_h)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for i in 0..d.listed.len() {
+                                let (r, _) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), ROW_H),
+                                    Sense::hover(),
+                                );
+                                let label = crate::ui::object_label(&self.ed, d.listed[i]);
+                                let mut on = d.ticked[i];
+                                if qt::check(ui, r, sid(("brush_group_member", i)), &mut on, &label)
+                                    .clicked()
+                                {
+                                    d.ticked[i] = on;
+                                    d.refused = false;
+                                }
                             }
-                        }
-                    });
+                        });
                 });
                 ui.add_space(6.0);
                 // Ungroup (the destructive role) on the left; OK, Cancel.
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), BUTTON_H), Sense::hover());
+                let (r, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), BUTTON_H), Sense::hover());
                 let bw = 80.0;
                 let ungroup = egui::Rect::from_min_size(r.min, vec2(bw, BUTTON_H));
                 if d.editing.is_empty() {
                     ui.painter().rect_filled(ungroup, 0.0, qt::p().field);
-                    ui.painter().text(ungroup.center(), egui::Align2::CENTER_CENTER, "Ungroup", qt::font(ui), Color32::from_gray(0x77));
+                    ui.painter().text(
+                        ungroup.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Ungroup",
+                        qt::font(ui),
+                        Color32::from_gray(0x77),
+                    );
                 } else if qt::button(ui, ungroup, sid("brush_group_ungroup"), "Ungroup", false)
                     .on_hover_text("Dissolve this group: its members stay, detached")
                     .clicked()
                 {
                     answer = Some(false);
                 }
-                let cancel = egui::Rect::from_min_size(egui::pos2(r.max.x - bw, r.min.y), vec2(bw, BUTTON_H));
+                let cancel = egui::Rect::from_min_size(
+                    egui::pos2(r.max.x - bw, r.min.y),
+                    vec2(bw, BUTTON_H),
+                );
                 let ok = cancel.translate(vec2(-(bw + 6.0), 0.0));
-                if qt::button(ui, ok, sid("brush_group_ok"), "OK", true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if qt::button(ui, ok, sid("brush_group_ok"), "OK", true).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Enter))
+                {
                     answer = Some(true);
                 }
-                if qt::button(ui, cancel, sid("brush_group_cancel"), "Cancel", false).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if qt::button(ui, cancel, sid("brush_group_cancel"), "Cancel", false).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
                     close = true;
                 }
             });
@@ -518,16 +774,24 @@ impl App {
 
     fn visgroups_auto_tab(&mut self, ui: &mut egui::Ui) {
         let list_h = LIST_H + 2.0 * (BUTTON_H + 4.0);
-        egui::ScrollArea::vertical().id_salt("visgroups_auto").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
-            for (g, (_, label)) in FILTERS.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H + 2.0), Sense::hover());
-                let mut shown = self.ui.view_filters.shows(g as u8);
-                // The Filter menu's own setter, so the menu ticks follow.
-                if qt::check(ui, r, sid(("visgroups_auto", g)), &mut shown, label).clicked() {
-                    self.ui.view_filters.set_shown(g as u8, shown);
+        egui::ScrollArea::vertical()
+            .id_salt("visgroups_auto")
+            .max_height(list_h)
+            .min_scrolled_height(list_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (g, (_, label)) in FILTERS.iter().enumerate() {
+                    let (r, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), ROW_H + 2.0),
+                        Sense::hover(),
+                    );
+                    let mut shown = self.ui.view_filters.shows(g as u8);
+                    // The Filter menu's own setter, so the menu ticks follow.
+                    if qt::check(ui, r, sid(("visgroups_auto", g)), &mut shown, label).clicked() {
+                        self.ui.view_filters.set_shown(g as u8, shown);
+                    }
                 }
-            }
-        });
+            });
         ui.add_space(6.0);
         if Self::button_row(ui, &[("Show All", "Show every kind of object", true)]).is_some() {
             self.ui.view_filters.show_all();
@@ -540,7 +804,15 @@ impl App {
         let c = self.ui.view_filters.cordon.clone();
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
         let mut on = c.enabled;
-        if qt::check(ui, r, sid("cordon_on"), &mut on, "Cordon on: show only what is inside the box").clicked() {
+        if qt::check(
+            ui,
+            r,
+            sid("cordon_on"),
+            &mut on,
+            "Cordon on: show only what is inside the box",
+        )
+        .clicked()
+        {
             self.ui.view_filters.set_cordon(Some(on), None, None);
         }
         ui.add_space(6.0);
@@ -551,17 +823,41 @@ impl App {
         let col_w = (r.width() - label_w) / 3.0;
         for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
             let x = r.min.x + label_w + col_w * (i as f32 + 0.5);
-            ui.painter().text(egui::pos2(x, r.center().y), egui::Align2::CENTER_CENTER, *axis, qt::font(ui), qt::p().text);
+            ui.painter().text(
+                egui::pos2(x, r.center().y),
+                egui::Align2::CENTER_CENTER,
+                *axis,
+                qt::font(ui),
+                qt::p().text,
+            );
         }
         for (row, (label, v)) in [("Min", &mut lo), ("Max", &mut hi)].into_iter().enumerate() {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-            ui.painter().text(r.left_center(), egui::Align2::LEFT_CENTER, label, qt::font(ui), qt::p().text);
+            ui.painter().text(
+                r.left_center(),
+                egui::Align2::LEFT_CENTER,
+                label,
+                qt::font(ui),
+                qt::p().text,
+            );
             for (i, value) in v.iter_mut().enumerate() {
-                let s = egui::Rect::from_min_size(egui::pos2(r.min.x + label_w + col_w * i as f32, r.min.y + 1.0), vec2(col_w - 4.0, 28.0));
+                let s = egui::Rect::from_min_size(
+                    egui::pos2(r.min.x + label_w + col_w * i as f32, r.min.y + 1.0),
+                    vec2(col_w - 4.0, 28.0),
+                );
                 // QDoubleSpinBox: +-1e6, no decimals, step 16.
                 let mut n = value.round() as i64;
                 let before = n;
-                qt::spin(ui, s, sid(("cordon", row, i)), &mut n, -1_000_000, 1_000_000, 16, "");
+                qt::spin(
+                    ui,
+                    s,
+                    sid(("cordon", row, i)),
+                    &mut n,
+                    -1_000_000,
+                    1_000_000,
+                    16,
+                    "",
+                );
                 if n != before {
                     *value = n as f64;
                     edited = true;
@@ -571,10 +867,21 @@ impl App {
         }
         if edited {
             // `_on_cordon_edited`: the box (ordered) and the tick as shown.
-            self.ui.view_filters.set_cordon(Some(on), Some(lo), Some(hi));
+            self.ui
+                .view_filters
+                .set_cordon(Some(on), Some(lo), Some(hi));
         }
         ui.add_space(6.0);
-        if Self::button_row(ui, &[("Set from Selection", "Fit the cordon round the selected objects", true)]).is_some() {
+        if Self::button_row(
+            ui,
+            &[(
+                "Set from Selection",
+                "Fit the cordon round the selected objects",
+                true,
+            )],
+        )
+        .is_some()
+        {
             self.cordon_from_selection();
         }
     }
@@ -610,7 +917,9 @@ impl App {
             self.ui.status = "Select something to cordon off".into();
             return;
         }
-        self.ui.view_filters.set_cordon(Some(true), Some(lo), Some(hi));
+        self.ui
+            .view_filters
+            .set_cordon(Some(true), Some(lo), Some(hi));
     }
 }
 

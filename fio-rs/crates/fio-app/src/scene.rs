@@ -289,9 +289,16 @@ impl Pools {
         // spans retire, and come back by a re-write when it shows again.
         let on = !it.filtered;
         let some = |n: usize| if on { n } else { 0 };
-        it.spans[0] = self.tris.place(it.spans[0], &it.tris[..some(it.tris.len())], |v| tint(v, sel));
+        it.spans[0] = self
+            .tris
+            .place(it.spans[0], &it.tris[..some(it.tris.len())], |v| {
+                tint(v, sel)
+            });
         for v in 0..VIEWS {
-            let (fill, segs) = (&it.fill[v][..some(it.fill[v].len())], &it.segs[v][..some(it.segs[v].len())]);
+            let (fill, segs) = (
+                &it.fill[v][..some(it.fill[v].len())],
+                &it.segs[v][..some(it.segs[v].len())],
+            );
             it.spans[1 + v] = self.fills[v].place(it.spans[1 + v], fill, |f| *f);
             it.spans[1 + VIEWS + v] =
                 self.segs[v].place(it.spans[1 + VIEWS + v], segs, |&(s, role)| {
@@ -555,8 +562,15 @@ impl Scene {
                 }
                 it.filtered = f;
                 self.pools.write(it);
-                let h = fio_world::Handle { slot: slot as u32, gen: it.gen };
-                let o = if brush { ObjectRef::Brush(h) } else { ObjectRef::Thing(h) };
+                let h = fio_world::Handle {
+                    slot: slot as u32,
+                    gen: it.gen,
+                };
+                let o = if brush {
+                    ObjectRef::Brush(h)
+                } else {
+                    ObjectRef::Thing(h)
+                };
                 if f {
                     self.filtered.insert(o);
                 } else {
@@ -573,7 +587,11 @@ impl Scene {
 
     /// Note whether `o` is filtered out.
     fn note_filtered(&mut self, o: ObjectRef, f: bool) {
-        let changed = if f { self.filtered.insert(o) } else { self.filtered.remove(&o) };
+        let changed = if f {
+            self.filtered.insert(o)
+        } else {
+            self.filtered.remove(&o)
+        };
         if changed {
             self.filtered_version += 1;
         }
@@ -622,10 +640,11 @@ impl Scene {
         if rebuild {
             self.things_full = true;
         } else {
-            self.thing_changes.extend(touched.iter().filter_map(|(k, _)| match k {
-                Key::Thing(s) => Some(*s),
-                Key::Brush(_) => None,
-            }));
+            self.thing_changes
+                .extend(touched.iter().filter_map(|(k, _)| match k {
+                    Key::Thing(s) => Some(*s),
+                    Key::Brush(_) => None,
+                }));
         }
         if rebuild {
             self.rebuild_all(world, selection);
@@ -784,7 +803,9 @@ impl Scene {
             if self.lights.len() <= s {
                 self.lights.resize(s + 1, None);
             }
-            let sh = l.and(live).and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
+            let sh = l
+                .and(live)
+                .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
             if self.light_shadows.len() <= s {
                 self.light_shadows.resize(s + 1, None);
             }
@@ -811,7 +832,10 @@ impl Scene {
             if let Some(it) = table[i].take() {
                 self.pools.drop_item(&it);
                 if it.filtered {
-                    let h = fio_world::Handle { slot: i as u32, gen: it.gen };
+                    let h = fio_world::Handle {
+                        slot: i as u32,
+                        gen: it.gen,
+                    };
                     let o = match k {
                         Key::Brush(_) => ObjectRef::Brush(h),
                         Key::Thing(_) => ObjectRef::Thing(h),
@@ -843,7 +867,9 @@ impl Scene {
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
-                Key::Thing(_) if world.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 => {
+                Key::Thing(_)
+                    if world.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 =>
+                {
                     // Hidden (Edit > Hide Selected): drawn nowhere.
                     empty_item()
                 }
@@ -875,7 +901,10 @@ impl Scene {
                 Some(old) => {
                     self.pools.drop_item(&old);
                     if old.filtered {
-                        let h = fio_world::Handle { slot: h.slot, gen: old.gen };
+                        let h = fio_world::Handle {
+                            slot: h.slot,
+                            gen: old.gen,
+                        };
                         let o = match k {
                             Key::Brush(_) => ObjectRef::Brush(h),
                             Key::Thing(_) => ObjectRef::Thing(h),
@@ -920,7 +949,9 @@ impl Scene {
     /// the editor's registry).
     fn thing_class(&mut self, kind: &str, props: &Map) -> (u8, u16) {
         use fio_sim::entity_rows::{class_bits, class_of};
-        let reg = self.registry.get_or_insert_with(|| fio_editor::default_registry(None));
+        let reg = self
+            .registry
+            .get_or_insert_with(|| fio_editor::default_registry(None));
         let class = class_of(reg, kind, props);
         let bits = class_bits(&class, props);
         (crate::filters::entity_group(&class, bits), bits)
@@ -942,13 +973,18 @@ impl Scene {
         let toggled = self.entities_play != Some(play);
         if self.things_full {
             self.entities.begin_frame(world, session);
-        } else if toggled || !self.thing_changes.is_empty() || self.entities.runtime_pending(session) {
+        } else if toggled
+            || !self.thing_changes.is_empty()
+            || self.entities.runtime_pending(session)
+        {
             self.thing_changes.sort_unstable();
             self.thing_changes.dedup();
-            self.entities.begin_frame_changes(world, session, &self.thing_changes);
+            self.entities
+                .begin_frame_changes(world, session, &self.thing_changes);
         }
         // The Effects read the same journal (at `sync_effects`).
-        self.effects.note_changes((!self.things_full).then_some(&self.thing_changes[..]));
+        self.effects
+            .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
@@ -966,16 +1002,22 @@ impl Scene {
             self.lights_version,
             self.effects.lights_version,
             self.sprites.rocket_lights_version,
-            if play { Some(self.entities.version()) } else { None },
+            if play {
+                Some(self.entities.version())
+            } else {
+                None
+            },
         );
         if self.pickup_lights_key != Some(key) {
             self.pickup_lights_key = Some(key);
             self.pickup_lights_version += 1;
             let things = &world.things;
             let hidden = |slot: usize| {
-                play && things
-                    .slot_row(slot as u32)
-                    .is_some_and(|r| things.props[r].get("hidden").is_some_and(fio_json::Value::truthy))
+                play && things.slot_row(slot as u32).is_some_and(|r| {
+                    things.props[r]
+                        .get("hidden")
+                        .is_some_and(fio_json::Value::truthy)
+                })
             };
             let mut fx = self.effects.lights.iter().peekable();
             let mut lights = Vec::new();
@@ -989,7 +1031,12 @@ impl Scene {
                 }
             }
             lights.extend(fx.map(|(_, r)| crate::sprites::PickupLight::of_row(r, false)));
-            lights.extend(self.sprites.rocket_lights.iter().map(|r| crate::sprites::PickupLight::of_row(r, false)));
+            lights.extend(
+                self.sprites
+                    .rocket_lights
+                    .iter()
+                    .map(|r| crate::sprites::PickupLight::of_row(r, false)),
+            );
             self.pickup_lights = lights;
         }
         let sight = session.map(|s| {
@@ -1003,12 +1050,17 @@ impl Scene {
             clock: session.map_or(0.0, |s| s.rotations.pickup_clock),
             lights: &self.pickup_lights,
             lights_key: self.pickup_lights_version,
-            sight: sight.as_ref().map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
+            sight: sight
+                .as_ref()
+                .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
         };
         let sprites = self
             .sprites
-            .update_with(&self.entities, play, eye, Some(&frame), |p| textures.as_mut()?.resolve_path(p));
-        self.sprites.update_play(session, |p| textures.as_mut()?.resolve_path(p));
+            .update_with(&self.entities, play, eye, Some(&frame), |p| {
+                textures.as_mut()?.resolve_path(p)
+            });
+        self.sprites
+            .update_play(session, |p| textures.as_mut()?.resolve_path(p));
         if let Some(models) = self.models.as_mut() {
             models.update(&self.entities, play, eye, self.textures.as_mut());
         }
@@ -1018,12 +1070,18 @@ impl Scene {
     /// The Effects for a frame at `now` (Play's render clock, or the
     /// editor's), seen from `eye`: rows read again where the journal named
     /// an Effect, instance rows made again where they changed, the lights.
-    pub fn sync_effects(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>, eye: [f64; 3]) {
+    pub fn sync_effects(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: [f64; 3],
+    ) {
         let now = match session {
             Some(s) => s.render_clock(),
             None => self.effects.editor_clock(),
         };
-        self.effects.sync(world, session, eye, now, self.textures.as_mut());
+        self.effects
+            .sync(world, session, eye, now, self.textures.as_mut());
     }
 
     /// The look the 3D view is finished with: in Play with a sky cycle, its
@@ -1031,7 +1089,11 @@ impl Scene {
     /// tint); otherwise the map's own HD sky (`hd_sky_settings`). Re-made
     /// only when the cycle's look or a PlayerStart changed; `look_version`
     /// moves only when the result differs. Call after [`Scene::sync`].
-    pub fn sync_look(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) -> bool {
+    pub fn sync_look(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+    ) -> bool {
         let cycle = session.map(|s| &s.sky_cycle).filter(|c| c.active());
         let key = match cycle {
             Some(c) => (true, c.look_version()),
@@ -1044,7 +1106,10 @@ impl Scene {
         let look = match cycle.and_then(|c| c.frame()) {
             Some(f) => match f.hd_sky.as_ref() {
                 Some(hd) => crate::hd::Look::new(hd, f.classic_tint),
-                None => crate::hd::Look { classic_tint: f.classic_tint.map(|c| c.map(|v| v as f32)), ..Default::default() },
+                None => crate::hd::Look {
+                    classic_tint: f.classic_tint.map(|c| c.map(|v| v as f32)),
+                    ..Default::default()
+                },
             },
             None => crate::hd::Look::new(&fio_sim::hd_sky::map_sky(world), None),
         };
@@ -1064,9 +1129,15 @@ impl Scene {
     /// generation or the scene moved; only the dynamic brushes are looked
     /// at, and a brush back home (Stop) is drawn as authored again. Returns
     /// whether anything was written. Call after [`Scene::sync`].
-    pub fn sync_brush_poses(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
+    pub fn sync_brush_poses(
+        &mut self,
+        world: &World,
+        runtime: Option<&dyn fio_physics::MoverRuntime>,
+    ) -> bool {
         let key = (runtime.map(|r| r.generation()), self.generation);
-        if self.pose_seen == Some(key) || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed()) {
+        if self.pose_seen == Some(key)
+            || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed())
+        {
             self.pose_seen = Some(key);
             return false;
         }
@@ -1074,11 +1145,15 @@ impl Scene {
         let mut wrote = self.see_through.pose(world, runtime);
         let mut moved: Vec<Vertex> = Vec::new();
         for slot in 0..self.brushes.len() {
-            let Some(it) = self.brushes[slot].as_mut() else { continue };
+            let Some(it) = self.brushes[slot].as_mut() else {
+                continue;
+            };
             let Some(home) = it.home else { continue };
             let slot = slot as u32;
             let h = fio_world::Handle { slot, gen: it.gen };
-            let rt = runtime.filter(|_| world.brushes.row(h).is_some()).and_then(|r| r.runtime(h));
+            let rt = runtime
+                .filter(|_| world.brushes.row(h).is_some())
+                .and_then(|r| r.runtime(h));
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
                     // Back where it was authored.
@@ -1098,7 +1173,10 @@ impl Scene {
             }));
             // Its shadow goes with it (a new caster: the shadow pass places
             // it again).
-            it.posed_caster = it.caster.as_ref().map(|c| std::sync::Arc::new(c.posed(&pose)));
+            it.posed_caster = it
+                .caster
+                .as_ref()
+                .map(|c| std::sync::Arc::new(c.posed(&pose)));
             let sel = it.selected;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             self.posed.insert(slot);
@@ -1138,19 +1216,26 @@ impl Scene {
     /// The drawn brushes that cast shadows (`CLASS_SHADOW_CASTER`, the
     /// filters' hidden left out), by brush slot. A caster's `Arc` is
     /// replaced only when its brush is derived again.
-    pub fn shadow_casters(&self) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
+    pub fn shadow_casters(
+        &self,
+    ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
         self.brushes.iter().enumerate().filter_map(|(slot, it)| {
             let it = it.as_ref()?;
             if it.filtered {
                 return None;
             }
-            Some((slot as u32, it.posed_caster.as_ref().or(it.caster.as_ref())?))
+            Some((
+                slot as u32,
+                it.posed_caster.as_ref().or(it.caster.as_ref())?,
+            ))
         })
     }
 
     /// [`Scene::shadow_casters`] that Play never moves (`_env_split_casters`'
     /// static: not a mover, door or brush body), as authored.
-    pub fn standing_shadow_casters(&self) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
+    pub fn standing_shadow_casters(
+        &self,
+    ) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
         self.brushes.iter().filter_map(|it| {
             let it = it.as_ref()?;
             if it.filtered || it.home.is_some() {
@@ -1278,20 +1363,37 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
     };
     let on = match props.get("state") {
         None => true,
-        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     };
     if !on {
         return None;
     }
-    let colour = match props.get("colour").filter(|v| v.truthy()).and_then(Value::as_array) {
-        Some(a) if a.len() >= 3 => [0, 1, 2].map(|i| (a[i].as_f64().unwrap_or(255.0) / 255.0).clamp(0.0, 1.0)),
+    let colour = match props
+        .get("colour")
+        .filter(|v| v.truthy())
+        .and_then(Value::as_array)
+    {
+        Some(a) if a.len() >= 3 => {
+            [0, 1, 2].map(|i| (a[i].as_f64().unwrap_or(255.0) / 255.0).clamp(0.0, 1.0))
+        }
         _ => [1.0; 3],
     };
     let vec3 = |k: &str, d: [f64; 3]| match props.get(k).and_then(Value::as_array) {
         Some(a) if a.len() == 3 => {
-            let v: Vec<f64> = a.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
-            if v.len() == 3 { [v[0], v[1], v[2]] } else { d }
+            let v: Vec<f64> = a
+                .iter()
+                .filter_map(Value::as_f64)
+                .filter(|x| x.is_finite())
+                .collect();
+            if v.len() == 3 {
+                [v[0], v[1], v[2]]
+            } else {
+                d
+            }
         }
         _ => d,
     };
@@ -1303,11 +1405,20 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
         let half = size.map(|v| v / 2.0);
         let off = vec3("source_offset", [0.0; 3]);
         let far: f64 = (0..3).map(|k| (half[k] + off[k].abs()).powi(2)).sum();
-        let falloff = match props.get("falloff").and_then(Value::as_str).map(|s| s.trim().to_lowercase()) {
+        let falloff = match props
+            .get("falloff")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_lowercase())
+        {
             Some(s) if s == "flat" => 2.0,
             _ => 1.0,
         };
-        ([0, 1, 2].map(|k| pos[k] + off[k]), far.sqrt() + 1.0, half, falloff)
+        (
+            [0, 1, 2].map(|k| pos[k] + off[k]),
+            far.sqrt() + 1.0,
+            half,
+            falloff,
+        )
     } else {
         (pos, num("radius", 512.0), [0.0; 3], 0.0)
     };
@@ -1319,10 +1430,22 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
     };
     let f = |x: f64| x as f32;
     Some([
-        f(source[0]), f(source[1]), f(source[2]), f(intensity),
-        f(colour[0]), f(colour[1]), f(colour[2]), f(radius),
-        f(pos[0]), f(pos[1]), f(pos[2]), 0.0,
-        f(half[0]), f(half[1]), f(half[2]), falloff,
+        f(source[0]),
+        f(source[1]),
+        f(source[2]),
+        f(intensity),
+        f(colour[0]),
+        f(colour[1]),
+        f(colour[2]),
+        f(radius),
+        f(pos[0]),
+        f(pos[1]),
+        f(pos[2]),
+        0.0,
+        f(half[0]),
+        f(half[1]),
+        f(half[2]),
+        falloff,
     ])
 }
 
@@ -1331,10 +1454,17 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
 /// when `cookie_enabled` is explicitly true and `cookie_texture` names one.
 pub fn cookie_of(props: &fio_json::Map) -> Option<(String, f32)> {
     let enabled = match props.get("cookie_enabled")? {
-        Value::Str(s) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Value::Str(s) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         v => v.truthy(),
     };
-    let path = props.get("cookie_texture").and_then(Value::as_str)?.trim().replace('\\', "/");
+    let path = props
+        .get("cookie_texture")
+        .and_then(Value::as_str)?
+        .trim()
+        .replace('\\', "/");
     if !enabled || path.is_empty() {
         return None;
     }
@@ -1343,7 +1473,11 @@ pub fn cookie_of(props: &fio_json::Map) -> Option<(String, f32)> {
         Some(Value::Str(s)) => s.trim().parse().unwrap_or(COOKIE_SHADOW_FLOOR),
         Some(v) => v.as_f64().unwrap_or(COOKIE_SHADOW_FLOOR),
     };
-    let floor = if floor.is_nan() { COOKIE_SHADOW_FLOOR } else { floor.clamp(0.0, 1.0) };
+    let floor = if floor.is_nan() {
+        COOKIE_SHADOW_FLOOR
+    } else {
+        floor.clamp(0.0, 1.0)
+    };
     Some((path, floor as f32))
 }
 
@@ -1361,7 +1495,12 @@ pub fn cookie_code(id: usize, floor: f32) -> f32 {
 /// `ViewFilters.hides_brush` / `hides_thing`: its filter group, a hidden
 /// visgroup holding it, or outside the cordon (a brush reaching into the
 /// box shows; an entity must stand in it).
-fn hidden_by(mask: u32, ids: &std::collections::HashSet<String>, cordon: Option<([f64; 3], [f64; 3])>, it: &Item) -> bool {
+fn hidden_by(
+    mask: u32,
+    ids: &std::collections::HashSet<String>,
+    cordon: Option<([f64; 3], [f64; 3])>,
+    it: &Item,
+) -> bool {
     use crate::filters::{group, hides};
     hides(mask, it.group)
         || (it.all_nodraw && hides(mask, group::NODRAW))
@@ -1390,13 +1529,21 @@ fn empty_item() -> Item {
     }
 }
 
-fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: Option<crate::mapview::TextureOf>) -> Item {
+fn derive_brush(
+    rec: &Map,
+    flags: u16,
+    bounds: &mut ([f64; 3], [f64; 3]),
+    tex: Option<crate::mapview::TextureOf>,
+) -> Item {
     let mut it = empty_item();
     it.caster = crate::shadow_maps::caster_of(rec, flags);
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     if brush_mesh(rec, flags, &mut local, &mut idx, tex) {
         it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-        it.all_nodraw = it.tris.iter().all(|v| v[crate::mapview::V_BITS] == crate::mapview::FACE_NODRAW);
+        it.all_nodraw = it
+            .tris
+            .iter()
+            .all(|v| v[crate::mapview::V_BITS] == crate::mapview::FACE_NODRAW);
         for v in &local {
             for a in 0..3 {
                 bounds.0[a] = bounds.0[a].min(v[a] as f64);
@@ -1414,12 +1561,20 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
     // A trigger's, fog's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled
     // half mover blue, half door orange.
-    let width = if crate::type_labels::dashed(rec) { -1.0 } else { 1.0 };
+    let width = if crate::type_labels::dashed(rec) {
+        -1.0
+    } else {
+        1.0
+    };
     let mover_door = crate::type_labels::is_mover_door(rec);
     let text = crate::type_labels::label_text(rec);
     let moving = flag(rec, "is_mover") || flag(rec, "is_door");
     let mut label = text.map(|text| {
-        Box::new(Label2D { text: text.into(), hulls: Default::default(), motion: [None; VIEWS] })
+        Box::new(Label2D {
+            text: text.into(),
+            hulls: Default::default(),
+            motion: [None; VIEWS],
+        })
     });
     let shape = if brush::brush_has_geometry(rec) {
         brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())
@@ -1460,9 +1615,21 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
             let sy = crate::type_labels::screen_sign(kind);
             let screen: Vec<[f64; 2]> = hull.iter().map(|&(x, y)| [x, y * sy]).collect();
             let (blue, orange) = crate::type_labels::mover_door_halves(&screen);
-            let back = |h: Vec<[f64; 2]>| h.into_iter().map(|q| [q[0] as f32, (q[1] * sy) as f32]).collect::<Vec<_>>();
-            fan(&mut it.fill[v], &back(blue), rgba(crate::type_labels::MOVER_DOOR_BLUE));
-            fan(&mut it.fill[v], &back(orange), rgba(crate::type_labels::MOVER_DOOR_ORANGE));
+            let back = |h: Vec<[f64; 2]>| {
+                h.into_iter()
+                    .map(|q| [q[0] as f32, (q[1] * sy) as f32])
+                    .collect::<Vec<_>>()
+            };
+            fan(
+                &mut it.fill[v],
+                &back(blue),
+                rgba(crate::type_labels::MOVER_DOOR_BLUE),
+            );
+            fan(
+                &mut it.fill[v],
+                &back(orange),
+                rgba(crate::type_labels::MOVER_DOOR_ORANGE),
+            );
         } else {
             let poly: Vec<[f32; 2]> = hull.iter().map(|&q| p(q)).collect();
             fan(&mut it.fill[v], &poly, fill);
@@ -1470,7 +1637,9 @@ fn derive_brush(rec: &Map, flags: u16, bounds: &mut ([f64; 3], [f64; 3]), tex: O
         for j in 0..hull.len() {
             let (a, b) = (p(hull[j]), p(hull[(j + 1) % hull.len()]));
             it.segs[v].push((
-                [a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], width],
+                [
+                    a[0], a[1], b[0], b[1], pen[0], pen[1], pen[2], pen[3], width,
+                ],
                 Role::Outline,
             ));
         }

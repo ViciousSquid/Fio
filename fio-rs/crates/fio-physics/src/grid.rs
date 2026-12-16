@@ -56,7 +56,9 @@ use std::sync::Arc;
 use fio_geometry::brush::{local_convex, Solver};
 use fio_geometry::convex::ConvexGeometry;
 use fio_geometry::kinds::{self, PASS_MONSTERS, PASS_PLAYER, PASS_PROPS, PASS_SHOTS};
-use fio_geometry::placement::{self, authored_box, rotation_matrix, turned_half, Bounds, CentreHalf, Frame, Runtime};
+use fio_geometry::placement::{
+    self, authored_box, rotation_matrix, turned_half, Bounds, CentreHalf, Frame, Runtime,
+};
 use fio_json::{Map, Value};
 use fio_math::{DVec3, Vec3};
 use fio_world::journal::{Cursor, Drained, MOVED, SHAPE};
@@ -151,12 +153,23 @@ pub fn aabb_of(b: &CentreHalf) -> [f64; 6] {
 }
 
 fn to_bounds(b: &CentreHalf) -> Bounds {
-    [b[0] - b[3], b[1] - b[4], b[2] - b[5], b[0] + b[3], b[1] + b[4], b[2] + b[5]]
+    [
+        b[0] - b[3],
+        b[1] - b[4],
+        b[2] - b[5],
+        b[0] + b[3],
+        b[1] + b[4],
+        b[2] + b[5],
+    ]
 }
 
 /// The shape `_gather` resolves for a brush with transform `runtime`
 /// (`collision_shape_at`, or `None` for the AABB fast path).
-pub fn gather_shape(rec: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) -> Option<Arc<Shape>> {
+pub fn gather_shape(
+    rec: &Map,
+    solver: &dyn Solver,
+    runtime: Option<&Runtime>,
+) -> Option<Arc<Shape>> {
     let dynamic = classify::is_mover_or_door(rec);
     if !rec.contains_key("_collision_mode") && dynamic {
         let turned = runtime.is_some_and(|r| r.angle != 0.0);
@@ -184,9 +197,15 @@ fn shape_of(bc: &placement::BrushCollision) -> Shape {
                 frame: Some(*frame),
             }
         }
-        placement::BrushCollision::TurnedBox { planes, bounds, frame } => {
-            Shape { planes: planes.clone(), bounds: Some((bounds.0.to_array(), bounds.1.to_array())), frame: Some(*frame) }
-        }
+        placement::BrushCollision::TurnedBox {
+            planes,
+            bounds,
+            frame,
+        } => Shape {
+            planes: planes.clone(),
+            bounds: Some((bounds.0.to_array(), bounds.1.to_array())),
+            frame: Some(*frame),
+        },
     }
 }
 
@@ -217,8 +236,18 @@ pub fn kind_of(rec: &Map) -> u8 {
 
 /// A collider for any brush of the world, derived from its record (the
 /// no-grid path, and movers outside a grid).
-pub fn collider_from_record(h: Handle, rec: &Map, solver: &dyn Solver, runtime: Option<&Runtime>, passes: u32) -> Collider {
-    let runtime = if placement::is_dynamic(rec) { runtime } else { None };
+pub fn collider_from_record(
+    h: Handle,
+    rec: &Map,
+    solver: &dyn Solver,
+    runtime: Option<&Runtime>,
+    passes: u32,
+) -> Collider {
+    let runtime = if placement::is_dynamic(rec) {
+        runtime
+    } else {
+        None
+    };
     let b = placement::world_box(rec, solver, runtime);
     Collider {
         handle: h,
@@ -276,7 +305,10 @@ pub struct GridOptions {
 
 impl Default for GridOptions {
     fn default() -> Self {
-        GridOptions { cell_size: CELL_SIZE, physics_bodies: false }
+        GridOptions {
+            cell_size: CELL_SIZE,
+            physics_bodies: false,
+        }
     }
 }
 
@@ -288,7 +320,10 @@ pub const SCENERY_SLOT: u32 = 1 << 31;
 /// The handle of scenery proxy `i` (`build_model_collision_brushes`' `i`th
 /// proxy that is not a body).
 pub fn scenery_handle(i: usize) -> Handle {
-    Handle { slot: SCENERY_SLOT + i as u32, gen: 0 }
+    Handle {
+        slot: SCENERY_SLOT + i as u32,
+        gen: 0,
+    }
 }
 
 /// Which scenery proxy `h` names, if it names one.
@@ -374,7 +409,9 @@ impl std::fmt::Debug for SpatialGrid {
 
 fn travel_cells(b: &[f64; 6], cs: f64) -> i64 {
     let (cx0, cz0, cx1, cz1) = cell_range(b[0], b[2], b[3], b[5], cs);
-    cx1.saturating_sub(cx0).saturating_add(1).saturating_mul(cz1.saturating_sub(cz0).saturating_add(1))
+    cx1.saturating_sub(cx0)
+        .saturating_add(1)
+        .saturating_mul(cz1.saturating_sub(cz0).saturating_add(1))
 }
 
 impl SpatialGrid {
@@ -436,7 +473,11 @@ impl SpatialGrid {
         }
         self.kinds.push(k);
         self.passes.push(passes as u8);
-        self.live.push(if classify::blocks_player(rec, passes) { live::BLOCKS_PLAYER } else { 0 });
+        self.live.push(if classify::blocks_player(rec, passes) {
+            live::BLOCKS_PLAYER
+        } else {
+            0
+        });
         self.row_of_slot.insert(h.slot, row);
         row
     }
@@ -530,47 +571,59 @@ impl SpatialGrid {
 
     /// File a mover or door (`populate`'s moving branch): a row where it is
     /// now, filed for every centre its travel can give it.
-    fn file_moving(&mut self, h: Handle, rec: &Map, solver: &dyn Solver, rt: Option<Runtime>, passes: u32) {
+    fn file_moving(
+        &mut self,
+        h: Handle,
+        rec: &Map,
+        solver: &dyn Solver,
+        rt: Option<Runtime>,
+        passes: u32,
+    ) {
         let cs = self.cell_size;
         let c = collider_from_record(h, rec, solver, rt.as_ref(), passes);
-                    let now = c.bounds;
-                    let mut travel = travel_range(rec, solver);
-                    let reach = travel.reach;
-                    let union = |lo: [f64; 3], hi: [f64; 3]| {
-                        [
-                            now[0].min(lo[0] - reach[0]),
-                            now[1].min(lo[1] - reach[1]),
-                            now[2].min(lo[2] - reach[2]),
-                            now[3].max(hi[0] + reach[0]),
-                            now[4].max(hi[1] + reach[1]),
-                            now[5].max(hi[2] + reach[2]),
-                        ]
-                    };
-                    let mut filed = union(travel.lo, travel.hi);
-                    let mut always_off = false;
-                    if travel_cells(&filed, cs) > MAX_TRAVEL_CELLS {
-                        let a = authored_box(rec, solver);
-                        let centre = [a[0], a[1], a[2]];
-                        let margin = 1.0 + 1e-6 * centre.iter().fold(0.0f64, |m, v| if v.abs() > m { v.abs() } else { m });
-                        travel.lo = [centre[0] - margin, centre[1] - margin, centre[2] - margin];
-                        travel.hi = [centre[0] + margin, centre[1] + margin, centre[2] + margin];
-                        filed = union(travel.lo, travel.hi);
-                        if travel_cells(&filed, cs) > MAX_TRAVEL_CELLS {
-                            filed = now;
-                        }
-                        always_off = true;
-                    }
-                    let row = self.push_row(h, rec, c, passes);
-                    self.mover_of_row.insert(row, self.movers.len());
-                    self.movers.push(MoverRow {
-                        row,
-                        authored: authored_box(rec, solver),
-                        convex: local_convex(rec, solver).filter(|c| c.is_valid()),
-                        travel,
-                        filed,
-                        always_off,
-                    });
-                    self.index.insert(row, filed[0], filed[2], filed[3], filed[5]);
+        let now = c.bounds;
+        let mut travel = travel_range(rec, solver);
+        let reach = travel.reach;
+        let union = |lo: [f64; 3], hi: [f64; 3]| {
+            [
+                now[0].min(lo[0] - reach[0]),
+                now[1].min(lo[1] - reach[1]),
+                now[2].min(lo[2] - reach[2]),
+                now[3].max(hi[0] + reach[0]),
+                now[4].max(hi[1] + reach[1]),
+                now[5].max(hi[2] + reach[2]),
+            ]
+        };
+        let mut filed = union(travel.lo, travel.hi);
+        let mut always_off = false;
+        if travel_cells(&filed, cs) > MAX_TRAVEL_CELLS {
+            let a = authored_box(rec, solver);
+            let centre = [a[0], a[1], a[2]];
+            let margin = 1.0
+                + 1e-6
+                    * centre
+                        .iter()
+                        .fold(0.0f64, |m, v| if v.abs() > m { v.abs() } else { m });
+            travel.lo = [centre[0] - margin, centre[1] - margin, centre[2] - margin];
+            travel.hi = [centre[0] + margin, centre[1] + margin, centre[2] + margin];
+            filed = union(travel.lo, travel.hi);
+            if travel_cells(&filed, cs) > MAX_TRAVEL_CELLS {
+                filed = now;
+            }
+            always_off = true;
+        }
+        let row = self.push_row(h, rec, c, passes);
+        self.mover_of_row.insert(row, self.movers.len());
+        self.movers.push(MoverRow {
+            row,
+            authored: authored_box(rec, solver),
+            convex: local_convex(rec, solver).filter(|c| c.is_valid()),
+            travel,
+            filed,
+            always_off,
+        });
+        self.index
+            .insert(row, filed[0], filed[2], filed[3], filed[5]);
     }
 
     /// File the scenery boxes after the brushes (`populate`'s list goes on
@@ -602,7 +655,11 @@ impl SpatialGrid {
             self.row_mesh.push(None);
             self.kinds.push(c.kind);
             self.passes.push(0);
-            self.live.push(if c.blocks_player { live::BLOCKS_PLAYER } else { 0 });
+            self.live.push(if c.blocks_player {
+                live::BLOCKS_PLAYER
+            } else {
+                0
+            });
             self.row_of_slot.insert(c.handle.slot, row);
             self.index.insert(row, b[0], b[2], b[3], b[5]);
         }
@@ -628,7 +685,10 @@ impl SpatialGrid {
     /// [`scenery_handle`]; `is_mover`, with its `_carried_travel`) filed as
     /// movers.
     pub fn set_scenery_carried(&mut self, boxes: Vec<Collider>, carried: Vec<(usize, Map)>) {
-        self.scenery_carried = carried.into_iter().map(|(i, r)| (scenery_handle(i), r)).collect();
+        self.scenery_carried = carried
+            .into_iter()
+            .map(|(i, r)| (scenery_handle(i), r))
+            .collect();
         self.set_scenery(boxes);
     }
 
@@ -641,14 +701,21 @@ impl SpatialGrid {
     /// rebuild. `false` (nothing filed) when one is a kind only `populate`
     /// files: the caller populates instead.
     pub fn add_static(&mut self, world: &World, handles: &[Handle], solver: &dyn Solver) -> bool {
-        let recs: Vec<(Handle, &Map)> = handles.iter().filter_map(|&h| world.brushes.record(h).map(|r| (h, r))).collect();
+        let recs: Vec<(Handle, &Map)> = handles
+            .iter()
+            .filter_map(|&h| world.brushes.record(h).map(|r| (h, r)))
+            .collect();
         if recs.iter().any(|(_, r)| classify::add_static_refuses(r)) {
             return false;
         }
         let cs = self.cell_size;
         let mut touched: HashSet<Cell> = HashSet::default();
         for (h, rec) in recs {
-            if classify::authored_hidden(rec) || rec.get("is_fog").is_some_and(Value::truthy) || rec.get("_physics_body").is_some_and(Value::truthy) || self.bodies.contains(&h) {
+            if classify::authored_hidden(rec)
+                || rec.get("is_fog").is_some_and(Value::truthy)
+                || rec.get("_physics_body").is_some_and(Value::truthy)
+                || self.bodies.contains(&h)
+            {
                 continue;
             }
             let passes = kinds::passes_mask(rec);
@@ -717,8 +784,13 @@ impl SpatialGrid {
         coords.sort_unstable();
         for coord in coords {
             let mut cell = LosCell::default();
-            let movers: Vec<u32> =
-                self.index.cell(coord).iter().copied().filter(|&r| self.kinds[r as usize] & kind::MOVING != 0).collect();
+            let movers: Vec<u32> = self
+                .index
+                .cell(coord)
+                .iter()
+                .copied()
+                .filter(|&r| self.kinds[r as usize] & kind::MOVING != 0)
+                .collect();
             if !movers.is_empty() {
                 self.movers_by_cell.insert(coord, movers);
             }
@@ -780,11 +852,18 @@ impl SpatialGrid {
                             break;
                         }
                         let r = row as usize;
-                        if (kind_of(rec) ^ self.kinds[r]) & (kind::MOVING | kind::MOVER | kind::DOOR) != 0 {
+                        if (kind_of(rec) ^ self.kinds[r])
+                            & (kind::MOVING | kind::MOVER | kind::DOOR)
+                            != 0
+                        {
                             repopulate = true;
                             break;
                         }
-                        self.live[r] = if classify::blocks_player(rec, self.passes[r] as u32) { live::BLOCKS_PLAYER } else { 0 };
+                        self.live[r] = if classify::blocks_player(rec, self.passes[r] as u32) {
+                            live::BLOCKS_PLAYER
+                        } else {
+                            0
+                        };
                     } else if let Some(&w) = self.water_of_slot.get(&slot) {
                         let h = self.water[w].handle;
                         let Some(rec) = world.brushes.record(h) else {
@@ -797,12 +876,17 @@ impl SpatialGrid {
                         }
                         self.water[w].hidden = rec.get("hidden").is_some_and(Value::truthy);
                         self.water[w].tint = water_tint(rec);
-                    } else if let Some(r) = world.brushes.slot_row(slot).filter(|&r| !self.bodies.contains(&world.brushes.handle(r))) {
+                    } else if let Some(r) = world
+                        .brushes
+                        .slot_row(slot)
+                        .filter(|&r| !self.bodies.contains(&world.brushes.handle(r)))
+                    {
                         // Not filed (skipped: hidden at authoring, a trigger,
                         // fog, ...): one the grid would now file as a solid
                         // -- a hidden wall shown by I/O (Python's
                         // `mark_collision_dirty` rebuild) -- refiles.
-                        let f = classify::filing(&world.brushes.records[r], self.opts.physics_bodies);
+                        let f =
+                            classify::filing(&world.brushes.records[r], self.opts.physics_bodies);
                         if matches!(f, Filing::Static | Filing::Moving) {
                             repopulate = true;
                             break;
@@ -831,7 +915,11 @@ impl SpatialGrid {
             let b: CentreHalf = match &rt {
                 None => a,
                 Some(t) => {
-                    let [hx, hy, hz] = if t.angle != 0.0 { turned_half(a[3], a[4], a[5], t.axis, t.angle) } else { [a[3], a[4], a[5]] };
+                    let [hx, hy, hz] = if t.angle != 0.0 {
+                        turned_half(a[3], a[4], a[5], t.axis, t.angle)
+                    } else {
+                        [a[3], a[4], a[5]]
+                    };
                     [t.centre[0], t.centre[1], t.centre[2], hx, hy, hz]
                 }
             };
@@ -848,7 +936,12 @@ impl SpatialGrid {
         for m in &self.movers {
             let b = &self.bounds[m.row as usize];
             let f = &m.filed;
-            let inside = b[0] >= f[0] && b[1] >= f[1] && b[2] >= f[2] && b[3] <= f[3] && b[4] <= f[4] && b[5] <= f[5];
+            let inside = b[0] >= f[0]
+                && b[1] >= f[1]
+                && b[2] >= f[2]
+                && b[3] <= f[3]
+                && b[4] <= f[4]
+                && b[5] <= f[5];
             if m.always_off || !inside {
                 self.off_range.push(m.row);
             }
@@ -869,7 +962,10 @@ impl SpatialGrid {
         self.handles[row as usize]
     }
     pub fn row_of(&self, h: Handle) -> Option<u32> {
-        self.row_of_slot.get(&h.slot).copied().filter(|&r| self.handles[r as usize] == h)
+        self.row_of_slot
+            .get(&h.slot)
+            .copied()
+            .filter(|&r| self.handles[r as usize] == h)
     }
     /// `world_bounds` of a row (movers where they are now).
     pub fn row_bounds(&self, row: u32) -> &Bounds {
@@ -909,7 +1005,9 @@ impl SpatialGrid {
     }
     /// A mover's filed box and whether it turns (`_travel_filed`).
     pub fn mover_filed(&self, row: u32) -> Option<(&Bounds, bool)> {
-        self.mover_of_row.get(&row).map(|&i| (&self.movers[i].filed, self.movers[i].travel.turns))
+        self.mover_of_row
+            .get(&row)
+            .map(|&i| (&self.movers[i].filed, self.movers[i].travel.turns))
     }
     /// Every row that is a mover or door, in filing order.
     pub fn mover_rows(&self) -> impl Iterator<Item = u32> + '_ {
@@ -948,7 +1046,8 @@ impl SpatialGrid {
             Some(&m) => &self.movers[m].filed,
             None => &self.bounds[row as usize],
         };
-        let (cx0, cz0, cx1, cz1) = cell_range(filed[0], filed[2], filed[3], filed[5], self.cell_size);
+        let (cx0, cz0, cx1, cz1) =
+            cell_range(filed[0], filed[2], filed[3], filed[5], self.cell_size);
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
                 if let Some(at) = self.index.cell((cx, cz)).iter().position(|&r| r == row) {
@@ -980,13 +1079,20 @@ impl SpatialGrid {
             if !fio_geometry::brush::brush_has_geometry(rec) || !angled_brush_is_solid(rec) {
                 continue;
             }
-            let Some(convex) = fio_geometry::brush::get_convex(rec, solver).filter(|c| c.is_valid()) else {
+            let Some(convex) =
+                fio_geometry::brush::get_convex(rec, solver).filter(|c| c.is_valid())
+            else {
                 continue;
             };
             let tris = convex.collision_triangles();
-            let corners: Vec<[[f64; 3]; 3]> =
-                tris.iter().map(|(v, _)| [v[0].to_array(), v[1].to_array(), v[2].to_array()]).collect();
-            self.baked.insert(store.handle(r), MeshColumns::prepare(corners.iter()).map(Arc::new));
+            let corners: Vec<[[f64; 3]; 3]> = tris
+                .iter()
+                .map(|(v, _)| [v[0].to_array(), v[1].to_array(), v[2].to_array()])
+                .collect();
+            self.baked.insert(
+                store.handle(r),
+                MeshColumns::prepare(corners.iter()).map(Arc::new),
+            );
         }
         for r in 0..self.handles.len() {
             match self.baked.get(&self.handles[r]) {
@@ -1040,7 +1146,11 @@ impl SpatialGrid {
         if self.gravity_index.cells.is_empty() {
             return Vec::new();
         }
-        self.gravity_index.cell(cell_of_point(x, z, self.cell_size)).iter().map(|&i| self.gravity_handles[i as usize]).collect()
+        self.gravity_index
+            .cell(cell_of_point(x, z, self.cell_size))
+            .iter()
+            .map(|&i| self.gravity_handles[i as usize])
+            .collect()
     }
     /// `grid.gravity_volumes`: every gravity volume filed, in filing order.
     pub fn gravity_volumes(&self) -> &[Handle] {
@@ -1060,7 +1170,14 @@ impl SpatialGrid {
         self.gravity_index
             .cells
             .iter()
-            .map(|(c, v)| (*c, v.iter().map(|&i| self.gravity_handles[i as usize]).collect()))
+            .map(|(c, v)| {
+                (
+                    *c,
+                    v.iter()
+                        .map(|&i| self.gravity_handles[i as usize])
+                        .collect(),
+                )
+            })
             .collect()
     }
 
@@ -1109,7 +1226,10 @@ impl SpatialGrid {
     /// `get_nearby_brushes(x, z, radius)`: unique solids in the cells the
     /// point's square reaches.
     pub fn get_nearby_brushes(&self, x: f64, z: f64, radius: f64) -> Vec<Handle> {
-        self.nearby_rows(x, z, radius).into_iter().map(|r| self.handles[r as usize]).collect()
+        self.nearby_rows(x, z, radius)
+            .into_iter()
+            .map(|r| self.handles[r as usize])
+            .collect()
     }
 
     pub fn nearby_rows(&self, x: f64, z: f64, radius: f64) -> Vec<u32> {
@@ -1136,7 +1256,10 @@ impl SpatialGrid {
     /// The `_pass_ids[passes]` skip: only a single PASS_* bit selects one.
     #[inline]
     fn skip_bit(passes: u32) -> u32 {
-        if matches!(passes, PASS_PLAYER | PASS_PROPS | PASS_MONSTERS | PASS_SHOTS) {
+        if matches!(
+            passes,
+            PASS_PLAYER | PASS_PROPS | PASS_MONSTERS | PASS_SHOTS
+        ) {
             passes
         } else {
             0
@@ -1152,7 +1275,14 @@ impl SpatialGrid {
     /// `overlaps_wall(mx, my, mz, margin, passes)`: a monster box
     /// (`margin` wide, 128 tall from `my`) overlaps any solid.
     pub fn overlaps_wall(&self, mx: f64, my: f64, mz: f64, margin: f64, passes: u32) -> bool {
-        let m = [mx - margin, my, mz - margin, mx + margin, my + 128.0, mz + margin];
+        let m = [
+            mx - margin,
+            my,
+            mz - margin,
+            mx + margin,
+            my + 128.0,
+            mz + margin,
+        ];
         let cs = self.cell_size;
         let (min_cx, max_cx) = (floor_i(m[0] / cs), floor_i(m[3] / cs));
         let (min_cz, max_cz) = (floor_i(m[2] / cs), floor_i(m[5] / cs));
@@ -1161,7 +1291,10 @@ impl SpatialGrid {
             // Single-cell fast path: no de-duplication needed.
             for &row in self.index.cell((min_cx, min_cz)) {
                 let r = row as usize;
-                if self.kinds[r] & kind::MOVING == 0 && skip != 0 && self.passes[r] as u32 & skip != 0 {
+                if self.kinds[r] & kind::MOVING == 0
+                    && skip != 0
+                    && self.passes[r] as u32 & skip != 0
+                {
                     continue;
                 }
                 if self.box_hits(row, &m) {
@@ -1178,7 +1311,10 @@ impl SpatialGrid {
                         continue;
                     }
                     let r = row as usize;
-                    if self.kinds[r] & kind::MOVING == 0 && skip != 0 && self.passes[r] as u32 & skip != 0 {
+                    if self.kinds[r] & kind::MOVING == 0
+                        && skip != 0
+                        && self.passes[r] as u32 & skip != 0
+                    {
                         continue;
                     }
                     if self.box_hits(row, &m) {
@@ -1192,10 +1328,19 @@ impl SpatialGrid {
 
     /// `overlaps_wall_batch`: the batched form (its `passes` test is the
     /// rows' mask `& passes`, as `_drop_passing` does).
-    pub fn overlaps_wall_batch(&self, mx: &[f64], my: &[f64], mz: &[f64], margin: f64, passes: u32) -> Vec<bool> {
+    pub fn overlaps_wall_batch(
+        &self,
+        mx: &[f64],
+        my: &[f64],
+        mz: &[f64],
+        margin: f64,
+        passes: u32,
+    ) -> Vec<bool> {
         // Each body is answered alone, so large batches split across cores
         // with the same answers.
-        fio_par::map_range(mx.len(), RAY_BATCH_PARALLEL_MIN, |i| self.overlaps_wall_one(mx[i], my[i], mz[i], margin, passes))
+        fio_par::map_range(mx.len(), RAY_BATCH_PARALLEL_MIN, |i| {
+            self.overlaps_wall_one(mx[i], my[i], mz[i], margin, passes)
+        })
     }
 
     /// One row of [`Self::overlaps_wall_batch`]: the cells under the box's
@@ -1223,7 +1368,11 @@ impl SpatialGrid {
             n += 1;
         }
         for &(cx, cz) in &corners[..n] {
-            let filed: &[u32] = if cx.is_finite() && cz.is_finite() { self.index.cell((cx as i64, cz as i64)) } else { &[] };
+            let filed: &[u32] = if cx.is_finite() && cz.is_finite() {
+                self.index.cell((cx as i64, cz as i64))
+            } else {
+                &[]
+            };
             for &row in filed.iter().chain(self.off_range.iter()) {
                 if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
                     continue;
@@ -1245,7 +1394,13 @@ impl SpatialGrid {
         let mut best: Option<f64> = None;
         let test = |row: u32, best: &mut Option<f64>| {
             let b = &self.bounds[row as usize];
-            if b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5] && b[4] <= start_y && best.map_or(true, |y| b[4] > y) {
+            if b[0] <= x
+                && x <= b[3]
+                && b[2] <= z
+                && z <= b[5]
+                && b[4] <= start_y
+                && best.map_or(true, |y| b[4] > y)
+            {
                 *best = Some(b[4]);
             }
         };
@@ -1271,11 +1426,21 @@ impl SpatialGrid {
     }
 
     /// `raycast_down_batch`: NaN where nothing is below.
-    pub fn raycast_down_batch(&self, x: &[f64], z: &[f64], start_y: &[f64], passes: u32) -> Vec<f64> {
+    pub fn raycast_down_batch(
+        &self,
+        x: &[f64],
+        z: &[f64],
+        start_y: &[f64],
+        passes: u32,
+    ) -> Vec<f64> {
         // Each ray is answered alone (the highest top under it), so large
         // batches split across cores with the same answers.
         fio_par::map_range(x.len(), RAY_BATCH_PARALLEL_MIN, |i| {
-            let sy = if start_y.len() == 1 { start_y[0] } else { start_y[i] };
+            let sy = if start_y.len() == 1 {
+                start_y[0]
+            } else {
+                start_y[i]
+            };
             self.raycast_down_one(x[i], z[i], sy, passes)
         })
     }
@@ -1286,7 +1451,11 @@ impl SpatialGrid {
         let cs = self.cell_size;
         let mut out = f64::NEG_INFINITY;
         let (fx, fz) = ((x / cs).floor(), (z / cs).floor());
-        let filed: &[u32] = if fx.is_finite() && fz.is_finite() { self.index.cell((fx as i64, fz as i64)) } else { &[] };
+        let filed: &[u32] = if fx.is_finite() && fz.is_finite() {
+            self.index.cell((fx as i64, fz as i64))
+        } else {
+            &[]
+        };
         for &row in filed.iter().chain(self.off_range.iter()) {
             if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
                 continue;
@@ -1379,13 +1548,22 @@ impl SpatialGrid {
                 }
                 for q in 0..n {
                     if more_x[q] >= dx as f64 && more_z[q] >= dz as f64 {
-                        self.pairs_filed(cx0[q] + dx as f64, cz0[q] + dz as f64, q as u32, &mut query, &mut rows);
+                        self.pairs_filed(
+                            cx0[q] + dx as f64,
+                            cz0[q] + dz as f64,
+                            q as u32,
+                            &mut query,
+                            &mut rows,
+                        );
                     }
                 }
             }
         }
         if passes != 0 {
-            let keep: Vec<bool> = rows.iter().map(|&r| self.passes[r as usize] as u32 & passes == 0).collect();
+            let keep: Vec<bool> = rows
+                .iter()
+                .map(|&r| self.passes[r as usize] as u32 & passes == 0)
+                .collect();
             let mut k = keep.iter();
             query.retain(|_| *k.next().unwrap());
             let mut k = keep.iter();
@@ -1415,12 +1593,21 @@ impl SpatialGrid {
                 None => (bottom, top),
             };
         }
-        let Some(shape) = &self.shape[r] else { return (bottom, top) };
+        let Some(shape) = &self.shape[r] else {
+            return (bottom, top);
+        };
         if shape.planes.is_empty() {
             return (bottom, top);
         }
         let k = shape.planes.len();
-        column_iter(shape.planes.iter().map(|p| world_plane(p, shape.frame.as_ref(), k)), x, z)
+        column_iter(
+            shape
+                .planes
+                .iter()
+                .map(|p| world_plane(p, shape.frame.as_ref(), k)),
+            x,
+            z,
+        )
     }
 
     // ------------------------------------------------------------------
@@ -1437,7 +1624,8 @@ impl SpatialGrid {
         let mut cx = floor_i(x0 / cs);
         let mut cz = floor_i(z0 / cs);
         let mut cells = vec![(cx, cz)];
-        let mut remaining = (floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs();
+        let mut remaining =
+            (floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs();
         if remaining == 0 {
             return cells;
         }
@@ -1534,7 +1722,13 @@ impl SpatialGrid {
 
     /// `ray_hit_distances(origin, directions, reach, doors)`: how far each
     /// unit ray gets before a wall, `reach` where nothing is met.
-    pub fn ray_hit_distances(&self, origin: [f64; 3], dirs: &[[f64; 3]], reach: f64, doors: bool) -> Vec<f64> {
+    pub fn ray_hit_distances(
+        &self,
+        origin: [f64; 3],
+        dirs: &[[f64; 3]],
+        reach: f64,
+        doors: bool,
+    ) -> Vec<f64> {
         let mut out = vec![reach; dirs.len()];
         if dirs.is_empty() || reach <= 0.0 {
             return out;
@@ -1544,7 +1738,12 @@ impl SpatialGrid {
             .los_static_rows
             .iter()
             .map(|&r| self.aabb[r as usize])
-            .filter(|b| b[0] <= o[0] + reach && b[3] >= o[0] - reach && b[2] <= o[2] + reach && b[5] >= o[2] - reach)
+            .filter(|b| {
+                b[0] <= o[0] + reach
+                    && b[3] >= o[0] - reach
+                    && b[2] <= o[2] + reach
+                    && b[5] >= o[2] - reach
+            })
             .collect();
         let mut moving: Vec<u32> = Vec::new();
         let mut seen = HashSet::default();
@@ -1605,7 +1804,12 @@ impl SpatialGrid {
     /// `doors_near(lo_x, lo_z, hi_x, hi_z)`: doors filed in the rectangle's
     /// cells (each once), and any off range.
     pub fn doors_near(&self, lo_x: f64, lo_z: f64, hi_x: f64, hi_z: f64) -> Vec<Handle> {
-        let off_doors: Vec<u32> = self.off_range.iter().copied().filter(|&r| self.kinds[r as usize] & kind::DOOR != 0).collect();
+        let off_doors: Vec<u32> = self
+            .off_range
+            .iter()
+            .copied()
+            .filter(|&r| self.kinds[r as usize] & kind::DOOR != 0)
+            .collect();
         if !self.any_doors && self.off_range.is_empty() {
             return Vec::new();
         }
@@ -1630,7 +1834,10 @@ impl SpatialGrid {
                 found.push(row);
             }
         }
-        found.into_iter().map(|r| self.handles[r as usize]).collect()
+        found
+            .into_iter()
+            .map(|r| self.handles[r as usize])
+            .collect()
     }
 
     /// `has_doors`.
@@ -1719,7 +1926,9 @@ fn angled_brush_is_solid(rec: &Map) -> bool {
 }
 
 fn water_tint(rec: &Map) -> Option<Vec<f64>> {
-    rec.get("water_tint").and_then(Value::as_array).map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect())
+    rec.get("water_tint")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect())
 }
 
 fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> {
@@ -1730,7 +1939,15 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
         let origin = [sb[0], sb[1], sb[2]];
         let frame = match rt {
             None => Frame::new(origin, [m.authored[0], m.authored[1], m.authored[2]], None),
-            Some(r) => Frame::new(origin, r.centre, if r.angle != 0.0 { rotation_matrix(r.axis, r.angle) } else { None }),
+            Some(r) => Frame::new(
+                origin,
+                r.centre,
+                if r.angle != 0.0 {
+                    rotation_matrix(r.axis, r.angle)
+                } else {
+                    None
+                },
+            ),
         };
         let cs = convex.collision_shape();
         return Some(Arc::new(Shape {
@@ -1764,7 +1981,11 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
 /// `_world_planes(brush)`: the shape's planes in world space.
 pub fn world_planes(shape: &Shape) -> Vec<[f64; 4]> {
     let k = shape.planes.len();
-    shape.planes.iter().map(|p| world_plane(p, shape.frame.as_ref(), k)).collect()
+    shape
+        .planes
+        .iter()
+        .map(|p| world_plane(p, shape.frame.as_ref(), k))
+        .collect()
 }
 
 /// One row of NumPy's `(k, 3) @ (3,)` matmul (OpenBLAS `dgemv`) on the

@@ -32,20 +32,31 @@ pub struct SpinStart {
 /// The brush (or model proxy) the player stands on now, and its transform.
 pub fn start(table: &MoverTable, player: &Player) -> Option<SpinStart> {
     match player.ground_object {
-        Some(Ground::Brush(h)) => Some(SpinStart { ground: h, runtime: table.runtime(h) }),
+        Some(Ground::Brush(h)) => Some(SpinStart {
+            ground: h,
+            runtime: table.runtime(h),
+        }),
         _ => None,
     }
 }
 
 fn turn_of(rt: Option<&Runtime>) -> (Option<Rot3>, f64, [f64; 3]) {
     match rt {
-        Some(r) if r.angle != 0.0 && r.angle.is_finite() => (rotation_matrix(r.axis, r.angle), r.angle, r.axis),
+        Some(r) if r.angle != 0.0 && r.angle.is_finite() => {
+            (rotation_matrix(r.axis, r.angle), r.angle, r.axis)
+        }
         _ => (None, 0.0, [0.0, 1.0, 0.0]),
     }
 }
 
 /// Carry the rider round the spin made since [`start`].
-pub fn carry(start: Option<SpinStart>, table: &MoverTable, world: &World, solver: &dyn Solver, player: &mut Player) {
+pub fn carry(
+    start: Option<SpinStart>,
+    table: &MoverTable,
+    world: &World,
+    solver: &dyn Solver,
+    player: &mut Player,
+) {
     let Some(s) = start else { return };
     if player.ground_object != Some(Ground::Brush(s.ground)) {
         return;
@@ -80,7 +91,11 @@ pub fn carry(start: Option<SpinStart>, table: &MoverTable, world: &World, solver
         },
     };
     // R_now R_then^T (p - c).
-    let p = [f64::from(player.pos.x), f64::from(player.pos.y), f64::from(player.pos.z)];
+    let p = [
+        f64::from(player.pos.x),
+        f64::from(player.pos.y),
+        f64::from(player.pos.z),
+    ];
     let mut d = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
     if let Some(t) = r0 {
         d = [
