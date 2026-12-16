@@ -2213,8 +2213,21 @@ its grouped things (position). Rendering needs nothing new: followers are dynami
 (per tick: every grouped brush's centre and spin, grouped things, the player and its ground; inputs
 fired by name as `ent_fire`); `fio-diff/tests/groups.rs` matches all three bit for bit over 600
 ticks and checks the world after Stop is the authored one (fails at tick 1 / 65 without groups).
-New test map `diff/maps/brush_groups.json`. Not ported: `CarriedModels` (a grouped solid model's
-collision stays where it was built), `_group_home` for saved games.
+New test map `diff/maps/brush_groups.json`.
+
+Left-over pieces (same day): `CarriedModels` -- the collision proxy of a grouped or Rotate solid
+model (aabb, sized or Mesh) is filed in the grid as a mover (`_carried_travel`, by its scenery
+handle; `MoverTable::set_carried`) or its Mesh proxy rebuilt, placed each tick where the model is
+drawn, carrying a standing player (`groups::CarriedModels::follow`, after the movers and after the
+Rotate step). The fixture map gains grouped and turning models and a case with the player riding a
+turning desk; every proxy's runtime and the rider match Python bit for bit (this found the grid
+looking carried proxies up by box index instead of scenery index). `_group_home` is written (when
+absent) and read at attach as Python does; a saved game's capture of it waits for a savegame
+runtime. Editor: `Editor::with_mates` / `movable` (`movable_with_mates`) make a 2D drag and a nudge
+carry the group mates, one undo step (`fio-editor/tests/operations.rs`); the group dialog
+(`fio_app::brush_groups::GroupDialog`, drawn in `visgroups_ui.rs`, 340 x 380 as Qt) opens from the
+Visgroups Groups tab. No selection rotation exists in the native editor yet, so "rotate with mates"
+has no host; nor does the Scene Hierarchy have a context menu for Add to Group....
 
 ## Advanced vs Python HD_High brightness (lane R6, 2026-12-16)
 
