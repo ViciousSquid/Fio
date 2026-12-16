@@ -216,6 +216,13 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
     let mut on_body = 0;
     for (t, rec) in ticks.iter().enumerate() {
         if t > 0 {
+            // After the player's death the world keeps ticking in Rust
+            // (owner rule, 2026-12-16) where Python's tick returns early:
+            // the fixture is compared up to the death and no further.
+            if session.monsters.combat.dead {
+                eprintln!("{level}: compared to tick {}, where the player died (the world goes on in Rust: owner rule)", t - 1);
+                return (None, on_body);
+            }
             for op in ops[t - 1].as_array().unwrap() {
                 apply_op(&mut session, &mut world, op);
             }
