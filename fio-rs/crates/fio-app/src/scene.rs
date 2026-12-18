@@ -996,7 +996,7 @@ impl Scene {
         self.thing_changes.clear();
         self.entities_play = Some(play);
         let picked_slot = match picked {
-            Some(ObjectRef::Thing(h)) if world.things.row(h).is_some() => Some(h.slot),
+            Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
             _ => None,
         };
         let textures = &mut self.textures;
