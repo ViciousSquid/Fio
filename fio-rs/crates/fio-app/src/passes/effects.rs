@@ -1173,8 +1173,14 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     if (coverage <= 0.008) { return vec3<f32>(0.0); }
 
     // Screen-space derivatives provide a tangent frame for the decal normal.
-    let tangent = normalize(dpdx(world));
-    var bitangent = normalize(dpdy(world));
+    let dx_world = dpdx(world);
+    let dy_world = dpdy(world);
+    let dx_uv = dpdx(st);
+    let dy_uv = dpdy(st);
+    let det = dx_uv.x * dy_uv.y - dy_uv.x * dx_uv.y;
+    let inv_det = select(-1.0, 1.0, det >= 0.0) / max(abs(det), 1e-6);
+    let tangent = normalize((dx_world * dy_uv.y - dy_world * dx_uv.y) * inv_det + normal * 1e-6);
+    var bitangent = normalize((dy_world * dx_uv.x - dx_world * dy_uv.x) * inv_det + normal * 1e-6);
     if (dot(cross(tangent, bitangent), normal) < 0.0) { bitangent = -bitangent; }
     let mapped = normalize(
         tangent * (normal_tex.r * 2.0 - 1.0) * 0.52 +
@@ -1191,8 +1197,8 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     // a roughness-scaled reflection blur without requiring another target.
     var reflected_colour = vec3<f32>(0.0);
     var found = false;
-    for (var step = 0u; step < 12u; step += 1u) {
-        let travel = 7.0 * pow(1.34, f32(step));
+    for (var step = 0u; step < 8u; step += 1u) {
+        let travel = 9.0 * pow(1.62, f32(step));
         let candidate = world + reflected * travel;
         let clip = u.vp * vec4<f32>(candidate, 1.0);
         if (clip.w > 0.001) {
