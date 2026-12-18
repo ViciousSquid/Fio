@@ -223,7 +223,7 @@ pub const ACCEPTED: &[&str] = &[
     // Rust Fio's own ([`RUST_COMMANDS`]).
     "r_fogvolumetric", "fogvolumetric",
     // Collision (`collision_ui.rs`).
-    "showcollision", "collisionvis", "collision", "collisions",
+    "showcollision", "collisionvis", "collision", "collisions", "pick",
 ];
 
 /// Commands this console has that Python's does not: features of Rust Fio
@@ -323,7 +323,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
         (&["monster_revive_all"], "- Restore every monster in the level"),
-        (&["pick"], "- Play: freeze and click a monster, bot, door, mover or physics prop, then act on it"),
+        (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view"),
     ]),
     (Some("Visibility & Tint"), None, &[
         (&["hide"], "<name> - Hide a brush or entity"),
