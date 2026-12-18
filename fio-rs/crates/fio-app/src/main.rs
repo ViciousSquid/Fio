@@ -41,33 +41,33 @@ mod console_io;
 mod console_tests;
 mod console_ui;
 mod console_view;
+mod cookies;
 mod debug_tables_ui;
-mod io_ui;
-mod props_ui;
 mod forms_ui;
 mod gfx;
-mod hd_material_gpu;
-mod hd_ao;
-mod hd_bloom;
-mod hd_post;
-mod cookies;
-mod hd_env;
-mod hd_ssr;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
+mod hd_ao;
+mod hd_bloom;
+mod hd_env;
+mod hd_material_gpu;
+mod hd_post;
+mod hd_ssr;
 mod hud;
 mod hud_text;
+mod io_ui;
 mod key_hud;
-mod view_messages;
-mod profiler;
 mod owner;
 mod passes;
 mod play_ui;
+mod profiler;
+mod props_ui;
 mod qt;
 mod render_thread;
 mod settings_ui;
 mod ui;
+mod view_messages;
 mod visgroups_ui;
 
 use fio_app::scene::Scene;
@@ -235,7 +235,10 @@ pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
         fov_y: PLAY_FOV,
         near: PLAY_NEAR,
         view: e.basis.map(|[f, u]| {
-            [[f[0] as f32, f[1] as f32, f[2] as f32], [u[0] as f32, u[1] as f32, u[2] as f32]]
+            [
+                [f[0] as f32, f[1] as f32, f[2] as f32],
+                [u[0] as f32, u[1] as f32, u[2] as f32],
+            ]
         }),
     }
 }
@@ -246,7 +249,11 @@ fn shaken_camera(cam: Camera, w: &fio_sim::explosions::Wobble) -> Camera {
     let f64v = |v: [f32; 3]| v.map(f64::from);
     let (eye, forward, up) = fio_app::effects::shaken(f64v(cam.pos), f64v(f), f64v(u), w);
     let f32v = |v: [f64; 3]| v.map(|x| x as f32);
-    Camera { pos: f32v(eye), view: Some([f32v(forward), f32v(up)]), ..cam }
+    Camera {
+        pos: f32v(eye),
+        view: Some([f32v(forward), f32v(up)]),
+        ..cam
+    }
 }
 
 pub(crate) fn new_context() -> EntityContext {
@@ -283,7 +290,11 @@ impl App {
 
     /// A click in the 3D viewport while the console's `pick` command is armed.
     pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
-        if self.console_pick.is_none() || self.ui.console_overlay || rect.width() <= 0.0 || rect.height() <= 0.0 {
+        if self.console_pick.is_none()
+            || self.ui.console_overlay
+            || rect.width() <= 0.0
+            || rect.height() <= 0.0
+        {
             return;
         }
         let Some(cam) = self.play_cam else { return };
@@ -297,7 +308,10 @@ impl App {
         let direction = fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64);
         let target = fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o);
         let Some(target) = target else {
-            self.log("Info", "pick: nothing there; click a monster, door, mover or physics Prop");
+            self.log(
+                "Info",
+                "pick: nothing there; click a monster, door, mover or physics Prop",
+            );
             self.request_redraw();
             return;
         };
@@ -310,8 +324,27 @@ impl App {
             pick.selected = Some(target);
         }
         self.play_hud.set_console_pick_label(Some(label.clone()));
-        self.ui.status = format!("Picked {} (UUID {})", label.name, if label.uuid.is_empty() { "(none)" } else { &label.uuid });
-        self.log("Info", format!("pick: selected '{}' (UUID {})", label.name, if label.uuid.is_empty() { "none" } else { &label.uuid }));
+        self.ui.status = format!(
+            "Picked {} (UUID {})",
+            label.name,
+            if label.uuid.is_empty() {
+                "(none)"
+            } else {
+                &label.uuid
+            }
+        );
+        self.log(
+            "Info",
+            format!(
+                "pick: selected '{}' (UUID {})",
+                label.name,
+                if label.uuid.is_empty() {
+                    "none"
+                } else {
+                    &label.uuid
+                }
+            ),
+        );
         // Return keyboard focus to the console so the name and UUID can be
         // inspected while the same paused frame remains on screen.
         self.open_console_overlay();
@@ -332,8 +365,12 @@ impl App {
                     return None;
                 }
                 let fallback = if door { "door" } else { "mover" };
-                let name = rec.get("name").and_then(fio_json::Value::as_str)
-                    .filter(|s| !s.is_empty()).unwrap_or(fallback).to_string();
+                let name = rec
+                    .get("name")
+                    .and_then(fio_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(fallback)
+                    .to_string();
                 (name, self.ed.world.brushes.ids[row].to_string())
             }
             ObjectRef::Thing(h) => {
@@ -341,7 +378,11 @@ impl App {
                 let token = fio_app::props::token(&self.ed.world.things.kind[row]);
                 match token.as_str() {
                     "monster" | "deathmatchbot" => {}
-                    "propphysics" if self.session.as_ref().is_some_and(|s| s.props.row_of(h).is_some()) => {}
+                    "propphysics"
+                        if self
+                            .session
+                            .as_ref()
+                            .is_some_and(|s| s.props.row_of(h).is_some()) => {}
                     _ => return None,
                 }
                 let fallback = self.ed.world.things.kind[row].to_string();
@@ -454,7 +495,11 @@ impl App {
     }
 
     /// Switch the 3D view's renderer (and its anisotropy) at once.
-    pub(crate) fn set_renderer(&mut self, r: fio_app::renderers::Renderer, anisotropy: Option<u16>) {
+    pub(crate) fn set_renderer(
+        &mut self,
+        r: fio_app::renderers::Renderer,
+        anisotropy: Option<u16>,
+    ) {
         self.renderer = r;
         if let Some(g) = self.gfx_home() {
             g.set_renderer(r);
@@ -490,7 +535,11 @@ impl App {
         let held = self.held();
         // --frames runs advance one tick per frame so the scripted
         // result does not depend on the GPU's pace.
-        let dt = if self.opts.max_frames.is_some() { TICK_DT } else { elapsed };
+        let dt = if self.opts.max_frames.is_some() {
+            TICK_DT
+        } else {
+            elapsed
+        };
         let run = self.pause.is_none() && self.console_pick.is_none();
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if run {
@@ -522,8 +571,11 @@ impl App {
         self.play_cam = Some(cam);
         self.gui_play.read(s);
         let interaction = &s.gameplay.state.interaction;
-        self.key_hud
-            .read(&interaction.hud_message, interaction.hud_key_name.as_deref(), s.gui_prompt());
+        self.key_hud.read(
+            &interaction.hud_message,
+            interaction.hud_key_name.as_deref(),
+            s.gui_prompt(),
+        );
         self.play_hud.read(&self.ed.world, s);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
@@ -540,7 +592,11 @@ impl App {
         self.hud = Some((s.player_health(), s.ticks));
         self.underwater = s.player.eye_underwater.then(|| {
             let t = &s.player.water_tint;
-            if t.len() >= 3 { [t[0], t[1], t[2]] } else { [0.0, 0.4, 0.6] }
+            if t.len() >= 3 {
+                [t[0], t[1], t[2]]
+            } else {
+                [0.0, 0.4, 0.6]
+            }
         });
         // The ticks' sounds, heard from this frame's camera.
         self.audio_frame(cam, true);
@@ -591,9 +647,12 @@ impl App {
             self.want_grab = self.session.is_some();
             if self.session.is_some() {
                 // Play's opening hint, where `[Display] prompt` puts it.
-                let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root)).unwrap_or_default();
+                let ini =
+                    std::fs::read_to_string(fio_app::settings::Settings::default_path(&self.root))
+                        .unwrap_or_default();
                 let place = fio_app::settings::get_ini(&ini, "Display", "prompt");
-                self.key_hud.start(key_hud::PromptPlace::parse(place.as_deref()));
+                self.key_hud
+                    .start(key_hud::PromptPlace::parse(place.as_deref()));
                 if let Some(s) = self.session.as_ref() {
                     self.play_hud.start(&ini, s);
                 }
@@ -612,7 +671,11 @@ impl App {
     /// told to the console.
     fn audio_frame(&mut self, cam: Camera, with_session: bool) {
         let listener = fio_app::sound::listener(cam.pos, cam.forward());
-        let session = if with_session { self.session.as_mut() } else { None };
+        let session = if with_session {
+            self.session.as_mut()
+        } else {
+            None
+        };
         self.audio.frame(session, &self.ed.world, &listener);
         for (category, line) in self.audio.messages() {
             if category == "Notice" {
@@ -625,7 +688,10 @@ impl App {
     /// `_apply_audio_volumes`: `[Audio]`'s volumes, as saved.
     pub(crate) fn apply_audio_volumes(&mut self) {
         let s = &self.ui.settings;
-        let (sound, music) = (s.audio_volume("sound_volume"), s.audio_volume("music_volume"));
+        let (sound, music) = (
+            s.audio_volume("sound_volume"),
+            s.audio_volume("music_volume"),
+        );
         self.audio.set_volumes(sound, music);
     }
 
@@ -668,7 +734,12 @@ impl App {
         self.scene.sync(&mut self.ed.world, &selection);
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.brush_runtime());
-        self.scene.sync_brush_poses(&self.ed.world, runtime.as_ref().map(|r| r as &dyn fio_physics::MoverRuntime));
+        self.scene.sync_brush_poses(
+            &self.ed.world,
+            runtime
+                .as_ref()
+                .map(|r| r as &dyn fio_physics::MoverRuntime),
+        );
         // Picking leaves out what the filters hide: copied when that changes.
         if self.ui.filtered_seen != Some(self.scene.filtered_version) {
             self.ui.filtered_seen = Some(self.scene.filtered_version);
@@ -682,13 +753,15 @@ impl App {
             Some(s) => s.render_eye().pos,
             None => self.cam.pos.map(f64::from),
         };
-        self.scene.sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
+        self.scene
+            .sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
         }
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
-        self.scene.sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        self.scene
+            .sync_effects(&self.ed.world, self.session.as_ref(), eye);
         // Volumetric fog's density field, while it is on: a new step
         // `STEP_HZ` times a second (a scripted run's clock is its frames,
         // one tick each), nothing between steps; off, it is dropped.
@@ -697,7 +770,10 @@ impl App {
                 Some(_) => self.frames as f64 * TICK_DT,
                 None => self.fog_clock.elapsed().as_secs_f64(),
             };
-            let field = self.scene.volumetric.get_or_insert_with(|| fio_app::fog_field::FogField::new(Default::default()));
+            let field = self
+                .scene
+                .volumetric
+                .get_or_insert_with(|| fio_app::fog_field::FogField::new(Default::default()));
             field.advance(clock, eye, self.scene.bounds);
         } else {
             self.scene.volumetric = None;
@@ -712,7 +788,8 @@ impl App {
             None => eye,
         };
         let near = fio_app::gui_screens::GUI_DRAW_DISTANCE;
-        self.gui_screens.sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near);
+        self.gui_screens
+            .sync(&mut self.ed.world, self.session.as_mut(), gui_eye, near);
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());
@@ -913,13 +990,19 @@ impl App {
             self.sim_home();
             if let Some(p) = self.opts.debug_tables.clone() {
                 match self.export_debug_tables(&p) {
-                    Ok(n) => println!("fio-app: debug tables written to {} ({n} bytes)", p.display()),
+                    Ok(n) => println!(
+                        "fio-app: debug tables written to {} ({n} bytes)",
+                        p.display()
+                    ),
                     Err(e) => eprintln!("fio-app: debug tables export: {e}"),
                 }
             }
             if let Some(s) = &self.session {
                 report(s, "final");
-                println!("fio-app: {} ticks ran on the simulation thread", self.sim_ticks);
+                println!(
+                    "fio-app: {} ticks ran on the simulation thread",
+                    self.sim_ticks
+                );
             }
             if let (Some(g), Some(p)) = (&self.gfx, &self.opts.view_shot) {
                 match g.read_target(0).map(|c| c.write_ppm(p)) {
@@ -965,7 +1048,9 @@ impl App {
             // The fog drifts: wake for its next step (`new_events`), not
             // every display refresh.
             let next = 1.0 / fio_app::fog_field::STEP_HZ;
-            el.set_control_flow(ControlFlow::WaitUntil(now + std::time::Duration::from_secs_f64(next)));
+            el.set_control_flow(ControlFlow::WaitUntil(
+                now + std::time::Duration::from_secs_f64(next),
+            ));
         }
     }
 }
@@ -1061,7 +1146,10 @@ impl ApplicationHandler for App {
         let play_look = self.playing() && self.grabbed && self.pause.is_none();
         let edit_look = self.looking();
         let to_egui = match &ev {
-            WindowEvent::MouseInput { state: ElementState::Released, .. } => true,
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                ..
+            } => true,
             WindowEvent::KeyboardInput { event, .. } => {
                 let drive = matches!(event.physical_key, PhysicalKey::Code(k) if play_ui::drive_key(k))
                     && (self.mods.is_empty() || self.mods == ModifiersState::SHIFT);
@@ -1125,9 +1213,11 @@ impl ApplicationHandler for App {
             // shot, so clicks cannot pile up behind a cooldown. A GUI
             // screen in focus (or zoomed) takes the click first, in the
             // tick (`fio_sim::gui_runtime`).
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
-                if play_look =>
-            {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: winit::event::MouseButton::Left,
+                ..
+            } if play_look => {
                 // A dead player's click does nothing (`mousePressEvent`).
                 if !self.hud_click() && !self.play_hud.state.dead {
                     self.shot = true;
@@ -1137,9 +1227,11 @@ impl ApplicationHandler for App {
             // Play's use button: one press queues the same use action that
             // previously came from E. It is edge-triggered, so holding RMB
             // does not repeatedly activate a nearby object.
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Right, .. }
-                if play_look =>
-            {
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: winit::event::MouseButton::Right,
+                ..
+            } if play_look => {
                 if self.play_hud.state.level_complete.is_some() {
                     self.confirm_level_complete();
                 } else if !self.play_hud.state.dead {
@@ -1147,7 +1239,11 @@ impl ApplicationHandler for App {
                 }
                 window.request_redraw();
             }
-            WindowEvent::MouseInput { state: ElementState::Released, button: winit::event::MouseButton::Right, .. } => {
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: winit::event::MouseButton::Right,
+                ..
+            } => {
                 if self.rmb_look {
                     self.rmb_look = false;
                     self.sync_look();
@@ -1158,7 +1254,10 @@ impl ApplicationHandler for App {
                 // cursor (as Python's polling does) while the mouse is taken.
                 if !self.raw_motion && self.grabbed && (play_look || edit_look) {
                     let size = window.inner_size();
-                    let c = winit::dpi::PhysicalPosition::new(size.width as f64 / 2.0, size.height as f64 / 2.0);
+                    let c = winit::dpi::PhysicalPosition::new(
+                        size.width as f64 / 2.0,
+                        size.height as f64 / 2.0,
+                    );
                     let (dx, dy) = (position.x - c.x, position.y - c.y);
                     if dx != 0.0 || dy != 0.0 {
                         let _ = window.set_cursor_position(c);
@@ -1296,7 +1395,14 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
 pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let scene = Scene::new();
     let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
-    let cam = Camera { pos: [0.0, 150.0, 400.0], yaw: -std::f32::consts::FRAC_PI_2, pitch: 0.0, fov_y: FLY_FOV, near: FLY_NEAR, view: None };
+    let cam = Camera {
+        pos: [0.0, 150.0, 400.0],
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        fov_y: FLY_FOV,
+        near: FLY_NEAR,
+        view: None,
+    };
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let audio = fio_app::sound::GameAudio::new(&root, false);
     App {
@@ -1329,7 +1435,18 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         gui_screens,
         cam,
         fly_speed: 300.0,
-        opts: Opts { max_frames: None, screenshot: None, view_shot: None, walk: false, bench: None, renderer: None, parallax: None, lod_bias: None, hd_preset: Default::default(), debug_tables: None },
+        opts: Opts {
+            max_frames: None,
+            screenshot: None,
+            view_shot: None,
+            walk: false,
+            bench: None,
+            renderer: None,
+            parallax: None,
+            lod_bias: None,
+            hd_preset: Default::default(),
+            debug_tables: None,
+        },
         frames: 0,
         keys: HashSet::new(),
         grabbed: false,
@@ -1408,7 +1525,11 @@ fn main() {
                     args.next().expect("--screenshot needs a path"),
                 ))
             }
-            "--view-shot" => view_shot = Some(PathBuf::from(args.next().expect("--view-shot needs a path"))),
+            "--view-shot" => {
+                view_shot = Some(PathBuf::from(
+                    args.next().expect("--view-shot needs a path"),
+                ))
+            }
             "--bench" => bench = Some(num(args.next(), "--bench") as u32),
             "--bench-size" => {
                 let v = args.next().expect("--bench-size needs WxH");
@@ -1416,14 +1537,22 @@ fn main() {
                 bench_size = (w.parse().expect("width"), h.parse().expect("height"));
             }
             "--renderer" => {
-                renderer = Some(fio_app::renderers::normalise(&args.next().expect("--renderer needs a name")))
+                renderer = Some(fio_app::renderers::normalise(
+                    &args.next().expect("--renderer needs a name"),
+                ))
             }
             "--parallax" => {
-                let v: f32 = args.next().and_then(|v| v.parse().ok()).expect("--parallax needs a number");
+                let v: f32 = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--parallax needs a number");
                 parallax = Some(v.clamp(0.0, fio_app::hd_material::PARALLAX_MAX));
             }
             "--lodbias" => {
-                let v: f32 = args.next().and_then(|v| v.parse().ok()).expect("--lodbias needs a number");
+                let v: f32 = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--lodbias needs a number");
                 let m = fio_app::hd_material::LOD_BIAS_MAX;
                 lod_bias = Some(v.clamp(-m, m));
             }
@@ -1439,23 +1568,40 @@ fn main() {
                 cam_at = Some(v.try_into().expect("--cam needs five numbers"));
             }
             "--hd-preset" => {
-                hd_preset = fio_app::hd::HdPreset::parse(&args.next().expect("--hd-preset needs key=value,..."))
-                    .unwrap_or_else(|e| panic!("--hd-preset: {e}"))
+                hd_preset = fio_app::hd::HdPreset::parse(
+                    &args.next().expect("--hd-preset needs key=value,..."),
+                )
+                .unwrap_or_else(|e| panic!("--hd-preset: {e}"))
             }
-            "--bench-suite" => suite_out = Some(PathBuf::from(args.next().expect("--bench-suite needs a path"))),
+            "--bench-suite" => {
+                suite_out = Some(PathBuf::from(
+                    args.next().expect("--bench-suite needs a path"),
+                ))
+            }
             "--suite-frames" => suite_frames = num(args.next(), "--suite-frames") as u32,
             "--play-audit" => {
                 audit_seconds = Some(
-                    args.next().and_then(|v| v.parse().ok()).expect("--play-audit needs seconds"),
+                    args.next()
+                        .and_then(|v| v.parse().ok())
+                        .expect("--play-audit needs seconds"),
                 )
             }
-            "--audit-json" => audit_out = Some(PathBuf::from(args.next().expect("--audit-json needs a path"))),
+            "--audit-json" => {
+                audit_out = Some(PathBuf::from(
+                    args.next().expect("--audit-json needs a path"),
+                ))
+            }
             "--console" => console_lines.push(args.next().expect("--console needs a command line")),
             // Console lines run once Play has started (`--play`), e.g. `ent_fire Door Open`.
-            "--play-console" => play_console.push(args.next().expect("--play-console needs a command line")),
+            "--play-console" => {
+                play_console.push(args.next().expect("--play-console needs a command line"))
+            }
             "--camera" => {
                 let v = args.next().expect("--camera needs x,y,z,yaw,pitch");
-                let n: Vec<f32> = v.split(',').map(|x| x.trim().parse().expect("--camera: a number")).collect();
+                let n: Vec<f32> = v
+                    .split(',')
+                    .map(|x| x.trim().parse().expect("--camera: a number"))
+                    .collect();
                 assert!(n.len() == 5, "--camera needs x,y,z,yaw,pitch (degrees)");
                 camera = Some(n);
             }
@@ -1464,7 +1610,9 @@ fn main() {
             // `tools/trace_play.py`'s input (0: Edit), as
             // `diff/python/export_debug_tables.py` drives Python.
             "--debug-tables-export" => {
-                dt_export = Some(PathBuf::from(args.next().expect("--debug-tables-export needs a path")))
+                dt_export = Some(PathBuf::from(
+                    args.next().expect("--debug-tables-export needs a path"),
+                ))
             }
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
@@ -1491,7 +1639,8 @@ fn main() {
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
     scene.sky.cube_size = fio_app::sky::read_cube_size(
-        &std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default(),
+        &std::fs::read_to_string(fio_app::settings::Settings::default_path(&root))
+            .unwrap_or_default(),
     );
     scene.sync(&mut ed.world, &ed.selection);
     // Textures decode in the background; a scripted run (--frames, --bench)
@@ -1550,12 +1699,22 @@ fn main() {
         let selected = followed_id(&ed);
         let (mut snap, _session) = fio_sim::debug_tables::scripted(&mut ed.world, play_ticks);
         snap.select(selected);
-        let extras = fio_sim::debug_tables::Extras { renderer: "-".into(), ..Default::default() };
-        let code = match fio_sim::debug_tables::export_zip(&snap, &extras).map_err(|e| e.to_string()).and_then(|b| {
-            std::fs::write(out, &b).map(|_| b.len()).map_err(|e| e.to_string())
-        }) {
+        let extras = fio_sim::debug_tables::Extras {
+            renderer: "-".into(),
+            ..Default::default()
+        };
+        let code = match fio_sim::debug_tables::export_zip(&snap, &extras)
+            .map_err(|e| e.to_string())
+            .and_then(|b| {
+                std::fs::write(out, &b)
+                    .map(|_| b.len())
+                    .map_err(|e| e.to_string())
+            }) {
             Ok(n) => {
-                println!("fio-app: debug tables written to {} ({n} bytes)", out.display());
+                println!(
+                    "fio-app: debug tables written to {} ({n} bytes)",
+                    out.display()
+                );
                 0
             }
             Err(e) => {
@@ -1583,11 +1742,17 @@ fn main() {
     // The editor's one look (the same on every platform).
     qt::apply_style(&egui_ctx);
     let map_path = PathBuf::from(&map);
-    let suite = suite_out.map(|out| bench_suite::SuiteOpts { map: map_path.clone(), out, frames: suite_frames });
+    let suite = suite_out.map(|out| bench_suite::SuiteOpts {
+        map: map_path.clone(),
+        out,
+        frames: suite_frames,
+    });
     let audit = audit_seconds.map(|seconds| {
         bench_suite::Audit::new(bench_suite::AuditOpts {
             map: map_path.clone(),
-            out: audit_out.clone().unwrap_or_else(|| PathBuf::from("play_audit.json")),
+            out: audit_out
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("play_audit.json")),
             seconds,
             load_s,
             rss_start,
@@ -1596,8 +1761,12 @@ fn main() {
     });
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     // The sound device, unless FIO_NO_AUDIO is set (headless runs).
-    let mut audio = fio_app::sound::GameAudio::new(&root, std::env::var_os("FIO_NO_AUDIO").is_none());
-    audio.set_volumes(settings.audio_volume("sound_volume"), settings.audio_volume("music_volume"));
+    let mut audio =
+        fio_app::sound::GameAudio::new(&root, std::env::var_os("FIO_NO_AUDIO").is_none());
+    audio.set_volumes(
+        settings.audio_volume("sound_volume"),
+        settings.audio_volume("music_volume"),
+    );
     let mut app = App {
         ed,
         root,
