@@ -30,7 +30,9 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use egui::{pos2, vec2, Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle};
+use egui::{
+    pos2, vec2, Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle,
+};
 
 use crate::hud_text::{self, Face, Font};
 use crate::view_messages::Messages;
@@ -140,7 +142,11 @@ impl Look {
 
     /// The face the counts are set in (`_current_hud_font_family`).
     fn status_face(&self) -> Face {
-        Face::Hud(self.font.unwrap_or(if (1..=4).contains(&self.style) { self.style } else { 1 }))
+        Face::Hud(self.font.unwrap_or(if (1..=4).contains(&self.style) {
+            self.style
+        } else {
+            1
+        }))
     }
 
     /// Whether the HUD is drawn (`_hud_style != 0 and _hud_visible`).
@@ -154,13 +160,24 @@ impl Look {
 /// also loads any other `.ttf` / `.otf` under `assets/fonts`; Rust knows
 /// the bundled four.
 pub(crate) fn resolve_font(selector: &str) -> Option<u8> {
-    let s = selector.trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
+    let s = selector
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'')
+        .to_lowercase();
     if s.is_empty() {
         return None;
     }
-    const FAMILIES: [&str; 4] = ["rushford clean", "o.k. retro", "hornet display", "lcd at&t phone time/date"];
+    const FAMILIES: [&str; 4] = [
+        "rushford clean",
+        "o.k. retro",
+        "hornet display",
+        "lcd at&t phone time/date",
+    ];
     for (k, (style, file)) in hud_text::HUD_FONT_FILES.iter().enumerate() {
-        let stem = file.rsplit_once('.').map_or(*file, |(a, _)| a).to_lowercase();
+        let stem = file
+            .rsplit_once('.')
+            .map_or(*file, |(a, _)| a)
+            .to_lowercase();
         if s == file.to_lowercase() || s == stem || s == FAMILIES[k] {
             return Some(*style);
         }
@@ -192,10 +209,19 @@ fn ammo_point_size(style: u8, viewport_height: i32) -> i32 {
 
 /// `_hud_stat_lines(style, weapon, ammo, armor)`: `weapon` is
 /// `(fires, ammo_per_shot)` of the item in hand.
-pub(crate) fn stat_lines(style: u8, weapon: Option<(bool, i64)>, ammo: i64, armor: f64) -> Vec<String> {
+pub(crate) fn stat_lines(
+    style: u8,
+    weapon: Option<(bool, i64)>,
+    ammo: i64,
+    armor: f64,
+) -> Vec<String> {
     let mut stats = Vec::new();
     if let Some((true, per_shot)) = weapon {
-        stats.push(if per_shot == 0 { "\u{221e}".to_string() } else { ammo.max(0).to_string() });
+        stats.push(if per_shot == 0 {
+            "\u{221e}".to_string()
+        } else {
+            ammo.max(0).to_string()
+        });
     }
     if armor > 0.0 {
         stats.push((armor as i64).to_string());
@@ -222,7 +248,13 @@ pub(crate) fn weapon_switch_alpha(elapsed: f64) -> f64 {
 }
 
 /// `_hud_corner_layout`: `(item rect, key rects)` as `[x, y, w, h]`.
-pub(crate) fn corner_layout(w: i32, h: i32, margin: i32, item_shown: bool, keys: usize) -> (Option<[i32; 4]>, Vec<[i32; 4]>) {
+pub(crate) fn corner_layout(
+    w: i32,
+    h: i32,
+    margin: i32,
+    item_shown: bool,
+    keys: usize,
+) -> (Option<[i32; 4]>, Vec<[i32; 4]>) {
     let size = CORNER_ICON;
     let mut right = w - margin;
     let y = h - margin - size;
@@ -230,7 +262,9 @@ pub(crate) fn corner_layout(w: i32, h: i32, margin: i32, item_shown: bool, keys:
     if let Some(i) = item {
         right = i[0] - CORNER_GAP;
     }
-    let keys = (0..keys as i32).map(|i| [right - size - i * KEY_STEP, y, size, size]).collect();
+    let keys = (0..keys as i32)
+        .map(|i| [right - size - i * KEY_STEP, y, size, size])
+        .collect();
     (item, keys)
 }
 
@@ -256,7 +290,13 @@ pub(crate) fn screen_timer_look(elapsed: f64, last_fire: f64) -> (String, f64) {
 /// `damage_bearing(view, player_pos, source)` with the view's rotation
 /// given as its right, up and forward axes: radians clockwise from up, or
 /// None when the source is on the player.
-pub(crate) fn damage_bearing(right: [f64; 3], up: [f64; 3], forward: [f64; 3], player: [f64; 3], source: [f64; 3]) -> Option<f64> {
+pub(crate) fn damage_bearing(
+    right: [f64; 3],
+    up: [f64; 3],
+    forward: [f64; 3],
+    player: [f64; 3],
+    source: [f64; 3],
+) -> Option<f64> {
     let dx = source[0] - player[0];
     let dz = source[2] - player[2];
     if dx * dx + dz * dz < 1.0 {
@@ -274,8 +314,16 @@ pub(crate) fn damage_edge_point(bearing: f64, width: f64, height: f64, margin: f
     let (dx, dy) = (bearing.sin(), -bearing.cos());
     let half_w = (width / 2.0 - margin).max(1.0);
     let half_h = (height / 2.0 - margin).max(1.0);
-    let rx = if dx.abs() > 1e-9 { half_w / dx.abs() } else { f64::INFINITY };
-    let ry = if dy.abs() > 1e-9 { half_h / dy.abs() } else { f64::INFINITY };
+    let rx = if dx.abs() > 1e-9 {
+        half_w / dx.abs()
+    } else {
+        f64::INFINITY
+    };
+    let ry = if dy.abs() > 1e-9 {
+        half_h / dy.abs()
+    } else {
+        f64::INFINITY
+    };
     let reach = rx.min(ry);
     (dx * reach, dy * reach)
 }
@@ -308,7 +356,14 @@ const FADE_OUT: f64 = 4.0;
 
 impl Default for HealthFade {
     fn default() -> Self {
-        HealthFade { enabled: true, alpha: 0.5, last: None, started: None, from: 0.5, phase: Phase::Idle }
+        HealthFade {
+            enabled: true,
+            alpha: 0.5,
+            last: None,
+            started: None,
+            from: 0.5,
+            phase: Phase::Idle,
+        }
     }
 }
 
@@ -373,7 +428,14 @@ impl HealthFade {
     /// The alpha at `now` for `health`.
     pub(crate) fn update(&mut self, health: f64, now: f64) -> f64 {
         if !self.enabled {
-            *self = HealthFade { enabled: false, alpha: 1.0, last: Some(health), started: None, from: 1.0, phase: Phase::Idle };
+            *self = HealthFade {
+                enabled: false,
+                alpha: 1.0,
+                last: Some(health),
+                started: None,
+                from: 1.0,
+                phase: Phase::Idle,
+            };
             return 1.0;
         }
         match self.last {
@@ -433,7 +495,11 @@ pub(crate) struct TimerFade {
 
 impl TimerFade {
     /// `(elapsed, last_fire, line, opacity)` to draw at `now`.
-    pub(crate) fn shown(&mut self, timer: Option<&(f64, f64, String)>, now: f64) -> Option<(f64, f64, String, f64)> {
+    pub(crate) fn shown(
+        &mut self,
+        timer: Option<&(f64, f64, String)>,
+        now: f64,
+    ) -> Option<(f64, f64, String, f64)> {
         let last = self.at.replace(now);
         let step = last.map_or(0.0, |l| (now - l).clamp(0.0, 0.25)) / TIMER_FADE;
         let (timer, elapsed) = match timer {
@@ -498,7 +564,8 @@ pub(crate) fn scale_smooth(src: &ColorImage, w: usize, h: usize) -> ColorImage {
                 let p = |x: usize, y: usize| src.pixels()[y * sw + x].to_array().map(|v| v as f64);
                 let (a, b, c, d) = (p(ix, iy), p(jx, iy), p(ix, jy), p(jx, jy));
                 let v: [f64; 4] = std::array::from_fn(|k| {
-                    (a[k] * (1.0 - ax) + b[k] * ax) * (1.0 - ay) + (c[k] * (1.0 - ax) + d[k] * ax) * ay
+                    (a[k] * (1.0 - ax) + b[k] * ax) * (1.0 - ay)
+                        + (c[k] * (1.0 - ax) + d[k] * ax) * ay
                 });
                 out.push(Color32::from_rgba_premultiplied(
                     v[0].round() as u8,
@@ -557,11 +624,15 @@ struct Pictures {
 impl Pictures {
     fn source(&mut self, root: &std::path::Path, path: &str) -> Option<&ColorImage> {
         if !self.decoded.contains_key(path) {
-            let assets = self.assets.get_or_insert_with(|| fio_sim::assets::Assets::new(root));
+            let assets = self
+                .assets
+                .get_or_insert_with(|| fio_sim::assets::Assets::new(root));
             let img = if path.is_empty() {
                 None
             } else {
-                assets.bytes(path).and_then(|b| crate::settings_ui::png_rgba(&b))
+                assets
+                    .bytes(path)
+                    .and_then(|b| crate::settings_ui::png_rgba(&b))
             };
             self.decoded.insert(path.to_string(), img);
         }
@@ -574,13 +645,24 @@ impl Pictures {
     }
 
     /// `path`'s picture at `w`x`h`.
-    fn at(&mut self, ctx: &egui::Context, root: &std::path::Path, path: &str, w: usize, h: usize) -> Option<TextureHandle> {
+    fn at(
+        &mut self,
+        ctx: &egui::Context,
+        root: &std::path::Path,
+        path: &str,
+        w: usize,
+        h: usize,
+    ) -> Option<TextureHandle> {
         let key = (path.to_string(), w, h);
         if let Some(t) = self.scaled.get(&key) {
             return Some(t.clone());
         }
         let img = scale_smooth(self.source(root, path)?, w, h);
-        let t = ctx.load_texture(format!("hud:{path}:{w}x{h}"), img, egui::TextureOptions::NEAREST);
+        let t = ctx.load_texture(
+            format!("hud:{path}:{w}x{h}"),
+            img,
+            egui::TextureOptions::NEAREST,
+        );
         self.scaled.insert(key, t.clone());
         Some(t)
     }
@@ -670,7 +752,10 @@ impl PlayHud {
     /// Play started: settings from `ini`, the session's items.
     pub(crate) fn start(&mut self, ini: &str, s: &fio_sim::session::PlaySession) {
         let pictures = std::mem::take(&mut self.pictures);
-        *self = PlayHud { pictures, ..Default::default() };
+        *self = PlayHud {
+            pictures,
+            ..Default::default()
+        };
         self.look = Look::from_ini(ini);
         self.health.enabled = self.look.fade;
         if !self.look.fade {
@@ -684,7 +769,11 @@ impl PlayHud {
                 hud_height: it.hud_height,
                 world_sprite: it.world_sprite.clone(),
                 weapon: it.weapon.as_ref().map(|w| (w.fires(), w.ammo_per_shot)),
-                muzzle_flash: it.weapon.as_ref().map(|w| w.muzzle_flash.clone()).unwrap_or_default(),
+                muzzle_flash: it
+                    .weapon
+                    .as_ref()
+                    .map(|w| w.muzzle_flash.clone())
+                    .unwrap_or_default(),
             });
         }
     }
@@ -693,7 +782,11 @@ impl PlayHud {
     pub(crate) fn clear(&mut self) {
         let pictures = std::mem::take(&mut self.pictures);
         let look = self.look.clone();
-        *self = PlayHud { pictures, look, ..Default::default() };
+        *self = PlayHud {
+            pictures,
+            look,
+            ..Default::default()
+        };
     }
 
     /// The hand-off's read (`_draw_frame`'s `_cached_*`): the slot-key
@@ -724,7 +817,12 @@ impl PlayHud {
 
     /// Whether something on the HUD is moving (a fade, a flash, a mark).
     pub(crate) fn animating(&self) -> bool {
-        self.switch_at.is_some() || self.flash_frames > 0 || !self.marks.is_empty() || self.messages.busy() || self.state.timer.is_some() || self.look.show_fps
+        self.switch_at.is_some()
+            || self.flash_frames > 0
+            || !self.marks.is_empty()
+            || self.messages.busy()
+            || self.state.timer.is_some()
+            || self.look.show_fps
     }
 
     /// `set_hud_style(style, font)`: false when refused.
@@ -779,7 +877,11 @@ impl PlayHud {
             self.draw_hud(painter, rect, root, now, hud_alpha, health_alpha, key_hud);
         }
         self.marks.retain(|m| now - m.1 < DAMAGE_MARK_TIME);
-        if !self.marks.is_empty() && !self.state.dead && self.look.damage_indicators && !self.state.cinematic {
+        if !self.marks.is_empty()
+            && !self.state.dead
+            && self.look.damage_indicators
+            && !self.state.cinematic
+        {
             self.draw_damage(painter, rect, camera, player, now);
         }
         if self.state.dead {
@@ -820,10 +922,25 @@ impl PlayHud {
     /// `_draw_fps_counter`.
     fn draw_fps(&self, painter: &Painter, rect: Rect) {
         let sum: f32 = self.fps_ms.iter().sum();
-        let fps = if sum > 0.0 { 1000.0 * self.fps_ms.len() as f32 / sum } else { 0.0 };
+        let fps = if sum > 0.0 {
+            1000.0 * self.fps_ms.len() as f32 / sum
+        } else {
+            0.0
+        };
         let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
-        painter.rect_filled(Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0)), 0.0, Color32::from_black_alpha(128));
-        hud_text::text_at(painter, x + 5.0, rect.top() + 20.0, &format!("FPS: {fps:.0}"), Font::pt(Face::Ui, 10.0), Color32::WHITE);
+        painter.rect_filled(
+            Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0)),
+            0.0,
+            Color32::from_black_alpha(128),
+        );
+        hud_text::text_at(
+            painter,
+            x + 5.0,
+            rect.top() + 20.0,
+            &format!("FPS: {fps:.0}"),
+            Font::pt(Face::Ui, 10.0),
+            Color32::WHITE,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -845,24 +962,43 @@ impl PlayHud {
         let (wi, hi) = (w as i32, h as i32);
         let o = rect.min;
         let style = self.look.style;
-        let opacity = if style == 3 { 1.0 } else { self.look.opacity / 100.0 };
-        let health_alpha = if style == 3 { 1.0 } else { health_alpha.clamp(0.0, 1.0) };
+        let opacity = if style == 3 {
+            1.0
+        } else {
+            self.look.opacity / 100.0
+        };
+        let health_alpha = if style == 3 {
+            1.0
+        } else {
+            health_alpha.clamp(0.0, 1.0)
+        };
         let mut painter = base.clone();
         painter.multiply_opacity((hud_alpha.clamp(0.0, 1.0) * opacity) as f32);
         let active = self.state.active;
         let held = self.item(active).cloned();
         let (shown_slot, drop) = (self.state.shown, self.state.offset);
-        let shown = if shown_slot == active { held.clone() } else { self.item(shown_slot).cloned() };
+        let shown = if shown_slot == active {
+            held.clone()
+        } else {
+            self.item(shown_slot).cloned()
+        };
 
         // The weapon, under the counts.
         if let (Some(_), Some(_), Some(item)) = (active, shown_slot, shown.as_ref()) {
             if drop < 1.0 {
                 if let Some([pw, ph]) = self.pictures.size(root, &item.hud_sprite) {
                     let target_h = (item.hud_height * h as f64 / 600.0) as i64;
-                    let target_w = if ph > 0 { (pw as f64 * (target_h as f64 / ph as f64)) as i64 } else { target_h };
+                    let target_w = if ph > 0 {
+                        (pw as f64 * (target_h as f64 / ph as f64)) as i64
+                    } else {
+                        target_h
+                    };
                     let (sw, sh) = keep_aspect(pw as i64, ph as i64, target_w, target_h);
                     if sw > 0 && sh > 0 {
-                        if let Some(tex) = self.pictures.at(&ctx, root, &item.hud_sprite, sw as usize, sh as usize) {
+                        if let Some(tex) =
+                            self.pictures
+                                .at(&ctx, root, &item.hud_sprite, sw as usize, sh as usize)
+                        {
                             let x = match item.hud_align.as_str() {
                                 "center" => ((w as i64 - sw).div_euclid(2)) as f32,
                                 "left" => 20.0,
@@ -872,7 +1008,13 @@ impl PlayHud {
                             let size = vec2(sw as f32, sh as f32);
                             draw_texture(&painter, &tex, o + vec2(x, y), size);
                             if self.flash_frames > 0 && !item.muzzle_flash.is_empty() {
-                                if let Some(flash) = self.pictures.at(&ctx, root, &item.muzzle_flash, sw as usize, sh as usize) {
+                                if let Some(flash) = self.pictures.at(
+                                    &ctx,
+                                    root,
+                                    &item.muzzle_flash,
+                                    sw as usize,
+                                    sh as usize,
+                                ) {
                                     draw_texture(&painter, &flash, o + vec2(x, y), size);
                                 }
                             }
@@ -895,9 +1037,22 @@ impl PlayHud {
         {
             let mut p = painter.clone();
             p.multiply_opacity(health_alpha as f32);
-            hud_text::shadowed(&p, o + vec2(0.0, health_y), 2.0, &health_text, health_font, COUNT_SHADOW, ORANGE);
+            hud_text::shadowed(
+                &p,
+                o + vec2(0.0, health_y),
+                2.0,
+                &health_text,
+                health_font,
+                COUNT_SHADOW,
+                ORANGE,
+            );
         }
-        let lines = stat_lines(style, held.as_ref().and_then(|i| i.weapon), self.state.ammo, self.state.armor);
+        let lines = stat_lines(
+            style,
+            held.as_ref().and_then(|i| i.weapon),
+            self.state.ammo,
+            self.state.armor,
+        );
         if !lines.is_empty() {
             let mut ammo_x = hud_text::advance(&painter, health_font, &health_text);
             if style == 3 {
@@ -905,9 +1060,21 @@ impl PlayHud {
             }
             let line_h = ammo_font.metrics().ascent;
             let mut baseline = health_y - line_h * (lines.len() - 1) as f32;
-            let colour = if style == 3 { Color32::WHITE } else { AMMO_GREEN };
+            let colour = if style == 3 {
+                Color32::WHITE
+            } else {
+                AMMO_GREEN
+            };
             for text in &lines {
-                hud_text::shadowed(&painter, o + vec2(ammo_x, baseline), 2.0, text, ammo_font, COUNT_SHADOW, colour);
+                hud_text::shadowed(
+                    &painter,
+                    o + vec2(ammo_x, baseline),
+                    2.0,
+                    text,
+                    ammo_font,
+                    COUNT_SHADOW,
+                    colour,
+                );
                 baseline += line_h;
             }
         }
@@ -916,9 +1083,26 @@ impl PlayHud {
         // caps, as QPen draws them).
         if active.is_some() {
             let (cx, cy) = ((w / 2.0).floor(), (h / 2.0).floor());
-            for (half, len, colour) in [(2.0, 12.0, Color32::BLACK), (1.0, 11.0, Color32::from_rgb(0, 255, 0))] {
-                painter.rect_filled(Rect::from_min_max(o + vec2(cx - len, cy - half), o + vec2(cx + len, cy + half)), 0.0, colour);
-                painter.rect_filled(Rect::from_min_max(o + vec2(cx - half, cy - len), o + vec2(cx + half, cy + len)), 0.0, colour);
+            for (half, len, colour) in [
+                (2.0, 12.0, Color32::BLACK),
+                (1.0, 11.0, Color32::from_rgb(0, 255, 0)),
+            ] {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        o + vec2(cx - len, cy - half),
+                        o + vec2(cx + len, cy + half),
+                    ),
+                    0.0,
+                    colour,
+                );
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        o + vec2(cx - half, cy - len),
+                        o + vec2(cx + half, cy + len),
+                    ),
+                    0.0,
+                    colour,
+                );
             }
         }
 
@@ -943,13 +1127,25 @@ impl PlayHud {
             (Some(it), true) => self.pictures.size(root, &it.world_sprite),
             _ => None,
         };
-        let (item_rect, key_rects) = corner_layout(wi, hi, HUD_MARGIN as i32, item_size.is_some(), self.state.keys.len());
+        let (item_rect, key_rects) = corner_layout(
+            wi,
+            hi,
+            HUD_MARGIN as i32,
+            item_size.is_some(),
+            self.state.keys.len(),
+        );
         if let (Some(r), Some([pw, ph]), Some(it)) = (item_rect, item_size, held.as_ref()) {
             let (sw, sh) = keep_aspect(pw as i64, ph as i64, r[2] as i64, r[2] as i64);
-            if let Some(tex) = self.pictures.at(&ctx, root, &it.world_sprite, sw as usize, sh as usize) {
+            if let Some(tex) =
+                self.pictures
+                    .at(&ctx, root, &it.world_sprite, sw as usize, sh as usize)
+            {
                 let mut p = painter.clone();
                 p.multiply_opacity(item_alpha as f32);
-                let min = vec2((r[0] + (r[2] - sw as i32) / 2) as f32, (r[1] + (r[2] - sh as i32) / 2) as f32);
+                let min = vec2(
+                    (r[0] + (r[2] - sw as i32) / 2) as f32,
+                    (r[1] + (r[2] - sh as i32) / 2) as f32,
+                );
                 draw_texture(&p, &tex, o + min, vec2(sw as f32, sh as f32));
             }
         }
@@ -959,8 +1155,10 @@ impl PlayHud {
             let at = o + vec2(r[0] as f32, r[1] as f32);
             match self.pictures.size(root, path) {
                 Some([pw, ph]) => {
-                    let (sw, sh) = keep_aspect(pw as i64, ph as i64, CORNER_ICON as i64, CORNER_ICON as i64);
-                    if let Some(tex) = self.pictures.at(&ctx, root, path, sw as usize, sh as usize) {
+                    let (sw, sh) =
+                        keep_aspect(pw as i64, ph as i64, CORNER_ICON as i64, CORNER_ICON as i64);
+                    if let Some(tex) = self.pictures.at(&ctx, root, path, sw as usize, sh as usize)
+                    {
                         draw_texture(&painter, &tex, at, vec2(sw as f32, sh as f32));
                     }
                 }
@@ -971,7 +1169,14 @@ impl PlayHud {
 
     /// `_draw_damage_indicators`: an arc at the edge of the view on the
     /// side each recent hit came from, an arrow head pointing out at it.
-    fn draw_damage(&self, painter: &Painter, rect: Rect, camera: &crate::gfx::Camera, player: [f64; 3], now: f64) {
+    fn draw_damage(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        camera: &crate::gfx::Camera,
+        player: [f64; 3],
+        now: f64,
+    ) {
         let (f, s, u) = camera.basis();
         let d = |v: [f32; 3]| v.map(|c| c as f64);
         let (w, h) = (rect.width() as f64, rect.height() as f64);
@@ -985,16 +1190,28 @@ impl PlayHud {
         let centre = rect.center();
         const STEPS: usize = 24;
         for &(at, seen) in &self.marks {
-            let Some(bearing) = damage_bearing(d(s), d(u), d(f), player, at) else { continue };
+            let Some(bearing) = damage_bearing(d(s), d(u), d(f), player, at) else {
+                continue;
+            };
             let strength = 1.0 - (now - seen) / DAMAGE_MARK_TIME;
             let alpha = ARC_OPACITY * (strength * 2.0).clamp(0.0, 1.0);
             let (ex, ey) = damage_edge_point(bearing, w, h, margin);
             let (sb, cb) = bearing.sin_cos();
             // Local (y down) -> screen: turned clockwise by the bearing,
             // then to the edge point.
-            let place = |x: f64, y: f64| pos2(centre.x + (ex + x * cb - y * sb) as f32, centre.y + (ey + x * sb + y * cb) as f32);
+            let place = |x: f64, y: f64| {
+                pos2(
+                    centre.x + (ex + x * cb - y * sb) as f32,
+                    centre.y + (ey + x * sb + y * cb) as f32,
+                )
+            };
             let colour = |a: f64| {
-                Color32::from_rgba_unmultiplied(ARC_COLOUR[0], ARC_COLOUR[1], ARC_COLOUR[2], (255.0 * a).clamp(0.0, 255.0) as u8)
+                Color32::from_rgba_unmultiplied(
+                    ARC_COLOUR[0],
+                    ARC_COLOUR[1],
+                    ARC_COLOUR[2],
+                    (255.0 * a).clamp(0.0, 255.0) as u8,
+                )
             };
             let mut mesh = Mesh::default();
             for i in 0..=STEPS {
@@ -1014,7 +1231,11 @@ impl PlayHud {
             }
             painter.add(Shape::mesh(mesh));
             let solid = colour(alpha);
-            let head = [place(0.0, 0.0), place(band * 0.95, band * 0.95), place(-band * 0.95, band * 0.95)];
+            let head = [
+                place(0.0, 0.0),
+                place(band * 0.95, band * 0.95),
+                place(-band * 0.95, band * 0.95),
+            ];
             painter.add(Shape::convex_polygon(head.to_vec(), solid, Stroke::NONE));
         }
     }
@@ -1022,7 +1243,14 @@ impl PlayHud {
 
 /// `_draw_screen_timer`: the clock top left, swelling about its left
 /// edge's middle when the timer fires, its line after it.
-fn draw_screen_timer(painter: &Painter, o: Pos2, elapsed: f64, last_fire: f64, line: &str, alpha: f64) {
+fn draw_screen_timer(
+    painter: &Painter,
+    o: Pos2,
+    elapsed: f64,
+    last_fire: f64,
+    line: &str,
+    alpha: f64,
+) {
     if alpha <= 0.0 {
         return;
     }
@@ -1036,13 +1264,25 @@ fn draw_screen_timer(painter: &Painter, o: Pos2, elapsed: f64, last_fire: f64, l
     let mut p = painter.clone();
     p.multiply_opacity(alpha as f32);
     let big = font.scaled(scale);
-    hud_text::text_at(&p, o.x + x + 2.0 * scale, o.y + mid + (baseline + 2.0) * scale, &text, big, Color32::BLACK);
+    hud_text::text_at(
+        &p,
+        o.x + x + 2.0 * scale,
+        o.y + mid + (baseline + 2.0) * scale,
+        &text,
+        big,
+        Color32::BLACK,
+    );
     hud_text::text_at(&p, o.x + x, o.y + mid + baseline * scale, &text, big, GREY);
     if !line.is_empty() {
-        let small = Font { face: Face::UiBold, px: (font.px * 0.75).max(7.0 * 96.0 / 72.0) };
+        let small = Font {
+            face: Face::UiBold,
+            px: (font.px * 0.75).max(7.0 * 96.0 / 72.0),
+        };
         let mut q = painter.clone();
         q.multiply_opacity((alpha * 0.75) as f32);
-        let sx = x + (hud_text::advance(painter, font, &text) + 2.0) * scale + hud_text::advance(painter, font, "  ");
+        let sx = x
+            + (hud_text::advance(painter, font, &text) + 2.0) * scale
+            + hud_text::advance(painter, font, "  ");
         let sy = mid + baseline;
         hud_text::shadowed(&q, o + vec2(sx, sy), 1.0, line, small, Color32::BLACK, GREY);
     }
@@ -1059,13 +1299,31 @@ fn draw_key_fallback(painter: &Painter, name: &str, at: Pos2, size: f32) {
     };
     let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
     let r = Rect::from_min_size(at, vec2(size, size));
-    painter.rect(r, 4.0, rgb(fill), Stroke::new(2.0, rgb(edge)), egui::StrokeKind::Middle);
+    painter.rect(
+        r,
+        4.0,
+        rgb(fill),
+        Stroke::new(2.0, rgb(edge)),
+        egui::StrokeKind::Middle,
+    );
     let white = Stroke::new(2.0, Color32::WHITE);
     let mid = at.y + (size / 2.0).floor();
     painter.line_segment([pos2(at.x + 8.0, mid), pos2(at.x + size - 8.0, mid)], white);
     painter.circle_stroke(pos2(at.x + 10.0, mid), 6.0, white);
-    painter.line_segment([pos2(at.x + size - 10.0, mid), pos2(at.x + size - 10.0, mid + 6.0)], white);
-    painter.line_segment([pos2(at.x + size - 14.0, mid), pos2(at.x + size - 14.0, mid + 4.0)], white);
+    painter.line_segment(
+        [
+            pos2(at.x + size - 10.0, mid),
+            pos2(at.x + size - 10.0, mid + 6.0),
+        ],
+        white,
+    );
+    painter.line_segment(
+        [
+            pos2(at.x + size - 14.0, mid),
+            pos2(at.x + size - 14.0, mid + 4.0),
+        ],
+        white,
+    );
 }
 
 /// `_draw_death_screen`.
@@ -1076,37 +1334,97 @@ pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect) {
     let tx = ((w - hud_text::advance(painter, title, "DIED")) / 2.0).floor();
     let ty = (h / 2.0).floor() - 20.0;
     let o = rect.min;
-    hud_text::text_at(painter, o.x + tx + 3.0, o.y + ty + 3.0, "DIED", title, Color32::from_rgba_unmultiplied(60, 0, 0, 220));
-    hud_text::text_at(painter, o.x + tx, o.y + ty, "DIED", title, Color32::from_rgb(255, 60, 60));
+    hud_text::text_at(
+        painter,
+        o.x + tx + 3.0,
+        o.y + ty + 3.0,
+        "DIED",
+        title,
+        Color32::from_rgba_unmultiplied(60, 0, 0, 220),
+    );
+    hud_text::text_at(
+        painter,
+        o.x + tx,
+        o.y + ty,
+        "DIED",
+        title,
+        Color32::from_rgb(255, 60, 60),
+    );
     let sub = Font::pt(Face::Ui, 18.0);
     let text = "Press Escape to return to the editor";
     let sx = ((w - hud_text::advance(painter, sub, text)) / 2.0).floor();
     let sy = ty + 60.0;
-    hud_text::text_at(painter, o.x + sx + 2.0, o.y + sy + 2.0, text, sub, Color32::from_rgba_unmultiplied(0, 0, 0, 180));
-    hud_text::text_at(painter, o.x + sx, o.y + sy, text, sub, Color32::from_rgb(220, 180, 180));
+    hud_text::text_at(
+        painter,
+        o.x + sx + 2.0,
+        o.y + sy + 2.0,
+        text,
+        sub,
+        Color32::from_rgba_unmultiplied(0, 0, 0, 180),
+    );
+    hud_text::text_at(
+        painter,
+        o.x + sx,
+        o.y + sy,
+        text,
+        sub,
+        Color32::from_rgb(220, 180, 180),
+    );
 }
 
 /// `_draw_level_complete_overlay`: the dimmed view, the title, the button
 /// (its rect returned, for the click) and the keys' hint.
-pub(crate) fn draw_level_complete(painter: &Painter, rect: Rect, title: &str, button: &str) -> Rect {
+pub(crate) fn draw_level_complete(
+    painter: &Painter,
+    rect: Rect,
+    title: &str,
+    button: &str,
+) -> Rect {
     let (w, h) = (rect.width().floor(), rect.height().floor());
     let o = rect.min;
     painter.rect_filled(rect, 0.0, Color32::from_black_alpha(180));
     let tf = Font::pt(Face::UiBold, 48.0);
     let tx = ((w - hud_text::advance(painter, tf, title)) / 2.0).floor();
-    hud_text::text_at(painter, o.x + tx, o.y + (h / 2.0).floor() - 60.0, title, tf, Color32::from_rgb(255, 215, 0));
+    hud_text::text_at(
+        painter,
+        o.x + tx,
+        o.y + (h / 2.0).floor() - 60.0,
+        title,
+        tf,
+        Color32::from_rgb(255, 215, 0),
+    );
     let (bw, bh) = (280.0, 50.0);
     let bx = ((w - bw) / 2.0).floor();
     let by = (h / 2.0).floor();
     let b = Rect::from_min_size(o + vec2(bx, by), vec2(bw, bh));
-    painter.rect(b, 0.0, Color32::from_rgba_unmultiplied(60, 60, 60, 220), Stroke::new(2.0, Color32::from_gray(200)), egui::StrokeKind::Middle);
+    painter.rect(
+        b,
+        0.0,
+        Color32::from_rgba_unmultiplied(60, 60, 60, 220),
+        Stroke::new(2.0, Color32::from_gray(200)),
+        egui::StrokeKind::Middle,
+    );
     let bf = Font::pt(Face::UiBold, 16.0);
     let btx = bx + ((bw - hud_text::advance(painter, bf, button)) / 2.0).floor();
-    hud_text::text_at(painter, o.x + btx, o.y + by + 34.0, button, bf, Color32::WHITE);
+    hud_text::text_at(
+        painter,
+        o.x + btx,
+        o.y + by + 34.0,
+        button,
+        bf,
+        Color32::WHITE,
+    );
     let hf = Font::pt(Face::Ui, 12.0);
     let hint = "E to continue, Esc to cancel";
     let hx = ((w - hud_text::advance(painter, hf, hint)) / 2.0).floor();
-    hud_text::text_at(painter, o.x + hx, o.y + by + bh + 30.0, hint, hf, Color32::from_gray(180));
+    hud_text::text_at(
+        painter,
+        o.x + hx,
+        o.y + by + bh + 30.0,
+        hint,
+        hf,
+        Color32::from_gray(180),
+    );
     b
 }
 
@@ -1121,9 +1439,19 @@ mod tests {
     #[test]
     fn health_sizes_are_pythons() {
         for (style, h, pt) in [
-            (1, 300, 42), (1, 600, 51), (1, 720, 61), (1, 800, 68), (1, 1200, 68),
-            (2, 300, 32), (2, 600, 39), (2, 720, 46), (2, 800, 52), (2, 1000, 52),
-            (3, 720, 24), (4, 600, 51), (4, 720, 61),
+            (1, 300, 42),
+            (1, 600, 51),
+            (1, 720, 61),
+            (1, 800, 68),
+            (1, 1200, 68),
+            (2, 300, 32),
+            (2, 600, 39),
+            (2, 720, 46),
+            (2, 800, 52),
+            (2, 1000, 52),
+            (3, 720, 24),
+            (4, 600, 51),
+            (4, 720, 61),
         ] {
             assert_eq!(health_point_size(style, h), pt, "style {style} h {h}");
         }
@@ -1143,14 +1471,30 @@ mod tests {
         assert!(stat_lines(1, Some((false, 0)), 25, 0.0).is_empty());
         assert_eq!(stat_lines(1, None, 7, 12.7), ["12"]);
         assert_eq!(stat_lines(2, Some((true, 1)), -3, 40.0), ["0  40"]);
-        assert_eq!(stat_lines(3, Some((true, 0)), 7, 12.7), [format!("{inf}  12")]);
+        assert_eq!(
+            stat_lines(3, Some((true, 0)), 7, 12.7),
+            [format!("{inf}  12")]
+        );
         assert_eq!(stat_lines(2, None, 25, 0.0), Vec::<String>::new());
     }
 
     #[test]
     fn switch_flash_is_pythons() {
-        for (t, a) in [(-0.1, 0.0), (0.0, 0.0), (0.04, 0.5), (0.08, 1.0), (0.2, 1.0), (0.43, 1.0), (0.5, 0.5333333333333332), (0.6, 0.0)] {
-            assert!((weapon_switch_alpha(t) - a).abs() < 1e-12, "{t}: {}", weapon_switch_alpha(t));
+        for (t, a) in [
+            (-0.1, 0.0),
+            (0.0, 0.0),
+            (0.04, 0.5),
+            (0.08, 1.0),
+            (0.2, 1.0),
+            (0.43, 1.0),
+            (0.5, 0.5333333333333332),
+            (0.6, 0.0),
+        ] {
+            assert!(
+                (weapon_switch_alpha(t) - a).abs() < 1e-12,
+                "{t}: {}",
+                weapon_switch_alpha(t)
+            );
         }
         assert!(weapon_switch_alpha(0.58) < 1e-12);
     }
@@ -1158,10 +1502,24 @@ mod tests {
     #[test]
     fn corner_layout_is_pythons() {
         assert_eq!(corner_layout(1280, 720, 20, false, 0), (None, vec![]));
-        assert_eq!(corner_layout(1280, 720, 20, false, 3).1, vec![[1160, 600, 100, 100], [1120, 600, 100, 100], [1080, 600, 100, 100]]);
+        assert_eq!(
+            corner_layout(1280, 720, 20, false, 3).1,
+            vec![
+                [1160, 600, 100, 100],
+                [1120, 600, 100, 100],
+                [1080, 600, 100, 100]
+            ]
+        );
         let (item, keys) = corner_layout(1280, 720, 20, true, 3);
         assert_eq!(item, Some([1160, 600, 100, 100]));
-        assert_eq!(keys, vec![[1045, 600, 100, 100], [1005, 600, 100, 100], [965, 600, 100, 100]]);
+        assert_eq!(
+            keys,
+            vec![
+                [1045, 600, 100, 100],
+                [1005, 600, 100, 100],
+                [965, 600, 100, 100]
+            ]
+        );
     }
 
     #[test]
@@ -1184,7 +1542,13 @@ mod tests {
     fn basis(yaw: f64, pitch: f64) -> ([f64; 3], [f64; 3], [f64; 3]) {
         let (y, p) = (yaw.to_radians(), pitch.to_radians());
         let f = [y.cos() * p.cos(), p.sin(), y.sin() * p.cos()];
-        let c = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let c = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
         let n = |v: [f64; 3]| {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             v.map(|x| x / l)
@@ -1208,7 +1572,12 @@ mod tests {
             (37.0, -10.0, [-50.0, 200.0, 80.0], Some(1.7321907048148895)),
             (-120.0, 25.0, [100.0, 64.0, 20.0], Some(1.843118996228184)),
             (-120.0, 25.0, [10.0, 0.0, -300.0], Some(0.8734385048440413)),
-            (-120.0, 25.0, [-50.0, 200.0, 80.0], Some(-1.6996832092338574)),
+            (
+                -120.0,
+                25.0,
+                [-50.0, 200.0, 80.0],
+                Some(-1.6996832092338574),
+            ),
             (90.0, 0.0, [100.0, 64.0, 20.0], Some(-1.5707963267948966)),
             (90.0, 0.0, [-50.0, 200.0, 80.0], Some(0.7853981633974483)),
         ];
@@ -1216,7 +1585,9 @@ mod tests {
             let (s, u, f) = basis(yaw, pitch);
             let got = damage_bearing(s, u, f, eye, src);
             match (got, want) {
-                (Some(g), Some(w)) => assert!((g - w).abs() < 1e-5, "{yaw} {pitch} {src:?}: {g} vs {w}"),
+                (Some(g), Some(w)) => {
+                    assert!((g - w).abs() < 1e-5, "{yaw} {pitch} {src:?}: {g} vs {w}")
+                }
                 (g, w) => assert_eq!(g, w),
             }
         }
@@ -1233,7 +1604,10 @@ mod tests {
             (-1.2, 1280.0, 720.0, 5.4, -634.6, -246.7195147210629),
         ] {
             let (gx, gy) = damage_edge_point(b, w, h, m);
-            assert!((gx - x).abs() < 1e-9 && (gy - y).abs() < 1e-9, "{b}: {gx} {gy}");
+            assert!(
+                (gx - x).abs() < 1e-9 && (gy - y).abs() < 1e-9,
+                "{b}: {gx} {gy}"
+            );
         }
     }
 
@@ -1275,7 +1649,10 @@ mod tests {
     fn the_timer_fades_and_runs_on_between_ticks() {
         let mut t = TimerFade::default();
         let timer = (5.0, -1.0, "x".to_string());
-        assert_eq!(t.shown(Some(&timer), 0.0).map(|s| (s.0, s.3)), Some((5.0, 0.0)));
+        assert_eq!(
+            t.shown(Some(&timer), 0.0).map(|s| (s.0, s.3)),
+            Some((5.0, 0.0))
+        );
         // A tenth later, the same reading: carried on, a tenth faded in.
         let s = t.shown(Some(&timer), 0.1).unwrap();
         assert!((s.0 - 5.1).abs() < 1e-12 && (s.3 - 0.1).abs() < 1e-12);
@@ -1306,9 +1683,20 @@ mod tests {
 
     #[test]
     fn smooth_scaling_averages() {
-        let img = ColorImage::new([2, 2], vec![Color32::WHITE, Color32::BLACK, Color32::BLACK, Color32::WHITE]);
+        let img = ColorImage::new(
+            [2, 2],
+            vec![
+                Color32::WHITE,
+                Color32::BLACK,
+                Color32::BLACK,
+                Color32::WHITE,
+            ],
+        );
         let s = scale_smooth(&img, 1, 1);
-        assert_eq!(s.pixels()[0], Color32::from_rgba_premultiplied(128, 128, 128, 255));
+        assert_eq!(
+            s.pixels()[0],
+            Color32::from_rgba_premultiplied(128, 128, 128, 255)
+        );
     }
 }
 
@@ -1367,13 +1755,17 @@ impl crate::App {
     /// `_confirm_level_complete`: the LevelChanger's map opens and Play
     /// starts in it. A generated level (`generate_level`) is not ported.
     pub(crate) fn confirm_level_complete(&mut self) {
-        let Some(ui) = self.play_hud.state.level_complete.clone() else { return };
+        let Some(ui) = self.play_hud.state.level_complete.clone() else {
+            return;
+        };
         self.cancel_level_complete();
         if ui.change.generate {
             self.ui.status = "Level generation is not available in this build".into();
             return;
         }
-        let Some(map) = ui.change.target_map.filter(|m| !m.is_empty()) else { return };
+        let Some(map) = ui.change.target_map.filter(|m| !m.is_empty()) else {
+            return;
+        };
         let path = self.root.join(&map);
         self.open(&path);
         if !self.playing() && self.ed.world.things.len() > 0 {
@@ -1390,7 +1782,8 @@ impl crate::App {
     /// A left click in Play over the level-complete button (the taken
     /// mouse is at the view's middle, as Python's cursor is).
     pub(crate) fn hud_click(&mut self) -> bool {
-        let (Some(button), Some(centre)) = (self.play_hud.level_button, self.play_hud.view_centre) else {
+        let (Some(button), Some(centre)) = (self.play_hud.level_button, self.play_hud.view_centre)
+        else {
             return false;
         };
         if button.contains(centre) {
