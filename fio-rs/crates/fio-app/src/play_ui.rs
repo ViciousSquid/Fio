@@ -106,12 +106,16 @@ impl App {
         self.request_redraw();
     }
 
-    /// `close_pause_menu`: play on; the paused picture fades out over it.
+    /// `close_pause_menu`: play on; discard the blurred capture immediately,
+    /// then fade the dimming off the live game frame.
     pub(crate) fn close_pause(&mut self) {
         if self.pause.take().is_none() {
             return;
         }
         let level = self.pause_fx.level(true);
+        // The captured frame is only for the paused menu. Keeping it over
+        // live gameplay during the resume fade causes a visible ghost image.
+        self.pause_fx.backdrop = None;
         self.pause_fx.fade = Some((Instant::now(), level, 0.0));
         self.keys.clear();
         // The clock restarts now: the paused time is not played.
