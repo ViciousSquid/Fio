@@ -689,6 +689,13 @@ struct ItemLook {
     muzzle_flash: String,
 }
 
+/// The console pick's label over the paused Play view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ConsolePickLabel {
+    pub(crate) name: String,
+    pub(crate) uuid: String,
+}
+
 /// Play's HUD state between frames.
 pub(crate) struct PlayHud {
     pub(crate) look: Look,
@@ -708,6 +715,8 @@ pub(crate) struct PlayHud {
     timer: TimerFade,
     pictures: Pictures,
     pub(crate) messages: Messages,
+    /// Name and UUID selected by the Play console's `pick` command.
+    pick_label: Option<ConsolePickLabel>,
     /// Frame intervals (ms) and when the last frame was drawn.
     fps_ms: std::collections::VecDeque<f32>,
     fps_at: Option<Instant>,
@@ -735,6 +744,7 @@ impl Default for PlayHud {
             timer: TimerFade::default(),
             pictures: Pictures::default(),
             messages: Messages::default(),
+            pick_label: None,
             fps_ms: Default::default(),
             fps_at: None,
             level_button: None,
@@ -849,6 +859,11 @@ impl PlayHud {
         self.health.set_enabled(on, self.state.health);
     }
 
+    /// Set or clear the console pick label.
+    pub(crate) fn set_console_pick_label(&mut self, label: Option<ConsolePickLabel>) {
+        self.pick_label = label;
+    }
+
     fn item(&self, slot: Option<usize>) -> Option<&ItemLook> {
         self.items.get(slot?)?.as_ref()
     }
@@ -876,6 +891,9 @@ impl PlayHud {
         if self.look.visible() {
             self.draw_hud(painter, rect, root, now, hud_alpha, health_alpha, key_hud);
         }
+        if let Some(label) = &self.pick_label {
+            self.draw_console_pick_label(painter, rect, label);
+        }
         self.marks.retain(|m| now - m.1 < DAMAGE_MARK_TIME);
         if !self.marks.is_empty()
             && !self.state.dead
@@ -895,6 +913,42 @@ impl PlayHud {
         if self.flash_frames > 0 {
             self.flash_frames -= 1;
         }
+    }
+
+    /// Python's `_draw_console_pick_label`: object name and UUID at the
+    /// top of the frozen Play view.
+    fn draw_console_pick_label(&self, painter: &Painter, rect: Rect, label: &ConsolePickLabel) {
+        let title = Font::pt(Face::UiBold, 22.0);
+        let detail = Font::pt(Face::Ui, 12.0);
+        let uuid = format!("UUID {}", if label.uuid.is_empty() { "(none)" } else { &label.uuid });
+        let title_w = hud_text::advance(painter, title, &label.name);
+        let detail_w = hud_text::advance(painter, detail, &uuid);
+        let width = (title_w.max(detail_w) + 28.0).min((rect.width() - 16.0).max(80.0));
+        let panel = Rect::from_min_size(
+            pos2(rect.center().x - width * 0.5, rect.top() + 12.0),
+            vec2(width, 58.0),
+        );
+        painter.rect_filled(panel, 0.0, Color32::from_black_alpha(190));
+        let title_x = panel.center().x - title_w.min(width - 16.0) * 0.5;
+        let detail_x = panel.center().x - detail_w.min(width - 16.0) * 0.5;
+        hud_text::shadowed(
+            painter,
+            pos2(title_x, panel.top() + 27.0),
+            2.0,
+            &label.name,
+            title,
+            Color32::BLACK,
+            Color32::WHITE,
+        );
+        hud_text::shadowed(
+            painter,
+            pos2(detail_x, panel.top() + 46.0),
+            1.0,
+            &uuid,
+            detail,
+            Color32::BLACK,
+            GREY,
+        );
     }
 
     /// The FPS counter over the 3D view in Edit (Python draws it in
