@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: rust-workspace-${{ github.workflow }}-${{ github.ref }}
@@ -52,18 +52,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: fio-rs -> target
-
-      - name: Temporarily format main.rs
-        if: github.event_name == 'push'
-        run: |
-          rustfmt --edition 2021 --config skip_children=true fio-rs/crates/fio-app/src/main.rs
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add fio-rs/crates/fio-app/src/main.rs
-          if ! git diff --cached --quiet; then
-            git commit -m "Format main Rust app entry point"
-            git push origin HEAD:4.0-RUST-REWRITE
-          fi
 
       # The existing Rust tree contains pre-existing rustfmt drift. Keep this
       # gate incremental so this integration PR does not reformat the entire
