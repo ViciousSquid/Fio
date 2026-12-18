@@ -1318,13 +1318,13 @@ mod tests {
 
 impl crate::App {
     /// Play's keys for the HUD, before the pause menu's: the level-complete
-    /// screen's E / Enter (continue) and Esc (cancel), and the weapon slot
+    /// screen's Enter (continue) and Esc (cancel), and the weapon slot
     /// keys 1-5 (`_SLOT_KEYS`; not while dead). True when the key was used.
     pub(crate) fn hud_key(&mut self, k: winit::keyboard::KeyCode, repeat: bool) -> bool {
         use winit::keyboard::KeyCode;
         if self.play_hud.state.level_complete.is_some() {
             match k {
-                KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::KeyE => {
+                KeyCode::Enter | KeyCode::NumpadEnter => {
                     if !repeat {
                         self.confirm_level_complete();
                     }

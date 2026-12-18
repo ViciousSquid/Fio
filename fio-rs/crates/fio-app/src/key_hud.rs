@@ -68,7 +68,7 @@ impl PromptPlace {
     }
 }
 
-/// `KEY_PROMPT.match(text)`: `[E] Open` as `("E", "Open")`.
+/// `KEY_PROMPT.match(text)`: `[RMB] Open` as `("E", "Open")`.
 pub(crate) fn split_key_prompt(text: &str) -> Option<(&str, &str)> {
     let t = text.trim_start();
     let rest = t.strip_prefix('[')?;
@@ -129,12 +129,12 @@ impl KeyHud {
 
     /// The tick's HUD message (`current_hud_message`) and the key item it
     /// names (`current_hud_key_name`); a GUI screen's use prompt is the
-    /// message `[E] <action>`.
+    /// message `[RMB] <action>`.
     pub(crate) fn read(&mut self, message: &str, item: Option<&str>, gui_prompt: Option<&str>) {
         match gui_prompt {
             Some(action) => {
                 self.message.clear();
-                self.message.push_str("[E] ");
+                self.message.push_str("[RMB] ");
                 self.message.push_str(action);
                 self.item = None;
             }
@@ -408,13 +408,13 @@ mod tests {
     /// `KEY_PROMPT`: a key of one to eight characters in brackets first.
     #[test]
     fn key_prompts_are_split() {
-        assert_eq!(split_key_prompt("[E] Open"), Some(("E", "Open")));
+        assert_eq!(split_key_prompt("[RMB] Open"), Some(("RMB", "Open")));
         assert_eq!(split_key_prompt("  [F11]   Toggle Renderer "), Some(("F11", "Toggle Renderer")));
         assert_eq!(split_key_prompt("[ESC]"), Some(("ESC", "")));
         assert_eq!(split_key_prompt("Locked"), None);
         assert_eq!(split_key_prompt("[] x"), None);
         assert_eq!(split_key_prompt("[TOOLONGKEY] x"), None);
-        assert_eq!(split_key_prompt("Need [E]"), None);
+        assert_eq!(split_key_prompt("Need [RMB]"), None);
     }
 
     /// `prompt_place`: top unless it says bottom or off.

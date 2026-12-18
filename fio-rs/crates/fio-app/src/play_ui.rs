@@ -266,7 +266,7 @@ impl App {
                 let c = m.adjust(1);
                 self.pause_slider(c);
             }
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space | KeyCode::KeyE => {
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
                 if !repeat {
                     if let Some(act) = m.activate(None) {
                         self.pause_act(act);
