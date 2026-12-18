@@ -805,6 +805,32 @@ mod tests {
     }
 
     #[test]
+    fn console_pick_tints_only_the_picked_sprite_and_tracks_changes() {
+        let t = table(
+            r#"{"type":"light","pos":[0,0,10],"properties":{"name":"A","id":"a"}},
+               {"type":"light","pos":[0,0,100],"properties":{"name":"B","id":"b"}},
+               {"type":"speaker","pos":[0,0,50],"properties":{"name":"C","id":"c"}}"#,
+            false,
+        );
+        let mut sprites = Sprites::default();
+        assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, Some(2), |_| Some(1)));
+        let picked = sprites.instances.iter().find(|i| i.pos[2] == 50.0).unwrap();
+        let other = sprites.instances.iter().find(|i| i.pos[2] == 100.0).unwrap();
+        assert_eq!(picked.pick, [1.0, 0.55, 0.1, 0.65]);
+        assert_eq!(other.pick, [0.0; 4]);
+
+        // Changing the pick invalidates the cached instance list.
+        assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, Some(1), |_| panic!("textures are cached")));
+        let picked = sprites.instances.iter().find(|i| i.pos[2] == 100.0).unwrap();
+        let other = sprites.instances.iter().find(|i| i.pos[2] == 50.0).unwrap();
+        assert_eq!(picked.pick, [1.0, 0.55, 0.1, 0.65]);
+        assert_eq!(other.pick, [0.0; 4]);
+
+        assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, None, |_| panic!("textures are cached")));
+        assert!(sprites.instances.iter().all(|i| i.pick == [0.0; 4]));
+    }
+
+    #[test]
     fn a_sprite_that_does_not_load_is_not_drawn() {
         let t = table(r#"{"type":"light","pos":[0,0,10],"properties":{"name":"A","id":"a"}}"#, false);
         let mut s = Sprites::default();
