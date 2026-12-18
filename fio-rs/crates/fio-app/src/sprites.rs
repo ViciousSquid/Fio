@@ -443,7 +443,7 @@ impl Sprites {
                     pos: pos.map(|v| v as f32),
                     size: table.sprite_size(slot),
                     fixed_yaw: table.sprite_fixed_yaw(slot),
-                    alpha: table.render_alpha(slot),
+                    alpha: table.render_alpha(slot) + table.sprite_wound(slot),
                     tex,
                     spin,
                     edge,

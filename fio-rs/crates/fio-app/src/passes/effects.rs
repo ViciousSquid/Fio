@@ -20,7 +20,7 @@
 //! haze a copy of the frame; Advanced converts each classic program's
 //! output from a display colour to scene light (`hdr.classic_source`).
 
-use fio_app::effects::{DecalInstance, FireInstance};
+use fio_app::effects::{BloodImages, DecalInstance, FireInstance};
 use fio_sim::effect_render::{EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS};
 
 use super::{Build, EffectShare, Read, Reads, ScenePass, Stage, Sync, View};
@@ -80,6 +80,8 @@ struct Pipes {
     heat_haze: wgpu::RenderPipeline,
     particle: wgpu::RenderPipeline,
     decal: wgpu::RenderPipeline,
+    /// Additive wet reflection/specular response, rendered after the stain.
+    blood_gloss: wgpu::RenderPipeline,
 }
 
 pub struct Effects {
@@ -93,8 +95,12 @@ pub struct Effects {
     ubuf: wgpu::Buffer,
     sheet: wgpu::TextureView,
     scorch: wgpu::TextureView,
+    blood_albedo: wgpu::TextureView,
+    blood_normal: wgpu::TextureView,
+    blood_material: wgpu::TextureView,
     sheet_set: bool,
     scorch_set: bool,
+    blood_set: bool,
     anims: Vec<Anim>,
     fires: Rows,
     fire_runs: Vec<(usize, u32, u32)>,
@@ -138,6 +144,29 @@ fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
         wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
     );
     tex.create_view(&Default::default())
+}
+
+fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
+    // Keep every wall/floor layer addressable before material assets load.
+    let tex = b.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 14 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    b.queue.write_texture(
+        tex.as_image_copy(), &[0; 56],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 14 },
+    );
+    tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
 }
 
 /// An image as a texture (array of `layers` frames, top row first), with
@@ -220,6 +249,8 @@ impl Effects {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                tex(4, float, wgpu::TextureViewDimension::D2Array),
+                tex(5, float, wgpu::TextureViewDimension::D2Array),
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
                     visibility: wgpu::ShaderStages::VERTEX,
@@ -230,6 +261,7 @@ impl Effects {
                     },
                     count: None,
                 },
+                tex(7, float, wgpu::TextureViewDimension::D2Array),
             ],
         });
         let fire_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -263,6 +295,8 @@ impl Effects {
         let premultiplied = wgpu::BlendState { color: blend(F::One, F::OneMinusSrcAlpha), alpha: blend(F::One, F::OneMinusSrcAlpha) };
         let colour_only = wgpu::BlendState { color: blend(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: blend(F::Zero, F::One) };
         let stain = wgpu::BlendState { color: blend(F::Dst, F::OneMinusSrcAlpha), alpha: blend(F::DstAlpha, F::OneMinusSrcAlpha) };
+        // Wet highlights are additive in colour and leave scene alpha intact.
+        let additive = wgpu::BlendState { color: blend(F::One, F::One), alpha: blend(F::Zero, F::One) };
         let inst = |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
             array_stride: stride as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -325,6 +359,8 @@ impl Effects {
                     ("heat_haze", true) => "heat_haze_fs_hd",
                     ("particle", false) => "particle_fs",
                     ("particle", true) => "particle_fs_hd",
+                    ("blood_gloss", false) => "blood_spec_fs",
+                    ("blood_gloss", true) => "blood_spec_fs_hd",
                     (_, false) => "decal_fs",
                     (_, true) => "decal_fs_hd",
                 }
@@ -356,6 +392,10 @@ impl Effects {
                     P { module: &module, layout: &fx, vs: "decal_vs", fs: fs("decal"), buffers: vec![Some(inst(144, &DECAL_ATTRS))], blend: stain, strip: false, cull: Some(wgpu::Face::Front), depth: None },
                     format,
                 ),
+                blood_gloss: pipe(
+                    P { module: &module, layout: &fx, vs: "decal_vs", fs: fs("blood_gloss"), buffers: vec![Some(inst(144, &DECAL_ATTRS))], blend: additive, strip: false, cull: Some(wgpu::Face::Front), depth: None },
+                    format,
+                ),
             }
         };
         let storage = wgpu::BufferUsages::STORAGE;
@@ -376,8 +416,12 @@ impl Effects {
             }),
             sheet: one_pixel(b, "explosion sheet"),
             scorch: one_pixel(b, "scorch"),
+            blood_albedo: one_pixel_array(b, "blood albedo array"),
+            blood_normal: one_pixel_array(b, "blood normal array"),
+            blood_material: one_pixel_array(b, "blood packed material array"),
             sheet_set: false,
             scorch_set: false,
+            blood_set: false,
             anims: Vec::new(),
             fires: Rows::new(d, "fires", vertex),
             fire_runs: Vec::new(),
@@ -429,6 +473,21 @@ impl ScenePass for Effects {
                 s.uploaded += img.rgba.len();
             }
         }
+        if !self.blood_set {
+            if let Some(images) = &fx.blood_images {
+                let a: Vec<&[u8]> = images.albedo.iter().map(Vec::as_slice).collect();
+                let n: Vec<&[u8]> = images.normal.iter().map(Vec::as_slice).collect();
+                let m: Vec<&[u8]> = images.material.iter().map(Vec::as_slice).collect();
+                self.blood_albedo = upload(s.device, s.queue, images.size, &a, true, true);
+                self.blood_normal = upload(s.device, s.queue, images.size, &n, false, true);
+                self.blood_material = upload(s.device, s.queue, images.size, &m, false, true);
+                self.blood_set = true;
+                self.fx_bind = None;
+                s.uploaded += images.albedo.iter().map(Vec::len).sum::<usize>();
+                s.uploaded += images.normal.iter().map(Vec::len).sum::<usize>();
+                s.uploaded += images.material.iter().map(Vec::len).sum::<usize>();
+            }
+        }
         while self.anims.len() < fx.anims.len() {
             let a = &fx.anims[self.anims.len()];
             let frames: Vec<&[u8]> = a.frames.iter().map(Vec::as_slice).collect();
@@ -477,7 +536,7 @@ impl ScenePass for Effects {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.version, self.fires.seen, self.explosions.seen, self.hazes.seen, self.particles.seen, self.decals.seen).hash(&mut h);
-        (self.sheet_set, self.scorch_set, self.anims.len()).hash(&mut h);
+        (self.sheet_set, self.scorch_set, self.blood_set, self.anims.len()).hash(&mut h);
         if self.animating {
             self.time.to_bits().hash(&mut h);
         }
@@ -488,8 +547,11 @@ impl ScenePass for Effects {
     /// soft edges (taken before the decals, as Python's
     /// `_capture_scene_depth`); the frame before the heat haze.
     fn reads(&self, r: &mut Reads) {
-        if self.explosions.count > 0 || self.particles.count > 0 || self.decals.count > 0 {
+        if self.explosions.count > 0 || self.particles.count > 0 {
             r.before(Stage::Decals, Read::DEPTH);
+        }
+        if self.decals.count > 0 {
+            r.before(Stage::Decals, Read::DEPTH | Read::COLOUR);
         }
         if self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze) {
             r.before(Stage::Haze, Read::COLOUR);
@@ -527,7 +589,10 @@ impl ScenePass for Effects {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.sheet) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.scorch) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.blood_albedo) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&self.blood_normal) },
                 wgpu::BindGroupEntry { binding: 6, resource: self.particles.buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&self.blood_material) },
             ],
         });
         self.fx_bind = Some((key, bind));
@@ -543,10 +608,14 @@ impl ScenePass for Effects {
         match stage {
             Stage::Decals => {
                 if let (Some(fx), true) = (fx, self.decals.count > 0) {
-                    pass.set_pipeline(&p.decal);
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.decals.buf.slice(..));
+                    pass.set_pipeline(&p.decal);
                     pass.draw(0..36, 0..self.decals.count);
+                    if self.blood_set {
+                        pass.set_pipeline(&p.blood_gloss);
+                        pass.draw(0..36, 0..self.decals.count);
+                    }
                 }
             }
             Stage::Effects => {
@@ -601,6 +670,9 @@ struct FX { a: vec4<f32>, b: vec4<f32>, presets: array<vec4<f32>, 36> };
 @group(3) @binding(1) var sheet: texture_2d<f32>;
 @group(3) @binding(2) var scorch: texture_2d<f32>;
 @group(3) @binding(3) var fxsamp: sampler;
+@group(3) @binding(4) var blood_albedo: texture_2d_array<f32>;
+@group(3) @binding(5) var blood_normal: texture_2d_array<f32>;
+@group(3) @binding(7) var blood_material: texture_2d_array<f32>;
 struct PRow { pos_seed: vec4<f32>, emit: vec4<f32>, extent: vec4<f32>, tint: vec4<f32>, light: vec4<f32> };
 @group(3) @binding(6) var<storage, read> prows: array<PRow>;
 
@@ -1040,7 +1112,12 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
     let across = select(-at.x, at.x, mirrored);
     let st = vec2<f32>(across + 0.5, 0.5 - at.y);
-    let texel = textureSampleGrad(scorch, fxsamp, st, dpdx(st), dpdy(st));
+    let is_blood = i.params.z < 1.5;
+    let layer = i32(i.params.x + select(8.0, 0.0, i.params.z < 0.5));
+    var texel = textureSampleGrad(scorch, fxsamp, st, dpdx(st), dpdy(st));
+    if (is_blood) {
+        texel = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
+    }
     if (depth >= 0.99999) { discard; }
     if (any(abs(local) > vec3<f32>(0.5))) { discard; }
     if (facing.z > 0.35) { discard; }
@@ -1048,8 +1125,10 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
     let amount = texel.a * i.params.y * ends;
     if (amount <= 0.004) { discard; }
-    // IMAGE_STRENGTH: modulate 2x.
-    return vec4<f32>(texel.rgb * (amount * 2.0), amount);
+    // Pigment is darker than the original scorch stamp; the wet response
+    // is added independently using normal and roughness maps.
+    let strength = select(2.0, 0.95, is_blood);
+    return vec4<f32>(texel.rgb * (amount * strength), amount);
 }
 @fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> { return decal_colour(i); }
 // Advanced: Python converts the output to a gamma-encoded scene value and
@@ -1060,6 +1139,97 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
     return vec4<f32>(m - vec3<f32>(1.0 - c.a), c.a);
+}
+
+// Wet blood response: normal-map perturbation, roughness-controlled
+// highlights, and a short screen-space reflection march. The first decal
+// pass supplies colour/coverage; this pass only adds reflected light.
+fn blood_specular(i: DecO) -> vec3<f32> {
+    if (i.params.z >= 1.5) { return vec3<f32>(0.0); }
+    let to_box = mat4x4<f32>(i.i0, i.i1, i.i2, i.i3);
+    let uv = i.pos.xy / fx.b.zw;
+    let depth = scene_depth_at(i.pos);
+    if (depth >= 0.99999) { return vec3<f32>(0.0); }
+    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let d = linear_depth(depth);
+    let world = u.cam.xyz + d * (cam_forward() + u.right.xyz * (ndc.x / fx.a.y) + u.up.xyz * (ndc.y / fx.a.z));
+    let local = (to_box * vec4<f32>(world, 1.0)).xyz;
+    var normal = normalize(cross(dpdx(world), dpdy(world)));
+    if (dot(normal, u.cam.xyz - world) < 0.0) { normal = -normal; }
+    let facing = normalize((to_box * vec4<f32>(normal, 0.0)).xyz);
+    let at = local.xy + facing.xy * local.z;
+    let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
+    let across = select(-at.x, at.x, mirrored);
+    let st = vec2<f32>(across + 0.5, 0.5 - at.y);
+    if (any(abs(local) > vec3<f32>(0.5)) || facing.z > 0.35 || any(abs(at) > vec2<f32>(0.5))) {
+        return vec3<f32>(0.0);
+    }
+    let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
+    let layer = i32(i.params.x + select(8.0, 0.0, i.params.z < 0.5));
+    let albedo = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
+    let normal_tex = textureSampleGrad(blood_normal, fxsamp, st, layer, dpdx(st), dpdy(st));
+    let material = textureSampleGrad(blood_material, fxsamp, st, layer, dpdx(st), dpdy(st));
+    let coverage = albedo.a * i.params.y * ends;
+    if (coverage <= 0.008) { return vec3<f32>(0.0); }
+
+    // Screen-space derivatives provide a tangent frame for the decal normal.
+    let tangent = normalize(dpdx(world));
+    var bitangent = normalize(dpdy(world));
+    if (dot(cross(tangent, bitangent), normal) < 0.0) { bitangent = -bitangent; }
+    let mapped = normalize(
+        tangent * (normal_tex.r * 2.0 - 1.0) * 0.52 +
+        bitangent * (normal_tex.g * 2.0 - 1.0) * 0.52 +
+        normal * max(normal_tex.b, 0.35)
+    );
+    let view_dir = normalize(u.cam.xyz - world);
+    let reflected = reflect(-view_dir, mapped);
+    let roughness = clamp(material.g, 0.075, 0.78);
+    let ndv = max(dot(mapped, view_dir), 0.0);
+    let fresnel = 0.18 + 0.82 * pow(1.0 - ndv, 5.0);
+
+    // Trace increasing steps against opaque scene depth. Four taps introduce
+    // a roughness-scaled reflection blur without requiring another target.
+    var reflected_colour = vec3<f32>(0.0);
+    var found = false;
+    for (var step = 0u; step < 12u; step += 1u) {
+        let travel = 7.0 * pow(1.34, f32(step));
+        let candidate = world + reflected * travel;
+        let clip = u.vp * vec4<f32>(candidate, 1.0);
+        if (clip.w > 0.001) {
+            let proj = clip.xy / clip.w;
+            let sample_uv = vec2<f32>(proj.x * 0.5 + 0.5, 0.5 - proj.y * 0.5);
+            if (all(sample_uv > vec2<f32>(0.002)) && all(sample_uv < vec2<f32>(0.998))) {
+                let dims = vec2<i32>(textureDimensions(frame_depth));
+                let pixel = clamp(vec2<i32>(sample_uv * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
+                let scene_d = linear_depth(textureLoad(frame_depth, pixel, 0));
+                let ray_d = dot(candidate - u.cam.xyz, cam_forward());
+                let tolerance = max(2.0, travel * (0.025 + roughness * 0.035));
+                if (scene_d < fx.b.y * 0.999 && abs(scene_d - ray_d) < tolerance && ray_d > d + 1.0) {
+                    let blur = roughness * 0.010;
+                    reflected_colour = (
+                        textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(blur, 0.0), 0.0).rgb +
+                        textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(blur, 0.0), 0.0).rgb +
+                        textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(0.0, blur), 0.0).rgb +
+                        textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(0.0, blur), 0.0).rgb
+                    ) * 0.25;
+                    found = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let key_dir = normalize(vec3<f32>(-0.42, 0.78, 0.46));
+    let exponent = mix(150.0, 10.0, roughness * roughness);
+    let key = pow(max(dot(reflected, key_dir), 0.0), exponent) * (1.0 - roughness) * 0.42;
+    let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.34, found);
+    return (reflection_term + vec3<f32>(1.0, 0.72, 0.66) * key) * coverage * 0.85;
+}
+@fragment fn blood_spec_fs(i: DecO) -> @location(0) vec4<f32> {
+    return vec4<f32>(blood_specular(i), 0.0);
+}
+@fragment fn blood_spec_fs_hd(i: DecO) -> @location(0) vec4<f32> {
+    return vec4<f32>(blood_specular(i), 0.0);
 }
 "#;
 

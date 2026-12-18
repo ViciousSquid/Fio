@@ -1,6 +1,6 @@
-//! The effect passes' data: the Effects (FIRE/ORB/CUSTOM animations, the
-//! EXPLOSION fireballs, the particle emitters, the heat haze), the scorch
-//! decals explosions leave, the Effects' lights and the view's shake.
+//! The effect passes' data: FIRE/ORB/CUSTOM animations, explosions, particle
+//! emitters, heat haze, scorch marks, physically textured blood decals, lights
+//! and the view's shake.
 //!
 //! Python references: `renderer/forward/passes.py::draw_effects_instanced`
 //! and what it calls (Advanced's `hd_high/passes.py` is the same), the
@@ -55,6 +55,16 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
+/// The authored blood material texture array. Layers 0..7 are wall
+/// variants and 8..13 are floor variants; the maps share one resolution.
+#[derive(Clone, Debug)]
+pub struct BloodImages {
+    pub size: (u32, u32),
+    pub albedo: Vec<Vec<u8>>,
+    pub normal: Vec<Vec<u8>>,
+    pub material: Vec<Vec<u8>>,
+}
+
 /// A decoded animation (`_load_fire_gif`): every frame composited, and when
 /// each ends (`float32` seconds, cumulative).
 #[derive(Clone, Debug)]
@@ -74,6 +84,35 @@ pub const DECAL_CAPACITY: usize = 128;
 pub const DECAL_IMAGE: f32 = 2.0;
 /// The scorch image (`explosions.SCORCH_IMAGE`, in `assets/textures/decals`).
 pub const SCORCH_PATH: &str = "assets/textures/decals/scorch_01.png";
+
+/// Load the authored wall/floor blood albedo, tangent normal and packed
+/// roughness/metal maps as matching texture-array layers.
+fn decode_blood_images(textures: &mut crate::textures::Textures) -> Option<BloodImages> {
+    let mut size = None;
+    let mut albedo = Vec::with_capacity(14);
+    let mut normal = Vec::with_capacity(14);
+    let mut material = Vec::with_capacity(14);
+    for (kind, count) in [("wall", 8usize), ("floor", 6usize)] {
+        for variant in 1..=count {
+            let stem = format!("assets/textures/decals/blood_{kind}_{variant:02}");
+            let mut load = |suffix: &str| -> Option<Image> {
+                let bytes = textures.asset_bytes(&format!("{stem}{suffix}"))?;
+                decode_image(&bytes)
+            };
+            let a = load(".png")?;
+            let n = load("_n.webp")?;
+            let m = load("_m.webp")?;
+            if a.size != n.size || a.size != m.size || size.is_some_and(|s| s != a.size) {
+                return None;
+            }
+            size = Some(a.size);
+            albedo.push(a.rgba);
+            normal.push(n.rgba);
+            material.push(m.rgba);
+        }
+    }
+    Some(BloodImages { size: size?, albedo, normal, material })
+}
 
 /// Decode a GIF as `_load_fire_gif` does: every frame composited (Pillow's
 /// `ImageSequence`), its delay at least 0.01 s, the cumulative timings
@@ -225,11 +264,13 @@ pub struct Effects {
     /// they were decoded in (the pass uploads each once).
     anim_ids: HashMap<String, Option<usize>>,
     pub anims: Vec<Anim>,
-    /// The EXPLOSION sheet and the scorch image, read on first need.
+    /// The EXPLOSION sheet, scorch image and blood PBR arrays, read on first need.
     pub sheet: Option<Image>,
     pub scorch_image: Option<Image>,
+    pub blood_images: Option<BloodImages>,
     sheet_tried: bool,
     scorch_tried: bool,
+    blood_tried: bool,
     pub fires: Vec<FireInstance>,
     /// `(animation, first instance, count)`: runs of one animation in the
     /// back-to-front order.
@@ -259,7 +300,7 @@ pub struct Effects {
     lamps_key: Option<(usize, i64)>,
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
-    scorch_seen: Option<(usize, bool)>,
+    scorch_seen: Option<(usize, u64, bool)>,
     /// When the editor's clock started (its Effects animate from it).
     editor_start: Option<std::time::Instant>,
 }
@@ -445,34 +486,56 @@ impl Effects {
         }
     }
 
-    /// The scorch marks (`DecalTable.frame`): alive for `DECAL_LIFETIME`,
-    /// fading over the last `DECAL_FADE`, oldest first, the newest
-    /// `DECAL_CAPACITY`.
+    /// Merge scorch and blood marks into one age-ordered projected-decal
+    /// stream. Blood maps are decoded once and shared by both renderers.
     fn sync_scorches(&mut self, session: Option<&PlaySession>, now: f64, textures: &mut Option<&mut crate::textures::Textures>) {
         let scorches = session.map_or(&[][..], |s| &s.explosions.scorches[..]);
-        let start = scorches.len().saturating_sub(DECAL_CAPACITY);
-        let live: Vec<_> = scorches[start..].iter().filter(|s| now - s.born < DECAL_LIFETIME).collect();
-        let fading = live.iter().any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
-        let key = (scorches.len(), fading);
-        if self.scorch_seen == Some(key) && !fading {
-            return;
-        }
+        let blood = session.map_or(&[][..], |s| &s.arms.blood[..]);
+        let blood_version = session.map_or(0, |s| s.arms.blood_version);
+        let live_scorches: Vec<_> = scorches.iter().filter(|s| now - s.born < DECAL_LIFETIME).collect();
+        let live_blood: Vec<_> = blood.iter().filter(|s| now - s.born < DECAL_LIFETIME).collect();
+        let fading = live_scorches.iter().any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE)
+            || live_blood.iter().any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
+        let key = (scorches.len(), blood_version, fading);
+        if self.scorch_seen == Some(key) && !fading { return; }
         self.scorch_seen = Some(key);
-        if !live.is_empty() && !self.scorch_tried {
+
+        if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;
             self.scorch_image = textures.as_mut().and_then(|t| t.asset_bytes(SCORCH_PATH)).and_then(|b| decode_image(&b));
         }
-        let mut live = live;
-        live.sort_by(|a, b| a.born.total_cmp(&b.born));
-        let decals: Vec<DecalInstance> = live
-            .iter()
-            .map(|s| {
-                let model = box_matrix(s.centre, s.forward, s.width, s.depth, s.roll, None);
-                let age = now - s.born;
-                let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
-                DecalInstance { model, inverse: box_inverse(&model), params: [0.0, opacity, DECAL_IMAGE, 0.0] }
-            })
-            .collect();
+        if !live_blood.is_empty() && !self.blood_tried {
+            if let Some(t) = textures.as_mut() {
+                self.blood_images = decode_blood_images(&mut **t);
+                self.blood_tried = true;
+            }
+        }
+
+        let mut rows: Vec<(f64, DecalInstance)> = Vec::with_capacity(live_scorches.len() + live_blood.len());
+        for scorch in live_scorches {
+            let model = box_matrix(scorch.centre, scorch.forward, scorch.width, scorch.depth, scorch.roll, None);
+            let age = now - scorch.born;
+            let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
+            rows.push((scorch.born, DecalInstance {
+                model, inverse: box_inverse(&model),
+                params: [0.0, opacity, DECAL_IMAGE, 0.0],
+            }));
+        }
+        for mark in live_blood {
+            let model = box_matrix(mark.centre, mark.forward, mark.width, mark.depth, mark.roll, Some(mark.height));
+            let age = now - mark.born;
+            let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
+            let kind = match mark.kind { fio_sim::combat::BloodKind::Wall => 0.0, fio_sim::combat::BloodKind::Floor => 1.0 };
+            rows.push((mark.born, DecalInstance {
+                model, inverse: box_inverse(&model),
+                params: [mark.variant as f32, opacity, kind, if mark.mirrored { 1.0 } else { 0.0 }],
+            }));
+        }
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if rows.len() > DECAL_CAPACITY {
+            rows.drain(..rows.len() - DECAL_CAPACITY);
+        }
+        let decals: Vec<DecalInstance> = rows.into_iter().map(|(_, decal)| decal).collect();
         if decals != self.decals {
             self.decals = decals;
             self.decals_version += 1;

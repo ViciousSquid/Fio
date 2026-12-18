@@ -225,6 +225,9 @@ pub struct EntityTable {
     /// Per row, a live monster's eight view recipes
     /// (`sprite_direction_ids`), or -1s.
     directions: Vec<[i32; 8]>,
+    /// Packed actor-wound amount/pattern for the sprite shader. Kept outside
+    /// the oracle columns: this is a renderer-only derived attribute.
+    sprite_wound: Vec<f32>,
     sources: Vec<Source>,
     /// Typed mirrors of what later frames read back per row.
     class_bits: Vec<u16>,
@@ -306,6 +309,7 @@ impl Clone for EntityTable {
             dirty: u16::MAX,
             version: self.version,
             directions: self.directions.clone(),
+            sprite_wound: self.sprite_wound.clone(),
             sources: self.sources.clone(),
             class_bits: self.class_bits.clone(),
             class_index: self.class_index.clone(),
@@ -443,6 +447,10 @@ impl EntityTable {
     pub fn sprite_fixed_yaw(&self, slot: usize) -> f32 {
         self.f32s::<1>(SPRITE_FIXED_YAW, slot)[0]
     }
+    /// Packed actor-wound amount and per-actor pattern.
+    pub fn sprite_wound(&self, slot: usize) -> f32 {
+        self.sprite_wound[slot]
+    }
     /// `model_recipe_id[slot]` (-1: none).
     pub fn model_recipe_id(&self, slot: usize) -> i32 {
         self.column_i32(MODEL_RECIPE_ID, slot)
@@ -537,6 +545,17 @@ impl EntityTable {
         // `_render_alpha` / `_carry_sprite_yaw`: runtime Prop state, at rest.
         self.put(RENDER_ALPHA, row, 1.0f32.to_le_bytes());
         self.put(SPRITE_FIXED_YAW, row, (-10000.0f32).to_le_bytes());
+        let wounds = props.get("_wounds").and_then(Value::as_i64).unwrap_or(0).clamp(0, 15);
+        let handle = world.things.handle(row);
+        let pattern = (handle.slot.wrapping_mul(0x9e37_79b9) ^ handle.gen.rotate_left(13)) % 16;
+        let packed_wound = if wounds > 0 {
+            2.0 * (wounds as f32 + 16.0 * pattern as f32)
+        } else { 0.0 };
+        if self.sprite_wound[row].to_bits() != packed_wound.to_bits() {
+            self.sprite_wound[row] = packed_wound;
+            self.version += 1;
+            self.note_row(row);
+        }
 
         // -- sprite identity, in Python's interning order --
         // A row re-resolved with the properties its sprite is chosen from
@@ -779,6 +798,7 @@ impl EntityTable {
         carry_typed!(authored_collected, false);
         carry_typed!(turns, ModelTurn::default());
         carry_typed!(directions, [-1; 8]);
+        carry_typed!(sprite_wound, 0.0);
         {
             let mut old = std::mem::take(&mut self.sprite_inputs);
             self.sprite_inputs = from

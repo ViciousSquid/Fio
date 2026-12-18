@@ -263,6 +263,7 @@ struct SO {
     @location(6) @interpolate(flat) edge: vec3<f32>,
     @location(7) @interpolate(flat) light: vec3<f32>,
     @location(8) @interpolate(flat) pick: vec4<f32>,
+    @location(9) @interpolate(flat) wound: vec2<f32>,
 };
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                      @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
@@ -301,7 +302,14 @@ struct SO {
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
     o.tex_id = tex_map[tex];
     o.wp = wp;
-    o.alpha = alpha;
+    // Wound amount/pattern share the opacity attribute; ordinary sprites
+    // carry a value in 0..1 and therefore decode to zero wounds.
+    let packed_wound = floor(alpha * 0.5);
+    o.alpha = alpha - 2.0 * packed_wound;
+    o.wound = vec2<f32>(
+        (packed_wound - 16.0 * floor(packed_wound / 16.0)) / 15.0,
+        floor(packed_wound / 16.0)
+    );
     o.local = local;
     o.spin = spin;
     o.edge = edge;
@@ -315,6 +323,34 @@ const TILE_MARGIN: f32 = 0.020833334;
 const SEAM: f32 = 0.03125;
 // A Flat badge's disc, in sprite widths.
 const COIN_RADIUS: f32 = 0.49;
+
+// Irregular blotches confined to opaque actor texels. Two noise scales make
+// marks coalesce into bruised, soaked areas as wound count rises.
+fn wound_hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+fn wound_noise(p: vec2<f32>) -> f32 {
+    let cell = floor(p);
+    var f = fract(p);
+    f = f * f * (vec2<f32>(3.0) - 2.0 * f);
+    let a = mix(wound_hash(cell), wound_hash(cell + vec2<f32>(1.0, 0.0)), f.x);
+    let b = mix(wound_hash(cell + vec2<f32>(0.0, 1.0)), wound_hash(cell + vec2<f32>(1.0, 1.0)), f.x);
+    return mix(a, b, f.y);
+}
+fn wounded_colour(colour: vec3<f32>, uv_in: vec2<f32>, wound: vec2<f32>) -> vec3<f32> {
+    let amount = wound.x;
+    let uv = (floor(uv_in * 72.0) + vec2<f32>(0.5)) / 72.0;
+    let seed = vec2<f32>(wound.y * 7.31, wound.y * 3.17);
+    let blot = 0.65 * wound_noise(uv * 7.0 + seed)
+             + 0.35 * wound_noise(uv * 17.0 + seed * 2.0);
+    let d = (uv - vec2<f32>(0.5, 0.42)) * vec2<f32>(2.4, 1.7);
+    let body = exp(-dot(d, d) * mix(1.6, 0.85, amount));
+    let cover = mix(0.74, 0.47, amount);
+    let stain = smoothstep(cover, cover + 0.05, blot * body);
+    let shade = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
+    let blood = vec3<f32>(0.40, 0.012, 0.012) * (0.40 + 0.85 * shade);
+    return mix(colour, blood, clamp(stain, 0.0, 1.0) * 0.92);
+}
 // `sprite.frag` for an ordinary sprite; `PICKUP_FRAGMENT` for a pickup:
 // turned by spin.y about the vertical axis, the face squeezed to |cos| of
 // its width, the edge shown as |sin| of the thickness on the side turning
@@ -387,6 +423,9 @@ fn sprite_colour(i: SO) -> vec4<f32> {
         colour = vec4<f32>(colour.rgb * clamp(i.light + u.ambient.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), colour.a);
     }
     colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a);
+    if (i.wound.x > 0.0) {
+        colour = vec4<f32>(wounded_colour(colour.rgb, i.uv, i.wound), colour.a);
+    }
     return colour;
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
