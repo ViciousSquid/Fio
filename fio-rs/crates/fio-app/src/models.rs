@@ -826,6 +826,38 @@ mod tests {
     }
 
     #[test]
+    fn console_pick_tints_only_the_picked_model_and_tracks_changes() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let w = world(
+            r#"{ "type":"playerstart","pos":[0,0,0],"properties":{"name":"S","id":"s"}},
+               { "type":"prop_physics","pos":[100,0,0],"properties":{"name":"A","id":"a","render_mode":"model","model_path":"assets/models/Oil_Drum.obj"}},
+               { "type":"prop_physics","pos":[200,0,0],"properties":{"name":"B","id":"b","render_mode":"model","model_path":"assets/models/Oil_Drum.obj"}}"#,
+        );
+        let mut table = EntityTable::default();
+        table.begin_frame(&w, None);
+        let mut models = Models::new(&root);
+        models.blocking = true;
+
+        assert!(models.update_picked(&table, false, [0.0, 500.0, 0.0], None, Some(2)));
+        let a = models.row_instance[1] as usize;
+        let b = models.row_instance[2] as usize;
+        assert_ne!(a, u32::MAX as usize);
+        assert_ne!(b, u32::MAX as usize);
+        assert_eq!(models.instances[a].pick, [0.0; 4]);
+        assert_eq!(models.instances[b].pick, [1.0, 0.55, 0.1, 0.65]);
+
+        // Switching the pick moves the tint to A without rebuilding model
+        // geometry or changing the underlying entity table.
+        assert!(models.update_picked(&table, false, [0.0, 500.0, 0.0], None, Some(1)));
+        assert_eq!(models.instances[a].pick, [1.0, 0.55, 0.1, 0.65]);
+        assert_eq!(models.instances[b].pick, [0.0; 4]);
+
+        assert!(models.update_picked(&table, false, [0.0, 500.0, 0.0], None, None));
+        assert_eq!(models.instances[a].pick, [0.0; 4]);
+        assert_eq!(models.instances[b].pick, [0.0; 4]);
+    }
+
+    #[test]
     fn the_spawn_sign_is_not_drawn_from_inside() {
         assert!(editor_model_around([0.0, 0.0, 0.0], [10.0, 60.0, -30.0]));
         assert!(!editor_model_around([0.0, 0.0, 0.0], [40.0, 0.0, 0.0]));
