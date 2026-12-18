@@ -968,6 +968,7 @@ impl Scene {
         world: &World,
         session: Option<&fio_sim::session::PlaySession>,
         eye: [f64; 3],
+        picked: Option<ObjectRef>,
     ) -> bool {
         let play = session.is_some();
         let toggled = self.entities_play != Some(play);
@@ -988,6 +989,10 @@ impl Scene {
         self.things_full = false;
         self.thing_changes.clear();
         self.entities_play = Some(play);
+        let picked_slot = match picked {
+            Some(ObjectRef::Thing(h)) if world.things.row(h).is_some() => Some(h.slot),
+            _ => None,
+        };
         let textures = &mut self.textures;
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
@@ -1056,13 +1061,13 @@ impl Scene {
         };
         let sprites = self
             .sprites
-            .update_with(&self.entities, play, eye, Some(&frame), |p| {
+            .update_with_pick(&self.entities, play, eye, Some(&frame), picked_slot, |p| {
                 textures.as_mut()?.resolve_path(p)
             });
         self.sprites
             .update_play(session, |p| textures.as_mut()?.resolve_path(p));
         if let Some(models) = self.models.as_mut() {
-            models.update(&self.entities, play, eye, self.textures.as_mut());
+            models.update_picked(&self.entities, play, eye, self.textures.as_mut(), picked_slot);
         }
         sprites
     }
