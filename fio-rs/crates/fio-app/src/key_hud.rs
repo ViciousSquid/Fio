@@ -68,7 +68,7 @@ impl PromptPlace {
     }
 }
 
-/// `KEY_PROMPT.match(text)`: `[RMB] Open` as `("E", "Open")`.
+/// `KEY_PROMPT.match(text)`: `[RMB] Open` as `("RMB", "Open")`.
 pub(crate) fn split_key_prompt(text: &str) -> Option<(&str, &str)> {
     let t = text.trim_start();
     let rest = t.strip_prefix('[')?;
