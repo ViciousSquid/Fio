@@ -278,6 +278,89 @@ impl Outline {
     }
 }
 
+fn outline_tag_colour(name: &str) -> Option<Color32> {
+    Some(match name {
+        "red" => Color32::from_rgb(200, 55, 55),
+        "orange" => Color32::from_rgb(224, 130, 35),
+        "yellow" => Color32::from_rgb(225, 210, 65),
+        "green" => Color32::from_rgb(80, 185, 100),
+        "blue" => Color32::from_rgb(75, 135, 220),
+        "pink" => Color32::from_rgb(220, 130, 175),
+        "white" => Color32::from_rgb(230, 230, 230),
+        _ => return None,
+    })
+}
+
+/// Python's hierarchy row indicators: hidden takes precedence over locked;
+/// an optional tag-colour circle sits beside the status indicator.
+fn outline_status(ed: &Editor, o: ObjectRef) -> (bool, bool, Option<Color32>) {
+    let record = match o {
+        ObjectRef::Brush(h) => ed.world.brushes.row(h).map(|r| &ed.world.brushes.records[r]),
+        ObjectRef::Thing(h) => ed.world.things.row(h).map(|r| &ed.world.things.props[r]),
+    };
+    let Some(record) = record else { return (false, false, None) };
+    let hidden = record.get("hidden").is_some_and(Value::truthy);
+    let locked = record.get("lock").is_some_and(Value::truthy);
+    let tag = record.get("color").and_then(Value::as_str).and_then(outline_tag_colour);
+    (hidden, locked, tag)
+}
+
+fn paint_outline_status(painter: &egui::Painter, rect: Rect, hidden: bool, locked: bool, tag: Option<Color32>) {
+    let status = if hidden {
+        Some(Color32::from_rgb(255, 172, 28))
+    } else if locked {
+        Some(Color32::from_rgb(190, 198, 210))
+    } else {
+        None
+    };
+    let centre = pos2(rect.left() + 12.0, rect.center().y);
+    if let Some(colour) = status {
+        if hidden {
+            // A crossed-out eye.
+            painter.add(egui::Shape::line(
+                vec![
+                    centre + vec2(-8.0, 0.0),
+                    centre + vec2(-4.0, -5.0),
+                    centre + vec2(0.0, -6.5),
+                    centre + vec2(4.0, -5.0),
+                    centre + vec2(8.0, 0.0),
+                    centre + vec2(4.0, 5.0),
+                    centre + vec2(0.0, 6.5),
+                    centre + vec2(-4.0, 5.0),
+                    centre + vec2(-8.0, 0.0),
+                ],
+                Stroke::new(1.5, colour),
+            ));
+            painter.circle_filled(centre, 2.2, colour);
+            painter.line_segment(
+                [centre + vec2(-7.0, 7.0), centre + vec2(7.0, -7.0)],
+                Stroke::new(1.6, colour),
+            );
+        } else {
+            // A compact padlock: shackle and body.
+            painter.add(egui::Shape::line(
+                vec![
+                    centre + vec2(-4.0, 2.0),
+                    centre + vec2(-4.0, -2.0),
+                    centre + vec2(-2.0, -5.0),
+                    centre + vec2(2.0, -5.0),
+                    centre + vec2(4.0, -2.0),
+                    centre + vec2(4.0, 2.0),
+                ],
+                Stroke::new(1.6, colour),
+            ));
+            let body = Rect::from_center_size(centre + vec2(0.0, 4.0), vec2(12.0, 9.0));
+            painter.rect_filled(body, 1.0, colour);
+            painter.circle_filled(centre + vec2(0.0, 3.0), 1.2, Color32::from_gray(35));
+        }
+    }
+    if let Some(colour) = tag {
+        let at = if status.is_some() { centre + vec2(20.0, 0.0) } else { centre };
+        painter.circle_filled(at, 6.0, colour);
+        painter.circle_stroke(at, 6.0, Stroke::new(1.0, Color32::from_black_alpha(170)));
+    }
+}
+
 pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
     match o {
         ObjectRef::Brush(h) => {
@@ -694,7 +777,21 @@ impl App {
             |ui, range| {
                 for (o, text) in &rows[range] {
                     let sel = self.ed.is_selected(*o);
-                    let resp = ui.add(egui::Button::selectable(sel, text.as_str()).truncate());
+                    let (hidden, locked, tag) = outline_status(&self.ed, *o);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let (icon_rect, icon_resp) = ui.allocate_exact_size(vec2(44.0, h), Sense::click());
+                    let palette = crate::qt::p();
+                    if sel {
+                        ui.painter().rect_filled(icon_rect, 0.0, palette.select);
+                    } else if icon_resp.hovered() {
+                        ui.painter().rect_filled(icon_rect, 0.0, palette.field_hover);
+                    }
+                    paint_outline_status(ui.painter(), icon_rect, hidden, locked, tag);
+                    let text_resp = ui.add_sized(
+                        vec2(ui.available_width(), h),
+                        egui::Button::selectable(sel, text.as_str()).truncate(),
+                    );
+                    let resp = icon_resp.union(text_resp);
                     if resp.clicked() {
                         clicked = Some(*o);
                     }
@@ -875,8 +972,14 @@ impl App {
                 }
             }
             if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
-                // The mouse was freed (focus went elsewhere): take it back.
-                self.want_grab = true;
+                if self.console_pick.is_some() {
+                    if let Some(point) = resp.interact_pointer_pos() {
+                        self.console_pick_at(point, rect);
+                    }
+                } else {
+                    // The mouse was freed (focus went elsewhere): take it back.
+                    self.want_grab = true;
+                }
             }
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
