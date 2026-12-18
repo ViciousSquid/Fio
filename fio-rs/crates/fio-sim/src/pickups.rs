@@ -715,7 +715,7 @@ impl Pickups {
         };
         let it = &mut cx.gameplay.state.interaction;
         it.hud_message.clear();
-        it.hud_message.push_str("[E] Collect ");
+        it.hud_message.push_str("[RMB] Collect ");
         it.hud_message.push_str(&label);
         self.collect(cx, best)
     }
@@ -1049,7 +1049,7 @@ impl Pickups {
                 cx.gameplay
                     .state
                     .interaction
-                    .hint(Hint::Drop, "[E] Drop", None);
+                    .hint(Hint::Drop, "[RMB] Drop", None);
                 return;
             }
             self.let_go(cx, h, None);
@@ -1065,7 +1065,7 @@ impl Pickups {
             cx.gameplay
                 .state
                 .interaction
-                .hint(Hint::Drop, "[E] Drop", None);
+                .hint(Hint::Drop, "[RMB] Drop", None);
             return;
         }
         self.put_down(cx, h);
@@ -1678,7 +1678,7 @@ mod tests {
         assert_eq!(s.arms.ammo, 0);
         step(&mut s, &mut w, true);
         assert_eq!(s.arms.ammo, 4);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Collect Ammo");
+        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Collect Ammo");
         step(&mut s, &mut w, true);
         assert_eq!(s.arms.ammo, 4, "the one behind is not in view");
         s.stop(&mut w);
@@ -1741,7 +1741,7 @@ mod tests {
             s.player.angle as f32
         );
         step(&mut s, &mut w, false);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Drop");
+        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
         let eye = s.eye_now();
         let at = w.things.pos[1].to_array();
         // carry_distance 55 along the view, carry_offset (0, -6, 0).
@@ -1780,7 +1780,7 @@ mod tests {
             step(&mut s, &mut w, false);
             assert!(s.props.soma.is_held(row));
             assert!(s.props.soma.rows.awake[row]);
-            assert_eq!(s.gameplay.state.interaction.hud_message, "[E] Drop");
+            assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
             let gap = s.props.soma.hold_gap(row).unwrap();
             assert!(gap < HOLD_BREAK, "{gap}");
             if throw {
