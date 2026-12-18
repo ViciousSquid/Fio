@@ -295,7 +295,18 @@ impl App {
         self.ui.console_overlay = false;
         self.egui_ctx.memory_mut(|m| m.surrender_focus(play_console_id()));
         if self.playing() && self.pause.is_none() {
-            self.want_grab = true;
+            // Closing the console after a successful pick ends the inspection
+            // and resumes Play. Closing it before a click leaves the picker
+            // armed and the cursor free for the viewport.
+            if self.console_pick.as_ref().is_some_and(|p| p.selected.is_some()) {
+                self.clear_console_pick();
+            }
+            if self.console_pick.is_some() {
+                self.want_grab = false;
+                self.grab(false);
+            } else {
+                self.want_grab = true;
+            }
         }
     }
 }
