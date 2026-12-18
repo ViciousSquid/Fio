@@ -957,13 +957,19 @@ impl Scene {
         (crate::filters::entity_group(&class, bits), bits)
     }
 
-    /// Refresh the entity table from the things the journal named (and
-    /// Play's runtime state while a Rotate animation turns or a Prop fades
-    /// or is carried), then the sprite pass's instances for an eye at
-    /// `eye`. Returns whether the sprite instances changed. A frame with
-    /// nothing changed and the eye still does a few compares; nothing is
-    /// looped over.
+    /// Refresh entity rendering without a console-picked target.
     pub fn sync_entities(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: [f64; 3],
+    ) -> bool {
+        self.sync_entities_picked(world, session, eye, None)
+    }
+
+    /// Refresh the entity table and draw the optional console-picked entity
+    /// with the same orange highlight as a regular scene selection.
+    pub fn sync_entities_picked(
         &mut self,
         world: &World,
         session: Option<&fio_sim::session::PlaySession>,
