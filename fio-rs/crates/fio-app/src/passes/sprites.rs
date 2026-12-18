@@ -77,7 +77,7 @@ impl Sprites {
         let layout = b.layout("sprites", &[]);
         let attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32, 4 => Uint32,
-            5 => Float32x4, 6 => Float32x3, 7 => Float32x3
+            5 => Float32x4, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4
         ];
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
             b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -262,10 +262,12 @@ struct SO {
     @location(5) @interpolate(flat) spin: vec4<f32>,
     @location(6) @interpolate(flat) edge: vec3<f32>,
     @location(7) @interpolate(flat) light: vec3<f32>,
+    @location(8) @interpolate(flat) pick: vec4<f32>,
 };
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                      @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
-                     @location(5) spin: vec4<f32>, @location(6) edge: vec3<f32>, @location(7) light: vec3<f32>) -> SO {
+                     @location(5) spin: vec4<f32>, @location(6) edge: vec3<f32>, @location(7) light: vec3<f32>,
+                     @location(8) pick: vec4<f32>) -> SO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
     var right = u.right.xyz;
     var up = u.up.xyz;
@@ -304,6 +306,7 @@ struct SO {
     o.spin = spin;
     o.edge = edge;
     o.light = light;
+    o.pick = pick;
     return o;
 }
 // A Neon tile's clear margin, and how far its edge starts under the face
@@ -383,6 +386,7 @@ fn sprite_colour(i: SO) -> vec4<f32> {
     if (i.spin.w > 0.5) {
         colour = vec4<f32>(colour.rgb * clamp(i.light + u.ambient.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), colour.a);
     }
+    colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a);
     return colour;
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
