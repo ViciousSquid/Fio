@@ -48,9 +48,9 @@ pub struct Models {
     key: u64,
 }
 
-const INSTANCE_ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-    8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Uint32x2
+    8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Uint32x2, 12 => Float32x4
 ];
 const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
@@ -340,12 +340,14 @@ struct MO {
     @location(4) @interpolate(flat) alpha: f32,
     // The group's texture's slot (`tex_map` is read in the vertex stage).
     @location(5) @interpolate(flat) tex: u32,
+    @location(6) @interpolate(flat) pick: vec4<f32>,
 };
 @vertex fn model_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>,
                     @location(3) group: u32,
                     @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>, @location(6) m2: vec4<f32>,
                     @location(7) m3: vec4<f32>, @location(8) n0: vec4<f32>, @location(9) n1: vec4<f32>,
-                    @location(10) n2: vec4<f32>, @location(11) mat: vec2<u32>) -> MO {
+                    @location(10) n2: vec4<f32>, @location(11) mat: vec2<u32>,
+                    @location(12) pick: vec4<f32>) -> MO {
     var o: MO;
     let wp = (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0)).xyz;
     o.pos = u.vp * vec4<f32>(wp, 1.0);
@@ -357,6 +359,7 @@ struct MO {
     o.mat = mat.x + (group & mat.y);
     o.alpha = n0.w;
     o.tex = tex_map[model_mats[o.mat].tex];
+    o.pick = pick;
     return o;
 }
 // The lamps and light volumes of `fs` (lit.frag / textured.frag's loop)
@@ -419,7 +422,7 @@ fn model_classic(i: MO) -> vec4<f32> {
     let m = model_mats[i.mat];
     let s = model_base(i, m, dx, dy);
     if (s.a < 0.0) { discard; }
-    let base = s.rgb;
+    let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
     r += model_lamps(cell, i.wp, normalize(i.n), cookie_px) * base;
     r += m.emissive.rgb;
@@ -446,14 +449,15 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let m = model_mats[i.mat];
     let s = model_base(i, m, dx, dy);
     if (s.a < 0.0) { discard; }
+    let picked = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var albedo: vec3<f32>;
     var emission = to_lin(m.hd_emissive.rgb) * EMISSIVE_GAIN;
     if (m.textured == 1u) {
-        albedo = to_lin(s.rgb);
+        albedo = to_lin(picked);
     } else {
         // An overbright colour is a light source.
-        let over = max(s.r, max(s.g, s.b));
-        albedo = to_lin(s.rgb / max(over, 1.0));
+        let over = max(picked.r, max(picked.g, picked.b));
+        albedo = to_lin(picked / max(over, 1.0));
         if (over > 1.0) { emission += albedo * (over - 1.0) * EMISSIVE_GAIN; }
     }
     var rough = u.hd.w;
