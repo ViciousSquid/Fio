@@ -80,38 +80,43 @@ impl Sprites {
             5 => Float32x4, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4
         ];
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("sprites"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("sprite_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &attrs,
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    ..b.depth(false)
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            b.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("sprites"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("sprite_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<fio_app::sprites::SpriteInstance>()
+                                as u64,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &attrs,
+                        })],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleStrip,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        ..b.depth(false)
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
         };
         // The bullet marks: `simple` in black at alpha 1. Python writes
         // depth; here, as every pass after the opaque one, the marks only
@@ -119,38 +124,39 @@ impl Sprites {
         // A mark lies flat on its wall, so nothing drawn later can tell.
         let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
         let mark_pipe = |entry: &str, format: wgpu::TextureFormat| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("bullet marks"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("mark_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 12,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &mark_attrs,
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    ..b.depth(false)
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            b.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("bullet marks"),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("mark_vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: 12,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &mark_attrs,
+                        })],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        depth_compare: Some(wgpu::CompareFunction::Less),
+                        ..b.depth(false)
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
         };
         let alpha = wgpu::BlendState::ALPHA_BLENDING;
         Sprites {
@@ -182,19 +188,32 @@ impl ScenePass for Sprites {
     /// The instances, when they changed (an edit, or the eye moved and the
     /// back-to-front order with it).
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let (version, play_version, marks_version) =
-            (s.scene.sprites.version, s.scene.sprites.play_version, s.scene.sprites.marks_version);
+        let (version, play_version, marks_version) = (
+            s.scene.sprites.version,
+            s.scene.sprites.play_version,
+            s.scene.sprites.marks_version,
+        );
         if self.seen != Some(version) {
             self.seen = Some(version);
             let instances = std::mem::take(&mut s.scene.sprites.instances);
-            upload(s, &mut self.buf, "sprites", bytemuck::cast_slice(&instances));
+            upload(
+                s,
+                &mut self.buf,
+                "sprites",
+                bytemuck::cast_slice(&instances),
+            );
             self.count = instances.len() as u32;
             s.scene.sprites.instances = instances;
         }
         if self.play_seen != Some(play_version) {
             self.play_seen = Some(play_version);
             let play = std::mem::take(&mut s.scene.sprites.play);
-            upload(s, &mut self.play_buf, "projectiles", bytemuck::cast_slice(&play));
+            upload(
+                s,
+                &mut self.play_buf,
+                "projectiles",
+                bytemuck::cast_slice(&play),
+            );
             self.play_count = play.len() as u32;
             self.rockets = s.scene.sprites.rockets as u32;
             s.scene.sprites.play = play;
@@ -202,7 +221,12 @@ impl ScenePass for Sprites {
         if self.marks_seen != Some(marks_version) {
             self.marks_seen = Some(marks_version);
             let marks = std::mem::take(&mut s.scene.sprites.marks);
-            upload(s, &mut self.mark_buf, "bullet marks", bytemuck::cast_slice(&marks));
+            upload(
+                s,
+                &mut self.mark_buf,
+                "bullet marks",
+                bytemuck::cast_slice(&marks),
+            );
             self.mark_vertices = marks.len() as u32;
             s.scene.sprites.marks = marks;
         }
@@ -224,14 +248,22 @@ impl ScenePass for Sprites {
             pass.draw(0..4, 0..self.count);
         }
         if self.mark_vertices > 0 {
-            pass.set_pipeline(if view.hd { &self.mark_hd } else { &self.mark_classic });
+            pass.set_pipeline(if view.hd {
+                &self.mark_hd
+            } else {
+                &self.mark_classic
+            });
             pass.set_vertex_buffer(0, self.mark_buf.slice(..));
             pass.draw(0..self.mark_vertices, 0..1);
         }
         if self.play_count > 0 {
             pass.set_vertex_buffer(0, self.play_buf.slice(..));
             if self.rockets > 0 {
-                pass.set_pipeline(if view.hd { &self.add_hd } else { &self.add_classic });
+                pass.set_pipeline(if view.hd {
+                    &self.add_hd
+                } else {
+                    &self.add_classic
+                });
                 pass.draw(0..4, 0..self.rockets);
             }
             if self.play_count > self.rockets {

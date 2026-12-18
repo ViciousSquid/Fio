@@ -21,7 +21,9 @@
 //! output from a display colour to scene light (`hdr.classic_source`).
 
 use fio_app::effects::{BloodImages, DecalInstance, FireInstance};
-use fio_sim::effect_render::{EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS};
+use fio_sim::effect_render::{
+    EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
+};
 
 use super::{Build, EffectShare, Read, Reads, ScenePass, Stage, Sync, View};
 
@@ -37,7 +39,12 @@ impl Rows {
     fn new(device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages) -> Rows {
         let usage = usage | wgpu::BufferUsages::COPY_DST;
         Rows {
-            buf: device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 256, usage, mapped_at_creation: false }),
+            buf: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 256,
+                usage,
+                mapped_at_creation: false,
+            }),
             usage,
             count: 0,
             seen: None,
@@ -129,7 +136,11 @@ const FX_FLOATS: usize = FX_HEAD + 36 * 4;
 fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
     let tex = b.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -140,8 +151,16 @@ fn one_pixel(b: &Build<'_>, label: &str) -> wgpu::TextureView {
     b.queue.write_texture(
         tex.as_image_copy(),
         &[0, 0, 0, 0],
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None },
-        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
     );
     tex.create_view(&Default::default())
 }
@@ -150,7 +169,11 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
     // Keep every wall/floor layer addressable before material assets load.
     let tex = b.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 14 },
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 14,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -159,9 +182,18 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
         view_formats: &[],
     });
     b.queue.write_texture(
-        tex.as_image_copy(), &[0; 56],
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 14 },
+        tex.as_image_copy(),
+        &[0; 56],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 14,
+        },
     );
     tex.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -171,11 +203,22 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
 
 /// An image as a texture (array of `layers` frames, top row first), with
 /// its mip chain made on the CPU (box filter), as GL's glGenerateMipmap.
-fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: &[&[u8]], _srgb: bool, array: bool) -> wgpu::TextureView {
+fn upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: (u32, u32),
+    layers: &[&[u8]],
+    _srgb: bool,
+    array: bool,
+) -> wgpu::TextureView {
     let levels = 32 - size.0.max(size.1).max(1).leading_zeros();
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("effects image"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: layers.len() as u32 },
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: layers.len() as u32,
+        },
         mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -191,12 +234,24 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: 
                 wgpu::TexelCopyTextureInfo {
                     texture: &tex,
                     mip_level: mip,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer as u32,
+                    },
                     aspect: wgpu::TextureAspect::All,
                 },
                 &level,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * w),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
             );
             if mip + 1 == levels {
                 break;
@@ -206,8 +261,13 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: 
             for y in 0..nh {
                 for x in 0..nw {
                     for c in 0..4 {
-                        let at = |xx: u32, yy: u32| level[((yy.min(h - 1) * w + xx.min(w - 1)) * 4 + c) as usize] as u32;
-                        let s = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
+                        let at = |xx: u32, yy: u32| {
+                            level[((yy.min(h - 1) * w + xx.min(w - 1)) * 4 + c) as usize] as u32
+                        };
+                        let s = at(2 * x, 2 * y)
+                            + at(2 * x + 1, 2 * y)
+                            + at(2 * x, 2 * y + 1)
+                            + at(2 * x + 1, 2 * y + 1);
                         next[((y * nw + x) * 4 + c) as usize] = ((s + 2) / 4) as u8;
                     }
                 }
@@ -217,7 +277,11 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: 
         }
     }
     tex.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(if array { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }),
+        dimension: Some(if array {
+            wgpu::TextureViewDimension::D2Array
+        } else {
+            wgpu::TextureViewDimension::D2
+        }),
         ..Default::default()
     })
 }
@@ -225,10 +289,16 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), layers: 
 impl Effects {
     pub fn new(b: &Build<'_>, share: std::sync::Arc<std::sync::Mutex<EffectShare>>) -> Effects {
         let d = b.device;
-        let tex = |binding: u32, sample_type: wgpu::TextureSampleType, dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
+        let tex = |binding: u32,
+                   sample_type: wgpu::TextureSampleType,
+                   dim: wgpu::TextureViewDimension| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture { sample_type, view_dimension: dim, multisampled: false },
+            ty: wgpu::BindingType::Texture {
+                sample_type,
+                view_dimension: dim,
+                multisampled: false,
+            },
             count: None,
         };
         let float = wgpu::TextureSampleType::Float { filterable: true };
@@ -238,7 +308,11 @@ impl Effects {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 tex(1, float, wgpu::TextureViewDimension::D2),
@@ -289,23 +363,41 @@ impl Effects {
         let fire_module = b.module("effect frames", FIRE_SHADER);
         let fx = b.layout("effects", &[&fx_layout]);
         let fires = b.layout("effect frames", &[&fire_layout]);
-        let blend = |src: wgpu::BlendFactor, dst: wgpu::BlendFactor| wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
+        let blend = |src: wgpu::BlendFactor, dst: wgpu::BlendFactor| wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: wgpu::BlendOperation::Add,
+        };
         use wgpu::BlendFactor as F;
         let alpha = wgpu::BlendState::ALPHA_BLENDING;
-        let premultiplied = wgpu::BlendState { color: blend(F::One, F::OneMinusSrcAlpha), alpha: blend(F::One, F::OneMinusSrcAlpha) };
-        let colour_only = wgpu::BlendState { color: blend(F::SrcAlpha, F::OneMinusSrcAlpha), alpha: blend(F::Zero, F::One) };
-        let stain = wgpu::BlendState { color: blend(F::Dst, F::OneMinusSrcAlpha), alpha: blend(F::DstAlpha, F::OneMinusSrcAlpha) };
-        // Wet highlights are additive in colour and leave scene alpha intact.
-        let additive = wgpu::BlendState { color: blend(F::One, F::One), alpha: blend(F::Zero, F::One) };
-        let inst = |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
-            array_stride: stride as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: attrs,
+        let premultiplied = wgpu::BlendState {
+            color: blend(F::One, F::OneMinusSrcAlpha),
+            alpha: blend(F::One, F::OneMinusSrcAlpha),
         };
-        const FIRE_ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
-        const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] =
-            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
-        const HAZE_ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
+        let colour_only = wgpu::BlendState {
+            color: blend(F::SrcAlpha, F::OneMinusSrcAlpha),
+            alpha: blend(F::Zero, F::One),
+        };
+        let stain = wgpu::BlendState {
+            color: blend(F::Dst, F::OneMinusSrcAlpha),
+            alpha: blend(F::DstAlpha, F::OneMinusSrcAlpha),
+        };
+        // Wet highlights are additive in colour and leave scene alpha intact.
+        let additive = wgpu::BlendState {
+            color: blend(F::One, F::One),
+            alpha: blend(F::Zero, F::One),
+        };
+        let inst =
+            |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
+                array_stride: stride as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: attrs,
+            };
+        const FIRE_ATTRS: [wgpu::VertexAttribute; 3] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
+        const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        const HAZE_ATTRS: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
         const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
@@ -325,15 +417,28 @@ impl Effects {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("effects"),
                 layout: Some(p.layout),
-                vertex: wgpu::VertexState { module: p.module, entry_point: Some(p.vs), compilation_options: Default::default(), buffers: &p.buffers },
+                vertex: wgpu::VertexState {
+                    module: p.module,
+                    entry_point: Some(p.vs),
+                    compilation_options: Default::default(),
+                    buffers: &p.buffers,
+                },
                 fragment: Some(wgpu::FragmentState {
                     module: p.module,
                     entry_point: Some(p.fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(p.blend), write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(p.blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 primitive: wgpu::PrimitiveState {
-                    topology: if p.strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
+                    topology: if p.strip {
+                        wgpu::PrimitiveTopology::TriangleStrip
+                    } else {
+                        wgpu::PrimitiveTopology::TriangleList
+                    },
                     cull_mode: p.cull,
                     ..Default::default()
                 },
@@ -369,31 +474,101 @@ impl Effects {
             let lequal = Some(wgpu::CompareFunction::LessEqual);
             Pipes {
                 fire: pipe(
-                    P { module: &fire_module, layout: &fires, vs: "fire_vs", fs: fs("fire"), buffers: vec![Some(inst(24, &FIRE_ATTRS))], blend: alpha, strip: true, cull: None, depth: less },
+                    P {
+                        module: &fire_module,
+                        layout: &fires,
+                        vs: "fire_vs",
+                        fs: fs("fire"),
+                        buffers: vec![Some(inst(24, &FIRE_ATTRS))],
+                        blend: alpha,
+                        strip: true,
+                        cull: None,
+                        depth: less,
+                    },
                     format,
                 ),
                 explosion: pipe(
-                    P { module: &module, layout: &fx, vs: "explosion_vs", fs: fs("explosion"), buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))], blend: alpha, strip: true, cull: None, depth: lequal },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "explosion_vs",
+                        fs: fs("explosion"),
+                        buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
+                        blend: alpha,
+                        strip: true,
+                        cull: None,
+                        depth: lequal,
+                    },
                     format,
                 ),
                 explosion_haze: pipe(
-                    P { module: &module, layout: &fx, vs: "explosion_haze_vs", fs: fs("explosion_haze"), buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))], blend: colour_only, strip: true, cull: None, depth: lequal },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "explosion_haze_vs",
+                        fs: fs("explosion_haze"),
+                        buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
+                        blend: colour_only,
+                        strip: true,
+                        cull: None,
+                        depth: lequal,
+                    },
                     format,
                 ),
                 heat_haze: pipe(
-                    P { module: &module, layout: &fx, vs: "heat_haze_vs", fs: fs("heat_haze"), buffers: vec![Some(inst(24, &HAZE_ATTRS))], blend: colour_only, strip: true, cull: None, depth: lequal },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "heat_haze_vs",
+                        fs: fs("heat_haze"),
+                        buffers: vec![Some(inst(24, &HAZE_ATTRS))],
+                        blend: colour_only,
+                        strip: true,
+                        cull: None,
+                        depth: lequal,
+                    },
                     format,
                 ),
                 particle: pipe(
-                    P { module: &module, layout: &fx, vs: "particle_vs", fs: fs("particle"), buffers: vec![], blend: premultiplied, strip: true, cull: None, depth: lequal },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "particle_vs",
+                        fs: fs("particle"),
+                        buffers: vec![],
+                        blend: premultiplied,
+                        strip: true,
+                        cull: None,
+                        depth: lequal,
+                    },
                     format,
                 ),
                 decal: pipe(
-                    P { module: &module, layout: &fx, vs: "decal_vs", fs: fs("decal"), buffers: vec![Some(inst(144, &DECAL_ATTRS))], blend: stain, strip: false, cull: Some(wgpu::Face::Front), depth: None },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "decal_vs",
+                        fs: fs("decal"),
+                        buffers: vec![Some(inst(144, &DECAL_ATTRS))],
+                        blend: stain,
+                        strip: false,
+                        cull: Some(wgpu::Face::Front),
+                        depth: None,
+                    },
                     format,
                 ),
                 blood_gloss: pipe(
-                    P { module: &module, layout: &fx, vs: "decal_vs", fs: fs("blood_gloss"), buffers: vec![Some(inst(144, &DECAL_ATTRS))], blend: additive, strip: false, cull: Some(wgpu::Face::Front), depth: None },
+                    P {
+                        module: &module,
+                        layout: &fx,
+                        vs: "decal_vs",
+                        fs: fs("blood_gloss"),
+                        buffers: vec![Some(inst(144, &DECAL_ATTRS))],
+                        blend: additive,
+                        strip: false,
+                        cull: Some(wgpu::Face::Front),
+                        depth: None,
+                    },
                     format,
                 ),
             }
@@ -496,8 +671,14 @@ impl ScenePass for Effects {
                 label: Some("effect frames"),
                 layout: &self.fire_layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
                 ],
             });
             s.uploaded += frames.iter().map(|f| f.len()).sum::<usize>();
@@ -505,22 +686,47 @@ impl ScenePass for Effects {
             self.anims.push(Anim { bind });
             moved = true;
         }
-        let (n, _) = self.fires.sync(s, fx.fires_version, bytemuck::cast_slice::<FireInstance, u8>(&fx.fires), fx.fires.len());
+        let (n, _) = self.fires.sync(
+            s,
+            fx.fires_version,
+            bytemuck::cast_slice::<FireInstance, u8>(&fx.fires),
+            fx.fires.len(),
+        );
         if self.fire_runs != fx.fire_runs {
             self.fire_runs = fx.fire_runs.clone();
         }
         s.uploaded += n;
-        let (n, _) = self.explosions.sync(s, fx.explosions_version, bytemuck::cast_slice::<[f32; EXPLOSION_FLOATS], u8>(&fx.explosions), fx.explosions.len());
+        let (n, _) = self.explosions.sync(
+            s,
+            fx.explosions_version,
+            bytemuck::cast_slice::<[f32; EXPLOSION_FLOATS], u8>(&fx.explosions),
+            fx.explosions.len(),
+        );
         s.uploaded += n;
         self.explosion_haze = fx.explosions.iter().any(|r| r[11] > 0.5 && r[9] <= 0.5);
-        let (n, _) = self.hazes.sync(s, fx.hazes_version, bytemuck::cast_slice::<[f32; HAZE_FLOATS], u8>(&fx.hazes), fx.hazes.len());
+        let (n, _) = self.hazes.sync(
+            s,
+            fx.hazes_version,
+            bytemuck::cast_slice::<[f32; HAZE_FLOATS], u8>(&fx.hazes),
+            fx.hazes.len(),
+        );
         s.uploaded += n;
-        let (n, grown) = self.particles.sync(s, fx.particles_version, bytemuck::cast_slice::<[f32; PARTICLE_FLOATS], u8>(&fx.particles), fx.particles.len());
+        let (n, grown) = self.particles.sync(
+            s,
+            fx.particles_version,
+            bytemuck::cast_slice::<[f32; PARTICLE_FLOATS], u8>(&fx.particles),
+            fx.particles.len(),
+        );
         s.uploaded += n;
         if grown {
             self.particle_gen += 1;
         }
-        let (n, _) = self.decals.sync(s, fx.decals_version, bytemuck::cast_slice::<DecalInstance, u8>(&fx.decals), fx.decals.len());
+        let (n, _) = self.decals.sync(
+            s,
+            fx.decals_version,
+            bytemuck::cast_slice::<DecalInstance, u8>(&fx.decals),
+            fx.decals.len(),
+        );
         s.uploaded += n;
         moved |= n > 0;
         if self.time != fx.time || self.animating != fx.animating {
@@ -535,8 +741,22 @@ impl ScenePass for Effects {
     fn key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.version, self.fires.seen, self.explosions.seen, self.hazes.seen, self.particles.seen, self.decals.seen).hash(&mut h);
-        (self.sheet_set, self.scorch_set, self.blood_set, self.anims.len()).hash(&mut h);
+        (
+            self.version,
+            self.fires.seen,
+            self.explosions.seen,
+            self.hazes.seen,
+            self.particles.seen,
+            self.decals.seen,
+        )
+            .hash(&mut h);
+        (
+            self.sheet_set,
+            self.scorch_set,
+            self.blood_set,
+            self.anims.len(),
+        )
+            .hash(&mut h);
         if self.animating {
             self.time.to_bits().hash(&mut h);
         }
@@ -569,14 +789,24 @@ impl ScenePass for Effects {
         // view's size, the particle presets.
         let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
         let t = (view.cam.fov_y.to_radians() / 2.0).tan();
-        let mut u = vec![self.time, 1.0 / (t * aspect), 1.0 / t, 0.0, view.cam.near, view.far, view.size[0] as f32, view.size[1] as f32];
+        let mut u = vec![
+            self.time,
+            1.0 / (t * aspect),
+            1.0 / t,
+            0.0,
+            view.cam.near,
+            view.far,
+            view.size[0] as f32,
+            view.size[1] as f32,
+        ];
         for preset in PARTICLE_PRESETS.iter() {
             for v in preset {
                 u.extend_from_slice(v);
             }
         }
         debug_assert_eq!(u.len(), FX_FLOATS);
-        self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
+        self.queue
+            .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
         let key = self.particle_gen;
         if matches!(&self.fx_bind, Some((k, _)) if *k == key) {
             return;
@@ -585,14 +815,38 @@ impl ScenePass for Effects {
             label: Some("effects"),
             layout: &self.fx_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.sheet) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.scorch) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.blood_albedo) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&self.blood_normal) },
-                wgpu::BindGroupEntry { binding: 6, resource: self.particles.buf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&self.blood_material) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.sheet),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.scorch),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.blood_albedo),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.blood_normal),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: self.particles.buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(&self.blood_material),
+                },
             ],
         });
         self.fx_bind = Some((key, bind));
@@ -604,7 +858,11 @@ impl ScenePass for Effects {
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let p = self.pipes(view.hd);
-        let fx = self.fx_bind.as_ref().filter(|(k, _)| *k == self.particle_gen).map(|(_, b)| b);
+        let fx = self
+            .fx_bind
+            .as_ref()
+            .filter(|(k, _)| *k == self.particle_gen)
+            .map(|(_, b)| b);
         match stage {
             Stage::Decals => {
                 if let (Some(fx), true) = (fx, self.decals.count > 0) {
@@ -625,7 +883,9 @@ impl ScenePass for Effects {
                     pass.set_pipeline(&p.fire);
                     pass.set_vertex_buffer(0, self.fires.buf.slice(..));
                     for &(anim, first, count) in &self.fire_runs {
-                        let Some(a) = self.anims.get(anim) else { continue };
+                        let Some(a) = self.anims.get(anim) else {
+                            continue;
+                        };
                         if first + count > self.fires.count {
                             continue;
                         }
