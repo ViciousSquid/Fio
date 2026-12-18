@@ -130,6 +130,7 @@ impl App {
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
             "tip" => self.cmd_tip(a),
+            "pick" => self.cmd_pick(),
             "hudstyle" | "hudtext" => self.cmd_hudstyle(a),
             "hudopacity" => self.cmd_hudopacity(a, from_map),
             "hudfade" => self.cmd_hudfade(a, from_map),
@@ -156,6 +157,28 @@ impl App {
         for line in queued {
             self.console_command(&line, true);
         }
+    }
+
+    /// `pick`: pause Play and arm a viewport selection; a second invocation ends it.
+    fn cmd_pick(&mut self) {
+        if self.session.is_none() {
+            self.log("Error", "pick works in Play: start Play first");
+            return;
+        }
+        if self.console_pick.take().is_some() {
+            self.play_hud.set_console_pick_label(None);
+            self.want_grab = true;
+            self.ui.status = "Pick ended; Play resumed".into();
+            self.log("Info", "pick: selection ended; Play resumed");
+        } else {
+            self.console_pick = Some(crate::ConsolePick { selected: None });
+            self.keys.clear();
+            self.grab(false);
+            self.want_grab = false;
+            self.ui.status = "Pick: click a monster, door, mover or physics Prop (Esc cancels)".into();
+            self.log("Info", "pick: click a monster, door, mover or physics Prop (Esc cancels)");
+        }
+        self.request_redraw();
     }
 
     /// `cmd_phys_*` (`phys` is `phys_info`): Soma's controls in Play.
