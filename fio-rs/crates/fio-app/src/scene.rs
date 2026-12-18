@@ -1065,15 +1065,24 @@ impl Scene {
                 .as_ref()
                 .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
         };
-        let sprites = self
-            .sprites
-            .update_with_pick(&self.entities, play, eye, Some(&frame), picked_slot, |p| {
-                textures.as_mut()?.resolve_path(p)
-            });
+        let sprites = self.sprites.update_with_pick(
+            &self.entities,
+            play,
+            eye,
+            Some(&frame),
+            picked_slot,
+            |p| textures.as_mut()?.resolve_path(p),
+        );
         self.sprites
             .update_play(session, |p| textures.as_mut()?.resolve_path(p));
         if let Some(models) = self.models.as_mut() {
-            models.update_picked(&self.entities, play, eye, self.textures.as_mut(), picked_slot);
+            models.update_picked(
+                &self.entities,
+                play,
+                eye,
+                self.textures.as_mut(),
+                picked_slot,
+            );
         }
         sprites
     }
