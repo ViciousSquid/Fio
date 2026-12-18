@@ -1,0 +1,32 @@
+name: Temporary format export
+on:
+  push:
+    branches:
+      - 4.0-RUST-REWRITE
+    paths:
+      - .github/workflows/_temporary-format-export.yml
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 4.0-RUST-REWRITE
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format main.rs and commit the result
+        run: |
+          rustfmt --edition 2021 --config skip_children=true fio-rs/crates/fio-app/src/main.rs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fio-rs/crates/fio-app/src/main.rs
+          if git diff --cached --quiet; then
+            echo "main.rs is already formatted"
+          else
+            git commit -m "Format main Rust app entry point"
+            git push origin HEAD:4.0-RUST-REWRITE
+          fi
