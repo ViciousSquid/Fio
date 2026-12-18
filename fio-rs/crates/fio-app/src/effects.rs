@@ -21,8 +21,8 @@
 use std::collections::HashMap;
 
 use fio_sim::effect_render::{
-    fire_frame, EffectTable, EXPLOSION_FLOATS, EXPLOSION_SHEET, FIRE_TEXTURES, HAZE_FLOATS, ORB_TEXTURES,
-    PARTICLE_FLOATS,
+    fire_frame, EffectTable, EXPLOSION_FLOATS, EXPLOSION_SHEET, FIRE_TEXTURES, HAZE_FLOATS,
+    ORB_TEXTURES, PARTICLE_FLOATS,
 };
 use fio_sim::explosions::effects::FAMILY_EXPLOSION;
 use fio_sim::session::PlaySession;
@@ -111,7 +111,12 @@ fn decode_blood_images(textures: &mut crate::textures::Textures) -> Option<Blood
             material.push(m.rgba);
         }
     }
-    Some(BloodImages { size: size?, albedo, normal, material })
+    Some(BloodImages {
+        size: size?,
+        albedo,
+        normal,
+        material,
+    })
 }
 
 /// Decode a GIF as `_load_fire_gif` does: every frame composited (Pillow's
@@ -127,7 +132,11 @@ pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
     for frame in decoder.into_frames() {
         let frame = frame.ok()?;
         let (num, den) = frame.delay().numer_denom_ms();
-        let ms = if den == 0 { 100.0 } else { num as f64 / den as f64 };
+        let ms = if den == 0 {
+            100.0
+        } else {
+            num as f64 / den as f64
+        };
         let seconds = (ms / 1000.0).max(0.01) as f32;
         total += seconds;
         cumulative.push(total);
@@ -135,24 +144,42 @@ pub fn decode_gif(bytes: &[u8]) -> Option<Anim> {
         size = buffer.dimensions();
         frames.push(buffer.into_raw());
     }
-    (!frames.is_empty()).then_some(Anim { size, frames, cumulative })
+    (!frames.is_empty()).then_some(Anim {
+        size,
+        frames,
+        cumulative,
+    })
 }
 
 /// Decode a still image (PNG, JPEG, WebP) as RGBA8.
 pub fn decode_image(bytes: &[u8]) -> Option<Image> {
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    Some(Image { size: img.dimensions(), rgba: img.into_raw() })
+    Some(Image {
+        size: img.dimensions(),
+        rgba: img.into_raw(),
+    })
 }
 
 /// `decal_table.box_matrix(centre, forward, width, depth, roll, height)`:
 /// the column-major matrix taking the unit cube to a decal box.
-pub fn box_matrix(centre: [f64; 3], forward: [f64; 3], width: f64, depth: f64, roll: f64, height: Option<f64>) -> [f32; 16] {
+pub fn box_matrix(
+    centre: [f64; 3],
+    forward: [f64; 3],
+    width: f64,
+    depth: f64,
+    roll: f64,
+    height: Option<f64>,
+) -> [f32; 16] {
     let [mut fx, mut fy, mut fz] = forward;
     let length = (fx * fx + fy * fy + fz * fz).sqrt().max(1e-9);
     fx /= length;
     fy /= length;
     fz /= length;
-    let (mut rx, mut ry, mut rz) = if fy.abs() > 0.9 { (0.0, -fz, fy) } else { (fz, 0.0, -fx) };
+    let (mut rx, mut ry, mut rz) = if fy.abs() > 0.9 {
+        (0.0, -fz, fy)
+    } else {
+        (fz, 0.0, -fx)
+    };
     let length = (rx * rx + ry * ry + rz * rz).sqrt().max(1e-9);
     rx /= length;
     ry /= length;
@@ -168,10 +195,22 @@ pub fn box_matrix(centre: [f64; 3], forward: [f64; 3], width: f64, depth: f64, r
     let h = height.unwrap_or(width);
     let [cx, cy, cz] = centre;
     [
-        rx * width, ry * width, rz * width, 0.0,
-        ux * h, uy * h, uz * h, 0.0,
-        fx * depth, fy * depth, fz * depth, 0.0,
-        cx, cy, cz, 1.0,
+        rx * width,
+        ry * width,
+        rz * width,
+        0.0,
+        ux * h,
+        uy * h,
+        uz * h,
+        0.0,
+        fx * depth,
+        fy * depth,
+        fz * depth,
+        0.0,
+        cx,
+        cy,
+        cz,
+        1.0,
     ]
     .map(|v| v as f32)
 }
@@ -188,22 +227,70 @@ pub fn box_inverse(model: &[f32; 16]) -> [f32; 16] {
 /// transpose is the transpose of the inverse).
 fn invert4(m: &[f64; 16]) -> Option<[f64; 16]> {
     let mut inv = [0.0; 16];
-    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
-    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
-    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
-    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
-    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
-    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
-    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
-    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
-    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
-    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
-    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
-    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15]
+        + m[9] * m[7] * m[14]
+        + m[13] * m[6] * m[11]
+        - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15]
+        - m[8] * m[7] * m[14]
+        - m[12] * m[6] * m[11]
+        + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15]
+        + m[8] * m[7] * m[13]
+        + m[12] * m[5] * m[11]
+        - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14]
+        - m[8] * m[6] * m[13]
+        - m[12] * m[5] * m[10]
+        + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15]
+        - m[9] * m[3] * m[14]
+        - m[13] * m[2] * m[11]
+        + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15]
+        + m[8] * m[3] * m[14]
+        + m[12] * m[2] * m[11]
+        - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15]
+        - m[8] * m[3] * m[13]
+        - m[12] * m[1] * m[11]
+        + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14]
+        + m[8] * m[2] * m[13]
+        + m[12] * m[1] * m[10]
+        - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15]
+        + m[5] * m[3] * m[14]
+        + m[13] * m[2] * m[7]
+        - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15]
+        - m[4] * m[3] * m[14]
+        - m[12] * m[2] * m[7]
+        + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15]
+        + m[4] * m[3] * m[13]
+        + m[12] * m[1] * m[7]
+        - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14]
+        - m[4] * m[2] * m[13]
+        - m[12] * m[1] * m[6]
+        + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11]
+        - m[5] * m[3] * m[10]
+        - m[9] * m[2] * m[7]
+        + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11]
+        + m[4] * m[3] * m[10]
+        + m[8] * m[2] * m[7]
+        - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11]
+        - m[4] * m[3] * m[9]
+        - m[8] * m[1] * m[7]
+        + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10]
+        + m[4] * m[2] * m[9]
+        + m[8] * m[1] * m[6]
+        - m[8] * m[2] * m[5];
     let det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
     if det == 0.0 || !det.is_finite() {
         return None;
@@ -214,12 +301,23 @@ fn invert4(m: &[f64; 16]) -> Option<[f64; 16]> {
 /// `ShakeRuntime.apply(view)`: the camera `(eye, forward, up)` whose view
 /// is `shake * view`, the shake `T(across, up) Rz(roll) Rx(pitch) Ry(yaw)`
 /// in camera space (degrees, world units).
-pub fn shaken(eye: [f64; 3], forward: [f64; 3], up: [f64; 3], w: &fio_sim::explosions::Wobble) -> ([f64; 3], [f64; 3], [f64; 3]) {
+pub fn shaken(
+    eye: [f64; 3],
+    forward: [f64; 3],
+    up: [f64; 3],
+    w: &fio_sim::explosions::Wobble,
+) -> ([f64; 3], [f64; 3], [f64; 3]) {
     let norm = |v: [f64; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
         v.map(|x| x / l)
     };
-    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
     let f = norm(forward);
     let s = norm(cross(f, up));
     let u = cross(s, f);
@@ -317,10 +415,18 @@ impl Effects {
 
     /// The editor's render clock: seconds since its first frame.
     pub fn editor_clock(&mut self) -> f64 {
-        crate::clock::since(*self.editor_start.get_or_insert_with(std::time::Instant::now))
+        crate::clock::since(
+            *self
+                .editor_start
+                .get_or_insert_with(std::time::Instant::now),
+        )
     }
 
-    fn anim(&mut self, path: &str, textures: &mut Option<&mut crate::textures::Textures>) -> Option<usize> {
+    fn anim(
+        &mut self,
+        path: &str,
+        textures: &mut Option<&mut crate::textures::Textures>,
+    ) -> Option<usize> {
         if let Some(&id) = self.anim_ids.get(path) {
             return id;
         }
@@ -349,14 +455,22 @@ impl Effects {
         let play = session.is_some();
         if self.play != Some(play) {
             // Play's clock starts at its own origin; the editor's at 0.
-            let origin = if play { fio_sim::session::CLOCK_START } else { 0.0 };
+            let origin = if play {
+                fio_sim::session::CLOCK_START
+            } else {
+                0.0
+            };
             self.table = EffectTable::new(origin);
             self.play = Some(play);
             self.full = true;
         }
         let store = session.map(|s| &s.explosions.effects);
         let changes = std::mem::take(&mut self.changes);
-        let changed = if std::mem::take(&mut self.full) { None } else { Some(&changes[..]) };
+        let changed = if std::mem::take(&mut self.full) {
+            None
+        } else {
+            Some(&changes[..])
+        };
         self.table.sync(world, store, changed);
         if self.table.rows.is_empty()
             && self.lights.is_empty()
@@ -374,7 +488,11 @@ impl Effects {
         self.sync_lights(world);
 
         let camera = Some((eye[0], eye[2]));
-        let key = (self.table.version, self.table.alive_version, [eye[0].to_bits() as i64, eye[2].to_bits() as i64]);
+        let key = (
+            self.table.version,
+            self.table.alive_version,
+            [eye[0].to_bits() as i64, eye[2].to_bits() as i64],
+        );
         let any_alive = self.table.rows.iter().any(|r| r.alive && !r.hidden);
         // An emitter's rows follow the clock too (a burst is drawn for a
         // while after its explosion): looked at every frame while one is
@@ -400,7 +518,10 @@ impl Effects {
         }
         if !self.explosions.is_empty() && !self.sheet_tried {
             self.sheet_tried = true;
-            self.sheet = textures.as_mut().and_then(|t| t.asset_bytes(EXPLOSION_SHEET)).and_then(|b| decode_image(&b));
+            self.sheet = textures
+                .as_mut()
+                .and_then(|t| t.asset_bytes(EXPLOSION_SHEET))
+                .and_then(|b| decode_image(&b));
         }
         self.sync_fires(eye, now, &mut textures);
         self.sync_scorches(session, now, &mut textures);
@@ -409,26 +530,47 @@ impl Effects {
 
     /// The fire billboards (`draw_fire_effects_instanced`): every live
     /// FIRE, ORB and CUSTOM, its animation's frame at `now`, back to front.
-    fn sync_fires(&mut self, eye: [f64; 3], now: f64, textures: &mut Option<&mut crate::textures::Textures>) {
+    fn sync_fires(
+        &mut self,
+        eye: [f64; 3],
+        now: f64,
+        textures: &mut Option<&mut crate::textures::Textures>,
+    ) {
         let mut drawn: Vec<(f64, usize, FireInstance)> = Vec::new();
         for i in 0..self.table.rows.len() {
             let r = &self.table.rows[i];
-            if !r.alive || r.hidden || r.family == FAMILY_EXPLOSION || r.family == fio_sim::explosions::effects::FAMILY_PARTICLES {
+            if !r.alive
+                || r.hidden
+                || r.family == FAMILY_EXPLOSION
+                || r.family == fio_sim::explosions::effects::FAMILY_PARTICLES
+            {
                 continue;
             }
             let (path, looping) = match r.family {
                 0 => (FIRE_TEXTURES[r.look.variant as usize % 5].to_string(), true),
                 2 => (ORB_TEXTURES[r.look.variant as usize % 5].to_string(), true),
                 _ => match &r.look.custom_gif {
-                    Some(p) if !p.trim().is_empty() => (p.trim().replace('\\', "/"), r.look.custom_loop),
+                    Some(p) if !p.trim().is_empty() => {
+                        (p.trim().replace('\\', "/"), r.look.custom_loop)
+                    }
                     _ => continue,
                 },
             };
-            let (elapsed, phase, pos, size, family) = (py_max0(now - r.spawn) as f32, r.phase, r.pos, r.look.size, r.family);
+            let (elapsed, phase, pos, size, family) = (
+                py_max0(now - r.spawn) as f32,
+                r.phase,
+                r.pos,
+                r.look.size,
+                r.family,
+            );
             let mut anim = self.anim(&path, textures);
             if anim.is_none() && matches!(family, 0 | 2) {
                 // An absent variant falls back to 01.
-                let first = if family == 0 { FIRE_TEXTURES[0] } else { ORB_TEXTURES[0] };
+                let first = if family == 0 {
+                    FIRE_TEXTURES[0]
+                } else {
+                    ORB_TEXTURES[0]
+                };
                 anim = self.anim(first, textures);
             }
             let Some(a) = anim else { continue };
@@ -469,7 +611,12 @@ impl Effects {
         let _ = world;
         // `_env_lamps`: kept while the number of lamps and their reach
         // (rounded to a tenth) stand.
-        let radius: f64 = self.table.rows.iter().map(|r| r.look.params[3] as f64).sum();
+        let radius: f64 = self
+            .table
+            .rows
+            .iter()
+            .map(|r| r.look.params[3] as f64)
+            .sum();
         let key = (self.table.rows.len(), (radius * 10.0).round() as i64);
         if self.lamps_key != Some(key) {
             self.lamps_key = Some(key);
@@ -488,21 +635,41 @@ impl Effects {
 
     /// Merge scorch and blood marks into one age-ordered projected-decal
     /// stream. Blood maps are decoded once and shared by both renderers.
-    fn sync_scorches(&mut self, session: Option<&PlaySession>, now: f64, textures: &mut Option<&mut crate::textures::Textures>) {
+    fn sync_scorches(
+        &mut self,
+        session: Option<&PlaySession>,
+        now: f64,
+        textures: &mut Option<&mut crate::textures::Textures>,
+    ) {
         let scorches = session.map_or(&[][..], |s| &s.explosions.scorches[..]);
         let blood = session.map_or(&[][..], |s| &s.arms.blood[..]);
         let blood_version = session.map_or(0, |s| s.arms.blood_version);
-        let live_scorches: Vec<_> = scorches.iter().filter(|s| now - s.born < DECAL_LIFETIME).collect();
-        let live_blood: Vec<_> = blood.iter().filter(|s| now - s.born < DECAL_LIFETIME).collect();
-        let fading = live_scorches.iter().any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE)
-            || live_blood.iter().any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
+        let live_scorches: Vec<_> = scorches
+            .iter()
+            .filter(|s| now - s.born < DECAL_LIFETIME)
+            .collect();
+        let live_blood: Vec<_> = blood
+            .iter()
+            .filter(|s| now - s.born < DECAL_LIFETIME)
+            .collect();
+        let fading = live_scorches
+            .iter()
+            .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE)
+            || live_blood
+                .iter()
+                .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
         let key = (scorches.len(), blood_version, fading);
-        if self.scorch_seen == Some(key) && !fading { return; }
+        if self.scorch_seen == Some(key) && !fading {
+            return;
+        }
         self.scorch_seen = Some(key);
 
         if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;
-            self.scorch_image = textures.as_mut().and_then(|t| t.asset_bytes(SCORCH_PATH)).and_then(|b| decode_image(&b));
+            self.scorch_image = textures
+                .as_mut()
+                .and_then(|t| t.asset_bytes(SCORCH_PATH))
+                .and_then(|b| decode_image(&b));
         }
         if !live_blood.is_empty() && !self.blood_tried {
             if let Some(t) = textures.as_mut() {
@@ -511,25 +678,56 @@ impl Effects {
             }
         }
 
-        let mut rows: Vec<(f64, DecalInstance)> = Vec::with_capacity(live_scorches.len() + live_blood.len());
+        let mut rows: Vec<(f64, DecalInstance)> =
+            Vec::with_capacity(live_scorches.len() + live_blood.len());
         for scorch in live_scorches {
-            let model = box_matrix(scorch.centre, scorch.forward, scorch.width, scorch.depth, scorch.roll, None);
+            let model = box_matrix(
+                scorch.centre,
+                scorch.forward,
+                scorch.width,
+                scorch.depth,
+                scorch.roll,
+                None,
+            );
             let age = now - scorch.born;
             let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
-            rows.push((scorch.born, DecalInstance {
-                model, inverse: box_inverse(&model),
-                params: [0.0, opacity, DECAL_IMAGE, 0.0],
-            }));
+            rows.push((
+                scorch.born,
+                DecalInstance {
+                    model,
+                    inverse: box_inverse(&model),
+                    params: [0.0, opacity, DECAL_IMAGE, 0.0],
+                },
+            ));
         }
         for mark in live_blood {
-            let model = box_matrix(mark.centre, mark.forward, mark.width, mark.depth, mark.roll, Some(mark.height));
+            let model = box_matrix(
+                mark.centre,
+                mark.forward,
+                mark.width,
+                mark.depth,
+                mark.roll,
+                Some(mark.height),
+            );
             let age = now - mark.born;
             let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
-            let kind = match mark.kind { fio_sim::combat::BloodKind::Wall => 0.0, fio_sim::combat::BloodKind::Floor => 1.0 };
-            rows.push((mark.born, DecalInstance {
-                model, inverse: box_inverse(&model),
-                params: [mark.variant as f32, opacity, kind, if mark.mirrored { 1.0 } else { 0.0 }],
-            }));
+            let kind = match mark.kind {
+                fio_sim::combat::BloodKind::Wall => 0.0,
+                fio_sim::combat::BloodKind::Floor => 1.0,
+            };
+            rows.push((
+                mark.born,
+                DecalInstance {
+                    model,
+                    inverse: box_inverse(&model),
+                    params: [
+                        mark.variant as f32,
+                        opacity,
+                        kind,
+                        if mark.mirrored { 1.0 } else { 0.0 },
+                    ],
+                },
+            ));
         }
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
         if rows.len() > DECAL_CAPACITY {
@@ -547,7 +745,14 @@ impl Effects {
     pub fn key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (self.fires_version, self.explosions_version, self.particles_version, self.hazes_version, self.decals_version).hash(&mut h);
+        (
+            self.fires_version,
+            self.explosions_version,
+            self.particles_version,
+            self.hazes_version,
+            self.decals_version,
+        )
+            .hash(&mut h);
         if self.animating {
             self.time.to_bits().hash(&mut h);
         }
@@ -586,14 +791,22 @@ mod tests {
     fn a_still_shake_leaves_the_camera_alone_and_a_turn_turns_it() {
         let w = fio_sim::explosions::Wobble::default();
         let (e, f, u) = shaken([1.0, 2.0, 3.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], &w);
-        assert!((e[0] - 1.0).abs() < 1e-12 && (f[2] + 1.0).abs() < 1e-12 && (u[1] - 1.0).abs() < 1e-12);
+        assert!(
+            (e[0] - 1.0).abs() < 1e-12 && (f[2] + 1.0).abs() < 1e-12 && (u[1] - 1.0).abs() < 1e-12
+        );
         // Across: the eye moves against the view's right (the world moves right).
-        let w = fio_sim::explosions::Wobble { across: 2.0, ..Default::default() };
+        let w = fio_sim::explosions::Wobble {
+            across: 2.0,
+            ..Default::default()
+        };
         let (e, _, _) = shaken([0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], &w);
         assert!((e[0] + 2.0).abs() < 1e-12, "{e:?}");
         // Yaw by 90 degrees about the camera's up: looking along -z, the
         // view turns so the world swings left; the camera faces -x.
-        let w = fio_sim::explosions::Wobble { yaw: 90.0, ..Default::default() };
+        let w = fio_sim::explosions::Wobble {
+            yaw: 90.0,
+            ..Default::default()
+        };
         let (_, f, _) = shaken([0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], &w);
         assert!(f[0].abs() > 0.999, "{f:?}");
     }
@@ -601,7 +814,9 @@ mod tests {
     #[test]
     fn fire01_decodes_with_pillows_timings() {
         let root = fio_sim::assets::default_project_root();
-        let Ok(bytes) = std::fs::read(root.join(FIRE_TEXTURES[0])) else { return };
+        let Ok(bytes) = std::fs::read(root.join(FIRE_TEXTURES[0])) else {
+            return;
+        };
         let anim = decode_gif(&bytes).expect("fire01 decodes");
         assert_eq!(anim.size, (384, 512));
         assert_eq!(anim.frames.len(), anim.cumulative.len());
@@ -609,8 +824,13 @@ mod tests {
         let fixture = root.join("fio-rs/diff/fixtures/effect_render/barrel_fuse.json");
         if let Ok(text) = std::fs::read(&fixture) {
             let v = fio_json::parse_bytes(&text).unwrap();
-            let want: Vec<f32> =
-                v.get("fire01").and_then(fio_json::Value::as_array).unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+            let want: Vec<f32> = v
+                .get("fire01")
+                .and_then(fio_json::Value::as_array)
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap() as f32)
+                .collect();
             assert_eq!(anim.cumulative, want);
         }
     }
