@@ -1,4 +1,4 @@
-//! Play's on-screen key indicators: keyboard keys drawn as their pictures.
+//! Play's on-screen key indicators: keyboard keys as pictures and RMB as a mouse icon.
 //!
 //! Python reference: `engine/view_hud.py` -- `PLAY_MODE_KEYS`,
 //! `prompt_place` (`[Display] prompt`), `KEY_PROMPT`, `ViewHud._key_prompt`
@@ -191,6 +191,10 @@ impl KeyHud {
 
     /// `_keycap_width(label, cap_h)`.
     fn keycap_width(&mut self, painter: &Painter, root: &std::path::Path, label: &str, cap_h: f32) -> f32 {
+        // RMB occupies the same keycap slot as a pictured keyboard key.
+        if label == "RMB" {
+            return cap_h;
+        }
         if self.image(painter.ctx(), root, label).is_some() {
             return cap_h;
         }
@@ -200,6 +204,11 @@ impl KeyHud {
 
     /// `_draw_keycap`: the key's picture, or a drawn key.
     fn draw_keycap(&mut self, painter: &Painter, root: &std::path::Path, cap: Rect, label: &str, alpha: f32) {
+        // The mouse graphic replaces the key image in exactly the same slot.
+        if label == "RMB" {
+            draw_mouse_button_icon(painter, cap, alpha);
+            return;
+        }
         if let Some(tex) = self.image(painter.ctx(), root, label) {
             let side = cap.height() / KEY_IMAGE_BODY;
             let target = Rect::from_center_size(cap.center(), vec2(side, side));
@@ -375,6 +384,85 @@ fn keycap_font(cap_h: f32) -> FontId {
 
 fn text_width(painter: &Painter, text: &str, font: FontId) -> f32 {
     painter.ctx().fonts_mut(|f| f.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x)
+}
+
+/// Draw the right mouse button prompt as a small top-down mouse:
+/// right button highlighted red, matching the in-world control artwork.
+/// Its complete visible bounds stay inside the same cap-height slot used
+/// by the existing keyboard-key pictures.
+fn draw_mouse_button_icon(painter: &Painter, cap: Rect, alpha: f32) {
+    let fade = |colour: Color32| colour.gamma_multiply(alpha);
+    let h = cap.height();
+    let body_h = h * 0.84;
+    let body_w = body_h * 0.60;
+    let centre = cap.center();
+    let left = centre.x - body_w * 0.5;
+    let right = centre.x + body_w * 0.5;
+    let top = centre.y - body_h * 0.5;
+    let bottom = centre.y + body_h * 0.5;
+    let middle = top + body_h * 0.52;
+    let radius = body_w * 0.5;
+    let mouse = Rect::from_min_max(pos2(left, top), pos2(right, bottom));
+
+    // Mouse shell and the red, rounded upper-right button.
+    painter.rect_filled(mouse, radius, fade(Color32::from_rgb(76, 77, 79)));
+    let mut red_button = Vec::with_capacity(12);
+    red_button.push(pos2(centre.x, top));
+    red_button.push(pos2(right - radius, top));
+    for step in 0..=8 {
+        let angle = -std::f32::consts::FRAC_PI_2
+            + std::f32::consts::FRAC_PI_2 * step as f32 / 8.0;
+        red_button.push(pos2(
+            right - radius + radius * angle.cos(),
+            top + radius + radius * angle.sin(),
+        ));
+    }
+    red_button.push(pos2(right, middle));
+    red_button.push(pos2(centre.x, middle));
+    painter.add(egui::Shape::convex_polygon(
+        red_button,
+        fade(Color32::from_rgb(226, 35, 30)),
+        Stroke::NONE,
+    ));
+
+    let seam = Stroke::new((h * 0.045).max(1.0), fade(Color32::from_rgb(235, 235, 235)));
+    painter.line_segment([pos2(left, middle), pos2(right, middle)], seam);
+    painter.line_segment([pos2(centre.x, top), pos2(centre.x, middle)], seam);
+
+    // Scroll wheel, centred on the split between the buttons.
+    let wheel = Rect::from_center_size(
+        pos2(centre.x, top + body_h * 0.25),
+        vec2(body_w * 0.17, body_h * 0.27),
+    );
+    painter.rect_filled(wheel, wheel.width() * 0.45, fade(Color32::from_rgb(150, 151, 153)));
+    painter.rect_stroke(
+        wheel,
+        wheel.width() * 0.45,
+        Stroke::new((h * 0.025).max(0.8), fade(Color32::from_rgb(235, 235, 235))),
+        egui::StrokeKind::Inside,
+    );
+
+    // Three short click rays, kept within the original key-image footprint.
+    let rays = Stroke::new((h * 0.055).max(1.0), fade(Color32::from_rgb(70, 70, 72)));
+    painter.line_segment(
+        [pos2(right + h * 0.025, top + h * 0.08), pos2(right + h * 0.15, top - h * 0.015)],
+        rays,
+    );
+    painter.line_segment(
+        [pos2(right + h * 0.09, top + h * 0.25), pos2(right + h * 0.23, top + h * 0.16)],
+        rays,
+    );
+    painter.line_segment(
+        [pos2(right + h * 0.10, top + h * 0.43), pos2(right + h * 0.23, top + h * 0.43)],
+        rays,
+    );
+
+    painter.rect_stroke(
+        mouse,
+        radius,
+        Stroke::new((h * 0.025).max(0.8), fade(Color32::from_rgb(52, 52, 54))),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// HUD text at its baseline `at`: grey, with a black shadow two pixels

@@ -159,7 +159,7 @@ pub(crate) struct App {
     pub(crate) underwater: Option<[f64; 3]>,
     pub(crate) underwater_clock: Instant,
     play_cam: Option<Camera>,
-    /// Play's GUI screens: right mouse (use), Tab, and the use prompt (`gui_zoom.rs`).
+    /// Play's GUI screens: E, Tab, the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
     /// Play's key indicators (`key_hud`).
     pub(crate) key_hud: key_hud::KeyHud,
@@ -1038,19 +1038,6 @@ impl ApplicationHandler for App {
                 }
                 window.request_redraw();
             }
-            // Play's use button: one press queues the same use action that
-            // previously came from E. It is edge-triggered, so holding RMB
-            // does not repeatedly activate a nearby object.
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Right, .. }
-                if play_look =>
-            {
-                if self.play_hud.state.level_complete.is_some() {
-                    self.confirm_level_complete();
-                } else if !self.play_hud.state.dead {
-                    self.gui_play.use_button();
-                }
-                window.request_redraw();
-            }
             WindowEvent::MouseInput { state: ElementState::Released, button: winit::event::MouseButton::Right, .. } => {
                 if self.rmb_look {
                     self.rmb_look = false;
@@ -1074,7 +1061,7 @@ impl ApplicationHandler for App {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
                         if play_look && !event.repeat && self.gui_play.key(k) {
-                            // Tab (leave a zoomed screen); right mouse handles use.
+                            // E (use) and Tab (leave a zoomed screen).
                         }
                         if play_look && k == KeyCode::F5 && !event.repeat {
                             self.toggle_play();

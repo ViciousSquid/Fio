@@ -1,4 +1,4 @@
-//! Right-mouse use interaction local to the player: doors, LevelChangers, the HUD
+//! Use-key interaction local to the player: doors, LevelChangers, the HUD
 //! line and its one-time hints.
 //!
 //! Python reference: `engine/logic_interaction.py` (`LogicInteraction.handle`,
@@ -206,7 +206,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                     .unwrap_or_default();
                 let key = (!key_name.is_empty()).then_some(key_name.as_str());
                 if cx.host.state.collected_keys.contains(&key_name) {
-                    cx.host.state.interaction.hint(Hint::Door, "[RMB] Use", key);
+                    cx.host.state.interaction.hint(Hint::Door, "[E] Use", key);
                     if use_key_pressed {
                         movers::trigger_door_open(cx, brush, None);
                         door_consumed_use = true;
@@ -217,7 +217,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                     it.hud_key_name = key.map(str::to_string);
                 }
             } else {
-                cx.host.state.interaction.hint(Hint::Door, "[RMB] Open", None);
+                cx.host.state.interaction.hint(Hint::Door, "[E] Open", None);
                 if use_key_pressed {
                     movers::trigger_door_open(cx, brush, None);
                     door_consumed_use = true;
@@ -246,7 +246,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
         return;
     };
     let thing = cx.host.state.interaction.lc_things[row];
-    cx.host.state.interaction.set_message("[RMB] Complete Level");
+    cx.host.state.interaction.set_message("[E] Complete Level");
     if use_key_pressed {
         let change = match cx.host.world.things.row(thing) {
             Some(r) => {
@@ -290,18 +290,18 @@ mod tests {
         for _ in 0..3 {
             it.hud_message.clear();
             it.advance_hints();
-            assert!(it.hint(Hint::Door, "[RMB] Use", Some("red")));
-            assert_eq!(it.hud_message, "[RMB] Use");
+            assert!(it.hint(Hint::Door, "[E] Use", Some("red")));
+            assert_eq!(it.hud_message, "[E] Use");
             assert_eq!(it.hud_key_name.as_deref(), Some("red"));
         }
         // A tick without it: its one showing is over.
         it.advance_hints();
         it.advance_hints();
-        assert!(!it.hint(Hint::Door, "[RMB] Use", None));
+        assert!(!it.hint(Hint::Door, "[E] Use", None));
         // Another kind is counted on its own; a new session starts over.
-        assert!(it.hint(Hint::Trigger, "[RMB] Use", None));
+        assert!(it.hint(Hint::Trigger, "[E] Use", None));
         it.reset_hints();
-        assert!(it.hint(Hint::Door, "[RMB] Use", None));
+        assert!(it.hint(Hint::Door, "[E] Use", None));
     }
 
     fn one(radius: f32, eligible: bool) -> Interaction {
