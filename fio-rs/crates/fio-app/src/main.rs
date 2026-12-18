@@ -658,7 +658,14 @@ impl App {
             g.hide_nodraw = hide_nodraw;
             g.playing = playing;
         }
-        self.scene.sync(&mut self.ed.world, &self.ed.selection);
+        let picked = self.console_pick.as_ref().and_then(|pick| pick.selected);
+        let mut selection = self.ed.selection.clone();
+        if let Some(target) = picked {
+            if !selection.contains(&target) {
+                selection.push(target);
+            }
+        }
+        self.scene.sync(&mut self.ed.world, &selection);
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.brush_runtime());
         self.scene.sync_brush_poses(&self.ed.world, runtime.as_ref().map(|r| r as &dyn fio_physics::MoverRuntime));
@@ -675,7 +682,7 @@ impl App {
             Some(s) => s.render_eye().pos,
             None => self.cam.pos.map(f64::from),
         };
-        self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye);
+        self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye, picked);
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
