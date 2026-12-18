@@ -283,8 +283,8 @@ impl App {
         true
     }
 
-    /// The blurred, dimmed game and the menu's window over the 3D view
-    /// (`_draw_pause_menu`). Also draws a backdrop still fading out.
+    /// The blurred, dimmed paused game and the menu's window over the 3D view
+    /// (`_draw_pause_menu`). During resume, only the live view's dimming fades.
     pub(crate) fn pause_overlay(&mut self, ui: &mut egui::Ui, view: Rect) {
         let open = self.pause.is_some();
         let level = self.pause_fx.level(open);
