@@ -63,6 +63,8 @@ pub struct SpriteInstance {
     pub edge: [f32; 3],
     /// `pickup_light`: the light at a lit pickup.
     pub light: [f32; 3],
+    /// Orange selection tint and its blend amount (zero when not picked).
+    pub pick: [f32; 4],
 }
 
 impl SpriteInstance {
@@ -320,9 +322,9 @@ pub struct Sprites {
     pub model_rows: Vec<u32>,
     /// Texture per sprite recipe (None: nothing loads, the row is not drawn).
     tex_by_recipe: Vec<Option<u32>>,
-    /// (table version, play, eye, look, clock, lights) the instances were
-    /// built for.
-    built_for: Option<(u64, bool, [u64; 3], PickupLook, u64, u64)>,
+    /// (table version, play, eye, look, clock, lights, picked slot) the
+    /// instances were built for.
+    built_for: Option<(u64, bool, [u64; 3], PickupLook, u64, u64, Option<u32>)>,
     pub instances: Vec<SpriteInstance>,
     /// Bumped when `instances` change (the GPU copy follows it).
     pub version: u64,
@@ -350,6 +352,20 @@ impl Sprites {
         play: bool,
         eye: [f64; 3],
         frame: Option<&PickupFrame<'_>>,
+        load: impl FnMut(&str) -> Option<u32>,
+    ) -> bool {
+        self.update_with_pick(table, play, eye, frame, None, load)
+    }
+
+    /// update_with with the Play entity selected by the console pick
+    /// command (its entity-table slot).
+    pub fn update_with_pick(
+        &mut self,
+        table: &EntityTable,
+        play: bool,
+        eye: [f64; 3],
+        frame: Option<&PickupFrame<'_>>,
+        picked_slot: Option<u32>,
         mut load: impl FnMut(&str) -> Option<u32>,
     ) -> bool {
         let version = table.version();
@@ -369,7 +385,7 @@ impl Sprites {
             Some(f) if self.spinning && self.look.rotates => (f.clock * SPIN_RATE).to_bits(),
             _ => 0,
         };
-        let key = (version, play, eye.map(f64::to_bits), self.look, clock, lights_key);
+        let key = (version, play, eye.map(f64::to_bits), self.look, clock, lights_key, picked_slot);
         if self.built_for == Some(key) {
             return false;
         }
@@ -432,6 +448,11 @@ impl Sprites {
                     spin,
                     edge,
                     light,
+                    pick: if picked_slot == Some(slot as u32) {
+                        [1.0, 0.55, 0.1, 0.65]
+                    } else {
+                        [0.0; 4]
+                    },
                 },
             ));
         }
