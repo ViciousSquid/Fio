@@ -151,7 +151,7 @@ pub struct BloodDecal {
     pub depth: f64,
     pub height: f64,
     pub roll: f64,
-    pub variant: u8,
+    pub variant: u32,
     pub kind: BloodKind,
     pub mirrored: bool,
     pub born: f64,
@@ -1469,11 +1469,7 @@ fn spawn_blood(
                 depth,
                 height,
                 roll: if on_wall { (e - 0.5) * 0.5 } else { angle },
-                variant: (n % if on_wall {
-                    BLOOD_WALL_VARIANTS as u64
-                } else {
-                    BLOOD_FLOOR_VARIANTS as u64
-                }) as u8,
+                variant: n as u32,
                 kind: if on_wall {
                     BloodKind::Wall
                 } else {
@@ -1497,7 +1493,7 @@ fn spawn_blood(
                 depth,
                 height,
                 roll: angle,
-                variant: (n % BLOOD_FLOOR_VARIANTS as u64) as u8,
+                variant: n as u32,
                 kind: BloodKind::Floor,
                 mirrored: b > 0.5,
                 born: now,

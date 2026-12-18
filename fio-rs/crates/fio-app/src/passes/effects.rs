@@ -1373,7 +1373,10 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let across = select(-at.x, at.x, mirrored);
     let st = vec2<f32>(across + 0.5, 0.5 - at.y);
     let is_blood = i.params.z < 1.5;
-    let layer = i32(i.params.x + select(8.0, 0.0, i.params.z < 0.5));
+    let wall = i.params.z < 0.5;
+    let variant_count = select(6.0, 8.0, wall);
+    let variant = i.params.x - floor(i.params.x / variant_count) * variant_count;
+    let layer = i32(variant + select(8.0, 0.0, wall));
     var texel = textureSampleGrad(scorch, fxsamp, st, dpdx(st), dpdy(st));
     if (is_blood) {
         texel = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
@@ -1425,7 +1428,10 @@ fn blood_specular(i: DecO) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
-    let layer = i32(i.params.x + select(8.0, 0.0, i.params.z < 0.5));
+    let wall = i.params.z < 0.5;
+    let variant_count = select(6.0, 8.0, wall);
+    let variant = i.params.x - floor(i.params.x / variant_count) * variant_count;
+    let layer = i32(variant + select(8.0, 0.0, wall));
     let albedo = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
     let normal_tex = textureSampleGrad(blood_normal, fxsamp, st, layer, dpdx(st), dpdy(st));
     let material = textureSampleGrad(blood_material, fxsamp, st, layer, dpdx(st), dpdy(st));
