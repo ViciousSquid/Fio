@@ -682,7 +682,7 @@ impl App {
             Some(s) => s.render_eye().pos,
             None => self.cam.pos.map(f64::from),
         };
-        self.scene.sync_entities(&self.ed.world, self.session.as_ref(), eye, picked);
+        self.scene.sync_entities_picked(&self.ed.world, self.session.as_ref(), eye, picked);
         // A scripted run's render clocks are its frames (`fio_app::clock`).
         if self.opts.max_frames.is_some() {
             fio_app::clock::set_scripted(self.frames as f64 * TICK_DT);
