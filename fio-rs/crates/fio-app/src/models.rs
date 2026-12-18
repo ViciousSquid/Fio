@@ -44,6 +44,8 @@ pub struct ModelInstance {
     pub model: [[f32; 4]; 4],
     pub normal: [[f32; 4]; 3],
     pub mat: [u32; 2],
+    /// Orange selection tint and its blend amount (zero when not picked).
+    pub pick: [f32; 4],
 }
 
 /// One draw group's material as the shader reads it.
@@ -370,7 +372,7 @@ pub struct Models {
     pub materials_version: u64,
     /// The table version, Edit/Play and cache version the plan was made
     /// at; the editor models the eye was inside of.
-    seen: Option<(u64, bool, u64)>,
+    seen: Option<(u64, bool, u64, Option<u32>)>,
     inside: Vec<u32>,
     /// The editor-model rows (the only ones the eye can hide), and the eye
     /// `inside` was found from.
@@ -451,7 +453,20 @@ impl Models {
         table: &EntityTable,
         play: bool,
         eye: [f64; 3],
+        textures: Option<&mut crate::textures::Textures>,
+    ) -> bool {
+        self.update_picked(table, play, eye, textures, None)
+    }
+
+    /// `Models::update` with the Play object picked by the console (its
+    /// entity-table slot). Changing it rewrites the instance plan.
+    pub fn update_picked(
+        &mut self,
+        table: &EntityTable,
+        play: bool,
+        eye: [f64; 3],
         mut textures: Option<&mut crate::textures::Textures>,
+        picked_slot: Option<u32>,
     ) -> bool {
         self.rows_read = 0;
         // Recipes seen for the first time: their models are asked for.
@@ -468,13 +483,13 @@ impl Models {
         self.cache.poll();
         let cache_version = self.cache.version;
         let replan = match self.seen {
-            Some((_, p, c)) => p != play || c != cache_version,
+            Some((_, p, c, picked)) => p != play || c != cache_version || picked != picked_slot,
             None => true,
         };
         let version = table.version();
         let mut full = replan;
         if !full {
-            let (seen_version, _, _) = self.seen.expect("seen");
+            let (seen_version, _, _, _) = self.seen.expect("seen");
             match table.changes_since(seen_version) {
                 None => full = true,
                 Some(rows) => {
@@ -493,7 +508,7 @@ impl Models {
                         let at = self.row_instance[row];
                         if at != u32::MAX {
                             let mat = self.instances[at as usize].mat;
-                            let inst = instance(table, row, mat);
+                            let inst = instance(table, row, mat, picked_slot == Some(row as u32));
                             if self.instances[at as usize] != inst {
                                 self.instances[at as usize] = inst;
                                 self.dirty.push(at);
@@ -511,12 +526,12 @@ impl Models {
             }
         }
         self.eye = eye;
-        self.seen = Some((version, play, cache_version));
+        self.seen = Some((version, play, cache_version, picked_slot));
         if full {
             // Recipes whose model has arrived (or that are new) get their
             // materials before the runs are made.
             self.resolve_recipes(table, textures.as_deref_mut());
-            self.plan(table, play, eye);
+            self.plan(table, play, eye, picked_slot);
             self.version += 1;
             return true;
         }
@@ -642,7 +657,7 @@ impl Models {
     /// The runs and every instance, from scratch (`_entity_visible` +
     /// `_model_plan`): each class's rows sorted into runs by recipe
     /// (stable: table order within a run), runs in recipe order.
-    fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3]) {
+    fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3], picked_slot: Option<u32>) {
         let n = table.count();
         self.visible.clear();
         self.visible.resize(n, false);
@@ -688,7 +703,7 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
-                        self.instances.push(instance(table, row, draw.mat));
+                        self.instances.push(instance(table, row, draw.mat, picked_slot == Some(row as u32)));
                     }
                     self.runs.push(Run {
                         class: class as u8,
@@ -708,7 +723,7 @@ impl Models {
 /// One row's instance (`_fill_model_instance_stream`): its base matrix
 /// with its position in the last column, the normal matrix
 /// (`transpose(inverse(mat3(model)))`), its opacity.
-fn instance(table: &EntityTable, row: usize, mat: [u32; 2]) -> ModelInstance {
+fn instance(table: &EntityTable, row: usize, mat: [u32; 2], selected: bool) -> ModelInstance {
     let m = table.model_base_matrix(row);
     let p = table.pos(row);
     let model = [
@@ -726,6 +741,7 @@ fn instance(table: &EntityTable, row: usize, mat: [u32; 2]) -> ModelInstance {
             [n[2][0], n[2][1], n[2][2], 0.0],
         ],
         mat,
+        pick: if selected { [1.0, 0.55, 0.1, 0.65] } else { [0.0; 4] },
     }
 }
 
