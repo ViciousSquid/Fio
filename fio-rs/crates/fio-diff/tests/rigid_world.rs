@@ -15,9 +15,10 @@
 //! session's own (`PlaySession::start_in`). Discrete outcomes, contact order
 //! and positions remain exact. Only backend-sensitive numeric outputs have
 //! narrow bounds: terrain heights allow two `float32` ULPs (NumPy SIMD power
-//! kernels); world-contact depths/normals allow 2.5e-7 / 4.5e-6 for terrain
-//! interpolation rounding; mesh normals/depths allow sub-`1e-14` rounding
-//! differences; and world planes allow a few `float64` ULPs (OpenBLAS reductions).
+//! kernels); contacts identified as terrain contacts allow 3 ppm depth and
+//! 4.5e-6 normal differences from terrain interpolation; mesh normals/depths
+//! allow sub-`1e-14` rounding differences; and world planes allow a few
+//! `float64` ULPs (OpenBLAS reductions).
 
 use std::sync::Arc;
 
@@ -35,7 +36,8 @@ use fio_physics::rigid::qmat;
 use fio_physics::rigid::sweep::{sweep, Sweep};
 use fio_physics::rigid::tangent::{tangent, Tangent};
 use fio_physics::rigid::world::{
-    dot_np, mat_t_vec, mat_vec_np, norm_rows, world_contacts_with, Query, WorldContacts,
+    dot_np, mat_t_vec, mat_vec_np, norm_rows, slope_normal, world_contacts_with, Query,
+    WorldContacts,
 };
 use fio_physics::rigid::Mat3;
 use fio_sim::PlaySession;
@@ -136,12 +138,12 @@ impl Tally {
     fn eq_backend_depth(&mut self, what: &str, got: f64, want: f64) {
         self.eq_bounded(what, got, want, 1.0e-14, 2.0e-15);
     }
-    /// Terrain interpolation is float32 in Python and Rust; its sub-ULP
-    /// height differences propagate into these world-contact outputs.
-    fn eq_world_contact_depth(&mut self, what: &str, got: f64, want: f64) {
-        self.eq_bounded(what, got, want, 2.5e-7, 0.0);
+    /// Terrain interpolation is float32 in Python and Rust. Its tiny height
+    /// differences propagate through slope normals into contact depth.
+    fn eq_terrain_contact_depth(&mut self, what: &str, got: f64, want: f64) {
+        self.eq_bounded(what, got, want, 1.0e-7, 3.0e-6);
     }
-    fn eq3_world_contact_normal(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
+    fn eq3_terrain_contact_normal(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
         for k in 0..3 {
             self.eq_bounded(&format!("{what}[{k}]"), got[k], want[k], 4.5e-6, 0.0);
         }
@@ -197,6 +199,40 @@ impl Tally {
 /// baked to Mesh collision at Play start must be baked here too, and its
 /// columns (`SpatialGrid.columns` through `mesh_columns.column`) the same.
 /// Returns how many rows were baked.
+
+/// True only when this exact result was emitted by the terrain branch of
+/// `world_contacts_with`. That branch uses these same two samples, step and
+/// operation order; a box, shaped brush or curve contact cannot opt into the
+/// terrain-specific numerical allowance.
+fn is_terrain_contact(
+    session: &PlaySession,
+    point: [f64; 3],
+    depth: f64,
+    normal: [f64; 3],
+) -> bool {
+    let Some(terrain) = session.grid.terrain() else {
+        return false;
+    };
+    let at = |x: f64, z: f64| terrain.height_in_batch(x, z);
+    let height = at(point[0], point[2]);
+    if !height.is_finite() || point[1] >= height {
+        return false;
+    }
+    let step = 2.0;
+    let terrain_normal = slope_normal(
+        height,
+        at(point[0] + step, point[2]),
+        at(point[0], point[2] + step),
+        step,
+    );
+    let terrain_depth = (height - point[1]) * terrain_normal[1];
+    depth.to_bits() == terrain_depth.to_bits()
+        && normal
+            .iter()
+            .zip(terrain_normal)
+            .all(|(got, want)| got.to_bits() == want.to_bits())
+}
+
 fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
     let grid = &session.grid;
     let mut baked = 0;
@@ -337,16 +373,14 @@ fn contacts(
     let depth = floats(get(case, "depth"));
     let normal = vecs(get(case, "normal"));
     for k in 0..points.len() {
-        t.eq_world_contact_depth(
-            &format!("{mode} depth {k} at {:?}", points[k]),
-            out.depth[k],
-            depth[k],
-        );
-        t.eq3_world_contact_normal(
-            &format!("{mode} normal {k} at {:?}", points[k]),
-            out.normal[k],
-            normal[k],
-        );
+        let what = format!("{mode} contact {k} at {:?}", points[k]);
+        if is_terrain_contact(session, points[k], out.depth[k], out.normal[k]) {
+            t.eq_terrain_contact_depth(&format!("{what} depth"), out.depth[k], depth[k]);
+            t.eq3_terrain_contact_normal(&format!("{what} normal"), out.normal[k], normal[k]);
+        } else {
+            t.eq(&format!("{what} depth"), out.depth[k], depth[k]);
+            t.eq3(&format!("{what} normal"), out.normal[k], normal[k]);
+        }
         if depth[k] > 0.0 {
             stats[0] += 1;
             let n = normal[k];
@@ -363,8 +397,8 @@ fn contacts(
             let sd = floats(get(case, "s_depth"));
             let sn = vecs(get(case, "s_normal"));
             for i in 0..second.len() {
-                t.eq_world_contact_depth("s_depth", out.s_depth[i], sd[i]);
-                t.eq3_world_contact_normal("s_normal", out.s_normal[i], sn[i]);
+                t.eq("s_depth", out.s_depth[i], sd[i]);
+                t.eq3("s_normal", out.s_normal[i], sn[i]);
             }
             stats[2] += second.len();
         }
@@ -437,8 +471,13 @@ fn bodies(
         &mut s.contacts,
     );
     for k in 0..world.len() {
-        t.eq_world_contact_depth("body depth", s.contacts.depth[k], depth[k]);
-        t.eq3_world_contact_normal("body normal", s.contacts.normal[k], normal[k]);
+        if is_terrain_contact(session, world[k], s.contacts.depth[k], s.contacts.normal[k]) {
+            t.eq_terrain_contact_depth("body terrain depth", s.contacts.depth[k], depth[k]);
+            t.eq3_terrain_contact_normal("body terrain normal", s.contacts.normal[k], normal[k]);
+        } else {
+            t.eq("body depth", s.contacts.depth[k], depth[k]);
+            t.eq3("body normal", s.contacts.normal[k], normal[k]);
+        }
     }
     t.same("body second", &s.contacts.second, &idx(get(case, "second")));
 
