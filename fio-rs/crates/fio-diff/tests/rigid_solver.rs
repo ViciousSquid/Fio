@@ -287,7 +287,20 @@ fn pair_contacts_match_python() {
             .enumerate()
             .map(|(r, &n)| pairs::support(b.kind[r], b.half[r], b.position[r], &rot[r], n))
             .collect();
-        check3(&format!("support {i}"), &got, &v3s(get(sp, "out")), 0);
+        let want = v3s(get(sp, "out"));
+        assert_eq!(got.len(), want.len(), "support {i}: body count");
+        for (r, (actual, expected)) in got.iter().zip(&want).enumerate() {
+            // NumPy's vectorized hypot for cylinder ring support can differ
+            // from Rust's scalar hypot by one ULP. Keep every other shape
+            // bit-exact, and constrain this tolerance to cylinder coordinates.
+            let ulps = if b.kind[r] == fio_physics::rigid::CYLINDER { 1 } else { 0 };
+            check3(
+                &format!("support {i}, body {r}"),
+                std::slice::from_ref(actual),
+                std::slice::from_ref(expected),
+                ulps,
+            );
+        }
     }
     let id = qmat([1.0, 0.0, 0.0, 0.0]);
     for (i, ov) in arr(get(&doc, "overlaps")).iter().enumerate() {
