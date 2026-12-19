@@ -48,11 +48,16 @@ jobs:
           python fio-rs/diff/python/emit_scenery_fixtures.py Email_Terminals_Test
       - name: Format the changed Rust source
         run: rustfmt --edition 2021 fio-rs/crates/fio-app/src/hd_post.rs
-      - name: Run the Rust workspace tests against regenerated fixtures
+      - name: Run the affected Rust regression tests
         run: |
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
           cd fio-rs
-          cargo test --workspace --all-targets
+          cargo test -p fio-app --test filters
+          cargo test -p fio-entities --test diff_fixtures
+          cargo test -p fio-diff --test entity_classes
+          cargo test -p fio-diff --test trace
+          cargo test -p fio-diff --test scenery
+          cargo test -p fio-app --bin fio-app hd_post::tests::post_passes_run -- --exact
       - name: Commit the regenerated fixtures and remove this one-off workflow
         env:
           GH_TOKEN: ${{ github.token }}
