@@ -12,6 +12,12 @@ on:
 permissions:
   contents: write
 
+# Keep only the newest attempt; older full-workspace experiments can take
+# several minutes and are superseded by this focused regression gate.
+concurrency:
+  group: email-fixture-regeneration-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   regenerate:
     runs-on: ubuntu-latest
@@ -57,7 +63,7 @@ jobs:
           cargo test -p fio-diff --test entity_classes
           cargo test -p fio-diff --test trace
           cargo test -p fio-diff --test scenery
-          cargo test -p fio-app --bin fio-app hd_post::tests::post_passes_run -- --exact
+          timeout 120s cargo test -p fio-app --bin fio-app hd_post::tests::post_passes_run -- --exact
       - name: Commit the regenerated fixtures and remove this one-off workflow
         env:
           GH_TOKEN: ${{ github.token }}
