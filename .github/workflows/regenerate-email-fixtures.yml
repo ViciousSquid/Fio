@@ -6,6 +6,8 @@ on:
       - codex/realistic-blood-decals
     paths:
       - maps/Email_Terminals_Test.json
+      - fio-rs/crates/fio-app/src/hd_post.rs
+      - .github/workflows/regenerate-email-fixtures.yml
 
 permissions:
   contents: write
