@@ -41,6 +41,16 @@ jobs:
             assets
             plugins
             cutscenes
+            editor
+            engine
+            tests
+            tools
+            player
+            requirements.txt
+            settings.ini
+            editor_styles.py
+            python_runtime.py
+            main.py
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -78,11 +88,35 @@ jobs:
       - name: Install audio and software Vulkan headers/drivers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config mesa-vulkan-drivers xvfb \
+            libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Compile every crate, target and test target
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
+
+      # NumPy's SVML reciprocal estimates are hardware-specific down to
+      # their low bits. Rebuild the Python rigid-step oracle on this runner
+      # so its CPU and the Rust AVX-512 path are compared against one another.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install Python oracle dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Regenerate rigid-body parity fixtures for this runner
+        env:
+          PYTHONHASHSEED: "0"
+          QT_QPA_PLATFORM: offscreen
+        run: python fio-rs/diff/python/emit_rigid_step_fixtures.py
 
       - name: Run every workspace test
         working-directory: fio-rs
