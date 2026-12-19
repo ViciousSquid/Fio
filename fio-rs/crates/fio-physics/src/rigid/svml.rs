@@ -134,7 +134,11 @@ pub fn exp(x: f64) -> f64 {
     // is right).
     let rn = x.mul_add(EXP_L2E, EXP_SHIFTER);
     let excess = x.mul_add(EXP_L2E, EXP_SHIFTER - rn);
-    let shifted = if excess < 0.0 { f64::from_bits(rn.to_bits() - 1) } else { rn };
+    let shifted = if excess < 0.0 {
+        f64::from_bits(rn.to_bits() - 1)
+    } else {
+        rn
+    };
     let n = shifted - EXP_SHIFTER;
     let j = (shifted.to_bits() & 15) as usize;
     // R = x - N ln 2, in two fused steps; |R| < 2 by masking.
@@ -243,7 +247,11 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     let k2 = ax * 1.1875 < ay;
     let k3 = ax * 2.4375 < ay;
     let (d, i): (f64, usize) = if k2 {
-        if k3 { (1.0, 3) } else { (1.5, 2) }
+        if k3 {
+            (1.0, 3)
+        } else {
+            (1.5, 2)
+        }
     } else if k1 {
         (1.0, 1)
     } else {
