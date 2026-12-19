@@ -46,6 +46,8 @@ jobs:
           python -m pytest fio-rs/diff/python/test_emit_filter_fixtures.py -q
           python fio-rs/diff/python/emit_trace_fixtures.py maps/Email_Terminals_Test.json
           python fio-rs/diff/python/emit_scenery_fixtures.py Email_Terminals_Test
+      - name: Format the changed Rust source
+        run: rustfmt --edition 2021 fio-rs/crates/fio-app/src/hd_post.rs
       - name: Run the Rust workspace tests against regenerated fixtures
         run: |
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
@@ -58,6 +60,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add \
+            fio-rs/crates/fio-app/src/hd_post.rs \
             fio-rs/diff/fixtures/entities/maps/Email_Terminals_Test.json \
             fio-rs/diff/fixtures/filters/groups.json \
             fio-rs/diff/fixtures/trace/Email_Terminals_Test.json \
