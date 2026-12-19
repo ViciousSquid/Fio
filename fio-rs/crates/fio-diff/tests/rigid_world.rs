@@ -12,9 +12,11 @@
 //! for the map's terrain and variants of its record, and Mesh bodies
 //! meeting others (`_pair_contacts` with `meshes`, `_mesh_meet`,
 //! `Soma._standing_meshes`). The grid, its terrain and curves are the Play
-//! session's own (`PlaySession::start_in`). Every float is compared bit for
-//! bit (`to_bits`, the sign of a zero included; NaN where Python wrote
-//! `null`).
+//! session's own (`PlaySession::start_in`). Discrete outcomes, contact order
+//! and positions remain exact. Only backend-sensitive numeric outputs have
+//! narrow bounds: terrain heights allow one `float32` ULP (NumPy SIMD power
+//! kernels), mesh normals/depths allow sub-`1e-14` rounding differences, and
+//! world planes allow a few `float64` ULPs (OpenBLAS matrix reductions).
 
 use std::sync::Arc;
 
@@ -79,11 +81,68 @@ struct Tally {
     bad: Vec<String>,
 }
 
+fn ordered_f32(v: f32) -> u32 {
+    let bits = v.to_bits();
+    if bits & 0x8000_0000 != 0 { !bits } else { bits | 0x8000_0000 }
+}
+
+fn within_f32_ulps(got: f64, want: f64, max_ulps: u32) -> bool {
+    let (got, want) = (got as f32, want as f32);
+    if got.is_nan() || want.is_nan() {
+        return got.is_nan() && want.is_nan();
+    }
+    if got == want {
+        return true;
+    }
+    if !got.is_finite() || !want.is_finite() {
+        return false;
+    }
+    ordered_f32(got).abs_diff(ordered_f32(want)) <= max_ulps
+}
+
 impl Tally {
     fn eq(&mut self, what: &str, got: f64, want: f64) {
         self.checked += 1;
         if got.to_bits() != want.to_bits() {
             self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
+        }
+    }
+    /// NumPy's AVX-512 float32 power kernel may differ from the Rust emulation
+    /// by one representable result. Use this only for terrain batch heights.
+    fn eq_f32_ulp_nan(&mut self, what: &str, got: f64, want: &Value) {
+        self.checked += 1;
+        let same = if want.is_null() {
+            got.is_nan()
+        } else {
+            within_f32_ulps(got, f(want), 1)
+        };
+        if !same {
+            self.bad.push(format!("{what}: rust {got:?} python {want:?} (more than 1 f32 ULP)"));
+        }
+    }
+    /// OpenBLAS/NumPy matrix reductions can change the final few f64 bits.
+    /// These bounds are intentionally separate for normals, depths and planes.
+    fn eq_backend_normal(&mut self, what: &str, got: f64, want: f64) {
+        self.eq_bounded(what, got, want, 5.0e-16, 2.0e-15);
+    }
+    fn eq_backend_depth(&mut self, what: &str, got: f64, want: f64) {
+        self.eq_bounded(what, got, want, 1.0e-14, 2.0e-15);
+    }
+    fn eq_backend_plane(&mut self, what: &str, got: f64, want: f64) {
+        self.eq_bounded(what, got, want, 1.0e-14, 8.0e-16);
+    }
+    fn eq_bounded(&mut self, what: &str, got: f64, want: f64, abs: f64, rel: f64) {
+        self.checked += 1;
+        let tolerance = abs + rel * got.abs().max(want.abs());
+        if got.to_bits() != want.to_bits()
+            && !(got.is_finite() && want.is_finite() && (got - want).abs() <= tolerance)
+        {
+            self.bad.push(format!("{what}: rust {got:?} python {want:?} (tolerance {tolerance:?})"));
+        }
+    }
+    fn eq3_backend_normal(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
+        for k in 0..3 {
+            self.eq_backend_normal(&format!("{what}[{k}]"), got[k], want[k]);
         }
     }
     fn eq3(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
@@ -167,7 +226,7 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
         let ours = fio_physics::grid::world_planes(shape);
         for (a, b) in ours.iter().zip(&world) {
             for k in 0..4 {
-                t.eq("_world_planes", a[k], b[k]);
+                t.eq_backend_plane("_world_planes", a[k], b[k]);
             }
         }
     }
@@ -203,7 +262,7 @@ fn numerics(doc: &Value, t: &mut Tally) {
         for (l, w) in local.iter().zip(&world) {
             let got = world_plane(&[l[0], l[1], l[2], l[3]], Some(&frame), local.len());
             for k in 0..4 {
-                t.eq(&format!("_world_planes k={}", local.len()), got[k], w[k]);
+                t.eq_backend_plane(&format!("_world_planes k={}", local.len()), got[k], w[k]);
             }
         }
     }
@@ -424,7 +483,7 @@ fn terrain_batch(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
         let h = arr(get(v, "heights"));
         for k in 0..x.len() {
             let what = format!("terrain {name} at {}, {}", x[k], z[k]);
-            t.eq_nan(&what, terrain.height_in_batch(x[k], z[k]), &h[k]);
+            t.eq_f32_ulp_nan(&what, terrain.height_in_batch(x[k], z[k]), &h[k]);
         }
         n += x.len();
     }
@@ -511,8 +570,8 @@ fn mesh_pairs(doc: &Value, t: &mut Tally) -> [usize; 3] {
         if c.body == cb && c.other == co {
             for k in 0..cb.len() {
                 t.eq3(&format!("case {ci} pair point {k}"), c.point[k], cp[k]);
-                t.eq3(&format!("case {ci} pair normal {k}"), c.normal[k], cn[k]);
-                t.eq(&format!("case {ci} pair depth {k}"), c.depth[k], cd[k]);
+                t.eq3_backend_normal(&format!("case {ci} pair normal {k}"), c.normal[k], cn[k]);
+                t.eq_backend_depth(&format!("case {ci} pair depth {k}"), c.depth[k], cd[k]);
             }
         }
         counts[0] += cb.len();
@@ -523,8 +582,8 @@ fn mesh_pairs(doc: &Value, t: &mut Tally) -> [usize; 3] {
             t.same(&format!("case {ci} _mesh_meet inside"), &meet.inside, &inside);
             let (d, n) = (floats(get(m, "depth")), vecs(get(m, "normal")));
             for k in 0..mp.len() {
-                t.eq(&format!("case {ci} _mesh_meet depth {k}"), meet.depth[k], d[k]);
-                t.eq3(&format!("case {ci} _mesh_meet normal {k}"), meet.normal[k], n[k]);
+                t.eq_backend_depth(&format!("case {ci} _mesh_meet depth {k}"), meet.depth[k], d[k]);
+                t.eq3_backend_normal(&format!("case {ci} _mesh_meet normal {k}"), meet.normal[k], n[k]);
             }
             counts[2] += inside.iter().filter(|v| **v).count();
         }
@@ -558,7 +617,7 @@ fn rigid_world_matches_python() {
             for e in asked {
                 let e = arr(e);
                 let (x, z) = (f(&e[0]), f(&e[1]));
-                t.eq_nan(&format!("terrain height asked at {x}, {z}"), terrain.height_in_batch(x, z), &e[2]);
+                t.eq_f32_ulp_nan(&format!("terrain height asked at {x}, {z}"), terrain.height_in_batch(x, z), &e[2]);
             }
         }
         let batch = terrain_batch(&session, get(&doc, "terrain_batch"), &mut t);
