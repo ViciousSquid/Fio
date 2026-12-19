@@ -7,6 +7,7 @@ on:
     paths:
       - maps/Email_Terminals_Test.json
       - fio-rs/crates/fio-app/src/hd_post.rs
+      - fio-rs/crates/fio-diff/tests/movers.rs
       - .github/workflows/regenerate-email-fixtures.yml
 
 permissions:
@@ -53,7 +54,9 @@ jobs:
           python fio-rs/diff/python/emit_trace_fixtures.py maps/Email_Terminals_Test.json
           python fio-rs/diff/python/emit_scenery_fixtures.py Email_Terminals_Test
       - name: Format the changed Rust source
-        run: rustfmt --edition 2021 fio-rs/crates/fio-app/src/hd_post.rs
+        run: |
+          rustfmt --edition 2021 fio-rs/crates/fio-app/src/hd_post.rs
+          rustfmt --edition 2021 fio-rs/crates/fio-diff/tests/movers.rs
       # Publish the refreshed Python oracles and rustfmt-clean source before
       # testing. A later test failure must not leave the PR's normal CI stuck
       # on stale fixtures or formatting drift.
@@ -65,6 +68,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add \
             fio-rs/crates/fio-app/src/hd_post.rs \
+            fio-rs/crates/fio-diff/tests/movers.rs \
             fio-rs/diff/fixtures/entities/maps/Email_Terminals_Test.json \
             fio-rs/diff/fixtures/filters/groups.json \
             fio-rs/diff/fixtures/trace/Email_Terminals_Test.json \
@@ -84,6 +88,7 @@ jobs:
           cargo test -p fio-diff --test entity_classes
           cargo test -p fio-diff --test trace
           cargo test -p fio-diff --test scenery
+          cargo test -p fio-diff --test movers
           timeout 120s cargo test -p fio-app --bin fio-app hd_post::tests::post_passes_run -- --exact
       - name: Remove the one-off fixture workflow after tests pass
         env:
