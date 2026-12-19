@@ -70,8 +70,6 @@ struct PU {
 @group(0) @binding(6) var depth: texture_depth_2d;
 @group(0) @binding(7) var lin: sampler;
 @group(0) @binding(8) var rep: sampler;
-// Nearest, clamped depth reads are portable to the GLSL backend.
-@group(0) @binding(9) var depth_nearest: sampler;
 struct FO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex fn full_vs(@builtin(vertex_index) vi: u32) -> FO {
     let x = f32((vi << 1u) & 2u) * 2.0 - 1.0;
@@ -92,9 +90,9 @@ fn enc(c: vec3<f32>) -> vec3<f32> { return pow(max(c, vec3<f32>(0.0)), vec3<f32>
 // The depth at GL uv, nearest and clamped to the edge (Python's depth
 // texture is GL_NEAREST, CLAMP_TO_EDGE).
 fn depth_at(uv: vec2<f32>) -> f32 {
-    // Nearest filtering selects floor(uv * size), matching the old
-    // integer load; clamp-to-edge preserves its edge behaviour.
-    return textureSampleLevel(depth, depth_nearest, vec2<f32>(uv.x, 1.0 - uv.y), 0.0);
+    let s = vec2<i32>(textureDimensions(depth));
+    let q = vec2<i32>(floor(vec2<f32>(uv.x, 1.0 - uv.y) * vec2<f32>(s)));
+    return textureLoad(depth, clamp(q, vec2<i32>(0), s - 1), 0);
 }
 // fioViewPos: the view position of a depth sample.
 fn view_pos(uv: vec2<f32>, d: f32) -> vec3<f32> {
@@ -298,7 +296,6 @@ pub struct Post {
     ubuf: wgpu::Buffer,
     lin: wgpu::Sampler,
     rep: wgpu::Sampler,
-    depth_nearest: wgpu::Sampler,
     noise: wgpu::TextureView,
     /// The environment map reflections fall back on (hd_env.rs).
     env: wgpu::TextureView,
@@ -386,12 +383,6 @@ impl Post {
                 },
                 smp(7),
                 smp(8),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 9,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                    count: None,
-                },
             ],
         });
         let source = [POST_COMMON, crate::hd_ao::AO_WGSL, crate::hd_ssr::SSR_WGSL, crate::hd_bloom::BLOOM_WGSL, FINISH_WGSL].concat();
@@ -489,15 +480,6 @@ impl Post {
             }),
             lin: sampler(wgpu::AddressMode::ClampToEdge),
             rep: sampler(wgpu::AddressMode::Repeat),
-            depth_nearest: device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("hd post depth nearest"),
-                address_mode_u: wgpu::AddressMode::ClampToEdge,
-                address_mode_v: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Nearest,
-                min_filter: wgpu::FilterMode::Nearest,
-                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-                ..Default::default()
-            }),
             noise: noise_tex.create_view(&Default::default()),
             env,
             dummy: texture(device, [1, 1], hdr_format, 1).create_view(&Default::default()),
@@ -520,7 +502,6 @@ impl Post {
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(depth) },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.lin) },
                 wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.rep) },
-                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&self.depth_nearest) },
             ],
         })
     }
@@ -701,8 +682,15 @@ mod tests {
     const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
     fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::default();
+        // The depth texture is read with textureLoad. wgpu's OpenGL/GLSL
+        // translator cannot lower that operation on depth textures, so test
+        // the native primary backends (Vulkan, Metal or DX12) instead.
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
+            ..Default::default()
+        });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        eprintln!("Post-processing test backend: {:?}", adapter.get_info().backend);
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
