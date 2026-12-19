@@ -95,8 +95,8 @@ jobs:
         run: cargo check --workspace --all-targets
 
       # NumPy dispatches different floating-point kernels on different CPUs.
-      # Force its portable libm baseline and make the Rust oracle use the same
-      # path, so exact fixtures do not depend on the hosted runner's CPU model.
+      # Disable AVX2/FMA and AVX-512 dispatch so the fixture uses its portable
+      # baseline, matching FIO_FORCE_LIBM and avoiding runner-specific results.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -111,7 +111,7 @@ jobs:
         env:
           PYTHONHASHSEED: "0"
           QT_QPA_PLATFORM: offscreen
-          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
+          NPY_DISABLE_CPU_FEATURES: "X86_V3,X86_V4,AVX512_ICL,AVX512_SPR"
         run: python fio-rs/diff/python/emit_rigid_step_fixtures.py
 
       - name: Regenerate rigid-world parity fixtures for this runner
