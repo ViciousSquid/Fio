@@ -38,8 +38,8 @@
 //! are the CPU's;
 //! the Newton steps after make the results nearly, not quite, independent
 //! of them (about one `arctan2` in 150,000 differs in the last bit). On an
-//! x86-64 CPU with AVX-512 the instructions themselves are used. The public
-//! functions select libm directly when that SVML path is unavailable.
+//! x86-64 CPU with AVX-512 the instructions themselves are used; without it,
+//! the reciprocal estimates are scalar `1 / b` and `1 / sqrt(y)`.
 
 use std::sync::OnceLock;
 
