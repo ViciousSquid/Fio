@@ -118,12 +118,10 @@ jobs:
         env:
           PYTHONHASHSEED: "0"
           QT_QPA_PLATFORM: offscreen
-          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
         run: python fio-rs/diff/python/emit_rigid_world_fixtures.py
 
       - name: Run every workspace test
         working-directory: fio-rs
         env:
-          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
           FIO_FORCE_LIBM: "1"
         run: cargo test --workspace --all-targets
