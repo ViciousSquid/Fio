@@ -47,9 +47,11 @@
 //!   blast is ported (`_spend_armed`, `_first_wall`, `_set_off_blasts`),
 //!   as are the explosive Props a shot or a projectile meets
 //!   (`crate::explosions`).
-//! * Blood decals (`_spawn_blood`: render only), sounds, the
-//!   `player_shoot` / `noise` plugin events, the overhead camera's planar
-//!   aim, the gravity-frame aim.
+//! * Blood decals are placed by the native simulation and rendered with
+//!   authored albedo, normal and roughness maps; actor wounds remain a
+//!   separate sprite attribute. Sounds, the `player_shoot` / `noise` plugin
+//!   events, the overhead camera's planar aim and gravity-frame aim remain
+//!   outside this port.
 //! * Model collision proxies (`build_model_collision_brushes`) are not in
 //!   the Rust collision world: a shot passes through a solid model Prop.
 //! * Projectiles through portals (`transit_projectile_through_portals`),
@@ -89,6 +91,11 @@ pub const MAX_BULLET_MARKS: usize = 128;
 pub const WOUND_STEPS: i64 = 15;
 pub const WOUND_PER_HIT: [(i64, i64); 4] = [(0, 0), (2, 5), (3, 8), (5, 15)];
 pub const BLOOD_HEAVY_DAMAGE: i64 = 50;
+pub const MAX_BLOOD_DECALS: usize = 128;
+pub const BLOOD_LIFETIME: f64 = 90.0;
+pub const BLOOD_FADE_TIME: f64 = 20.0;
+pub const BLOOD_WALL_VARIANTS: usize = 8;
+pub const BLOOD_FLOOR_VARIANTS: usize = 6;
 /// `PROJECTILE_MONSTER_RADIUS`, `PROJECTILE_PLAYER_RADIUS`,
 /// `PROJECTILE_SWEEP_STEP`, `PROJECTILE_SWEEP_BITE`.
 pub const PROJECTILE_MONSTER_RADIUS: f64 = 64.0;
@@ -128,6 +135,28 @@ pub struct Mark {
     pub time: f64,
 }
 
+/// Whether a blood mark was projected onto a wall or horizontal surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BloodKind {
+    Wall,
+    Floor,
+}
+
+/// A finite-lived world-space blood decal; the renderer supplies the PBR maps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BloodDecal {
+    pub centre: [f64; 3],
+    pub forward: [f64; 3],
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    pub roll: f64,
+    pub variant: u32,
+    pub kind: BloodKind,
+    pub mirrored: bool,
+    pub born: f64,
+}
+
 /// The player's weapons (`LogicCombat`'s own state).
 #[derive(Debug)]
 pub struct Arms {
@@ -159,6 +188,10 @@ pub struct Arms {
     pub marks: Vec<Mark>,
     /// `bullet_marks_version`.
     pub marks_version: u64,
+    /// World blood decals in insertion order, oldest first.
+    pub blood: Vec<BloodDecal>,
+    pub blood_version: u64,
+    blood_serial: u64,
     /// `muzzle_flash_active`.
     pub muzzle_flash_active: bool,
     /// `gore_level`.
@@ -201,6 +234,9 @@ impl Default for Arms {
             switch_sounds: 0,
             marks: Vec::new(),
             marks_version: 0,
+            blood: Vec::new(),
+            blood_version: 0,
+            blood_serial: 0,
             muzzle_flash_active: false,
             gore_level: 1,
             shots: 0,
@@ -467,10 +503,13 @@ impl Arms {
         self.muzzle_flash_active = true;
         self.shots += 1;
         if !weapon.sound.is_empty() {
-            cx.gameplay.state.sounds.push(crate::sounds::SoundRequest::Play(crate::sounds::Play::new(
-                weapon.sound.clone(),
-                1.0,
-            )));
+            cx.gameplay
+                .state
+                .sounds
+                .push(crate::sounds::SoundRequest::Play(crate::sounds::Play::new(
+                    weapon.sound.clone(),
+                    1.0,
+                )));
         }
         let (origin, dir) = aim(cx.parts.player);
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
@@ -520,12 +559,19 @@ impl Arms {
         if weapon.splash_radius > 0.0 || weapon.light_radius > 0.0 {
             self.blasts.resize(row, None);
             let blast = if weapon.splash_radius > 0.0 {
-                [weapon.splash_damage as f32, weapon.splash_radius as f32, weapon.splash_force as f32]
+                [
+                    weapon.splash_damage as f32,
+                    weapon.splash_radius as f32,
+                    weapon.splash_force as f32,
+                ]
             } else {
                 [0.0; 3]
             };
-            let light = (weapon.light_radius > 0.0)
-                .then_some((weapon.light_colour, weapon.light_intensity, weapon.light_radius));
+            let light = (weapon.light_radius > 0.0).then_some((
+                weapon.light_colour,
+                weapon.light_intensity,
+                weapon.light_radius,
+            ));
             self.blasts.push(Some(Armed { blast, light }));
         }
         row
@@ -558,7 +604,10 @@ impl Arms {
             for (k, ray) in rays.iter_mut().enumerate() {
                 let d = [ray.0.x as f64, ray.0.y as f64, ray.0.z as f64];
                 let reach = (ray.1 + BARREL_WALL_SLACK).min(reach);
-                if let Some((barrel, at)) = cx.explosions.trace(cx.parts.world, cx.parts.root, o, d, reach) {
+                if let Some((barrel, at)) =
+                    cx.explosions
+                        .trace(cx.parts.world, cx.parts.root, o, d, reach)
+                {
                     barrels[k] = Some(barrel);
                     // Never past the wall: a monster in the slack behind
                     // it is not hit through it.
@@ -598,6 +647,7 @@ impl Arms {
         let gore = self.gore_level;
         let now = cx.now;
         let mut any_miss = false;
+        let mut bleeding: Vec<([f64; 3], Vec3)> = Vec::new();
         self.killed.clear();
         self.landed.clear();
         let Arms {
@@ -609,6 +659,9 @@ impl Arms {
             killed,
             marks,
             marks_version,
+            blood,
+            blood_version,
+            blood_serial,
             ..
         } = self;
         let parts = Parts {
@@ -628,11 +681,12 @@ impl Arms {
                     trace_monsters(origin, d, reach, wall, centres, radii, hits);
                     let target = hits
                         .iter()
-                        .map(|&(_, row)| monsters[row])
-                        .find(|m| !killed.contains(m));
-                    if let Some(target) = target {
+                        .map(|&(_, row)| (monsters[row], row))
+                        .find(|(m, _)| !killed.contains(m));
+                    if let Some((target, hit_row)) = target {
                         if gore != 0 {
                             wound(ax.world, weapon, target, gore);
+                            bleeding.push((centres[hit_row].map(f64::from), d));
                         }
                         if hitscan {
                             if let Some(r) = ax.world.things.row(target) {
@@ -668,7 +722,14 @@ impl Arms {
                     any_miss = true;
                     if let Some(barrel) = barrels[k] {
                         let damage = weapon.damage as f64;
-                        barrels_hit.damage_prop(ax.world, barrel, damage, 0.0, now, Some(Blame::Player));
+                        barrels_hit.damage_prop(
+                            ax.world,
+                            barrel,
+                            damage,
+                            0.0,
+                            now,
+                            Some(Blame::Player),
+                        );
                         if barrels_hit.physics_enabled {
                             jolt(ax.world, physics, barrel, d, damage);
                         }
@@ -694,10 +755,39 @@ impl Arms {
                     ai.shot_landed(ax, origin64, landed);
                 }
             });
+        // Project decals only after the monster/AI lock has been released.
+        if gore != 0 && !bleeding.is_empty() {
+            spawn_blood(
+                blood,
+                blood_version,
+                blood_serial,
+                weapon,
+                &bleeding,
+                &*cx.parts.world,
+                cx.parts.solver,
+                &cx.gameplay.state.movers,
+                cx.meshes,
+                now,
+                gore,
+            );
+        }
         // The fire a barrel the shot set burning catches (`_ignite`).
         let (barrels, mut ecx) = cx.blast();
         barrels.light_fires(&mut ecx);
         any_miss
+    }
+
+    /// Set the gore level (0..3). Disabling it clears existing marks.
+    pub fn set_gore_level(&mut self, level: usize) {
+        let level = level.min(3);
+        if self.gore_level == level {
+            return;
+        }
+        self.gore_level = level;
+        if level == 0 && !self.blood.is_empty() {
+            self.blood.clear();
+            self.blood_version = self.blood_version.wrapping_add(1);
+        }
     }
 
     /// The armed rows of the projectile store, by row: shorter than the
@@ -782,7 +872,12 @@ impl Arms {
                 if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq {
                     let player_pos = crate::sounds::player_at(cx.parts.player);
                     // `damage_source = at`: the side the hit came from.
-                    cx.monsters.combat.hurt_player(damage, Some(at), player_pos, &mut cx.gameplay.state.sounds);
+                    cx.monsters.combat.hurt_player(
+                        damage,
+                        Some(at),
+                        player_pos,
+                        &mut cx.gameplay.state.sounds,
+                    );
                     continue;
                 }
             }
@@ -836,7 +931,8 @@ impl Arms {
                 let world = &*cx.parts.world;
                 if let Some(barrel) = cx.explosions.point_hit(world, cx.parts.root, at) {
                     let source = blame(world, owner_id);
-                    cx.explosions.damage_prop(world, barrel, damage, 0.0, cx.now, source);
+                    cx.explosions
+                        .damage_prop(world, barrel, damage, 0.0, cx.now, source);
                     let (barrels, mut ecx) = cx.blast();
                     barrels.light_fires(&mut ecx);
                     continue;
@@ -1049,7 +1145,9 @@ impl Arms {
             }
         }
         if cx.explosions.any_standing(cx.parts.world) {
-            let hit = cx.explosions.trace(cx.parts.world, cx.parts.root, prev, u, best);
+            let hit = cx
+                .explosions
+                .trace(cx.parts.world, cx.parts.root, prev, u, best);
             if let Some((_, at)) = hit.filter(|h| h.1 < best) {
                 best = at;
             }
@@ -1075,7 +1173,9 @@ fn truthy(p: &Map, key: &str) -> bool {
 /// `_jolt(prop, direction, damage)`: a shot's push on the `prop_physics`
 /// it hit, along the shot, through the blast seam.
 fn jolt(world: &World, physics: &mut dyn BlastPush, prop: Handle, direction: Vec3, damage: f64) {
-    let Some(r) = world.things.row(prop) else { return };
+    let Some(r) = world.things.row(prop) else {
+        return;
+    };
     if &*world.things.kind[r] != crate::pickups::PROP_PHYSICS_KIND {
         return;
     }
@@ -1103,7 +1203,12 @@ fn first_wall(cx: &Cx<'_>, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f
         if !stops_shots(&world.brushes.records[r]) {
             continue;
         }
-        let b = crate::movers::brush_world_bounds(world, cx.parts.solver, movers, world.brushes.handle(r));
+        let b = crate::movers::brush_world_bounds(
+            world,
+            cx.parts.solver,
+            movers,
+            world.brushes.handle(r),
+        );
         keep(intersect_ray_aabb(start, u, &b, reach));
     }
     for p in &cx.meshes.proxies {
@@ -1266,6 +1371,146 @@ pub fn ray_mesh(
         }
     }
     best
+}
+
+/// Deterministically scatter blood away from the shooter and project each
+/// mark onto the nearest blocking surface. The sequence varies scale, aspect,
+/// orientation and texture without touching shared random state.
+fn spawn_blood(
+    blood: &mut Vec<BloodDecal>,
+    version: &mut u64,
+    serial: &mut u64,
+    weapon: &WeaponSpec,
+    bleeding: &[([f64; 3], Vec3)],
+    world: &World,
+    solver: &GeoCache,
+    movers: &dyn MoverRuntime,
+    meshes: &MeshWorld,
+    now: f64,
+    gore_level: usize,
+) {
+    const COUNTS: [usize; 4] = [0, 1, 2, 5];
+    const SCALES: [f64; 4] = [0.0, 1.0, 1.3, 1.8];
+    const SEQUENCE: [f64; 4] = [
+        0.618_033_988_75,
+        0.754_877_666_25,
+        0.569_840_290_99,
+        0.819_172_513_39,
+    ];
+    let level = gore_level.min(3);
+    let count = COUNTS[level];
+    if count == 0 || bleeding.is_empty() {
+        return;
+    }
+
+    let heavy = weapon.pellets > 1 || weapon.damage >= BLOOD_HEAVY_DAMAGE;
+    let (per_hit, small, large, reach, cone) = if heavy {
+        (4usize, 44.0, 100.0, 340.0, 0.40)
+    } else {
+        (1usize, 18.0, 44.0, 200.0, 0.22)
+    };
+    let scale = SCALES[level];
+    let down = Vec3::new(0.0, -1.0, 0.0);
+    let mut changed = false;
+
+    for index in 0..per_hit * count {
+        let (centre, direction) = bleeding[index % bleeding.len()];
+        let origin = Vec3::new(centre[0] as f32, centre[1] as f32, centre[2] as f32);
+        let side_raw = Vec3::new(-direction.z, 0.0, direction.x);
+        let side = if glm_length(side_raw) > 1e-6 {
+            glm_normalize(side_raw)
+        } else {
+            Vec3::new(1.0, 0.0, 0.0)
+        };
+        let lift_raw = Vec3::new(
+            side.y * direction.z - side.z * direction.y,
+            side.z * direction.x - side.x * direction.z,
+            side.x * direction.y - side.y * direction.x,
+        );
+        let lift = if glm_length(lift_raw) > 1e-6 {
+            glm_normalize(lift_raw)
+        } else {
+            Vec3::new(0.0, 0.0, 1.0)
+        };
+
+        *serial = serial.wrapping_add(1);
+        let n = *serial;
+        let a = (n as f64 * SEQUENCE[0]).fract();
+        let b = (n as f64 * SEQUENCE[1]).fract();
+        let c = (n as f64 * SEQUENCE[2]).fract();
+        let e = (n as f64 * SEQUENCE[3]).fract();
+        let angle = a * std::f64::consts::TAU;
+        let spread = cone * b.sqrt();
+        let sx = angle.cos() * spread;
+        let sy = angle.sin() * spread;
+        let gravity_bias = 0.12 + 0.20 * c;
+        let thrown = glm_normalize(Vec3::new(
+            direction.x + side.x * sx as f32 + lift.x * sy as f32,
+            direction.y + side.y * sx as f32 + lift.y * sy as f32 - gravity_bias as f32,
+            direction.z + side.z * sx as f32 + lift.z * sy as f32,
+        ));
+        let width = (small + (large - small) * c) * scale;
+        let depth = (width * 0.60).max(28.0);
+        let height = width * (0.70 + 0.70 * e);
+        let (_, hit) = trace_brushes(world, solver, movers, meshes, origin, thrown, reach);
+
+        let decal = if let Some(point) = hit {
+            let horizontal = Vec3::new(thrown.x, 0.0, thrown.z);
+            let on_wall = glm_length(horizontal) > 0.35;
+            let forward = if on_wall {
+                glm_normalize(horizontal)
+            } else {
+                thrown
+            };
+            Some(BloodDecal {
+                centre: [point.x as f64, point.y as f64, point.z as f64],
+                forward: [forward.x as f64, forward.y as f64, forward.z as f64],
+                width,
+                depth,
+                height,
+                roll: if on_wall { (e - 0.5) * 0.5 } else { angle },
+                variant: n as u32,
+                kind: if on_wall {
+                    BloodKind::Wall
+                } else {
+                    BloodKind::Floor
+                },
+                mirrored: b > 0.5,
+                born: now,
+            })
+        } else {
+            let fall = reach * (0.45 + 0.50 * a);
+            let above = Vec3::new(
+                origin.x + thrown.x * fall as f32,
+                origin.y + thrown.y * fall as f32,
+                origin.z + thrown.z * fall as f32,
+            );
+            let (_, point) = trace_brushes(world, solver, movers, meshes, above, down, 2048.0);
+            point.map(|point| BloodDecal {
+                centre: [point.x as f64, point.y as f64, point.z as f64],
+                forward: [0.0, -1.0, 0.0],
+                width,
+                depth,
+                height,
+                roll: angle,
+                variant: n as u32,
+                kind: BloodKind::Floor,
+                mirrored: b > 0.5,
+                born: now,
+            })
+        };
+
+        if let Some(decal) = decal {
+            if blood.len() >= MAX_BLOOD_DECALS {
+                blood.remove(0);
+            }
+            blood.push(decal);
+            changed = true;
+        }
+    }
+    if changed {
+        *version = version.wrapping_add(1);
+    }
 }
 
 /// `_trace_brushes(rows, ray_origin, ray_dir, reach)`: `(distance, point)`
@@ -1726,6 +1971,27 @@ mod tests {
     /// body is passed over by later shots (which mark the wall behind), and
     /// a shot that hits makes no noise.
     #[test]
+    fn disabling_gore_clears_existing_decals() {
+        let mut arms = Arms::default();
+        arms.blood.push(BloodDecal {
+            centre: [0.0; 3],
+            forward: [0.0, -1.0, 0.0],
+            width: 24.0,
+            depth: 28.0,
+            height: 32.0,
+            roll: 0.0,
+            variant: 0,
+            kind: BloodKind::Floor,
+            mirrored: false,
+            born: 0.0,
+        });
+        let before = arms.blood_version;
+        arms.set_gore_level(0);
+        assert!(arms.blood.is_empty());
+        assert_eq!(arms.blood_version, before + 1);
+    }
+
+    #[test]
     fn shots_hurt_then_kill_a_monster() {
         let mut w = arena(MONSTER, r#","starting_weapon":"gun1""#);
         let mut s = PlaySession::start(&mut w).unwrap();
@@ -1738,6 +2004,10 @@ mod tests {
         assert_eq!(
             w.things.props[1].get("_wounds").and_then(Value::as_i64),
             Some(2)
+        );
+        assert!(
+            !s.arms.blood.is_empty(),
+            "a hit should project blood onto nearby world geometry"
         );
         assert!(s.arms.marks.is_empty());
         assert!(s.monsters.combat.noise.events.is_empty());
@@ -1817,7 +2087,10 @@ mod tests {
         // It explodes where it stopped: a fireball, heard by the monsters.
         assert_eq!(s.arms.projectile_blasts, 1);
         assert_eq!(s.explosions.transient.len(), 1);
-        assert_eq!(s.monsters.combat.noise.events.last().unwrap().source, "explosion");
+        assert_eq!(
+            s.monsters.combat.noise.events.last().unwrap().source,
+            "explosion"
+        );
         s.stop(&mut w);
     }
 }

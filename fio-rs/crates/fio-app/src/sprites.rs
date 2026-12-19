@@ -71,7 +71,14 @@ impl SpriteInstance {
     /// A camera-facing billboard (`draw_billboards`): alpha 1, no pickup
     /// columns.
     pub fn billboard(pos: [f32; 3], size: [f32; 2], tex: u32) -> SpriteInstance {
-        SpriteInstance { pos, size, fixed_yaw: -10000.0, alpha: 1.0, tex, ..bytemuck::Zeroable::zeroed() }
+        SpriteInstance {
+            pos,
+            size,
+            fixed_yaw: -10000.0,
+            alpha: 1.0,
+            tex,
+            ..bytemuck::Zeroable::zeroed()
+        }
     }
 }
 
@@ -124,14 +131,18 @@ pub struct PickupLook {
 
 impl Default for PickupLook {
     fn default() -> Self {
-        PickupLook { neon: true, rotates: true }
+        PickupLook {
+            neon: true,
+            rotates: true,
+        }
     }
 }
 
 impl PickupLook {
     /// `pickup_look_from(config)` over the settings file's text.
     pub fn from_ini(text: &str) -> PickupLook {
-        let style = crate::settings::get_ini(text, "Appearance", "pickup_style").unwrap_or_default();
+        let style =
+            crate::settings::get_ini(text, "Appearance", "pickup_style").unwrap_or_default();
         // normalize_pickup_style: a name or a label; the default otherwise.
         let neon = !matches!(style.trim().to_lowercase().as_str(), "flat");
         let rotates = crate::settings::get_ini(text, "Appearance", "pickup_rotates")
@@ -168,14 +179,19 @@ fn lit_flag(v: Option<&fio_json::Value>) -> bool {
     use fio_json::Value;
     match v {
         None => true,
-        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     }
 }
 
 /// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
 pub fn is_lit_pickup(props: &fio_json::Map) -> bool {
-    props.get("collect_enabled").is_some_and(fio_json::Value::truthy)
+    props
+        .get("collect_enabled")
+        .is_some_and(fio_json::Value::truthy)
         && props
             .get("render_mode")
             .map(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
@@ -385,7 +401,15 @@ impl Sprites {
             Some(f) if self.spinning && self.look.rotates => (f.clock * SPIN_RATE).to_bits(),
             _ => 0,
         };
-        let key = (version, play, eye.map(f64::to_bits), self.look, clock, lights_key, picked_slot);
+        let key = (
+            version,
+            play,
+            eye.map(f64::to_bits),
+            self.look,
+            clock,
+            lights_key,
+            picked_slot,
+        );
         if self.built_for == Some(key) {
             return false;
         }
@@ -411,7 +435,11 @@ impl Sprites {
                 key = views[view_rotation(pos, table.monster_angle(slot), eye)];
             }
             let pickup = self.pickups.get(slot).copied().flatten();
-            let mut tex = usize::try_from(key).ok().and_then(|k| self.tex_by_recipe.get(k)).copied().flatten();
+            let mut tex = usize::try_from(key)
+                .ok()
+                .and_then(|k| self.tex_by_recipe.get(k))
+                .copied()
+                .flatten();
             let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
             if let Some(p) = pickup {
                 if let Some(icon) = p.icon {
@@ -419,18 +447,28 @@ impl Sprites {
                     // `set_pickup_look`: the table resolved the Neon face;
                     // the Flat look wears the shipped badge.
                     if !self.look.neon {
-                        tex = *self.flat_tex[icon].get_or_insert_with(|| load(WEAPON_ICONS[icon].1));
+                        tex =
+                            *self.flat_tex[icon].get_or_insert_with(|| load(WEAPON_ICONS[icon].1));
                     }
                     let shape = self.look.shape();
                     if shape != 0 {
                         let clock = frame.map_or(0.0, |f| f.clock);
-                        spin = [f32::from(shape), spin_angle(clock, p.phase), spin_thickness(shape), 0.0];
+                        spin = [
+                            f32::from(shape),
+                            spin_angle(clock, p.phase),
+                            spin_thickness(shape),
+                            0.0,
+                        ];
                     }
                     edge = edge_colour(self.look.neon, icon);
                 }
                 if p.lit {
                     spin[3] = 1.0;
-                    light = self.pickup_light.get(&(slot as u32)).copied().unwrap_or([BASE_AMBIENT as f32; 3]);
+                    light = self
+                        .pickup_light
+                        .get(&(slot as u32))
+                        .copied()
+                        .unwrap_or([BASE_AMBIENT as f32; 3]);
                 }
             }
             let Some(tex) = tex else {
@@ -443,7 +481,7 @@ impl Sprites {
                     pos: pos.map(|v| v as f32),
                     size: table.sprite_size(slot),
                     fixed_yaw: table.sprite_fixed_yaw(slot),
-                    alpha: table.render_alpha(slot),
+                    alpha: table.render_alpha(slot) + table.sprite_wound(slot),
                     tex,
                     spin,
                     edge,
@@ -512,7 +550,11 @@ impl Sprites {
             if self.pickups.len() <= slot {
                 self.pickups.resize(slot + 1, None);
             }
-            self.pickups[slot] = Some(PickupRow { icon, lit, phase: spin_phase(&id) });
+            self.pickups[slot] = Some(PickupRow {
+                icon,
+                lit,
+                phase: spin_phase(&id),
+            });
             self.spinning |= icon.is_some();
         }
     }
@@ -522,7 +564,12 @@ impl Sprites {
     /// changed; a line of sight (to a light that casts shadows, in Play)
     /// is traced only for a pair not traced at these positions before.
     fn light_pickups(&mut self, table: &EntityTable, f: &PickupFrame<'_>, play: bool) {
-        let key = (table.version(), f.lights_key, play && f.sight.is_some(), self.look);
+        let key = (
+            table.version(),
+            f.lights_key,
+            play && f.sight.is_some(),
+            self.look,
+        );
         if self.light_key == Some(key) {
             return;
         }
@@ -563,7 +610,8 @@ impl Sprites {
                     light[k] += w * l.rgb[k];
                 }
             }
-            self.pickup_light.insert(slot as u32, light.map(|v| v as f32));
+            self.pickup_light
+                .insert(slot as u32, light.map(|v| v as f32));
         }
     }
 
@@ -571,7 +619,11 @@ impl Sprites {
     /// carry, from the session (`_publish_projectile_render_snapshot`,
     /// `mark_positions`); `None` (editing) clears them. Each list is made
     /// again only when the simulation changed it.
-    pub fn update_play(&mut self, session: Option<&fio_sim::session::PlaySession>, mut load: impl FnMut(&str) -> Option<u32>) {
+    pub fn update_play(
+        &mut self,
+        session: Option<&fio_sim::session::PlaySession>,
+        mut load: impl FnMut(&str) -> Option<u32>,
+    ) {
         let Some(s) = session else {
             if !self.play.is_empty() || self.rockets != 0 {
                 self.play.clear();
@@ -597,7 +649,10 @@ impl Sprites {
                 .arms
                 .marks
                 .iter()
-                .flat_map(|m| CUBE.iter().map(move |c| [m.pos.x + c[0], m.pos.y + c[1], m.pos.z + c[2]]))
+                .flat_map(|m| {
+                    CUBE.iter()
+                        .map(move |c| [m.pos.x + c[0], m.pos.y + c[1], m.pos.z + c[2]])
+                })
                 .collect();
             self.marks_version += 1;
         }
@@ -621,17 +676,33 @@ impl Sprites {
                 Some(a) => {
                     if store.distance[i] >= ROCKET_HIDDEN_NEAR {
                         if let Some(t) = rocket_tex {
-                            play.push(SpriteInstance::billboard(store.pos[i], ROCKET_SPRITE_SIZE, t));
+                            play.push(SpriteInstance::billboard(
+                                store.pos[i],
+                                ROCKET_SPRITE_SIZE,
+                                t,
+                            ));
                         }
                     }
                     if let Some((colour, intensity, radius)) = a.light {
                         let c = colour.map(|v| (v as f64 / 255.0).clamp(0.0, 1.0) as f32);
                         let p = store.pos[i];
                         lights.push([
-                            p[0], p[1], p[2], intensity as f32,
-                            c[0], c[1], c[2], radius as f32,
-                            p[0], p[1], p[2], 0.0,
-                            0.0, 0.0, 0.0, 0.0,
+                            p[0],
+                            p[1],
+                            p[2],
+                            intensity as f32,
+                            c[0],
+                            c[1],
+                            c[2],
+                            radius as f32,
+                            p[0],
+                            p[1],
+                            p[2],
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
                         ]);
                     }
                 }
@@ -641,17 +712,26 @@ impl Sprites {
         let rockets = play.len();
         // The others: the default sprite's first, then each monster's own
         // Projectile Sprite in the order the monsters set them.
-        let default_tex = tex("assets/sprites/projectile.png").or_else(|| tex("assets/sprites/monster.png"));
+        let default_tex =
+            tex("assets/sprites/projectile.png").or_else(|| tex("assets/sprites/monster.png"));
         let sprites = &s.monsters.combat.projectile_sprites;
         let own = |i: usize| sprites.iter().position(|(o, _)| *o == store.owner_id[i]);
         if let Some(t) = default_tex {
             for &i in plain.iter().filter(|&&i| own(i).is_none()) {
-                play.push(SpriteInstance::billboard(store.pos[i], PROJECTILE_SPRITE_SIZE, t));
+                play.push(SpriteInstance::billboard(
+                    store.pos[i],
+                    PROJECTILE_SPRITE_SIZE,
+                    t,
+                ));
             }
         }
         let mut batches: Vec<(&str, Vec<usize>)> = Vec::new();
         for (k, (_, sprite)) in sprites.iter().enumerate() {
-            let rows: Vec<usize> = plain.iter().copied().filter(|&i| own(i) == Some(k)).collect();
+            let rows: Vec<usize> = plain
+                .iter()
+                .copied()
+                .filter(|&i| own(i) == Some(k))
+                .collect();
             if rows.is_empty() {
                 continue;
             }
@@ -663,12 +743,20 @@ impl Sprites {
         for (sprite, mut rows) in batches {
             rows.sort_unstable();
             let path = sprite.replace('\\', "/");
-            let path = if path.starts_with("assets/") { path } else { format!("assets/{path}") };
+            let path = if path.starts_with("assets/") {
+                path
+            } else {
+                format!("assets/{path}")
+            };
             let Some(t) = tex(&path).or(default_tex) else {
                 continue;
             };
             for i in rows {
-                play.push(SpriteInstance::billboard(store.pos[i], PROJECTILE_SPRITE_SIZE, t));
+                play.push(SpriteInstance::billboard(
+                    store.pos[i],
+                    PROJECTILE_SPRITE_SIZE,
+                    t,
+                ));
             }
         }
         if play != self.play || rockets != self.rockets {
@@ -710,12 +798,42 @@ pub const PROJECTILE_SPRITE_SIZE: [f32; 2] = [40.0, 40.0];
 /// `CUBE_POSITIONS * 2`: a 2-unit cube's 36 corners about its centre.
 const CUBE: [[f32; 3]; 36] = {
     const P: [[f32; 3]; 36] = [
-        [-1., -1., -1.], [1., -1., -1.], [1., 1., -1.], [1., 1., -1.], [-1., 1., -1.], [-1., -1., -1.],
-        [-1., -1., 1.], [1., 1., 1.], [1., -1., 1.], [1., 1., 1.], [-1., -1., 1.], [-1., 1., 1.],
-        [-1., 1., 1.], [-1., -1., -1.], [-1., 1., -1.], [-1., -1., -1.], [-1., 1., 1.], [-1., -1., 1.],
-        [1., 1., 1.], [1., 1., -1.], [1., -1., -1.], [1., -1., -1.], [1., -1., 1.], [1., 1., 1.],
-        [-1., -1., -1.], [1., -1., 1.], [1., -1., -1.], [1., -1., 1.], [-1., -1., -1.], [-1., -1., 1.],
-        [-1., 1., -1.], [1., 1., -1.], [1., 1., 1.], [1., 1., 1.], [-1., 1., 1.], [-1., 1., -1.],
+        [-1., -1., -1.],
+        [1., -1., -1.],
+        [1., 1., -1.],
+        [1., 1., -1.],
+        [-1., 1., -1.],
+        [-1., -1., -1.],
+        [-1., -1., 1.],
+        [1., 1., 1.],
+        [1., -1., 1.],
+        [1., 1., 1.],
+        [-1., -1., 1.],
+        [-1., 1., 1.],
+        [-1., 1., 1.],
+        [-1., -1., -1.],
+        [-1., 1., -1.],
+        [-1., -1., -1.],
+        [-1., 1., 1.],
+        [-1., -1., 1.],
+        [1., 1., 1.],
+        [1., 1., -1.],
+        [1., -1., -1.],
+        [1., -1., -1.],
+        [1., -1., 1.],
+        [1., 1., 1.],
+        [-1., -1., -1.],
+        [1., -1., 1.],
+        [1., -1., -1.],
+        [1., -1., 1.],
+        [-1., -1., -1.],
+        [-1., -1., 1.],
+        [-1., 1., -1.],
+        [1., 1., -1.],
+        [1., 1., 1.],
+        [1., 1., 1.],
+        [-1., 1., 1.],
+        [-1., 1., -1.],
     ];
     P
 };
@@ -728,29 +846,57 @@ mod tests {
     /// light_at) on the same inputs.
     #[test]
     fn pickup_look_as_python() {
-        assert_eq!(spin_phase("a1b2c3d4-0000-4000-8000-000000000001"), 1.6126842f32);
+        assert_eq!(
+            spin_phase("a1b2c3d4-0000-4000-8000-000000000001"),
+            1.6126842f32
+        );
         assert_eq!(spin_phase(""), 0.0);
         assert_eq!(spin_phase("abc"), 5.895722389221191f32);
         assert_eq!(spin_angle(12.345, spin_phase("abc")), 6.7989301681518555f32);
-        assert_eq!(edge_colour(false, 0), [0.7685999870300293, 0.5960999727249146, 0.41179999709129333]);
-        assert_eq!(edge_colour(true, 4), [1.0, 0.2824000120162964, 0.5881999731063843]);
-        assert_eq!(edge_colour(false, 1), [0.050999999046325684, 0.38429999351501465, 0.49799999594688416]);
+        assert_eq!(
+            edge_colour(false, 0),
+            [0.7685999870300293, 0.5960999727249146, 0.41179999709129333]
+        );
+        assert_eq!(
+            edge_colour(true, 4),
+            [1.0, 0.2824000120162964, 0.5881999731063843]
+        );
+        assert_eq!(
+            edge_colour(false, 1),
+            [
+                0.050999999046325684,
+                0.38429999351501465,
+                0.49799999594688416
+            ]
+        );
         // light_at([[0,0,0]], [[100,0,0]], [[1,.5,.25]], [400]).
         let w = falloff(100.0, 400.0);
         let light = [1.0, 0.5, 0.25].map(|c| BASE_AMBIENT + w * c);
         assert_eq!(light, [0.6625, 0.38125, 0.240625]);
-        assert_eq!(PickupLook::from_ini("[Appearance]\npickup_style = Flat\npickup_rotates = False\n"), PickupLook { neon: false, rotates: false });
+        assert_eq!(
+            PickupLook::from_ini("[Appearance]\npickup_style = Flat\npickup_rotates = False\n"),
+            PickupLook {
+                neon: false,
+                rotates: false
+            }
+        );
         assert_eq!(PickupLook::from_ini(""), PickupLook::default());
     }
 
     #[test]
     fn paths_as_load_texture() {
-        assert_eq!(sprite_path("light.png", "sprites").unwrap(), "assets/sprites/light.png");
+        assert_eq!(
+            sprite_path("light.png", "sprites").unwrap(),
+            "assets/sprites/light.png"
+        );
         assert_eq!(
             sprite_path("idle_3.png", "sprites/monsters/human").unwrap(),
             "assets/sprites/monsters/human/idle_3.png"
         );
-        assert_eq!(sprite_path("flag.png", "plugins/deathmatch/sprites").unwrap(), "plugins/deathmatch/sprites/flag.png");
+        assert_eq!(
+            sprite_path("flag.png", "plugins/deathmatch/sprites").unwrap(),
+            "plugins/deathmatch/sprites/flag.png"
+        );
         assert!(sprite_path("", "sprites").is_none());
     }
 
@@ -769,7 +915,10 @@ mod tests {
     }
 
     fn table(things: &str, play: bool) -> EntityTable {
-        let doc = fio_json::parse(&format!(r#"{{"version":5,"brushes":[],"things":[{things}]}}"#)).unwrap();
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":[],"things":[{things}]}}"#
+        ))
+        .unwrap();
         let world = fio_world::World::from_level(&doc).unwrap();
         let mut t = EntityTable::default();
         let _ = play;
@@ -793,7 +942,10 @@ mod tests {
         }));
         let z: Vec<f32> = s.instances.iter().map(|i| i.pos[2]).collect();
         assert_eq!(z, [100.0, 50.0, 10.0], "far first");
-        assert!(loads.iter().all(|p| p.starts_with("assets/sprites/")), "{loads:?}");
+        assert!(
+            loads.iter().all(|p| p.starts_with("assets/sprites/")),
+            "{loads:?}"
+        );
         let n = loads.len();
         // Nothing changed: nothing is redone (no loads, no rebuild).
         assert!(!s.update(&t, false, [0.0, 0.0, 0.0], |_| panic!("no load")));
@@ -815,24 +967,43 @@ mod tests {
         let mut sprites = Sprites::default();
         assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, Some(2), |_| Some(1)));
         let picked = sprites.instances.iter().find(|i| i.pos[2] == 50.0).unwrap();
-        let other = sprites.instances.iter().find(|i| i.pos[2] == 100.0).unwrap();
+        let other = sprites
+            .instances
+            .iter()
+            .find(|i| i.pos[2] == 100.0)
+            .unwrap();
         assert_eq!(picked.pick, [1.0, 0.55, 0.1, 0.65]);
         assert_eq!(other.pick, [0.0; 4]);
 
         // Changing the pick invalidates the cached instance list.
-        assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, Some(1), |_| panic!("textures are cached")));
-        let picked = sprites.instances.iter().find(|i| i.pos[2] == 100.0).unwrap();
+        assert!(
+            sprites.update_with_pick(&t, false, [0.0; 3], None, Some(1), |_| panic!(
+                "textures are cached"
+            ))
+        );
+        let picked = sprites
+            .instances
+            .iter()
+            .find(|i| i.pos[2] == 100.0)
+            .unwrap();
         let other = sprites.instances.iter().find(|i| i.pos[2] == 50.0).unwrap();
         assert_eq!(picked.pick, [1.0, 0.55, 0.1, 0.65]);
         assert_eq!(other.pick, [0.0; 4]);
 
-        assert!(sprites.update_with_pick(&t, false, [0.0; 3], None, None, |_| panic!("textures are cached")));
+        assert!(
+            sprites.update_with_pick(&t, false, [0.0; 3], None, None, |_| panic!(
+                "textures are cached"
+            ))
+        );
         assert!(sprites.instances.iter().all(|i| i.pick == [0.0; 4]));
     }
 
     #[test]
     fn a_sprite_that_does_not_load_is_not_drawn() {
-        let t = table(r#"{"type":"light","pos":[0,0,10],"properties":{"name":"A","id":"a"}}"#, false);
+        let t = table(
+            r#"{"type":"light","pos":[0,0,10],"properties":{"name":"A","id":"a"}}"#,
+            false,
+        );
         let mut s = Sprites::default();
         s.update(&t, false, [0.0; 3], |_| None);
         assert!(s.instances.is_empty());

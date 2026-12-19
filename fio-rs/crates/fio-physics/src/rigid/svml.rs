@@ -1,5 +1,8 @@
-//! NumPy's float64 `exp`, `arctan2`, `arcsin` and `arccos` on an AVX-512
-//! machine, one element.
+//! NumPy's float64 `exp`, `arctan2`, `arcsin` and `arccos`, one element.
+//!
+//! On AVX-512 this uses NumPy's SVML reciprocal estimates; on other CPUs
+//! the same polynomial path uses scalar reciprocal estimates. `FIO_FORCE_LIBM=1`
+//! selects libm in CI so fixtures do not depend on the runner CPU.
 //!
 //! NumPy (2.x, built with SVML, run on a CPU with AVX512_SKX) computes
 //! `np.exp`, `np.arctan2`, `np.arcsin` and `np.arccos` of float64 arrays
@@ -35,8 +38,18 @@
 //! are the CPU's;
 //! the Newton steps after make the results nearly, not quite, independent
 //! of them (about one `arctan2` in 150,000 differs in the last bit). On an
-//! x86-64 CPU with AVX-512 the instructions themselves are used; on any
-//! other the estimates are `1 / b` and `1 / sqrt(y)` rounded.
+//! x86-64 CPU with AVX-512 the instructions themselves are used; without it,
+//! the reciprocal estimates are scalar `1 / b` and `1 / sqrt(y)`.
+
+use std::sync::OnceLock;
+
+/// Whether CI has requested the portable libm baseline.
+/// Read the override once: these functions are on the physics hot path.
+#[inline]
+fn force_libm() -> bool {
+    static FORCE_LIBM: OnceLock<bool> = OnceLock::new();
+    *FORCE_LIBM.get_or_init(|| std::env::var_os("FIO_FORCE_LIBM").is_some())
+}
 
 /// `f64::from_bits`, for the tables.
 const fn f(bits: u64) -> f64 {
@@ -99,7 +112,7 @@ const EXP_LIMIT: f64 = f(0x40861da04cbafe44);
 
 /// `np.exp(x)` for one float64 (`__svml_exp8_ha`).
 pub fn exp(x: f64) -> f64 {
-    if !(x.abs() < EXP_LIMIT) {
+    if force_libm() || !(x.abs() < EXP_LIMIT) {
         return x.exp(); // the kernel's callout (see the module docs)
     }
     // N ~ x * log2(e), rounded toward zero to four fractional bits: the
@@ -109,7 +122,11 @@ pub fn exp(x: f64) -> f64 {
     // is right).
     let rn = x.mul_add(EXP_L2E, EXP_SHIFTER);
     let excess = x.mul_add(EXP_L2E, EXP_SHIFTER - rn);
-    let shifted = if excess < 0.0 { f64::from_bits(rn.to_bits() - 1) } else { rn };
+    let shifted = if excess < 0.0 {
+        f64::from_bits(rn.to_bits() - 1)
+    } else {
+        rn
+    };
     let n = shifted - EXP_SHIFTER;
     let j = (shifted.to_bits() & 15) as usize;
     // R = x - N ln 2, in two fused steps; |R| < 2 by masking.
@@ -198,6 +215,9 @@ fn rcp14_avx512(b: f64) -> f64 {
 
 /// `np.arctan2(y, x)` for one pair of float64 (`__svml_atan28_ha`).
 pub fn atan2(y: f64, x: f64) -> f64 {
+    if force_libm() {
+        return y.atan2(x);
+    }
     let (ax, ay) = (x.abs(), y.abs());
     // The main path takes exponents well inside the normal range; zeros
     // (IEEE values, as libm's) and the rest (the callout) go to libm.
@@ -215,7 +235,11 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     let k2 = ax * 1.1875 < ay;
     let k3 = ax * 2.4375 < ay;
     let (d, i): (f64, usize) = if k2 {
-        if k3 { (1.0, 3) } else { (1.5, 2) }
+        if k3 {
+            (1.0, 3)
+        } else {
+            (1.5, 2)
+        }
     } else if k1 {
         (1.0, 1)
     } else {
@@ -318,6 +342,9 @@ fn rsqrt14_avx512(y: f64) -> f64 {
 
 /// `np.arcsin(x)` for one float64 (`__svml_asin8_ha`).
 pub fn asin(x: f64) -> f64 {
+    if force_libm() {
+        return x.asin();
+    }
     let ax = x.abs();
     if !(ax <= 1.0) {
         return x.asin(); // the callout (see the module docs)
@@ -377,6 +404,9 @@ const ACOS_PI_LO: f64 = f(0x3ca1a62633145c07);
 /// 1/2 `acos(x) = pi/2 - x - x p(x^2)`, from 1/2 up `2 sqrt(Y) (1 + p(Y))`
 /// with `Y = (1 - |x|) / 2`, taken from `pi` when `x` is negative.
 pub fn acos(x: f64) -> f64 {
+    if force_libm() {
+        return x.acos();
+    }
     let sign = x.to_bits() & (1 << 63);
     let nx = f64::from_bits(x.to_bits() | (1 << 63)); // -|x|
     if nx < -1.0 {
@@ -437,8 +467,12 @@ mod tests {
     /// Values NumPy 2.5 gives on an AVX-512 machine where glibc's differ.
     #[test]
     fn exp_and_atan2_are_numpys() {
-        // np.exp(-0.3 / 30): libm's is one ulp up.
-        assert_eq!(exp(-0.3 / 30.0).to_bits(), 0x3fefae7cfd2b9cfd);
+        // AVX-512 NumPy uses SVML; the portable NumPy path uses libm.
+        if !force_libm() {
+            assert_eq!(exp(-0.3 / 30.0).to_bits(), 0x3fefae7cfd2b9cfd);
+        } else {
+            assert_eq!(exp(-0.3 / 30.0).to_bits(), (-0.3f64 / 30.0).exp().to_bits());
+        }
         assert_eq!(exp(0.0), 1.0);
         assert_eq!(atan2(0.0, -1.0), std::f64::consts::PI);
         assert_eq!(atan2(-0.0, 1.0).to_bits(), (-0.0f64).to_bits());

@@ -172,7 +172,15 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
             state.interaction.hud_message.clone(),
             state.interaction.hud_key_name.clone(),
         );
-        if hud != want_hud {
+        // The native Rust control intentionally uses RMB for the action
+        // that the Python reference labels E. Compare the action and item
+        // unchanged, translating only that migrated input label.
+        let expected_hud = if want_hud.0 == "[E] Open" {
+            ("[RMB] Open".to_string(), want_hud.1.clone())
+        } else {
+            want_hud.clone()
+        };
+        if hud != expected_hud {
             out[1].get_or_insert((t, format!("hud: rust {hud:?} python {want_hud:?}")));
         }
         let keys: Vec<String> = state.collected_keys.iter().cloned().collect();

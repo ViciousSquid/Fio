@@ -213,7 +213,8 @@ impl Frame {
         let [f, s, u] = self.basis.map(|v| v.map(f64::from));
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let v = [dot(s, sun.dir), dot(u, sun.dir), -dot(f, sun.dir)];
-        crate::hd_bloom::sun_on_screen(v, self.proj[0] as f64, self.proj[1] as f64).filter(|s| s.1 > 0.0)
+        crate::hd_bloom::sun_on_screen(v, self.proj[0] as f64, self.proj[1] as f64)
+            .filter(|s| s.1 > 0.0)
     }
 
     fn uniforms(&self) -> [f32; PU_FLOATS] {
@@ -240,7 +241,11 @@ impl Frame {
             turn,
             [hw as f32, hh as f32, fx.ao_taps as f32, 0.0],
             [
-                if fx.ambient_occlusion > 0.0 { fx.ambient_occlusion as f32 } else { 0.0 },
+                if fx.ambient_occlusion > 0.0 {
+                    fx.ambient_occlusion as f32
+                } else {
+                    0.0
+                },
                 if fx.reflections { 1.0 } else { 0.0 },
                 (512f64.log2() - 2.0) as f32,
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
@@ -251,11 +256,20 @@ impl Frame {
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
             [
                 self.exposure as f32,
-                if fx.bloom > 0.0 { (fx.bloom * fio_app::hd::BLOOM_GAIN) as f32 } else { 0.0 },
+                if fx.bloom > 0.0 {
+                    (fx.bloom * fio_app::hd::BLOOM_GAIN) as f32
+                } else {
+                    0.0
+                },
                 l.saturation,
                 l.contrast,
             ],
-            [l.vignette, l.grain, if sun.is_some() { 1.0 } else { 0.0 }, (self.time % 64.0) as f32],
+            [
+                l.vignette,
+                l.grain,
+                if sun.is_some() { 1.0 } else { 0.0 },
+                (self.time % 64.0) as f32,
+            ],
             [l.tint[0], l.tint[1], l.tint[2], 0.0],
             [sun_rgb[0], sun_rgb[1], sun_rgb[2], 0.0],
             [
@@ -264,7 +278,12 @@ impl Frame {
                 (fx.sun_shafts * strength) as f32,
                 (w as f64 / h as f64) as f32,
             ],
-            [1.0 / w as f32, 1.0 / h as f32, 1.0, if fx.fxaa { 0.0 } else { 1.0 }],
+            [
+                1.0 / w as f32,
+                1.0 / h as f32,
+                1.0,
+                if fx.fxaa { 0.0 } else { 1.0 },
+            ],
         ];
         let mut out = [0.0; PU_FLOATS];
         for (k, row) in v.iter().enumerate() {
@@ -311,7 +330,11 @@ fn texture(
 ) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("hd post"),
-        size: wgpu::Extent3d { width: size[0].max(1), height: size[1].max(1), depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: size[0].max(1),
+            height: size[1].max(1),
+            depth_or_array_layers: 1,
+        },
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -326,7 +349,11 @@ fn texture(
 }
 
 fn level_view(t: &wgpu::Texture, level: u32) -> wgpu::TextureView {
-    t.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() })
+    t.create_view(&wgpu::TextureViewDescriptor {
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        ..Default::default()
+    })
 }
 
 impl Post {
@@ -385,7 +412,14 @@ impl Post {
                 smp(8),
             ],
         });
-        let source = [POST_COMMON, crate::hd_ao::AO_WGSL, crate::hd_ssr::SSR_WGSL, crate::hd_bloom::BLOOM_WGSL, FINISH_WGSL].concat();
+        let source = [
+            POST_COMMON,
+            crate::hd_ao::AO_WGSL,
+            crate::hd_ssr::SSR_WGSL,
+            crate::hd_bloom::BLOOM_WGSL,
+            FINISH_WGSL,
+        ]
+        .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("hd post"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -409,7 +443,11 @@ impl Post {
                     module: &module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -452,7 +490,11 @@ impl Post {
             })
         };
         // Python's noise texture, byte for byte (`_env_noise`).
-        let size = wgpu::Extent3d { width: 256, height: 256, depth_or_array_layers: 1 };
+        let size = wgpu::Extent3d {
+            width: 256,
+            height: 256,
+            depth_or_array_layers: 1,
+        };
         let noise_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("noise"),
             size,
@@ -466,7 +508,11 @@ impl Post {
         queue.write_texture(
             noise_tex.as_image_copy(),
             &fio_app::hd_noise::noise_bytes(),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256 * 4), rows_per_image: Some(256) },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256 * 4),
+                rows_per_image: Some(256),
+            },
             size,
         );
         Post {
@@ -487,28 +533,65 @@ impl Post {
         }
     }
 
-    fn bind(&self, device: &wgpu::Device, t: [Option<&wgpu::TextureView>; 5], depth: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        t: [Option<&wgpu::TextureView>; 5],
+        depth: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         let tv = |k: usize| wgpu::BindingResource::TextureView(t[k].unwrap_or(&self.dummy));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hd post"),
             layout: &self.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: tv(0) },
-                wgpu::BindGroupEntry { binding: 2, resource: tv(1) },
-                wgpu::BindGroupEntry { binding: 3, resource: tv(2) },
-                wgpu::BindGroupEntry { binding: 4, resource: tv(3) },
-                wgpu::BindGroupEntry { binding: 5, resource: tv(4) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(depth) },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.lin) },
-                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.rep) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: tv(0),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: tv(1),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: tv(2),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: tv(3),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: tv(4),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&self.lin),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::Sampler(&self.rep),
+                },
             ],
         })
     }
 
     /// The HD frame's targets for a view of `size`, reading `depth` (the
     /// view's depth buffer, which must allow texture binding).
-    pub fn target(&self, device: &wgpu::Device, size: [u32; 2], depth: &wgpu::TextureView) -> HdTarget {
+    pub fn target(
+        &self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+        depth: &wgpu::TextureView,
+    ) -> HdTarget {
         let [w, h] = size;
         let half = [(w / 2).max(1), (h / 2).max(1)];
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
@@ -529,22 +612,63 @@ impl Post {
             .collect();
         let b = |t: [Option<&wgpu::TextureView>; 5]| self.bind(device, t, depth);
         let mips = (0..chain.len())
-            .map(|k| if k == 0 { b([Some(&hdr), None, None, None, None]) } else { b([Some(&chain[k - 1]), None, None, None, None]) })
+            .map(|k| {
+                if k == 0 {
+                    b([Some(&hdr), None, None, None, None])
+                } else {
+                    b([Some(&chain[k - 1]), None, None, None, None])
+                }
+            })
             .collect();
         let bg = Groups {
             plain: b([None; 5]),
             ao_blur: b([Some(&ao), None, None, None, None]),
             mips,
-            resolve: b([Some(&hdr), Some(&data), Some(&ao_blur), Some(&self.env), Some(&chain_all)]),
-            bloom0: [b([Some(&hdr), None, None, None, None]), b([Some(&resolved), None, None, None, None])],
-            bloom: bloom.iter().map(|v| b([Some(v), None, None, None, None])).collect(),
+            resolve: b([
+                Some(&hdr),
+                Some(&data),
+                Some(&ao_blur),
+                Some(&self.env),
+                Some(&chain_all),
+            ]),
+            bloom0: [
+                b([Some(&hdr), None, None, None, None]),
+                b([Some(&resolved), None, None, None, None]),
+            ],
+            bloom: bloom
+                .iter()
+                .map(|v| b([Some(v), None, None, None, None]))
+                .collect(),
             compose: [
-                b([Some(&hdr), Some(&bloom[0]), Some(&shafts), Some(&self.noise), None]),
-                b([Some(&resolved), Some(&bloom[0]), Some(&shafts), Some(&self.noise), None]),
+                b([
+                    Some(&hdr),
+                    Some(&bloom[0]),
+                    Some(&shafts),
+                    Some(&self.noise),
+                    None,
+                ]),
+                b([
+                    Some(&resolved),
+                    Some(&bloom[0]),
+                    Some(&shafts),
+                    Some(&self.noise),
+                    None,
+                ]),
             ],
             fxaa: b([Some(&ldr), None, None, None, None]),
         };
-        HdTarget { hdr, resolved, data, ao, ao_blur, shafts, ldr, chain, bloom, bg }
+        HdTarget {
+            hdr,
+            resolved,
+            data,
+            ao,
+            ao_blur,
+            shafts,
+            ldr,
+            chain,
+            bloom,
+            bg,
+        }
     }
 
     /// The post passes' uniforms for a frame about to be drawn, and the
@@ -570,7 +694,13 @@ impl Post {
         if fx.reflections {
             // Blurrier levels of the frame, for rough reflections.
             for (k, level) in x.chain.iter().enumerate() {
-                draw(enc, "hd mips", level, if k == 0 { &p.mip0 } else { &p.mip }, &x.bg.mips[k]);
+                draw(
+                    enc,
+                    "hd mips",
+                    level,
+                    if k == 0 { &p.mip0 } else { &p.mip },
+                    &x.bg.mips[k],
+                );
             }
         }
         draw(enc, "hd resolve", &x.resolved, &p.resolve, &x.bg.resolve);
@@ -579,14 +709,25 @@ impl Post {
 
     /// `_postfx_end`: bloom, shafts, compose and FXAA into `out`. `resolved`
     /// as [`Post::resolve`] returned.
-    pub fn finish(&self, enc: &mut wgpu::CommandEncoder, x: &HdTarget, frame: &Frame, resolved: bool, out: &wgpu::TextureView) {
+    pub fn finish(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        x: &HdTarget,
+        frame: &Frame,
+        resolved: bool,
+        out: &wgpu::TextureView,
+    ) {
         let p = &self.pipes;
         let fx = &frame.fx;
         let which = resolved as usize;
         if fx.bloom > 0.0 {
             // Down the chain, then back up, each level added to the next.
             for (k, level) in x.bloom.iter().enumerate() {
-                let (pipe, bind) = if k == 0 { (&p.bloom_down0, &x.bg.bloom0[which]) } else { (&p.bloom_down, &x.bg.bloom[k - 1]) };
+                let (pipe, bind) = if k == 0 {
+                    (&p.bloom_down0, &x.bg.bloom0[which])
+                } else {
+                    (&p.bloom_down, &x.bg.bloom[k - 1])
+                };
                 draw(enc, "hd bloom down", level, pipe, bind);
             }
             for k in (1..x.bloom.len()).rev() {
@@ -601,7 +742,13 @@ impl Post {
             draw(enc, "hd shafts", &x.shafts, &p.shafts, &x.bg.plain);
         }
         if fx.fxaa {
-            draw(enc, "hd compose", &x.ldr, &p.compose_ldr, &x.bg.compose[which]);
+            draw(
+                enc,
+                "hd compose",
+                &x.ldr,
+                &p.compose_ldr,
+                &x.bg.compose[which],
+            );
             draw(enc, "hd fxaa", out, &p.fxaa, &x.bg.fxaa);
         } else {
             draw(enc, "hd compose", out, &p.compose_out, &x.bg.compose[which]);
@@ -634,7 +781,13 @@ fn full(
 }
 
 /// A full-screen triangle of `pipe` over the whole of `view`.
-fn draw(enc: &mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bind: &wgpu::BindGroup) {
+fn draw(
+    enc: &mut wgpu::CommandEncoder,
+    label: &str,
+    view: &wgpu::TextureView,
+    pipe: &wgpu::RenderPipeline,
+    bind: &wgpu::BindGroup,
+) {
     full(enc, label, view, Some(wgpu::Color::BLACK), |pass| {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, bind, &[]);
@@ -682,19 +835,39 @@ mod tests {
     const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
     fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::default();
+        // The depth texture is read with textureLoad. wgpu's OpenGL/GLSL
+        // translator cannot lower that operation on depth textures, so test
+        // the native primary backends (Vulkan, Metal or DX12) instead.
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        eprintln!(
+            "Post-processing test backend: {:?}",
+            adapter.get_info().backend
+        );
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
     /// One frame through every post pass: the HDR target cleared to
     /// `level` (linear), its depth half near and half sky. Returns the
     /// output's pixels (RGBA8, rows top down).
-    fn run(device: &wgpu::Device, queue: &wgpu::Queue, post: &mut Post, fx: Effects, level: f64) -> Vec<u8> {
+    fn run(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        post: &mut Post,
+        fx: Effects,
+        level: f64,
+    ) -> Vec<u8> {
         let (w, h) = (64u32, 48u32);
         let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -705,7 +878,11 @@ mod tests {
         let depth = depth_tex.create_view(&Default::default());
         let out_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -718,9 +895,18 @@ mod tests {
         let frame = Frame {
             fx,
             exposure: 1.0,
-            look: fio_app::hd::Look { vignette: 0.0, grain: 0.0, ..Default::default() },
+            look: fio_app::hd::Look {
+                vignette: 0.0,
+                grain: 0.0,
+                ..Default::default()
+            },
             basis: [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-            proj: [1.0, 1.333, 4096.0 / (0.1 - 4096.0), 0.1 * 4096.0 / (0.1 - 4096.0)],
+            proj: [
+                1.0,
+                1.333,
+                4096.0 / (0.1 - 4096.0),
+                0.1 * 4096.0 / (0.1 - 4096.0),
+            ],
             size: [w, h],
             time: 0.0,
             indoor: [0.01; 3],
@@ -737,7 +923,12 @@ mod tests {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color { r: level, g: level, b: level, a: 1.0 }),
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: level,
+                                g: level,
+                                b: level,
+                                a: 1.0,
+                            }),
                             store: wgpu::StoreOp::Store,
                         },
                     }),
@@ -745,12 +936,18 @@ mod tests {
                         view: &x.data,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                            store: wgpu::StoreOp::Store,
+                        },
                     }),
                 ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.5), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.5),
+                        store: wgpu::StoreOp::Store,
+                    }),
                     stencil_ops: None,
                 }),
                 ..Default::default()
@@ -769,13 +966,23 @@ mod tests {
             out_tex.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bpr),
+                    rows_per_image: Some(h),
+                },
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         queue.submit([enc.finish()]);
         buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
         let data = buf.slice(..).get_mapped_range().expect("mapped").to_vec();
         data
     }
@@ -794,7 +1001,13 @@ mod tests {
         let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
         let mut post = Post::new(&device, &queue, HDR, OUT, env);
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
-        let none = Effects { bloom: 0.0, ambient_occlusion: 0.0, reflections: false, fxaa: false, ..all };
+        let none = Effects {
+            bloom: 0.0,
+            ambient_occlusion: 0.0,
+            reflections: false,
+            fxaa: false,
+            ..all
+        };
         let a = run(&device, &queue, &mut post, all, 1.5);
         let b = run(&device, &queue, &mut post, none, 1.5);
         let c = run(&device, &queue, &mut post, all, 0.05);

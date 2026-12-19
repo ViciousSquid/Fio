@@ -30,7 +30,7 @@ jobs:
   test:
     name: Format, compile and test (Ubuntu)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +41,11 @@ jobs:
             assets
             plugins
             cutscenes
+            editor
+            engine
+            tests
+            tools
+            player
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -73,15 +78,50 @@ jobs:
             [ -z "$file" ] || rustfmt --edition 2021 --check --config skip_children=true "$file"
           done <<< "$files"
 
-      - name: Install the audio headers (cpal needs ALSA)
+      # Lavapipe supplies a primary wgpu backend for the headless postfx
+      # test; the OpenGL GLSL translator cannot textureLoad depth attachments.
+      - name: Install audio and software Vulkan headers/drivers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config mesa-vulkan-drivers xvfb \
+            libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Compile every crate, target and test target
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
 
+      # NumPy dispatches different floating-point kernels on different CPUs.
+      # Disable AVX2/FMA and AVX-512 dispatch so the fixture uses its portable
+      # baseline, matching FIO_FORCE_LIBM and avoiding runner-specific results.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install Python oracle dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Regenerate rigid-step parity fixtures for this runner
+        env:
+          PYTHONHASHSEED: "0"
+          QT_QPA_PLATFORM: offscreen
+          NPY_DISABLE_CPU_FEATURES: "X86_V3,X86_V4,AVX512_ICL,AVX512_SPR"
+        run: python fio-rs/diff/python/emit_rigid_step_fixtures.py
+
+      - name: Regenerate rigid-world parity fixtures for this runner
+        env:
+          PYTHONHASHSEED: "0"
+          QT_QPA_PLATFORM: offscreen
+        run: python fio-rs/diff/python/emit_rigid_world_fixtures.py
+
       - name: Run every workspace test
         working-directory: fio-rs
+        env:
+          FIO_FORCE_LIBM: "1"
         run: cargo test --workspace --all-targets

@@ -287,7 +287,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -808,7 +809,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -817,89 +819,6 @@
   },
   {
    "index": 8,
-   "output": {
-    "type": "prop_physics",
-    "pos": [
-     -108.0,
-     16.0,
-     98.0
-    ],
-    "properties": {
-     "collision_shape": "simple",
-     "render_mode": "model",
-     "sprite_path": "assets/sprites/pickup.png",
-     "sprite_size": [
-      32,
-      32
-     ],
-     "collision_size": [
-      0,
-      0,
-      0
-     ],
-     "physics_enabled": true,
-     "no_collision": false,
-     "gravity": true,
-     "friction": 0.3,
-     "linear_damping": 0.6,
-     "angular_damping": 0.8,
-     "carry_distance": 55,
-     "carry_offset": [
-      0,
-      -6,
-      0
-     ],
-     "drop_velocity": 0,
-     "drop_angular_velocity": [
-      0,
-      0,
-      0
-     ],
-     "disabled": false,
-     "hidden": false,
-     "carry_enabled": true,
-     "carry_reach": 110,
-     "collect_enabled": false,
-     "collect_type": "health",
-     "collect_value": 25,
-     "collect_activation": "walk_over",
-     "collect_collected": false,
-     "collect_respawns": false,
-     "collect_respawn_time": 20.0,
-     "collect_key_name": "blue_key",
-     "collect_item": "gun1",
-     "collect_custom_sprite": "",
-     "topples": false,
-     "rotate_enabled": false,
-     "rotate_mode": "continuous",
-     "rotate_axis": "auto",
-     "rotate_speed": 90.0,
-     "rotate_angle": 90.0,
-     "rotate_ease": 0.6,
-     "rotate_autostart": false,
-     "io_enabled": true,
-     "type": "prop_physics",
-     "name": "Rooms/ET_Desk_0_1_Chair",
-     "id": "40d74500-b249-500e-aeae-26201a9845aa",
-     "model_path": "assets/models/1970s/Task_Chair_70s.obj",
-     "rotation": [
-      0,
-      17.0,
-      0
-     ],
-     "scale": [
-      1,
-      1,
-      1
-     ],
-     "mass": 12.0,
-     "collect_lit": true
-    },
-    "io_connections": []
-   }
-  },
-  {
-   "index": 9,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -982,7 +901,7 @@
    }
   },
   {
-   "index": 10,
+   "index": 9,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -1065,7 +984,7 @@
    }
   },
   {
-   "index": 11,
+   "index": 10,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -1148,7 +1067,7 @@
    }
   },
   {
-   "index": 12,
+   "index": 11,
    "output": {
     "type": "prop",
     "pos": [
@@ -1198,7 +1117,7 @@
    }
   },
   {
-   "index": 13,
+   "index": 12,
    "output": {
     "type": "prop",
     "pos": [
@@ -1412,7 +1331,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -1420,7 +1340,7 @@
    }
   },
   {
-   "index": 14,
+   "index": 13,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -1503,7 +1423,7 @@
    }
   },
   {
-   "index": 15,
+   "index": 14,
    "output": {
     "type": "prop",
     "pos": [
@@ -1553,7 +1473,7 @@
    }
   },
   {
-   "index": 16,
+   "index": 15,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -1636,7 +1556,7 @@
    }
   },
   {
-   "index": 17,
+   "index": 16,
    "output": {
     "type": "prop",
     "pos": [
@@ -1686,7 +1606,7 @@
    }
   },
   {
-   "index": 18,
+   "index": 17,
    "output": {
     "type": "prop",
     "pos": [
@@ -1900,7 +1820,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -1908,7 +1829,7 @@
    }
   },
   {
-   "index": 19,
+   "index": 18,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -1991,7 +1912,7 @@
    }
   },
   {
-   "index": 20,
+   "index": 19,
    "output": {
     "type": "prop",
     "pos": [
@@ -2041,7 +1962,7 @@
    }
   },
   {
-   "index": 21,
+   "index": 20,
    "output": {
     "type": "prop",
     "pos": [
@@ -2091,7 +2012,7 @@
    }
   },
   {
-   "index": 22,
+   "index": 21,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -2174,7 +2095,7 @@
    }
   },
   {
-   "index": 23,
+   "index": 22,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -2257,7 +2178,7 @@
    }
   },
   {
-   "index": 24,
+   "index": 23,
    "output": {
     "type": "prop",
     "pos": [
@@ -2307,7 +2228,7 @@
    }
   },
   {
-   "index": 25,
+   "index": 24,
    "output": {
     "type": "prop",
     "pos": [
@@ -2521,7 +2442,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -2529,7 +2451,7 @@
    }
   },
   {
-   "index": 26,
+   "index": 25,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -2612,7 +2534,7 @@
    }
   },
   {
-   "index": 27,
+   "index": 26,
    "output": {
     "type": "prop",
     "pos": [
@@ -2662,7 +2584,7 @@
    }
   },
   {
-   "index": 28,
+   "index": 27,
    "output": {
     "type": "prop",
     "pos": [
@@ -2712,7 +2634,7 @@
    }
   },
   {
-   "index": 29,
+   "index": 28,
    "output": {
     "type": "prop",
     "pos": [
@@ -2762,7 +2684,7 @@
    }
   },
   {
-   "index": 30,
+   "index": 29,
    "output": {
     "type": "prop",
     "pos": [
@@ -2976,7 +2898,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -2984,7 +2907,7 @@
    }
   },
   {
-   "index": 31,
+   "index": 30,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -3067,7 +2990,7 @@
    }
   },
   {
-   "index": 32,
+   "index": 31,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -3150,7 +3073,7 @@
    }
   },
   {
-   "index": 33,
+   "index": 32,
    "output": {
     "type": "prop",
     "pos": [
@@ -3200,7 +3123,7 @@
    }
   },
   {
-   "index": 34,
+   "index": 33,
    "output": {
     "type": "prop",
     "pos": [
@@ -3250,7 +3173,7 @@
    }
   },
   {
-   "index": 35,
+   "index": 34,
    "output": {
     "type": "prop",
     "pos": [
@@ -3300,7 +3223,7 @@
    }
   },
   {
-   "index": 36,
+   "index": 35,
    "output": {
     "type": "prop",
     "pos": [
@@ -3514,7 +3437,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -3522,7 +3446,7 @@
    }
   },
   {
-   "index": 37,
+   "index": 36,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -3605,7 +3529,7 @@
    }
   },
   {
-   "index": 38,
+   "index": 37,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -3688,7 +3612,7 @@
    }
   },
   {
-   "index": 39,
+   "index": 38,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -3771,7 +3695,7 @@
    }
   },
   {
-   "index": 40,
+   "index": 39,
    "output": {
     "type": "prop",
     "pos": [
@@ -3821,7 +3745,7 @@
    }
   },
   {
-   "index": 41,
+   "index": 40,
    "output": {
     "type": "prop",
     "pos": [
@@ -4035,7 +3959,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -4043,7 +3968,7 @@
    }
   },
   {
-   "index": 42,
+   "index": 41,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4126,7 +4051,7 @@
    }
   },
   {
-   "index": 43,
+   "index": 42,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4209,7 +4134,7 @@
    }
   },
   {
-   "index": 44,
+   "index": 43,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4292,7 +4217,7 @@
    }
   },
   {
-   "index": 45,
+   "index": 44,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4375,7 +4300,7 @@
    }
   },
   {
-   "index": 46,
+   "index": 45,
    "output": {
     "type": "prop",
     "pos": [
@@ -4425,7 +4350,7 @@
    }
   },
   {
-   "index": 47,
+   "index": 46,
    "output": {
     "type": "prop",
     "pos": [
@@ -4647,7 +4572,7 @@
    }
   },
   {
-   "index": 48,
+   "index": 47,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4730,7 +4655,7 @@
    }
   },
   {
-   "index": 49,
+   "index": 48,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4813,7 +4738,7 @@
    }
   },
   {
-   "index": 50,
+   "index": 49,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -4896,7 +4821,7 @@
    }
   },
   {
-   "index": 51,
+   "index": 50,
    "output": {
     "type": "prop",
     "pos": [
@@ -4946,7 +4871,7 @@
    }
   },
   {
-   "index": 52,
+   "index": 51,
    "output": {
     "type": "prop",
     "pos": [
@@ -5160,7 +5085,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -5168,7 +5094,7 @@
    }
   },
   {
-   "index": 53,
+   "index": 52,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -5251,7 +5177,7 @@
    }
   },
   {
-   "index": 54,
+   "index": 53,
    "output": {
     "type": "prop",
     "pos": [
@@ -5301,7 +5227,7 @@
    }
   },
   {
-   "index": 55,
+   "index": 54,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -5384,7 +5310,7 @@
    }
   },
   {
-   "index": 56,
+   "index": 55,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -5467,7 +5393,7 @@
    }
   },
   {
-   "index": 57,
+   "index": 56,
    "output": {
     "type": "prop",
     "pos": [
@@ -5517,7 +5443,7 @@
    }
   },
   {
-   "index": 58,
+   "index": 57,
    "output": {
     "type": "prop",
     "pos": [
@@ -5731,7 +5657,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -5739,7 +5666,7 @@
    }
   },
   {
-   "index": 59,
+   "index": 58,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -5822,7 +5749,7 @@
    }
   },
   {
-   "index": 60,
+   "index": 59,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -5905,7 +5832,7 @@
    }
   },
   {
-   "index": 61,
+   "index": 60,
    "output": {
     "type": "prop",
     "pos": [
@@ -5955,7 +5882,7 @@
    }
   },
   {
-   "index": 62,
+   "index": 61,
    "output": {
     "type": "prop",
     "pos": [
@@ -6005,7 +5932,7 @@
    }
   },
   {
-   "index": 63,
+   "index": 62,
    "output": {
     "type": "prop",
     "pos": [
@@ -6227,7 +6154,7 @@
    }
   },
   {
-   "index": 64,
+   "index": 63,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -6310,7 +6237,7 @@
    }
   },
   {
-   "index": 65,
+   "index": 64,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -6393,7 +6320,7 @@
    }
   },
   {
-   "index": 66,
+   "index": 65,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -6476,7 +6403,7 @@
    }
   },
   {
-   "index": 67,
+   "index": 66,
    "output": {
     "type": "prop",
     "pos": [
@@ -6526,7 +6453,7 @@
    }
   },
   {
-   "index": 68,
+   "index": 67,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -6609,7 +6536,7 @@
    }
   },
   {
-   "index": 69,
+   "index": 68,
    "output": {
     "type": "prop",
     "pos": [
@@ -6659,7 +6586,7 @@
    }
   },
   {
-   "index": 70,
+   "index": 69,
    "output": {
     "type": "prop",
     "pos": [
@@ -6854,7 +6781,7 @@
    }
   },
   {
-   "index": 71,
+   "index": 70,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -6937,7 +6864,7 @@
    }
   },
   {
-   "index": 72,
+   "index": 71,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7020,7 +6947,7 @@
    }
   },
   {
-   "index": 73,
+   "index": 72,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7103,7 +7030,7 @@
    }
   },
   {
-   "index": 74,
+   "index": 73,
    "output": {
     "type": "prop",
     "pos": [
@@ -7153,7 +7080,7 @@
    }
   },
   {
-   "index": 75,
+   "index": 74,
    "output": {
     "type": "prop",
     "pos": [
@@ -7375,7 +7302,7 @@
    }
   },
   {
-   "index": 76,
+   "index": 75,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7458,7 +7385,7 @@
    }
   },
   {
-   "index": 77,
+   "index": 76,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7541,7 +7468,7 @@
    }
   },
   {
-   "index": 78,
+   "index": 77,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7624,7 +7551,7 @@
    }
   },
   {
-   "index": 79,
+   "index": 78,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -7707,7 +7634,7 @@
    }
   },
   {
-   "index": 80,
+   "index": 79,
    "output": {
     "type": "prop",
     "pos": [
@@ -7757,7 +7684,7 @@
    }
   },
   {
-   "index": 81,
+   "index": 80,
    "output": {
     "type": "prop",
     "pos": [
@@ -7952,7 +7879,7 @@
    }
   },
   {
-   "index": 82,
+   "index": 81,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -8035,7 +7962,7 @@
    }
   },
   {
-   "index": 83,
+   "index": 82,
    "output": {
     "type": "prop",
     "pos": [
@@ -8085,7 +8012,7 @@
    }
   },
   {
-   "index": 84,
+   "index": 83,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -8168,7 +8095,7 @@
    }
   },
   {
-   "index": 85,
+   "index": 84,
    "output": {
     "type": "prop",
     "pos": [
@@ -8218,7 +8145,7 @@
    }
   },
   {
-   "index": 86,
+   "index": 85,
    "output": {
     "type": "prop",
     "pos": [
@@ -8440,7 +8367,7 @@
    }
   },
   {
-   "index": 87,
+   "index": 86,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -8523,7 +8450,7 @@
    }
   },
   {
-   "index": 88,
+   "index": 87,
    "output": {
     "type": "prop",
     "pos": [
@@ -8573,7 +8500,7 @@
    }
   },
   {
-   "index": 89,
+   "index": 88,
    "output": {
     "type": "prop",
     "pos": [
@@ -8623,7 +8550,7 @@
    }
   },
   {
-   "index": 90,
+   "index": 89,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -8706,7 +8633,7 @@
    }
   },
   {
-   "index": 91,
+   "index": 90,
    "output": {
     "type": "prop",
     "pos": [
@@ -8756,7 +8683,7 @@
    }
   },
   {
-   "index": 92,
+   "index": 91,
    "output": {
     "type": "prop",
     "pos": [
@@ -8978,7 +8905,7 @@
    }
   },
   {
-   "index": 93,
+   "index": 92,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -9061,7 +8988,7 @@
    }
   },
   {
-   "index": 94,
+   "index": 93,
    "output": {
     "type": "prop",
     "pos": [
@@ -9111,7 +9038,7 @@
    }
   },
   {
-   "index": 95,
+   "index": 94,
    "output": {
     "type": "prop",
     "pos": [
@@ -9161,7 +9088,7 @@
    }
   },
   {
-   "index": 96,
+   "index": 95,
    "output": {
     "type": "prop",
     "pos": [
@@ -9211,7 +9138,7 @@
    }
   },
   {
-   "index": 97,
+   "index": 96,
    "output": {
     "type": "prop",
     "pos": [
@@ -9433,7 +9360,7 @@
    }
   },
   {
-   "index": 98,
+   "index": 97,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -9516,7 +9443,7 @@
    }
   },
   {
-   "index": 99,
+   "index": 98,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -9599,7 +9526,7 @@
    }
   },
   {
-   "index": 100,
+   "index": 99,
    "output": {
     "type": "prop",
     "pos": [
@@ -9649,7 +9576,7 @@
    }
   },
   {
-   "index": 101,
+   "index": 100,
    "output": {
     "type": "prop",
     "pos": [
@@ -9699,7 +9626,7 @@
    }
   },
   {
-   "index": 102,
+   "index": 101,
    "output": {
     "type": "prop",
     "pos": [
@@ -9749,7 +9676,7 @@
    }
   },
   {
-   "index": 103,
+   "index": 102,
    "output": {
     "type": "prop",
     "pos": [
@@ -9963,7 +9890,8 @@
          "inverse": false,
          "large": false
         }
-       ]
+       ],
+       "zoom": true
       }
      }
     },
@@ -9971,7 +9899,7 @@
    }
   },
   {
-   "index": 104,
+   "index": 103,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10054,7 +9982,7 @@
    }
   },
   {
-   "index": 105,
+   "index": 104,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10137,7 +10065,7 @@
    }
   },
   {
-   "index": 106,
+   "index": 105,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10220,7 +10148,7 @@
    }
   },
   {
-   "index": 107,
+   "index": 106,
    "output": {
     "type": "prop",
     "pos": [
@@ -10270,7 +10198,7 @@
    }
   },
   {
-   "index": 108,
+   "index": 107,
    "output": {
     "type": "prop",
     "pos": [
@@ -10492,7 +10420,7 @@
    }
   },
   {
-   "index": 109,
+   "index": 108,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10575,7 +10503,7 @@
    }
   },
   {
-   "index": 110,
+   "index": 109,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10658,7 +10586,7 @@
    }
   },
   {
-   "index": 111,
+   "index": 110,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10741,7 +10669,7 @@
    }
   },
   {
-   "index": 112,
+   "index": 111,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10824,7 +10752,7 @@
    }
   },
   {
-   "index": 113,
+   "index": 112,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -10907,7 +10835,7 @@
    }
   },
   {
-   "index": 114,
+   "index": 113,
    "output": {
     "type": "prop",
     "pos": [
@@ -10957,7 +10885,7 @@
    }
   },
   {
-   "index": 115,
+   "index": 114,
    "output": {
     "type": "prop",
     "pos": [
@@ -11179,7 +11107,7 @@
    }
   },
   {
-   "index": 116,
+   "index": 115,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -11262,7 +11190,7 @@
    }
   },
   {
-   "index": 117,
+   "index": 116,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -11345,7 +11273,7 @@
    }
   },
   {
-   "index": 118,
+   "index": 117,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -11428,7 +11356,7 @@
    }
   },
   {
-   "index": 119,
+   "index": 118,
    "output": {
     "type": "prop",
     "pos": [
@@ -11478,7 +11406,7 @@
    }
   },
   {
-   "index": 120,
+   "index": 119,
    "output": {
     "type": "prop",
     "pos": [
@@ -11700,90 +11628,7 @@
    }
   },
   {
-   "index": 121,
-   "output": {
-    "type": "prop_physics",
-    "pos": [
-     -108.0,
-     16.0,
-     648.0
-    ],
-    "properties": {
-     "collision_shape": "simple",
-     "render_mode": "model",
-     "sprite_path": "assets/sprites/pickup.png",
-     "sprite_size": [
-      32,
-      32
-     ],
-     "collision_size": [
-      0,
-      0,
-      0
-     ],
-     "physics_enabled": true,
-     "no_collision": false,
-     "gravity": true,
-     "friction": 0.3,
-     "linear_damping": 0.6,
-     "angular_damping": 0.8,
-     "carry_distance": 55,
-     "carry_offset": [
-      0,
-      -6,
-      0
-     ],
-     "drop_velocity": 0,
-     "drop_angular_velocity": [
-      0,
-      0,
-      0
-     ],
-     "disabled": false,
-     "hidden": false,
-     "carry_enabled": true,
-     "carry_reach": 110,
-     "collect_enabled": false,
-     "collect_type": "health",
-     "collect_value": 25,
-     "collect_activation": "walk_over",
-     "collect_collected": false,
-     "collect_respawns": false,
-     "collect_respawn_time": 20.0,
-     "collect_key_name": "blue_key",
-     "collect_item": "gun1",
-     "collect_custom_sprite": "",
-     "topples": false,
-     "rotate_enabled": false,
-     "rotate_mode": "continuous",
-     "rotate_axis": "auto",
-     "rotate_speed": 90.0,
-     "rotate_angle": 90.0,
-     "rotate_ease": 0.6,
-     "rotate_autostart": false,
-     "io_enabled": true,
-     "type": "prop_physics",
-     "name": "Rooms/ET_Desk_5_1_Chair",
-     "id": "1f088d6d-4293-5662-9c3c-9b77a82ba9d6",
-     "model_path": "assets/models/1970s/Task_Chair_70s.obj",
-     "rotation": [
-      0,
-      19.0,
-      0
-     ],
-     "scale": [
-      1,
-      1,
-      1
-     ],
-     "mass": 12.0,
-     "collect_lit": true
-    },
-    "io_connections": []
-   }
-  },
-  {
-   "index": 122,
+   "index": 120,
    "output": {
     "type": "prop",
     "pos": [
@@ -11833,7 +11678,7 @@
    }
   },
   {
-   "index": 123,
+   "index": 121,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -11916,7 +11761,7 @@
    }
   },
   {
-   "index": 124,
+   "index": 122,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -11999,7 +11844,7 @@
    }
   },
   {
-   "index": 125,
+   "index": 123,
    "output": {
     "type": "prop",
     "pos": [
@@ -12049,7 +11894,7 @@
    }
   },
   {
-   "index": 126,
+   "index": 124,
    "output": {
     "type": "prop",
     "pos": [
@@ -12271,7 +12116,7 @@
    }
   },
   {
-   "index": 127,
+   "index": 125,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -12354,7 +12199,7 @@
    }
   },
   {
-   "index": 128,
+   "index": 126,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -12437,7 +12282,7 @@
    }
   },
   {
-   "index": 129,
+   "index": 127,
    "output": {
     "type": "prop",
     "pos": [
@@ -12487,7 +12332,7 @@
    }
   },
   {
-   "index": 130,
+   "index": 128,
    "output": {
     "type": "prop",
     "pos": [
@@ -12537,7 +12382,7 @@
    }
   },
   {
-   "index": 131,
+   "index": 129,
    "output": {
     "type": "prop",
     "pos": [
@@ -12759,7 +12604,7 @@
    }
   },
   {
-   "index": 132,
+   "index": 130,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -12842,7 +12687,7 @@
    }
   },
   {
-   "index": 133,
+   "index": 131,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -12925,7 +12770,7 @@
    }
   },
   {
-   "index": 134,
+   "index": 132,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -13008,7 +12853,7 @@
    }
   },
   {
-   "index": 135,
+   "index": 133,
    "output": {
     "type": "prop",
     "pos": [
@@ -13058,7 +12903,7 @@
    }
   },
   {
-   "index": 136,
+   "index": 134,
    "output": {
     "type": "prop",
     "pos": [
@@ -13108,7 +12953,7 @@
    }
   },
   {
-   "index": 137,
+   "index": 135,
    "output": {
     "type": "prop",
     "pos": [
@@ -13330,7 +13175,7 @@
    }
   },
   {
-   "index": 138,
+   "index": 136,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -13413,7 +13258,7 @@
    }
   },
   {
-   "index": 139,
+   "index": 137,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -13496,7 +13341,7 @@
    }
   },
   {
-   "index": 140,
+   "index": 138,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -13579,7 +13424,7 @@
    }
   },
   {
-   "index": 141,
+   "index": 139,
    "output": {
     "type": "prop",
     "pos": [
@@ -13629,7 +13474,7 @@
    }
   },
   {
-   "index": 142,
+   "index": 140,
    "output": {
     "type": "prop",
     "pos": [
@@ -13851,7 +13696,7 @@
    }
   },
   {
-   "index": 143,
+   "index": 141,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -13934,7 +13779,7 @@
    }
   },
   {
-   "index": 144,
+   "index": 142,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14017,7 +13862,7 @@
    }
   },
   {
-   "index": 145,
+   "index": 143,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14100,7 +13945,7 @@
    }
   },
   {
-   "index": 146,
+   "index": 144,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14183,7 +14028,7 @@
    }
   },
   {
-   "index": 147,
+   "index": 145,
    "output": {
     "type": "prop",
     "pos": [
@@ -14233,7 +14078,7 @@
    }
   },
   {
-   "index": 148,
+   "index": 146,
    "output": {
     "type": "prop",
     "pos": [
@@ -14428,7 +14273,7 @@
    }
   },
   {
-   "index": 149,
+   "index": 147,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14511,7 +14356,7 @@
    }
   },
   {
-   "index": 150,
+   "index": 148,
    "output": {
     "type": "prop",
     "pos": [
@@ -14561,7 +14406,7 @@
    }
   },
   {
-   "index": 151,
+   "index": 149,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14644,7 +14489,7 @@
    }
   },
   {
-   "index": 152,
+   "index": 150,
    "output": {
     "type": "prop",
     "pos": [
@@ -14694,7 +14539,7 @@
    }
   },
   {
-   "index": 153,
+   "index": 151,
    "output": {
     "type": "prop",
     "pos": [
@@ -14916,7 +14761,7 @@
    }
   },
   {
-   "index": 154,
+   "index": 152,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -14999,7 +14844,7 @@
    }
   },
   {
-   "index": 155,
+   "index": 153,
    "output": {
     "type": "prop",
     "pos": [
@@ -15049,7 +14894,7 @@
    }
   },
   {
-   "index": 156,
+   "index": 154,
    "output": {
     "type": "prop",
     "pos": [
@@ -15099,7 +14944,7 @@
    }
   },
   {
-   "index": 157,
+   "index": 155,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -15182,7 +15027,7 @@
    }
   },
   {
-   "index": 158,
+   "index": 156,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -15265,7 +15110,7 @@
    }
   },
   {
-   "index": 159,
+   "index": 157,
    "output": {
     "type": "prop",
     "pos": [
@@ -15315,7 +15160,7 @@
    }
   },
   {
-   "index": 160,
+   "index": 158,
    "output": {
     "type": "prop",
     "pos": [
@@ -15537,7 +15382,7 @@
    }
   },
   {
-   "index": 161,
+   "index": 159,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -15620,7 +15465,7 @@
    }
   },
   {
-   "index": 162,
+   "index": 160,
    "output": {
     "type": "prop",
     "pos": [
@@ -15670,7 +15515,7 @@
    }
   },
   {
-   "index": 163,
+   "index": 161,
    "output": {
     "type": "prop",
     "pos": [
@@ -15720,7 +15565,7 @@
    }
   },
   {
-   "index": 164,
+   "index": 162,
    "output": {
     "type": "prop",
     "pos": [
@@ -15770,7 +15615,7 @@
    }
   },
   {
-   "index": 165,
+   "index": 163,
    "output": {
     "type": "prop",
     "pos": [
@@ -15992,7 +15837,7 @@
    }
   },
   {
-   "index": 166,
+   "index": 164,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -16075,7 +15920,7 @@
    }
   },
   {
-   "index": 167,
+   "index": 165,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -16158,7 +16003,7 @@
    }
   },
   {
-   "index": 168,
+   "index": 166,
    "output": {
     "type": "prop",
     "pos": [
@@ -16208,7 +16053,7 @@
    }
   },
   {
-   "index": 169,
+   "index": 167,
    "output": {
     "type": "prop",
     "pos": [
@@ -16258,7 +16103,7 @@
    }
   },
   {
-   "index": 170,
+   "index": 168,
    "output": {
     "type": "prop",
     "pos": [
@@ -16308,7 +16153,7 @@
    }
   },
   {
-   "index": 171,
+   "index": 169,
    "output": {
     "type": "prop",
     "pos": [
@@ -16530,7 +16375,7 @@
    }
   },
   {
-   "index": 172,
+   "index": 170,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -16613,7 +16458,7 @@
    }
   },
   {
-   "index": 173,
+   "index": 171,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -16696,7 +16541,7 @@
    }
   },
   {
-   "index": 174,
+   "index": 172,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -16779,7 +16624,7 @@
    }
   },
   {
-   "index": 175,
+   "index": 173,
    "output": {
     "type": "prop",
     "pos": [
@@ -16829,7 +16674,7 @@
    }
   },
   {
-   "index": 176,
+   "index": 174,
    "output": {
     "type": "prop",
     "pos": [
@@ -17051,7 +16896,7 @@
    }
   },
   {
-   "index": 177,
+   "index": 175,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17134,7 +16979,7 @@
    }
   },
   {
-   "index": 178,
+   "index": 176,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17217,7 +17062,7 @@
    }
   },
   {
-   "index": 179,
+   "index": 177,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17300,7 +17145,7 @@
    }
   },
   {
-   "index": 180,
+   "index": 178,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17383,7 +17228,7 @@
    }
   },
   {
-   "index": 181,
+   "index": 179,
    "output": {
     "type": "prop",
     "pos": [
@@ -17433,7 +17278,7 @@
    }
   },
   {
-   "index": 182,
+   "index": 180,
    "output": {
     "type": "prop",
     "pos": [
@@ -17628,7 +17473,7 @@
    }
   },
   {
-   "index": 183,
+   "index": 181,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17711,7 +17556,7 @@
    }
   },
   {
-   "index": 184,
+   "index": 182,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17794,7 +17639,7 @@
    }
   },
   {
-   "index": 185,
+   "index": 183,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -17877,7 +17722,7 @@
    }
   },
   {
-   "index": 186,
+   "index": 184,
    "output": {
     "type": "prop",
     "pos": [
@@ -17927,7 +17772,7 @@
    }
   },
   {
-   "index": 187,
+   "index": 185,
    "output": {
     "type": "prop",
     "pos": [
@@ -18149,7 +17994,7 @@
    }
   },
   {
-   "index": 188,
+   "index": 186,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -18232,7 +18077,7 @@
    }
   },
   {
-   "index": 189,
+   "index": 187,
    "output": {
     "type": "prop",
     "pos": [
@@ -18282,7 +18127,7 @@
    }
   },
   {
-   "index": 190,
+   "index": 188,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -18365,7 +18210,7 @@
    }
   },
   {
-   "index": 191,
+   "index": 189,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -18448,7 +18293,7 @@
    }
   },
   {
-   "index": 192,
+   "index": 190,
    "output": {
     "type": "prop",
     "pos": [
@@ -18498,7 +18343,7 @@
    }
   },
   {
-   "index": 193,
+   "index": 191,
    "output": {
     "type": "prop",
     "pos": [
@@ -18720,7 +18565,7 @@
    }
   },
   {
-   "index": 194,
+   "index": 192,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -18803,7 +18648,7 @@
    }
   },
   {
-   "index": 195,
+   "index": 193,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -18886,7 +18731,7 @@
    }
   },
   {
-   "index": 196,
+   "index": 194,
    "output": {
     "type": "prop",
     "pos": [
@@ -18936,7 +18781,7 @@
    }
   },
   {
-   "index": 197,
+   "index": 195,
    "output": {
     "type": "prop",
     "pos": [
@@ -18986,7 +18831,7 @@
    }
   },
   {
-   "index": 198,
+   "index": 196,
    "output": {
     "type": "prop",
     "pos": [
@@ -19208,7 +19053,7 @@
    }
   },
   {
-   "index": 199,
+   "index": 197,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -19291,7 +19136,7 @@
    }
   },
   {
-   "index": 200,
+   "index": 198,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -19374,7 +19219,7 @@
    }
   },
   {
-   "index": 201,
+   "index": 199,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -19457,7 +19302,7 @@
    }
   },
   {
-   "index": 202,
+   "index": 200,
    "output": {
     "type": "prop",
     "pos": [
@@ -19507,7 +19352,7 @@
    }
   },
   {
-   "index": 203,
+   "index": 201,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -19590,7 +19435,7 @@
    }
   },
   {
-   "index": 204,
+   "index": 202,
    "output": {
     "type": "prop",
     "pos": [
@@ -19640,7 +19485,7 @@
    }
   },
   {
-   "index": 205,
+   "index": 203,
    "output": {
     "type": "prop",
     "pos": [
@@ -19862,7 +19707,7 @@
    }
   },
   {
-   "index": 206,
+   "index": 204,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -19945,7 +19790,7 @@
    }
   },
   {
-   "index": 207,
+   "index": 205,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20028,7 +19873,7 @@
    }
   },
   {
-   "index": 208,
+   "index": 206,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20111,7 +19956,7 @@
    }
   },
   {
-   "index": 209,
+   "index": 207,
    "output": {
     "type": "prop",
     "pos": [
@@ -20161,7 +20006,7 @@
    }
   },
   {
-   "index": 210,
+   "index": 208,
    "output": {
     "type": "prop",
     "pos": [
@@ -20383,7 +20228,7 @@
    }
   },
   {
-   "index": 211,
+   "index": 209,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20466,7 +20311,7 @@
    }
   },
   {
-   "index": 212,
+   "index": 210,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20549,7 +20394,7 @@
    }
   },
   {
-   "index": 213,
+   "index": 211,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20632,7 +20477,7 @@
    }
   },
   {
-   "index": 214,
+   "index": 212,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -20715,7 +20560,7 @@
    }
   },
   {
-   "index": 215,
+   "index": 213,
    "output": {
     "type": "prop",
     "pos": [
@@ -20765,7 +20610,7 @@
    }
   },
   {
-   "index": 216,
+   "index": 214,
    "output": {
     "type": "prop",
     "pos": [
@@ -20987,7 +20832,7 @@
    }
   },
   {
-   "index": 217,
+   "index": 215,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -21070,7 +20915,7 @@
    }
   },
   {
-   "index": 218,
+   "index": 216,
    "output": {
     "type": "prop",
     "pos": [
@@ -21120,7 +20965,7 @@
    }
   },
   {
-   "index": 219,
+   "index": 217,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -21203,7 +21048,7 @@
    }
   },
   {
-   "index": 220,
+   "index": 218,
    "output": {
     "type": "prop",
     "pos": [
@@ -21253,7 +21098,7 @@
    }
   },
   {
-   "index": 221,
+   "index": 219,
    "output": {
     "type": "prop",
     "pos": [
@@ -21475,7 +21320,7 @@
    }
   },
   {
-   "index": 222,
+   "index": 220,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -21558,7 +21403,7 @@
    }
   },
   {
-   "index": 223,
+   "index": 221,
    "output": {
     "type": "prop",
     "pos": [
@@ -21608,7 +21453,7 @@
    }
   },
   {
-   "index": 224,
+   "index": 222,
    "output": {
     "type": "prop",
     "pos": [
@@ -21658,7 +21503,7 @@
    }
   },
   {
-   "index": 225,
+   "index": 223,
    "output": {
     "type": "prop_physics",
     "pos": [
@@ -21741,7 +21586,7 @@
    }
   },
   {
-   "index": 226,
+   "index": 224,
    "output": {
     "type": "light_volume",
     "pos": [
@@ -21781,7 +21626,7 @@
    }
   },
   {
-   "index": 227,
+   "index": 225,
    "output": {
     "type": "light_volume",
     "pos": [
@@ -21821,7 +21666,7 @@
    }
   },
   {
-   "index": 228,
+   "index": 226,
    "output": {
     "type": "light_volume",
     "pos": [
@@ -21861,7 +21706,7 @@
    }
   },
   {
-   "index": 229,
+   "index": 227,
    "output": {
     "type": "light_volume",
     "pos": [

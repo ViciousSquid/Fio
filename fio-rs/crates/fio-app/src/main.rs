@@ -26,8 +26,9 @@
 //! offscreen 3D frames), `--console LINE` (a console command before the
 //! first frame; repeatable, e.g. `--console "r_fogvolumetric 1"`),
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
-//! the player's place and look), `--cam x,y,z,yaw,pitch` (the editor's 3D
-//! camera only).
+//! the player's place and look), `--blood-demo` (script three shotgun hits
+//! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
+//! (the editor's 3D camera only).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -73,6 +74,7 @@ mod visgroups_ui;
 use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
+use fio_sim::input::TickInput;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use gfx::{Camera, Gfx, ViewJob};
 use std::collections::HashSet;
@@ -1483,6 +1485,7 @@ fn main() {
     let mut ticks = None;
     let mut walk = false;
     let mut play = false;
+    let mut blood_demo = false;
     let mut screenshot = None;
     let mut view_shot = None;
     let mut select_brush: Option<usize> = None;
@@ -1617,10 +1620,11 @@ fn main() {
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
             "--play" => play = true,
+            "--blood-demo" => blood_demo = true,
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
-    if audit_seconds.is_some() {
+    if audit_seconds.is_some() || blood_demo {
         play = true;
     }
     let load_t = Instant::now();
@@ -1855,6 +1859,44 @@ fn main() {
         }
         if let Some(s) = &app.session {
             report(s, "spawn");
+        }
+        if blood_demo {
+            let s = app
+                .session
+                .as_mut()
+                .expect("--blood-demo needs a PlayerStart");
+            if s.arms.active_id() != Some("gun2") {
+                panic!("--blood-demo map must award the shotgun as starting_weapon");
+            }
+            s.arms.set_gore_level(3);
+            // Give the scene the same settling ticks used by the gameplay
+            // integration tests, then fire three real shotgun hits. This
+            // exercises hitscan, wound state, world projection and rendering.
+            for _ in 0..30 {
+                s.step(&mut app.ed.world, &TickInput::default());
+            }
+            for shot in 0..3 {
+                if shot > 0 {
+                    for _ in 0..61 {
+                        s.step(&mut app.ed.world, &TickInput::default());
+                    }
+                }
+                s.step(
+                    &mut app.ed.world,
+                    &TickInput {
+                        shoot: true,
+                        ..TickInput::default()
+                    },
+                );
+            }
+            if s.arms.blood.is_empty() {
+                panic!("--blood-demo fired but produced no world blood decals");
+            }
+            println!(
+                "fio-app: blood demo fired {} shotgun shots and produced {} world decals",
+                s.arms.shots,
+                s.arms.blood.len()
+            );
         }
         for line in &play_console {
             app.console_command(line, false);

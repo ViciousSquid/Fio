@@ -956,11 +956,14 @@ impl PlaySession {
         let dead = self.monsters.combat.dead;
         if dead {
             // A dead player neither moves, looks, uses, shoots nor switches:
-            // the latched input is spent and nothing of it is kept.
+            // the latched input is spent and nothing of it is kept. The world
+            // still advances, so this branch must consume the fixed tick too.
             self.input.consume_tick();
             self.last_use_key = false;
             self.last_shot = false;
             self.last_slots.clear();
+            self.ticks += 1;
+            self.clock += TICK_DT;
         } else {
             self.player_phase(world, false);
             self.water_sounds();

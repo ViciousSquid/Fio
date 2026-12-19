@@ -277,6 +277,28 @@ jobs:
             "$test/Fio/fio" --map "$test/Fio/maps/conference_room.json" --frames 20 --screenshot "$RUNNER_TEMP/fio-editor.ppm"
           test -s "$RUNNER_TEMP/fio-editor.ppm"
 
+      - name: Capture an actual Rust shotgun blood impact
+        env:
+          FIO_NO_AUDIO: "1"
+        run: |
+          set -euo pipefail
+          xvfb-run -a -s '-screen 0 1280x800x24' \
+            dist/Fio/fio \
+            --map "$GITHUB_WORKSPACE/maps/Blood_Decal_Demo.json" \
+            --play --blood-demo --frames 2 \
+            --screenshot "$RUNNER_TEMP/blood-demo-full.ppm" \
+            --view-shot "$RUNNER_TEMP/blood-demo-view.ppm"
+          test -s "$RUNNER_TEMP/blood-demo-full.ppm"
+          test -s "$RUNNER_TEMP/blood-demo-view.ppm"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fio-rs-blood-demo-screenshots
+          path: |
+            ${{ runner.temp }}/blood-demo-full.ppm
+            ${{ runner.temp }}/blood-demo-view.ppm
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v7
         with:
           name: fio-rs-linux-x64

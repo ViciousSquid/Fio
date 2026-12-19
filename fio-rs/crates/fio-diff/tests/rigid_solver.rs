@@ -25,7 +25,9 @@ use fio_physics::rigid::{qmat, turn_with, Mat3, Quat, BOX};
 use fio_physics::{SpatialGrid, Still};
 
 fn load(name: &str) -> Option<Value> {
-    let path = workspace_root().join("diff/fixtures/rigid_solver").join(name);
+    let path = workspace_root()
+        .join("diff/fixtures/rigid_solver")
+        .join(name);
     let bytes = std::fs::read(&path).ok()?;
     Some(fio_json::parse_bytes(&bytes).unwrap())
 }
@@ -132,7 +134,9 @@ fn same(x: f64, y: f64, ulps: u64) -> bool {
 #[track_caller]
 fn check(what: &str, got: &[f64], want: &[f64], ulps: u64) {
     assert_eq!(got.len(), want.len(), "{what}: length");
-    let bad: Vec<usize> = (0..got.len()).filter(|&i| !same(got[i], want[i], ulps)).collect();
+    let bad: Vec<usize> = (0..got.len())
+        .filter(|&i| !same(got[i], want[i], ulps))
+        .collect();
     assert!(
         bad.is_empty(),
         "{what}: {} of {} differ; first at {}: rust {:e} python {:e}",
@@ -160,7 +164,10 @@ fn along_of(v: &Value) -> (Option<Vec<f64>>, Option<Vec<[f64; 2]>>) {
     }
     let a = arr(v);
     if a.first().is_some_and(|x| x.as_array().is_some()) {
-        (None, Some(a.iter().map(|p| [f(&arr(p)[0]), f(&arr(p)[1])]).collect()))
+        (
+            None,
+            Some(a.iter().map(|p| [f(&arr(p)[0]), f(&arr(p)[1])]).collect()),
+        )
     } else {
         (Some(fs(v)), None)
     }
@@ -190,7 +197,10 @@ macro_rules! fixture {
         match load($name) {
             Some(d) => d,
             None => {
-                eprintln!("skipped: no {} (run diff/python/emit_rigid_solver_fixtures.py)", $name);
+                eprintln!(
+                    "skipped: no {} (run diff/python/emit_rigid_solver_fixtures.py)",
+                    $name
+                );
                 return;
             }
         }
@@ -203,7 +213,12 @@ fn turn_matches_python() {
     for (i, c) in arr(get(&doc, "cases")).iter().enumerate() {
         let mut q = q4s(get(c, "q"));
         let spin = v3s(get(c, "spin"));
-        turn_with(&mut q, &spin, f(get(c, "dt")), get(c, "vector").as_bool().unwrap());
+        turn_with(
+            &mut q,
+            &spin,
+            f(get(c, "dt")),
+            get(c, "vector").as_bool().unwrap(),
+        );
         check4(&format!("turn case {i}"), &q, &q4s(get(c, "out")), 0);
     }
 }
@@ -245,18 +260,49 @@ fn pair_contacts_match_python() {
         for (&p, &q) in a.iter().zip(&bb) {
             let (p, q) = (p as usize, q as usize);
             let (n, d) = pairs::pair_axis_one::<false>(
-                b.kind[p], b.half[p], b.position[p], &rot[p], b.kind[q], b.half[q], b.position[q], &rot[q],
+                b.kind[p],
+                b.half[p],
+                b.position[p],
+                &rot[p],
+                b.kind[q],
+                b.half[q],
+                b.position[q],
+                &rot[q],
             );
             an.push(n);
             ad.push(d);
         }
-        check3(&format!("scene {i}: axis normal"), &an, &v3s(get(sc, "axis_normal")), 0);
-        check(&format!("scene {i}: axis depth"), &ad, &fs(get(sc, "axis_depth")), 0);
+        check3(
+            &format!("scene {i}: axis normal"),
+            &an,
+            &v3s(get(sc, "axis_normal")),
+            0,
+        );
+        check(
+            &format!("scene {i}: axis depth"),
+            &ad,
+            &fs(get(sc, "axis_depth")),
+            0,
+        );
         // _pair_contacts.
-        let owner: Vec<u32> = ints(get(sc, "owner")).into_iter().map(|x| x as u32).collect();
+        let owner: Vec<u32> = ints(get(sc, "owner"))
+            .into_iter()
+            .map(|x| x as u32)
+            .collect();
         let world = v3s(get(sc, "world"));
         let mut c = Contacts::default();
-        pairs::pair_contacts(&b.kind, &b.half, &b.position, &rot, &owner, &world, &a, &bb, &mut s, &mut c);
+        pairs::pair_contacts(
+            &b.kind,
+            &b.half,
+            &b.position,
+            &rot,
+            &owner,
+            &world,
+            &a,
+            &bb,
+            &mut s,
+            &mut c,
+        );
         let want = contacts(get(sc, "contacts"));
         assert_eq!(c.body, want.body, "scene {i}: body");
         assert_eq!(c.other, want.other, "scene {i}: other");
@@ -275,7 +321,12 @@ fn pair_contacts_match_python() {
         ] {
             let mut cc = want.clone();
             pairs::balls_met(&b.kind, &b.half, &b.position, &b.velocity, &mut cc, 0, h, u);
-            check3(&format!("scene {i}: balls_met {key}"), &cc.normal, &v3s(get(balls, key)), 0);
+            check3(
+                &format!("scene {i}: balls_met {key}"),
+                &cc.normal,
+                &v3s(get(balls, key)),
+                0,
+            );
         }
     }
     assert!(total > 50, "few contacts: {total}");
@@ -287,7 +338,24 @@ fn pair_contacts_match_python() {
             .enumerate()
             .map(|(r, &n)| pairs::support(b.kind[r], b.half[r], b.position[r], &rot[r], n))
             .collect();
-        check3(&format!("support {i}"), &got, &v3s(get(sp, "out")), 0);
+        let want = v3s(get(sp, "out"));
+        assert_eq!(got.len(), want.len(), "support {i}: body count");
+        for (r, (actual, expected)) in got.iter().zip(&want).enumerate() {
+            // NumPy's vectorized hypot for cylinder ring support can differ
+            // from Rust's scalar hypot by one ULP. Keep every other shape
+            // bit-exact, and constrain this tolerance to cylinder coordinates.
+            let ulps = if b.kind[r] == fio_physics::rigid::CYLINDER {
+                1
+            } else {
+                0
+            };
+            check3(
+                &format!("support {i}, body {r}"),
+                std::slice::from_ref(actual),
+                std::slice::from_ref(expected),
+                ulps,
+            );
+        }
     }
     let id = qmat([1.0, 0.0, 0.0, 0.0]);
     for (i, ov) in arr(get(&doc, "overlaps")).iter().enumerate() {
@@ -298,22 +366,64 @@ fn pair_contacts_match_python() {
         let (mut nn, mut dd) = (Vec::new(), Vec::new());
         for r in 0..b.len() {
             let (n, d) = if small {
-                pairs::pair_axis_one::<true>(BOX, bh, centre, &id, b.kind[r], b.half[r], b.position[r], &rot[r])
+                pairs::pair_axis_one::<true>(
+                    BOX,
+                    bh,
+                    centre,
+                    &id,
+                    b.kind[r],
+                    b.half[r],
+                    b.position[r],
+                    &rot[r],
+                )
             } else {
-                pairs::pair_axis_one::<false>(BOX, bh, centre, &id, b.kind[r], b.half[r], b.position[r], &rot[r])
+                pairs::pair_axis_one::<false>(
+                    BOX,
+                    bh,
+                    centre,
+                    &id,
+                    b.kind[r],
+                    b.half[r],
+                    b.position[r],
+                    &rot[r],
+                )
             };
             nn.push(n);
             dd.push(d);
         }
-        check3(&format!("overlap_box {i} (small {small}): normal"), &nn, &v3s(get(ov, "normal")), 0);
-        check(&format!("overlap_box {i} (small {small}): depth"), &dd, &fs(get(ov, "depth")), 0);
+        check3(
+            &format!("overlap_box {i} (small {small}): normal"),
+            &nn,
+            &v3s(get(ov, "normal")),
+            0,
+        );
+        check(
+            &format!("overlap_box {i} (small {small}): depth"),
+            &dd,
+            &fs(get(ov, "depth")),
+            0,
+        );
         // The dispatching entry point agrees with the path for its count.
         let rows: Vec<usize> = (0..b.len()).collect();
         let mut out = Vec::new();
-        pairs::overlap_box(&b.kind, &b.half, &b.position, &rot, &rows, centre, bh, &mut out);
+        pairs::overlap_box(
+            &b.kind,
+            &b.half,
+            &b.position,
+            &rot,
+            &rows,
+            centre,
+            bh,
+            &mut out,
+        );
         if small == (rows.len() < pairs::OVERLAP_VECTOR_FROM) {
             let got: Vec<f64> = out.iter().map(|o| o.1).collect();
-            check(&format!("overlap_box {i}: dispatched"), &got, &fs(get(ov, "depth")), 0);
+            check(
+                &format!("overlap_box {i}: dispatched"),
+                &got,
+                &fs(get(ov, "depth")),
+                0,
+            );
         }
     }
 }
@@ -349,7 +459,12 @@ fn solve_and_separate_match_python() {
         paths[vector as usize] += 1;
         let what = format!("solve {i} (vector {vector}, {} contacts)", k.len());
         check(&format!("{what}: speed"), &k.speed, &fs(get(c, "speed")), 0);
-        check3(&format!("{what}: velocity"), &b.velocity, &v3s(get(c, "velocity")), 0);
+        check3(
+            &format!("{what}: velocity"),
+            &b.velocity,
+            &v3s(get(c, "velocity")),
+            0,
+        );
         check3(&format!("{what}: spin"), &b.spin, &v3s(get(c, "spin")), 0);
     }
     for (i, c) in arr(get(&doc, "separate")).iter().enumerate() {
@@ -370,8 +485,18 @@ fn solve_and_separate_match_python() {
         }
         let what = format!("separate {i} (vector {vector}, {} contacts)", k.len());
         check(&format!("{what}: left"), &k.depth, &fs(get(c, "left")), 0);
-        check3(&format!("{what}: position"), &b.position, &v3s(get(c, "position")), 0);
-        check4(&format!("{what}: orientation"), &b.orientation, &q4s(get(c, "orientation")), 0);
+        check3(
+            &format!("{what}: position"),
+            &b.position,
+            &v3s(get(c, "position")),
+            0,
+        );
+        check4(
+            &format!("{what}: orientation"),
+            &b.orientation,
+            &q4s(get(c, "orientation")),
+            0,
+        );
     }
     assert!(paths[0] > 0 && paths[1] > 0);
 }
@@ -394,17 +519,45 @@ fn rolling_matches_python() {
         let rolls: Vec<bool> = (0..b.len()).map(|r| roll::rolls_on(&b, r, up[r])).collect();
         assert_eq!(rolls, bools(get(c, "rolls_on")), "case {i}: rolls_on");
         let mut b1 = b.clone();
-        roll::roll_resist(&mut b1, &k, 800.0 * roll::ROLLING_RESISTANCE * (1.0 / 30.0), &mut s);
+        roll::roll_resist(
+            &mut b1,
+            &k,
+            800.0 * roll::ROLLING_RESISTANCE * (1.0 / 30.0),
+            &mut s,
+        );
         let r = get(c, "resist");
-        check3(&format!("case {i}: resist velocity"), &b1.velocity, &v3s(get(r, "velocity")), 0);
-        check3(&format!("case {i}: resist spin"), &b1.spin, &v3s(get(r, "spin")), 0);
+        check3(
+            &format!("case {i}: resist velocity"),
+            &b1.velocity,
+            &v3s(get(r, "velocity")),
+            0,
+        );
+        check3(
+            &format!("case {i}: resist spin"),
+            &b1.spin,
+            &v3s(get(r, "spin")),
+            0,
+        );
         rolled += (b1.velocity != b.velocity) as usize;
         let mut b2 = b.clone();
-        let slowing: Vec<f64> = pull.iter().map(|p| p * (roll::ROLLING_RESISTANCE * (1.0 / 30.0))).collect();
+        let slowing: Vec<f64> = pull
+            .iter()
+            .map(|p| p * (roll::ROLLING_RESISTANCE * (1.0 / 30.0)))
+            .collect();
         roll::roll_resist_up(&mut b2, &k, &slowing, &up, &mut s);
         let r = get(c, "resist_up");
-        check3(&format!("case {i}: resist_up velocity"), &b2.velocity, &v3s(get(r, "velocity")), 0);
-        check3(&format!("case {i}: resist_up spin"), &b2.spin, &v3s(get(r, "spin")), 0);
+        check3(
+            &format!("case {i}: resist_up velocity"),
+            &b2.velocity,
+            &v3s(get(r, "velocity")),
+            0,
+        );
+        check3(
+            &format!("case {i}: resist_up spin"),
+            &b2.spin,
+            &v3s(get(r, "spin")),
+            0,
+        );
     }
     assert!(rolled > 0, "nothing rolled");
 }
@@ -418,30 +571,75 @@ fn rest_and_settle_match_python() {
     for (i, c) in arr(get(&doc, "rest")).iter().enumerate() {
         let mut b = bodies(get(c, "bodies"));
         let k = contacts(get(c, "contacts"));
-        let rows: Vec<usize> = ints(get(c, "rows")).into_iter().map(|x| x as usize).collect();
+        let rows: Vec<usize> = ints(get(c, "rows"))
+            .into_iter()
+            .map(|x| x as usize)
+            .collect();
         let up = (!get(c, "up").is_null()).then(|| v3s(get(c, "up")));
         let pull = (!get(c, "pull").is_null()).then(|| fs(get(c, "pull")));
         let own = up.as_deref().zip(pull.as_deref());
         let awake_before = b.awake.clone();
-        rest::rest(&mut b, &rows, Some(&k), 1.0 / 30.0, Some(&grid), own, &mut s);
+        rest::rest(
+            &mut b,
+            &rows,
+            Some(&k),
+            1.0 / 30.0,
+            Some(&grid),
+            own,
+            &mut s,
+        );
         let out = get(c, "out");
-        let ulps = if f(get(c, "asin_differs")) > 0.0 { 4 } else { 0 };
+        let ulps = if f(get(c, "asin_differs")) > 0.0 {
+            4
+        } else {
+            0
+        };
         let what = format!("rest {i}");
-        check(&format!("{what}: still"), &b.still, &fs(get(out, "still")), 0);
+        check(
+            &format!("{what}: still"),
+            &b.still,
+            &fs(get(out, "still")),
+            0,
+        );
         assert_eq!(b.awake, bools(get(out, "awake")), "{what}: awake");
-        check3(&format!("{what}: velocity"), &b.velocity, &v3s(get(out, "velocity")), 0);
+        check3(
+            &format!("{what}: velocity"),
+            &b.velocity,
+            &v3s(get(out, "velocity")),
+            0,
+        );
         check3(&format!("{what}: spin"), &b.spin, &v3s(get(out, "spin")), 0);
-        check3(&format!("{what}: position"), &b.position, &v3s(get(out, "position")), ulps);
-        check4(&format!("{what}: orientation"), &b.orientation, &q4s(get(out, "orientation")), ulps);
-        slept += awake_before.iter().zip(&b.awake).filter(|(a, b)| **a && !**b).count();
+        check3(
+            &format!("{what}: position"),
+            &b.position,
+            &v3s(get(out, "position")),
+            ulps,
+        );
+        check4(
+            &format!("{what}: orientation"),
+            &b.orientation,
+            &q4s(get(out, "orientation")),
+            ulps,
+        );
+        slept += awake_before
+            .iter()
+            .zip(&b.awake)
+            .filter(|(a, b)| **a && !**b)
+            .count();
     }
     for (i, c) in arr(get(&doc, "on_still")).iter().enumerate() {
         let b = bodies(get(c, "bodies"));
         let k = contacts(get(c, "contacts"));
         let up = (!get(c, "up").is_null()).then(|| v3s(get(c, "up")));
-        let mut sleep: Vec<usize> = ints(get(c, "sleep")).into_iter().map(|x| x as usize).collect();
+        let mut sleep: Vec<usize> = ints(get(c, "sleep"))
+            .into_iter()
+            .map(|x| x as usize)
+            .collect();
         rest::on_still(&b, &k, &mut sleep, up.as_deref(), &mut s);
-        let want: Vec<usize> = ints(get(c, "out")).into_iter().map(|x| x as usize).collect();
+        let want: Vec<usize> = ints(get(c, "out"))
+            .into_iter()
+            .map(|x| x as usize)
+            .collect();
         assert_eq!(sleep, want, "on_still {i}");
     }
     for (i, c) in arr(get(&doc, "balanced")).iter().enumerate() {
@@ -449,21 +647,45 @@ fn rest_and_settle_match_python() {
         let body: Vec<u32> = ints(get(c, "body")).into_iter().map(|x| x as u32).collect();
         let up = (!get(c, "up").is_null()).then(|| v3s(get(c, "up")));
         let (mut far, mut out) = (Vec::new(), Vec::new());
-        rest::balanced(&b, &body, &v3s(get(c, "point")), up.as_deref(), &mut far, &mut out);
+        rest::balanced(
+            &b,
+            &body,
+            &v3s(get(c, "point")),
+            up.as_deref(),
+            &mut far,
+            &mut out,
+        );
         assert_eq!(out, bools(get(c, "out")), "balanced {i}");
     }
     for (i, c) in arr(get(&doc, "settle")).iter().enumerate() {
         let mut b = bodies(get(c, "bodies"));
-        let rows: Vec<usize> = ints(get(c, "rows")).into_iter().map(|x| x as usize).collect();
+        let rows: Vec<usize> = ints(get(c, "rows"))
+            .into_iter()
+            .map(|x| x as usize)
+            .collect();
         for &r in &rows {
             b.awake[r] = false;
         }
         let up = (!get(c, "up").is_null()).then(|| v3s(get(c, "up")));
         let before = (b.position.clone(), b.orientation.clone());
         rest::settle(&mut b, Some(&grid), &rows, up.as_deref(), &mut s);
-        let ulps = if f(get(c, "asin_differs")) > 0.0 { 4 } else { 0 };
-        check3(&format!("settle {i}: position"), &b.position, &v3s(get(c, "position")), ulps);
-        check4(&format!("settle {i}: orientation"), &b.orientation, &q4s(get(c, "orientation")), ulps);
+        let ulps = if f(get(c, "asin_differs")) > 0.0 {
+            4
+        } else {
+            0
+        };
+        check3(
+            &format!("settle {i}: position"),
+            &b.position,
+            &v3s(get(c, "position")),
+            ulps,
+        );
+        check4(
+            &format!("settle {i}: orientation"),
+            &b.orientation,
+            &q4s(get(c, "orientation")),
+            ulps,
+        );
         settled += (before.0 != b.position || before.1 != b.orientation) as usize;
     }
     assert!(slept > 0 && settled > 0, "slept {slept}, settled {settled}");

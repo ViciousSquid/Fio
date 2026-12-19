@@ -1,0 +1,111 @@
+{
+  "version": 5,
+  "brushes": [
+    {
+      "pos": [
+        0,
+        -8,
+        0
+      ],
+      "size": [
+        2048,
+        16,
+        2048
+      ],
+      "textures": {
+        "north": "concrete02.png",
+        "south": "concrete02.png",
+        "east": "concrete02.png",
+        "west": "concrete02.png",
+        "top": "concrete02.png",
+        "down": "concrete02.png"
+      },
+      "id": "blood-demo-floor"
+    },
+    {
+      "pos": [
+        0,
+        128,
+        -600
+      ],
+      "size": [
+        2048,
+        512,
+        16
+      ],
+      "textures": {
+        "north": "concrete02.png",
+        "south": "concrete02.png",
+        "east": "concrete02.png",
+        "west": "concrete02.png",
+        "top": "concrete02.png",
+        "down": "concrete02.png"
+      },
+      "id": "blood-demo-wall"
+    }
+  ],
+  "things": [
+    {
+      "type": "playerstart",
+      "pos": [
+        0,
+        48,
+        0
+      ],
+      "properties": {
+        "type": "playerstart",
+        "name": "PlayerStart_BloodDemo",
+        "primary": true,
+        "creation_index": 0,
+        "angle": 90,
+        "starting_weapon": "gun2"
+      },
+      "io_connections": []
+    },
+    {
+      "type": "monster",
+      "pos": [
+        0,
+        96,
+        -400
+      ],
+      "properties": {
+        "type": "monster",
+        "name": "BloodDemo_Target",
+        "monster_type": "human",
+        "health": 100000,
+        "damage": 0,
+        "sprite_width": 128,
+        "sprite_height": 192,
+        "wake_on_sight": false,
+        "triggered": true,
+        "angle": 0,
+        "dead": false
+      },
+      "io_connections": []
+    },
+    {
+      "type": "light",
+      "pos": [
+        -180,
+        300,
+        -180
+      ],
+      "properties": {
+        "type": "light",
+        "name": "BloodDemo_KeyLight",
+        "colour": [
+          255,
+          218,
+          196
+        ],
+        "intensity": 1.5,
+        "radius": 1150,
+        "state": "on",
+        "casts_shadows": false,
+        "io_enabled": true
+      },
+      "io_connections": []
+    }
+  ]
+}
