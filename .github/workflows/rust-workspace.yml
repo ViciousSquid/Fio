@@ -73,7 +73,9 @@ jobs:
             [ -z "$file" ] || rustfmt --edition 2021 --check --config skip_children=true "$file"
           done <<< "$files"
 
-      - name: Install the audio headers (cpal needs ALSA)
+      # Lavapipe supplies a primary wgpu backend for the headless postfx
+      # test; the OpenGL GLSL translator cannot textureLoad depth attachments.
+      - name: Install audio and software Vulkan headers/drivers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config mesa-vulkan-drivers
