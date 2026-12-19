@@ -21,22 +21,22 @@
 use std::sync::Arc;
 
 use fio_diff::{load_world, workspace_root};
-use fio_json::Value;
 use fio_geometry::placement::Frame;
+use fio_json::Value;
 use fio_physics::grid::world_plane;
-use fio_physics::num::py_hypot;
 use fio_physics::mesh_columns::MeshColumns;
+use fio_physics::num::py_hypot;
 use fio_physics::rigid::bodies::{Contacts, MeshBodies, MeshModel};
-use fio_physics::rigid::pairs::{mesh_meet, pair_contacts_meshed, MeshMeet, PairScratch};
 use fio_physics::rigid::edges::{world_edges, WorldEdges};
 use fio_physics::rigid::ledges::{world_ledges, WorldLedges};
+use fio_physics::rigid::pairs::{mesh_meet, pair_contacts_meshed, MeshMeet, PairScratch};
+use fio_physics::rigid::qmat;
 use fio_physics::rigid::sweep::{sweep, Sweep};
 use fio_physics::rigid::tangent::{tangent, Tangent};
 use fio_physics::rigid::world::{
     dot_np, mat_t_vec, mat_vec_np, norm_rows, world_contacts_with, Query, WorldContacts,
 };
 use fio_physics::rigid::Mat3;
-use fio_physics::rigid::qmat;
 use fio_sim::PlaySession;
 
 fn f(v: &Value) -> f64 {
@@ -83,7 +83,11 @@ struct Tally {
 
 fn ordered_f32(v: f32) -> u32 {
     let bits = v.to_bits();
-    if bits & 0x8000_0000 != 0 { !bits } else { bits | 0x8000_0000 }
+    if bits & 0x8000_0000 != 0 {
+        !bits
+    } else {
+        bits | 0x8000_0000
+    }
 }
 
 fn within_f32_ulps(got: f64, want: f64, max_ulps: u32) -> bool {
@@ -104,7 +108,8 @@ impl Tally {
     fn eq(&mut self, what: &str, got: f64, want: f64) {
         self.checked += 1;
         if got.to_bits() != want.to_bits() {
-            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
+            self.bad
+                .push(format!("{what}: rust {got:?} python {want:?}"));
         }
     }
     /// NumPy's AVX-512 float32 power kernel may differ from the Rust emulation
@@ -117,7 +122,9 @@ impl Tally {
             within_f32_ulps(got, f(want), 1)
         };
         if !same {
-            self.bad.push(format!("{what}: rust {got:?} python {want:?} (more than 1 f32 ULP)"));
+            self.bad.push(format!(
+                "{what}: rust {got:?} python {want:?} (more than 1 f32 ULP)"
+            ));
         }
     }
     /// OpenBLAS/NumPy matrix reductions can change the final few f64 bits.
@@ -137,7 +144,9 @@ impl Tally {
         if got.to_bits() != want.to_bits()
             && !(got.is_finite() && want.is_finite() && (got - want).abs() <= tolerance)
         {
-            self.bad.push(format!("{what}: rust {got:?} python {want:?} (tolerance {tolerance:?})"));
+            self.bad.push(format!(
+                "{what}: rust {got:?} python {want:?} (tolerance {tolerance:?})"
+            ));
         }
     }
     fn eq3_backend_normal(&mut self, what: &str, got: [f64; 3], want: [f64; 3]) {
@@ -153,15 +162,21 @@ impl Tally {
     /// A float Python wrote as `null` for NaN.
     fn eq_nan(&mut self, what: &str, got: f64, want: &Value) {
         self.checked += 1;
-        let same = if want.is_null() { got.is_nan() } else { got.to_bits() == f(want).to_bits() };
+        let same = if want.is_null() {
+            got.is_nan()
+        } else {
+            got.to_bits() == f(want).to_bits()
+        };
         if !same {
-            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
+            self.bad
+                .push(format!("{what}: rust {got:?} python {want:?}"));
         }
     }
     fn same<T: PartialEq + std::fmt::Debug>(&mut self, what: &str, got: T, want: T) {
         self.checked += 1;
         if got != want {
-            self.bad.push(format!("{what}: rust {got:?} python {want:?}"));
+            self.bad
+                .push(format!("{what}: rust {got:?} python {want:?}"));
         }
     }
 }
@@ -185,7 +200,11 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
             continue;
         };
         let mesh = get(row, "mesh").as_bool().unwrap();
-        t.same(&format!("row at {lo:?} baked to Mesh collision"), grid.row_baked(r), mesh);
+        t.same(
+            &format!("row at {lo:?} baked to Mesh collision"),
+            grid.row_baked(r),
+            mesh,
+        );
         if mesh {
             baked += 1;
             let c = get(row, "columns");
@@ -193,7 +212,11 @@ fn shaped_rows(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
             let (bottom, top) = (arr(get(c, "bottom")), arr(get(c, "top")));
             for k in 0..x.len() {
                 let (b, tp) = grid.column(r, x[k], z[k]);
-                t.eq_nan(&format!("baked bottom at {}, {}", x[k], z[k]), b, &bottom[k]);
+                t.eq_nan(
+                    &format!("baked bottom at {}, {}", x[k], z[k]),
+                    b,
+                    &bottom[k],
+                );
                 t.eq_nan(&format!("baked top at {}, {}", x[k], z[k]), tp, &top[k]);
             }
             continue;
@@ -303,8 +326,16 @@ fn contacts(
     let depth = floats(get(case, "depth"));
     let normal = vecs(get(case, "normal"));
     for k in 0..points.len() {
-        t.eq(&format!("{mode} depth {k} at {:?}", points[k]), out.depth[k], depth[k]);
-        t.eq3(&format!("{mode} normal {k} at {:?}", points[k]), out.normal[k], normal[k]);
+        t.eq(
+            &format!("{mode} depth {k} at {:?}", points[k]),
+            out.depth[k],
+            depth[k],
+        );
+        t.eq3(
+            &format!("{mode} normal {k} at {:?}", points[k]),
+            out.normal[k],
+            normal[k],
+        );
         if depth[k] > 0.0 {
             stats[0] += 1;
             let n = normal[k];
@@ -329,14 +360,24 @@ fn contacts(
     }
 }
 
-fn sweeps(session: &PlaySession, case: &Value, out: &mut Sweep, t: &mut Tally, stats: &mut [usize; 4]) {
+fn sweeps(
+    session: &PlaySession,
+    case: &Value,
+    out: &mut Sweep,
+    t: &mut Tally,
+    stats: &mut [usize; 4],
+) {
     let points = vecs(get(case, "points"));
     let before = vecs(get(case, "before"));
     let seam = f(get(case, "seam"));
     sweep(&session.grid, &points, &before, seam, out);
     let times = floats(get(case, "times"));
     for k in 0..points.len() {
-        t.eq(&format!("sweep seam {seam} {k} {:?} from {:?}", points[k], before[k]), out.times[k], times[k]);
+        t.eq(
+            &format!("sweep seam {seam} {k} {:?} from {:?}", points[k], before[k]),
+            out.times[k],
+            times[k],
+        );
         if times[k] < 1.0 {
             stats[3] += 1;
         }
@@ -391,7 +432,17 @@ fn bodies(
     t.same("body second", &s.contacts.second, &idx(get(case, "second")));
 
     // _world_ledges.
-    world_ledges(&session.grid, &kind, &x, &owner, &world, &before, &depth, &normal, &mut s.ledges);
+    world_ledges(
+        &session.grid,
+        &kind,
+        &x,
+        &owner,
+        &world,
+        &before,
+        &depth,
+        &normal,
+        &mut s.ledges,
+    );
     match opt(case, "ledge") {
         None => t.same("ledges (none)", s.ledges.body.len(), 0),
         Some(l) => {
@@ -443,7 +494,15 @@ fn bodies(
     for e in arr(get(case, "edges")) {
         let bodies_in = idx(get(e, "bodies_in"));
         let small = get(e, "small").as_bool().unwrap();
-        world_edges(&session.grid, &kind, &half, &x, &rotation, &bodies_in, &mut s.edges);
+        world_edges(
+            &session.grid,
+            &kind,
+            &half,
+            &x,
+            &rotation,
+            &bodies_in,
+            &mut s.edges,
+        );
         match opt(e, "result") {
             None => t.same("edges (none)", s.edges.body.len(), 0),
             Some(r) => {
@@ -578,12 +637,27 @@ fn mesh_pairs(doc: &Value, t: &mut Tally) -> [usize; 3] {
         if let Some(m) = opt(case, "meet") {
             let (mo, mp) = (u32s(get(m, "owner")), vecs(get(m, "points")));
             mesh_meet(&meshes, &x, &rotation, &mo, &mp, &mut meet);
-            let inside: Vec<bool> = arr(get(m, "inside")).iter().map(|v| v.as_bool().unwrap()).collect();
-            t.same(&format!("case {ci} _mesh_meet inside"), &meet.inside, &inside);
+            let inside: Vec<bool> = arr(get(m, "inside"))
+                .iter()
+                .map(|v| v.as_bool().unwrap())
+                .collect();
+            t.same(
+                &format!("case {ci} _mesh_meet inside"),
+                &meet.inside,
+                &inside,
+            );
             let (d, n) = (floats(get(m, "depth")), vecs(get(m, "normal")));
             for k in 0..mp.len() {
-                t.eq_backend_depth(&format!("case {ci} _mesh_meet depth {k}"), meet.depth[k], d[k]);
-                t.eq3_backend_normal(&format!("case {ci} _mesh_meet normal {k}"), meet.normal[k], n[k]);
+                t.eq_backend_depth(
+                    &format!("case {ci} _mesh_meet depth {k}"),
+                    meet.depth[k],
+                    d[k],
+                );
+                t.eq3_backend_normal(
+                    &format!("case {ci} _mesh_meet normal {k}"),
+                    meet.normal[k],
+                    n[k],
+                );
             }
             counts[2] += inside.iter().filter(|v| **v).count();
         }
@@ -613,11 +687,18 @@ fn rigid_world_matches_python() {
         // session's terrain, on the grid, answers the same batch query.
         let asked = arr(get(&doc, "terrain_heights"));
         if !asked.is_empty() {
-            let terrain = session.grid.terrain().expect("the grid has the session's terrain");
+            let terrain = session
+                .grid
+                .terrain()
+                .expect("the grid has the session's terrain");
             for e in asked {
                 let e = arr(e);
                 let (x, z) = (f(&e[0]), f(&e[1]));
-                t.eq_f32_ulp_nan(&format!("terrain height asked at {x}, {z}"), terrain.height_in_batch(x, z), &e[2]);
+                t.eq_f32_ulp_nan(
+                    &format!("terrain height asked at {x}, {z}"),
+                    terrain.height_in_batch(x, z),
+                    &e[2],
+                );
             }
         }
         let batch = terrain_batch(&session, get(&doc, "terrain_batch"), &mut t);
