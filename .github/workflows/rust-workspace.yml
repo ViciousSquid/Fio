@@ -30,7 +30,7 @@ jobs:
   test:
     name: Format, compile and test (Ubuntu)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -94,9 +94,9 @@ jobs:
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
 
-      # NumPy's SVML reciprocal estimates are hardware-specific down to
-      # their low bits. Rebuild the Python rigid-step oracle on this runner
-      # so its CPU and the Rust AVX-512 path are compared against one another.
+      # NumPy dispatches different floating-point kernels on different CPUs.
+      # Force its portable libm baseline and make the Rust oracle use the same
+      # path, so exact fixtures do not depend on the hosted runner's CPU model.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -107,12 +107,23 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Regenerate rigid-body parity fixtures for this runner
+      - name: Regenerate rigid-step parity fixtures for this runner
         env:
           PYTHONHASHSEED: "0"
           QT_QPA_PLATFORM: offscreen
+          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
         run: python fio-rs/diff/python/emit_rigid_step_fixtures.py
+
+      - name: Regenerate rigid-world parity fixtures for this runner
+        env:
+          PYTHONHASHSEED: "0"
+          QT_QPA_PLATFORM: offscreen
+          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
+        run: python fio-rs/diff/python/emit_rigid_world_fixtures.py
 
       - name: Run every workspace test
         working-directory: fio-rs
+        env:
+          NPY_DISABLE_CPU_FEATURES: "AVX512F,AVX512_SKX,AVX512_CLX,AVX512_CNL,AVX512_ICL"
+          FIO_FORCE_LIBM: "1"
         run: cargo test --workspace --all-targets
