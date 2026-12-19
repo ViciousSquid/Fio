@@ -69,8 +69,12 @@ jobs:
             fio-rs/diff/fixtures/filters/groups.json \
             fio-rs/diff/fixtures/trace/Email_Terminals_Test.json \
             fio-rs/diff/fixtures/scenery/Email_Terminals_Test.json
-          git commit -m "Refresh Email Terminals oracles after deliberate chair removals"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh Email Terminals oracles after deliberate chair removals"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Oracle fixtures and renderer source are already current."
+          fi
       - name: Run the affected Rust regression tests
         run: |
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
@@ -85,6 +89,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase "origin/${GITHUB_REF_NAME}"
           git rm .github/workflows/regenerate-email-fixtures.yml
           git commit -m "Remove one-off Email Terminals fixture workflow"
           git push origin "HEAD:${GITHUB_REF_NAME}"
