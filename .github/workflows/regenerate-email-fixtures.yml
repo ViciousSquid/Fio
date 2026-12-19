@@ -1,0 +1,65 @@
+name: Regenerate Email Terminals oracle fixtures
+
+on:
+  push:
+    branches:
+      - codex/realistic-blood-decals
+    paths:
+      - maps/Email_Terminals_Test.json
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+          python -m pip install -r requirements.txt
+      - name: Regenerate the Python oracle fixtures from the 228-thing map
+        env:
+          PYTHONHASHSEED: "0"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pytest fio-rs/diff/python/test_emit_entity_fixtures.py -q
+          python -m pytest fio-rs/diff/python/test_emit_filter_fixtures.py -q
+          python fio-rs/diff/python/emit_trace_fixtures.py maps/Email_Terminals_Test.json
+          python fio-rs/diff/python/emit_scenery_fixtures.py Email_Terminals_Test
+      - name: Run the Rust workspace tests against regenerated fixtures
+        run: |
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+          cd fio-rs
+          cargo test --workspace --all-targets
+      - name: Commit the regenerated fixtures and remove this one-off workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            fio-rs/diff/fixtures/entities/maps/Email_Terminals_Test.json \
+            fio-rs/diff/fixtures/filters/groups.json \
+            fio-rs/diff/fixtures/trace/Email_Terminals_Test.json \
+            fio-rs/diff/fixtures/scenery/Email_Terminals_Test.json
+          git rm .github/workflows/regenerate-email-fixtures.yml
+          git commit -m "Refresh Email Terminals oracles after deliberate chair removals"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
