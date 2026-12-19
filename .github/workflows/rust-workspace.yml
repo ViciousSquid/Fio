@@ -46,11 +46,6 @@ jobs:
             tests
             tools
             player
-            requirements.txt
-            settings.ini
-            editor_styles.py
-            python_runtime.py
-            main.py
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
