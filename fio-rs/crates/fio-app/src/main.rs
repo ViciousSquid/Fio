@@ -1861,7 +1861,10 @@ fn main() {
             report(s, "spawn");
         }
         if blood_demo {
-            let s = app.session.as_mut().expect("--blood-demo needs a PlayerStart");
+            let s = app
+                .session
+                .as_mut()
+                .expect("--blood-demo needs a PlayerStart");
             if s.arms.active_id() != Some("gun2") {
                 panic!("--blood-demo map must award the shotgun as starting_weapon");
             }
@@ -1880,7 +1883,10 @@ fn main() {
                 }
                 s.step(
                     &mut app.ed.world,
-                    &TickInput { shoot: true, ..TickInput::default() },
+                    &TickInput {
+                        shoot: true,
+                        ..TickInput::default()
+                    },
                 );
             }
             if s.arms.blood.is_empty() {
