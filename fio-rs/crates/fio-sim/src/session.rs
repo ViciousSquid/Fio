@@ -728,8 +728,41 @@ impl PlaySession {
         self.input.queue_use_key();
     }
 
+    /// The fire button as the tick takes it (`game_state.queue_shot()`):
+    /// no gate. A click on the Play view goes through [`Self::click`].
     pub fn queue_shot(&mut self) {
         self.input.queue_shot();
+    }
+
+    /// A left click on the Play view (`QtGameView.mousePressEvent`'s Play
+    /// branch), judged against the session as its latest tick left it (the
+    /// published frame Python's view reads): it is queued for the next tick
+    /// only when it can do something there, so clicks never wait behind a
+    /// cooldown, a switch or a lowered weapon. A dead player's click does
+    /// nothing; a click goes in while a GUI screen is focused (`gui_focus`)
+    /// or zoomed, whatever is in hand, and with a weapon in hand only when it
+    /// is `shot_ready`. Deviation (Rust better, owner rule 2026-12-21): it
+    /// also goes in while a body is held, so the tick throws it
+    /// (`prop_runtime.throw()`, which Python's tick, HUD and tests mean the
+    /// click to do): Python's view queues nothing then (unarmed there is no
+    /// weapon, armed the held body has lowered it), so its throw is never
+    /// reached. Returns whether the click was queued.
+    pub fn click(&mut self) -> bool {
+        if self.monsters.combat.dead {
+            return false;
+        }
+        let holds_body = self
+            .pickups
+            .held
+            .is_some_and(|h| self.props.row_of(h).is_some());
+        let queued = self.gui.focus.is_some()
+            || self.gui.holds_player()
+            || holds_body
+            || self.arms.shot_ready(self.clock);
+        if queued {
+            self.input.queue_shot();
+        }
+        queued
     }
 
     pub fn queue_weapon_slot(&mut self, slot: u8) {

@@ -1742,6 +1742,27 @@ mod play_tests {
         s.stop(&mut w);
     }
 
+    /// `QtGameView.mousePressEvent`, as `PlaySession::click` judges it:
+    /// unarmed, a click goes in only while a screen is focused, and the
+    /// tick presses the screen with it.
+    #[test]
+    fn an_unarmed_click_on_a_focused_screen_presses_it() {
+        let mut w = world(false);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, TickInput::default());
+        }
+        assert!(s.arms.active_id().is_none());
+        assert!(!s.click(), "no screen, nothing in hand: not queued");
+        aim_at(&mut s, DOOR_BUTTON);
+        step(&mut s, &mut w, TickInput::default());
+        assert!(s.gui.focus.is_some());
+        assert!(s.click());
+        step(&mut s, &mut w, TickInput::default());
+        assert_eq!(door(&s, &w, "Door_A"), OPENING, "the click pressed it");
+        s.stop(&mut w);
+    }
+
     /// `_blocked`: a wall between the eye and the screen keeps it from
     /// being aimed at. In every map: Python's `collision_rows()` is None
     /// below `DENSE_WALK_MIN_BRUSHES` (16) brushes, and its `_blocked` then

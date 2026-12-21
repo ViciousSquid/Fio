@@ -546,8 +546,10 @@ impl App {
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if run {
             s.add_mouse(dx, dy);
+            // A click goes in only when the tick can do something with it
+            // (`PlaySession::click`: Python's view gate, plus a held body).
             if std::mem::take(&mut self.shot) {
-                s.queue_shot();
+                s.click();
             }
             if let Some(slot) = self.slot.take() {
                 s.queue_weapon_slot(slot);
@@ -1211,13 +1213,14 @@ impl ApplicationHandler for App {
                     window.request_redraw();
                 }
             }
-            // Play's fire button (Python's `mousePressEvent` in play): the
-            // shot goes with the next ticks, and the tick decides what it
-            // does: the weapon fires if `shot_ready`; dead or in a cutscene,
-            // the player's input is not read. The input holds at most one
-            // shot, so clicks cannot pile up behind a cooldown. A GUI
-            // screen in focus (or zoomed) takes the click first, in the
-            // tick (`fio_sim::gui_runtime`).
+            // Play's fire button (Python's `mousePressEvent` in play): kept
+            // for the next frame, where `PlaySession::click` judges it
+            // against the session as its latest tick left it (Python's view
+            // reads the published frame): it goes in while a GUI screen is
+            // focused (or zoomed), a body is held (thrown: a deviation, see
+            // `click`), or the weapon in hand is `shot_ready`; otherwise it
+            // is dropped, so clicks never wait behind a cooldown. The tick
+            // then gives it to the screen, the held body or the weapon.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: winit::event::MouseButton::Left,
