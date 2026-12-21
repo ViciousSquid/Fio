@@ -1,0 +1,1017 @@
+{
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    272.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    128.0,
+    816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    128.0,
+    -816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "f99a84c2-2eff-58f4-962d-b3901f8bea7f",
+   "name": "Panel_A",
+   "pos": [
+    0.0,
+    80.0,
+    145.5
+   ],
+   "size": [
+    160.0,
+    120.0,
+    3.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "tools/gui.png",
+    "south": "Dev/512.jpg"
+   },
+   "io_connections": [
+    {
+     "output": "OnDoor",
+     "target": "Door_A",
+     "input": "Toggle",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false
+    }
+   ],
+   "gui_faces": {
+    "north": {
+     "size": [
+      512,
+      384
+     ],
+     "background": "",
+     "background_colour": [
+      22,
+      26,
+      32
+     ],
+     "border": [
+      90,
+      160,
+      210
+     ],
+     "border_width": 0,
+     "rotation": 0,
+     "cursor": true,
+     "enabled": true,
+     "params": {
+      "code": "42"
+     },
+     "style": "modern",
+     "phosphor": "green",
+     "columns": 48,
+     "bezel": true,
+     "bezel_colour": [
+      40,
+      38,
+      35
+     ],
+     "pages": [
+      "Main",
+      "Two"
+     ],
+     "page": "Main",
+     "elements": [
+      {
+       "type": "text",
+       "name": "Title",
+       "visible": true,
+       "rect": [
+        0.0,
+        0.0,
+        512.0,
+        52.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "CONTROL",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center",
+       "frame": false,
+       "inverse": false,
+       "large": false
+      },
+      {
+       "type": "button",
+       "name": "Door",
+       "visible": true,
+       "rect": [
+        16.0,
+        66.0,
+        236.0,
+        64.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Door",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Locked",
+       "visible": true,
+       "rect": [
+        16.0,
+        144.0,
+        236.0,
+        64.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Locked",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": false,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Corner",
+       "visible": true,
+       "rect": [
+        16.0,
+        222.0,
+        236.0,
+        64.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Corner",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center",
+       "cut_corner": "top_left"
+      },
+      {
+       "type": "list",
+       "name": "Floors",
+       "visible": true,
+       "rect": [
+        264.0,
+        66.0,
+        232.0,
+        150.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "items": [
+        "Lobby",
+        "Floor 2 => Two",
+        "Roof"
+       ],
+       "selected": -1,
+       "font": "Fio UI",
+       "size": 22,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        30,
+        36,
+        44
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "highlight": [
+        70,
+        130,
+        190
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "frame": false,
+       "row_outputs": true
+      },
+      {
+       "type": "button",
+       "name": "Key4",
+       "visible": true,
+       "rect": [
+        264.0,
+        230.0,
+        70.0,
+        60.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Key4",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center",
+       "action": "type",
+       "value": "4"
+      },
+      {
+       "type": "button",
+       "name": "Key2",
+       "visible": true,
+       "rect": [
+        344.0,
+        230.0,
+        70.0,
+        60.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Key2",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center",
+       "action": "type",
+       "value": "2"
+      },
+      {
+       "type": "button",
+       "name": "Enter",
+       "visible": true,
+       "rect": [
+        424.0,
+        230.0,
+        72.0,
+        60.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Enter",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center",
+       "action": "enter"
+      },
+      {
+       "type": "button",
+       "name": "Lamp",
+       "visible": true,
+       "rect": [
+        16.0,
+        300.0,
+        236.0,
+        64.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "Main",
+       "text": "Lamp",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Back",
+       "visible": true,
+       "rect": [
+        16.0,
+        300.0,
+        236.0,
+        64.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "Two",
+       "text": "Back",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "Main",
+       "align": "center"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "aeabd9ec-c748-5a02-a2fd-00172f0f7efd",
+   "name": "Panel_B",
+   "pos": [
+    -80.0,
+    80.0,
+    260.0
+   ],
+   "size": [
+    3.0,
+    120.0,
+    160.0
+   ],
+   "textures": {
+    "east": "tools/gui.png",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "gui_faces": {
+    "east": {
+     "size": [
+      256,
+      256
+     ],
+     "background": "",
+     "background_colour": [
+      22,
+      26,
+      32
+     ],
+     "border": [
+      90,
+      160,
+      210
+     ],
+     "border_width": 0,
+     "rotation": 0,
+     "cursor": true,
+     "enabled": true,
+     "params": {},
+     "style": "modern",
+     "phosphor": "green",
+     "columns": 48,
+     "bezel": true,
+     "bezel_colour": [
+      40,
+      38,
+      35
+     ],
+     "pages": [],
+     "page": "",
+     "elements": [
+      {
+       "type": "button",
+       "name": "Ping",
+       "visible": true,
+       "rect": [
+        16.0,
+        16.0,
+        224.0,
+        100.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Ping",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Pong",
+       "visible": true,
+       "rect": [
+        16.0,
+        140.0,
+        224.0,
+        100.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Pong",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "003db785-e2ae-56f1-bffe-ec22e5ed0c18",
+   "name": "Panel_C",
+   "pos": [
+    90.0,
+    80.0,
+    260.0
+   ],
+   "size": [
+    3.0,
+    120.0,
+    160.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "tools/gui.png",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "gui_faces": {
+    "west": {
+     "size": [
+      256,
+      256
+     ],
+     "background": "",
+     "background_colour": [
+      22,
+      26,
+      32
+     ],
+     "border": [
+      90,
+      160,
+      210
+     ],
+     "border_width": 0,
+     "rotation": 0,
+     "cursor": true,
+     "enabled": false,
+     "params": {},
+     "style": "modern",
+     "phosphor": "green",
+     "columns": 48,
+     "bezel": true,
+     "bezel_colour": [
+      40,
+      38,
+      35
+     ],
+     "pages": [],
+     "page": "",
+     "elements": [
+      {
+       "type": "button",
+       "name": "Wake",
+       "visible": true,
+       "rect": [
+        16.0,
+        16.0,
+        224.0,
+        224.0
+       ],
+       "visible_if": "",
+       "animation": "none",
+       "anim_speed": 60.0,
+       "page": "",
+       "text": "Wake",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        52,
+        86,
+        120
+       ],
+       "border": [
+        150,
+        200,
+        240
+       ],
+       "enabled": true,
+       "enabled_if": "",
+       "goto": "",
+       "align": "center"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "e521834b-5bff-5b74-820b-f2c4911e877e",
+   "name": "pillar",
+   "pos": [
+    -62.0,
+    80.0,
+    300.0
+   ],
+   "size": [
+    8.0,
+    160.0,
+    8.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "73c2ad25-74f7-52a5-b445-4a68133d3b79",
+   "name": "Door_A",
+   "pos": [
+    -600.0,
+    64.0,
+    -600.0
+   ],
+   "size": [
+    128.0,
+    128.0,
+    16.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_door": true,
+   "door_direction": "up",
+   "door_distance": 100.0,
+   "door_speed": 100.0,
+   "door_locked": false
+  },
+  {
+   "id": "1382052b-40e6-5f48-9220-135fa76ce46e",
+   "name": "crate_0",
+   "pos": [
+    500.0,
+    32.0,
+    -500.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "37ccdf71-07a5-5c93-bdfc-659352b434d3",
+   "name": "crate_1",
+   "pos": [
+    500.0,
+    32.0,
+    -380.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "9614302d-e106-5713-9e31-212d4b9af41d",
+   "name": "crate_2",
+   "pos": [
+    500.0,
+    32.0,
+    -260.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "a7e25d9b-e928-5af9-984c-a5da12ef60e3",
+   "name": "crate_3",
+   "pos": [
+    500.0,
+    32.0,
+    -140.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "f23aca57-5374-5d8d-aafb-96cac7477f3c",
+   "name": "crate_4",
+   "pos": [
+    500.0,
+    32.0,
+    -20.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b70eb644-eafc-51a6-82d5-80897eb52166",
+   "name": "crate_5",
+   "pos": [
+    500.0,
+    32.0,
+    100.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    240.0
+   ],
+   "properties": {
+    "starting_weapon": "gun1",
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "io_enabled": true,
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  }
+ ]
+}

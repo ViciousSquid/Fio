@@ -200,7 +200,7 @@ generated for textures without any, models' and terrain's maps.
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
 | `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Gravity volumes (`gravity_volumes.rs`, read from the grid's filed volumes and gravity index) and the player's gravity frames (`gravity_frame.rs`: turned collider copies, reorientation, roll, `view_basis`) are ported; 33 tests in `tests/gravity.rs`, three Play fixtures exact (`fio-diff/tests/gravity.rs`). Scenery Props collide (boxes as grid rows, Mesh / Simplified triangles in `MeshWorld`). Deferred: carried / turning models' collision, Soma bodies as player colliders, editor-preview movers, `rigid.py`, `soma.py`; Soma bodies are player colliders (`Extras::bodies`, `Ground::Body`; see the Soma note above); Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), editor-preview movers |
-| `fio-sim` | Play simulation at trace parity | Owns `PlaySession` and the full `_tick_play_mode` schedule: movers/doors, Rotate animations, Entity I/O + timers + triggers, cutscenes, player, use-key interaction, pickups, Soma start settling, core world streaming + terrain, portals, combat, monster AI host; publishes the brush and entity tables. **All eight `tools/trace_play.py` maps reproduce the Python digest bit for bit for 600 ticks** (`fio-diff`). Not yet: `rigid.step` (stepped rigid bodies), explosions, GUI screens, brush groups/parenting, sounds — see the sections below |
+| `fio-sim` | Play simulation at trace parity | Owns `PlaySession` and the full `_tick_play_mode` schedule: movers/doors, Rotate animations, Entity I/O + timers + triggers, cutscenes, player, use-key interaction, pickups, Soma start settling, core world streaming + terrain, portals, combat, monster AI host; publishes the brush and entity tables. **All eight `tools/trace_play.py` maps reproduce the Python digest bit for bit for 600 ticks** (`fio-diff`). Not yet: `rigid.step` (stepped rigid bodies), explosions, brush groups/parenting, sounds — see the sections below (GUI screens: aim and presses at parity, `fio-diff --test gui_screens`) |
 | `fio-ai` | integrated | MonsterTable + monster AI (dense pass, chase, patrol, alert, doors), MT19937 parity; verified end to end on MonsterTest, BigWorld and the armed combat fixture. Ported but untraced: investigations beyond the BigWorld case, crossfire, flyers, knockback |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
 | `fio-plugin` | scaffolding, untested | `PluginManager`, `EditorApi`, registrations, generators whose `regenerate` is one undo step; Tidy and Deathmatch ported but not tested or wired into the editor. World streaming is **core** (switch entity `BigWorld`), not a plugin |
@@ -214,10 +214,6 @@ generated for textures without any, models' and terrain's maps.
 **Integration debt**: consolidated — `OutputConnection` (lossless: non-string authored field values are kept for `to_dict`) and `StoreRegistry` live only in `fio-logic`, the mass migration only in `fio-format`; `fio-entities` depends on both and re-exports. Remaining: `drop_play_state` in both `fio-format` and `fio-geometry` (idempotent, so the load pipeline is correct, just redundant; differences on malformed `original_pos` documented in `fio-format/src/level.rs`). `fio-physics::grid::sync` should switch to the new `journal::SHAPE` flag instead of recomputing bounds to detect shape edits. Process-global state is limited to three monotonic atomic counters (staleness stamps / id seeds), safe across multiple worlds.
 
 ## Known deviations from Python (to fix)
-
-* Play's left click fires (`shot_ready` decides in the tick), but no
-  in-world GUI screen takes focus yet, so a click aimed at a screen does
-  not press its button as Python's `gui_focus` path does.
 
 * `fio-logic` dispatcher treats a text target id `"0"` as an id; Python's
   `if target_id:` would fall back to the name only for a *falsy* held value.
@@ -2410,3 +2406,45 @@ authored. Test: `gui_screens::tests::a_screen_on_a_moving_brush_is_drawn_where_t
 Checked on Lift_1970s_Test riding to floor 2, both renderers
 (`scratchpad/pb/lift_grid.png`: ticks 30, 120 mid-travel, 600 at floor 2).
 Not covered: a Prop screen turned by a Rotate entity (the editor's turn is used).
+
+## GUI screens take the aim and the clicks in Play (`fio-sim/src/gui_runtime.rs`, 2026-12-21)
+
+The old "Known deviations" entry (a click aimed at a screen fired the
+weapon) was stale: `GuiRuntime::tick` / `press` / `published_focus` port
+`LogicGui`, the session hands the use key and the fire button to a focused
+screen before doors, throws and the weapon (`_tick_play_mode`'s order),
+and `fio-app` draws the hover, the pressed shade and the cursor from
+`PlaySession::gui_focus`. Now proven against Python tick by tick:
+`diff/python/emit_gui_fixtures.py` scripts the aim (mouse deltas onto a
+point of a face, worked out from Python's player and recorded) and Use /
+fire presses on three sessions, recording `published_focus()`, every
+`fire_output` and the sounds per tick; `fio-diff --test gui_screens`
+replays them:
+- `panel`: buttons, a greyed-out button, a cut corner, list rows with
+  row outputs and a row that turns the page, a keypad (`OnCodeCorrect`,
+  `OnCodeWrong`), focus moving between screens (`OnGuiBlur` then
+  `OnGuiFocus`), a pillar in the way, a screen blanked until `GuiOn`,
+  `GuiOff` / `GuiOn` while aimed at, walking out of `USE_REACH`, the beep;
+- `armed`: a pistol in hand, the fire button on a screen presses it with
+  no shot (no sound, no ammunition), the lowered weapon not firing on the
+  tick it leaves the screen, a shot once it is back up;
+- `control`: `maps/gui_control_test.json` from beside the panel, every
+  button by Use and by fire, with the portals, spawner, gravity zone and
+  door outputs they set off.
+Focus, hit, pressed (`PRESS_SHOW` runs out on the same tick), outputs,
+sounds and ammunition are exact; `u`, `v` are bit-exact on these fixtures
+(the test allows 1e-9 for another libm). For the trace, `GameState::outputs`
+(`Some` to record) is filled by the I/O host's `on_output`.
+Unit tests: `the_fire_button_on_a_screen_presses_it_and_fires_no_shot`,
+`a_wall_in_front_of_the_screen_blocks_the_aim_in_a_small_map`.
+Deviation (Rust better): Python's `_blocked` reads `collision_rows()`,
+which is None in a map of fewer than 16 collision brushes
+(`DENSE_WALK_MIN_BRUSHES`); its `except`/`None` paths then let the aim
+through any wall, so in a small map a screen behind a wall is focused and
+pressed. Rust tests every blocking brush in every map (the `panel`
+fixture carries six crates so Python's rows exist). Not ported still: the
+split-flap clatter (`_tick_boards`); Prop bodies other than brushes and
+curve meshes do not block the aim. Observed, outside this lane: Python's
+view queues a click only when a screen is focused or the weapon in hand
+is `shot_ready`, so unarmed it never queues one (and never throws a held
+body by click); Rust's app always hands the click to the tick.

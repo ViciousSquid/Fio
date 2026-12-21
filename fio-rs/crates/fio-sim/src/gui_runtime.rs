@@ -33,6 +33,14 @@
 //! `fio-app/src/gui_flap.rs`, is where it would go); Prop physics bodies other than brushes and
 //! curve meshes do not block the aim (`_blocked` walks Python's collision
 //! rows, which include them).
+//!
+//! Deviation (Rust better): Python's collision rows do not exist in a map
+//! of fewer than 16 collision brushes (`DENSE_WALK_MIN_BRUSHES`), and its
+//! `_blocked` then lets the aim through any wall; [`blocked`] tests every
+//! blocking brush in every map.
+//!
+//! Parity: `fio-diff --test gui_screens` replays Python's aim, focus,
+//! presses and outputs tick by tick (`diff/python/emit_gui_fixtures.py`).
 
 use fio_math::det;
 use std::collections::{BTreeSet, HashMap};
@@ -1406,6 +1414,12 @@ mod play_tests {
     use crate::session::{Held, PlaySession};
 
     fn world(zoom: bool) -> World {
+        world_with(zoom, "")
+    }
+
+    /// [`world`] with the brushes `extra` (JSON objects, each followed by
+    /// a comma) added.
+    fn world_with(zoom: bool, extra: &str) -> World {
         let layout = format!(
             r#"{{"size":[512,384],"enabled":true,"zoom":{zoom},"elements":[
             {{"type":"text","name":"Title","rect":[0,0,512,52],"text":"CONTROL ROOM"}},
@@ -1427,7 +1441,7 @@ mod play_tests {
                 {{"output":"OnGuiFocus","target":"Door_B","input":"Open","parameter":"","delay":0.0,"fire_once":false}},
                 {{"output":"OnGuiBlur","target":"Door_B","input":"Close","parameter":"","delay":0.0,"fire_once":false}}],
               "gui_faces":{{"north":{layout}}}}},
-            {},{}],
+            {extra}{},{}],
             "things":[{{"type":"playerstart","pos":[0,48,230],"properties":{{"name":"PlayerStart","primary":true,"creation_index":0,"angle":0}}}}]}}"#,
             door("Door_A", -1000),
             door("Door_B", 1000)
@@ -1693,6 +1707,57 @@ mod play_tests {
             w.things.props == authored.1,
             "Stop restores the portals and the spawner's count"
         );
+    }
+
+    /// `_tick_play_mode`: with a weapon in hand, the fire button aimed at
+    /// a screen presses it and no shot goes off; aimed away (the weapon
+    /// back up), it shoots.
+    #[test]
+    fn the_fire_button_on_a_screen_presses_it_and_fires_no_shot() {
+        let mut w = world(false);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.arms.give_weapon(0, false);
+        let shoot = TickInput {
+            shoot: true,
+            ..Default::default()
+        };
+        for _ in 0..30 {
+            step(&mut s, &mut w, TickInput::default());
+        }
+        aim_at(&mut s, DOOR_BUTTON);
+        step(&mut s, &mut w, TickInput::default());
+        assert!(s.gui.focus.is_some());
+        step(&mut s, &mut w, shoot.clone());
+        assert_eq!(door(&s, &w, "Door_A"), OPENING, "the press is the screen's");
+        assert!(s.gui_focus().unwrap().pressed);
+        assert_eq!(s.arms.shots, 0, "no shot while a screen takes the click");
+        s.player.angle += 1.5;
+        for _ in 0..40 {
+            step(&mut s, &mut w, TickInput::default());
+        }
+        assert_eq!(s.gui.focus, None);
+        assert!(s.arms.shot_ready(s.clock), "the weapon is back up");
+        step(&mut s, &mut w, shoot);
+        assert_eq!(s.arms.shots, 1, "off the screen, the weapon fires");
+        s.stop(&mut w);
+    }
+
+    /// `_blocked`: a wall between the eye and the screen keeps it from
+    /// being aimed at. In every map: Python's `collision_rows()` is None
+    /// below `DENSE_WALK_MIN_BRUSHES` (16) brushes, and its `_blocked` then
+    /// lets the ray through anything (a deviation, see PARITY.md).
+    #[test]
+    fn a_wall_in_front_of_the_screen_blocks_the_aim_in_a_small_map() {
+        let glass = r#"{"id":"wall","name":"wall","pos":[0,100,190],"size":[400,200,8]},"#;
+        let mut w = world_with(false, glass);
+        assert!(w.brushes.len() < 16, "a map below DENSE_WALK_MIN_BRUSHES");
+        let mut s = PlaySession::start(&mut w).unwrap();
+        aim_at(&mut s, DOOR_BUTTON);
+        step(&mut s, &mut w, TickInput::default());
+        assert_eq!(s.gui.focus, None, "the wall is in the way");
+        step(&mut s, &mut w, use_key());
+        assert_eq!(door(&s, &w, "Door_A"), CLOSED, "nothing pressed");
+        s.stop(&mut w);
     }
 
     #[test]

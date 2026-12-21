@@ -91,6 +91,10 @@ pub struct GameState {
     pub explosion_requests: Vec<crate::explosions::Request>,
     /// `debug_log` lines, when a caller wants them (`Some`).
     pub log: Option<Vec<(String, String)>>,
+    /// Every output fired (`io_manager.fire_output`), as `(source name,
+    /// output, value)`, when a caller wants them (`Some`): a trace, as
+    /// Python's tests wrap `fire_output` to see them.
+    pub outputs: Option<Vec<(String, String, Option<String>)>>,
     /// The player was moved by a teleport this tick
     /// (`portal_runtime.note_player_teleported`).
     pub player_teleported: bool,
@@ -455,6 +459,19 @@ impl<'a> IoHost for Host<'a> {
     }
     fn mark_collision_dirty(&mut self) {
         self.state.collision_dirty = true;
+    }
+    fn on_output(&mut self, source: EntityRef, output_name: &str, value: Option<&str>) {
+        if self.state.outputs.is_some() {
+            let name = self
+                .props(source)
+                .and_then(|p| p.get("name"))
+                .filter(|v| v.truthy())
+                .map(py_str)
+                .unwrap_or_default();
+            if let Some(log) = self.state.outputs.as_mut() {
+                log.push((name, output_name.to_string(), value.map(str::to_string)));
+            }
+        }
     }
     fn log(&mut self, category: &str, message: &str) {
         if let Some(log) = self.state.log.as_mut() {
