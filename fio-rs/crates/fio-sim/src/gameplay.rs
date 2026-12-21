@@ -92,7 +92,10 @@ impl Gameplay {
         let speakers: Vec<(String, String)> = {
             let t = &host.world.things;
             (0..t.len())
-                .filter(|&r| &*t.kind[r] == "speaker" && t.props[r].get("play_on_start").is_some_and(Value::truthy))
+                .filter(|&r| {
+                    &*t.kind[r] == "speaker"
+                        && t.props[r].get("play_on_start").is_some_and(Value::truthy)
+                })
                 .map(|r| {
                     let p = &t.props[r];
                     let text = |k: &str| p.get(k).map(fio_geometry::py::py_str).unwrap_or_default();
@@ -101,7 +104,17 @@ impl Gameplay {
                 .collect()
         };
         for (name, id) in &speakers {
-            io.execute_input(&mut host, name, "PlaySound", "", "PlayerSpawn", id, None, "", "");
+            io.execute_input(
+                &mut host,
+                name,
+                "PlaySound",
+                "",
+                "PlayerSpawn",
+                id,
+                None,
+                "",
+                "",
+            );
         }
         if let Some(start) = spawn_start {
             let e = host.thing_ref(start);
@@ -165,7 +178,9 @@ impl Gameplay {
         io.update(&mut host, TICK_DT);
         // Gravity volumes' blends, after the I/O that changes them and
         // before anything that falls (one compare on a map without volumes).
-        host.state.gravity.update(TICK_DT, grid, host.world, host.solver);
+        host.state
+            .gravity
+            .update(TICK_DT, grid, host.world, host.solver);
         io.update_logic_timers(&mut host, timer_things, TICK_DT);
         io.update_light_fades(&mut host, TICK_DT);
         host.flush();
@@ -179,12 +194,18 @@ impl Gameplay {
         if self.timer_things.is_empty() {
             return None;
         }
-        self.io.screen_timer_by(|t| index.props(world, t), &self.timer_things)
+        self.io
+            .screen_timer_by(|t| index.props(world, t), &self.timer_things)
     }
 
     /// The gravity volumes' player outputs (`player_gravity`): OnPlayerLeave
     /// on the volume the player went out of, then OnPlayerEnter.
-    pub fn gravity_player_outputs(&mut self, parts: Parts<'_>, left: Option<Handle>, entered: Option<Handle>) {
+    pub fn gravity_player_outputs(
+        &mut self,
+        parts: Parts<'_>,
+        left: Option<Handle>,
+        entered: Option<Handle>,
+    ) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
         host.gravity_player_outputs(io, left, entered);
@@ -223,10 +244,19 @@ impl Gameplay {
 
     /// [`Gameplay::input`] to the object with UUID `target_id` (named
     /// `target`), as the console's `ent_fire` delivers it.
-    pub fn input_to(&mut self, parts: Parts<'_>, target: &str, target_id: &str, input: &str, parameter: &str) {
+    pub fn input_to(
+        &mut self,
+        parts: Parts<'_>,
+        target: &str,
+        target_id: &str,
+        input: &str,
+        parameter: &str,
+    ) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
-        io.execute_input(&mut host, target, input, parameter, "console", target_id, None, "", "");
+        io.execute_input(
+            &mut host, target, input, parameter, "console", target_id, None, "", "",
+        );
         host.flush();
     }
 
@@ -237,7 +267,13 @@ impl Gameplay {
     }
 
     /// `io_manager.fire_output(thing, output, value=value)`.
-    pub fn fire_thing_output_value(&mut self, parts: Parts<'_>, source: Handle, output: &str, value: Option<&str>) {
+    pub fn fire_thing_output_value(
+        &mut self,
+        parts: Parts<'_>,
+        source: Handle,
+        output: &str,
+        value: Option<&str>,
+    ) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
         let e = host.thing_ref(source);
@@ -448,7 +484,7 @@ mod tests {
                     ..TickInput::default()
                 },
             );
-            if s.gameplay.state.interaction.hud_message == "[E] Complete Level" {
+            if s.gameplay.state.interaction.hud_message == "[RMB] Complete Level" {
                 shown = true;
                 break;
             }
@@ -663,7 +699,12 @@ pub fn monster_spawn_health(world: &World) -> std::collections::HashMap<String, 
 fn door_sounds(state: &mut GameState) {
     use crate::movers::{CLOSED, CLOSING, OPEN, OPENING};
     use crate::sounds::*;
-    let GameState { movers, door_codes, sounds, .. } = state;
+    let GameState {
+        movers,
+        door_codes,
+        sounds,
+        ..
+    } = state;
     let doors = &movers.doors;
     let codes = match door_codes {
         Some(codes) if codes.len() == doors.len() => codes,

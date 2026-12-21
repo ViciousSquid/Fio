@@ -120,8 +120,21 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python fio-rs/diff/python/emit_rigid_world_fixtures.py
 
-      - name: Run every workspace test
+      # Only the rigid fixtures above were regenerated on NumPy's portable
+      # path, so only their tests take the libm baseline. Every other
+      # fixture (Soma, Play traces, ...) is the committed oracle and is
+      # compared on the normal math path: FIO_FORCE_LIBM there moves Soma
+      # bodies by an ulp (soma_play diverges on 2 of 11 maps).
+      - name: Run the runner-regenerated rigid parity tests (libm baseline)
         working-directory: fio-rs
         env:
           FIO_FORCE_LIBM: "1"
-        run: cargo test --workspace --all-targets
+        run: cargo test -p fio-diff --test rigid_step --test rigid_world
+
+      - name: Run every other workspace test
+        working-directory: fio-rs
+        run: >-
+          cargo test --workspace --all-targets --
+          --skip rigid_step_matches_python
+          --skip numpy_kernels_match
+          --skip rigid_world_matches_python

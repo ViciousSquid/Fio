@@ -12,7 +12,9 @@ use crate::World;
 use fio_entities::io::{legacy_model_input, LegacyModelTargets};
 use fio_entities::pyval::py_eq;
 use fio_entities::{EntityContext, Registry};
-use fio_format::level::{load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError};
+use fio_format::level::{
+    load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError,
+};
 use fio_format::UuidSource;
 use fio_geometry::load::{migrate_loaded_brush, Layout};
 use fio_json::{Map, Value};
@@ -35,7 +37,10 @@ struct Geometry<'s, 'a> {
 
 impl BrushMigrator for Geometry<'_, '_> {
     fn migrate(&mut self, brush: &mut Map, flags: &LayoutFlags) -> Vec<String> {
-        let layout = Layout { legacy_faces: flags.legacy_faces, world_planes: flags.world_planes };
+        let layout = Layout {
+            legacy_faces: flags.legacy_faces,
+            world_planes: flags.world_planes,
+        };
         let uuids = &mut self.uuids;
         migrate_loaded_brush(brush, layout, &mut || uuids.uuid4())
     }
@@ -85,11 +90,16 @@ pub fn load_map_owned(
     // caller's id source so tests stay deterministic.
     let shared = RefCell::new(brush_uuids);
     let mut loaded = {
-        let mut geo = Geometry { uuids: SharedIds(&shared) };
+        let mut geo = Geometry {
+            uuids: SharedIds(&shared),
+        };
         let mut doc_ids = SharedIds(&shared);
         load_level_data_owned(doc, false, &mut doc_ids, &mut geo).map_err(MapLoadError::Format)?
     };
-    let mut report = LoadReport { warnings: std::mem::take(&mut loaded.warnings), ..Default::default() };
+    let mut report = LoadReport {
+        warnings: std::mem::take(&mut loaded.warnings),
+        ..Default::default()
+    };
 
     // Entities through their classes: defaults, healing, legacy retargeting.
     let mut built = Vec::with_capacity(loaded.things.len());
@@ -110,14 +120,20 @@ pub fn load_map_owned(
             report.retargeted_connections += models.retarget(&mut t.io_connections);
         }
         for b in loaded.brushes.iter_mut() {
-            report.retargeted_connections += retarget_brush_connections(&models, &mut b.io_connections);
+            report.retargeted_connections +=
+                retarget_brush_connections(&models, &mut b.io_connections);
         }
     }
     let mut things = Vec::with_capacity(built.len());
     for (i, thing) in built {
         match thing.to_dict() {
             Value::Object(m) => things.push(m),
-            _ => return Err(MapLoadError::Entity(i, "to_dict did not return an object".into())),
+            _ => {
+                return Err(MapLoadError::Entity(
+                    i,
+                    "to_dict did not return an object".into(),
+                ))
+            }
         }
     }
     loaded.things = things;
@@ -142,7 +158,10 @@ mod tests {
     fn load(doc: &Value) -> (World, LoadReport) {
         let mut cx = EntityContext::deterministic();
         let mut ids = SeqUuids { next: 0 };
-        load_map(doc, &registry(), &mut cx, &mut ids, || "2026-01-01T00:00:00".into()).unwrap()
+        load_map(doc, &registry(), &mut cx, &mut ids, || {
+            "2026-01-01T00:00:00".into()
+        })
+        .unwrap()
     }
 
     /// Every shipped map loads through the full pipeline; the canonical
@@ -151,7 +170,9 @@ mod tests {
     #[test]
     fn shipped_maps_canonical_fixed_point() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
-        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
         let mut n = 0;
         for e in entries.flatten() {
             let p = e.path();
@@ -159,11 +180,22 @@ mod tests {
                 continue;
             }
             let doc = fio_json::parse_bytes(&std::fs::read(&p).unwrap()).unwrap();
-            let src_brushes = doc.get("brushes").and_then(Value::as_array).map_or(0, Vec::len);
-            let src_things = doc.get("things").and_then(Value::as_array).map_or(0, Vec::len);
+            let src_brushes = doc
+                .get("brushes")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let src_things = doc
+                .get("things")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
             let (w1, rep) = load(&doc);
             assert_eq!(w1.brushes.len(), src_brushes, "{}", p.display());
-            assert_eq!(w1.things.len() + rep.skipped_things, src_things, "{}", p.display());
+            assert_eq!(
+                w1.things.len() + rep.skipped_things,
+                src_things,
+                "{}",
+                p.display()
+            );
             let saved1 = w1.to_level();
             assert_eq!(saved1.get("version"), Some(&Value::Int(5)));
             let (w2, _) = load(&saved1);
@@ -171,7 +203,7 @@ mod tests {
             assert_eq!(saved1, saved2, "not a fixed point: {}", p.display());
             n += 1;
         }
-        assert_eq!(n, 37);
+        assert_eq!(n, 38);
     }
 
     #[test]
@@ -179,7 +211,10 @@ mod tests {
         let doc = fio_json::parse(r#"{"version": 99, "brushes": [], "things": []}"#).unwrap();
         let mut cx = EntityContext::deterministic();
         let mut ids = SeqUuids { next: 0 };
-        assert!(matches!(load_map(&doc, &registry(), &mut cx, &mut ids, String::new), Err(MapLoadError::Format(_))));
+        assert!(matches!(
+            load_map(&doc, &registry(), &mut cx, &mut ids, String::new),
+            Err(MapLoadError::Format(_))
+        ));
     }
 }
 
@@ -193,7 +228,9 @@ fn retarget_brush_connections(models: &LegacyModelTargets, conns: &mut [Value]) 
         let Value::Object(m) = c else { continue };
         let hit = match m.get("target_id").filter(|v| v.truthy()) {
             Some(id) => models.ids.iter().any(|i| py_eq(i, id)),
-            None => m.get("target").is_some_and(|n| models.names.iter().any(|x| py_eq(x, n))),
+            None => m
+                .get("target")
+                .is_some_and(|n| models.names.iter().any(|x| py_eq(x, n))),
         };
         if !hit {
             continue;
