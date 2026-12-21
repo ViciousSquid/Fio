@@ -152,6 +152,9 @@ pub struct Editor {
     /// `[Display] locked_not_selectable_2d`: locked objects are left out of
     /// 2D picking, the marquee and the area selections. The app sets it.
     pub locked_not_selectable_2d: bool,
+    /// Messages from the last load for the app's console, drained there:
+    /// the physics models given the standard mass for want of their own.
+    pub load_notices: Vec<String>,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -186,6 +189,7 @@ impl Editor {
             grid_prep: Default::default(),
             view_hidden: Default::default(),
             locked_not_selectable_2d: false,
+            load_notices: Vec::new(),
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.
@@ -235,7 +239,10 @@ impl Editor {
         for w in report.warnings.iter().take(5) {
             eprintln!("map warning: {w}");
         }
-        Ok(Editor::new(world, registry, cx))
+        let mut ed = Editor::new(world, registry, cx);
+        ed.load_notices =
+            report.massless.iter().map(|n| fio_entities::prop::no_mass_notice(n)).collect();
+        Ok(ed)
     }
 
     /// Open a map file (`.json`).

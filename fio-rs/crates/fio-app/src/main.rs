@@ -900,6 +900,7 @@ impl App {
             self.play_frame(elapsed);
         } else {
             self.sync_scene();
+            self.drain_load_notices();
             // Python processes the sound queue in Edit too: tracked loops
             // and the preview.
             self.audio_frame(self.cam, false);

@@ -142,6 +142,14 @@ impl App {
         }
     }
 
+    /// The last map load's toasts (physics models given the standard mass),
+    /// with the editor's World home.
+    pub(crate) fn drain_load_notices(&mut self) {
+        for line in std::mem::take(&mut self.ed.load_notices) {
+            self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+        }
+    }
+
     /// The console commands map logic queued while Play ran (`RunCommand`
     /// on a `logic_command`), run as Python's main thread does.
     pub(crate) fn run_map_commands(&mut self) {
@@ -152,6 +160,11 @@ impl App {
                 self.ui.console.log(&category, text);
             }
         }
+        // The physics world's toasts (a body given the standard mass).
+        for line in s.take_notices() {
+            self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+        }
+        self.drain_load_notices();
         let Some(s) = self.session.as_mut() else { return };
         let queued = std::mem::take(&mut s.gameplay.state.console_commands);
         for line in queued {

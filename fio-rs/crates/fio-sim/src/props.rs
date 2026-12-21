@@ -57,6 +57,17 @@ fn float_or(v: Option<&Value>, default: f64) -> f64 {
     v.and_then(py_float_of).unwrap_or(default)
 }
 
+/// "Soma: Object XXX has no mass (defaulting to 20KG)": the thing named by
+/// its `name`, else its id, else its kind.
+fn no_mass_notice(things: &fio_world::store::ThingStore, r: usize) -> String {
+    let name = match things.props[r].get("name") {
+        Some(Value::Str(s)) if !s.is_empty() => s.clone(),
+        _ if !things.ids[r].is_empty() => things.ids[r].to_string(),
+        _ => things.kind[r].to_string(),
+    };
+    fio_entities::prop::no_mass_notice(&name)
+}
+
 fn truthy(props: &Map, key: &str, default: bool) -> bool {
     props.get(key).map_or(default, Value::truthy)
 }
@@ -228,6 +239,10 @@ pub struct PropPhysics {
     changed: Vec<Handle>,
     body_of_thing: Vec<u32>,
     audit: Vec<usize>,
+    /// Console toasts for the app ([`PropPhysics::take_notices`]): a body
+    /// registered without a usable `mass`, once per thing per session.
+    notices: Vec<String>,
+    noted: std::collections::HashSet<Handle>,
 }
 
 impl PropPhysics {
@@ -313,6 +328,7 @@ impl PropPhysics {
         for (r, (mut desc, placed)) in bodies {
             desc.mesh = placed.and_then(|e| e.columns());
             p.soma.register(&desc);
+            p.note_mass(&world.things, r);
             p.things.push(world.things.handle(r));
             p.brushes.push(None);
             p.written.push((None, None));
@@ -706,6 +722,23 @@ impl PropPhysics {
         }
     }
 
+    /// Queues the "no mass" toast for the thing at row `r` when its body was
+    /// given [`rules::STANDARD_MASS`] for want of a usable `mass` (Rust-only:
+    /// Python defaults silently). Once per thing per session.
+    fn note_mass(&mut self, things: &fio_world::store::ThingStore, r: usize) {
+        if things.props[r].get("mass").and_then(py_float_of).is_some()
+            || !self.noted.insert(things.handle(r))
+        {
+            return;
+        }
+        self.notices.push(no_mass_notice(things, r));
+    }
+
+    /// The toasts queued since the last call, oldest first.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
+    }
+
     /// `add_body(brush)` for a thing that came into Play (a spawn, debris):
     /// its body registered, settled and woken as the others carry on. Its
     /// row, or `None` when it is no physics body.
@@ -729,6 +762,7 @@ impl PropPhysics {
         )?;
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
+        self.note_mass(&world.things, r);
         self.things.push(h);
         self.brushes.push(None);
         self.written.push((None, None));
@@ -762,6 +796,7 @@ impl PropPhysics {
                 &mut self.collision,
             ) {
                 descs.push(d);
+                self.note_mass(&world.things, r);
                 self.things.push(h);
                 self.brushes.push(None);
                 self.written.push((None, None));
@@ -1145,5 +1180,27 @@ mod tests {
         assert_eq!(turn[1], 89.99999999999999);
         log.restore(&mut world, crate::writes::StopPolicy::RestoreAuthored);
         assert_eq!(world.to_level(), authored);
+    }
+
+    /// A body without a usable `mass` is given the standard mass and named
+    /// in a toast, once; one with a mass is not.
+    #[test]
+    fn a_body_without_mass_is_reported_once() {
+        let mut world = world_of(
+            r#"{"type":"prop_physics","pos":[0,40,0],"properties":{"name":"Crate","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}},
+               {"type":"prop_physics","pos":[64,40,0],"properties":{"name":"Drum","mass":12,"model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}},
+               {"type":"prop_physics","pos":[-64,40,0],"properties":{"id":"odd","mass":"heavy","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}}"#,
+        );
+        let (mut p, _) = started(&mut world);
+        assert_eq!(
+            p.take_notices(),
+            [
+                "Soma: Object Crate has no mass (defaulting to 20KG)".to_string(),
+                "Soma: Object odd has no mass (defaulting to 20KG)".to_string(),
+            ]
+        );
+        assert!(p.take_notices().is_empty());
+        assert_eq!(p.soma.mass[0], rules::STANDARD_MASS);
+        assert_eq!(p.soma.mass[1], 12.0);
     }
 }

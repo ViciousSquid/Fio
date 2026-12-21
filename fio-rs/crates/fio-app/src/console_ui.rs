@@ -61,6 +61,22 @@ fn log_job<'a>(entries: impl Iterator<Item = &'a Entry>, px: f32, wrap: f32) -> 
                 first = false;
                 continue;
             }
+            Entry::Toast { level, text, count, .. } => {
+                // A card in the level's colours (`TOAST_STYLES`): its icon in
+                // the accent, its words, and `×N` once repeated.
+                let st = level.style();
+                let card = |color| TextFormat { font_id: mono(px), color: rgb(color), background: rgb(st.body), ..Default::default() };
+                if !first {
+                    job.append("\n", 0.0, TextFormat { font_id: mono(px), ..Default::default() });
+                }
+                job.append(&format!(" {} ", st.icon), 0.0, card(st.accent));
+                job.append(&format!("{text} "), 0.0, card(st.text));
+                if *count > 1 {
+                    job.append(&format!("\u{d7}{count} "), 0.0, card(st.accent));
+                }
+                first = false;
+                continue;
+            }
         };
         let f = TextFormat { font_id: mono(px), color: colour, ..Default::default() };
         if !first {

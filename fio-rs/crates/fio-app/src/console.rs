@@ -9,12 +9,13 @@ use fio_json::Value;
 use fio_world::{ObjectRef, World};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// `HISTORY_LIMIT`: how many messages the history keeps.
 pub const HISTORY_LIMIT: usize = 1000;
 
 /// The categories and their colours (`DebugConsole.CATEGORY_COLORS`).
-pub const CATEGORY_COLORS: [(&str, [u8; 3]); 14] = [
+pub const CATEGORY_COLORS: [(&str, [u8; 3]); 15] = [
     ("IO", [0x4F, 0xC3, 0xF7]),
     ("Speaker", [0x81, 0xC7, 0x84]),
     ("Trigger", [0xFF, 0xB7, 0x4D]),
@@ -29,7 +30,50 @@ pub const CATEGORY_COLORS: [(&str, [u8; 3]); 14] = [
     ("Cutscene", [0x66, 0xBB, 0x6A]),
     ("Toasts", [0xF0, 0x80, 0x00]),
     ("Renderer", [0x9F, 0xA8, 0xDA]),
+    // Rust-only: the physics world's messages (a body given a default mass).
+    ("Soma", [0x80, 0xCB, 0xC4]),
 ];
+
+/// `TOAST_CATEGORY`: the filter category every toast is in ("All" and
+/// "Toasts" show them; a toast given a category shows under it too).
+pub const TOAST_CATEGORY: &str = "Toasts";
+
+/// `TOAST_REPEAT_SECONDS`: a toast with the same level and words as one
+/// logged less than this before (its last repeat) is counted on that card
+/// (`×3`), not added again.
+pub const TOAST_REPEAT: Duration = Duration::from_secs(2);
+
+/// A toast's level (`TOAST_STYLES`' keys).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ToastLevel {
+    Success,
+    Info,
+    Warning,
+    Notice,
+    Error,
+}
+
+/// A toast card's colours and icon (`TOAST_STYLES`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToastStyle {
+    pub accent: [u8; 3],
+    pub text: [u8; 3],
+    pub body: [u8; 3],
+    pub icon: &'static str,
+}
+
+impl ToastLevel {
+    pub fn style(self) -> ToastStyle {
+        let (accent, text, body, icon) = match self {
+            ToastLevel::Success => ([0x4C, 0xAF, 0x50], [0x8f, 0xdc, 0x98], [0x14, 0x23, 0x1a], "\u{2714}"),
+            ToastLevel::Info => ([0x3d, 0x8e, 0xe8], [0x82, 0xbd, 0xf6], [0x12, 0x1f, 0x2d], "i"),
+            ToastLevel::Warning => ([0xF0, 0x80, 0x00], [0xf7, 0xb8, 0x66], [0x2a, 0x1e, 0x0f], "!"),
+            ToastLevel::Notice => ([0xe6, 0xc6, 0x19], [0xf5, 0xe2, 0x7a], [0x27, 0x24, 0x0f], "!"),
+            ToastLevel::Error => ([0xe5, 0x53, 0x3d], [0xf3, 0x83, 0x6f], [0x2b, 0x16, 0x13], "\u{2716}"),
+        };
+        ToastStyle { accent, text, body, icon }
+    }
+}
 
 /// A typed command's echo colour (`_ECHO_HTML`: Fio orange).
 pub const ECHO_COLOR: [u8; 3] = [0xF0, 0x80, 0x00];
@@ -46,6 +90,9 @@ pub enum Entry {
     Log { category: String, text: String },
     /// A command typed into a console: shown as `] command`.
     Echo(String),
+    /// `debug_log_toast(message, level, category)`: a card in its level's
+    /// colours; `count` is how many times it was logged (`×N` past one).
+    Toast { level: ToastLevel, text: String, category: Option<String>, serial: u64, count: u32 },
 }
 
 impl Entry {
@@ -54,12 +101,24 @@ impl Entry {
         match self {
             Entry::Log { category, text } => format!("[{category}] {text}"),
             Entry::Echo(c) => format!("] {c}"),
+            Entry::Toast { text, count, .. } if *count > 1 => format!("{text}  \u{d7}{count}"),
+            Entry::Toast { text, .. } => text.clone(),
         }
     }
+    /// The category it is logged in (a toast's own, else "Toasts").
     pub fn category(&self) -> Option<&str> {
         match self {
             Entry::Log { category, .. } => Some(category),
             Entry::Echo(_) => None,
+            Entry::Toast { category, .. } => Some(category.as_deref().unwrap_or(TOAST_CATEGORY)),
+        }
+    }
+    /// Whether the filter `f` shows it: its category's, or for a toast also
+    /// "Toasts" (an echo shows under every filter).
+    pub fn shown_under(&self, f: &str) -> bool {
+        match self {
+            Entry::Toast { .. } => f == TOAST_CATEGORY || self.category() == Some(f),
+            _ => self.category().is_none_or(|c| c == f),
         }
     }
 }
@@ -83,6 +142,10 @@ pub struct Console {
     pub scroll_to_end: bool,
     /// `ConsoleCommandHandler._spawn_counter`: spawned names stay unique.
     pub spawn_counter: u64,
+    /// `_toast_recent`: (level, words) -> the card's serial and when it was
+    /// last logged.
+    toast_recent: std::collections::HashMap<(ToastLevel, String), (u64, Instant)>,
+    toast_serial: u64,
 }
 
 impl Console {
@@ -104,6 +167,42 @@ impl Console {
         self.push(Entry::Log { category: category.into(), text: message.into() });
     }
 
+    /// `debug_log_toast(message, level, category)`.
+    pub fn toast(&mut self, level: ToastLevel, message: impl Into<String>, category: Option<&str>) {
+        self.toast_at(level, message, category, Instant::now());
+    }
+
+    /// [`Console::toast`] at `now`: a repeat within [`TOAST_REPEAT`] of the
+    /// last is counted on its card (if the card is still in the history).
+    pub fn toast_at(&mut self, level: ToastLevel, message: impl Into<String>, category: Option<&str>, now: Instant) {
+        let text = message.into();
+        let key = (level, text);
+        if let Some((serial, when)) = self.toast_recent.get_mut(&key) {
+            if now.duration_since(*when) < TOAST_REPEAT {
+                *when = now;
+                let serial = *serial;
+                let card = self.entries.iter_mut().rev().find_map(|e| match e {
+                    Entry::Toast { serial: s, count, .. } if *s == serial => Some(count),
+                    _ => None,
+                });
+                if let Some(count) = card {
+                    *count += 1;
+                    self.revision += 1;
+                    self.scroll_to_end = true;
+                    return;
+                }
+            }
+        }
+        if self.toast_recent.len() > 64 {
+            self.toast_recent.retain(|_, (_, when)| now.duration_since(*when) < TOAST_REPEAT);
+        }
+        self.toast_serial += 1;
+        let serial = self.toast_serial;
+        self.toast_recent.insert(key.clone(), (serial, now));
+        let category = category.filter(|c| !c.is_empty()).map(str::to_string);
+        self.push(Entry::Toast { level, text: key.1, category, serial, count: 1 });
+    }
+
     /// `log_command_echo(command)`.
     pub fn echo(&mut self, command: &str) {
         self.push(Entry::Echo(command.into()));
@@ -121,10 +220,7 @@ impl Console {
 
     /// The entries the filter shows (an echo always shows).
     pub fn shown(&self) -> impl Iterator<Item = &Entry> {
-        self.entries.iter().filter(move |e| match (&self.filter, e.category()) {
-            (Some(f), Some(c)) => f == c,
-            _ => true,
-        })
+        self.entries.iter().filter(move |e| self.filter.as_deref().is_none_or(|f| e.shown_under(f)))
     }
 
     /// `CommandInput.add_history`: a repeat of the last is not added; the
@@ -576,5 +672,29 @@ mod tests {
         c.echo("x");
         c.filter = Some("Error".into());
         assert_eq!(c.shown().map(Entry::plain).collect::<Vec<_>>(), ["[Error] b", "] x"]);
+    }
+
+    /// A toast shows under All, "Toasts" and its own category; a repeat
+    /// within TOAST_REPEAT is counted on its card, a later one is new.
+    #[test]
+    fn a_toast_shows_under_toasts_and_its_category_and_counts_repeats() {
+        let mut c = Console::new();
+        let t0 = Instant::now();
+        let msg = "Soma: Object Crate has no mass (defaulting to 20KG)";
+        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0);
+        c.log("Info", "a");
+        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(1500));
+        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(3000));
+        assert_eq!(c.entries().len(), 2, "both repeats were within 2 s of the last");
+        assert_eq!(c.entries()[0].plain(), format!("{msg}  \u{d7}3"));
+        c.toast_at(ToastLevel::Warning, msg, Some("Soma"), t0 + Duration::from_millis(5500));
+        assert_eq!(c.entries().len(), 3);
+        assert_eq!(c.entries()[2].plain(), msg);
+        c.toast_at(ToastLevel::Info, "plain", None, t0);
+        for (f, n) in [(None, 4), (Some("Toasts"), 3), (Some("Soma"), 2), (Some("Info"), 1), (Some("Error"), 0)] {
+            c.filter = f.map(str::to_string);
+            assert_eq!(c.shown().count(), n, "{f:?}");
+        }
+        assert_eq!(ToastLevel::Warning.style().accent, [0xF0, 0x80, 0x00]);
     }
 }

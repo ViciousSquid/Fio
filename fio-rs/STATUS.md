@@ -2621,3 +2621,31 @@ held compared each tick (same for all 300 ticks). Unit tests:
 ready, not during the 1 s cooldown, queued to throw while the held body has
 the weapon down, not while it comes back up),
 `gui_runtime::play_tests::an_unarmed_click_on_a_focused_screen_presses_it`.
+
+## "No mass" toast in the Debug Console (2026-12-21)
+
+Rust-only (owner's request): a physics model (a `prop_physics` drawn as a
+model, a Soma body) whose map record has no usable `mass` (absent, null,
+not a finite number) is given the standard 20 kg by its class, as in
+Python, and the console now says so with a warning toast:
+`Soma: Object <name> has no mass (defaulting to 20KG)` (name, else id,
+else type; `fio_entities::prop::no_mass_notice`).
+
+* Load: `fio_world::load::LoadReport::massless` lists them (the class's
+  `setdefault` fills the mass in, so Play never sees it missing);
+  `Editor::load_notices` holds the toasts until the app drains them
+  (`App::drain_load_notices`, each editor frame and each Play frame).
+  Saving writes the 20 kg, so a saved map does not toast again.
+* Play: a body registered with a mass that became unusable since (a
+  console `set`) is reported once per thing per session
+  (`PropPhysics::take_notices`, drained by `run_map_commands`).
+* Console toasts (`fio-app::console`): `Entry::Toast`, `ToastLevel` with
+  Python's `TOAST_STYLES` colours and icons, drawn as a tinted card line;
+  shown under All, "Toasts" and their category ("Soma" is a new filter
+  category); a repeat within 2 s counts on the card (`×N`). Not yet: the
+  fade to faint, the copy and close buttons.
+* Tests: `load::tests::physics_models_without_mass_are_reported`,
+  `props::tests::a_body_without_mass_is_reported_once`,
+  `console::tests::a_toast_shows_under_toasts_and_its_category_and_counts_repeats`.
+  Checked in the app (editor Console tab and Play's overlay). No shipped
+  map has such a prop.

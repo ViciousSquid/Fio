@@ -32,6 +32,12 @@ pub const STANDARD_MASS: f64 = 20.0;
 pub const MIN_MASS: f64 = 0.2;
 pub use fio_format::level::{LEGACY_MASS_TO_KG, MASS_UNIT_KEY, MASS_UNIT_KG};
 
+/// The console toast for a physics body given [`STANDARD_MASS`] for want
+/// of a usable `mass` of its own (Rust-only; Python defaults silently).
+pub fn no_mass_notice(name: &str) -> String {
+    format!("Soma: Object {name} has no mass (defaulting to {}KG)", STANDARD_MASS as i64)
+}
+
 fn item_world_sprite(id: &str) -> Option<String> {
     ITEM_IDS.contains(&id).then(|| format!("assets/sprites/{id}.png"))
 }

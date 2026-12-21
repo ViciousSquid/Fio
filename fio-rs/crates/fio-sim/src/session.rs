@@ -1510,6 +1510,12 @@ impl PlaySession {
         std::mem::take(&mut self.gameplay.state.sounds)
     }
 
+    /// The debug console toasts the simulation queued since the last call
+    /// (a physics body given the standard mass for want of its own).
+    pub fn take_notices(&mut self) -> Vec<String> {
+        self.props.take_notices()
+    }
+
     /// [`PlaySession::take_sounds`] into `out` (no allocation once warm).
     pub fn drain_sounds(&mut self, out: &mut Vec<crate::sounds::SoundRequest>) {
         out.append(&mut self.gameplay.state.sounds);

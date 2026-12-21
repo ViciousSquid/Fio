@@ -61,6 +61,10 @@ pub struct LoadReport {
     pub skipped_things: usize,
     /// Connections re-aimed from an old Model's inputs at a Prop's.
     pub retargeted_connections: usize,
+    /// The physics models (Soma bodies) whose record had no usable `mass`,
+    /// by name, in record order: their class gave them the standard mass
+    /// (Rust-only report; Python defaults silently).
+    pub massless: Vec<String>,
 }
 
 /// Load a map document into a live world.
@@ -75,6 +79,37 @@ pub fn load_map(
     now: impl FnOnce() -> String,
 ) -> Result<(World, LoadReport), MapLoadError> {
     load_map_owned(doc.clone(), registry, cx, brush_uuids, now)
+}
+
+/// Whether a thing record's properties carry a finite number as `mass`.
+fn has_mass(rec: &Map) -> bool {
+    let mass = rec
+        .get("properties")
+        .and_then(Value::as_object)
+        .and_then(|p| p.get("mass"));
+    match mass {
+        Some(Value::Bool(_)) | None => false,
+        Some(v) => fio_format::pycompat::py_float(v).is_ok_and(f64::is_finite),
+    }
+}
+
+/// Whether built properties make a Soma body: a `prop_physics` drawn as a
+/// model.
+fn is_physics_model(p: &Map) -> bool {
+    p.get("type").and_then(Value::as_str) == Some("prop_physics")
+        && p.get("model_path").is_some_and(Value::truthy)
+        && p.get("render_mode").and_then(Value::as_str) != Some("billboard")
+}
+
+/// A thing's name for a message: its `name`, else its `id`, else its type.
+fn thing_label(p: &Map) -> String {
+    ["name", "id", "type"]
+        .iter()
+        .find_map(|k| match p.get(k) {
+            Some(Value::Str(s)) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "?".into())
 }
 
 /// [`load_map`] taking the document: records move from it into the World
@@ -104,8 +139,14 @@ pub fn load_map_owned(
     // Entities through their classes: defaults, healing, legacy retargeting.
     let mut built = Vec::with_capacity(loaded.things.len());
     for (i, rec) in std::mem::take(&mut loaded.things).into_iter().enumerate() {
+        let no_mass = !has_mass(&rec);
         match registry.from_dict(&Value::Object(rec), cx) {
-            Ok(Some(thing)) => built.push((i, thing)),
+            Ok(Some(thing)) => {
+                if no_mass && is_physics_model(&thing.properties) {
+                    report.massless.push(thing_label(&thing.properties));
+                }
+                built.push((i, thing))
+            }
             Ok(None) => report.skipped_things += 1,
             Err(e) => return Err(MapLoadError::Entity(i, format!("{e:?}"))),
         }
@@ -215,6 +256,25 @@ mod tests {
             load_map(&doc, &registry(), &mut cx, &mut ids, String::new),
             Err(MapLoadError::Format(_))
         ));
+    }
+
+    /// A physics model without a usable `mass` is given the standard mass by
+    /// its class and named in the report; one with a mass, a billboard and
+    /// a plain Prop are not.
+    #[test]
+    fn physics_models_without_mass_are_reported() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"mass_unit":"kg","brushes":[],"things":[
+              {"type":"prop_physics","pos":[0,0,0],"properties":{"name":"A","model_path":"m.obj"}},
+              {"type":"prop_physics","pos":[0,0,0],"properties":{"name":"B","model_path":"m.obj","mass":5}},
+              {"type":"prop_physics","pos":[0,0,0],"properties":{"name":"C","model_path":"m.obj","mass":null}},
+              {"type":"prop_physics","pos":[0,0,0],"properties":{"name":"D","render_mode":"billboard","sprite_path":"s.png"}},
+              {"type":"prop","pos":[0,0,0],"properties":{"name":"E","model_path":"m.obj"}}]}"#,
+        )
+        .unwrap();
+        let (world, report) = load(&doc);
+        assert_eq!(report.massless, ["A", "C"]);
+        assert_eq!(world.things.props[0].get("mass"), Some(&Value::Float(20.0)));
     }
 }
 
