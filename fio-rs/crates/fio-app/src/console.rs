@@ -5,6 +5,7 @@
 //! GPU- and window-free; the app draws it (the Properties dock's "Debug
 //! Console" tab, and an overlay in Play) and runs the commands.
 
+use crate::console_text::{says_empty, Hide, ToastFades};
 use fio_json::Value;
 use fio_world::{ObjectRef, World};
 use std::collections::VecDeque;
@@ -93,6 +94,9 @@ pub enum Entry {
     /// `debug_log_toast(message, level, category)`: a card in its level's
     /// colours; `count` is how many times it was logged (`×N` past one).
     Toast { level: ToastLevel, text: String, category: Option<String>, serial: u64, count: u32 },
+    /// `debug_log_group(category, title, lines)`: a title and its lines in
+    /// one outline.
+    Group { category: String, title: String, lines: Vec<String> },
 }
 
 impl Entry {
@@ -103,12 +107,20 @@ impl Entry {
             Entry::Echo(c) => format!("] {c}"),
             Entry::Toast { text, count, .. } if *count > 1 => format!("{text}  \u{d7}{count}"),
             Entry::Toast { text, .. } => text.clone(),
+            Entry::Group { title, lines, .. } => {
+                let mut s = title.clone();
+                for l in lines {
+                    s.push('\n');
+                    s.push_str(l);
+                }
+                s
+            }
         }
     }
     /// The category it is logged in (a toast's own, else "Toasts").
     pub fn category(&self) -> Option<&str> {
         match self {
-            Entry::Log { category, .. } => Some(category),
+            Entry::Log { category, .. } | Entry::Group { category, .. } => Some(category),
             Entry::Echo(_) => None,
             Entry::Toast { category, .. } => Some(category.as_deref().unwrap_or(TOAST_CATEGORY)),
         }
@@ -127,6 +139,10 @@ impl Entry {
 #[derive(Debug, Default)]
 pub struct Console {
     entries: VecDeque<Entry>,
+    /// A number for each entry, never reused: what the view keeps an
+    /// entry's laid-out words under.
+    ids: VecDeque<u64>,
+    next_id: u64,
     /// Bumped on every change (the view redraws only then).
     pub revision: u64,
     /// Commands typed, oldest first (`COMMAND_HISTORY`, shared by the dock
@@ -138,6 +154,14 @@ pub struct Console {
     pub input: String,
     /// The category filter ("All": `None`).
     pub filter: Option<String>,
+    /// The entity filter ("Entity: NAME", from a click on a link): only
+    /// what mentions it. It stands in place of the category's.
+    pub entity: Option<String>,
+    /// The filter column's boxes, and whether the column is open.
+    pub hide: Hide,
+    pub hide_open: bool,
+    /// "Filter Empty" switched off: messages about 0 connections show.
+    pub show_empty: bool,
     /// Whether the history should scroll to its end when next drawn.
     pub scroll_to_end: bool,
     /// `ConsoleCommandHandler._spawn_counter`: spawned names stay unique.
@@ -146,6 +170,8 @@ pub struct Console {
     /// last logged.
     toast_recent: std::collections::HashMap<(ToastLevel, String), (u64, Instant)>,
     toast_serial: u64,
+    /// How each toast's card is drawn: new, faint or under the pointer.
+    pub fades: ToastFades,
 }
 
 impl Console {
@@ -155,9 +181,14 @@ impl Console {
 
     fn push(&mut self, e: Entry) {
         if self.entries.len() == HISTORY_LIMIT {
-            self.entries.pop_front();
+            self.ids.pop_front();
+            if let Some(Entry::Toast { serial, .. }) = self.entries.pop_front() {
+                self.fades.remove(serial);
+            }
         }
         self.entries.push_back(e);
+        self.ids.push_back(self.next_id);
+        self.next_id += 1;
         self.revision += 1;
         self.scroll_to_end = true;
     }
@@ -165,6 +196,11 @@ impl Console {
     /// `debug_log(category, message)`.
     pub fn log(&mut self, category: &str, message: impl Into<String>) {
         self.push(Entry::Log { category: category.into(), text: message.into() });
+    }
+
+    /// `debug_log_group(category, title, lines)`.
+    pub fn group(&mut self, category: &str, title: impl Into<String>, lines: Vec<String>) {
+        self.push(Entry::Group { category: category.into(), title: title.into(), lines });
     }
 
     /// `debug_log_toast(message, level, category)`.
@@ -187,6 +223,7 @@ impl Console {
                 });
                 if let Some(count) = card {
                     *count += 1;
+                    self.fades.logged(serial, now);
                     self.revision += 1;
                     self.scroll_to_end = true;
                     return;
@@ -201,6 +238,37 @@ impl Console {
         self.toast_recent.insert(key.clone(), (serial, now));
         let category = category.filter(|c| !c.is_empty()).map(str::to_string);
         self.push(Entry::Toast { level, text: key.1, category, serial, count: 1 });
+        self.fades.logged(serial, now);
+    }
+
+    /// `remove_toast(serial)`: a card's close button. It leaves the history,
+    /// and the same words logged next are a new card.
+    pub fn remove_toast(&mut self, serial: u64) -> bool {
+        let Some(i) = self.entries.iter().position(|e| matches!(e, Entry::Toast { serial: s, .. } if *s == serial)) else {
+            return false;
+        };
+        self.entries.remove(i);
+        self.ids.remove(i);
+        self.toast_recent.retain(|_, (s, _)| *s != serial);
+        self.fades.remove(serial);
+        self.revision += 1;
+        true
+    }
+
+    /// `toast_text(serial)`: a card's words (its copy button).
+    pub fn toast_text(&self, serial: u64) -> Option<&str> {
+        self.entries.iter().rev().find_map(|e| match e {
+            Entry::Toast { serial: s, text, .. } if *s == serial => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
+    /// `_apply_entity_filter`: a click on a name's link shows only what
+    /// mentions it; a click on the name already filtered by shows all.
+    pub fn click_entity(&mut self, name: &str) {
+        self.entity = (self.entity.as_deref() != Some(name)).then(|| name.to_string());
+        self.filter = None;
+        self.scroll_to_end = true;
     }
 
     /// `log_command_echo(command)`.
@@ -211,6 +279,9 @@ impl Console {
     /// `clear`: the history is emptied (the command line's is kept).
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.ids.clear();
+        self.toast_recent.clear();
+        self.fades.clear();
         self.revision += 1;
     }
 
@@ -218,9 +289,38 @@ impl Console {
         &self.entries
     }
 
-    /// The entries the filter shows (an echo always shows).
+    /// Each entry's number, as [`Console::entries`].
+    pub fn ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.ids.iter().copied()
+    }
+
+    /// The entries the filters show.
     pub fn shown(&self) -> impl Iterator<Item = &Entry> {
-        self.entries.iter().filter(move |e| self.filter.as_deref().is_none_or(|f| e.shown_under(f)))
+        self.shown_with_ids().map(|(_, e)| e)
+    }
+
+    /// [`Console::shown`], each with its number.
+    pub fn shown_with_ids(&self) -> impl Iterator<Item = (u64, &Entry)> {
+        self.ids.iter().copied().zip(&self.entries).filter(|(_, e)| self.shows(e))
+    }
+
+    /// Whether the filters show `e` (`_format_message_html`'s tests): an
+    /// echo always; a toast unless another category is chosen; a line when
+    /// it mentions the entity filtered by, or is in the category, and no
+    /// hide box nor "Filter Empty" takes it.
+    fn shows(&self, e: &Entry) -> bool {
+        let category = |e: &Entry| self.filter.as_deref().is_none_or(|f| e.shown_under(f));
+        match (e, self.entity.as_deref()) {
+            (Entry::Echo(_), _) | (Entry::Toast { .. }, Some(_)) => true,
+            (Entry::Toast { .. }, None) => category(e),
+            (Entry::Group { .. }, Some(name)) => e.plain().contains(name),
+            (Entry::Group { .. }, None) => category(e),
+            (Entry::Log { category: c, text }, name) => {
+                name.map_or_else(|| category(e), |n| text.contains(n) || c.contains(n))
+                    && !self.hide.hides(c, text)
+                    && (self.show_empty || !says_empty(text))
+            }
+        }
     }
 
     /// `CommandInput.add_history`: a repeat of the last is not added; the
@@ -320,6 +420,36 @@ pub const ACCEPTED: &[&str] = &[
     "r_fogvolumetric", "fogvolumetric",
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
+    // The program itself, and the debug drawing (`console_tools.rs`).
+    "bind", "missing", "pos", "r_presentation", "r_vsync", "vsync", "r_waterquality", "waterquality",
+    "reflections", "sg", "hitboxes", "debugsounds",
+];
+
+/// Python's commands this console does not run, and why: each works on a
+/// part of Fio the Rust version does not have. Typed, they say so.
+pub const UNAVAILABLE: &[(&[&str], &str)] = &[
+    (&["save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql"], "Play sessions cannot be saved or loaded"),
+    (&["phys_mode"], "Play always runs Soma"),
+    (&["cam", "camera"], "there is no overhead camera"),
+    (&["ss"], "there is no split screen"),
+    (&["showglasses"], "there is no second player to show glasses on"),
+    (&["botdebug"], "there is no bot debug window"),
+    (&["monsterdebug"], "there is no monster debug window"),
+    (&["r_nativekiosk"], "there is no kiosk mode"),
+    (&["r_wireframe", "wireframe"], "there is no wireframe display"),
+    (&["decalfade"], "wet decals draw no screen-space reflections"),
+];
+
+/// Why Python's `cmd` does not run here (`None`: it does, or is not one).
+pub fn unavailable(cmd: &str) -> Option<&'static str> {
+    UNAVAILABLE.iter().find(|(names, _)| names.contains(&cmd)).map(|(_, why)| *why)
+}
+
+/// The words Python's `pick` takes that this one does not, and why.
+pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
+    ("clone", "Play cannot copy an object while it runs"),
+    ("save", "a place reached in Play cannot be kept in the map"),
+    ("debug", "there is no monster debug window"),
 ];
 
 /// Commands this console has that Python's does not: features of Rust Fio
@@ -419,7 +549,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
         (&["monster_revive_all"], "- Restore every monster in the level"),
-        (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view"),
+        (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
     ]),
     (Some("Visibility & Tint"), None, &[
         (&["hide"], "<name> - Hide a brush or entity"),
@@ -434,7 +564,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_renderer"], "[name] - List the registered renderers, or switch to one live"),
         (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
-        (&["r_presentation"], "[reset] - Frame timings of the 3D view and the native kiosk window"),
+        (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
         (&["r_nativekiosk"], "[on|off|toggle] - Kiosk mode on a native window of its own"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (the Display box); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
@@ -480,7 +610,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
     (Some("Debug"), None, &[
         (&["sg"], "- Toggle spatial grid visualisation"),
         (&["hitboxes"], "[1|0] - Outline monsters' actual hit spheres (pink)"),
-        (&["reflections"], "[1|0] - All screen-space reflections (water, wet decals) on or off"),
+        (&["reflections"], "[1|0] - All screen-space reflections (water, Advanced's surfaces) on or off"),
         (&["decalfade"], "[distance] - How far wet decals reflect (default 1536; 0 = never)"),
         (&["showcollision", "collisionvis", "collision", "collisions"], "[on|off|mesh|aabb|all] - Collision wireframes"),
         (&["god"], "- Toggle invincibility"),

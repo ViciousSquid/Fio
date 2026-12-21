@@ -270,6 +270,16 @@ const KEYED: [(&str, &str); 10] = [
     ("key_green_key", "greenkey.png"),
 ];
 
+/// The picture a recipe tries first.
+fn first_image(recipe: &fio_sim::entity_rows::SpriteRecipe) -> Option<String> {
+    let (key, name, folder, _) = recipe.first()?;
+    KEYED
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, f)| format!("assets/sprites/{f}"))
+        .or_else(|| sprite_path(name, folder))
+}
+
 /// The project-relative path `load_texture(name, subfolder)` reads:
 /// `assets/<subfolder>/<name>`, or a plugin's own folder as it is.
 pub fn sprite_path(name: &str, subfolder: &str) -> Option<String> {
@@ -338,6 +348,9 @@ pub struct Sprites {
     pub model_rows: Vec<u32>,
     /// Texture per sprite recipe (None: nothing loads, the row is not drawn).
     tex_by_recipe: Vec<Option<u32>>,
+    /// The picture of each new recipe that drew nothing: what the console's
+    /// Missing list asks about (the app drains it).
+    pub missed: Vec<String>,
     /// (table version, play, eye, look, clock, lights, picked slot) the
     /// instances were built for.
     built_for: Option<(u64, bool, [u64; 3], PickupLook, u64, u64, Option<u32>)>,
@@ -424,6 +437,10 @@ impl Sprites {
                     .and_then(|f| load(&format!("assets/sprites/{f}")))
                     .or_else(|| sprite_path(name, folder).and_then(|p| load(&p)))
             });
+            // No picture at all: the first it names, for the Missing list.
+            if tex.is_none() {
+                self.missed.extend(first_image(recipe));
+            }
             self.tex_by_recipe.push(tex);
         }
         let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(self.sprite_rows.len());
@@ -515,14 +532,7 @@ impl Sprites {
             .get(self.tex_by_recipe.len()..)
             .unwrap_or(&[])
             .iter()
-            .filter_map(|recipe| {
-                let (key, name, folder, _) = recipe.first()?;
-                KEYED
-                    .iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, f)| format!("assets/sprites/{f}"))
-                    .or_else(|| sprite_path(name, folder))
-            })
+            .filter_map(|recipe| first_image(recipe))
             .collect()
     }
 

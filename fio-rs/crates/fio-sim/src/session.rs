@@ -1713,6 +1713,37 @@ impl PlaySession {
         n
     }
 
+    /// The console's `pick` `freeze` (`prop_runtime.freeze`): hold a physics
+    /// Prop's body where it is until Play stops or it is let go; a held one
+    /// is put down first. False when it has no body.
+    pub fn freeze_prop(&mut self, world: &mut World, h: Handle) -> bool {
+        if self.props.row_of(h).is_none() {
+            return false;
+        }
+        if self.pickups.held == Some(ObjectRef::Thing(h)) {
+            let mut cx = crate::pickups::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                combat: &mut self.monsters.combat,
+                arms: &mut self.arms,
+                grid: &self.grid,
+                kill_height: self.kill_height,
+                physics: &mut self.props,
+                portals: None,
+            };
+            self.pickups.drop_held(&mut cx);
+        }
+        let (props, log) = (&mut self.props, &mut self.write_log);
+        self.pickups.frozen.freeze(props, &mut None, world, log, h)
+    }
+
+    /// `prop_runtime.unfreeze`: a frozen Prop let go. False when it was not
+    /// frozen.
+    pub fn unfreeze_prop(&mut self, world: &mut World, h: Handle) -> bool {
+        let (props, log) = (&mut self.props, &mut self.write_log);
+        self.pickups.frozen.unfreeze(props, world, log, h)
+    }
+
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
         let p = &self.player;

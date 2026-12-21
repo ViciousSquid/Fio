@@ -5,8 +5,8 @@
 //! where it is (kinematic: still in others' way, never moved by them,
 //! never carried) until Play stops or it is let go.
 //!
-//! The app's `pick` command (freeze the world, click, the verbs) is not
-//! ported yet; these are what it calls. A frozen body needs nothing at Stop:
+//! The app's `pick` command (freeze the world, click, the verbs) calls these
+//! through the session (`PlaySession::freeze_prop`). A frozen body needs nothing at Stop:
 //! the session's physics world ends with it, and the WriteLog puts the
 //! authored world back (Python's `_release` sets each one loose).
 

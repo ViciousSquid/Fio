@@ -33,7 +33,12 @@ fn temp_root(tag: &str) -> PathBuf {
 }
 
 fn app(tag: &str) -> App {
-    let doc = fio_json::parse(MAP).unwrap();
+    app_with(tag, "")
+}
+
+/// The map with `more` things at its end.
+fn app_with(tag: &str, more: &str) -> App {
+    let doc = fio_json::parse(&MAP.replace("\n  ]\n}", &format!("{more}\n  ]\n}}"))).unwrap();
     let root = fio_sim::assets::default_project_root();
     let ed = Editor::load_doc(
         &doc,
@@ -425,4 +430,238 @@ fn parallax_and_lod_bias_set_clamp_and_save() {
     a.renderer = fio_app::renderers::Renderer::Classic;
     assert_eq!(run(&mut a, "r_parallax 1"), ["[Info] Parallax scale: 1 (Advanced only; the renderer is Classic)"]);
     assert!(run(&mut a, "help")[0].lines().any(|l| l.starts_with("r_lodbias / image_lodbias ")));
+}
+
+/// Every command of Python's either runs here or says why it does not
+/// (`UNAVAILABLE`), and none is on both lists.
+#[test]
+fn a_command_of_pythons_runs_or_says_why_not() {
+    use fio_app::console::{unavailable, ACCEPTED, PYTHON_COMMANDS, UNAVAILABLE};
+    let mut a = app("absent");
+    for c in PYTHON_COMMANDS {
+        assert_ne!(ACCEPTED.contains(c), unavailable(c).is_some(), "'{c}'");
+    }
+    for name in UNAVAILABLE.iter().flat_map(|(names, _)| names.iter()) {
+        assert!(PYTHON_COMMANDS.contains(name), "'{name}' is not a command of Python's");
+        let said = run(&mut a, name);
+        assert_eq!(said, [format!("[Warning] '{name}' is not in this version of Fio: {}.", unavailable(name).unwrap())]);
+    }
+    assert_eq!(run(&mut a, "zzz"), ["[Error] Unknown command: zzz. Type 'help' for list."]);
+}
+
+/// `bind`: names a key as Qt does, saves it as Python does, asks before it
+/// replaces, and the key runs the command.
+#[test]
+fn bind_saves_a_key_and_the_key_runs_its_command() {
+    let mut a = app("bind");
+    assert_eq!(run(&mut a, "bind f6"), ["[Error] Usage: bind <key> <command>"]);
+    assert_eq!(run(&mut a, "bind foo help"), ["[Error] bind: 'foo' is not a key (try F5, K or Ctrl+K)"]);
+    assert_eq!(run(&mut a, "bind ctrl+k r_waterquality cheap"), ["[Info] Bound 'Ctrl+K' to 'r_waterquality cheap'"]);
+    assert_eq!(fio_app::key_bindings::load(&a.ui.settings.read_text()), [("Ctrl+K".to_string(), "r_waterquality cheap".to_string())]);
+    // A key taken: asked; No keeps it, Yes replaces it.
+    assert!(run(&mut a, "bind Ctrl+K saves").is_empty());
+    let crate::ui::Dialog::BindOver { key, old, command } = std::mem::replace(&mut a.ui.dialog, crate::ui::Dialog::None) else {
+        panic!("no question")
+    };
+    assert_eq!((key.as_str(), old.as_str(), command.as_str()), ("Ctrl+K", "r_waterquality cheap", "saves"));
+    let press = |a: &mut App, key: egui::Key, modifiers: egui::Modifiers| {
+        let ctx = egui::Context::default();
+        let ev = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+        ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.bound_keys(ui.ctx())).textures_delta.clear();
+    };
+    press(&mut a, egui::Key::K, egui::Modifiers::NONE);
+    assert!(!a.scene.water_cheap, "K alone is another key");
+    press(&mut a, egui::Key::K, egui::Modifiers::CTRL);
+    assert!(a.scene.water_cheap);
+    a.set_binding(key, command);
+    assert_eq!(a.tools.binds, [("Ctrl+K".to_string(), "saves".to_string())]);
+    press(&mut a, egui::Key::K, egui::Modifiers::CTRL);
+    assert_eq!(a.ui.console.entries().back().unwrap().plain(), "[Info] No saved games found.");
+    // In Play the keys go by position.
+    a.mods = winit::keyboard::ModifiersState::CONTROL;
+    assert!(a.play_binding(winit::keyboard::KeyCode::KeyK));
+    assert!(!a.play_binding(winit::keyboard::KeyCode::KeyL));
+    // With no arguments its dialog, which takes the next key pressed.
+    assert!(run(&mut a, "bind").is_empty());
+    let ctx = egui::Context::default();
+    let ev = egui::Event::Key { key: egui::Key::F7, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::SHIFT };
+    ctx.run_ui(egui::RawInput { events: vec![ev], ..Default::default() }, |ui| a.bind_dialog(ui.ctx())).textures_delta.clear();
+    let crate::ui::Dialog::Bind { key, listening, .. } = &a.ui.dialog else { panic!("no dialog") };
+    assert_eq!((key.as_str(), *listening), ("Shift+F7", false));
+    // A map cannot bind keys.
+    a.console_command("bind F9 quit", true);
+    assert_eq!(a.ui.console.entries().back().unwrap().plain(), "[Error] 'bind' cannot be run by map logic.");
+}
+
+#[test]
+fn missing_lists_what_was_looked_for_and_not_found() {
+    let mut a = app("missing");
+    assert_eq!(run(&mut a, "missing"), ["[Info] No missing files."]);
+    assert_eq!(run(&mut a, "missing all"), ["[Error] Usage: missing [clear]"]);
+    // A brush's texture, named by the brush that wears it, and a sound.
+    run(&mut a, "set wall texture nowhere/gone.png");
+    a.scene.textures = Some(fio_app::textures::Textures::new(&fio_sim::assets::default_project_root()));
+    let wall = {
+        let ObjectRef::Brush(h) = thing(&a, "wall") else { panic!() };
+        let w = &mut a.ed.world;
+        let r = w.brushes.row(h).unwrap();
+        fio_geometry::faces::face_textures(&w.brushes.records[r])
+    };
+    let t = a.scene.textures.as_mut().unwrap();
+    t.preload(wall.iter().map(String::as_str).chain(["nowhere/lost.png", "caulk.jpg"]));
+    t.preload(["nowhere/lost.png"]);
+    a.audio.view.library.wanted_by = "entity bell".into();
+    let _ = a.audio.view.library.get("dong.wav");
+    let before = a.ui.console.entries().len();
+    a.drain_missing();
+    let toasts: Vec<String> = a.ui.console.entries().iter().skip(before).map(Entry::plain).collect();
+    assert!(toasts.contains(&"Missing texture assets/textures/nowhere/lost.png".to_string()), "{toasts:?}");
+    assert!(toasts.iter().any(|t| t.starts_with("Missing sound assets/sounds/dong.wav (wanted by: entity bell)")), "{toasts:?}");
+    a.drain_missing();
+    assert_eq!(a.ui.console.entries().len(), before + toasts.len(), "told once");
+    let listed = run(&mut a, "missing");
+    assert_eq!(listed.len(), 1, "one group: {listed:?}");
+    assert!(listed[0].contains(&format!("Missing files: {}", toasts.len())), "{listed:?}");
+    assert!(listed[0].contains("texture: assets/textures/nowhere/lost.png -- wanted by unknown (asked for 1x)"), "{listed:?}");
+    assert_eq!(
+        run(&mut a, "missing clear"),
+        [format!("[Info] Forgot {} missing file(s): each is reported again the next time it is looked for.", toasts.len())]
+    );
+    a.scene.textures.as_mut().unwrap().preload(["nowhere/lost.png"]);
+    a.drain_missing();
+    // The same words within 2 s: counted on the first toast's card.
+    let again = "Missing texture assets/textures/nowhere/lost.png  \u{d7}2";
+    assert!(a.ui.console.entries().iter().any(|e| e.plain() == again));
+}
+
+#[test]
+fn renderer_switches_set_what_the_renderer_reads() {
+    let mut a = app("switches");
+    assert_eq!(run(&mut a, "waterquality"), ["[Info] Water quality: cheap (all water)"]);
+    assert!(a.scene.water_cheap);
+    assert!(run(&mut a, "r_list")[0].contains("\nWater quality cap: cheap (all water)\n"));
+    assert_eq!(run(&mut a, "r_waterquality Expensive"), ["[Info] Water quality: per brush"]);
+    assert_eq!(run(&mut a, "waterquality high"), ["[Warning] Usage: waterquality [cheap|expensive]"]);
+    assert!(!a.scene.water_cheap);
+    assert_eq!(run(&mut a, "reflections"), ["[Info] Screen-space reflections set to OFF"]);
+    assert_eq!((a.scene.no_reflections, a.ui.status.as_str()), (true, "Reflections: OFF"));
+    assert_eq!(run(&mut a, "reflections on"), ["[Info] Screen-space reflections set to ON"]);
+    assert_eq!(run(&mut a, "reflections 2"), ["[Error] Usage: reflections [1|0]"]);
+    assert!(!a.scene.no_reflections);
+    // VSync is saved; absent, it is on.
+    assert!(a.ui.settings.vsync());
+    assert_eq!(run(&mut a, "vsync"), ["[Info] VSync: OFF"]);
+    assert_eq!(fio_app::settings::get_ini(&a.ui.settings.read_text(), "Display", "vsync").as_deref(), Some("False"));
+    assert_eq!(run(&mut a, "r_vsync"), ["[Info] VSync: ON"]);
+    assert_eq!(run(&mut a, "r_presentation"), ["[Info] window  no frames recorded"]);
+    assert_eq!(run(&mut a, "r_presentation reset"), ["[Info] Presentation timings cleared"]);
+}
+
+#[test]
+fn pos_opens_its_window() {
+    let mut a = app("pos");
+    assert_eq!(run(&mut a, "pos"), ["[Info] Camera position window opened"]);
+    a.cam.pos = [1.0, -2.5, 3.25];
+    let ctx = egui::Context::default();
+    let mut words = String::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(Default::default(), |ui| a.pos_window(ui.ctx()));
+        out.textures_delta.clear();
+        words = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_string() + " ") } else { None }).collect();
+    }
+    for w in ["Pos", "X", "1.000", "Y", "-2.500", "Z", "3.250"] {
+        assert!(words.contains(w), "'{w}' in {words}");
+    }
+}
+
+const IMP: &str = r#",
+    {"type": "monster", "pos": [100, 64, 100], "properties": {"name": "imp", "id": "t-imp"}}"#;
+
+/// `sg`, `hitboxes` and `debugsounds`: what they say, what they give the
+/// scene to draw, and that Stop ends the first two.
+#[test]
+fn debug_drawing_is_play_only_and_ends_with_it() {
+    let mut a = app_with("debugdraw", IMP);
+    assert_eq!(run(&mut a, "sg"), ["[Error] Command 'sg' can only be used in Play Mode."]);
+    assert_eq!(run(&mut a, "hitboxes"), ["[Error] Command 'hitboxes' can only be used in Play Mode."]);
+    assert_eq!(run(&mut a, "debugsounds maybe"), ["[Error] Usage: debugsounds [on|off]"]);
+    assert_eq!(run(&mut a, "debugsounds"), ["[Info] Sound reach display set to ON"]);
+    assert_eq!(a.ui.status, "Debug Sounds: ON");
+    a.toggle_play();
+    a.sync_scene();
+    assert!(a.scene.debug.is_empty(), "no noise yet");
+    assert_eq!(run(&mut a, "sg"), ["[Info] Spatial grid display set to ON"]);
+    a.sync_scene();
+    let cells = a.session.as_ref().unwrap().grid.cells().len();
+    assert!(cells > 0);
+    assert_eq!(a.scene.debug.lines.len(), 4 * cells);
+    assert_eq!(run(&mut a, "hitboxes on"), ["[Info] Monster hitboxes set to ON"]);
+    assert_eq!(run(&mut a, "hitboxes maybe"), ["[Error] Usage: hitboxes [1|0]"]);
+    a.sync_scene();
+    assert_eq!(a.scene.debug.over.len(), 3 * fio_app::debug_draw::HIT_SEGMENTS, "one monster");
+    let s = a.session.as_mut().unwrap();
+    let now = s.clock;
+    s.monsters.combat.noise.emit([0.0, 100.0, 300.0], "gunfire", 1.0, now);
+    a.sync_scene();
+    assert_eq!(a.scene.debug.fills.len(), 3 * fio_app::debug_draw::SOUND_RAYS);
+    a.toggle_play();
+    a.sync_scene();
+    assert!(a.scene.debug.is_empty());
+    assert!(!a.tools.grid && !a.tools.hitboxes && a.tools.sounds);
+}
+
+/// `pick`'s words wait for the console to close, then happen in order.
+#[test]
+fn a_picked_objects_words_happen_when_the_console_closes() {
+    let mut a = app_with("pickverbs", IMP);
+    let ObjectRef::Thing(imp) = thing(&a, "imp") else { panic!() };
+    a.toggle_play();
+    run(&mut a, "pick");
+    a.ui.console_overlay = true;
+    assert_eq!(run(&mut a, "open"), ["[Error] pick: click something first, then type 'open'"]);
+    let door = thing(&a, "door1");
+    a.console_pick.as_mut().unwrap().selected = Some(door);
+    assert_eq!(a.pick_kind(door), "door");
+    assert_eq!(run(&mut a, "freeze"), ["[Error] pick: a door takes open, close, not 'freeze'"]);
+    assert_eq!(run(&mut a, "clone"), ["[Warning] pick: 'clone' is not in this version of Fio: Play cannot copy an object while it runs."]);
+    assert_eq!(run(&mut a, "open"), ["[Info] pick: 'open' door1 when the console closes"]);
+    a.close_console_overlay();
+    assert_eq!(a.ui.console.entries().back().unwrap().plain(), "[Info] pick: open 'door1'");
+    assert!(a.console_pick.is_none());
+    // `kill` is the pick's while one is on, never `delete`.
+    let monster = ObjectRef::Thing(imp);
+    run(&mut a, "pick");
+    a.ui.console_overlay = true;
+    a.console_pick.as_mut().unwrap().selected = Some(monster);
+    let things = a.ed.world.things.len();
+    run(&mut a, "kill");
+    let dead = |a: &App| a.record_of(monster).unwrap().get("dead").is_some_and(Value::truthy);
+    assert!(!dead(&a), "not before the console closes");
+    a.close_console_overlay();
+    assert!(dead(&a) && a.ed.world.things.len() == things);
+    run(&mut a, "pick");
+    a.ui.console_overlay = true;
+    a.console_pick.as_mut().unwrap().selected = Some(monster);
+    run(&mut a, "unkill");
+    a.close_console_overlay();
+    assert!(!dead(&a));
+    // Stop drops a pick and what it holds.
+    run(&mut a, "pick");
+    a.console_pick.as_mut().unwrap().selected = Some(monster);
+    run(&mut a, "kill");
+    a.toggle_play();
+    assert!(a.console_pick.is_none() && !dead(&a));
+}
+
+/// A renderer that took over says so on a card under Renderer, once.
+#[test]
+fn a_renderer_switch_is_a_toast() {
+    use fio_app::console::{Entry, ToastLevel};
+    use fio_app::renderers::Renderer;
+    let mut a = app("renderer_toast");
+    a.set_renderer(Renderer::Advanced, None);
+    a.set_renderer(Renderer::Advanced, None);
+    let cards: Vec<_> = a.ui.console.entries().iter().filter(|e| matches!(e, Entry::Toast { .. })).collect();
+    let [Entry::Toast { level, text, category, .. }] = cards[..] else { panic!("one card") };
+    assert_eq!((*level, text.as_str(), category.as_deref()), (ToastLevel::Success, "Renderer: Advanced", Some("Renderer")));
 }

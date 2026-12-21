@@ -343,6 +343,12 @@ impl Library {
         None
     }
 
+    /// `clear_missing()`: a name not found is looked for again when next
+    /// asked for, and reported again.
+    pub fn forget_missing(&mut self) {
+        self.missing.clear();
+    }
+
     fn report(&mut self, rel: &str) {
         self.reports.push(Missing {
             path: rel.to_string(),

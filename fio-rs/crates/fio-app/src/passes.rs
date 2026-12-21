@@ -69,6 +69,7 @@ use fio_app::scene::Scene;
 use crate::gfx::Camera;
 
 mod collision;
+mod debug_draw;
 mod effects;
 mod models;
 pub mod shadows;
@@ -397,6 +398,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(glass::Glass::new(b)),
         Box::new(volumetric_fog::VolumetricFog::new(b)),
         Box::new(collision::Collision::new(b)),
+        Box::new(debug_draw::DebugDraw::new(b)),
     ]
 }
 

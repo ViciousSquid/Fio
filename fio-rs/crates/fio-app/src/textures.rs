@@ -80,6 +80,11 @@ pub struct Textures {
     /// the order named; append-only (Advanced's material maps,
     /// `hd_material::Materials::sync`, resolve what is new).
     pub named: Vec<(u32, String)>,
+    /// Texture names whose file is not there, noted as each was looked for
+    /// (with the path looked at): the console's Missing list drains it.
+    pub missed: Vec<(String, String)>,
+    /// Image paths (`resolve_path`) whose file is not there.
+    absent: std::collections::HashSet<String>,
 }
 
 /// The white layer and texture id 0. Python draws a texture that does not
@@ -136,6 +141,8 @@ impl Textures {
             ready: Vec::new(),
             pending: Vec::new(),
             named: Vec::new(),
+            missed: Vec::new(),
+            absent: Default::default(),
         };
         let side = BUCKETS[0];
         let white = Decoded {
@@ -162,10 +169,11 @@ impl Textures {
             Some(&id) => id,
             None => {
                 let path = asset_path(name);
-                let decoded = path
-                    .as_ref()
-                    .and_then(|p| self.assets.bytes(p))
-                    .and_then(|b| decode(&b));
+                let bytes = path.as_ref().and_then(|p| self.assets.bytes(p));
+                if let (None, Some(p)) = (&bytes, &path) {
+                    self.missed.push((name.to_string(), p.clone()));
+                }
+                let decoded = bytes.and_then(|b| decode(&b));
                 let id = match decoded {
                     Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
                     _ => MISSING,
@@ -187,12 +195,31 @@ impl Textures {
         if let Some(&id) = self.by_path.get(path) {
             return id;
         }
-        let id = match self.assets.bytes(path).and_then(|b| decode(&b)) {
+        let bytes = self.assets.bytes(path);
+        if bytes.is_none() {
+            self.absent.insert(path.to_string());
+        }
+        let id = match bytes.and_then(|b| decode(&b)) {
             Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d)),
             _ => None,
         };
         self.by_path.insert(path.to_string(), id);
         id
+    }
+
+    /// Whether the image at `path` was looked for and is not there (one that
+    /// is there and does not decode is not missing).
+    pub fn is_absent(&self, path: &str) -> bool {
+        self.absent.contains(path)
+    }
+
+    /// `missing clear`: every name and path that was not there is looked for
+    /// again when next asked for.
+    pub fn forget_missing(&mut self) {
+        self.by_name.retain(|_, id| *id != MISSING);
+        self.by_path.retain(|_, id| id.is_some());
+        self.missed.clear();
+        self.absent.clear();
     }
 
     /// A project file's bytes (loose or in a `.fiopak`): what the effect
@@ -218,7 +245,13 @@ impl Textures {
             return;
         }
         let paths: Vec<Option<String>> = todo.iter().map(|n| asset_path(n)).collect();
-        let ids = self.start(&paths, MISSING);
+        let raw = self.read(&paths);
+        for ((name, path), read) in todo.iter().zip(&paths).zip(&raw) {
+            if let (Some(p), None) = (path, read) {
+                self.missed.push((name.to_string(), p.clone()));
+            }
+        }
+        let ids = self.start_raw(raw, MISSING);
         for ((name, id), path) in todo.into_iter().zip(ids).zip(paths) {
             self.by_name.insert(name.to_string(), id.unwrap_or(MISSING));
             if let (Some(id), Some(p)) = (id, path) {
@@ -240,22 +273,25 @@ impl Textures {
             return;
         }
         let paths: Vec<Option<String>> = todo.iter().map(|p| Some(p.to_string())).collect();
-        let ids = self.start(&paths, CLEAR);
+        let raw = self.read(&paths);
+        for (path, read) in todo.iter().zip(&raw) {
+            if read.is_none() {
+                self.absent.insert(path.to_string());
+            }
+        }
+        let ids = self.start_raw(raw, CLEAR);
         for (path, id) in todo.into_iter().zip(ids) {
             self.by_path.insert(path.to_string(), id);
         }
     }
 
-    /// Read `paths` in turn, parse their headers on every core, give each
-    /// that reads an id (drawn as `placeholder` meanwhile) and decode them
-    /// on the background pool. None: the file is missing, unreadable, or
-    /// its bucket is full.
-    fn start(&mut self, paths: &[Option<String>], placeholder: u32) -> Vec<Option<u32>> {
-        let raw: Vec<_> = paths
+    /// Read `paths` in turn (None: the file is not there), for
+    /// [`Textures::start_raw`].
+    fn read(&mut self, paths: &[Option<String>]) -> Vec<Option<fio_sim::assets::Deferred>> {
+        paths
             .iter()
             .map(|p| p.as_deref().and_then(|p| self.assets.bytes_deferred(p)))
-            .collect();
-        self.start_raw(raw, placeholder)
+            .collect()
     }
 
     /// [`Textures::preload_paths`] for images already in memory (a GLB's
@@ -285,7 +321,10 @@ impl Textures {
         self.by_path.get(key).copied().flatten()
     }
 
-    /// [`Textures::start`] on bytes already read (not yet inflated).
+    /// Parse the headers of files read ([`Textures::read`], not yet
+    /// inflated) on every core, give each that reads an id (drawn as
+    /// `placeholder` meanwhile) and decode them on the background pool.
+    /// None: the file is missing, unreadable, or its bucket is full.
     fn start_raw(
         &mut self,
         raw: Vec<Option<fio_sim::assets::Deferred>>,

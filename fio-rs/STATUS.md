@@ -2737,9 +2737,55 @@ Handoff candidate 2. A broad phase that does not slow down in piles (same
 pairs, same order), fewer axes for pairs that are apart, and constants no
 longer worked out per contact; then, from 500 awake bodies, the pairs, world
 contacts and solver passes shared with one helper core that stays awake for
-the step (`fio_par::team`); below that, one core (owner's choice). Poses and contacts are the bits they were, on
-any number of cores. Design, thresholds and timings: THREADING.md, "Done:
+the step (`fio_par::team`); below that, one core (owner's choice). Poses and
+contacts are the bits they were, on any number of cores. Design, thresholds and timings: THREADING.md, "Done:
 Soma on several cores". New tests: `fio-physics/tests/soma_threads.rs` (2)
 and three in `fio-par`. `soma_cost` takes `FIO_PROPS` and `FIO_TICKS`, and
 prints wall time where a stage runs on several cores. Checked: 1441 tests
 with portable maths, and the 10 differential tests with platform libm.
+
+## The Debug Console: buttons, links, filters, commands (2026-12-21)
+
+**Shown** (`console_text.rs`, `console_ui.rs`): each message is laid out once
+and only those in sight are drawn. Toasts fade into the console after they
+have been read and rise under the pointer; the pointed-at card has a close
+button, an error a copy button. The names of entities the map wires together,
+and web addresses, are links; an entity's filters the log by it. The green
+button opens the column of things to hide; Filter Empty hides the lines about
+0 connections. An idle window wakes for the next step of a fade and otherwise
+sleeps. What makes cards now: missing files, bodies given the standard mass,
+a renderer taking over, a frame that failed (the one error card so far, so
+the one with a copy button).
+
+**Commands** (`console_tools.rs`): the list was worked out by comparing the
+registered names: Python has 141, Rust had 110 of them (HANDOFF said 51 were
+missing; it was 31, by 21 handlers). 12 names were added:
+
+* `missing [clear]` (`missing.rs`): the texture, model and sound loaders and
+  the sprites note a file where they already found it absent; the app adds
+  who names it. The first report is a warning toast, a repeat a count.
+* `bind` (`key_bindings.rs`): Qt's key names (checked against `QKeySequence`),
+  Python's `[KeyBindings]` format, its dialog and its question before
+  replacing. Fio's own keys come first.
+* `pos`, `r_presentation` (`present_stats.rs`), `r_vsync`, `r_waterquality`,
+  `reflections`.
+* `sg`, `hitboxes`, `debugsounds` (`debug_draw.rs`, `passes/debug_draw.rs`):
+  nothing is built, uploaded or drawn while all three are off.
+
+`pick` takes kill, unkill, open, close, fire, freeze and unfreeze; they happen
+when the console closes. Esc in the console now closes it as the console key
+does, instead of dropping the pick. A frozen Prop is out of the hands' reach
+(`Pickups::frozen`).
+
+The 19 names left need parts Rust Fio does not have. They say so, with the
+reason, from one table (`console::UNAVAILABLE`) that a test holds against
+Python's list. PARITY.md lists them and every deviation.
+
+Found on the way: egui's textures were destroyed before the frame that still
+drew them was submitted, so Exit to Editor from the pause menu lost a frame
+("A render frame failed"). They are freed after the submit now (`gfx.rs`).
+Of the shipped maps only Portal_Test names a file that is not there
+(`door012.png`), and `missing` says so.
+
+Tests: the whole workspace 1466 passed, 0 failed (21 ignored); the Python
+differential 10 passed, 0 failed.

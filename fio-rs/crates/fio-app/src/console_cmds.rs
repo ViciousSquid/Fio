@@ -5,10 +5,10 @@
 //! Edits while editing go through the editor's commands (undoable, as
 //! Python's `save_state` makes them); in Play they write the running World,
 //! which Play's end restores. A command Python has and this console does
-//! not yet says so, rather than "Unknown command".
+//! not says so and why (`console::UNAVAILABLE`), rather than "Unknown command".
 
 use crate::App;
-use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED, PYTHON_COMMANDS};
+use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED};
 use fio_editor::Command;
 use fio_json::Value;
 use fio_logic::pystr::py_str;
@@ -39,11 +39,15 @@ impl App {
             self.log("Error", format!("'{cmd}' cannot be run by map logic."));
             return;
         }
+        // While `pick` has something selected, its words act on that (and
+        // `kill` is not `delete`).
+        if !from_map && args.is_empty() && self.queue_pick(&cmd) {
+            return;
+        }
         if !ACCEPTED.contains(&cmd.as_str()) {
-            if PYTHON_COMMANDS.contains(&cmd.as_str()) {
-                self.log("Warning", format!("'{cmd}' is not in this version of Fio yet."));
-            } else {
-                self.log("Error", format!("Unknown command: {cmd}. Type 'help' for list."));
+            match console::unavailable(&cmd) {
+                Some(why) => self.log("Warning", format!("'{cmd}' is not in this version of Fio: {why}.")),
+                None => self.log("Error", format!("Unknown command: {cmd}. Type 'help' for list.")),
             }
             return;
         }
@@ -138,6 +142,16 @@ impl App {
             "message" => self.cmd_view_message(a, 1),
             "message2" => self.cmd_view_message(a, 2),
             "message3" => self.cmd_view_message(a, 3),
+            "bind" => self.cmd_bind(a),
+            "missing" => self.cmd_missing(a),
+            "pos" => self.cmd_pos(),
+            "r_presentation" => self.cmd_presentation(a),
+            "r_vsync" | "vsync" => self.cmd_vsync(),
+            "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
+            "reflections" => self.cmd_reflections(a),
+            "sg" => self.cmd_spatial_grid(),
+            "hitboxes" => self.cmd_hitboxes(a),
+            "debugsounds" => self.cmd_debug_sounds(a),
             _ => unreachable!("every accepted command is dispatched"),
         }
     }
@@ -165,6 +179,7 @@ impl App {
             self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
         }
         self.drain_load_notices();
+        self.drain_missing();
         let Some(s) = self.session.as_mut() else { return };
         let queued = std::mem::take(&mut s.gameplay.state.console_commands);
         for line in queued {
@@ -178,13 +193,12 @@ impl App {
             self.log("Error", "pick works in Play: start Play first");
             return;
         }
-        if self.console_pick.take().is_some() {
-            self.play_hud.set_console_pick_label(None);
-            self.want_grab = true;
+        if self.console_pick.is_some() {
+            self.end_pick();
             self.ui.status = "Pick ended; Play resumed".into();
             self.log("Info", "pick: selection ended; Play resumed");
         } else {
-            self.console_pick = Some(crate::ConsolePick { selected: None });
+            self.console_pick = Some(crate::ConsolePick { selected: None, queue: Vec::new() });
             self.keys.clear();
             self.grab(false);
             self.want_grab = false;
@@ -531,17 +545,22 @@ impl App {
 
     fn cmd_monster_kill(&mut self, a: &str) {
         let Some((name, h)) = self.monster(a, "Usage: monster_kill <monster_name>") else { return };
+        self.kill_monster(h);
+        self.log("Info", format!("Monster '{name}' killed (health set to 0, dead=True)"));
+    }
+
+    /// `_kill_monster`: health 0, dead, its OnDeath fired.
+    pub(crate) fn kill_monster(&mut self, h: fio_world::Handle) {
         self.write_prop(ObjectRef::Thing(h), "health", Value::Int(0));
         self.write_prop(ObjectRef::Thing(h), "dead", Value::Bool(true));
         if let Some(s) = self.session.as_mut() {
             s.fire_thing_output(&mut self.ed.world, h, "OnDeath");
         }
-        self.log("Info", format!("Monster '{name}' killed (health set to 0, dead=True)"));
     }
 
     /// `_revive_monster`: full health (its own if positive, else 100),
     /// alive, shown, asleep, not mid-shot.
-    fn revive(&mut self, h: fio_world::Handle) {
+    pub(crate) fn revive(&mut self, h: fio_world::Handle) {
         let o = ObjectRef::Thing(h);
         // `int(health)`, 0 when that fails.
         let current = match self.record_of(o).and_then(|r| r.get("health")) {

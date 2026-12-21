@@ -142,6 +142,20 @@ pub fn get_ini(text: &str, section: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Every `(key, value)` of `section`, in file order (keys as written).
+pub fn get_section(text: &str, section: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if let Some(name) = section_name(line) {
+            inside = name == section;
+        } else if let (true, Some((k, v))) = (inside, key_value(line)) {
+            out.push((k.to_string(), v.to_string()));
+        }
+    }
+    out
+}
+
 /// `text` with `key` in `section` set to `value`: the existing line is
 /// replaced in place, else the key is added after the section's last
 /// non-blank line, else the section is appended. Every other line is kept
@@ -268,8 +282,13 @@ impl Settings {
         if out == text {
             return Ok(());
         }
+        self.write_text(&out)
+    }
+
+    /// The whole file, written beside it and moved into place.
+    pub fn write_text(&self, text: &str) -> std::io::Result<()> {
         let tmp = self.path.with_extension("ini.tmp");
-        std::fs::write(&tmp, &out)?;
+        std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, &self.path)
     }
 
@@ -278,6 +297,11 @@ impl Settings {
     pub fn set_show_model_collision(&mut self, on: bool) -> std::io::Result<()> {
         self.show_model_collision = on;
         self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
+    }
+
+    /// `[Display] vsync` as Python's console reads it (on when absent).
+    pub fn vsync(&self) -> bool {
+        get_ini(&self.read_text(), "Display", "vsync").and_then(|v| parse_bool(&v)).unwrap_or(true)
     }
 
     /// `_audio_volume`: `[Audio] key`, 0-100 (100 when missing or bad).
@@ -796,7 +820,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                 }],
             ),
             bare(&[
-                check("Enable V-Sync", "Display", "vsync", false),
+                check("Enable V-Sync", "Display", "vsync", true),
                 check("Native Surface", "Kiosk", "native_surface", true),
             ]),
             g(

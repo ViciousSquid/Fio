@@ -40,7 +40,10 @@ mod console_cmds;
 mod console_io;
 #[cfg(test)]
 mod console_tests;
+mod console_tools;
 mod console_ui;
+#[cfg(test)]
+mod console_ui_tests;
 mod console_view;
 mod cookies;
 mod debug_tables_ui;
@@ -72,6 +75,7 @@ mod ui;
 mod view_messages;
 mod visgroups_ui;
 
+use fio_app::console::ToastLevel;
 use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
@@ -124,6 +128,8 @@ pub(crate) struct Opts {
 pub(crate) struct ConsolePick {
     /// The currently selected Play object; `None` means a click is still armed.
     pub(crate) selected: Option<fio_world::ObjectRef>,
+    /// What was typed to do to it, for when the console closes.
+    pub(crate) queue: Vec<&'static str>,
 }
 
 pub(crate) struct App {
@@ -226,6 +232,8 @@ pub(crate) struct App {
     /// Models' collision: the Collision rows and the overlay
     /// (`collision_ui.rs`).
     pub(crate) collision: collision_ui::CollisionState,
+    /// What the console's own tools keep (`console_tools.rs`).
+    pub(crate) tools: console_tools::Tools,
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -340,13 +348,15 @@ impl App {
         self.log(
             "Info",
             format!(
-                "pick: selected '{}' (UUID {})",
+                "pick: selected {} '{}' (UUID {}): type {}; it happens when the console closes",
+                self.pick_kind(target),
                 label.name,
                 if label.uuid.is_empty() {
                     "none"
                 } else {
                     &label.uuid
-                }
+                },
+                self.pick_words(target)
             ),
         );
         // Return keyboard focus to the console so the name and UUID can be
@@ -357,7 +367,10 @@ impl App {
 
     /// The subset of Play objects supported by the console pick label:
     /// monsters, doors, movers and active physics Props.
-    fn console_pick_label(&self, target: fio_world::ObjectRef) -> Option<hud::ConsolePickLabel> {
+    pub(crate) fn console_pick_label(
+        &self,
+        target: fio_world::ObjectRef,
+    ) -> Option<hud::ConsolePickLabel> {
         use fio_world::ObjectRef;
         let (name, uuid) = match target {
             ObjectRef::Brush(h) => {
@@ -484,9 +497,14 @@ impl App {
         let done = self.render.collect()?;
         self.gfx = Some(done.gfx);
         self.ui.render_ms = done.ms;
+        self.frame_done(done.ms);
         if let Some(msg) = done.panic {
             eprintln!("fio-app: a render frame failed: {msg}");
-            self.ui.status = format!("A render frame failed: {msg}");
+            let text = format!("A render frame failed: {msg}");
+            self.ui.status.clone_from(&text);
+            // Python's failing renderer tells the console too.
+            let console = &mut self.ui.console;
+            console.toast(ToastLevel::Error, text, Some("Renderer"));
         }
         done.capture
     }
@@ -504,7 +522,12 @@ impl App {
         r: fio_app::renderers::Renderer,
         anisotropy: Option<u16>,
     ) {
-        self.renderer = r;
+        if std::mem::replace(&mut self.renderer, r) != r {
+            // `_take_over_renderer`'s toast.
+            let text = format!("Renderer: {}", r.name());
+            let console = &mut self.ui.console;
+            console.toast(ToastLevel::Success, text, Some("Renderer"));
+        }
         if let Some(g) = self.gfx_home() {
             g.set_renderer(r);
             if let Some(a) = anisotropy {
@@ -629,6 +652,7 @@ impl App {
                 self.ed.grid_prep = prep;
             }
             self.audio.stop_all(None);
+            self.end_debug_draw();
             self.drop_pause();
             self.ui.console_overlay = false;
             if let Some(t) = self.tab_before_play.take() {
@@ -793,6 +817,7 @@ impl App {
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
@@ -901,6 +926,7 @@ impl App {
         } else {
             self.sync_scene();
             self.drain_load_notices();
+            self.drain_missing();
             // Python processes the sound queue in Edit too: tracked loops
             // and the preview.
             self.audio_frame(self.cam, false);
@@ -978,6 +1004,7 @@ impl App {
                 capture: last,
             };
             self.last_views.clone_from(&frame.views);
+            self.frame_sent(now);
             self.render.send(g, frame);
             if last {
                 capture = self.render_home();
@@ -1057,13 +1084,20 @@ impl App {
                 .is_some_and(|v| v.repaint_delay.is_zero());
         if again {
             window.request_redraw();
-        } else if self.ui.view_distance.volumetric && self.ui.scene_visible {
-            // The fog drifts: wake for its next step (`new_events`), not
-            // every display refresh.
-            let next = 1.0 / fio_app::fog_field::STEP_HZ;
-            el.set_control_flow(ControlFlow::WaitUntil(
-                now + std::time::Duration::from_secs_f64(next),
-            ));
+        } else {
+            // What to wake for (`new_events`), rather than draw every display
+            // refresh: the UI's own time (a console toast about to fade), and
+            // the fog's next step as it drifts.
+            let fog = (self.ui.view_distance.volumetric && self.ui.scene_visible)
+                .then(|| std::time::Duration::from_secs_f64(1.0 / fio_app::fog_field::STEP_HZ));
+            let ui = full
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map(|v| v.repaint_delay)
+                .filter(|d| *d < std::time::Duration::from_secs(3600));
+            if let Some(next) = [fog, ui].into_iter().flatten().min() {
+                el.set_control_flow(ControlFlow::WaitUntil(now + next));
+            }
         }
     }
 }
@@ -1100,6 +1134,7 @@ impl ApplicationHandler for App {
         }
         let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
         gfx.set_shadows(on, size);
+        gfx.set_vsync(self.ui.settings.vsync());
         gfx.fog = self.ui.view_distance.uniform();
         self.renderer = gfx.renderer();
         self.view_ids = gfx.view_ids();
@@ -1287,6 +1322,9 @@ impl ApplicationHandler for App {
                         }
                         if play_look && k == KeyCode::F5 && !event.repeat {
                             self.toggle_play();
+                        } else if play_look && !event.repeat && self.play_binding(k) {
+                            // One of the user's own keys (`bind`).
+                            window.request_redraw();
                         } else if play_look || edit_look {
                             self.keys.insert(k);
                         }
@@ -1306,7 +1344,6 @@ impl App {
     fn app_key(&mut self, k: KeyCode, repeat: bool) -> bool {
         if self.playing() && self.ui.console_overlay {
             if k == KeyCode::Escape {
-                self.clear_console_pick();
                 self.close_console_overlay();
                 return true;
             }
@@ -1421,6 +1458,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         view: None,
         clip: None,
     };
+    let tools = console_tools::Tools::new(&settings);
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let audio = fio_app::sound::GameAudio::new(&root, false);
     App {
@@ -1492,6 +1530,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         edits_applied: 0,
         fog_clock: Instant::now(),
         collision: Default::default(),
+        tools,
     }
 }
 
@@ -1787,6 +1826,7 @@ fn main() {
             rss_loaded,
         })
     });
+    let tools = console_tools::Tools::new(&settings);
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     // The sound device, unless FIO_NO_AUDIO is set (headless runs).
     let mut audio =
@@ -1864,6 +1904,7 @@ fn main() {
         edits_applied: 0,
         fog_clock: Instant::now(),
         collision: Default::default(),
+        tools,
     };
     app.load_view_filters();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
