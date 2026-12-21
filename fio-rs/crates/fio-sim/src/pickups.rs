@@ -82,8 +82,10 @@ pub const MIN_CARRY_GAP: f64 = 30.0;
 /// from the hands for this long slips from them.
 pub const HOLD_BREAK: f64 = 48.0;
 pub const HOLD_BREAK_TIME: f64 = 0.2;
-/// `THROW_SPEED`: a standard body's throw, units a second.
-pub const THROW_SPEED: f64 = 750.0;
+/// `THROW_SPEED`: a standard body's throw, units a second. Deviation
+/// (owner, 2026-12-21): 450, slower than Python's 750, now that a click
+/// throws the held body (`PlaySession::click`).
+pub const THROW_SPEED: f64 = 450.0;
 /// `DEFAULT_COLLECT_USE_REACH`.
 pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;
 /// `DEFAULT_COLLECT_WALK_REACH`.

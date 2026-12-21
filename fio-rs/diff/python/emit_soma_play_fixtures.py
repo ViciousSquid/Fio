@@ -16,7 +16,10 @@ drum taken off a shelf with the use key, carried, thrown by the fire button; a
 heavier one taken and put down). A tick's keys may carry ``E`` (the use key,
 ``set_use_key_pressed``) and ``F`` (the fire button as the tick takes it,
 ``queue_shot``: Python's view would queue no click here, unarmed; Rust's
-``PlaySession::click`` does, to throw the held body -- a deviation).
+``PlaySession::click`` does, to throw the held body -- a deviation). The
+throw case runs with Rust's slower throw (``RUST_THROW_SPEED``, owner
+2026-12-21) put into ``PropSession.THROW_SPEED``, so the rest of the throw is
+still compared tick by tick.
 
 After every tick it records the player (``pos``, ``velocity``,
 ``push_velocity``, ``on_ground``, what it stands on: a body by its thing's
@@ -165,6 +168,9 @@ def throw_case():
     return lvl, 300, keys, None
 
 
+# Rust's ``fio_sim::pickups::THROW_SPEED`` (Python's is 750).
+RUST_THROW_SPEED = 450.0
+
 CASES = dict(player_fx.CASES)
 CASES.update({
     'soma_play_climb': climb_case,
@@ -254,6 +260,8 @@ def run_case(app, name, build):
             json.dump(lvl, f, indent=1)
     table = {'W': Qt.Key_W, 'S': Qt.Key_S, 'A': Qt.Key_A, 'D': Qt.Key_D,
              ' ': Qt.Key_Space, 'R': Qt.Key_Shift}
+    from engine.prop_runtime import PropSession
+    PropSession.THROW_SPEED = RUST_THROW_SPEED if name == 'soma_play_throw' else 750.0
     session = FioTestSession(app, path, size=(160, 120))
     real_clocks = time.perf_counter, time.monotonic
     clock = [real_clocks[0]() + 1000.0]

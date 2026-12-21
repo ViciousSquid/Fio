@@ -2599,10 +2599,17 @@ queued; clicks during a cooldown, a switch or a lowered weapon are dropped,
 not latched for later; a use+click tick while unarmed does not throw the body
 just taken.
 
+Deviation (owner, 2026-12-21): the throw is slower, `THROW_SPEED` 450
+(Python 750), still over the square root of the mass plus the player's
+velocity. The test drum lands 309 units from where it left the hands
+instead of 634. The fixture is emitted with Python's
+`PropSession.THROW_SPEED` set to Rust's (`RUST_THROW_SPEED` in the
+emitter), so the throw is still compared tick by tick.
+
 Proof: `emit_soma_play_fixtures.py` gains `soma_play_throw` (keys may carry
 `E`, the use key, and `F`, `queue_shot`; each tick records
 `prop_runtime.held`): unarmed, a drum taken off a shelf, carried back,
-thrown (750 along the view), a click with nothing held, a heavier drum taken
+thrown (450 along the view, Rust's speed), a click with nothing held, a heavier drum taken
 and put down; `fio-diff --test soma_play` replays it bit for bit with what is
 held compared each tick (same for all 300 ticks). Unit tests:
 `pickups::tests::an_unarmed_click_goes_in_only_to_throw_a_held_body`,
