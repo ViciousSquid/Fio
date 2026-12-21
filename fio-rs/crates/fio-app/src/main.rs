@@ -75,6 +75,7 @@ mod ui;
 mod view_messages;
 mod visgroups_ui;
 
+use fio_app::console::ToastLevel;
 use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
@@ -499,7 +500,11 @@ impl App {
         self.frame_done(done.ms);
         if let Some(msg) = done.panic {
             eprintln!("fio-app: a render frame failed: {msg}");
-            self.ui.status = format!("A render frame failed: {msg}");
+            let text = format!("A render frame failed: {msg}");
+            self.ui.status.clone_from(&text);
+            // Python's failing renderer tells the console too.
+            let console = &mut self.ui.console;
+            console.toast(ToastLevel::Error, text, Some("Renderer"));
         }
         done.capture
     }
@@ -517,7 +522,12 @@ impl App {
         r: fio_app::renderers::Renderer,
         anisotropy: Option<u16>,
     ) {
-        self.renderer = r;
+        if std::mem::replace(&mut self.renderer, r) != r {
+            // `_take_over_renderer`'s toast.
+            let text = format!("Renderer: {}", r.name());
+            let console = &mut self.ui.console;
+            console.toast(ToastLevel::Success, text, Some("Renderer"));
+        }
         if let Some(g) = self.gfx_home() {
             g.set_renderer(r);
             if let Some(a) = anisotropy {

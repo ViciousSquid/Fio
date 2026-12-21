@@ -652,3 +652,16 @@ fn a_picked_objects_words_happen_when_the_console_closes() {
     a.toggle_play();
     assert!(a.console_pick.is_none() && !dead(&a));
 }
+
+/// A renderer that took over says so on a card under Renderer, once.
+#[test]
+fn a_renderer_switch_is_a_toast() {
+    use fio_app::console::{Entry, ToastLevel};
+    use fio_app::renderers::Renderer;
+    let mut a = app("renderer_toast");
+    a.set_renderer(Renderer::Advanced, None);
+    a.set_renderer(Renderer::Advanced, None);
+    let cards: Vec<_> = a.ui.console.entries().iter().filter(|e| matches!(e, Entry::Toast { .. })).collect();
+    let [Entry::Toast { level, text, category, .. }] = cards[..] else { panic!("one card") };
+    assert_eq!((*level, text.as_str(), category.as_deref()), (ToastLevel::Success, "Renderer: Advanced", Some("Renderer")));
+}
