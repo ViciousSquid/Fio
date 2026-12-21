@@ -513,6 +513,8 @@ pub struct Pickups {
     max_reach: f64,
     /// `held`: a Prop, or a physics brush.
     pub held: Option<ObjectRef>,
+    /// `frozen`: the Props the console's `pick` holds where they are.
+    pub frozen: crate::pick::Frozen,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
@@ -1081,6 +1083,10 @@ impl Pickups {
             .iter()
             .filter_map(|b| b.map(ObjectRef::Brush));
         for o in found.iter().map(|&h| ObjectRef::Thing(h)).chain(brushes) {
+            // A frozen body is never carried (`prop_runtime.frozen`).
+            if matches!(o, ObjectRef::Thing(h) if self.frozen.things.contains(&h)) {
+                continue;
+            }
             let Some(distance) = Self::reaches(cx, o, eye, forward) else {
                 continue;
             };
@@ -2028,6 +2034,43 @@ mod tests {
             at(STANDARD_MASS)
         );
         assert_eq!(at(0.0), THROW_SPEED_MAX, "no mass is MIN_MASS, capped");
+    }
+
+    /// The console's `pick` freeze through the session: a held body is put
+    /// down first, a frozen one stays where it is and cannot be taken, and
+    /// one let go falls and can be again.
+    #[test]
+    fn a_frozen_body_stays_and_cannot_be_carried() {
+        let drum = r#"{"type":"prop_physics","pos":[0,70,-80],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true}}"#;
+        let mut w = world_of(drum);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let (start, h) = (w.things.handle(0), w.things.handle(1));
+        assert!(!s.freeze_prop(&mut w, start), "no body");
+        assert!(!s.unfreeze_prop(&mut w, h), "not frozen");
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        step(&mut s, &mut w, true);
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.pickups.held_thing(), Some(h));
+        assert!(s.freeze_prop(&mut w, h));
+        assert_eq!(s.pickups.held, None);
+        let at = w.things.pos[1];
+        for _ in 0..60 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(w.things.pos[1], at, "it hangs where it was let go");
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, None, "never carried");
+        step(&mut s, &mut w, false);
+        assert!(s.unfreeze_prop(&mut w, h));
+        for _ in 0..60 {
+            step(&mut s, &mut w, false);
+        }
+        assert!(w.things.pos[1].y < at.y - 10.0, "it falls");
+        s.stop(&mut w);
     }
 
     /// tests/test_prop_runtime.py's held-body cases: a physics model is
