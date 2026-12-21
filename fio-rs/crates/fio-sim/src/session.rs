@@ -510,7 +510,8 @@ impl PlaySession {
         // then `prepare_first_tick`.
         drop(stage);
         let stage = fio_prof::Scope::new("scenery");
-        let mut assets = crate::assets::Assets::new(root);
+        // Each file is asked about once for the whole start.
+        let mut assets = crate::assets::Assets::new(root).holding();
         // Every model the scenery and the bodies will read, read now on
         // every core into the process's model cache -- none at all when the
         // editor read them ahead (`model_cache::warm`) or an earlier
@@ -607,6 +608,7 @@ impl PlaySession {
         let at = [at.x as f64, at.y as f64, at.z as f64];
         s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
         if let Some(streaming) = s.streaming.as_ref() {
+            fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
             // `_setup_terrain()`: the terrain filled over the streamed world.
             if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut())

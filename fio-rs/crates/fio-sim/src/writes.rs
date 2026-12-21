@@ -61,6 +61,85 @@ pub enum StopPolicy {
     KeepPlayChanges,
 }
 
+/// Rows from which [`WriteLog::write_rows`] works on every core.
+pub const ROWS_PARALLEL_MIN: usize = 512;
+
+/// Which of the World's stores [`WriteLog::write_rows`] writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Store {
+    Brushes,
+    Things,
+}
+
+/// What one row's steps wrote ([`write_steps`]).
+struct RowWrites {
+    /// The record's keys before them, for an object not logged before.
+    order: Vec<fio_json::Key>,
+    keys: Vec<(fio_json::Key, KeyWrite)>,
+    flags: u8,
+}
+
+/// Every step of one row, each logged as `write_keys` logs it. `None` when
+/// no step changed anything.
+fn write_steps(
+    rec: &mut Map,
+    keys: &[&str],
+    names: &[fio_json::Key],
+    new: bool,
+    internal: bool,
+    mut step: impl FnMut(usize, &mut Map) -> bool,
+) -> Option<RowWrites> {
+    #[cfg(debug_assertions)]
+    let whole = rec.clone();
+    let read = |rec: &Map| -> Vec<Option<Value>> { keys.iter().map(|k| rec.get(k).cloned()).collect() };
+    let mut before = read(rec);
+    rec.reserve_exact(before.iter().filter(|v| v.is_none()).count());
+    let order: Vec<fio_json::Key> = if new { rec.keys().cloned().collect() } else { Vec::new() };
+    let mut out: Vec<(fio_json::Key, KeyWrite)> = Vec::new();
+    let mut flags = 0;
+    let mut i = 0;
+    while step(i, rec) {
+        i += 1;
+        let after = read(rec);
+        for ((name, b), a) in names.iter().zip(before).zip(&after) {
+            if b == *a {
+                continue;
+            }
+            flags |= STATE | key_flags(name);
+            match out.iter_mut().find(|(n, _)| n == name) {
+                Some((_, kw)) => kw.last = a.clone(),
+                None => out.push((
+                    name.clone(),
+                    KeyWrite {
+                        original: b,
+                        last: a.clone(),
+                        internal,
+                    },
+                )),
+            }
+        }
+        before = after;
+    }
+    #[cfg(debug_assertions)]
+    for (k, v) in whole.iter().chain(rec.iter()) {
+        debug_assert!(
+            keys.contains(&k.as_str()) || whole.get(k) == rec.get(k),
+            "write_rows: {k} changed but was not named ({v:?})"
+        );
+    }
+    (!out.is_empty()).then_some(RowWrites { order, keys: out, flags })
+}
+
+/// The journal flags a change of `key` adds to `STATE`.
+fn key_flags(key: &str) -> u8 {
+    match key {
+        "pos" => MOVED,
+        "size" | "geometry" | "patch" => SHAPE,
+        "hidden" => VISIBILITY,
+        _ => 0,
+    }
+}
+
 /// The session's write log.
 #[derive(Debug, Default)]
 pub struct WriteLog {
@@ -109,6 +188,13 @@ impl WriteLog {
         if let Some(m) = props_of(world, o) {
             self.pending.push((o, m.clone(), internal));
         }
+    }
+
+    /// The log as text, objects in the order first written (tests).
+    #[cfg(test)]
+    pub(crate) fn dump(&self) -> String {
+        let w: Vec<_> = self.order.iter().map(|o| (o, &self.objects[o])).collect();
+        format!("{w:?}")
     }
 
     pub fn has_pending(&self) -> bool {
@@ -289,12 +375,7 @@ impl WriteLog {
                 continue;
             }
             changed = true;
-            match *k {
-                "pos" => flags |= MOVED,
-                "size" | "geometry" | "patch" => flags |= SHAPE,
-                "hidden" => flags |= VISIBILITY,
-                _ => {}
-            }
+            flags |= key_flags(k);
             let a = a.cloned();
             if let Some(order) = &order {
                 if !self.objects.contains_key(&o) {
@@ -325,6 +406,76 @@ impl WriteLog {
             };
         }
         changed
+    }
+
+    /// [`WriteLog::write_keys`] over every row of one store at once, on
+    /// every core. Row `r` gets `step(r, 0, rec)`, `step(r, 1, rec)`, ...
+    /// until one answers `false` (no such step, `rec` untouched): the writes
+    /// `write_keys` would have been given one after another. A step changes
+    /// only `keys`, and depends only on the row and its record.
+    ///
+    /// The log is what those `write_keys` calls make it, in row order. The
+    /// journal gets one entry a changed row, the union of its steps' flags,
+    /// and the row's revision goes up once. Streaming's Play start (every
+    /// object of a big map parked).
+    pub fn write_rows(
+        &mut self,
+        world: &mut World,
+        store: Store,
+        keys: &[&str],
+        internal: bool,
+        step: impl Fn(usize, usize, &mut Map) -> bool + Sync + Send,
+    ) {
+        // Interned once, not once a row.
+        let names: Vec<fio_json::Key> = keys.iter().map(|k| fio_json::Key::new(k)).collect();
+        let objects: Vec<ObjectRef> = match store {
+            Store::Brushes => (0..world.brushes.len()).map(|r| ObjectRef::Brush(world.brushes.handle(r))).collect(),
+            Store::Things => (0..world.things.len()).map(|r| ObjectRef::Thing(world.things.handle(r))).collect(),
+        };
+        let records = match store {
+            Store::Brushes => &mut world.brushes.records,
+            Store::Things => &mut world.things.props,
+        };
+        let logged = &self.objects;
+        let stage = fio_prof::Scope::new("rows written");
+        let work: Vec<(usize, &mut Map)> = records.iter_mut().enumerate().collect();
+        let done = fio_par::map_owned(work, ROWS_PARALLEL_MIN, |(r, rec)| {
+            let new = !logged.contains_key(&objects[r]);
+            let w = write_steps(rec, keys, &names, new, internal, |i, rec| step(r, i, rec))?;
+            let columns = match store {
+                Store::Brushes => fio_world::store::brush_flags_of(rec),
+                Store::Things => fio_world::store::thing_flags_of(rec),
+            };
+            Some((w, columns))
+        });
+        drop(stage);
+        fio_prof::scope!("rows logged");
+        self.objects.reserve(done.len());
+        for (r, w) in done.into_iter().enumerate() {
+            let Some((w, columns)) = w else { continue };
+            let o = objects[r];
+            match self.objects.get_mut(&o) {
+                None => {
+                    self.order.push(o);
+                    self.objects.insert(o, ObjectWrites { order: w.order, keys: w.keys });
+                }
+                Some(have) => {
+                    for (k, kw) in w.keys {
+                        match have.keys.iter_mut().find(|(n, _)| *n == k) {
+                            Some((_, old)) => {
+                                old.last = kw.last;
+                                old.internal &= internal;
+                            }
+                            None => have.keys.push((k, kw)),
+                        }
+                    }
+                }
+            }
+            match store {
+                Store::Brushes => world.commit_brush_flags(r, columns, w.flags),
+                Store::Things => world.commit_thing_flags(r, columns, w.flags),
+            }
+        }
     }
 
     /// The session moves a thing (a carried entity): journalled, logged.
@@ -358,69 +509,44 @@ impl WriteLog {
     /// through the world's write paths, so every consumer is told.
     pub fn restore(&mut self, world: &mut World, policy: StopPolicy) {
         self.pending.clear();
+        // Each record is taken out, put back as it was on every core (it
+        // depends on nothing but itself and its log), then committed in the
+        // order of the session's first writes.
+        let mut work: Vec<(ObjectRef, Map, ObjectWrites)> = Vec::with_capacity(self.order.len());
         for o in std::mem::take(&mut self.order) {
             let Some(writes) = self.objects.remove(&o) else {
                 continue;
             };
-            let Some(now) = props_of(world, o).cloned() else {
-                continue;
+            let rec = match o {
+                ObjectRef::Brush(h) => world.brush_record_mut(h),
+                ObjectRef::Thing(h) => world.thing_props_mut(h),
             };
-            let restore_key = |k: &str| -> Option<&KeyWrite> {
-                let (_, w) = writes.keys.iter().find(|(n, _)| n == k)?;
-                let take = w.internal || policy == StopPolicy::RestoreAuthored;
-                // The editor changed it after the session's last write: keep.
-                (take && now.get(k) == w.last.as_ref()).then_some(w)
+            if let Some(rec) = rec {
+                work.push((o, std::mem::take(rec), writes));
+            }
+        }
+        let done = fio_par::map_owned(work, ROWS_PARALLEL_MIN, |(o, now, writes)| {
+            let (rec, flags) = restored(now, &writes, policy);
+            (o, rec, flags)
+        });
+        // Every record is back before the first commit: a commit that
+        // moves an id looks through the other objects.
+        let mut changed: Vec<(ObjectRef, u8)> = Vec::with_capacity(done.len());
+        for (o, rec, flags) in done {
+            let place = match o {
+                ObjectRef::Brush(h) => world.brush_record_mut(h),
+                ObjectRef::Thing(h) => world.thing_props_mut(h),
             };
-            let mut out = Map::with_capacity(now.len());
-            for k in writes.order.iter() {
-                match restore_key(k) {
-                    Some(w) => {
-                        if let Some(v) = &w.original {
-                            out.insert(k.clone(), v.clone());
-                        }
-                    }
-                    None => {
-                        if let Some(v) = now.get(k) {
-                            out.insert(k.clone(), v.clone());
-                        }
-                    }
-                }
+            if let Some(place) = place {
+                *place = rec;
             }
-            for (k, v) in now.iter() {
-                // In `order` (and so already placed): every such key that
-                // is still there was put in `out` by the loop above.
-                if out.contains_key(k) {
-                    continue;
-                }
-                match restore_key(k) {
-                    Some(w) => {
-                        if let Some(orig) = &w.original {
-                            out.insert(k.clone(), orig.clone());
-                        }
-                    }
-                    None => {
-                        out.insert(k.clone(), v.clone());
-                    }
-                }
-            }
-            if out == now {
-                continue;
-            }
-            let flags = change_flags(&now, &out);
+            changed.extend(flags.map(|f| (o, f)));
+        }
+        for (o, flags) in changed {
             match o {
-                ObjectRef::Brush(h) => {
-                    if let Some(rec) = world.brush_record_mut(h) {
-                        *rec = out;
-                        world.commit_brush(h, flags);
-                    }
-                }
-                ObjectRef::Thing(h) => {
-                    if let Some(p) = world.thing_props_mut(h) {
-                        *p = out;
-                        world.commit_thing(h, flags);
-                    }
-                }
-            }
+                ObjectRef::Brush(h) => world.commit_brush(h, flags),
+                ObjectRef::Thing(h) => world.commit_thing(h, flags),
+            };
         }
         self.objects.clear();
         for h in std::mem::take(&mut self.pos_order) {
@@ -437,6 +563,54 @@ impl WriteLog {
         }
         self.positions.clear();
     }
+}
+
+/// `now` with what the session wrote put back, and the journal flags of the
+/// change (`None`: nothing changed, not even the keys' order). The keys the
+/// record had before the session come first, in their order, then the rest
+/// in theirs. Values are moved, never copied (an angled brush's geometry).
+fn restored(now: Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option<u8>) {
+    let keys_now: Vec<fio_json::Key> = now.keys().cloned().collect();
+    let mut left: Vec<(fio_json::Key, Option<Value>)> =
+        now.into_entries().into_iter().map(|(k, v)| (k, Some(v))).collect();
+    let (mut changed, mut flags) = (false, STATE);
+    // The key's value after Stop, given its value now.
+    let mut settle = |k: &fio_json::Key, v: Option<Value>| -> Option<Value> {
+        let Some((_, w)) = writes.keys.iter().find(|(n, _)| n == k) else {
+            return v;
+        };
+        let take = w.internal || policy == StopPolicy::RestoreAuthored;
+        // The editor changed it after the session's last write: keep.
+        if !take || v != w.last {
+            return v;
+        }
+        if w.original != v {
+            changed = true;
+            flags |= key_flags(k);
+        }
+        w.original.clone()
+    };
+    let mut out: Vec<(fio_json::Key, Value)> = Vec::with_capacity(left.len());
+    let mut hint = 0;
+    for k in &writes.order {
+        // Mostly in the same order: look where the last one was found first.
+        let at = (hint..left.len()).chain(0..hint.min(left.len())).find(|&i| left[i].0 == *k);
+        let v = at.and_then(|i| {
+            hint = i + 1;
+            left[i].1.take()
+        });
+        if let Some(v) = settle(k, v) {
+            out.push((k.clone(), v));
+        }
+    }
+    for (k, v) in left {
+        if let Some(v) = v.and_then(|v| settle(&k, Some(v))) {
+            out.push((k, v));
+        }
+    }
+    let same_order = out.len() == keys_now.len() && out.iter().zip(&keys_now).all(|((k, _), n)| k == n);
+    let rec = Map::from_unique_entries(out);
+    (rec, (changed || !same_order).then_some(flags))
 }
 
 /// Note in `keys` every key whose value differs between `before` and
@@ -578,5 +752,84 @@ mod record_against_tests {
                 assert_eq!(format!("{general:?}"), format!("{fast:?}"), "round {round} step {step}");
             }
         }
+    }
+
+    /// Stop's rebuilt record (values moved) is the one made by copying each
+    /// key across, the way `restore` first did it, for random records,
+    /// session writes and editor edits, under both policies.
+    #[test]
+    fn restored_records_are_those_copied_key_by_key() {
+        fn copied(now: &Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option<u8>) {
+            let restore_key = |k: &str| -> Option<&KeyWrite> {
+                let (_, w) = writes.keys.iter().find(|(n, _)| n == k)?;
+                let take = w.internal || policy == StopPolicy::RestoreAuthored;
+                (take && now.get(k) == w.last.as_ref()).then_some(w)
+            };
+            let mut out = Map::new();
+            for k in &writes.order {
+                let v = match restore_key(k) {
+                    Some(w) => w.original.as_ref(),
+                    None => now.get(k),
+                };
+                if let Some(v) = v {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+            for (k, v) in now.iter() {
+                if out.contains_key(k) {
+                    continue;
+                }
+                let v = match restore_key(k) {
+                    Some(w) => w.original.as_ref(),
+                    None => Some(v),
+                };
+                if let Some(v) = v {
+                    out.insert(k.clone(), v.clone());
+                }
+            }
+            let flags = (out != *now).then(|| change_flags(now, &out));
+            (out, flags)
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let pool = ["pos", "size", "hidden", "geometry", "id", "a", "b", "c", "d"];
+        let o = ObjectRef::Thing(Handle { slot: 0, gen: 0 });
+        let mut changed = 0;
+        for round in 0..4000 {
+            let edit = |m: &mut Map, next: &mut dyn FnMut(u64) -> u64| {
+                for _ in 0..next(4) {
+                    let k = pool[next(pool.len() as u64) as usize];
+                    if next(3) == 0 {
+                        m.remove(k);
+                    } else {
+                        m.insert(k, Value::Int(next(3) as i64));
+                    }
+                }
+            };
+            let mut now = Map::new();
+            edit(&mut now, &mut next);
+            edit(&mut now, &mut next);
+            let mut log = WriteLog::default();
+            for _ in 0..3 {
+                let before = now.clone();
+                edit(&mut now, &mut next);
+                log.record_against(o, &before, &now, next(2) == 0);
+                if next(3) == 0 {
+                    edit(&mut now, &mut next); // the editor's, not logged
+                }
+            }
+            let Some(writes) = log.objects.get(&o) else { continue };
+            for policy in [StopPolicy::RestoreAuthored, StopPolicy::KeepPlayChanges] {
+                let want = copied(&now, writes, policy);
+                changed += usize::from(want.1.is_some());
+                assert_eq!(restored(now.clone(), writes, policy), want, "round {round}");
+            }
+        }
+        assert!(changed > 1000, "{changed}");
     }
 }

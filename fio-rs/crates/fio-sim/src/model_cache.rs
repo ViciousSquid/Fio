@@ -95,9 +95,11 @@ impl Want {
     /// Every distinct want of `world`'s things, in a fixed order.
     pub fn of_world(world: &fio_world::World) -> Vec<Want> {
         let t = &world.things;
-        let mut wants: Vec<Want> = (0..t.len())
-            .filter_map(|r| Want::of(&t.kind[r], &t.props[r]))
-            .collect();
+        let mut wants: Vec<Want> =
+            fio_par::map_range(t.len(), 512, |r| Want::of(&t.kind[r], &t.props[r]))
+                .into_iter()
+                .flatten()
+                .collect();
         wants.sort_by(|a, b| {
             (&a.path, a.shape as u8, a.body).cmp(&(&b.path, b.shape as u8, b.body))
         });

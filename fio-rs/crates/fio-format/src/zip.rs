@@ -23,6 +23,7 @@
 
 use crate::crc32;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
@@ -191,19 +192,27 @@ fn u64le(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(a)
 }
 
-/// A readable archive over any seekable byte source.
-pub struct ZipArchive<R> {
-    reader: R,
+/// An archive's central directory, read: what its members are and where.
+/// Shareable between readers of the same archive
+/// ([`ZipArchive::with_directory`]).
+#[derive(Clone, Debug)]
+pub struct Directory {
     entries: Vec<ZipEntry>,
     by_name: HashMap<String, usize>,
     len: u64,
+}
+
+/// A readable archive over any seekable byte source.
+pub struct ZipArchive<R> {
+    reader: R,
+    dir: Arc<Directory>,
     /// The archive comment.
     pub comment: Vec<u8>,
 }
 
 impl<R> fmt::Debug for ZipArchive<R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ZipArchive").field("entries", &self.entries.len()).finish()
+        f.debug_struct("ZipArchive").field("entries", &self.dir.entries.len()).finish()
     }
 }
 
@@ -425,43 +434,58 @@ impl<R: Read + Seek> ZipArchive<R> {
         for (i, e) in entries.iter().enumerate() {
             by_name.insert(e.name.clone(), i);
         }
-        Ok(ZipArchive { reader, entries, by_name, len, comment: rec.comment })
+        let dir = Arc::new(Directory { entries, by_name, len });
+        Ok(ZipArchive { reader, dir, comment: rec.comment })
+    }
+
+    /// A reader of an archive whose directory another reader has read
+    /// ([`ZipArchive::directory`]) and which has not changed since: nothing
+    /// is read. The comment is not carried over.
+    pub fn with_directory(reader: R, dir: Arc<Directory>) -> Self {
+        ZipArchive { reader, dir, comment: Vec::new() }
+    }
+
+    /// The central directory as read, to share.
+    pub fn directory(&self) -> &Arc<Directory> {
+        &self.dir
     }
 
     /// Every entry in central-directory order (`infolist()`).
     pub fn entries(&self) -> &[ZipEntry] {
-        &self.entries
+        &self.dir.entries
     }
 
     /// `namelist()`: names in central-directory order, duplicates included.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.entries.iter().map(|e| e.name.as_str())
+        self.dir.entries.iter().map(|e| e.name.as_str())
     }
 
     /// `getinfo(name)`: the last entry of that name.
     pub fn entry(&self, name: &str) -> Option<&ZipEntry> {
-        self.by_name.get(name).map(|&i| &self.entries[i])
+        self.dir.by_name.get(name).map(|&i| &self.dir.entries[i])
     }
 
     /// Mutable access to an entry's metadata (tests use it to fake sizes,
     /// as the Python tests assign `getinfo(..).file_size`).
     pub fn entry_mut(&mut self, name: &str) -> Option<&mut ZipEntry> {
-        let i = *self.by_name.get(name)?;
-        Some(&mut self.entries[i])
+        let dir = Arc::make_mut(&mut self.dir);
+        let i = *dir.by_name.get(name)?;
+        Some(&mut dir.entries[i])
     }
 
     /// Total archive length in bytes.
     pub fn archive_len(&self) -> u64 {
-        self.len
+        self.dir.len
     }
 
     /// `read(name)`: the member's bytes, CRC-checked.
     pub fn read(&mut self, name: &str) -> Result<Vec<u8>, ZipError> {
         let i = *self
+            .dir
             .by_name
             .get(name)
             .ok_or_else(|| ZipError::BadZip(format!("There is no item named {name:?} in the archive")))?;
-        let e = self.entries[i].clone();
+        let e = self.dir.entries[i].clone();
         self.read_entry(&e)
     }
 
@@ -476,10 +500,11 @@ impl<R: Read + Seek> ZipArchive<R> {
     /// read in turn can be finished on many threads.
     pub fn read_raw_named(&mut self, name: &str) -> Result<RawMember, ZipError> {
         let i = *self
+            .dir
             .by_name
             .get(name)
             .ok_or_else(|| ZipError::BadZip(format!("There is no item named {name:?} in the archive")))?;
-        let e = self.entries[i].clone();
+        let e = self.dir.entries[i].clone();
         self.read_raw(&e)
     }
 
@@ -530,7 +555,7 @@ impl<R: Read + Seek> ZipArchive<R> {
         if e.method != STORED && e.method != DEFLATED {
             return Err(ZipError::Unsupported("That compression method is not supported".into()));
         }
-        let available = self.len.saturating_sub(data_start).min(e.compressed_size);
+        let available = self.dir.len.saturating_sub(data_start).min(e.compressed_size);
         let raw = read_at(&mut self.reader, data_start, available as usize)?;
         Ok(RawMember {
             raw,

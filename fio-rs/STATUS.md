@@ -2713,3 +2713,20 @@ again), `brush_bodies::tests::a_brush_drops_with_its_drop_spin`,
 `forms::tests::a_physics_brush_shows_the_carry_controls_of_a_prop_physics`
 (the keys, labels and defaults of a prop_physics's Carryable and Advanced
 rows). The fixtures are unchanged (none of their brushes is carryable).
+
+## F5's serial stages and Stop (2026-12-21)
+
+Handoff candidate 1. Streaming's start, the entity index, the scenery stage
+and the grid's reading of what streaming parked now read each record on every
+core and merge in row order; `.fiopak` indexes are shared by the process; Stop
+moves records back instead of copying them. Office_1970s warm F5 175 -> 119 ms
+and Stop 91 -> 47 ms (4 threads, quickest of three runs). What Play does is
+unchanged. Design, tests and tables: THREADING.md, "Done: F5's serial stages,
+and Stop". New tests:
+`streaming::tests::start_writes_all_at_once_what_python_writes_one_by_one`,
+`writes::record_against_tests::restored_records_are_those_copied_key_by_key`,
+`assets::tests::archive_indexes_are_shared_until_the_file_changes`.
+`load_cost play_big_map` prints Stop's median too. Checked: 1436 tests with
+portable maths, the 10 differential tests with platform libm, and
+the app in Play for 40 frames on BigWorld_streaming_test and Lift_1970s_Test: the
+3D view is pixel-identical to the previous commit's build.

@@ -335,6 +335,21 @@ pub fn scenery_index(h: Handle) -> Option<usize> {
 /// Rays from which [`SpatialGrid::raycast_down_batch`] splits across cores.
 pub const RAY_BATCH_PARALLEL_MIN: usize = 512;
 
+/// Changed brushes from which [`SpatialGrid::sync`] reads their records on
+/// every core.
+const SYNC_PARALLEL_MIN: usize = 512;
+
+/// What one changed brush asks of the filed grid ([`SpatialGrid::sync`]).
+enum Change {
+    Nothing,
+    /// The grid is to be filed again.
+    Repopulate,
+    /// A filed row's live bits.
+    Live(usize, u8),
+    /// A water volume's `hidden` and tint.
+    Water(usize, bool, Option<Vec<f64>>),
+}
+
 #[derive(Default)]
 pub struct SpatialGrid {
     pub cell_size: f64,
@@ -926,62 +941,24 @@ impl SpatialGrid {
         match world.drain_brushes(cursor) {
             Drained::Overflow => repopulate = true,
             Drained::Rows(rows) => {
-                for (slot, flags) in rows {
-                    if let Some(&row) = self.row_of_slot.get(&slot) {
-                        let h = self.handles[row as usize];
-                        let Some(rec) = world.brushes.record(h) else {
-                            repopulate = true;
-                            break;
-                        };
-                        // A placement or shape edit (the journal's SHAPE flag)
-                        // moves the box: refile. So does a brush becoming a
-                        // mover or door, or ceasing to be one (its travel is
-                        // filed, or no longer). Other flag flips (hidden,
-                        // disabled, water) only refresh the live bits, as the
-                        // Python grid never refiles on them.
-                        if flags & (MOVED | SHAPE) != 0 {
+                // Read on every core when streaming parked a whole world at
+                // Play start; a tick's few rows inline.
+                fio_prof::scope!("grid changes");
+                let this = &*self;
+                let read = fio_par::map(&rows, SYNC_PARALLEL_MIN, |&(slot, flags)| {
+                    this.read_change(world, slot, flags)
+                });
+                for change in read {
+                    match change {
+                        Change::Nothing => {}
+                        Change::Repopulate => {
                             repopulate = true;
                             break;
                         }
-                        let r = row as usize;
-                        if (kind_of(rec) ^ self.kinds[r])
-                            & (kind::MOVING | kind::MOVER | kind::DOOR)
-                            != 0
-                        {
-                            repopulate = true;
-                            break;
-                        }
-                        self.live[r] = if classify::blocks_player(rec, self.passes[r] as u32) {
-                            live::BLOCKS_PLAYER
-                        } else {
-                            0
-                        };
-                    } else if let Some(&w) = self.water_of_slot.get(&slot) {
-                        let h = self.water[w].handle;
-                        let Some(rec) = world.brushes.record(h) else {
-                            repopulate = true;
-                            break;
-                        };
-                        if flags & (MOVED | SHAPE) != 0 {
-                            repopulate = true;
-                            break;
-                        }
-                        self.water[w].hidden = rec.get("hidden").is_some_and(Value::truthy);
-                        self.water[w].tint = water_tint(rec);
-                    } else if let Some(r) = world
-                        .brushes
-                        .slot_row(slot)
-                        .filter(|&r| !self.bodies.contains(&world.brushes.handle(r)))
-                    {
-                        // Not filed (skipped: hidden at authoring, a trigger,
-                        // fog, ...): one the grid would now file as a solid
-                        // -- a hidden wall shown by I/O (Python's
-                        // `mark_collision_dirty` rebuild) -- refiles.
-                        let f =
-                            classify::filing(&world.brushes.records[r], self.opts.physics_bodies);
-                        if matches!(f, Filing::Static | Filing::Moving) {
-                            repopulate = true;
-                            break;
+                        Change::Live(r, bits) => self.live[r] = bits,
+                        Change::Water(w, hidden, tint) => {
+                            self.water[w].hidden = hidden;
+                            self.water[w].tint = tint;
                         }
                     }
                 }
@@ -993,6 +970,52 @@ impl SpatialGrid {
         }
         if self.mover_generation != Some(movers.generation()) {
             self.refresh_movers(movers);
+        }
+    }
+
+    /// What one journalled brush change asks of the filed grid.
+    fn read_change(&self, world: &World, slot: u32, flags: u8) -> Change {
+        let refile = flags & (MOVED | SHAPE) != 0;
+        if let Some(&row) = self.row_of_slot.get(&slot) {
+            let r = row as usize;
+            let Some(rec) = world.brushes.record(self.handles[r]) else {
+                return Change::Repopulate;
+            };
+            // A placement or shape edit (the journal's SHAPE flag) moves the
+            // box: refile. So does a brush becoming a mover or door, or
+            // ceasing to be one (its travel is filed, or no longer). Other
+            // flag flips (hidden, disabled, water) only refresh the live
+            // bits, as the Python grid never refiles on them.
+            if refile
+                || (kind_of(rec) ^ self.kinds[r]) & (kind::MOVING | kind::MOVER | kind::DOOR) != 0
+            {
+                return Change::Repopulate;
+            }
+            let blocks = classify::blocks_player(rec, self.passes[r] as u32);
+            Change::Live(r, if blocks { live::BLOCKS_PLAYER } else { 0 })
+        } else if let Some(&w) = self.water_of_slot.get(&slot) {
+            match world.brushes.record(self.water[w].handle) {
+                Some(rec) if !refile => Change::Water(
+                    w,
+                    rec.get("hidden").is_some_and(Value::truthy),
+                    water_tint(rec),
+                ),
+                _ => Change::Repopulate,
+            }
+        } else if let Some(r) = world
+            .brushes
+            .slot_row(slot)
+            .filter(|&r| !self.bodies.contains(&world.brushes.handle(r)))
+        {
+            // Not filed (skipped: hidden at authoring, a trigger, fog, ...):
+            // one the grid would now file as a solid -- a hidden wall shown
+            // by I/O (Python's `mark_collision_dirty` rebuild) -- refiles.
+            match classify::filing(&world.brushes.records[r], self.opts.physics_bodies) {
+                Filing::Static | Filing::Moving => Change::Repopulate,
+                _ => Change::Nothing,
+            }
+        } else {
+            Change::Nothing
         }
     }
 

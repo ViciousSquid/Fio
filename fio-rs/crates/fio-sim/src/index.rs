@@ -15,13 +15,17 @@ use fio_logic::connection::deserialize_connections;
 use fio_logic::groups::Visgroup;
 use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StateMap, StoreRegistry};
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
+
+/// Rows from which [`EntityIndex::rebuild`] reads the records on every core.
+const REBUILD_PARALLEL_MIN: usize = 512;
 
 /// The I/O view of the world's objects for one session.
 #[derive(Debug, Default)]
 pub struct EntityIndex {
     refs: Vec<ObjectRef>,
-    of: HashMap<ObjectRef, EntityRef>,
+    of: FastMap<ObjectRef, EntityRef>,
     /// `name_cache`: brushes first, then things, the last holder of a name
     /// winning (a Python dict assigned in that order).
     pub name_cache: HashMap<String, EntityRef>,
@@ -107,32 +111,39 @@ impl EntityIndex {
         self.conns.get_mut(e.0 as usize)
     }
 
-    fn authored_connections(world: &World, o: ObjectRef) -> Vec<Value> {
+    fn authored_connections(world: &World, o: ObjectRef) -> &[Value] {
         match o {
             ObjectRef::Brush(h) => world
                 .brushes
                 .record(h)
                 .and_then(|r| r.get("io_connections"))
                 .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default(),
-            ObjectRef::Thing(h) => world.things.row(h).map(|r| world.things.io[r].clone()).unwrap_or_default(),
+                .map_or(&[], Vec::as_slice),
+            ObjectRef::Thing(h) => world.things.row(h).map_or(&[], |r| &world.things.io[r]),
         }
+    }
+
+    /// `e`'s authored connections and what they parse to, when they are not
+    /// the ones its runtime list was made from.
+    fn changed_connections(&self, world: &World, e: EntityRef) -> Option<(Vec<Value>, Vec<OutputConnection>)> {
+        let authored = Self::authored_connections(world, self.object(e)?);
+        let i = e.0 as usize;
+        if self.conn_source[i] == authored && !(authored.is_empty() && !self.conns[i].is_empty()) {
+            return None;
+        }
+        let conns = deserialize_connections(authored).unwrap_or_else(|_| {
+            authored.iter().filter_map(|v| OutputConnection::from_value(v).ok()).collect()
+        });
+        Some((authored.to_vec(), conns))
     }
 
     /// Re-read one entity's connections if the authored list changed (an
     /// edit in play). Unchanged lists keep their runtime `fired` flags.
     pub fn refresh_connections(&mut self, world: &World, e: EntityRef) {
-        let Some(o) = self.object(e) else { return };
-        let authored = Self::authored_connections(world, o);
-        let i = e.0 as usize;
-        if self.conn_source[i] == authored && !(authored.is_empty() && !self.conns[i].is_empty()) {
-            return;
+        if let Some((authored, conns)) = self.changed_connections(world, e) {
+            self.conns[e.0 as usize] = conns;
+            self.conn_source[e.0 as usize] = authored;
         }
-        self.conns[i] = deserialize_connections(&authored).unwrap_or_else(|_| {
-            authored.iter().filter_map(|v| OutputConnection::from_value(v).ok()).collect()
-        });
-        self.conn_source[i] = authored;
     }
 
     /// `build_entity_caches()`: every index rebuilt from the world as it is.
@@ -148,31 +159,39 @@ impl EntityIndex {
         self.player_starts.clear();
         self.brush_order.clear();
         self.thing_order.clear();
-        for r in 0..world.brushes.len() {
-            let h = world.brushes.handle(r);
-            let e = self.brush(h);
-            self.brush_order.push(h);
-            let rec = &world.brushes.records[r];
-            if let Some(n) = rec.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                self.name_cache.insert(n.to_string(), e);
-            }
-            if let Some(id) = rec.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                self.id_cache.insert(id.to_string(), e);
-            }
-            self.refresh_connections(world, e);
+        // Every object's ref, brushes first, in row order.
+        let (nb, nt) = (world.brushes.len(), world.things.len());
+        self.brush_order.extend((0..nb).map(|r| world.brushes.handle(r)));
+        self.thing_order.extend((0..nt).map(|r| world.things.handle(r)));
+        self.of.reserve((nb + nt).saturating_sub(self.of.len()));
+        let mut refs = Vec::with_capacity(nb + nt);
+        for r in 0..nb {
+            refs.push(self.brush(self.brush_order[r]));
         }
-        for r in 0..world.things.len() {
-            let h = world.things.handle(r);
-            let e = self.thing(h);
-            self.thing_order.push(h);
-            let p = &world.things.props[r];
-            if let Some(n) = p.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                self.name_cache.insert(n.to_string(), e);
+        for r in 0..nt {
+            refs.push(self.thing(self.thing_order[r]));
+        }
+        // Each record read on its own, on every core; filed in that order.
+        let this = &*self;
+        let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
+            let props = if i < nb { &world.brushes.records[i] } else { &world.things.props[i - nb] };
+            let text = |k: &str| props.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+            (text("name"), text("id"), this.changed_connections(world, refs[i]))
+        });
+        self.id_cache.reserve(nb + nt);
+        for (&e, (name, id, conns)) in refs.iter().zip(read) {
+            if let Some(n) = name {
+                self.name_cache.insert(n, e);
             }
-            if let Some(id) = p.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                self.id_cache.insert(id.to_string(), e);
+            if let Some(id) = id {
+                self.id_cache.insert(id, e);
             }
-            self.refresh_connections(world, e);
+            if let Some((authored, conns)) = conns {
+                self.conns[e.0 as usize] = conns;
+                self.conn_source[e.0 as usize] = authored;
+            }
+        }
+        for (r, &e) in refs[nb..].iter().enumerate() {
             match &*world.things.kind[r] {
                 "logictimer" => self.timer_things.push(e),
                 "pathnode" => self.path_nodes.push(e),

@@ -461,6 +461,35 @@ impl World {
         ok
     }
 
+    /// [`World::commit_brush`] of row `r` for an in-place change that can only
+    /// have moved the mirrored flags, given as `columns`
+    /// ([`crate::store::brush_flags_of`] of the record, worked out by the
+    /// caller, perhaps on another core): no column is read again.
+    pub fn commit_brush_flags(&mut self, r: usize, columns: u16, flags: u8) {
+        let b = &mut self.brushes;
+        debug_assert_eq!(columns, crate::store::brush_flags_of(&b.records[r]));
+        debug_assert_eq!(
+            &*b.ids[r],
+            b.records[r].get("id").and_then(Value::as_str).unwrap_or("")
+        );
+        b.flags[r] = columns;
+        b.revision[r] = b.revision[r].wrapping_add(1);
+        self.brush_journal.record(b.handle(r).slot, flags);
+    }
+
+    /// [`World::commit_brush_flags`] for a thing's row.
+    pub fn commit_thing_flags(&mut self, r: usize, columns: u16, flags: u8) {
+        let t = &mut self.things;
+        debug_assert_eq!(columns, crate::store::thing_flags_of(&t.props[r]));
+        debug_assert_eq!(
+            &*t.ids[r],
+            t.props[r].get("id").and_then(Value::as_str).unwrap_or("")
+        );
+        t.flags[r] = columns;
+        t.revision[r] = t.revision[r].wrapping_add(1);
+        self.thing_journal.record(t.handle(r).slot, flags);
+    }
+
     /// A thing's property bag, for in-place mutation; follow with
     /// [`World::commit_thing`].
     pub fn thing_props_mut(&mut self, h: Handle) -> Option<&mut Map> {

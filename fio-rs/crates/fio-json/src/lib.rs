@@ -74,6 +74,11 @@ impl Map {
     pub fn with_capacity(n: usize) -> Self {
         Self { entries: Vec::with_capacity(n) }
     }
+    /// Room for `n` more keys and no more than that (`insert` alone doubles
+    /// a full record).
+    pub fn reserve_exact(&mut self, n: usize) {
+        self.entries.reserve_exact(n);
+    }
     #[inline]
     pub fn len(&self) -> usize {
         self.entries.len()

@@ -42,7 +42,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 
 * Commit message trailer:
   ```
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Co-Authored-By: <the session's own attribution line>
   Claude-Session: <this session's url>
   ```
 * Push with `git push -u origin 4.0-RUST-REWRITE`, retrying with backoff on
@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1433 tests, all passing at handoff.
+Portable maths: about 1436 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
@@ -75,7 +75,8 @@ fails under platform-libm by design.
   `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python3 fio-rs/diff/python/emit_X.py`
   from the repo root. Outputs go to `fio-rs/diff/fixtures`; tests are in
   `crates/fio-diff/tests`. A fresh container needs `pip install PyQt5
-  pygame-ce numpy`.
+  pygame-ce numpy`. Building fio-app or fio-audio there needs
+  `apt-get install libasound2-dev`; the headless app needs `xvfb`.
 * **F5 profile:**
   ```bash
   FIO_PROF=1 FIO_PRESSES=14 cargo test -p fio-app --test load_cost play_big_map -- --nocapture
@@ -148,11 +149,17 @@ fails under platform-libm by design.
     (`PropPhysics::take_notices`).
   * Not yet: toast fade, the copy and close buttons.
 
+* **F5's serial stages and Stop** (THREADING.md, last section): streaming's
+  start, entity index and scenery on every core, `.fiopak` indexes shared by
+  the process, Stop moving records back. Warm F5 175 -> 119 ms, Stop 91 -> 47
+  ms on Office_1970s.
+
 ## Next candidates
 
-1. **F5 (Play start) serial stages**, warm F5 about 160 ms: streaming ~60 ms,
-   scenery ~31 ms (mostly file stat/stamps and `Assets::new`), entity index
-   ~22 ms, props ~16 ms, props prepare ~7 ms.
+1. **F5 (Play start), what is left** of about 120 ms warm: writing the
+   parked records ~21 ms (memory-bound), props ~17-20 ms (two serial passes
+   over every thing in `PropPhysics::start_with`), props prepare and gameplay
+   start ~7 ms each.
 2. **Soma on multiple cores** with core-count-independent results (old
    task #10).
 3. **PortalSight** for monsters (seeing through portals). Brush bodies

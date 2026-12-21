@@ -34,7 +34,8 @@ fn vec3_of(rec: &Map, key: &str) -> DVec3 {
         .unwrap_or(DVec3::ZERO)
 }
 
-fn brush_flags_of(rec: &Map) -> u16 {
+/// [`BrushStore::flags`] of a record.
+pub fn brush_flags_of(rec: &Map) -> u16 {
     use brush_flags::*;
     let mut f = 0;
     if flag(rec, "hidden") {
@@ -240,7 +241,8 @@ pub mod thing_flags {
     pub const IO_ENABLED: u16 = 1 << 2;
 }
 
-fn thing_flags_of(props: &Map) -> u16 {
+/// [`ThingStore::flags`] of a thing's properties.
+pub fn thing_flags_of(props: &Map) -> u16 {
     use thing_flags::*;
     let mut f = 0;
     if flag(props, "hidden") {

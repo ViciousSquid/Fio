@@ -324,3 +324,49 @@ indexing the archives), the entity index (about 22 ms), the props stage
 (about 16 ms) and preparing the bodies (about 7 ms). Those are the next
 targets.
 
+## Done: F5's serial stages, and Stop (2026-12-21)
+
+The stages the last section left are now each read on every core and merged
+in row order, so the result does not depend on the core count:
+
+- **Streaming's start.** The active cells and tiers never read what parking
+  writes, so they are settled first. Then every object gets its writes in
+  one pass (`WriteLog::write_rows`: park, bring in, stamp the tier, in
+  Python's order) in place of up to three logged and committed passes. A
+  changed row is journalled once, with the union of the flags. The cell
+  index and the grid's reading of the changes (`SpatialGrid::sync`) are
+  worked out on every core too.
+- **Entity index** (`EntityIndex::rebuild`): names, ids and connections read
+  on every core, filed brushes first in row order.
+- **Scenery:** what builds, where its box is and its proxy, on every core;
+  the proxies are numbered in thing order in between.
+- **Files:** a `.fiopak`'s index is read once per version of the file for
+  the whole process (`assets::open_archive`; about 20 places make an
+  `Assets`, and each used to index every archive again). Play start asks the
+  disk about each path once (`Assets::holding`).
+- **Stop** (`WriteLog::restore`): each record's values are moved back into
+  place on every core. It used to copy every record twice, on one thread.
+
+Tests: streaming's start against the same writes made one by one (records
+with their key order, columns, journals, the log, a walk across cells, what
+Stop gives back) on 1 and 4 threads, on a made map of 1,400 of each and
+BigWorld_streaming_test; Stop's records against the old key-by-key copy for
+random records, writes and editor edits; archive indexes shared until the
+file changes. The full suites pass in both maths modes.
+
+Measured, release, Office_1970s, warm: the median of a run's presses, the
+quickest of three runs each, old and new taken in turn. This container's
+speed varies by up to a factor of two between runs.
+
+| | F5, 4 threads | F5, 1 thread | Stop, 4 threads | Stop, 1 thread |
+|---|---|---|---|---|
+| before | 175 ms | 201 ms | 91 ms | 119 ms |
+| after | 119 ms | 134 ms | 47 ms | 42 ms |
+
+By stage, 4 threads, same runs: streaming 70 -> 36 ms, entity index 26 ->
+12 ms, scenery 34 -> 20 ms. One thread gains nearly as much: most of the
+saving is work no longer done. What is left of streaming is mostly writing
+20,000 records (about 21 ms), bound by memory more than by cores: Stop is no
+quicker on 4 threads than on 1. Next: the props stage (about 17-20 ms, two
+serial passes over every thing before the bodies are registered), props
+prepare and gameplay start (about 7 ms each).

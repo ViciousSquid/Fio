@@ -206,7 +206,15 @@ fn play_big_map() {
                 }
             }
         }
-        if let Some(prep) = s.and_then(|s| s.stop(&mut ed.world)) {
+        let t = Instant::now();
+        let prep = s.and_then(|s| s.stop(&mut ed.world));
+        if i > 0 {
+            match warm.iter_mut().find(|(n, _)| *n == "Stop") {
+                Some(e) => e.1.push(ms(t)),
+                None => warm.push(("Stop", vec![ms(t)])),
+            }
+        }
+        if let Some(prep) = prep {
             ed.grid_prep = prep;
         }
         ed.refresh_grid_prep();

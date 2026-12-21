@@ -198,6 +198,15 @@ impl ModelBounds {
         found
     }
 
+    /// [`ModelBounds::get`] of a model asked for already (`None` for one that
+    /// was not): only looks, so many threads can.
+    pub fn known(&self, model_path: &str) -> Option<Bounds> {
+        self.cache
+            .get(&model_file_path(model_path))
+            .copied()
+            .flatten()
+    }
+
     /// A cache that only notes the models asked for: a first pass over the
     /// props finds every model, [`ModelBounds::read_asked`] reads them all at
     /// once.
