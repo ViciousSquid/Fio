@@ -1,0 +1,165 @@
+# Handoff: Fio 4.0 Rust rewrite
+
+Last updated 2026-12-21. Start a new session here. The other docs hold the
+detail:
+
+* `ARCHITECTURE.md`: crate layout and design rules.
+* `PARITY.md`: each Python feature, its Rust home, done/partial/missing, and
+  every deliberate deviation.
+* `STATUS.md`: a dated log of what each piece of work did and how it was
+  tested (newest at the end).
+* `THREADING.md`: the multithreading audit, F5 (Play start) costs, and the
+  caches.
+
+## The project
+
+The Python Fio (3.5/3.6, in `/engine`, `/editor`, `/tests`) is being
+rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
+`vicioussquid/fio`. Develop and push on that branch only.
+
+## Owner's standing rules
+
+* **Python is the oracle** and the definitive implementation. Exact 1:1 is
+  not required where a change improves the Rust version.
+* **Rust improvements are pre-approved** (2026-12-21): "Python will
+  eventually be totally deprecated so any Rust optimisations I will
+  approve." Record each deviation in PARITY.md (and STATUS.md) as Rust-only.
+* **Do not run CI yet.** Every commit subject ends with `[skip ci]`.
+* **Never load something and throw the result away to load it again.**
+  Cache and reuse instead (see the model cache, placed-mesh cache and the
+  editor-kept collision grid in THREADING.md).
+* **All of the new Rust Fio is multithreaded** (fio-par, rayon). Soma, the
+  physics, uses one core unless a threshold is met. Results must not depend
+  on the core count.
+* **Deterministic maths:** simulation crates call `fio_math::det::*`, not
+  platform `sin`/`atan2`/`powi` and so on, so Windows, macOS and Linux agree
+  bit for bit. `fio-math/tests/portable_calls.rs` enforces this, test code
+  included.
+* **Console font controls** are intentionally not ported.
+* **Games:** build original content only.
+
+## Conventions
+
+* Commit message trailer:
+  ```
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: <this session's url>
+  ```
+* Push with `git push -u origin 4.0-RUST-REWRITE`, retrying with backoff on
+  network errors.
+* **rustfmt:** format only files that were already rustfmt-clean, in stdin
+  mode (`rustfmt --edition 2021 < f > tmp && cp tmp f`). Given a path,
+  rustfmt recurses into modules and reformats unrelated files. fio-app and
+  several other files are *not* rustfmt-formatted: match their style by hand.
+* **Build** with `CARGO_PROFILE_DEV_DEBUG=0` to save disk. `target/debug`
+  can reach about 30 GB; deleting it is the fix when the disk fills.
+* **Parallel agents:** use `isolation: worktree`, with no push from the
+  agent. Merge their branches yourself, then remove the worktree and branch.
+  `.claude/` is in `.git/info/exclude`.
+
+## Tests
+
+```bash
+cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
+```
+Portable maths: about 1433 tests, all passing at handoff.
+
+```bash
+cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
+```
+Python differential tests with platform libm. Do **not** include the
+`portable` digest test in this run: it holds only for portable maths, and
+fails under platform-libm by design.
+
+* **Python fixtures:** emitters are `fio-rs/diff/python/emit_*.py`, run as
+  `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python3 fio-rs/diff/python/emit_X.py`
+  from the repo root. Outputs go to `fio-rs/diff/fixtures`; tests are in
+  `crates/fio-diff/tests`. A fresh container needs `pip install PyQt5
+  pygame-ce numpy`.
+* **F5 profile:**
+  ```bash
+  FIO_PROF=1 FIO_PRESSES=14 cargo test -p fio-app --test load_cost play_big_map -- --nocapture
+  ```
+  Also takes `FIO_PROF_DEPTH`, `FIO_PREWARM`, `FIO_MAP` and
+  `RAYON_NUM_THREADS`.
+* **Seeing the real app headless:**
+  ```bash
+  xvfb-run -a -s "-screen 0 1280x800x24" fio-rs/target/debug/fio-app --map maps/X.json [--play] --frames 40 --screenshot out.ppm
+  ```
+  `--view-shot` captures the 3D view only. `--renderer Classic|Advanced`,
+  `--console`, `--play-console` and `--camera` also exist.
+
+## Crates (short)
+
+| Crate | What it holds |
+| --- | --- |
+| fio-json | The JSON `Value` type |
+| fio-format | Map and level files; legacy mass ×20 → kg |
+| fio-entities | Entity classes and their defaults |
+| fio-world | `World` and map loading |
+| fio-geometry | Brushes and CSG |
+| fio-physics | Soma, the physics engine |
+| fio-ai | Monsters |
+| fio-sim | The Play session: props, pickups, portals, terrain, combat, I/O |
+| fio-editor | Editor operations |
+| fio-app | egui/wgpu app: renderer, console, forms |
+| fio-diff | Python parity tests |
+| fio-par | Parallel helpers |
+| fio-prof | Named timing scopes |
+| fio-math | Portable deterministic maths |
+
+## Recently done (this session, newest last)
+
+* **Shared caches:**
+  * Model cache, kept across the editor and Play.
+  * Editor-kept collision grid, copied at F5.
+  * Placed-mesh cache (`fio-sim/src/placed_cache.rs`).
+  * F5 stages named in fio_prof.
+* **The "4-thread F5 slowdown"** was measurement noise (THREADING.md).
+* **Agent lanes merged:**
+  * GUI screens (`gui_screens` test).
+  * Monster gravity (`fio-ai/src/gravity.rs`).
+  * Terrain (`fio-sim/src/terrain/*`).
+  * Click gate (`PlaySession::click`).
+  * Portal simulation (`portal_cases`).
+  * Portal rendering (`portal_views.rs`, `portal_gfx.rs`; edge shimmer
+    Feather/Rim/Pulse).
+* **Throwing a held body by click** (Rust-only):
+  * Speed is `throw_speed(mass) = min(700, 450 * sqrt(8 / kg))`, so a 2 kg
+    body goes 700, 20 kg 285, 199 kg 90.
+  * The `soma_play_throw` fixture's emitter patches Python's throw to match.
+* **Carryable physics brushes** (Rust-only, "a prop_physics is a
+  prop_physics"):
+  * Physics brushes have `carry_enabled` and the other carry settings.
+    `Pickups::held` is an `ObjectRef` (Prop or brush).
+  * New physics brushes default to carryable. Old maps without the key are
+    not carryable.
+  * Not yet: brush bodies through portals, and OnCarried/OnDropped I/O for
+    brushes.
+* **Fixed a portal bug:** brush bodies were reported to portals as
+  `NO_THING`, and `row_of(NO_THING)` returned the first brush row. Brush
+  bodies are now left out of portal candidates, and `row_of(NO_THING)` is
+  `None`.
+* **Debug Console toasts:**
+  * `Entry::Toast`, `ToastLevel` with Python's `TOAST_STYLES` colours, and a
+    ×N count for repeats within 2 s.
+  * The new toast "Soma: Object X has no mass (defaulting to 20KG)" fires at
+    map load (`LoadReport::massless` → `Editor::load_notices`) and in Play
+    (`PropPhysics::take_notices`).
+  * Not yet: toast fade, the copy and close buttons.
+
+## Next candidates
+
+1. **F5 (Play start) serial stages**, warm F5 about 160 ms: streaming ~60 ms,
+   scenery ~31 ms (mostly file stat/stamps and `Assets::new`), entity index
+   ~22 ms, props ~16 ms, props prepare ~7 ms.
+2. **Soma on multiple cores** with core-count-independent results (old
+   task #10).
+3. **PortalSight** for monsters (seeing through portals). Brush bodies
+   through portals.
+4. **Console:** toast fade, copy and close, entity links, the filter panel,
+   and the 51 console commands still missing (PARITY.md lists them).
+5. **Others:** split-flap clatter, player glasses, the terrain renderer,
+   plugin bots under gravity.
+
+PARITY.md's "partial" and "missing" rows are the full backlog.
