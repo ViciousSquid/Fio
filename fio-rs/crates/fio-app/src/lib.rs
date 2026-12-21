@@ -34,6 +34,7 @@ pub mod models;
 pub mod pause_menu;
 pub mod pil_resize;
 pub mod play;
+pub mod portal_views;
 pub mod props;
 pub mod renderers;
 pub mod scene;

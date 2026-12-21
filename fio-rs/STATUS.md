@@ -319,6 +319,47 @@ on two extra traces (`diff/fixtures/portals`, emitted by
 angle bit-identical on every tick. Curve tessellation is compared bit for
 bit in `fio-physics/tests/curve_mesh.rs` (`diff/fixtures/curves`).
 
+### Portal views drawn (owner request, 2026-12-21)
+
+Portals were invisible in the Rust game; Play now draws the view through
+every open portal in Classic and Advanced
+(`fio-app/src/portal_views.rs`: rows, candidates, distance fade, direction,
+the 4-view budget, virtual camera, screen rectangle, straddle -- unit
+tested; `portal_gfx.rs`: the aperture quad, rim, shimmer;
+`Gfx::draw_portal_views`; `Camera::clip`: Lengyel's oblique near plane in
+0..1 depth, tested in `portal_gfx::tests`).
+
+* How: each view is drawn whole, every stage, into a target of its own
+  (slots 4..7, the 3D view's size and uniform layout) from the virtual
+  camera with the destination's plane as its near plane; each view's
+  command buffer is submitted before the next view writes the buffers the
+  views share (culling planes, the passes' per-view uniforms). At the end
+  of the 3D view's opaque stage one quad per aperture copies its view's
+  pixels (`textureLoad` at its own pixel), depth-tested with
+  `glPolygonOffset(-1, -4)`'s bias and writing depth, depth-clamped where
+  the adapter has `DEPTH_CLIP_CONTROL`; a straddled aperture covers the
+  screen. The shimmer reads the frame copy before the decals
+  (`Read::COLOUR`). Advanced: the view's HDR light, never resolved or
+  finished, graded with the 3D view's frame.
+* Checked under Xvfb (lavapipe) against Python captures
+  (`diff/python/capture_view.py --play`; Qt needed `libxcb-icccm4` and
+  friends installed): Portal_Test from its start, aperture mean abs diff
+  1.2 (Classic) / 1.4 (Advanced) against 19.9 with the portal invisible;
+  walking through Portal_2 (`--walk`, ticks 64-120) the picture is
+  continuous across the transit; Disable fades it smoothly into the wall;
+  portal_test_moving's carried portal and rims.
+* Deviations (better; pre-approved): no stencil (same picture); a fading
+  portal blends over the wall behind it and its shimmered edge meets the
+  wall at any opacity (Python faded to what was drawn before the brushes,
+  with a seam); the rim drawn over the shimmer (Python's was dashed); the
+  distance fade measured from the eye; Advanced views without their own
+  occlusion/reflections (their oblique depth); the 3D view is redrawn each
+  frame while a pulsing shimmer is in Play.
+* Missing: player glasses through portals (no player glasses in Rust
+  yet); the aperture planes' narrower culling of a view
+  (`_portal_aperture_planes`); portals inside portals (none in Python
+  either: recursion 1). Cost: each view is a full scene pass, as in Python.
+
 ## World streaming and terrain (BigWorld_streaming_test)
 
 Design: `ARCHITECTURE.md`, "World streaming is core; BigWorld is the switch".

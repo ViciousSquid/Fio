@@ -62,6 +62,7 @@ mod key_hud;
 mod owner;
 mod passes;
 mod play_ui;
+mod portal_gfx;
 mod profiler;
 mod props_ui;
 mod qt;
@@ -242,6 +243,7 @@ pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
                 [u[0] as f32, u[1] as f32, u[2] as f32],
             ]
         }),
+        clip: None,
     }
 }
 
@@ -767,6 +769,9 @@ impl App {
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene
             .sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        // Play's portals, as their views are drawn.
+        self.scene
+            .sync_portals(&self.ed.world, self.session.as_ref());
         // Volumetric fog's density field, while it is on: a new step
         // `STEP_HZ` times a second (a scripted run's clock is its frames,
         // one tick each), nothing between steps; off, it is dropped.
@@ -1354,6 +1359,7 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
             fov_y: FLY_FOV,
             near: FLY_NEAR,
             view: None,
+            clip: None,
         },
         None => Camera {
             pos: [0.0, 150.0, 400.0],
@@ -1362,6 +1368,7 @@ pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
             fov_y: FLY_FOV,
             near: FLY_NEAR,
             view: None,
+            clip: None,
         },
     };
     (cam, speed)
@@ -1389,6 +1396,7 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
         fov_y: FLY_FOV,
         near: FLY_NEAR,
         view: None,
+        clip: None,
     };
     (cam, (ext as f32 / 10.0).clamp(50.0, 2000.0))
 }
@@ -1407,6 +1415,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         fov_y: FLY_FOV,
         near: FLY_NEAR,
         view: None,
+        clip: None,
     };
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let audio = fio_app::sound::GameAudio::new(&root, false);

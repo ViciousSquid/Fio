@@ -390,6 +390,10 @@ pub struct Scene {
     /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
     /// it; the renderer's fog pass uploads it when its version moves.
     pub volumetric: Option<crate::fog_field::FogField>,
+    /// Play's portals as the 3D view draws them (`portal_views`), and a
+    /// version moved whenever a row changes ([`Scene::sync_portals`]).
+    pub portals: Vec<crate::portal_views::PortalRow>,
+    pub portals_version: u64,
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// Thing slots the journal named since the table's last refresh, and
@@ -489,6 +493,8 @@ impl Scene {
             pickup_lights_version: 0,
             models: None,
             volumetric: None,
+            portals: Vec::new(),
+            portals_version: 0,
             collision: Default::default(),
             thing_changes: Vec::new(),
             things_full: true,
@@ -1085,6 +1091,20 @@ impl Scene {
             );
         }
         sprites
+    }
+
+    /// Play's portals for this frame (`EntityTable`'s portal columns):
+    /// none outside Play. `portals_version` moves only when a row changed
+    /// (a fade, a carried portal, an edit of its look).
+    pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        let mut rows = Vec::new();
+        if let Some(s) = session {
+            crate::portal_views::rows_of(world, &s.portals, &mut rows);
+        }
+        if rows != self.portals {
+            self.portals = rows;
+            self.portals_version += 1;
+        }
     }
 
     /// The Effects for a frame at `now` (Play's render clock, or the

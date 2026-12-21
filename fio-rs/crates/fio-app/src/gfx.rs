@@ -828,6 +828,10 @@ pub struct Camera {
     /// `(forward, up)` when the view is not yaw and pitch about world Y:
     /// Play in a gravity frame, the view rolled (`view_basis`).
     pub view: Option<[[f32; 3]; 2]>,
+    /// A portal view's near plane: the world plane `(n, d)` (inside where
+    /// `n . p + d >= 0`) the projection clips to instead
+    /// (`_calculate_oblique_projection`, Lengyel's oblique near plane).
+    pub clip: Option<[f32; 4]>,
 }
 
 impl Camera {
@@ -874,7 +878,7 @@ impl Camera {
         ]
     }
     /// Column-major view-projection (right-handed, Y up, depth 0..1).
-    fn view_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
+    pub(crate) fn view_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
         let (f, s, u) = self.basis();
         let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let e = self.pos;
@@ -897,7 +901,7 @@ impl Camera {
             1.0,
         ];
         let (near, t) = (self.near, (self.fov_y.to_radians() / 2.0).tan());
-        let proj = [
+        let mut proj = [
             1.0 / (t * aspect),
             0.0,
             0.0,
@@ -915,6 +919,26 @@ impl Camera {
             near * far / (near - far),
             0.0,
         ];
+        if let Some([nx, ny, nz, d]) = self.clip {
+            // The plane in view space, then the projection's third row
+            // replaced so its near plane is that one and its far plane goes
+            // through the frustum's far corner on the plane's side (depth
+            // 0..1: the row is `C / (C . Q)`, `Q` that corner).
+            let n = [nx, ny, nz];
+            let c = [dot(s, n), dot(u, n), -dot(f, n), dot(n, e) + d];
+            let q = [
+                if c[0] >= 0.0 { 1.0 } else { -1.0 } / proj[0],
+                if c[1] >= 0.0 { 1.0 } else { -1.0 } / proj[5],
+                -1.0,
+                (1.0 + proj[10]) / proj[14],
+            ];
+            let cq = c[0] * q[0] + c[1] * q[1] + c[2] * q[2] + c[3] * q[3];
+            if cq.abs() > 1e-12 {
+                for k in 0..4 {
+                    proj[k * 4 + 2] = c[k] / cq;
+                }
+            }
+        }
         let mut out = [0.0f32; 16];
         for c in 0..4 {
             for r in 0..4 {
@@ -984,6 +1008,10 @@ struct FrameStandIn {
     depth: wgpu::TextureView,
     samp: wgpu::Sampler,
 }
+
+/// The first target slot of the portal views, and how many there are.
+const PORTAL_SLOT: usize = 4;
+const MAX_PORTALS: usize = fio_app::portal_views::MAX_PORTALS;
 
 /// The HDR target's format.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -1116,7 +1144,16 @@ pub struct Gfx {
     fills: [GpuPool; 3],
     segs: [GpuPool; 3],
     overlay: [GpuPool; 3],
-    targets: [Option<Target>; 4],
+    /// 0: the 3D view, 1..=3 the 2D views, then the portal views
+    /// ([`PORTAL_SLOT`]..).
+    targets: [Option<Target>; PORTAL_SLOT + MAX_PORTALS],
+    /// Play's portal views (portal_gfx.rs), the portals' rows as the scene
+    /// last gave them and their version, whether apertures are drawn
+    /// depth-clamped.
+    portal: crate::portal_gfx::PortalPass,
+    portal_rows: Vec<fio_app::portal_views::PortalRow>,
+    portal_rows_seen: Option<u64>,
+    depth_clamp: bool,
     /// egui texture updates not yet applied (kept across a lost frame).
     pending: egui::TexturesDelta,
     tex_layout: wgpu::BindGroupLayout,
@@ -1642,8 +1679,18 @@ impl Gfx {
         // Subgroups, where the adapter has them (Vulkan, DX12, Metal): the
         // 3D shaders walk their lights once per subgroup (`shader_3d`).
         let subgroups = adapter.features().contains(wgpu::Features::SUBGROUP);
+        // Depth clamping where the adapter has it: a portal's aperture is
+        // drawn unclipped by the near plane (`GL_DEPTH_CLAMP`).
+        let depth_clamp = adapter.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let mut features = wgpu::Features::empty();
+        if subgroups {
+            features |= wgpu::Features::SUBGROUP;
+        }
+        if depth_clamp {
+            features |= wgpu::Features::DEPTH_CLIP_CONTROL;
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: if subgroups { wgpu::Features::SUBGROUP } else { wgpu::Features::empty() },
+            required_features: features,
             // Advanced's surfaces read more than the downlevel 16 textures:
             // the brush textures (6), their material maps (6), the shadow
             // maps, the frame's reads and the environment (hd_env.rs).
@@ -1677,7 +1724,10 @@ impl Gfx {
         });
         let mut ubufs = Vec::new();
         let mut binds = Vec::new();
-        for size in [224u64 + (crate::hd_env::U_FLOATS * 4) as u64, 80, 80, 80] {
+        // The 3D view, the 2D views, then the portal views (3D).
+        let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
+        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS));
+        for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1953,6 +2003,17 @@ impl Gfx {
             hdr_format: HDR_FORMAT,
             depth_format: DEPTH_FORMAT,
         });
+        let portal = crate::portal_gfx::PortalPass::new(
+            &device,
+            &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("portals"),
+                source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", prelude, crate::portal_gfx::PORTAL_WGSL).into()),
+            }),
+            [&bgl, &tex_layout, &light_layout],
+            [SCENE_FORMAT, HDR_FORMAT],
+            DEPTH_FORMAT,
+            depth_clamp,
+        );
         let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
@@ -2056,7 +2117,11 @@ impl Gfx {
             fills,
             segs,
             overlay,
-            targets: [None, None, None, None],
+            targets: std::array::from_fn(|_| None),
+            portal,
+            portal_rows: Vec::new(),
+            portal_rows_seen: None,
+            depth_clamp,
             pending: Default::default(),
             tex_layout,
             textures,
@@ -2115,6 +2180,11 @@ impl Gfx {
 
     pub fn apply(&mut self, scene: &mut Scene) {
         self.clock = fio_app::clock::since(self.started);
+        // Play's portals (copied when a row changed).
+        if self.portal_rows_seen != Some(scene.portals_version) {
+            self.portal_rows_seen = Some(scene.portals_version);
+            self.portal_rows.clone_from(&scene.portals);
+        }
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2528,11 +2598,11 @@ impl Gfx {
                 ViewJob::D3(_) => 0,
                 ViewJob::D2 { slot, .. } => *slot,
             };
-            let Some(t) = self.targets[slot].as_mut() else {
+            let Some(size) = self.targets[slot].as_ref().map(|t| t.size) else {
                 continue;
             };
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (generation, t.size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
+            (generation, size, self.lights_seen, self.fx_lights_seen, self.look_seen, self.renderer).hash(&mut h);
             let (u, clear): (Vec<f32>, wgpu::Color) = match job {
                 ViewJob::D3(cam) => {
                     (self.textures.map_seen, self.gui.version, self.hd_materials.version).hash(&mut h);
@@ -2546,46 +2616,22 @@ impl Gfx {
                         self.shadows.sun.update_frame(cam.pos.map(f64::from));
                         self.shadows.key().hash(&mut h);
                     }
-                    let aspect = t.size[0] as f32 / t.size[1] as f32;
-                    let fu = self.fog;
-                    let mut u = cam.view_proj(aspect, fu.far).to_vec();
-                    let [r, g, b] = fu.color;
-                    u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
-                    u.extend(fu.fog);
-                    u.extend([r, g, b, self.light_count as f32]);
-                    u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], if self.playing { 1.0 } else { 0.0 }]);
-                    u.extend(self.grid_params);
-                    // Advanced: the exposure, what an indoor reflection finds,
-                    // the defaults of a surface without a material map, and
-                    // the fog colour as scene light.
-                    let e = self.hd_exposure;
-                    let fog = fio_app::hd::display_to_scene(fu.color.map(f64::from), e);
-                    u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground(fu.ambient.map(f64::from)) as f32, fio_app::hd::ROUGHNESS]);
-                    u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
-                    let (_, right, up) = cam.basis();
-                    u.extend([right[0], right[1], right[2], 0.0]);
-                    u.extend([up[0], up[1], up[2], 0.0]);
-                    // Advanced's environment: the sky's ambient, the sky
-                    // light volume, the reflections' fallbacks, the sun.
-                    let fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
-                    let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections);
-                    let at = env.len() - 28;
-                    env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
-                    u.extend(env);
+                    // Play's portals: their rows, and the clock a pulsing
+                    // shimmer moves with.
+                    if self.playing && !self.portal_rows.is_empty() {
+                        self.portal_rows_seen.hash(&mut h);
+                        let pulse = |r: &fio_app::portal_views::PortalRow| r.shimmer_pulse && r.shimmer == fio_app::portal_views::SHIMMER_FEATHER;
+                        if self.portal_rows.iter().any(pulse) {
+                            self.clock.to_bits().hash(&mut h);
+                        }
+                    }
+                    let (u, clear) = self.view_uniform(cam, size);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
-                    let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
-                        // The clear colour is a display colour too, held as
-                        // linear light like the rest of the HDR frame.
-                        let c = fog.map(|v| v.max(0.0));
-                        wgpu::Color { r: c[0], g: c[1], b: c[2], a: 1.0 }
-                    } else {
-                        wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 }
-                    };
                     (u, clear)
                 }
                 ViewJob::D2 { u, pool, .. } => {
                     pool.hash(&mut h);
-                    let s = [t.size[0] as f32, t.size[1] as f32];
+                    let s = [size[0] as f32, size[1] as f32];
                     let mut f = vec![
                         u.center[0],
                         u.center[1],
@@ -2613,11 +2659,17 @@ impl Gfx {
             };
             hash_f32(&mut h, &u);
             let key = h.finish();
+            let t = self.targets[slot].as_mut().expect("target");
             if t.drawn == Some(key) {
                 continue;
             }
             t.drawn = Some(key);
             self.views_drawn_last += 1;
+            if let ViewJob::D3(cam) = job {
+                // Play's portal views, each into its own target, before
+                // the view that shows them.
+                self.draw_portal_views(enc, cam, size, clear);
+            }
 
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
             if let ViewJob::D3(_) = job {
@@ -2653,6 +2705,138 @@ impl Gfx {
                 }
             }
         }
+    }
+
+    /// Play's portal views for the 3D view at `cam` on a target of `size`
+    /// (`draw_portals` at depth 1, `portal_views::plan`): each into its
+    /// own target ([`PORTAL_SLOT`]..), every stage of the frame drawn from
+    /// the virtual camera with the destination's plane as its near plane;
+    /// then the portal pass is handed the pictures for the 3D view to lay
+    /// over the apertures. Each view's work is submitted before the next
+    /// writes the buffers the views share (the culling's planes, the
+    /// passes' per-view uniforms). Nothing outside Play.
+    fn draw_portal_views(&mut self, enc: &mut wgpu::CommandEncoder, cam: &Camera, size: [u32; 2], clear: wgpu::Color) {
+        self.portal.clear();
+        if !self.playing || self.portal_rows.is_empty() {
+            return;
+        }
+        fio_prof::scope!("portal views");
+        let aspect = size[0] as f32 / size[1] as f32;
+        let vp = cam.view_proj(aspect, self.fog.far).map(f64::from);
+        let viewport = [0, 0, size[0] as i32, size[1] as i32];
+        let (f, _, up) = cam.basis();
+        // Depth-clamped apertures: the near plane does not cut them away.
+        let near_clip = !self.depth_clamp;
+        let views = fio_app::portal_views::plan(&self.portal_rows, cam.pos.map(f64::from), f.map(f64::from), up.map(f64::from), |c| {
+            let r = fio_app::portal_views::screen_rect(c, &vp, viewport, near_clip, true);
+            r[2] > 0 && r[3] > 0
+        });
+        if views.is_empty() {
+            return;
+        }
+        let hd = self.renderer == fio_app::renderers::Renderer::Advanced;
+        let f32v = |v: [f64; 3]| v.map(|x| x as f32);
+        for (i, v) in views.iter().enumerate() {
+            let slot = PORTAL_SLOT + i;
+            self.portal_target(slot, size);
+            let vcam = Camera {
+                pos: f32v(v.eye),
+                view: Some([f32v(v.forward), f32v(v.up)]),
+                clip: Some(v.clip.map(|x| x as f32)),
+                ..*cam
+            };
+            let (u, _) = self.view_uniform(&vcam, size);
+            self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
+            if self.tris.len > 0 {
+                let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+                self.cull.record(&self.queue, enc, &vp);
+            }
+            self.draw_3d(enc, slot, &vcam, clear, hd);
+            let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
+            self.queue.submit([done.finish()]);
+        }
+        let pictures: Vec<&wgpu::TextureView> = (0..views.len())
+            .map(|i| {
+                let t = self.targets[PORTAL_SLOT + i].as_ref().expect("portal target");
+                match (hd, t.hd.as_ref()) {
+                    // The view's light before the finish: the 3D view's
+                    // finish grades it with the rest of the frame.
+                    (true, Some(x)) => &x.hdr,
+                    _ => &t.view,
+                }
+            })
+            .collect();
+        let e = self.hd_exposure;
+        self.portal.prepare(&self.device, &self.queue, &self.portal_rows, &views, &pictures, self.clock, |c| {
+            if hd {
+                fio_app::hd::display_to_scene(c.map(f64::from), e).map(|v| v as f32)
+            } else {
+                c
+            }
+        });
+    }
+
+    /// Portal view target `slot` at `size`: colour and depth as the 3D
+    /// view's (Advanced's targets made by its first frame).
+    fn portal_target(&mut self, slot: usize, size: [u32; 2]) {
+        if self.targets[slot].as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        let [w, h] = size;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let view = make_tex(&self.device, w, h, SCENE_FORMAT, usage);
+        let depth = make_tex(&self.device, w, h, DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        self.targets[slot] = Some(Target {
+            size,
+            view,
+            depth: Some(depth),
+            // Never shown by the UI.
+            id: egui::TextureId::User(u64::MAX - slot as u64),
+            drawn: None,
+            hd: None,
+            colour_copy: None,
+            frame_bind: None,
+        });
+    }
+
+    /// The 3D view's uniform (`U`) for `cam` on a target of `size`, and
+    /// its clear colour.
+    fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
+        let aspect = size[0] as f32 / size[1] as f32;
+        let fu = self.fog;
+        let mut u = cam.view_proj(aspect, fu.far).to_vec();
+        let [r, g, b] = fu.color;
+        u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
+        u.extend(fu.fog);
+        u.extend([r, g, b, self.light_count as f32]);
+        u.extend([fu.ambient[0], fu.ambient[1], fu.ambient[2], if self.playing { 1.0 } else { 0.0 }]);
+        u.extend(self.grid_params);
+        // Advanced: the exposure, what an indoor reflection finds,
+        // the defaults of a surface without a material map, and
+        // the fog colour as scene light.
+        let e = self.hd_exposure;
+        let fog = fio_app::hd::display_to_scene(fu.color.map(f64::from), e);
+        u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground(fu.ambient.map(f64::from)) as f32, fio_app::hd::ROUGHNESS]);
+        u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
+        let (_, right, up) = cam.basis();
+        u.extend([right[0], right[1], right[2], 0.0]);
+        u.extend([up[0], up[1], up[2], 0.0]);
+        // Advanced's environment: the sky's ambient, the sky
+        // light volume, the reflections' fallbacks, the sun.
+        let fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+        let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections);
+        let at = env.len() - 28;
+        env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
+        u.extend(env);
+        let clear = if self.renderer == fio_app::renderers::Renderer::Advanced {
+            // The clear colour is a display colour too, held as
+            // linear light like the rest of the HDR frame.
+            let c = fog.map(|v| v.max(0.0));
+            wgpu::Color { r: c[0], g: c[1], b: c[2], a: 1.0 }
+        } else {
+            wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 }
+        };
+        (u, clear)
     }
 
     /// The 3D view at `cam` into target `slot` (its uniform written):
@@ -2719,12 +2903,20 @@ impl Gfx {
         if frame.as_ref().is_some_and(|f| f.fx.resolves()) {
             reads.before(Stage::Decals, Read::HOOK);
         }
+        // The portals' shimmer mirrors the frame drawn so far (the 3D view
+        // only: a portal view shows no portal).
+        let shimmer = slot == 0 && self.portal.shimmers();
+        if shimmer {
+            reads.before(Stage::Decals, Read::COLOUR);
+        }
         // What may draw colour at a stage: the passes that draw there; the
         // world's surfaces at Opaque, the tint and the GUI screens after
         // Translucent.
         let passes = &self.passes;
         let plan = Plan::new(&reads, |st| {
-            matches!(st, Stage::Opaque | Stage::Translucent) || passes.iter().any(|p| p.stages().contains(&st))
+            matches!(st, Stage::Opaque | Stage::Translucent)
+                || (shimmer && st == Stage::Decals)
+                || passes.iter().any(|p| p.stages().contains(&st))
         });
         if plan.splits() {
             self.frame_reads(slot, hd, &plan);
@@ -2794,14 +2986,20 @@ impl Gfx {
                     }
                 }
                 let resolved = self.draw_stages(enc, slot, &view, &plan, None, Some((x, frame)), &mut work);
-                work.passes += 1;
-                self.post.finish(enc, x, frame, resolved, &t.view);
+                // A portal view stays light (`x.hdr`, never resolved): the
+                // 3D view's finish grades it with the rest of its frame.
+                if slot < PORTAL_SLOT {
+                    work.passes += 1;
+                    self.post.finish(enc, x, frame, resolved, &t.view);
+                }
             }
             _ => {
                 self.draw_stages(enc, slot, &view, &plan, Some(clear), None, &mut work);
             }
         }
-        self.view_work = work;
+        if slot < PORTAL_SLOT {
+            self.view_work = work;
+        }
     }
 
     /// Advanced's frame values for the 3D view at `cam` (`_env_begin`).
@@ -2811,8 +3009,16 @@ impl Gfx {
         let (near, far) = (cam.near, self.fog.far);
         let tn = (cam.fov_y.to_radians() / 2.0).tan();
         let (f, s, up) = cam.basis();
+        let mut fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+        if slot >= PORTAL_SLOT {
+            // A portal view's depth is its oblique projection's: the
+            // occlusion and reflections that read it back are left to the
+            // 3D view's own frame.
+            fx.ambient_occlusion = 0.0;
+            fx.reflections = false;
+        }
         crate::hd_post::Frame {
-            fx: fio_app::hd::Effects::new(&self.look, &self.hd_preset),
+            fx,
             exposure: self.hd_exposure,
             look: self.look,
             basis: [f, s, up],
@@ -2961,8 +3167,17 @@ impl Gfx {
                 pass.set_bind_group(1, &self.textures.bind, &[]);
                 pass.set_bind_group(2, lights, &[]);
             }
+            if slot == 0 && st == Stage::Decals {
+                // The apertures' shimmer over the opaque world (its copy).
+                self.portal.draw_shimmer(&mut pass, hd.is_some());
+            }
             for p in passes.iter().filter(|p| p.stages().contains(&st)) {
                 p.draw(st, &mut pass, view);
+            }
+            if slot == 0 && st == Stage::Opaque {
+                // The portal views over their apertures, the opaque world
+                // drawn: depth still written here.
+                self.portal.draw_views(&mut pass, hd.is_some());
             }
         }
         resolved
