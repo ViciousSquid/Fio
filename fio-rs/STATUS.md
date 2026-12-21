@@ -2730,3 +2730,16 @@ and Stop". New tests:
 portable maths, the 10 differential tests with platform libm, and
 the app in Play for 40 frames on BigWorld_streaming_test and Lift_1970s_Test: the
 3D view is pixel-identical to the previous commit's build.
+
+## Soma on several cores (2026-12-21)
+
+Handoff candidate 2. A broad phase that does not slow down in piles (same
+pairs, same order), fewer axes for pairs that are apart, and constants no
+longer worked out per contact; then, from 96 awake bodies, the pairs, world
+contacts and solver passes shared between cores by helpers that stay awake
+for the step (`fio_par::team`). Poses and contacts are the bits they were, on
+any number of cores. Design, thresholds and timings: THREADING.md, "Done:
+Soma on several cores". New tests: `fio-physics/tests/soma_threads.rs` (2)
+and three in `fio-par`. `soma_cost` takes `FIO_PROPS` and `FIO_TICKS`, and
+prints wall time where a stage runs on several cores. Checked: 1441 tests
+with portable maths, and the 10 differential tests with platform libm.

@@ -118,13 +118,18 @@ fn pile(n: usize) -> Value {
 #[ignore]
 fn soma_cost_by_body_count() {
     fio_prof::set_enabled(true);
-    for n in [50, 200, 500, 1000] {
+    let env = |k: &str| std::env::var(k).ok();
+    // `FIO_PROPS=1000,2000`, `FIO_TICKS=200`: other scenes.
+    let props: Vec<usize> = env("FIO_PROPS").map_or(vec![50, 200, 500, 1000], |v| {
+        v.split(',').map(|n| n.parse().unwrap()).collect()
+    });
+    let ticks: usize = env("FIO_TICKS").map_or(600, |v| v.parse().unwrap());
+    for n in props {
         let mut world = load_world_doc(&pile(n)).unwrap();
         let t0 = Instant::now();
         let mut session = PlaySession::start(&mut world).expect("Play starts");
         let start_ms = t0.elapsed().as_secs_f64() * 1e3;
         let _ = fio_prof::take();
-        let ticks = 600;
         let (mut total, mut worst) = (0.0f64, 0.0f64);
         let mut spans: BTreeMap<&'static str, f64> = BTreeMap::new();
         let input = fio_sim::input::TickInput::default();
@@ -135,10 +140,19 @@ fn soma_cost_by_body_count() {
             total += ms;
             worst = worst.max(ms);
             if t % 50 == 49 || t == ticks - 1 {
-                for th in fio_prof::take() {
-                    for s in th.spans {
-                        *spans.entry(s.name).or_default() += (s.end_ns - s.start_ns) as f64 / 1e6;
+                // Wall time: a stage shared between cores has a span on each.
+                let mut all: BTreeMap<&'static str, Vec<(u64, u64)>> = BTreeMap::new();
+                for s in fio_prof::take().into_iter().flat_map(|t| t.spans) {
+                    all.entry(s.name).or_default().push((s.start_ns, s.end_ns));
+                }
+                for (name, mut runs) in all {
+                    runs.sort_unstable();
+                    let (mut wall, mut upto) = (0, 0);
+                    for (start, end) in runs {
+                        wall += end.max(upto) - start.max(upto);
+                        upto = end.max(upto);
                     }
+                    *spans.entry(name).or_default() += wall as f64 / 1e6;
                 }
             }
         }

@@ -20,6 +20,9 @@
 
 use rayon::prelude::*;
 
+mod team;
+pub use team::team;
+
 /// The name a worker's spans go under: the scope open where the work was
 /// handed out (fio_prof), so a timeline reads as the stages.
 #[inline]
@@ -30,10 +33,16 @@ fn stage() -> &'static str {
     }
 }
 
+/// Whether a stage has only this thread: a one-thread pool, or inside a
+/// job of a [`team`].
+fn alone() -> bool {
+    rayon::current_num_threads() == 1 || team::in_job()
+}
+
 /// `f` over `items`, `out[i] = f(&items[i])`. Inline below `min_parallel`
 /// items (or on a one-thread pool).
 pub fn map<T: Sync, R: Send>(items: &[T], min_parallel: usize, f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
-    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+    if items.len() < min_parallel.max(2) || alone() {
         return items.iter().map(f).collect();
     }
     let stage = stage();
@@ -48,7 +57,7 @@ pub fn map<T: Sync, R: Send>(items: &[T], min_parallel: usize, f: impl Fn(&T) ->
 
 /// `f` over owned `items`, in input order.
 pub fn map_owned<T: Send, R: Send>(items: Vec<T>, min_parallel: usize, f: impl Fn(T) -> R + Sync + Send) -> Vec<R> {
-    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+    if items.len() < min_parallel.max(2) || alone() {
         return items.into_iter().map(f).collect();
     }
     let stage = stage();
@@ -63,11 +72,34 @@ pub fn map_owned<T: Send, R: Send>(items: Vec<T>, min_parallel: usize, f: impl F
 
 /// `f(i, &mut items[i])` for every row; each row is touched by one call.
 pub fn for_each_mut<T: Send>(items: &mut [T], min_parallel: usize, f: impl Fn(usize, &mut T) + Sync + Send) {
-    if items.len() < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+    if items.len() < min_parallel.max(2) || alone() {
         items.iter_mut().enumerate().for_each(|(i, t)| f(i, t));
         return;
     }
     let stage = stage();
+    // On an open team: a few runs of rows a thread, claimed as they come.
+    let n = items.len();
+    let jobs = n.min(4 * rayon::current_num_threads()).min(team::MOST_JOBS);
+    struct Rows<T>(*mut T);
+    // SAFETY: only used to reach rows no other job reaches (below).
+    unsafe impl<T: Send> Sync for Rows<T> {}
+    impl<T> Rows<T> {
+        fn at(&self, i: usize) -> *mut T {
+            // SAFETY: `i` is within the slice this was made from.
+            unsafe { self.0.add(i) }
+        }
+    }
+    let rows = Rows(items.as_mut_ptr());
+    if team::on_team(jobs, &|k| {
+        fio_prof::scope!(stage);
+        for i in n * k / jobs..n * (k + 1) / jobs {
+            // SAFETY: the jobs' runs are disjoint and within `items`, each
+            // job runs once, and `items` is ours until all are done.
+            f(i, unsafe { &mut *rows.at(i) });
+        }
+    }) {
+        return;
+    }
     items.par_iter_mut().enumerate().for_each(|(i, t)| {
         fio_prof::scope!(stage);
         f(i, t)
@@ -76,7 +108,7 @@ pub fn for_each_mut<T: Send>(items: &mut [T], min_parallel: usize, f: impl Fn(us
 
 /// `f(i)` for `0..n`, collected in index order.
 pub fn map_range<R: Send>(n: usize, min_parallel: usize, f: impl Fn(usize) -> R + Sync + Send) -> Vec<R> {
-    if n < min_parallel.max(2) || rayon::current_num_threads() == 1 {
+    if n < min_parallel.max(2) || alone() {
         return (0..n).map(f).collect();
     }
     let stage = stage();
@@ -152,6 +184,67 @@ mod tests {
             with_threads(3, || map_range(1000, 1, |i| i * 2)),
             (0..1000).map(|i| i * 2).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn a_team_runs_every_row_once_stage_after_stage() {
+        for threads in [1, 2, 4, 9] {
+            let got = with_threads(threads, || {
+                team(|| {
+                    let mut v = vec![0u64; 37];
+                    for round in 0..3_000u64 {
+                        for_each_mut(&mut v, 1, |i, x| *x = x.wrapping_mul(31) + round + i as u64);
+                    }
+                    v
+                })
+            });
+            let mut want = vec![0u64; 37];
+            for round in 0..3_000u64 {
+                for (i, x) in want.iter_mut().enumerate() {
+                    *x = x.wrapping_mul(31) + round + i as u64;
+                }
+            }
+            assert_eq!(got, want, "{threads} threads");
+        }
+    }
+
+    /// Opened from outside the pool, by several threads at once, more than
+    /// it has workers; stages inside jobs; and a team in a team.
+    #[test]
+    fn teams_do_not_wait_for_each_other() {
+        std::thread::scope(|s| {
+            for _ in 0..12 {
+                s.spawn(|| {
+                    for _ in 0..20 {
+                        let mut v = vec![0usize; 16];
+                        team(|| {
+                            for_each_mut(&mut v, 1, |_, x| {
+                                let mut inner = vec![1usize; 8];
+                                for_each_mut(&mut inner, 1, |i, y| *y += i);
+                                *x += inner.iter().sum::<usize>();
+                            });
+                            team(|| for_each_mut(&mut v, 1, |i, x| *x += i));
+                        });
+                        assert!(v.iter().enumerate().all(|(i, &x)| x == 36 + i));
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn a_panic_on_a_team_reaches_the_caller_and_the_team_goes_on() {
+        with_threads(4, || {
+            team(|| {
+                let mut v = vec![0; 64];
+                let bad = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    for_each_mut(&mut v, 1, |i, _| assert!(i != 40, "boom"));
+                }));
+                assert!(bad.is_err());
+                for_each_mut(&mut v, 1, |i, x| *x = i);
+                assert!(v.iter().enumerate().all(|(i, &x)| x == i));
+            })
+        });
     }
 
     #[test]

@@ -49,6 +49,12 @@ pub const MAX_SUBSTEPS: usize = 4;
 /// `ZERO_G_DAMPING`.
 pub const ZERO_G_DAMPING: f64 = 0.1;
 
+/// Awake bodies from which a step keeps helpers at hand
+/// ([`fio_par::team`]), its stages sharing their work between cores (Rust
+/// only; each has its own threshold, and the results are the same bits on
+/// any number of cores). Below it Soma stays on the World's thread.
+pub const SHARED_FROM: usize = 96;
+
 /// `_substep`'s `wake`: one speed, or one a body.
 #[derive(Debug, Clone, Copy)]
 enum Wake<'a> {
@@ -183,6 +189,26 @@ pub fn step(
     if s.rows.is_empty() {
         return false;
     }
+    if s.rows.len() >= SHARED_FROM {
+        fio_par::team(|| step_rows(b, grid, dt, gravity, sleep, gravity_vec, out, s));
+    } else {
+        step_rows(b, grid, dt, gravity, sleep, gravity_vec, out, s);
+    }
+    true
+}
+
+/// [`step`] of the awake bodies `s.rows` (some).
+#[allow(clippy::too_many_arguments)]
+fn step_rows(
+    b: &mut Bodies,
+    grid: &SpatialGrid,
+    dt: f64,
+    gravity: f64,
+    sleep: bool,
+    gravity_vec: Option<&[[f64; 3]]>,
+    out: &mut Contacts,
+    s: &mut StepScratch,
+) {
     let own = gravity_vec.is_some();
     if let Some(g) = gravity_vec {
         // _step_own_gravity
@@ -338,7 +364,6 @@ pub fn step(
             rest(b, &s.rows, Some(out), dt, Some(grid), None, &mut s.rest);
         }
     }
-    true
 }
 
 /// `ndarray.max()`: NaN if any is NaN.

@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1436 tests, all passing at handoff.
+Portable maths: about 1441 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
@@ -153,6 +153,10 @@ fails under platform-libm by design.
   start, entity index and scenery on every core, `.fiopak` indexes shared by
   the process, Stop moving records back. Warm F5 175 -> 119 ms, Stop 91 -> 47
   ms on Office_1970s.
+* **Soma on several cores** (THREADING.md, last section): a broad phase for
+  piles, then pairs, world contacts and solver shared between cores from 96
+  awake bodies. Same bits on any core count. `fio_par::team` keeps helpers
+  awake through many short stages: use it for such work, not the pool.
 
 ## Next candidates
 
@@ -160,8 +164,9 @@ fails under platform-libm by design.
    parked records ~21 ms (memory-bound), props ~17-20 ms (two serial passes
    over every thing in `PropPhysics::start_with`), props prepare and gameplay
    start ~7 ms each.
-2. **Soma on multiple cores** with core-count-independent results (old
-   task #10).
+2. **Soma, what is left** at 1,000 bodies: writing the poses back
+   (`PropPhysics::apply`, on the World's thread), separation, rest and the
+   shapes' points, all still on one core.
 3. **PortalSight** for monsters (seeing through portals). Brush bodies
    through portals.
 4. **Console:** toast fade, copy and close, entity links, the filter panel,

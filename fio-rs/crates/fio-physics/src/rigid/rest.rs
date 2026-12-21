@@ -123,6 +123,11 @@ pub fn balanced(
     far.clear();
     far.resize(n, [f64::NEG_INFINITY; 16]);
     let single = body.len() == 1;
+    // `_AROUND`: the same sixteen directions for every support.
+    let around: [(f64, f64); 16] = std::array::from_fn(|j| {
+        let a = (j as f64) * std::f64::consts::PI / 8.0;
+        (det::cos(a), det::sin(a))
+    });
     for (k, &r) in body.iter().enumerate() {
         let r = r as usize;
         let rel = match up {
@@ -137,9 +142,7 @@ pub fn balanced(
             }
         };
         let f = &mut far[r];
-        for (j, slot) in f.iter_mut().enumerate() {
-            let a = (j as f64) * std::f64::consts::PI / 8.0;
-            let (a0, a1) = (det::cos(a), det::sin(a));
+        for (slot, &(a0, a1)) in f.iter_mut().zip(&around) {
             // OpenBLAS: a matrix-vector product for one row, else dgemm.
             let v = if single {
                 rel[0].mul_add(a0, rel[1] * a1)

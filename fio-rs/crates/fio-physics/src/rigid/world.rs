@@ -246,7 +246,14 @@ pub struct WorldContacts {
     batch: Vec<Found>,
     snapshot: Vec<f64>,
     pub(crate) curve: super::curves::CurveScratch,
+    /// Runs of the points, each on whichever core took it.
+    parts: Vec<WorldContacts>,
 }
+
+/// Points from which a query is shared between cores.
+const POINTS_PARALLEL_FROM: usize = 2048;
+/// Points a part holds at least.
+const POINTS_A_PART: usize = 512;
 
 /// `argmin` over six gaps, first of equals; `keep` false counts as `inf`
 /// (`min(range(6), key=lambda i: gaps[i] if entered[i] else inf)`).
@@ -309,6 +316,50 @@ pub fn world_contacts(
 /// `out.depth` / `out.normal` per point; with `query.sides`, `out.second`,
 /// `out.s_depth`, `out.s_normal` too (else they are left empty).
 pub fn world_contacts_with(
+    grid: &SpatialGrid,
+    points: &[[f64; 3]],
+    before: &[[f64; 3]],
+    query: Query<'_>,
+    out: &mut WorldContacts,
+) {
+    let m = points.len();
+    let cores = fio_par::threads();
+    // A curve's points are asked together (`curve_contacts`).
+    if cores == 1 || m < POINTS_PARALLEL_FROM || grid.any_curves() {
+        contacts_of(grid, points, before, query, out);
+        return;
+    }
+    // Every point stands alone, so a run of them goes to each core, and
+    // the answers are laid end to end.
+    let parts = (m / POINTS_A_PART).min(2 * cores);
+    out.parts.resize_with(parts, WorldContacts::default);
+    let run = |k: usize| m * k / parts..m * (k + 1) / parts;
+    fio_par::for_each_mut(&mut out.parts, 2, |k, part| {
+        let r = run(k);
+        let query = Query {
+            sides: query.sides,
+            centres: query.centres.map(|c| &c[r.clone()]),
+            centres_before: query.centres_before.map(|c| &c[r.clone()]),
+        };
+        contacts_of(grid, &points[r.clone()], &before[r], query, part);
+    });
+    out.depth.clear();
+    out.normal.clear();
+    out.second.clear();
+    out.s_depth.clear();
+    out.s_normal.clear();
+    for (k, part) in out.parts.iter().enumerate() {
+        let from = run(k).start;
+        out.depth.extend_from_slice(&part.depth);
+        out.normal.extend_from_slice(&part.normal);
+        out.second.extend(part.second.iter().map(|q| from + q));
+        out.s_depth.extend_from_slice(&part.s_depth);
+        out.s_normal.extend_from_slice(&part.s_normal);
+    }
+}
+
+/// [`world_contacts_with`] of a run of points.
+fn contacts_of(
     grid: &SpatialGrid,
     points: &[[f64; 3]],
     before: &[[f64; 3]],

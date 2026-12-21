@@ -208,6 +208,16 @@ impl Contacts {
         self.depth.clear();
     }
 
+    /// The contacts `range` of `from`, appended in order.
+    pub fn extend_from(&mut self, from: &Contacts, range: std::ops::Range<usize>) {
+        self.body.extend_from_slice(&from.body[range.clone()]);
+        self.other.extend_from_slice(&from.other[range.clone()]);
+        self.point.extend_from_slice(&from.point[range.clone()]);
+        self.normal.extend_from_slice(&from.normal[range.clone()]);
+        self.speed.extend_from_slice(&from.speed[range.clone()]);
+        self.depth.extend_from_slice(&from.depth[range]);
+    }
+
     /// One contact; its speed is filled in by the solve.
     pub fn push(&mut self, body: usize, other: i64, point: [f64; 3], normal: [f64; 3], depth: f64) {
         self.body.push(body as u32);

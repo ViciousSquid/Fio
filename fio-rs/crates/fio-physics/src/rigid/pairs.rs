@@ -85,23 +85,62 @@ pub struct PairScratch {
     wide: Vec<bool>,
     big: Vec<u32>,
     codes: Vec<u64>,
+    columns: Columns,
     // pair_contacts
-    pa: Vec<u32>,
-    pb: Vec<u32>,
-    pn: Vec<[f64; 3]>,
-    overlap: Vec<f64>,
     first: Vec<u32>,
     count: Vec<u32>,
     sorted: Vec<u32>,
-    sides: [Side; 2],
-    ledges: Vec<Ledge>,
-    deepest: Vec<f64>,
+    chunks: Vec<PairChunk>,
     // the model path
-    model_at: Vec<u32>,
+    model_at: Vec<(u32, u32)>,
     model_owner: Vec<u32>,
     model_point: Vec<[f64; 3]>,
     meet: MeshMeet,
 }
+
+/// The broad phase's square columns along x (one per cell of y and z),
+/// each a list of its bodies in the sweep's order.
+#[derive(Debug, Default)]
+struct Columns {
+    /// Per sorted position: its cell, or None for a wide one.
+    cell: Vec<Option<(i64, i64)>>,
+    /// Per hash bucket: the first position still ahead of the sweep.
+    head: Vec<u32>,
+    /// Per position: the next in its bucket.
+    next: Vec<u32>,
+    /// The wide positions, ascending.
+    wide: Vec<u32>,
+}
+
+/// A run of the pairs and what they gave, each pair on its own: the unit
+/// [`pair_contacts_meshed`] hands to a core.
+#[derive(Debug, Default)]
+struct PairChunk {
+    /// The run, along `a` / `b`.
+    range: std::ops::Range<usize>,
+    pa: Vec<u32>,
+    pb: Vec<u32>,
+    pn: Vec<[f64; 3]>,
+    overlap: Vec<f64>,
+    sides: [Side; 2],
+    ledges: Vec<Ledge>,
+    deepest: Vec<f64>,
+    /// Its contacts, in Python's order for these pairs alone, and where
+    /// each of Python's stages ([`GROUPS`]) starts among them: Python lays
+    /// every pair's first stage out before any pair's second.
+    out: Contacts,
+    cut: [usize; GROUPS + 1],
+}
+
+/// `_pair_contacts`' stages: each side's points; the ledges, by side, end
+/// and kind of shape; crossed edges.
+const GROUPS: usize = 2 + 8 + 1;
+/// Pairs from which their contacts are found on several cores.
+const PAIRS_PARALLEL_FROM: usize = 192;
+/// Pairs a chunk holds at least.
+const PAIRS_A_CHUNK: usize = 48;
+/// Bodies from which the sweep may look in [`Columns`].
+const COLUMNS_FROM: usize = 32;
 
 /// `_mesh_meet`'s result (and scratch), reused call to call.
 #[derive(Debug, Default)]
@@ -137,6 +176,8 @@ struct Side {
 #[derive(Debug, Clone, Copy)]
 struct Ledge {
     side: u8,
+    /// Its stage among the ledges' eight.
+    group: u8,
     which: u32,
     point: [f64; 3],
     normal: [f64; 3],
@@ -189,6 +230,9 @@ pub fn body_pairs(
     let right = |start: &[f64], v: f64| start.partition_point(|&x| x <= v);
     let left = |start: &[f64], v: f64| start.partition_point(|&x| x < v);
     s.codes.clear();
+    if columns(lo, hi, candidates, s, a, b) {
+        return;
+    }
     if 2 * s.mine.len() < n {
         // `_swept_from`: swept from the candidates alone.
         s.widths.clear();
@@ -265,6 +309,148 @@ pub fn body_pairs(
     }
 }
 
+/// [`body_pairs`]' answer another way (Rust only): the sweep along x, but
+/// each body only against those in the nine square columns around it, so a
+/// pile costs what touches in it, not the square of its bodies. The same
+/// pairs in the same order. `false`, and nothing done, where the plain
+/// sweep is as good (few bodies, or few of them side by side in x) or a
+/// body is nowhere a cell can be told (not finite, or absurdly far).
+fn columns(
+    lo: &[[f64; 3]],
+    hi: &[[f64; 3]],
+    candidates: &[bool],
+    s: &mut PairScratch,
+    a: &mut Vec<u32>,
+    b: &mut Vec<u32>,
+) -> bool {
+    let n = s.order.len();
+    if n < COLUMNS_FROM {
+        return false;
+    }
+    // What the plain sweep would look at, at least.
+    let asked: usize = s
+        .mine
+        .iter()
+        .map(|&p| {
+            let end = s.end[p as usize];
+            s.start
+                .partition_point(|&x| x <= end)
+                .saturating_sub(p as usize + 1)
+        })
+        .sum();
+    if asked < 8 * n {
+        return false;
+    }
+    const FAR: f64 = 1e9;
+    let side = |r: usize| (hi[r][1] - lo[r][1]).max(hi[r][2] - lo[r][2]);
+    s.sorted_w.clear();
+    for &r in &s.order {
+        let r = r as usize;
+        if !(0..3).all(|k| lo[r][k].abs() < FAR && hi[r][k].abs() < FAR) {
+            return false;
+        }
+        s.sorted_w.push(side(r));
+    }
+    let (_, median, _) = s.sorted_w.select_nth_unstable_by(n / 2, f64::total_cmp);
+    let limit = 4.0 * median.max(1.0);
+    // Two that overlap are then never more than a cell apart: a hundredth
+    // over the widest is far past what rounding can move either.
+    let widest = s
+        .order
+        .iter()
+        .map(|&r| side(r as usize))
+        .filter(|&w| w <= limit)
+        .fold(1.0, f64::max);
+    let size = widest * 1.01;
+
+    let c = &mut s.columns;
+    let mask = (2 * n).next_power_of_two() - 1;
+    let bucket = |y: i64, z: i64| {
+        let h = (y as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+        (h ^ (h >> 32)) as usize & mask
+    };
+    const NONE: u32 = u32::MAX;
+    c.cell.clear();
+    c.wide.clear();
+    for (p, &r) in s.order.iter().enumerate() {
+        let r = r as usize;
+        if side(r) <= limit {
+            c.cell.push(Some((
+                (lo[r][1] / size).floor() as i64,
+                (lo[r][2] / size).floor() as i64,
+            )));
+        } else {
+            c.cell.push(None);
+            c.wide.push(p as u32);
+        }
+    }
+    // Pushed from the last back, so each list is ascending.
+    c.head.clear();
+    c.head.resize(mask + 1, NONE);
+    c.next.clear();
+    c.next.resize(n, NONE);
+    for p in (0..n).rev() {
+        if let Some((y, z)) = c.cell[p] {
+            let at = bucket(y, z);
+            c.next[p] = c.head[at];
+            c.head[at] = p as u32;
+        }
+    }
+    let mut wide_from = 0;
+    for p in 0..n {
+        let i = s.order[p] as usize;
+        let mine = candidates[i];
+        let end = s.end[p];
+        s.codes.clear();
+        let mut look = |q: usize| {
+            let j = s.order[q] as usize;
+            if (mine || candidates[j])
+                && (0..3).all(|k| lo[i][k] <= hi[j][k] && lo[j][k] <= hi[i][k])
+            {
+                s.codes.push(q as u64);
+            }
+        };
+        if let Some((y, z)) = c.cell[p] {
+            // `p` is the first left in its own list: everything still in a
+            // list comes after it.
+            c.head[bucket(y, z)] = c.next[p];
+            for (dy, dz) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dz| (dy, dz))) {
+                let cell = (y + dy, z + dz);
+                let mut q = c.head[bucket(cell.0, cell.1)];
+                while q != NONE && s.start[q as usize] <= end {
+                    // Another cell may share the bucket.
+                    if c.cell[q as usize] == Some(cell) {
+                        look(q as usize);
+                    }
+                    q = c.next[q as usize];
+                }
+            }
+            for &q in &c.wide[wide_from..] {
+                if s.start[q as usize] > end {
+                    break;
+                }
+                look(q as usize);
+            }
+        } else {
+            wide_from += 1;
+            for q in p + 1..n {
+                if s.start[q] > end {
+                    break;
+                }
+                look(q);
+            }
+        }
+        s.codes.sort_unstable();
+        for &q in &s.codes {
+            let j = s.order[q as usize] as usize;
+            a.push(i.min(j) as u32);
+            b.push(i.max(j) as u32);
+        }
+    }
+    true
+}
+
 /// `_reach` (and `_extent`) of one shape along unit `axis`; `dot` is the
 /// sum `np.einsum('pki,pi->pk')` (or the loop) makes of the box's terms.
 #[inline]
@@ -307,8 +493,39 @@ pub fn pair_axis_one<const SMALL: bool>(
     xb: [f64; 3],
     rb: &Mat3,
 ) -> ([f64; 3], f64) {
+    axis_of::<SMALL, false>(ka, ha, xa, ra, kb, hb, xb, rb)
+}
+
+/// [`pair_axis_one`]; `TOUCHING`: for a caller who wants only pairs with a
+/// depth over 0, which gives up at the first axis they are apart along (the
+/// answer is then some depth not over 0, as the full search's would be).
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn axis_of<const SMALL: bool, const TOUCHING: bool>(
+    ka: u8,
+    ha: [f64; 3],
+    xa: [f64; 3],
+    ra: &Mat3,
+    kb: u8,
+    hb: [f64; 3],
+    xb: [f64; 3],
+    rb: &Mat3,
+) -> ([f64; 3], f64) {
     let dot: fn([f64; 3], [f64; 3]) -> f64 = if SMALL { dot_p } else { dot_c };
     let between = sub(xa, xb);
+    if TOUCHING {
+        // The line between them first: the likeliest to part them.
+        let length = dot(between, between).sqrt();
+        if length > 1e-6 {
+            let l = length.max(1e-9);
+            let unit = [between[0] / l, between[1] / l, between[2] / l];
+            let reach = reach_with(ka, ha, ra, unit, dot) + reach_with(kb, hb, rb, unit, dot);
+            let depth = reach - dot(unit, between).abs();
+            if depth <= 0.0 {
+                return (unit, depth);
+            }
+        }
+    }
     let col = |m: &Mat3, k: usize| [m[0][k], m[1][k], m[2][k]];
     let mut axes = [[0.0; 3]; 16];
     for k in 0..3 {
@@ -347,6 +564,9 @@ pub fn pair_axis_one<const SMALL: bool>(
             } else {
                 f64::INFINITY
             };
+            if TOUCHING && depth <= 0.0 {
+                return (unit, depth);
+            }
             if k == 0 || depth < best {
                 best = depth;
                 best_n = unit;
@@ -575,33 +795,8 @@ pub fn pair_contacts_meshed(
     s: &mut PairScratch,
     out: &mut Contacts,
 ) -> usize {
-    let is_mesh = |r: usize| meshes.is_some_and(|m| m.is_mesh(r));
     let from = out.len();
-    // _pair_axis; keep the touching.
-    s.pa.clear();
-    s.pb.clear();
-    s.pn.clear();
-    s.overlap.clear();
-    for (&i, &j) in a.iter().zip(b) {
-        let (i_, j_) = (i as usize, j as usize);
-        let (n, d) = pair_axis_one::<false>(
-            kind[i_],
-            half[i_],
-            position[i_],
-            &rotation[i_],
-            kind[j_],
-            half[j_],
-            position[j_],
-            &rotation[j_],
-        );
-        if d > 0.0 {
-            s.pa.push(i);
-            s.pb.push(j);
-            s.pn.push(n);
-            s.overlap.push(d);
-        }
-    }
-    if s.pa.is_empty() {
+    if a.is_empty() {
         return from;
     }
     // Each body's points, in owner order (a stable sort by owner).
@@ -623,207 +818,333 @@ pub fn pair_contacts_meshed(
         s.sorted[*slot as usize] = q as u32;
         *slot += 1;
     }
-    // s.count[r]..s.count[r + 1]: body r's points in s.sorted.
-    s.ledges.clear();
-    let pairs = s.pa.len();
-    s.deepest.clear();
-    s.deepest.resize(pairs, 0.0);
-    for side in 0..2 {
-        let (sign, mine, theirs) = if side == 0 {
-            (1.0, &s.pa, &s.pb)
-        } else {
-            (-1.0, &s.pb, &s.pa)
-        };
-        let sd = &mut s.sides[side];
-        sd.p.clear();
-        sd.which.clear();
-        sd.depth.clear();
-        sd.keep.clear();
-        sd.nrm.clear();
-        sd.at.clear();
-        sd.reach.clear();
-        sd.met.clear();
-        sd.met_at.clear();
-        for k in 0..pairs {
-            let (m, o) = (mine[k] as usize, theirs[k] as usize);
-            let n = s.pn[k];
-            let reach = extent_np(kind[o], half[o], &rotation[o], n);
-            sd.at.push(sd.p.len() as u32);
-            sd.reach.push(reach);
-            for idx in s.count[m]..s.count[m + 1] {
-                let p = world[s.sorted[idx as usize] as usize];
-                let (keep, depth) = meets(
-                    kind[o],
-                    half[o],
-                    position[o],
-                    &rotation[o],
-                    sign,
-                    n,
-                    reach,
-                    p,
-                );
-                sd.p.push(p);
-                sd.which.push(k as u32);
-                sd.depth.push(depth);
-                sd.keep.push(keep);
-                sd.nrm.push(n);
-            }
-        }
-        // The points kept in a Mesh body's box: in its model, or nothing.
-        if let Some(mb) = meshes {
+    let with = Pairing {
+        kind,
+        half,
+        position,
+        rotation,
+        world,
+        count: &s.count,
+        sorted: &s.sorted,
+        meshes,
+    };
+    // Every pair stands alone, so a run of them goes to each core; what
+    // they gave is laid out in Python's order after, however it was cut.
+    let cores = fio_par::threads();
+    let chunks = if cores == 1 || a.len() < PAIRS_PARALLEL_FROM {
+        1
+    } else {
+        (a.len() / PAIRS_A_CHUNK).min(4 * cores)
+    };
+    s.chunks.resize_with(chunks, PairChunk::default);
+    for (k, c) in s.chunks.iter_mut().enumerate() {
+        c.range = a.len() * k / chunks..a.len() * (k + 1) / chunks;
+    }
+    if !a.iter().chain(b).any(|&r| with.is_mesh(r as usize)) {
+        fio_par::for_each_mut(&mut s.chunks, 2, |_, c| {
+            with.points(a, b, c);
+            with.contacts(c);
+        });
+    } else {
+        fio_par::for_each_mut(&mut s.chunks, 2, |_, c| with.points(a, b, c));
+        // How a model's points round depends on how many are asked at once
+        // (`mesh_meet`), so every chunk's are asked together.
+        for side in 0..2 {
             s.model_at.clear();
             s.model_owner.clear();
             s.model_point.clear();
-            for q in 0..sd.p.len() {
-                let o = theirs[sd.which[q] as usize];
-                if sd.keep[q] && mb.is_mesh(o as usize) {
-                    s.model_at.push(q as u32);
-                    s.model_owner.push(o);
-                    s.model_point.push(sd.p[q]);
-                }
-            }
-            if !s.model_at.is_empty() {
-                mesh_meet(
-                    mb,
-                    position,
-                    rotation,
-                    &s.model_owner,
-                    &s.model_point,
-                    &mut s.meet,
-                );
-                for (i, &q) in s.model_at.iter().enumerate() {
-                    let q = q as usize;
-                    if !s.meet.inside[i] {
-                        sd.keep[q] = false;
-                    } else if s.meet.depth[i] < sd.depth[q] {
-                        sd.nrm[q] = scale(s.meet.normal[i], sign);
-                        sd.depth[q] = s.meet.depth[i];
+            for (at, c) in s.chunks.iter().enumerate() {
+                let (sd, theirs) = (&c.sides[side], if side == 0 { &c.pb } else { &c.pa });
+                for q in 0..sd.p.len() {
+                    let o = theirs[sd.which[q] as usize];
+                    if sd.keep[q] && with.is_mesh(o as usize) {
+                        s.model_at.push((at as u32, q as u32));
+                        s.model_owner.push(o);
+                        s.model_point.push(sd.p[q]);
                     }
                 }
             }
-        }
-        for k in 0..pairs {
-            sd.met_at.push(sd.met.len() as u32);
-            let end = if k + 1 < pairs {
-                sd.at[k + 1] as usize
-            } else {
-                sd.p.len()
+            let Some(mb) = meshes.filter(|_| !s.model_at.is_empty()) else {
+                continue;
             };
-            for q in sd.at[k] as usize..end {
-                if sd.keep[q] {
-                    sd.met.push(sd.p[q]);
-                    s.deepest[k] = s.deepest[k].max(sd.depth[q]);
-                    out.push(
-                        s.pa[k] as usize,
-                        s.pb[k] as i64,
-                        sd.p[q],
-                        sd.nrm[q],
-                        sd.depth[q],
-                    );
+            mesh_meet(
+                mb,
+                position,
+                rotation,
+                &s.model_owner,
+                &s.model_point,
+                &mut s.meet,
+            );
+            let sign = if side == 0 { 1.0 } else { -1.0 };
+            for (i, &(at, q)) in s.model_at.iter().enumerate() {
+                let (sd, q) = (&mut s.chunks[at as usize].sides[side], q as usize);
+                // In its model, or nothing.
+                if !s.meet.inside[i] {
+                    sd.keep[q] = false;
+                } else if s.meet.depth[i] < sd.depth[q] {
+                    sd.nrm[q] = scale(s.meet.normal[i], sign);
+                    sd.depth[q] = s.meet.depth[i];
                 }
             }
         }
-        sd.met_at.push(sd.met.len() as u32);
-        // Ledges: edges of this side's shapes with one end meeting the other
-        // and the other end clear, lying along it, over its edge.
-        for pass in 0..2 {
-            for kind_sel in [BOX, CYLINDER] {
-                let edges = if kind_sel == BOX { 12 } else { 3 * RIM_POINTS };
-                for k in 0..pairs {
-                    let m = mine[k] as usize;
-                    if kind[m] != kind_sel {
-                        continue;
-                    }
-                    let o = theirs[k] as usize;
-                    if is_mesh(o) {
-                        continue; // a model's surface is met where its points are
-                    }
-                    let base = sd.at[k] as usize;
-                    for e in 0..edges {
-                        let (i, j) = if kind_sel == BOX {
-                            BOX_EDGES[e]
-                        } else {
-                            cylinder_edge(e)
-                        };
-                        let (ea, eb) = (base + i, base + j);
-                        let (ia, ib) = if pass == 0 { (ea, eb) } else { (eb, ea) };
-                        if !(sd.keep[ia] && !sd.keep[ib]) {
-                            continue;
-                        }
-                        let n = s.pn[k];
-                        let d = sub(sd.p[ib], sd.p[ia]);
-                        let along = dot_c(d, n);
-                        if !(along.abs() < LEDGE_FLAT * norm_rows(d)) {
-                            continue;
-                        }
-                        let reach = sd.reach[k];
-                        let (kd, hd, xd, rd) = (kind[o], half[o], position[o], &rotation[o]);
-                        let down = sub(sd.p[ib], scale(n, along));
-                        if meets(kd, hd, xd, rd, sign, n, reach, down).0 {
-                            continue;
-                        }
-                        // _ledge: halve toward the last point that meets.
-                        let (mut lo, mut hi, mut dep) = (0.0f64, 1.0f64, 0.0f64);
-                        for _ in 0..LEDGE_STEPS {
-                            let mid = (lo + hi) * 0.5;
-                            let q = add(sd.p[ia], scale(d, mid));
-                            let (ok, dd) = meets(kd, hd, xd, rd, sign, n, reach, q);
-                            if ok {
-                                lo = mid;
-                                dep = dd;
-                            } else {
-                                hi = mid;
-                            }
-                        }
-                        if lo > 0.0 && dep >= LEDGE_DEPTH * sd.depth[ia] {
-                            s.ledges.push(Ledge {
-                                side: side as u8,
-                                which: k as u32,
-                                point: add(sd.p[ia], scale(d, lo)),
-                                normal: n,
-                                depth: dep,
-                                near: norm_rows(d) / (1u32 << LEDGE_STEPS) as f64 + EDGE,
-                            });
-                        }
-                    }
-                }
-            }
-        }
+        fio_par::for_each_mut(&mut s.chunks, 2, |_, c| with.contacts(c));
     }
-    // Ledges the other's own corners already hold are not new.
-    for l in &s.ledges {
-        let other = &s.sides[1 - l.side as usize];
-        let k = l.which as usize;
-        let close = other.met[other.met_at[k] as usize..other.met_at[k + 1] as usize]
-            .iter()
-            .any(|&o| {
-                let apart = sub(l.point, o);
-                let along = dot_c(apart, l.normal);
-                let apart = sub(apart, scale(l.normal, along));
-                norm_rows(apart) <= l.near
-            });
-        if !close {
-            s.deepest[k] = s.deepest[k].max(l.depth);
-            out.push(s.pa[k] as usize, s.pb[k] as i64, l.point, l.normal, l.depth);
-        }
-    }
-    // Two edges crossed: met once, between the nearest features.
-    for k in 0..pairs {
-        let ov = s.overlap[k];
-        let (i, j) = (s.pa[k] as usize, s.pb[k] as usize);
-        if ov > s.deepest[k] + EDGE && ov > EDGE && !is_mesh(i) && !is_mesh(j) {
-            let n = s.pn[k];
-            let sa = support(kind[i], half[i], position[i], &rotation[i], scale(n, -1.0));
-            let sb = support(kind[j], half[j], position[j], &rotation[j], n);
-            let point = [
-                0.5 * (sa[0] + sb[0]),
-                0.5 * (sa[1] + sb[1]),
-                0.5 * (sa[2] + sb[2]),
-            ];
-            out.push(i, j as i64, point, n, ov);
+    for g in 0..GROUPS {
+        for c in &s.chunks {
+            out.extend_from(&c.out, c.cut[g]..c.cut[g + 1]);
         }
     }
     from
+}
+
+/// What every pair of [`pair_contacts_meshed`] reads.
+#[derive(Clone, Copy)]
+struct Pairing<'a> {
+    kind: &'a [u8],
+    half: &'a [[f64; 3]],
+    position: &'a [[f64; 3]],
+    rotation: &'a [Mat3],
+    world: &'a [[f64; 3]],
+    /// `count[r]..count[r + 1]`: body `r`'s points, in `sorted`.
+    count: &'a [u32],
+    sorted: &'a [u32],
+    meshes: Option<&'a MeshBodies>,
+}
+
+impl Pairing<'_> {
+    fn is_mesh(&self, r: usize) -> bool {
+        self.meshes.is_some_and(|m| m.is_mesh(r))
+    }
+
+    /// The chunk's touching pairs (`_pair_axis`), and each side's points
+    /// against the other's shape.
+    fn points(&self, a: &[u32], b: &[u32], s: &mut PairChunk) {
+        let Pairing {
+            kind,
+            half,
+            position,
+            rotation,
+            ..
+        } = *self;
+        s.pa.clear();
+        s.pb.clear();
+        s.pn.clear();
+        s.overlap.clear();
+        for (&i, &j) in a[s.range.clone()].iter().zip(&b[s.range.clone()]) {
+            let (i_, j_) = (i as usize, j as usize);
+            let (n, d) = axis_of::<false, true>(
+                kind[i_],
+                half[i_],
+                position[i_],
+                &rotation[i_],
+                kind[j_],
+                half[j_],
+                position[j_],
+                &rotation[j_],
+            );
+            if d > 0.0 {
+                s.pa.push(i);
+                s.pb.push(j);
+                s.pn.push(n);
+                s.overlap.push(d);
+            }
+        }
+        for side in 0..2 {
+            let (sign, mine, theirs) = if side == 0 {
+                (1.0, &s.pa, &s.pb)
+            } else {
+                (-1.0, &s.pb, &s.pa)
+            };
+            let sd = &mut s.sides[side];
+            sd.p.clear();
+            sd.which.clear();
+            sd.depth.clear();
+            sd.keep.clear();
+            sd.nrm.clear();
+            sd.at.clear();
+            sd.reach.clear();
+            for k in 0..mine.len() {
+                let (m, o) = (mine[k] as usize, theirs[k] as usize);
+                let n = s.pn[k];
+                let reach = extent_np(kind[o], half[o], &rotation[o], n);
+                sd.at.push(sd.p.len() as u32);
+                sd.reach.push(reach);
+                for idx in self.count[m]..self.count[m + 1] {
+                    let p = self.world[self.sorted[idx as usize] as usize];
+                    let (keep, depth) = meets(
+                        kind[o],
+                        half[o],
+                        position[o],
+                        &rotation[o],
+                        sign,
+                        n,
+                        reach,
+                        p,
+                    );
+                    sd.p.push(p);
+                    sd.which.push(k as u32);
+                    sd.depth.push(depth);
+                    sd.keep.push(keep);
+                    sd.nrm.push(n);
+                }
+            }
+        }
+    }
+
+    /// The chunk's contacts, from the points kept.
+    fn contacts(&self, s: &mut PairChunk) {
+        let Pairing {
+            kind,
+            half,
+            position,
+            rotation,
+            ..
+        } = *self;
+        let pairs = s.pa.len();
+        let out = &mut s.out;
+        out.clear();
+        s.cut = [0; GROUPS + 1];
+        s.ledges.clear();
+        s.deepest.clear();
+        s.deepest.resize(pairs, 0.0);
+        for side in 0..2 {
+            let (sign, mine, theirs) = if side == 0 {
+                (1.0, &s.pa, &s.pb)
+            } else {
+                (-1.0, &s.pb, &s.pa)
+            };
+            let sd = &mut s.sides[side];
+            sd.met.clear();
+            sd.met_at.clear();
+            for k in 0..pairs {
+                sd.met_at.push(sd.met.len() as u32);
+                let end = if k + 1 < pairs {
+                    sd.at[k + 1] as usize
+                } else {
+                    sd.p.len()
+                };
+                for q in sd.at[k] as usize..end {
+                    if sd.keep[q] {
+                        sd.met.push(sd.p[q]);
+                        s.deepest[k] = s.deepest[k].max(sd.depth[q]);
+                        out.push(
+                            s.pa[k] as usize,
+                            s.pb[k] as i64,
+                            sd.p[q],
+                            sd.nrm[q],
+                            sd.depth[q],
+                        );
+                    }
+                }
+            }
+            sd.met_at.push(sd.met.len() as u32);
+            s.cut[side + 1] = out.len();
+            // Ledges: edges of this side's shapes with one end meeting the other
+            // and the other end clear, lying along it, over its edge.
+            for pass in 0..2 {
+                for kind_sel in [BOX, CYLINDER] {
+                    let edges = if kind_sel == BOX { 12 } else { 3 * RIM_POINTS };
+                    for k in 0..pairs {
+                        let m = mine[k] as usize;
+                        if kind[m] != kind_sel {
+                            continue;
+                        }
+                        let o = theirs[k] as usize;
+                        if self.is_mesh(o) {
+                            continue; // a model's surface is met where its points are
+                        }
+                        let base = sd.at[k] as usize;
+                        for e in 0..edges {
+                            let (i, j) = if kind_sel == BOX {
+                                BOX_EDGES[e]
+                            } else {
+                                cylinder_edge(e)
+                            };
+                            let (ea, eb) = (base + i, base + j);
+                            let (ia, ib) = if pass == 0 { (ea, eb) } else { (eb, ea) };
+                            if !(sd.keep[ia] && !sd.keep[ib]) {
+                                continue;
+                            }
+                            let n = s.pn[k];
+                            let d = sub(sd.p[ib], sd.p[ia]);
+                            let along = dot_c(d, n);
+                            if !(along.abs() < LEDGE_FLAT * norm_rows(d)) {
+                                continue;
+                            }
+                            let reach = sd.reach[k];
+                            let (kd, hd, xd, rd) = (kind[o], half[o], position[o], &rotation[o]);
+                            let down = sub(sd.p[ib], scale(n, along));
+                            if meets(kd, hd, xd, rd, sign, n, reach, down).0 {
+                                continue;
+                            }
+                            // _ledge: halve toward the last point that meets.
+                            let (mut lo, mut hi, mut dep) = (0.0f64, 1.0f64, 0.0f64);
+                            for _ in 0..LEDGE_STEPS {
+                                let mid = (lo + hi) * 0.5;
+                                let q = add(sd.p[ia], scale(d, mid));
+                                let (ok, dd) = meets(kd, hd, xd, rd, sign, n, reach, q);
+                                if ok {
+                                    lo = mid;
+                                    dep = dd;
+                                } else {
+                                    hi = mid;
+                                }
+                            }
+                            if lo > 0.0 && dep >= LEDGE_DEPTH * sd.depth[ia] {
+                                s.ledges.push(Ledge {
+                                    side: side as u8,
+                                    group: (4 * side + 2 * pass + (kind_sel != BOX) as usize) as u8,
+                                    which: k as u32,
+                                    point: add(sd.p[ia], scale(d, lo)),
+                                    normal: n,
+                                    depth: dep,
+                                    near: norm_rows(d) / (1u32 << LEDGE_STEPS) as f64 + EDGE,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Ledges the other's own corners already hold are not new.
+        let mut ledges = s.ledges.iter().peekable();
+        for g in 2..GROUPS - 1 {
+            while let Some(l) = ledges.next_if(|l| l.group as usize == g - 2) {
+                let other = &s.sides[1 - l.side as usize];
+                let k = l.which as usize;
+                let close = other.met[other.met_at[k] as usize..other.met_at[k + 1] as usize]
+                    .iter()
+                    .any(|&o| {
+                        let apart = sub(l.point, o);
+                        let along = dot_c(apart, l.normal);
+                        let apart = sub(apart, scale(l.normal, along));
+                        norm_rows(apart) <= l.near
+                    });
+                if !close {
+                    s.deepest[k] = s.deepest[k].max(l.depth);
+                    out.push(s.pa[k] as usize, s.pb[k] as i64, l.point, l.normal, l.depth);
+                }
+            }
+            s.cut[g + 1] = out.len();
+        }
+        // Two edges crossed: met once, between the nearest features.
+        for k in 0..pairs {
+            let ov = s.overlap[k];
+            let (i, j) = (s.pa[k] as usize, s.pb[k] as usize);
+            if ov > s.deepest[k] + EDGE && ov > EDGE && !self.is_mesh(i) && !self.is_mesh(j) {
+                let n = s.pn[k];
+                let sa = support(kind[i], half[i], position[i], &rotation[i], scale(n, -1.0));
+                let sb = support(kind[j], half[j], position[j], &rotation[j], n);
+                let point = [
+                    0.5 * (sa[0] + sb[0]),
+                    0.5 * (sa[1] + sb[1]),
+                    0.5 * (sa[2] + sb[2]),
+                ];
+                out.push(i, j as i64, point, n, ov);
+            }
+        }
+        s.cut[GROUPS] = out.len();
+    }
 }
 
 /// A substep's length: one for all, or one a body (`_substep`'s `h`).

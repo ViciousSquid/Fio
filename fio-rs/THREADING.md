@@ -98,6 +98,7 @@ small (256 px), so decoding is not it. Not yet explained.
    pure, so the results are the same. Expected: a first F5 near the
    bounds-reading floor, later ones much less.
 2. **Soma with hundreds of moving bodies: 26 ms worst ticks at 1,000.**
+   *Done, see the last section.*
    (a) A broad phase that does not degrade in piles, yielding the same pairs
    in Python's order. Algorithmic, and the biggest single gain. (b) The
    agreed design: one core, and a helper core only above a body-count
@@ -150,7 +151,7 @@ fio-rs/target/release/fio-app --map maps/Office_1970s.json --play-audit 20 --aud
 ## Proposed order
 
 1. F5: models prepared on the pool, and kept between sessions.
-2. Soma: broad phase, then the helper core above a threshold.
+2. Soma: broad phase, then the helper core above a threshold (done).
 3. Save in the background.
 4. Map open: records on the pool.
 5. Monster movement pass on the pool.
@@ -370,3 +371,75 @@ saving is work no longer done. What is left of streaming is mostly writing
 quicker on 4 threads than on 1. Next: the props stage (about 17-20 ms, two
 serial passes over every thing before the bodies are registered), props
 prepare and gameplay start (about 7 ms each).
+
+## Done: Soma on several cores (2026-12-21)
+
+Finding 2. The contacts and the poses are the same bits as before, on any
+number of cores.
+
+**Less work on one core first:**
+
+- **Broad phase** (`rigid::pairs::columns`). The sweep along x now compares
+  a body only with those in the nine square columns (cells of y and z)
+  around it. The same pairs in the same order, so nothing after it can
+  tell. Used where the plain sweep would look at eight or more others a
+  body; bodies over four times the median size are swept against all, and
+  bodies that are not finite or past 1e9 units keep the plain sweep.
+- **Pairs apart** are dropped at the first axis they are apart along, the
+  line between their centres tried first (it was all sixteen, always).
+- **`_balanced`** worked out the same sixteen sines and cosines for every
+  supporting contact; now once a call. `1 / n ** 0.75` once per count.
+
+**Then shared between cores:**
+
+- **Body pairs:** runs of pairs, each found on its own, laid out afterwards
+  in Python's order (every pair's first stage before any pair's second).
+  Points in a standing model are still asked together: how OpenBLAS rounds
+  them depends on how many there are.
+- **World contacts:** runs of points (not where the map has solid curves,
+  whose points are asked together).
+- **Solve** (`solve::Part`): the bodies are cut into slabs along the longer
+  of x and z, about as many contacts in each. A contact between two slabs
+  is worked out by both, from the same velocities and so to the same bits,
+  and each adds it to its own body, in contact order. So a Jacobi pass needs
+  one meeting, not two (contacts, then bodies), and nothing is locked.
+
+**Helpers that stay awake** (`fio_par::team`). Handed to the pool stage by
+stage, this gained next to nothing: a stage is around 100 us and a pass less,
+and waking a sleeping worker costs about as much. A team calls its helpers
+once a step and they watch for the next stage until it ends. The World's
+thread takes jobs along with them and waits only for jobs already begun, so
+it does not depend on a helper turning up. The helpers are threads of their
+own (`fio-team-N`), not the pool's: a pool worker that waits runs whatever
+else is queued, and two teams could end up each inside the other. A test
+found exactly that in the first version. Stages started inside a team's job
+run inline.
+
+**Thresholds:** a team from 96 awake bodies (`step::SHARED_FROM`); pairs
+from 192, solve from 512 contacts, world contacts from 2,048 points. Below
+them Soma is on the World's thread alone, as agreed.
+
+**Tests:** `fio-physics/tests/soma_threads.rs`: 320 boxes, drums and balls
+heaped in a pit with a step, a slope and ground, every contact and body after
+every step bit-equal on 1, 2, 3, 4 and 7 threads, under the world's gravity
+and their own; the broad phase against every two bodies looked at, order
+included, over 240 random sets. `fio-par`: teams over thousands of stages,
+several open at once, stages inside jobs, a panic in a job.
+
+**Measured** (`soma_cost`, release, 600 ticks, an idle 4-core container, the
+best of three runs each, old and new in turn; mean / worst tick in ms):
+
+| props | before | after, 1 thread | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| 50 | 0.010 / 0.60 | 0.007 / 0.42 | 0.008 / 0.46 | 0.008 / 0.45 | 0.008 / 0.49 |
+| 200 | 0.061 / 2.6 | 0.048 / 2.0 | 0.055 / 2.2 | 0.045 / 1.7 | 0.046 / 1.7 |
+| 500 | 1.99 / 9.3 | 1.50 / 7.2 | 1.39 / 6.6 | 1.36 / 6.2 | 1.32 / 7.2 |
+| 1,000 | 8.45 / 23.0 | 6.75 / 19.6 | 5.39 / 14.3 | 5.25 / 14.1 | 4.98 / 15.8 |
+
+At 1,000, per tick: body pairs 3.03 -> 1.12 ms, solve 1.61 -> 0.77, rest
+0.87 -> 0.34, world contacts 0.69 -> 0.58. A third and fourth thread add
+little. With other programs taking most of the cores the gain from threads
+goes (four were then no better than one, and the worst tick can be longer: a
+helper put aside in the middle of a job is waited for). What is left at 1,000
+is mostly on one core: writing the poses back to the World (about 1.5 ms),
+separation, rest and working out the shapes' points.

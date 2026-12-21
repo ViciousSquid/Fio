@@ -232,8 +232,13 @@ fn inv_inertia_apply<const VECTOR: bool>(m: &Mat3, inv: [f64; 3], v: [f64; 3]) -
 /// One contact's constants for the passes.
 #[derive(Debug, Clone, Copy, Default)]
 struct Row {
+    /// Its bodies' slots (`NONE`: the world).
     a: u32,
-    b: i32,
+    b: u32,
+    /// Where each is among the part's own (`NONE`: another part's, or the
+    /// world).
+    own_a: u32,
+    own_b: u32,
     ra: [f64; 3],
     rb: [f64; 3],
     n: [f64; 3],
@@ -248,6 +253,34 @@ struct Row {
     target: f64,
 }
 
+/// No body.
+const NONE: u32 = u32::MAX;
+/// Contacts from which the solve is shared between cores.
+const SOLVE_PARALLEL_FROM: usize = 512;
+/// Contacts a part holds at least.
+const CONTACTS_A_PART: usize = 256;
+
+/// The bodies one core solves for, and every contact on any of them. A
+/// contact between two parts' bodies is worked out by both (from the same
+/// velocities, so to the same bits), and each adds it to its own body: a
+/// pass then needs the parts to meet once, to show each other the new
+/// velocities.
+#[derive(Debug, Default)]
+struct Part {
+    /// The slots of its bodies.
+    slots: Vec<u32>,
+    /// Contacts, ascending: each body sums its own in contact order.
+    contacts: Vec<u32>,
+    rows: Vec<Row>,
+    /// Per contact: its closing speed before the impulses.
+    speed: Vec<f64>,
+    jn: Vec<[f64; 3]>,
+    /// Per own body: dv from `a`, dw from `a`, dv from `b`, dw from `b`.
+    acc: Vec<[[f64; 3]; 4]>,
+    /// Per own body: its velocity and spin after the pass.
+    next: Vec<[[f64; 3]; 2]>,
+}
+
 /// Reusable buffers of [`solve`] and [`separate`].
 #[derive(Debug, Default)]
 pub struct SolveScratch {
@@ -256,11 +289,17 @@ pub struct SolveScratch {
     /// The touched bodies, ascending.
     rows: Vec<u32>,
     touching: Vec<u32>,
-    contacts: Vec<Row>,
-    jn: Vec<[f64; 3]>,
-    /// Per slot: dv from `a`, dw from `a`, dv from `b`, dw from `b`.
-    acc: Vec<[[f64; 3]; 4]>,
+    parts: Vec<Part>,
+    /// Per slot: velocity and spin, as every part reads them in a pass.
+    moving: Vec<[[f64; 3]; 2]>,
+    /// Per slot: its part, and where it is in it.
+    home: Vec<(u32, u32)>,
+    by_place: Vec<(f64, u32)>,
+    /// [`share`] by contact count, each worked out once.
+    shares: Vec<f64>,
     // separate
+    /// Per slot: move from `a`, -, move from `b`, -.
+    acc: Vec<[[f64; 3]; 4]>,
     ia: Vec<f64>,
     ib: Vec<f64>,
     mv: Vec<f64>,
@@ -310,6 +349,76 @@ impl SolveScratch {
         }
     }
 
+    /// [`share`] of every count up to the most a body has.
+    fn share_all<const VECTOR: bool>(&mut self) {
+        let most = self.touching.iter().copied().max().unwrap_or(0) as usize;
+        self.shares.clear();
+        self.shares.resize(most + 1, f64::NAN);
+        for &t in &self.touching {
+            let at = &mut self.shares[t as usize];
+            if at.is_nan() {
+                *at = share::<VECTOR>(t);
+            }
+        }
+    }
+
+    /// Hand the slots out to `parts` parts, side by side along the axis the
+    /// bodies are most spread on (so few contacts lie between two), about
+    /// as many contacts each; and each part its contacts.
+    fn hand_out(&mut self, parts: usize, b: &Bodies, body: &[u32], other: &[i32]) {
+        let size = self.rows.len();
+        self.parts.resize_with(parts, Part::default);
+        for p in &mut self.parts {
+            p.slots.clear();
+            p.contacts.clear();
+        }
+        self.home.clear();
+        if parts == 1 {
+            self.home.extend((0..size as u32).map(|k| (0, k)));
+            self.parts[0].slots.extend(0..size as u32);
+            self.parts[0].contacts.extend(0..body.len() as u32);
+            return;
+        }
+        let spread = |k: usize| {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for &r in &self.rows {
+                let x = b.position[r as usize][k];
+                (lo, hi) = (lo.min(x), hi.max(x));
+            }
+            hi - lo
+        };
+        let axis = if spread(2) > spread(0) { 2 } else { 0 };
+        self.by_place.clear();
+        self.by_place.extend(
+            self.rows
+                .iter()
+                .enumerate()
+                .map(|(k, &r)| (b.position[r as usize][axis], k as u32)),
+        );
+        self.by_place
+            .sort_unstable_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
+        let total: usize = self.touching.iter().map(|&t| t as usize).sum();
+        self.home.resize(size, (0, 0));
+        let mut so_far = 0;
+        for &(_, k) in &self.by_place {
+            let part = (so_far * parts / total.max(1)).min(parts - 1);
+            let slots = &mut self.parts[part].slots;
+            self.home[k as usize] = (part as u32, slots.len() as u32);
+            slots.push(k);
+            so_far += self.touching[k as usize] as usize;
+        }
+        for (k, (&a, &o)) in body.iter().zip(other).enumerate() {
+            let pa = self.home[self.slot[a as usize] as usize].0;
+            self.parts[pa as usize].contacts.push(k as u32);
+            if o >= 0 {
+                let po = self.home[self.slot[o as usize] as usize].0;
+                if po != pa {
+                    self.parts[po as usize].contacts.push(k as u32);
+                }
+            }
+        }
+    }
+
     #[inline]
     fn most(&self, a: u32, o: i32) -> u32 {
         let ta = self.touching[self.slot[a as usize] as usize];
@@ -353,11 +462,83 @@ pub fn solve_with<const VECTOR: bool>(
     if count == 0 {
         return;
     }
+    s.slot_bodies(b.len(), &c.body, &c.other);
+    s.share_all::<VECTOR>();
+    let cores = fio_par::threads();
+    let parts = if cores == 1 || count < SOLVE_PARALLEL_FROM {
+        1
+    } else {
+        (count / CONTACTS_A_PART).min(cores)
+    };
+    s.hand_out(parts, b, &c.body, &c.other);
+    s.moving.clear();
+    s.moving.extend(
+        s.rows
+            .iter()
+            .map(|&r| [b.velocity[r as usize], b.spin[r as usize]]),
+    );
+    let mut parts = std::mem::take(&mut s.parts);
+    {
+        let (b, c, s) = (&*b, &*c, &*s);
+        fio_par::for_each_mut(&mut parts, 2, |at, p| {
+            prepare::<VECTOR>(at as u32, p, b, rotation, c, along, s);
+        });
+    }
+    for p in &parts {
+        // Two parts' contact: the same speed from both.
+        for (&k, &v) in p.contacts.iter().zip(&p.speed) {
+            c.speed[k as usize] = v;
+        }
+    }
+
+    // Jacobi passes: every contact from the same velocities, then each
+    // body's changes summed in contact order.
+    for _ in 0..ITERATIONS {
+        let moving = &s.moving;
+        fio_par::for_each_mut(&mut parts, 2, |_, p| pass::<VECTOR>(p, moving));
+        for p in &parts {
+            for (&k, &v) in p.slots.iter().zip(&p.next) {
+                s.moving[k as usize] = v;
+            }
+        }
+    }
+    s.parts = parts;
+    for (&r, m) in s.rows.iter().zip(&s.moving) {
+        b.velocity[r as usize] = m[0];
+        b.spin[r as usize] = m[1];
+    }
+    if VECTOR {
+        // `v += bincount(...)` adds zero to every other body.
+        for (v, w) in b.velocity.iter_mut().zip(b.spin.iter_mut()) {
+            for i in 0..3 {
+                v[i] += 0.0;
+                w[i] += 0.0;
+            }
+        }
+    }
+}
+
+/// A part's contacts made ready for the passes: their arms, tangents,
+/// masses along each and shares, and their closing speeds.
+fn prepare<const VECTOR: bool>(
+    at: u32,
+    part: &mut Part,
+    b: &Bodies,
+    rotation: &[Mat3],
+    c: &Contacts,
+    along: Along,
+    s: &SolveScratch,
+) {
     let dot: fn([f64; 3], [f64; 3]) -> f64 = if VECTOR { dot_c } else { dot_p };
     let root = |x: f64| if VECTOR { x.sqrt() } else { pow(x, 0.5) };
-    s.slot_bodies(b.len(), &c.body, &c.other);
-    s.contacts.clear();
-    for k in 0..count {
+    let mine = |slot: u32| match s.home.get(slot as usize) {
+        Some(&(part, k)) if part == at => k,
+        _ => NONE,
+    };
+    part.rows.clear();
+    part.speed.clear();
+    for &k in &part.contacts {
+        let k = k as usize;
         let a = c.body[k] as usize;
         let ob = c.other[k];
         let has_b = ob >= 0;
@@ -411,9 +592,13 @@ pub fn solve_with<const VECTOR: bool>(
         let length = if length > 0.0 { length } else { 1.0 };
         let t1 = [t1[0] / length, t1[1] / length, t1[2] / length];
         let t2 = cross(n, t1);
+        let slot_a = s.slot[a];
+        let slot_b = if has_b { s.slot[o] } else { NONE };
         let mut row = Row {
-            a: a as u32,
-            b: ob,
+            a: slot_a,
+            b: slot_b,
+            own_a: mine(slot_a),
+            own_b: mine(slot_b),
             ra,
             rb,
             n,
@@ -452,7 +637,7 @@ pub fn solve_with<const VECTOR: bool>(
             rel = sub(rel, add3(b.velocity[o], cross(b.spin[o], rb)));
         }
         let closing = dot(rel, n);
-        let sh = share::<VECTOR>(s.most(a as u32, ob));
+        let sh = s.shares[s.most(a as u32, ob) as usize];
         row.k = [sh / row.k[0], sh / row.k[1], sh / row.k[2]];
         row.mu = mu;
         row.target = if closing < -BOUNCE_MIN {
@@ -460,94 +645,91 @@ pub fn solve_with<const VECTOR: bool>(
         } else {
             0.0
         };
-        c.speed[k] = closing;
-        s.contacts.push(row);
+        part.speed.push(closing);
+        part.rows.push(row);
     }
+    part.jn.clear();
+    part.jn.resize(part.rows.len(), [0.0; 3]);
+    part.next.clear();
+    part.next.resize(part.slots.len(), [[0.0; 3]; 2]);
+}
 
-    // Jacobi passes: every contact from the same velocities, then each
-    // body's changes summed in contact order.
-    s.jn.clear();
-    s.jn.resize(count, [0.0; 3]);
-    let size = s.rows.len();
-    for _ in 0..ITERATIONS {
-        s.acc.clear();
-        s.acc.resize(size, [[0.0; 3]; 4]);
-        for (ci, r) in s.contacts.iter().enumerate() {
-            let a = r.a as usize;
-            let (p, q) = (b.velocity[a], b.spin[a]);
-            let mut x = p[0] + (q[1] * r.ra[2] - q[2] * r.ra[1]);
-            let mut y = p[1] + (q[2] * r.ra[0] - q[0] * r.ra[2]);
-            let mut z = p[2] + (q[0] * r.ra[1] - q[1] * r.ra[0]);
-            if r.b >= 0 {
-                let o = r.b as usize;
-                let (p, q) = (b.velocity[o], b.spin[o]);
-                x -= p[0] + (q[1] * r.rb[2] - q[2] * r.rb[1]);
-                y -= p[1] + (q[2] * r.rb[0] - q[0] * r.rb[2]);
-                z -= p[2] + (q[0] * r.rb[1] - q[1] * r.rb[0]);
+/// One Jacobi pass of a part: its contacts' impulses from the velocities
+/// `moving`, and its own bodies' after them into `next`.
+fn pass<const VECTOR: bool>(part: &mut Part, moving: &[[[f64; 3]; 2]]) {
+    #[inline(always)]
+    fn dot<const VECTOR: bool>(a: [f64; 3], b: [f64; 3]) -> f64 {
+        if VECTOR {
+            dot_c(a, b)
+        } else {
+            dot_p(a, b)
+        }
+    }
+    part.acc.clear();
+    part.acc.resize(part.slots.len(), [[0.0; 3]; 4]);
+    for (r, j) in part.rows.iter().zip(&mut part.jn) {
+        let [p, q] = moving[r.a as usize];
+        let mut x = p[0] + (q[1] * r.ra[2] - q[2] * r.ra[1]);
+        let mut y = p[1] + (q[2] * r.ra[0] - q[0] * r.ra[2]);
+        let mut z = p[2] + (q[0] * r.ra[1] - q[1] * r.ra[0]);
+        if r.b != NONE {
+            let [p, q] = moving[r.b as usize];
+            x -= p[0] + (q[1] * r.rb[2] - q[2] * r.rb[1]);
+            y -= p[1] + (q[2] * r.rb[0] - q[0] * r.rb[2]);
+            z -= p[2] + (q[0] * r.rb[1] - q[1] * r.rb[0]);
+        }
+        let rel = [x, y, z];
+        let old = j[0];
+        let mut new = old + (r.target - dot::<VECTOR>(rel, r.n)) * r.k[0];
+        if new < 0.0 {
+            new = 0.0;
+        }
+        let dn = new - old;
+        j[0] = new;
+        let limit = r.mu * new;
+        let clamp = |v: f64| {
+            if v < -limit {
+                -limit
+            } else if v > limit {
+                limit
+            } else {
+                v
             }
-            let rel = [x, y, z];
-            let j = &mut s.jn[ci];
-            let old = j[0];
-            let mut new = old + (r.target - dot(rel, r.n)) * r.k[0];
-            if new < 0.0 {
-                new = 0.0;
-            }
-            let dn = new - old;
-            j[0] = new;
-            let limit = r.mu * new;
-            let clamp = |v: f64| {
-                if v < -limit {
-                    -limit
-                } else if v > limit {
-                    limit
-                } else {
-                    v
-                }
-            };
-            let old = j[1];
-            let new = clamp(old - dot(rel, r.t1) * r.k[1]);
-            let d1 = new - old;
-            j[1] = new;
-            let old = j[2];
-            let new = clamp(old - dot(rel, r.t2) * r.k[2]);
-            let d2 = new - old;
-            j[2] = new;
-            let imp = [
-                dn * r.n[0] + d1 * r.t1[0] + d2 * r.t2[0],
-                dn * r.n[1] + d1 * r.t1[1] + d2 * r.t2[1],
-                dn * r.n[2] + d1 * r.t1[2] + d2 * r.t2[2],
-            ];
-            let turn_of =
-                |sp: &[[f64; 3]; 3], i: usize| dn * sp[0][i] + d1 * sp[1][i] + d2 * sp[2][i];
-            let acc = &mut s.acc[s.slot[a] as usize];
+        };
+        let old = j[1];
+        let new = clamp(old - dot::<VECTOR>(rel, r.t1) * r.k[1]);
+        let d1 = new - old;
+        j[1] = new;
+        let old = j[2];
+        let new = clamp(old - dot::<VECTOR>(rel, r.t2) * r.k[2]);
+        let d2 = new - old;
+        j[2] = new;
+        let imp = [
+            dn * r.n[0] + d1 * r.t1[0] + d2 * r.t2[0],
+            dn * r.n[1] + d1 * r.t1[1] + d2 * r.t2[1],
+            dn * r.n[2] + d1 * r.t1[2] + d2 * r.t2[2],
+        ];
+        let turn_of = |sp: &[[f64; 3]; 3], i: usize| dn * sp[0][i] + d1 * sp[1][i] + d2 * sp[2][i];
+        if r.own_a != NONE {
+            let acc = &mut part.acc[r.own_a as usize];
             for i in 0..3 {
                 acc[0][i] += imp[i] * r.ima;
                 acc[1][i] += turn_of(&r.sa, i);
             }
-            if r.b >= 0 {
-                let acc = &mut s.acc[s.slot[r.b as usize] as usize];
-                for i in 0..3 {
-                    acc[2][i] += imp[i] * r.imb;
-                    acc[3][i] += turn_of(&r.sb, i);
-                }
-            }
         }
-        for (k, &row) in s.rows.iter().enumerate() {
-            let acc = &s.acc[k];
-            let (v, w) = (&mut b.velocity[row as usize], &mut b.spin[row as usize]);
+        if r.own_b != NONE {
+            let acc = &mut part.acc[r.own_b as usize];
             for i in 0..3 {
-                v[i] = (v[i] + acc[0][i]) - acc[2][i];
-                w[i] = (w[i] + acc[1][i]) - acc[3][i];
+                acc[2][i] += imp[i] * r.imb;
+                acc[3][i] += turn_of(&r.sb, i);
             }
         }
     }
-    if VECTOR {
-        // `v += bincount(...)` adds zero to every other body.
-        for (v, w) in b.velocity.iter_mut().zip(b.spin.iter_mut()) {
-            for i in 0..3 {
-                v[i] += 0.0;
-                w[i] += 0.0;
-            }
+    for ((&k, acc), next) in part.slots.iter().zip(&part.acc).zip(&mut part.next) {
+        let [v, w] = moving[k as usize];
+        for i in 0..3 {
+            next[0][i] = (v[i] + acc[0][i]) - acc[2][i];
+            next[1][i] = (w[i] + acc[1][i]) - acc[3][i];
         }
     }
 }
@@ -584,6 +766,7 @@ pub fn separate_with<const VECTOR: bool>(
     }
     let dot: fn([f64; 3], [f64; 3]) -> f64 = if VECTOR { dot_c } else { dot_p };
     s.slot_bodies(b.len(), &c.body, &c.other);
+    s.share_all::<VECTOR>();
     s.ia.clear();
     s.ib.clear();
     s.mv.clear();
@@ -603,7 +786,7 @@ pub fn separate_with<const VECTOR: bool>(
         }) * scale_b;
         let total = ia + ib;
         let total = if total > 1e-12 { total } else { 1e-12 };
-        let sh = share::<VECTOR>(s.most(a as u32, ob));
+        let sh = s.shares[s.most(a as u32, ob) as usize];
         s.ia.push(ia);
         s.ib.push(ib);
         // The loop's factor; NumPy's order is applied per pass.
