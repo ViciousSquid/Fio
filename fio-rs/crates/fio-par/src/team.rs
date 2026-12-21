@@ -47,6 +47,8 @@ pub(crate) struct Team {
     /// claimed; read only by a thread holding a claim.
     job: UnsafeCell<Option<*const Job<'static>>>,
     panic: Mutex<Option<Box<dyn Any + Send>>>,
+    /// The opener and its helpers.
+    size: usize,
 }
 
 // SAFETY: `job` is handed over by `state` (see `claim` and `run`): the
@@ -205,15 +207,15 @@ fn wait(spins: &mut u32) {
     }
 }
 
-/// Run `f` here, on this thread, with a helper for each of the pool's other
-/// workers kept awake for it: [`for_each_mut`](crate::for_each_mut) inside `f` hands its items
+/// Run `f` here, on this thread, with up to `helpers` helpers (no more than
+/// the pool has other workers) kept awake for it: [`for_each_mut`](crate::for_each_mut) inside `f` hands its items
 /// to them at next to no cost. The helpers' cores are busy until `f` ends,
 /// so only for work of a few milliseconds that needs them throughout. On a
 /// one-thread pool, or inside another team, just `f()`.
 ///
 /// Only `for_each_mut` uses the team; the other stages go to the pool.
-pub fn team<R>(f: impl FnOnce() -> R) -> R {
-    let helpers = rayon::current_num_threads() - 1;
+pub fn team<R>(helpers: usize, f: impl FnOnce() -> R) -> R {
+    let helpers = helpers.min(rayon::current_num_threads() - 1);
     if helpers == 0 || OPEN.get().is_some() || in_job() {
         return f();
     }
@@ -221,6 +223,7 @@ pub fn team<R>(f: impl FnOnce() -> R) -> R {
         state: AtomicU64::new(0),
         done: AtomicUsize::new(0),
         job: UnsafeCell::new(None),
+        size: helpers + 1,
         panic: Mutex::new(None),
     });
     call(&team, helpers);
@@ -235,6 +238,16 @@ pub fn team<R>(f: impl FnOnce() -> R) -> R {
     OPEN.set(Some(Arc::as_ptr(&team)));
     let _close = Close(team);
     f()
+}
+
+/// Threads a stage started here shares its work between, if only an open
+/// [`team`] is to be used for it: 1 with none, or inside one of its jobs.
+pub fn team_size() -> usize {
+    match OPEN.get() {
+        // SAFETY: as in `on_team`.
+        Some(team) if !in_job() => unsafe { (*team).size },
+        _ => 1,
+    }
 }
 
 /// `job(k)` for `0..jobs` on the team open on this thread; `false`, and

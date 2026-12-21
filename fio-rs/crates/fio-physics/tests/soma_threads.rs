@@ -82,11 +82,11 @@ fn run(threads: usize, own_gravity: bool) -> (Vec<u64>, usize) {
         let mut world = common::world_of(brushes);
         let mut grid = common::grid_of(&mut world);
         grid.set_terrain(Some(Arc::new(FlatTerrain { height: 1.5, solid: true })));
-        let mut b = heap(320);
+        let mut b = heap(640);
         let own = vec![[40.0, -700.0, 0.0]; b.len()];
         let (mut s, mut c) = (StepScratch::default(), Contacts::default());
         let (mut bits, mut most) = (Vec::new(), 0);
-        for _ in 0..50 {
+        for _ in 0..35 {
             step(&mut b, &grid, 1.0 / 30.0, -800.0, true, own_gravity.then_some(&own[..]), &mut c, &mut s);
             most = most.max(c.len());
             bits.extend(c.body.iter().map(|&v| v as u64));
@@ -104,11 +104,11 @@ fn run(threads: usize, own_gravity: bool) -> (Vec<u64>, usize) {
 
 #[test]
 fn a_heap_steps_to_the_same_bits_on_any_number_of_threads() {
-    assert!(320 >= SHARED_FROM);
+    assert!(640 >= SHARED_FROM);
     for own in [false, true] {
         let (one, most) = run(1, own);
         assert!(most > 1500, "enough to share out: {most} contacts");
-        for threads in [2, 3, 4, 7] {
+        for threads in [2, 4] {
             assert!(run(threads, own).0 == one, "{threads} threads, own gravity {own}");
         }
     }

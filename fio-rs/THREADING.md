@@ -415,18 +415,25 @@ else is queued, and two teams could end up each inside the other. A test
 found exactly that in the first version. Stages started inside a team's job
 run inline.
 
-**Thresholds:** a team from 96 awake bodies (`step::SHARED_FROM`); pairs
-from 192, solve from 512 contacts, world contacts from 2,048 points. Below
-them Soma is on the World's thread alone, as agreed.
+**When (owner, 2026-12-21):** from 500 awake bodies (`step::SHARED_FROM`),
+with one helper (`step::HELPERS`). The first version took every core from 96
+bodies; the table below shows why not: up to 500 bodies one core is well
+within the 16.7 ms tick, a second barely shortens it, and a third and fourth
+gain little even at 1,000, while the helpers' cores are taken from the
+renderer and the editor for the whole step. Below 500 Soma is on the World's
+thread alone: its stages ask `fio_par::team_size()`, so none goes to the pool
+by itself. In a team, pairs are shared from 192, the solve from 512 contacts,
+world contacts from 2,048 points.
 
-**Tests:** `fio-physics/tests/soma_threads.rs`: 320 boxes, drums and balls
+**Tests:** `fio-physics/tests/soma_threads.rs`: 640 boxes, drums and balls
 heaped in a pit with a step, a slope and ground, every contact and body after
-every step bit-equal on 1, 2, 3, 4 and 7 threads, under the world's gravity
+every step bit-equal on 1, 2 and 4 threads, under the world's gravity
 and their own; the broad phase against every two bodies looked at, order
 included, over 240 random sets. `fio-par`: teams over thousands of stages,
 several open at once, stages inside jobs, a panic in a job.
 
-**Measured** (`soma_cost`, release, 600 ticks, an idle 4-core container, the
+**Measured** with a helper for every other core and from 96 bodies, which is
+what the choice above was made from (`soma_cost`, release, 600 ticks, an idle 4-core container, the
 best of three runs each, old and new in turn; mean / worst tick in ms):
 
 | props | before | after, 1 thread | 2 | 3 | 4 |
@@ -443,3 +450,7 @@ goes (four were then no better than one, and the worst tick can be longer: a
 helper put aside in the middle of a job is waited for). What is left at 1,000
 is mostly on one core: writing the poses back to the World (about 1.5 ms),
 separation, rest and working out the shapes' points.
+
+As it is now (one helper from 500 bodies, same benchmark on a busier
+machine, mean / worst): 500 props 1.6 / 7.8 ms, on one core; 1,000 props
+5.6 / 13.5 ms with the helper, 6.5 / 16.7 without.

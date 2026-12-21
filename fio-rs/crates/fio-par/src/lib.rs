@@ -21,7 +21,7 @@
 use rayon::prelude::*;
 
 mod team;
-pub use team::team;
+pub use team::{team, team_size};
 
 /// The name a worker's spans go under: the scope open where the work was
 /// handed out (fio_prof), so a timeline reads as the stages.
@@ -79,7 +79,7 @@ pub fn for_each_mut<T: Send>(items: &mut [T], min_parallel: usize, f: impl Fn(us
     let stage = stage();
     // On an open team: a few runs of rows a thread, claimed as they come.
     let n = items.len();
-    let jobs = n.min(4 * rayon::current_num_threads()).min(team::MOST_JOBS);
+    let jobs = n.min(4 * team_size()).min(team::MOST_JOBS);
     struct Rows<T>(*mut T);
     // SAFETY: only used to reach rows no other job reaches (below).
     unsafe impl<T: Send> Sync for Rows<T> {}
@@ -190,7 +190,8 @@ mod tests {
     fn a_team_runs_every_row_once_stage_after_stage() {
         for threads in [1, 2, 4, 9] {
             let got = with_threads(threads, || {
-                team(|| {
+                team(8, || {
+                    assert_eq!(team_size(), threads);
                     let mut v = vec![0u64; 37];
                     for round in 0..3_000u64 {
                         for_each_mut(&mut v, 1, |i, x| *x = x.wrapping_mul(31) + round + i as u64);
@@ -217,13 +218,13 @@ mod tests {
                 s.spawn(|| {
                     for _ in 0..20 {
                         let mut v = vec![0usize; 16];
-                        team(|| {
+                        team(3, || {
                             for_each_mut(&mut v, 1, |_, x| {
                                 let mut inner = vec![1usize; 8];
                                 for_each_mut(&mut inner, 1, |i, y| *y += i);
                                 *x += inner.iter().sum::<usize>();
                             });
-                            team(|| for_each_mut(&mut v, 1, |i, x| *x += i));
+                            team(3, || for_each_mut(&mut v, 1, |i, x| *x += i));
                         });
                         assert!(v.iter().enumerate().all(|(i, &x)| x == 36 + i));
                     }
@@ -235,7 +236,7 @@ mod tests {
     #[test]
     fn a_panic_on_a_team_reaches_the_caller_and_the_team_goes_on() {
         with_threads(4, || {
-            team(|| {
+            team(3, || {
                 let mut v = vec![0; 64];
                 let bad = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     for_each_mut(&mut v, 1, |i, _| assert!(i != 40, "boom"));

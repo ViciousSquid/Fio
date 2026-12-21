@@ -29,7 +29,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
   Cache and reuse instead (see the model cache, placed-mesh cache and the
   editor-kept collision grid in THREADING.md).
 * **All of the new Rust Fio is multithreaded** (fio-par, rayon). Soma, the
-  physics, uses one core unless a threshold is met. Results must not depend
+  physics, uses one core, and one helper from 500 awake bodies. Results must not depend
   on the core count.
 * **Deterministic maths:** simulation crates call `fio_math::det::*`, not
   platform `sin`/`atan2`/`powi` and so on, so Windows, macOS and Linux agree
@@ -154,8 +154,8 @@ fails under platform-libm by design.
   the process, Stop moving records back. Warm F5 175 -> 119 ms, Stop 91 -> 47
   ms on Office_1970s.
 * **Soma on several cores** (THREADING.md, last section): a broad phase for
-  piles, then pairs, world contacts and solver shared between cores from 96
-  awake bodies. Same bits on any core count. `fio_par::team` keeps helpers
+  piles; one core, and one helper core from 500 awake bodies (owner's choice)
+  for pairs, world contacts and solver. Same bits on any core count. `fio_par::team` keeps helpers
   awake through many short stages: use it for such work, not the pool.
 
 ## Next candidates

@@ -830,7 +830,7 @@ pub fn pair_contacts_meshed(
     };
     // Every pair stands alone, so a run of them goes to each core; what
     // they gave is laid out in Python's order after, however it was cut.
-    let cores = fio_par::threads();
+    let cores = fio_par::team_size();
     let chunks = if cores == 1 || a.len() < PAIRS_PARALLEL_FROM {
         1
     } else {

@@ -49,11 +49,15 @@ pub const MAX_SUBSTEPS: usize = 4;
 /// `ZERO_G_DAMPING`.
 pub const ZERO_G_DAMPING: f64 = 0.1;
 
-/// Awake bodies from which a step keeps helpers at hand
-/// ([`fio_par::team`]), its stages sharing their work between cores (Rust
-/// only; each has its own threshold, and the results are the same bits on
-/// any number of cores). Below it Soma stays on the World's thread.
-pub const SHARED_FROM: usize = 96;
+/// Awake bodies from which a step keeps [`HELPERS`] at hand
+/// ([`fio_par::team`]), its stages sharing their work with them (Rust only;
+/// the results are the same bits on any number of cores). Below it Soma is
+/// on the World's thread alone: one core has a step of 500 bodies done in
+/// half a tick, and the others are left to the renderer and the editor.
+pub const SHARED_FROM: usize = 500;
+/// Helper cores a big step takes. A second and third gain little
+/// (THREADING.md).
+pub const HELPERS: usize = 1;
 
 /// `_substep`'s `wake`: one speed, or one a body.
 #[derive(Debug, Clone, Copy)]
@@ -190,7 +194,9 @@ pub fn step(
         return false;
     }
     if s.rows.len() >= SHARED_FROM {
-        fio_par::team(|| step_rows(b, grid, dt, gravity, sleep, gravity_vec, out, s));
+        fio_par::team(HELPERS, || {
+            step_rows(b, grid, dt, gravity, sleep, gravity_vec, out, s)
+        });
     } else {
         step_rows(b, grid, dt, gravity, sleep, gravity_vec, out, s);
     }

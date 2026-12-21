@@ -464,7 +464,7 @@ pub fn solve_with<const VECTOR: bool>(
     }
     s.slot_bodies(b.len(), &c.body, &c.other);
     s.share_all::<VECTOR>();
-    let cores = fio_par::threads();
+    let cores = fio_par::team_size();
     let parts = if cores == 1 || count < SOLVE_PARALLEL_FROM {
         1
     } else {

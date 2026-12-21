@@ -323,7 +323,7 @@ pub fn world_contacts_with(
     out: &mut WorldContacts,
 ) {
     let m = points.len();
-    let cores = fio_par::threads();
+    let cores = fio_par::team_size();
     // A curve's points are asked together (`curve_contacts`).
     if cores == 1 || m < POINTS_PARALLEL_FROM || grid.any_curves() {
         contacts_of(grid, points, before, query, out);
