@@ -14,7 +14,7 @@
 //! pixels differ slightly (its size does not). The model rasteriser is
 //! Python's, in Rust, per triangle (no NumPy chunks): its picture matches
 //! Python's to rounding (fixture `asset_browser/models`). GLB models are
-//! not drawn yet (the GLB loader is not ported): their tiles show "GLB".
+//! read by `model_glb` (`model_thumbnails.load_glb`, `render_glb_thumbnail`).
 
 use crate::asset_browser::{fit_box, scaled_keep_aspect, THUMBNAIL_EDGE};
 use crate::asset_index::{AssetIndex, Stamp};
@@ -38,7 +38,11 @@ impl Picture {
 pub fn decode_rgba(bytes: &[u8]) -> Option<Picture> {
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
-    Some(Picture { w, h, rgba: img.into_raw() })
+    Some(Picture {
+        w,
+        h,
+        rgba: img.into_raw(),
+    })
 }
 
 /// `shrink(image, edge)`: fitted inside its `fit_box` (aspect kept), as it
@@ -50,7 +54,11 @@ pub fn shrink(p: Picture, edge: u32) -> Picture {
     }
     let (w, h) = scaled_keep_aspect(p.w, p.h, bw, bh);
     let (w, h) = (w.max(1), h.max(1));
-    Picture { w, h, rgba: crate::pil_resize::bicubic_rgba(&p.rgba, p.w, p.h, w, h) }
+    Picture {
+        w,
+        h,
+        rgba: crate::pil_resize::bicubic_rgba(&p.rgba, p.w, p.h, w, h),
+    }
 }
 
 /// `decode_image(path)`: the image asset at no more than `edge` a slot;
@@ -63,7 +71,13 @@ pub fn decode_image(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture>
 /// `read_size(path)`: the image's `(width, height)` from its header,
 /// `(0, 0)` when unreadable.
 pub fn read_size(index: &AssetIndex, rel: &str) -> (u32, u32) {
-    let size = |bytes: &[u8]| image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok();
+    let size = |bytes: &[u8]| {
+        image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()
+    };
     if index.is_loose_file(rel) {
         // A header's worth is enough for every format the browser lists.
         use std::io::Read;
@@ -96,7 +110,9 @@ pub fn frame_seconds(ms: f64) -> f64 {
 /// `is_animated_gif`: a GIF with more than one frame.
 pub fn is_animated_gif(bytes: &[u8]) -> bool {
     use image::AnimationDecoder;
-    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else { return false };
+    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+        return false;
+    };
     d.into_frames().take(2).filter(Result::is_ok).count() > 1
 }
 
@@ -104,17 +120,35 @@ pub fn is_animated_gif(bytes: &[u8]) -> bool {
 /// each frame and its seconds.
 pub fn gif_frames(bytes: &[u8], box_: (u32, u32)) -> Vec<(Picture, f64)> {
     use image::AnimationDecoder;
-    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else { return Vec::new() };
+    let Ok(d) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for frame in d.into_frames() {
         let Ok(frame) = frame else { break };
         let (num, den) = frame.delay().numer_denom_ms();
-        let ms = if den == 0 { DEFAULT_FRAME_SECONDS * 1000.0 } else { num as f64 / den as f64 };
+        let ms = if den == 0 {
+            DEFAULT_FRAME_SECONDS * 1000.0
+        } else {
+            num as f64 / den as f64
+        };
         let buf = frame.into_buffer();
         let (w, h) = buf.dimensions();
         let (tw, th) = scaled_keep_aspect(w, h, box_.0, box_.1);
-        let p = Picture { w, h, rgba: buf.into_raw() };
-        let p = if (tw, th) == (w, h) || tw == 0 || th == 0 { p } else { Picture { w: tw, h: th, rgba: crate::pil_resize::bicubic_rgba(&p.rgba, w, h, tw, th) } };
+        let p = Picture {
+            w,
+            h,
+            rgba: buf.into_raw(),
+        };
+        let p = if (tw, th) == (w, h) || tw == 0 || th == 0 {
+            p
+        } else {
+            Picture {
+                w: tw,
+                h: th,
+                rgba: crate::pil_resize::bicubic_rgba(&p.rgba, w, h, tw, th),
+            }
+        };
         out.push((p, frame_seconds(ms)));
     }
     out
@@ -154,7 +188,11 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn norm(a: [f64; 3]) -> f64 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
@@ -187,7 +225,13 @@ pub fn pil_thumbnail_size(w: u32, h: u32, x: u32, y: u32) -> Option<(u32, u32)> 
         x = round_aspect(y * aspect, &|n| (aspect - n / yy).abs());
     } else {
         let xx = x;
-        y = round_aspect(x / aspect, &|n| if n == 0.0 { 0.0 } else { (aspect - xx / n).abs() });
+        y = round_aspect(x / aspect, &|n| {
+            if n == 0.0 {
+                0.0
+            } else {
+                (aspect - xx / n).abs()
+            }
+        });
     }
     if x >= w as f64 && y >= h as f64 {
         return None;
@@ -204,11 +248,19 @@ fn texture_array(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
             // whole factor that leaves twice the size, then bicubic.
             let fx = ((p.w as f64 / w as f64 / 2.0) as u32).max(1);
             let fy = ((p.h as f64 / h as f64 / 2.0) as u32).max(1);
-            let (rgba, sw, sh) = if fx > 1 || fy > 1 { crate::pil_resize::reduce_rgba(&p.rgba, p.w, p.h, fx, fy) } else { (p.rgba, p.w, p.h) };
+            let (rgba, sw, sh) = if fx > 1 || fy > 1 {
+                crate::pil_resize::reduce_rgba(&p.rgba, p.w, p.h, fx, fy)
+            } else {
+                (p.rgba, p.w, p.h)
+            };
             Some((crate::pil_resize::bicubic_rgb(&rgba, sw, sh, w, h), w, h))
         }
         None => {
-            let rgb: Vec<u8> = p.rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect();
+            let rgb: Vec<u8> = p
+                .rgba
+                .chunks_exact(4)
+                .flat_map(|c| [c[0], c[1], c[2]])
+                .collect();
             Some((rgb, p.w, p.h))
         }
     }
@@ -232,25 +284,39 @@ pub fn load_obj_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
     let mut src = index;
     let mut materials_mtl: Vec<(String, model_obj::MtlMaterial)> = Vec::new();
     if let Some(lib) = &d.mtllib {
-        if let Some(mtl_path) = model_obj::join_confined(&[crate::asset_browser::dirname(rel), lib]) {
+        if let Some(mtl_path) = model_obj::join_confined(&[crate::asset_browser::dirname(rel), lib])
+        {
             if let Some(t) = src.bytes(&mtl_path).and_then(|b| String::from_utf8(b).ok()) {
-                model_obj::parse_mtl(&t, crate::asset_browser::dirname(&mtl_path), &mut materials_mtl);
+                model_obj::parse_mtl(
+                    &t,
+                    crate::asset_browser::dirname(&mtl_path),
+                    &mut materials_mtl,
+                );
             }
         }
     }
     let nv = d.vertices.len() as i64;
-    let (mut positions, mut normals, mut uvs, mut material) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut positions, mut normals, mut uvs, mut material) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (corners, m) in tris {
         if !corners.iter().all(|c| c[0] >= 0 && c[0] < nv) {
             continue;
         }
         let p = corners.map(|c| d.vertices[c[0] as usize]);
         let mut n = [face_normal(&p); 3];
-        if !d.normals.is_empty() && corners.iter().all(|c| c[2] >= 0 && (c[2] as usize) < d.normals.len()) {
+        if !d.normals.is_empty()
+            && corners
+                .iter()
+                .all(|c| c[2] >= 0 && (c[2] as usize) < d.normals.len())
+        {
             n = corners.map(|c| d.normals[c[2] as usize]);
         }
         let mut uv = [[f64::NAN; 2]; 3];
-        if !d.texcoords.is_empty() && corners.iter().all(|c| c[1] >= 0 && (c[1] as usize) < d.texcoords.len()) {
+        if !d.texcoords.is_empty()
+            && corners
+                .iter()
+                .all(|c| c[1] >= 0 && (c[1] as usize) < d.texcoords.len())
+        {
             uv = corners.map(|c| d.texcoords[c[1] as usize]);
         }
         positions.push(p);
@@ -267,14 +333,119 @@ pub fn load_obj_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
         let find = |n: &str| materials_mtl.iter().find(|(k, _)| k == n).map(|(_, m)| m);
         let m = name.and_then(find).or_else(|| find("default"));
         let rgb = m.map_or([0.8; 3], |m| m.colour);
-        let texture = m.and_then(|m| m.texture.as_ref().map(|t| (m.mtl_dir.clone(), t.clone()))).and_then(|(dir, t)| {
-            let r = model_obj::resolve_texture(&mut src, &dir, &t);
-            let path = r.direct?;
-            texture_array(&index.bytes(&path)?)
+        let texture = m
+            .and_then(|m| m.texture.as_ref().map(|t| (m.mtl_dir.clone(), t.clone())))
+            .and_then(|(dir, t)| {
+                let r = model_obj::resolve_texture(&mut src, &dir, &t);
+                let path = r.direct?;
+                texture_array(&index.bytes(&path)?)
+            });
+        materials.push(ThumbMaterial {
+            rgb,
+            texture,
+            flip_v: true,
         });
-        materials.push(ThumbMaterial { rgb, texture, flip_v: true });
     }
-    Some(ThumbMesh { positions, normals, uvs, material, materials })
+    Some(ThumbMesh {
+        positions,
+        normals,
+        uvs,
+        material,
+        materials,
+    })
+}
+
+/// `load_glb(path)` (`model_thumbnails`): every triangle-list primitive's
+/// triangles in order, its own normals when it has one per vertex (else
+/// face normals), the materials' colours and textures (V down the image,
+/// as glTF's runs); a primitive with no material draws grey.
+pub fn load_glb_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
+    use crate::model_glb;
+    use fio_format::gltf::{TextureRef, MODE_TRIANGLES};
+    let bytes = index.bytes(rel)?;
+    let mut src = index;
+    let g = model_glb::parse(&mut src, rel, &bytes)?;
+    // `list(loader.materials)`: each name once, where it was first given.
+    let mut names: Vec<&str> = Vec::new();
+    for m in &g.materials {
+        if !names.contains(&m.name.as_str()) {
+            names.push(&m.name);
+        }
+    }
+    let (mut positions, mut normals, mut uvs, mut material) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for prim in g.primitives() {
+        if prim.mode != MODE_TRIANGLES {
+            continue;
+        }
+        let n = prim.positions.len();
+        let tri: Vec<i64> = prim
+            .indices
+            .clone()
+            .unwrap_or_else(|| (0..n as i64).collect());
+        let mat = prim
+            .material
+            .as_deref()
+            .and_then(|m| names.iter().position(|k| *k == m))
+            .unwrap_or(names.len());
+        let own_normals = prim
+            .normals
+            .as_ref()
+            .filter(|a| a.comps >= 3 && a.rows() >= n);
+        let own_uvs = prim.uvs.as_ref().filter(|a| a.comps >= 2 && a.rows() >= n);
+        for t in tri.chunks_exact(3) {
+            let p = [0, 1, 2].map(|k| prim.positions[t[k] as usize].map(|c| c as f64));
+            let nr = match own_normals {
+                Some(a) => [0, 1, 2].map(|k| [0, 1, 2].map(|c| a.f32_at(t[k] as usize, c) as f64)),
+                None => [face_normal(&p); 3],
+            };
+            let uv = match own_uvs {
+                Some(a) => [0, 1, 2].map(|k| [0, 1].map(|c| a.f32_at(t[k] as usize, c) as f64)),
+                None => [[f64::NAN; 2]; 3],
+            };
+            positions.push(p);
+            normals.push(nr);
+            uvs.push(uv);
+            material.push(mat);
+        }
+    }
+    if positions.is_empty() {
+        return None;
+    }
+    let mut materials: Vec<ThumbMaterial> = names
+        .iter()
+        .map(|name| {
+            let m = g.material(name).expect("a named material");
+            // `_glb_texture`: inside the file, a data URI, or a file beside it.
+            let texture = m.texture.as_ref().and_then(|t| {
+                let bytes = match t {
+                    TextureRef::Embedded { view, .. } => g.view_bytes(*view)?.to_vec(),
+                    TextureRef::Uri(uri) if uri.starts_with("data:") => {
+                        model_glb::data_uri_bytes(uri)?
+                    }
+                    TextureRef::Uri(uri) => index.bytes(&model_glb::companion(rel, uri)?)?,
+                };
+                texture_array(&bytes)
+            });
+            ThumbMaterial {
+                rgb: m.color,
+                texture,
+                flip_v: false,
+            }
+        })
+        .collect();
+    materials.push(ThumbMaterial {
+        rgb: [0.8; 3],
+        texture: None,
+        flip_v: false,
+    });
+    Some(ThumbMesh {
+        positions,
+        normals,
+        uvs,
+        material,
+        materials,
+    })
 }
 
 /// `_view_matrix`: turned 45 degrees about Y, tipped 30 down.
@@ -305,8 +476,15 @@ fn apply(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 /// file order, at the greatest depth -- NumPy's `maximum.at` then `>=`.
 pub fn rasterize(mesh: &ThumbMesh, size: usize) -> Option<(Vec<i64>, Vec<[f64; 3]>)> {
     let view = view_matrix();
-    let corners: Vec<[[f64; 3]; 3]> = mesh.positions.iter().map(|t| t.map(|p| apply(&view, p))).collect();
-    let finite: Vec<bool> = corners.iter().map(|t| t.iter().all(|p| p.iter().all(|c| c.is_finite()))).collect();
+    let corners: Vec<[[f64; 3]; 3]> = mesh
+        .positions
+        .iter()
+        .map(|t| t.map(|p| apply(&view, p)))
+        .collect();
+    let finite: Vec<bool> = corners
+        .iter()
+        .map(|t| t.iter().all(|p| p.iter().all(|c| c.is_finite())))
+        .collect();
     if !finite.iter().any(|&f| f) {
         return None;
     }
@@ -321,7 +499,11 @@ pub fn rasterize(mesh: &ThumbMesh, size: usize) -> Option<(Vec<i64>, Vec<[f64; 3
     }
     let extent = (high[0] - low[0]).max(high[1] - low[1]);
     let sizef = size as f64;
-    let scale = if extent > 0.0 { sizef * (1.0 - 2.0 * MARGIN) / extent } else { 1.0 };
+    let scale = if extent > 0.0 {
+        sizef * (1.0 - 2.0 * MARGIN) / extent
+    } else {
+        1.0
+    };
     let centre = [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5];
     let mut zbuf = vec![f64::NEG_INFINITY; size * size];
     let mut owner = vec![-1i64; size * size];
@@ -444,7 +626,13 @@ pub fn render_mesh(mesh: &ThumbMesh, edge: u32) -> Option<Picture> {
             }
             let n = (s * s) as f64;
             let a = acc[3] / n;
-            let rgb = [0, 1, 2].map(|c| if a > 0.0 { (acc[c] / n) / a.max(1e-12) } else { 0.0 });
+            let rgb = [0, 1, 2].map(|c| {
+                if a > 0.0 {
+                    (acc[c] / n) / a.max(1e-12)
+                } else {
+                    0.0
+                }
+            });
             any |= a > 0.0;
             let o = &mut out[(y * edge + x) * 4..];
             for c in 0..3 {
@@ -453,14 +641,19 @@ pub fn render_mesh(mesh: &ThumbMesh, edge: u32) -> Option<Picture> {
             o[3] = (a.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8;
         }
     }
-    any.then_some(Picture { w: edge as u32, h: edge as u32, rgba: out })
+    any.then_some(Picture {
+        w: edge as u32,
+        h: edge as u32,
+        rgba: out,
+    })
 }
 
-/// The model at `rel` drawn shaded, or None (unreadable, nothing to draw,
-/// or a GLB: not drawn yet).
+/// The model at `rel` drawn shaded, or None (unreadable, or nothing to
+/// draw).
 pub fn render_model(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
     match crate::asset_browser::ext_of(rel).as_str() {
         ".obj" => render_mesh(&load_obj_mesh(index, rel)?, edge),
+        ".glb" | ".gltf" => render_mesh(&load_glb_mesh(index, rel)?, edge),
         _ => None,
     }
 }
@@ -479,7 +672,14 @@ fn blend(img: &mut [u8], w: usize, h: usize, x: i64, y: i64, a: f64, c: [u8; 3])
 }
 
 /// An antialiased line (Xiaolin Wu), as QPainter's antialiased 1 px pen.
-fn line(img: &mut [u8], w: usize, h: usize, (mut x0, mut y0): (f64, f64), (mut x1, mut y1): (f64, f64), c: [u8; 3]) {
+fn line(
+    img: &mut [u8],
+    w: usize,
+    h: usize,
+    (mut x0, mut y0): (f64, f64),
+    (mut x1, mut y1): (f64, f64),
+    c: [u8; 3],
+) {
     let steep = (y1 - y0).abs() > (x1 - x0).abs();
     if steep {
         std::mem::swap(&mut x0, &mut y0);
@@ -490,8 +690,18 @@ fn line(img: &mut [u8], w: usize, h: usize, (mut x0, mut y0): (f64, f64), (mut x
         std::mem::swap(&mut y0, &mut y1);
     }
     let dx = x1 - x0;
-    let grad = if dx.abs() < 1e-12 { 1.0 } else { (y1 - y0) / dx };
-    let mut plot = |x: i64, y: i64, a: f64| if steep { blend(img, w, h, y, x, a, c) } else { blend(img, w, h, x, y, a, c) };
+    let grad = if dx.abs() < 1e-12 {
+        1.0
+    } else {
+        (y1 - y0) / dx
+    };
+    let mut plot = |x: i64, y: i64, a: f64| {
+        if steep {
+            blend(img, w, h, y, x, a, c)
+        } else {
+            blend(img, w, h, x, y, a, c)
+        }
+    };
     let (xs, xe) = (x0.round() as i64, x1.round() as i64);
     for x in xs..=xe {
         let y = y0 + grad * (x as f64 - x0) - 0.5;
@@ -505,6 +715,9 @@ fn line(img: &mut [u8], w: usize, h: usize, (mut x0, mut y0): (f64, f64), (mut x
 /// `render_obj_thumbnail`: the OBJ's faces as cyan lines from the
 /// thumbnail's view (its first 10,000 lines), on the dark slate.
 pub fn wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
+    if crate::model_glb::is_gltf(rel) {
+        return glb_wireframe(index, rel, edge);
+    }
     let bytes = index.bytes(rel)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut vertices: Vec<[f64; 3]> = Vec::new();
@@ -515,7 +728,13 @@ pub fn wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
             up_tag = crate::model_obj::up_axis_tag(line.trim_end()).or(up_tag);
         } else if let Some(rest) = line.strip_prefix("v ") {
             let p: Vec<&str> = rest.split_whitespace().collect();
-            let v = (|| Some([p.first()?.parse().ok()?, p.get(1)?.parse().ok()?, p.get(2)?.parse().ok()?]))()?;
+            let v = (|| {
+                Some([
+                    p.first()?.parse().ok()?,
+                    p.get(1)?.parse().ok()?,
+                    p.get(2)?.parse().ok()?,
+                ])
+            })()?;
             vertices.push(v);
         } else if let Some(rest) = line.strip_prefix("f ") {
             let mut f = Vec::new();
@@ -551,7 +770,11 @@ pub fn wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
     let pts: Vec<(f64, f64)> = vertices
         .iter()
         .map(|v| {
-            let (x, y, z) = ((v[0] - centre[0]) / scale, (v[1] - centre[1]) / scale, (v[2] - centre[2]) / scale);
+            let (x, y, z) = (
+                (v[0] - centre[0]) / scale,
+                (v[1] - centre[1]) / scale,
+                (v[2] - centre[2]) / scale,
+            );
             let rx = x * cy - z * sy;
             let rz = x * sy + z * cy;
             let ry = y * cx - rz * sx;
@@ -570,14 +793,106 @@ pub fn wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
             line(&mut img, w, h, a, b, [0, 200, 255]);
         }
     }
-    Some(Picture { w: edge, h: edge, rgba: img })
+    Some(Picture {
+        w: edge,
+        h: edge,
+        rgba: img,
+    })
+}
+
+/// `MAX_THUMBNAIL_TRIANGLES`: a bigger model draws an evenly spaced sample.
+pub const MAX_THUMBNAIL_TRIANGLES: usize = 20_000;
+
+/// `render_glb_thumbnail` (`_thumbnail_lines`): every triangle's three
+/// edges, in order, as cyan lines from the thumbnail's view on the dark
+/// slate; edges at a vertex out of range or not finite are left out.
+pub fn glb_wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
+    let bytes = index.bytes(rel)?;
+    let mut src = index;
+    let g = crate::model_glb::parse(&mut src, rel, &bytes)?;
+    let vertices: Vec<[f64; 3]> = g
+        .vertex_array()
+        .into_iter()
+        .map(|v| v.map(|c| c as f64))
+        .collect();
+    if vertices.is_empty() {
+        return None;
+    }
+    let (w, h) = (edge as usize, edge as usize);
+    let mut img: Vec<u8> = [50u8, 50, 60, 255].repeat(w * h);
+    let finite = |v: &[f64; 3]| v.iter().all(|c| c.is_finite());
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for v in vertices.iter().filter(|v| finite(v)) {
+        for i in 0..3 {
+            lo[i] = lo[i].min(v[i]);
+            hi[i] = hi[i].max(v[i]);
+        }
+    }
+    let mut triangles = g.triangle_array();
+    if lo[0].is_finite() && !triangles.is_empty() {
+        let centre = [0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0);
+        let mut scale = (0..3).map(|i| (hi[i] - lo[i]) / 2.0).fold(0.0, f64::max);
+        if scale == 0.0 {
+            scale = 1.0;
+        }
+        let (cy, sy) = (45f64.to_radians().cos(), 45f64.to_radians().sin());
+        let (cx, sx) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+        let (wf, hf) = (edge as f64, edge as f64);
+        let pts: Vec<(f64, f64)> = vertices
+            .iter()
+            .map(|v| {
+                let (x, y, z) = (
+                    (v[0] - centre[0]) / scale,
+                    (v[1] - centre[1]) / scale,
+                    (v[2] - centre[2]) / scale,
+                );
+                let rx = x * cy - z * sy;
+                let rz = x * sy + z * cy;
+                let ry = y * cx - rz * sx;
+                (wf / 2.0 + rx * (wf * 0.4), hf / 2.0 - ry * (hf * 0.4))
+            })
+            .collect();
+        if triangles.len() > MAX_THUMBNAIL_TRIANGLES {
+            let step = triangles.len().div_ceil(MAX_THUMBNAIL_TRIANGLES);
+            triangles = triangles.into_iter().step_by(step).collect();
+        }
+        let usable = |i: i64| {
+            i >= 0
+                && (i as usize) < pts.len()
+                && pts[i as usize].0.is_finite()
+                && pts[i as usize].1.is_finite()
+        };
+        for t in &triangles {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                if usable(a) && usable(b) {
+                    line(
+                        &mut img,
+                        w,
+                        h,
+                        pts[a as usize],
+                        pts[b as usize],
+                        [0, 200, 255],
+                    );
+                }
+            }
+        }
+    }
+    Some(Picture {
+        w: edge,
+        h: edge,
+        rgba: img,
+    })
 }
 
 // -- the disk cache -------------------------------------------------------------
 
 /// Where rendered thumbnails are kept (`model_thumbnails.cache_dir`).
 pub fn cache_dir() -> PathBuf {
-    crate::settings::cache_folders().into_iter().next().unwrap_or_else(|| crate::settings::user_data_dir().join("cache/thumbnails"))
+    crate::settings::cache_folders()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| crate::settings::user_data_dir().join("cache/thumbnails"))
 }
 
 fn fnv(seed: u64, bytes: &[u8]) -> u64 {
@@ -592,7 +907,14 @@ fn fnv(seed: u64, bytes: &[u8]) -> u64 {
 /// The disk-cache file of a model's thumbnail at `stamp` (`cache_path`;
 /// the native editor's own names, beside Python's).
 pub fn cache_path(dir: &Path, root: &Path, rel: &str, stamp: &Stamp, edge: u32) -> PathBuf {
-    let key = format!("fio-rs\0{}\0{}\0{}\0{}\0{}", root.display(), rel, stamp.key(), edge, RENDER_VERSION);
+    let key = format!(
+        "fio-rs\0{}\0{}\0{}\0{}\0{}",
+        root.display(),
+        rel,
+        stamp.key(),
+        edge,
+        RENDER_VERSION
+    );
     let a = fnv(0xcbf29ce484222325, key.as_bytes());
     let b = fnv(0x84222325cbf29ce4, key.as_bytes());
     dir.join(format!("rs-{a:016x}{b:016x}.png"))
@@ -629,7 +951,11 @@ pub fn read_cached(path: &Path, edge: u32) -> Option<Option<Picture>> {
 /// Keep `pic` at `path` (a 1x1 transparent marker for None), through a
 /// temporary file so a reader never sees half a PNG.
 pub fn write_cached(path: &Path, pic: Option<&Picture>) {
-    let blank = Picture { w: 1, h: 1, rgba: vec![0; 4] };
+    let blank = Picture {
+        w: 1,
+        h: 1,
+        rgba: vec![0; 4],
+    };
     let pic = pic.unwrap_or(&blank);
     let Some(dir) = path.parent() else { return };
     if std::fs::create_dir_all(dir).is_err() {
@@ -640,7 +966,9 @@ pub fn write_cached(path: &Path, pic: Option<&Picture>) {
         let mut enc = png::Encoder::new(&mut data, pic.w, pic.h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
-        let Ok(mut w) = enc.write_header() else { return };
+        let Ok(mut w) = enc.write_header() else {
+            return;
+        };
         if w.write_image_data(&pic.rgba).is_err() {
             return;
         }
@@ -653,7 +981,12 @@ pub fn write_cached(path: &Path, pic: Option<&Picture>) {
 
 /// `model_thumbnails.thumbnail`: from the disk cache while the model is
 /// unchanged, else rendered and written there.
-pub fn model_thumbnail(index: &AssetIndex, rel: &str, stamp: &Stamp, dir: &Path) -> Option<Picture> {
+pub fn model_thumbnail(
+    index: &AssetIndex,
+    rel: &str,
+    stamp: &Stamp,
+    dir: &Path,
+) -> Option<Picture> {
     let path = cache_path(dir, index.root(), rel, stamp, THUMBNAIL_EDGE);
     if let Some(found) = read_cached(&path, THUMBNAIL_EDGE) {
         return found;
@@ -693,10 +1026,29 @@ mod tests {
     #[test]
     fn disk_cache_round_trips() {
         let dir = std::env::temp_dir().join(format!("fio-thumbs-test-{}", std::process::id()));
-        let stamp = Stamp::File { mtime_ns: 1, size: 2 };
+        let stamp = Stamp::File {
+            mtime_ns: 1,
+            size: 2,
+        };
         let p = cache_path(&dir, Path::new("/p"), "assets/models/a.obj", &stamp, 90);
-        assert_ne!(p, cache_path(&dir, Path::new("/p"), "assets/models/a.obj", &Stamp::File { mtime_ns: 1, size: 3 }, 90));
-        let pic = Picture { w: 90, h: 90, rgba: (0..90 * 90 * 4).map(|i| i as u8).collect() };
+        assert_ne!(
+            p,
+            cache_path(
+                &dir,
+                Path::new("/p"),
+                "assets/models/a.obj",
+                &Stamp::File {
+                    mtime_ns: 1,
+                    size: 3
+                },
+                90
+            )
+        );
+        let pic = Picture {
+            w: 90,
+            h: 90,
+            rgba: (0..90 * 90 * 4).map(|i| i as u8).collect(),
+        };
         write_cached(&p, Some(&pic));
         assert_eq!(read_cached(&p, 90), Some(Some(pic)));
         write_cached(&p, None);

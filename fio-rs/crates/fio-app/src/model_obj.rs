@@ -43,6 +43,23 @@ pub struct TexRef {
     pub direct: Option<String>,
     /// The name as the material gives it.
     pub name: String,
+    /// An image carried in the model file itself (a GLB's embedded or
+    /// data-URI image): decoded from these bytes, not looked up.
+    pub embedded: Option<Embedded>,
+}
+
+/// An image's bytes from inside a model, with the key the texture cache
+/// files them under (`<model path>#<where>`, unique per model and image).
+#[derive(Clone, PartialEq)]
+pub struct Embedded {
+    pub key: String,
+    pub bytes: std::sync::Arc<[u8]>,
+}
+
+impl std::fmt::Debug for Embedded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Embedded({}, {} bytes)", self.key, self.bytes.len())
+    }
 }
 
 /// One draw group (`ModelDrawGroup` / `HDModelDrawGroup`).
@@ -134,7 +151,11 @@ pub fn project_path(path: &str) -> Option<String> {
 /// `_load_model_file`'s file for an authored `model_path`: a bare name
 /// under `assets/models`, else the project path as written; `root` makes an
 /// absolute path inside the project relative.
-pub fn model_file(src: &mut dyn AssetSource, root: &std::path::Path, filename: &str) -> Option<String> {
+pub fn model_file(
+    src: &mut dyn AssetSource,
+    root: &std::path::Path,
+    filename: &str,
+) -> Option<String> {
     let mut name = filename.trim().replace('\\', "/");
     if std::path::Path::new(&name).is_absolute() {
         let rel = std::path::Path::new(&name).strip_prefix(root).ok()?;
@@ -155,7 +176,11 @@ fn dirname(path: &str) -> &str {
 // -- tags ---------------------------------------------------------------------
 
 fn tag_text(comment: &str) -> String {
-    comment.trim_start_matches('#').trim().to_lowercase().replace(' ', "")
+    comment
+        .trim_start_matches('#')
+        .trim()
+        .to_lowercase()
+        .replace(' ', "")
 }
 
 /// `up_axis_tag(comment)`.
@@ -168,7 +193,10 @@ pub fn up_axis_tag(comment: &str) -> Option<char> {
 fn scale_tag(comment: &str) -> Option<f64> {
     let text = tag_text(comment);
     let rest = text.strip_prefix("fio:scale=")?.as_bytes();
-    let digits = |from: usize| rest.get(from..).map_or(0, |r| r.iter().take_while(|b| b.is_ascii_digit()).count());
+    let digits = |from: usize| {
+        rest.get(from..)
+            .map_or(0, |r| r.iter().take_while(|b| b.is_ascii_digit()).count())
+    };
     let int = digits(0);
     let mut end = int;
     if rest.get(int) == Some(&b'.') && digits(int + 1) > 0 {
@@ -231,7 +259,9 @@ fn resolve_index(value: &str, length: usize) -> i64 {
     if value.is_empty() {
         return -1;
     }
-    let Ok(index) = value.parse::<i64>() else { return -1 };
+    let Ok(index) = value.parse::<i64>() else {
+        return -1;
+    };
     let index = match index {
         i if i > 0 => i - 1,
         i if i < 0 => length as i64 + i,
@@ -283,7 +313,8 @@ fn parse_texture_map(parts: &[&str]) -> Option<String> {
             return Some(name.trim().trim_matches('"').replace('\\', "/"));
         }
         let args = match token.to_lowercase().as_str() {
-            "-blendu" | "-blendv" | "-boost" | "-texres" | "-clamp" | "-bm" | "-imfchan" | "-type" => 1,
+            "-blendu" | "-blendv" | "-boost" | "-texres" | "-clamp" | "-bm" | "-imfchan"
+            | "-type" => 1,
             "-mm" => 2,
             "-o" | "-s" | "-t" => 3,
             _ => 0,
@@ -303,7 +334,9 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
             continue;
         }
         let parts: Vec<&str> = line.split_whitespace().collect();
-        let Some(&keyword) = parts.first() else { continue };
+        let Some(&keyword) = parts.first() else {
+            continue;
+        };
         if keyword == "newmtl" && parts.len() > 1 {
             let name = parts[1..].join(" ");
             let fresh = MtlMaterial::default();
@@ -322,7 +355,11 @@ pub fn parse_mtl(text: &str, mtl_dir: &str, materials: &mut Vec<(String, MtlMate
         let Some(cur) = current else { continue };
         let mtl = &mut materials[cur].1;
         let three = || -> Option<[f64; 3]> {
-            Some([py_float(parts[1])?, py_float(parts[2])?, py_float(parts[3])?])
+            Some([
+                py_float(parts[1])?,
+                py_float(parts[2])?,
+                py_float(parts[3])?,
+            ])
         };
         match keyword {
             "Kd" if parts.len() >= 4 => {
@@ -374,7 +411,11 @@ pub fn resolve_texture(src: &mut dyn AssetSource, mtl_dir: &str, name: &str) -> 
     candidates.push(join_confined(&["assets", "models", &name]));
     candidates.push(project_path(&name));
     let direct = candidates.into_iter().flatten().find(|p| src.exists(p));
-    TexRef { direct, name }
+    TexRef {
+        direct,
+        name,
+        embedded: None,
+    }
 }
 
 // -- OBJ ------------------------------------------------------------------------
@@ -399,7 +440,10 @@ pub struct ObjData {
 
 /// `OBJLoader.load_text`. None where Python's returns False (over a cap).
 pub fn parse_obj(text: &str) -> Option<ObjData> {
-    let mut d = ObjData { starts: vec![0], ..Default::default() };
+    let mut d = ObjData {
+        starts: vec![0],
+        ..Default::default()
+    };
     let mut records = 0usize;
     let mut triangles = 0usize;
     let mut current: Option<String> = None;
@@ -418,7 +462,9 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
             continue;
         }
         let parts: Vec<&str> = line.split_whitespace().collect();
-        let Some(&keyword) = parts.first() else { continue };
+        let Some(&keyword) = parts.first() else {
+            continue;
+        };
         if matches!(keyword, "v" | "vt" | "vn") {
             records += 1;
             if records > MAX_OBJ_VERTEX_RECORDS {
@@ -427,7 +473,13 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
         }
         match keyword {
             "v" if parts.len() >= 4 => {
-                let v = (|| Some([py_float(parts[1])?, py_float(parts[2])?, py_float(parts[3])?]))();
+                let v = (|| {
+                    Some([
+                        py_float(parts[1])?,
+                        py_float(parts[2])?,
+                        py_float(parts[3])?,
+                    ])
+                })();
                 d.vertices.push(v.unwrap_or([0.0; 3]));
             }
             "vt" if parts.len() >= 3 => {
@@ -435,7 +487,13 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
                 d.texcoords.push(t.unwrap_or([0.0; 2]));
             }
             "vn" if parts.len() >= 4 => {
-                let n = (|| Some([py_float(parts[1])?, py_float(parts[2])?, py_float(parts[3])?]))();
+                let n = (|| {
+                    Some([
+                        py_float(parts[1])?,
+                        py_float(parts[2])?,
+                        py_float(parts[3])?,
+                    ])
+                })();
                 d.normals.push(n.unwrap_or([0.0; 3]));
             }
             "f" if parts.len() >= 4 => {
@@ -449,7 +507,11 @@ pub fn parse_obj(text: &str) -> Option<ObjData> {
                     let v = it.next().unwrap_or("");
                     let t = it.next().unwrap_or("");
                     let n = it.next().unwrap_or("");
-                    d.corners.push([resolve_index(v, nv), resolve_index(t, nt), resolve_index(n, nn)]);
+                    d.corners.push([
+                        resolve_index(v, nv),
+                        resolve_index(t, nt),
+                        resolve_index(n, nn),
+                    ]);
                 }
                 d.starts.push(d.corners.len());
                 let id = *material_id.get_or_insert_with(|| {
@@ -570,7 +632,11 @@ pub fn build_mesh(
     }
     let corner = |c: usize, group: u32| -> ModelVertex {
         let [vi, ti, ni] = d.corners[c];
-        let mut v = ModelVertex { normal: [0.0, 1.0, 0.0], group, ..Default::default() };
+        let mut v = ModelVertex {
+            normal: [0.0, 1.0, 0.0],
+            group,
+            ..Default::default()
+        };
         if vi >= 0 && (vi as usize) < positions.len() {
             v.pos = positions[vi as usize];
         }
@@ -594,8 +660,12 @@ pub fn build_mesh(
         let name = name.as_deref().unwrap_or("default");
         let m = material_of(materials, name).unwrap_or(&default);
         let colour = m.colour.map(|c| c as f32);
-        let surface = (m.roughness.is_some() || m.metallic.is_some())
-            .then(|| [m.roughness.unwrap_or(0.8) as f32, m.metallic.unwrap_or(0.0) as f32]);
+        let surface = (m.roughness.is_some() || m.metallic.is_some()).then(|| {
+            [
+                m.roughness.unwrap_or(0.8) as f32,
+                m.metallic.unwrap_or(0.0) as f32,
+            ]
+        });
         groups.push((
             DrawGroup {
                 start: 0,
@@ -628,7 +698,11 @@ pub fn build_mesh(
         }
         out.push(g);
     }
-    Mesh { vertices, groups: out, opaque_end }
+    Mesh {
+        vertices,
+        groups: out,
+        opaque_end,
+    }
 }
 
 /// `_faces.triangles()`: every face fanned into `(0, k, k + 1)`, in file
@@ -641,7 +715,14 @@ impl ObjData {
         for (k, &m) in self.face_material.iter().enumerate() {
             let (first, end) = (self.starts[k], self.starts[k + 1]);
             for j in 1..(end - first).saturating_sub(1) {
-                out.push(([self.corners[first], self.corners[first + j], self.corners[first + j + 1]], m));
+                out.push((
+                    [
+                        self.corners[first],
+                        self.corners[first + j],
+                        self.corners[first + j + 1],
+                    ],
+                    m,
+                ));
             }
         }
         out
@@ -655,7 +736,10 @@ mod tests {
     struct Files(Vec<(&'static str, &'static str)>);
     impl AssetSource for Files {
         fn bytes(&mut self, rel: &str) -> Option<Vec<u8>> {
-            self.0.iter().find(|(p, _)| *p == rel).map(|(_, t)| t.as_bytes().to_vec())
+            self.0
+                .iter()
+                .find(|(p, _)| *p == rel)
+                .map(|(_, t)| t.as_bytes().to_vec())
         }
         fn exists(&mut self, rel: &str) -> bool {
             self.0.iter().any(|(p, _)| *p == rel)
@@ -666,7 +750,8 @@ mod tests {
     fn faces_fan_by_material_first_use_and_clear_groups_go_last() {
         let obj = "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 1\n\
                    usemtl glass\nf 1/1 2/2 3/1\nusemtl ink\nf 1 2 3 4\nusemtl glass\nf 1 3 4\n";
-        let mtl = "newmtl glass\nKd 0.1 0.2 0.3\nd 0.5\nnewmtl ink\nKd 1 0 0\nmap_Kd ink.png\nPr 0.25\n";
+        let mtl =
+            "newmtl glass\nKd 0.1 0.2 0.3\nd 0.5\nnewmtl ink\nKd 1 0 0\nmap_Kd ink.png\nPr 0.25\n";
         let mut files = Files(vec![
             ("assets/models/x.obj", obj),
             ("assets/models/m.mtl", mtl),
@@ -680,12 +765,25 @@ mod tests {
         assert_eq!(mesh.opaque_end, 6);
         assert_eq!(mesh.groups[0].colour, [1.0, 0.0, 0.0]);
         assert_eq!(mesh.groups[0].surface, Some([0.25, 0.0]));
-        assert_eq!(mesh.groups[0].texture.as_ref().unwrap().direct.as_deref(), Some("assets/models/ink.png"));
+        assert_eq!(
+            mesh.groups[0].texture.as_ref().unwrap().direct.as_deref(),
+            Some("assets/models/ink.png")
+        );
         assert_eq!(mesh.groups[1].alpha, 0.5);
         assert!(mesh.groups[1].texture.is_none());
         // The quad fanned into (1 2 3) (1 3 4); groups by vertex.
         let p: Vec<[f32; 3]> = mesh.vertices[..6].iter().map(|v| v.pos).collect();
-        assert_eq!(p, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]);
+        assert_eq!(
+            p,
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0]
+            ]
+        );
         assert!(mesh.vertices[..6].iter().all(|v| v.group == 0));
         assert!(mesh.vertices[6..].iter().all(|v| v.group == 1));
         // A corner with no normal gets (0, 1, 0); with a texcoord, its own.
@@ -712,15 +810,27 @@ mod tests {
 
     #[test]
     fn paths_stay_in_the_project() {
-        assert_eq!(join_confined(&["assets/models/1970s", "../x.png"]).unwrap(), "assets/models/x.png");
+        assert_eq!(
+            join_confined(&["assets/models/1970s", "../x.png"]).unwrap(),
+            "assets/models/x.png"
+        );
         assert!(join_confined(&["assets", "../../etc/passwd"]).is_none());
         assert!(project_path("/etc/passwd").is_none());
         assert!(project_path("maps/x.obj").is_none());
-        assert_eq!(parse_texture_map(&["-s", "1", "1", "1", "a", "b.png"]).unwrap(), "a b.png");
+        assert_eq!(
+            parse_texture_map(&["-s", "1", "1", "1", "a", "b.png"]).unwrap(),
+            "a b.png"
+        );
         let mut files = Files(vec![("assets/models/ball.obj", "")]);
         let root = std::path::Path::new("/proj");
-        assert_eq!(model_file(&mut files, root, "ball.obj").unwrap(), "assets/models/ball.obj");
-        assert_eq!(model_file(&mut files, root, "assets/models/ball.obj").unwrap(), "assets/models/ball.obj");
+        assert_eq!(
+            model_file(&mut files, root, "ball.obj").unwrap(),
+            "assets/models/ball.obj"
+        );
+        assert_eq!(
+            model_file(&mut files, root, "assets/models/ball.obj").unwrap(),
+            "assets/models/ball.obj"
+        );
         assert!(model_file(&mut files, root, "nope.obj").is_none());
     }
 }

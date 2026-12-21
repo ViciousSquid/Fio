@@ -8,7 +8,8 @@
 //! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
 //!   and laid out on a loader thread (its files read in turn, parsed on the
 //!   background pool), once per path for the session, as
-//!   `ResourcesMixin.load_model` caches them; the GPU copy is made once
+//!   `ResourcesMixin.load_model` caches them (OBJ by `model_obj`, glTF by
+//!   `model_glb`); the GPU copy is made once
 //!   (`passes/models.rs`), and the CPU vertices dropped with it.
 //! * **Materials**: per model recipe (`(model_path, manual_texture,
 //!   colour, tint)`), its draw groups' values as `_model_plan` resolves
@@ -31,6 +32,7 @@ use std::sync::mpsc;
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
 
+use crate::model_glb;
 use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
 
 /// One model instance as the shader reads it: the model matrix (its
@@ -108,7 +110,10 @@ pub enum Model {
     Loading,
     /// Loaded: its groups, vertex count and (until the GPU has them) its
     /// vertices.
-    Ready { mesh: Mesh, count: u32 },
+    Ready {
+        mesh: Mesh,
+        count: u32,
+    },
     /// Missing or unreadable: never drawn (Python retries a failed path
     /// after a while; a session here does not).
     Failed,
@@ -158,7 +163,10 @@ impl ModelCache {
             self.tx = Some(tx);
             self.rx = Some(rx);
         }
-        let sent = self.tx.as_ref().is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
+        let sent = self
+            .tx
+            .as_ref()
+            .is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
         if sent {
             self.loading += 1;
         } else {
@@ -237,7 +245,9 @@ impl ModelCache {
     /// dropped).
     pub fn take_vertices(&mut self, id: u32) -> Option<Vec<ModelVertex>> {
         match self.models.get_mut(id as usize)? {
-            Model::Ready { mesh, .. } if !mesh.vertices.is_empty() => Some(std::mem::take(&mut mesh.vertices)),
+            Model::Ready { mesh, .. } if !mesh.vertices.is_empty() => {
+                Some(std::mem::take(&mut mesh.vertices))
+            }
             _ => None,
         }
     }
@@ -250,74 +260,122 @@ impl Drop for ModelCache {
     }
 }
 
+/// A model read on the loader thread, before its mesh is laid out.
+enum Staged {
+    /// An OBJ: its file, parsed text, materials and their textures.
+    Obj(
+        model_obj::ObjData,
+        Vec<(String, model_obj::MtlMaterial)>,
+        Vec<Option<TexRef>>,
+    ),
+    /// A glTF: parsed (its buffers read), its materials' textures resolved.
+    Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
+}
+
 /// The loader thread: takes the paths asked for in batches; reads each
 /// model's files in turn (the archives are indexed once, here), parses and
-/// lays out the batch on the background pool.
-fn loader(root: std::path::PathBuf, jobs: mpsc::Receiver<(u32, String)>, done: mpsc::Sender<(u32, Option<Mesh>)>) {
+/// lays out the batch on the background pool. A glTF is parsed as it is
+/// read (the buffers and images it names are read beside it); an OBJ's
+/// text is parsed on the pool, then its material library read.
+fn loader(
+    root: std::path::PathBuf,
+    jobs: mpsc::Receiver<(u32, String)>,
+    done: mpsc::Sender<(u32, Option<Mesh>)>,
+) {
+    enum Read {
+        Obj(String, String),
+        Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
+    }
     let mut assets = fio_sim::assets::Assets::new(&root);
     while let Ok(first) = jobs.recv() {
         let mut batch = vec![first];
         batch.extend(jobs.try_iter());
-        // The OBJ files' text, read in turn.
-        let read: Vec<(u32, Option<(String, String)>)> = batch
+        // The files, read in turn.
+        let read: Vec<(u32, Option<Read>)> = batch
             .into_iter()
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
-                let text = file.and_then(|f| {
+                let read = file.and_then(|f| {
                     let bytes = assets.bytes(&f)?;
+                    if model_glb::is_gltf(&f) {
+                        let g = model_glb::parse(&mut assets, &f, &bytes)?;
+                        let tex = model_glb::textures(&mut assets, &f, &g);
+                        return Some(Read::Gltf(g, tex));
+                    }
                     (bytes.len() <= model_obj::MAX_OBJ_FILE_BYTES).then_some(())?;
-                    Some((f, String::from_utf8(bytes).ok()?))
+                    Some(Read::Obj(f, String::from_utf8(bytes).ok()?))
                 });
-                (id, text)
+                (id, read)
             })
             .collect();
-        // Parsed on every core.
+        // The OBJ text parsed on every core.
         let parsed = fio_par::background(|| {
-            fio_par::map_owned(read, 1, |(id, text)| {
-                let parsed = text.and_then(|(file, text)| {
-                    if file.to_lowercase().ends_with(".glb") {
-                        return None; // GLB models: not ported yet.
-                    }
-                    Some((file, model_obj::parse_obj(&text)?))
+            fio_par::map_owned(read, 1, |(id, read)| {
+                let parsed = read.and_then(|r| match r {
+                    Read::Obj(file, text) => Some(Ok((file, model_obj::parse_obj(&text)?))),
+                    Read::Gltf(g, tex) => Some(Err((g, tex))),
                 });
                 (id, parsed)
             })
         });
-        // Their material libraries and textures, read in turn; then laid out.
-        let staged: Vec<_> = parsed
+        // The OBJ material libraries and textures, read in turn.
+        let staged: Vec<(u32, Option<Staged>)> = parsed
             .into_iter()
             .map(|(id, parsed)| {
-                let staged = parsed.map(|(file, d)| {
-                    let mut materials = Vec::new();
-                    if let Some(lib) = &d.mtllib {
-                        let dir = file.rfind('/').map_or("", |i| &file[..i]);
-                        if let Some(mtl) = model_obj::join_confined(&[dir, lib]) {
-                            if let Some(text) = assets.bytes(&mtl).and_then(|b| String::from_utf8(b).ok()) {
-                                let mtl_dir = mtl.rfind('/').map_or("", |i| &mtl[..i]).to_string();
-                                model_obj::parse_mtl(&text, &mtl_dir, &mut materials);
+                let staged = parsed.map(|p| match p {
+                    Err((g, tex)) => Staged::Gltf(g, tex),
+                    Ok((file, d)) => {
+                        let mut materials = Vec::new();
+                        if let Some(lib) = &d.mtllib {
+                            let dir = file.rfind('/').map_or("", |i| &file[..i]);
+                            if let Some(mtl) = model_obj::join_confined(&[dir, lib]) {
+                                if let Some(text) =
+                                    assets.bytes(&mtl).and_then(|b| String::from_utf8(b).ok())
+                                {
+                                    let mtl_dir =
+                                        mtl.rfind('/').map_or("", |i| &mtl[..i]).to_string();
+                                    model_obj::parse_mtl(&text, &mtl_dir, &mut materials);
+                                }
                             }
                         }
+                        let refs: Vec<Option<TexRef>> = materials
+                            .iter()
+                            .map(|(_, m)| {
+                                m.texture
+                                    .as_deref()
+                                    .map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t))
+                            })
+                            .collect();
+                        Staged::Obj(d, materials, refs)
                     }
-                    let refs: Vec<Option<TexRef>> = materials
-                        .iter()
-                        .map(|(_, m)| m.texture.as_deref().map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t)))
-                        .collect();
-                    (d, materials, refs)
                 });
                 (id, staged)
             })
             .collect();
+        // Laid out on every core.
         let meshes = fio_par::background(|| {
             fio_par::map_owned(staged, 1, |(id, staged)| {
-                let mesh = staged.and_then(|(d, materials, refs)| {
-                    let mesh = model_obj::build_mesh(&d, &materials, |dir, name| {
-                        materials
-                            .iter()
-                            .zip(&refs)
-                            .find_map(|((_, m), r)| (m.mtl_dir == dir && m.texture.as_deref() == Some(name)).then(|| r.clone()))
-                            .flatten()
-                            .unwrap_or(TexRef { direct: None, name: name.to_string() })
-                    });
+                let mesh = staged.and_then(|staged| {
+                    let mesh = match staged {
+                        Staged::Gltf(g, tex) => model_glb::build_mesh(&g, &tex),
+                        Staged::Obj(d, materials, refs) => {
+                            model_obj::build_mesh(&d, &materials, |dir, name| {
+                                materials
+                                    .iter()
+                                    .zip(&refs)
+                                    .find_map(|((_, m), r)| {
+                                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name))
+                                            .then(|| r.clone())
+                                    })
+                                    .flatten()
+                                    .unwrap_or(TexRef {
+                                        direct: None,
+                                        name: name.to_string(),
+                                        embedded: None,
+                                    })
+                            })
+                        }
+                    };
                     (!mesh.vertices.is_empty()).then_some(mesh)
                 });
                 (id, mesh)
@@ -332,8 +390,15 @@ fn loader(root: std::path::PathBuf, jobs: mpsc::Receiver<(u32, String)>, done: m
 }
 
 /// [`AssetSource`] for loads made on this thread (tests, tools).
-pub fn load_now(assets: &mut fio_sim::assets::Assets, root: &std::path::Path, path: &str) -> Option<Mesh> {
+pub fn load_now(
+    assets: &mut fio_sim::assets::Assets,
+    root: &std::path::Path,
+    path: &str,
+) -> Option<Mesh> {
     let file = model_obj::model_file(assets, root, path)?;
+    if model_glb::is_gltf(&file) {
+        return model_glb::load_glb(assets, &file);
+    }
     model_obj::load_obj(assets as &mut dyn AssetSource, &file)
 }
 
@@ -501,7 +566,9 @@ impl Models {
                         }
                         self.rows_read += 1;
                         let class = self.classify(table, row, play);
-                        if class != self.row_class[row] || table.model_recipe_id(row) != self.row_recipe[row] {
+                        if class != self.row_class[row]
+                            || table.model_recipe_id(row) != self.row_recipe[row]
+                        {
                             full = true;
                             break;
                         }
@@ -549,7 +616,9 @@ impl Models {
             return NONE;
         }
         let bits = table.class_bits(row);
-        if render_kind(bits, table.hidden(row), !play) & KIND_MODEL == 0 || table.model_recipe_id(row) < 0 {
+        if render_kind(bits, table.hidden(row), !play) & KIND_MODEL == 0
+            || table.model_recipe_id(row) < 0
+        {
             return NONE;
         }
         if table.render_alpha(row) < 1.0 {
@@ -569,22 +638,39 @@ impl Models {
     /// The materials of every recipe whose model has loaded and that has
     /// none yet (`_model_plan`'s draws): a manual texture draws the whole
     /// model in it; otherwise each group in its own material.
-    fn resolve_recipes(&mut self, table: &EntityTable, mut textures: Option<&mut crate::textures::Textures>) {
+    fn resolve_recipes(
+        &mut self,
+        table: &EntityTable,
+        mut textures: Option<&mut crate::textures::Textures>,
+    ) {
         let recipes = table.model_recipes();
         let grown_from = self.materials.len();
         // The groups' image files, decoded together in the background.
         if let Some(t) = textures.as_deref_mut() {
             let mut paths = Vec::new();
+            let mut embedded = Vec::new();
             for (r, draw) in self.recipe_draw.iter().enumerate() {
                 if draw.is_some() || recipes[r].texture.is_some() {
                     continue;
                 }
-                if let Model::Ready { mesh, .. } = &self.cache.models[self.recipe_model[r] as usize] {
-                    paths.extend(mesh.groups.iter().filter_map(|g| g.texture.as_ref()?.direct.clone()));
+                if let Model::Ready { mesh, .. } = &self.cache.models[self.recipe_model[r] as usize]
+                {
+                    paths.extend(
+                        mesh.groups
+                            .iter()
+                            .filter_map(|g| g.texture.as_ref()?.direct.clone()),
+                    );
+                    embedded.extend(
+                        mesh.groups
+                            .iter()
+                            .filter_map(|g| g.texture.as_ref()?.embedded.as_ref())
+                            .map(|e| (e.key.clone(), e.bytes.to_vec())),
+                    );
                 }
             }
-            if !paths.is_empty() {
+            if !paths.is_empty() || !embedded.is_empty() {
                 t.preload_paths(paths.iter().map(String::as_str));
+                t.preload_bytes(embedded);
                 if self.blocking {
                     t.wait();
                 }
@@ -595,16 +681,25 @@ impl Models {
                 continue;
             }
             let model = self.recipe_model[r];
-            let Model::Ready { mesh, count } = &self.cache.models[model as usize] else { continue };
+            let Model::Ready { mesh, count } = &self.cache.models[model as usize] else {
+                continue;
+            };
             let recipe = &recipes[r];
             let tint = recipe.tint.map(|t| t.map(|b| f64::from_bits(b) as f32));
             let base = self.materials.len() as u32;
             let white = [1.0f32; 3];
             if let Some(manual) = &recipe.texture {
                 // `_manual_model_texture_id`: `load_texture(name, 'textures')`.
-                let tex = textures.as_deref_mut().map_or(crate::textures::MISSING, |t| t.resolve(manual).0);
+                let tex = textures
+                    .as_deref_mut()
+                    .map_or(crate::textures::MISSING, |t| t.resolve(manual).0);
                 self.materials.push(GpuMaterial {
-                    colour: [tint.unwrap_or(white)[0], tint.unwrap_or(white)[1], tint.unwrap_or(white)[2], 1.0],
+                    colour: [
+                        tint.unwrap_or(white)[0],
+                        tint.unwrap_or(white)[1],
+                        tint.unwrap_or(white)[2],
+                        1.0,
+                    ],
                     emissive: [0.0; 4],
                     hd_emissive: [0.0; 4],
                     surface: [0.0; 4],
@@ -612,12 +707,32 @@ impl Models {
                     textured: 1,
                     _pad: [0; 2],
                 });
-                self.recipe_draw[r] = Some(RecipeDraw { model, mat: [base, 0], opaque: 0..*count, clear: *count..*count });
+                self.recipe_draw[r] = Some(RecipeDraw {
+                    model,
+                    mat: [base, 0],
+                    opaque: 0..*count,
+                    clear: *count..*count,
+                });
                 continue;
             }
             for g in &mesh.groups {
                 let (colour, tex, textured) = match &g.texture {
-                    Some(TexRef { direct, name }) => {
+                    Some(TexRef {
+                        embedded: Some(e), ..
+                    }) => {
+                        // An image inside the model, preloaded above (white
+                        // when it does not decode).
+                        let tex = textures
+                            .as_deref()
+                            .and_then(|t| t.lookup_path(&e.key))
+                            .unwrap_or(crate::textures::MISSING);
+                        (tint.unwrap_or(white), tex, 1)
+                    }
+                    Some(TexRef {
+                        direct,
+                        name,
+                        embedded: None,
+                    }) => {
                         let tex = match textures.as_deref_mut() {
                             None => crate::textures::MISSING,
                             Some(t) => direct
@@ -703,7 +818,12 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
-                        self.instances.push(instance(table, row, draw.mat, picked_slot == Some(row as u32)));
+                        self.instances.push(instance(
+                            table,
+                            row,
+                            draw.mat,
+                            picked_slot == Some(row as u32),
+                        ));
                     }
                     self.runs.push(Run {
                         class: class as u8,
@@ -741,7 +861,11 @@ fn instance(table: &EntityTable, row: usize, mat: [u32; 2], selected: bool) -> M
             [n[2][0], n[2][1], n[2][2], 0.0],
         ],
         mat,
-        pick: if selected { [1.0, 0.55, 0.1, 0.65] } else { [0.0; 4] },
+        pick: if selected {
+            [1.0, 0.55, 0.1, 0.65]
+        } else {
+            [0.0; 4]
+        },
     }
 }
 
@@ -750,7 +874,13 @@ fn instance(table: &EntityTable, row: usize, mat: [u32; 2], selected: bool) -> M
 pub fn normal_matrix(c: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
     // Columns a, b, c: inverse = adjugate / det; its transpose's columns
     // are the cross products of the other two columns.
-    let cross = |u: [f32; 3], v: [f32; 3]| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let cross = |u: [f32; 3], v: [f32; 3]| {
+        [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]
+    };
     let r0 = cross(c[1], c[2]);
     let r1 = cross(c[2], c[0]);
     let r2 = cross(c[0], c[1]);
@@ -783,7 +913,10 @@ mod tests {
     }
 
     fn world(things: &str) -> fio_world::World {
-        let doc = fio_json::parse(&format!(r#"{{"version":5,"brushes":[],"things":[{things}]}}"#)).unwrap();
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":[],"things":[{things}]}}"#
+        ))
+        .unwrap();
         fio_world::World::from_level(&doc).unwrap()
     }
 
@@ -805,7 +938,11 @@ mod tests {
         let far = [0.0, 500.0, 0.0];
         assert!(m.update(&t, false, far, None));
         assert_eq!(m.instances.len(), 3, "the two drums and the start's sign");
-        let drums = m.runs.iter().find(|r| r.class == OPAQUE).expect("an opaque run");
+        let drums = m
+            .runs
+            .iter()
+            .find(|r| r.class == OPAQUE)
+            .expect("an opaque run");
         assert_eq!(drums.instances, 0..2);
         let plan = m.plan_version;
         // Idle: nothing read, nothing to upload.

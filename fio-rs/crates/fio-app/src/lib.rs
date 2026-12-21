@@ -28,6 +28,7 @@ pub mod hierarchy_menu;
 pub mod lightgrid;
 pub mod mapview;
 pub mod model_collision;
+pub mod model_glb;
 pub mod model_obj;
 pub mod models;
 pub mod pause_menu;

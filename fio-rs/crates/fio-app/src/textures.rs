@@ -112,7 +112,8 @@ struct Pending {
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -137,10 +138,18 @@ impl Textures {
             named: Vec::new(),
         };
         let side = BUCKETS[0];
-        let white = Decoded { bucket: 0, mips: mip_chain(vec![255; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
+        let white = Decoded {
+            bucket: 0,
+            mips: mip_chain(vec![255; (side * side * 4) as usize], side),
+            size: crate::mapview::UNLOADED_SIZE,
+        };
         let id = t.add_decoded(white);
         debug_assert_eq!(id, MISSING);
-        let clear = Decoded { bucket: 0, mips: mip_chain(vec![0; (side * side * 4) as usize], side), size: crate::mapview::UNLOADED_SIZE };
+        let clear = Decoded {
+            bucket: 0,
+            mips: mip_chain(vec![0; (side * side * 4) as usize], side),
+            size: crate::mapview::UNLOADED_SIZE,
+        };
         let id = t.add_decoded(clear);
         debug_assert_eq!(id, CLEAR);
         t
@@ -153,7 +162,10 @@ impl Textures {
             Some(&id) => id,
             None => {
                 let path = asset_path(name);
-                let decoded = path.as_ref().and_then(|p| self.assets.bytes(p)).and_then(|b| decode(&b));
+                let decoded = path
+                    .as_ref()
+                    .and_then(|p| self.assets.bytes(p))
+                    .and_then(|b| decode(&b));
                 let id = match decoded {
                     Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d),
                     _ => MISSING,
@@ -243,6 +255,42 @@ impl Textures {
             .iter()
             .map(|p| p.as_deref().and_then(|p| self.assets.bytes_deferred(p)))
             .collect();
+        self.start_raw(raw, placeholder)
+    }
+
+    /// [`Textures::preload_paths`] for images already in memory (a GLB's
+    /// embedded ones), each under its own `key` (looked up as a path).
+    pub fn preload_bytes(&mut self, items: Vec<(String, Vec<u8>)>) {
+        let mut todo: Vec<(String, Vec<u8>)> = Vec::new();
+        for (key, bytes) in items {
+            if !self.by_path.contains_key(&key) && !todo.iter().any(|(k, _)| *k == key) {
+                todo.push((key, bytes));
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        let (keys, raw): (Vec<String>, Vec<_>) = todo
+            .into_iter()
+            .map(|(k, b)| (k, Some(fio_sim::assets::Deferred::Ready(b))))
+            .unzip();
+        let ids = self.start_raw(raw, CLEAR);
+        for (key, id) in keys.into_iter().zip(ids) {
+            self.by_path.insert(key, id);
+        }
+    }
+
+    /// The texture preloaded under `key` ([`Textures::preload_bytes`]).
+    pub fn lookup_path(&self, key: &str) -> Option<u32> {
+        self.by_path.get(key).copied().flatten()
+    }
+
+    /// [`Textures::start`] on bytes already read (not yet inflated).
+    fn start_raw(
+        &mut self,
+        raw: Vec<Option<fio_sim::assets::Deferred>>,
+        placeholder: u32,
+    ) -> Vec<Option<u32>> {
         // Inflate and read each header on every core: (bytes, pixel size).
         let headed = fio_par::map_owned(raw, 2, |r| {
             let bytes = r?.finish()?;
@@ -285,7 +333,11 @@ impl Textures {
                 });
             })
             .expect("spawn the texture loader");
-        self.pending.push(Pending { rx: std::sync::Mutex::new(rx), left, cancel });
+        self.pending.push(Pending {
+            rx: std::sync::Mutex::new(rx),
+            left,
+            cancel,
+        });
         ids
     }
 
@@ -353,7 +405,9 @@ impl Textures {
     fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
         // A header that read but pixels that did not decode: white (and
         // its layer unused), as a texture that does not load.
-        let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else { return };
+        let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else {
+            return;
+        };
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
     }
@@ -363,9 +417,17 @@ impl Textures {
     fn allocate(&mut self, bucket: usize, size: (u32, u32), placeholder: u32) -> (usize, u32) {
         let index = self.counts[bucket];
         self.counts[bucket] += 1;
-        self.layers.push(Layer { bucket, index, mips: Vec::new() });
+        self.layers.push(Layer {
+            bucket,
+            index,
+            mips: Vec::new(),
+        });
         let id = self.map.len() as u32;
-        let shown = self.map.get(placeholder as usize).copied().unwrap_or(texture_id(0, 0));
+        let shown = self
+            .map
+            .get(placeholder as usize)
+            .copied()
+            .unwrap_or(texture_id(0, 0));
         self.map.push(shown);
         self.sizes.push(size);
         self.map_version += 1;
@@ -417,7 +479,11 @@ fn decode(bytes: &[u8]) -> Option<Decoded> {
     } else {
         image::imageops::resize(&img, side, side, image::imageops::FilterType::Triangle)
     };
-    Some(Decoded { bucket, mips: mip_chain(img.into_raw(), side), size })
+    Some(Decoded {
+        bucket,
+        mips: mip_chain(img.into_raw(), side),
+        size,
+    })
 }
 
 /// `assets/textures/<name>` for a face's texture name (leading `/`, `./`,
@@ -426,7 +492,10 @@ pub fn asset_path(name: &str) -> Option<String> {
     let mut n = name.replace('\\', "/");
     loop {
         let lower = n.to_lowercase();
-        let Some(p) = ["/", "./", "assets/", "textures/"].iter().find(|p| lower.starts_with(**p)) else {
+        let Some(p) = ["/", "./", "assets/", "textures/"]
+            .iter()
+            .find(|p| lower.starts_with(**p))
+        else {
             break;
         };
         n = n[p.len()..].to_string();
@@ -449,7 +518,10 @@ pub fn mip_chain(level0: Vec<u8>, side: u32) -> Vec<Vec<u8>> {
             for (x, px) in row.chunks_exact_mut(4).enumerate() {
                 let i = 2 * x * 4;
                 for c in 0..4 {
-                    let s = a[i + c] as u32 + a[i + 4 + c] as u32 + b[i + c] as u32 + b[i + 4 + c] as u32;
+                    let s = a[i + c] as u32
+                        + a[i + 4 + c] as u32
+                        + b[i + c] as u32
+                        + b[i + 4 + c] as u32;
                     px[c] = ((s + 2) / 4) as u8;
                 }
             }
@@ -466,9 +538,18 @@ mod tests {
 
     #[test]
     fn asset_paths() {
-        assert_eq!(asset_path("Dev/256.jpg").unwrap(), "assets/textures/Dev/256.jpg");
-        assert_eq!(asset_path("/assets/textures/tools/nodraw.jpg").unwrap(), "assets/textures/tools/nodraw.jpg");
-        assert_eq!(asset_path("textures\\default.png").unwrap(), "assets/textures/default.png");
+        assert_eq!(
+            asset_path("Dev/256.jpg").unwrap(),
+            "assets/textures/Dev/256.jpg"
+        );
+        assert_eq!(
+            asset_path("/assets/textures/tools/nodraw.jpg").unwrap(),
+            "assets/textures/tools/nodraw.jpg"
+        );
+        assert_eq!(
+            asset_path("textures\\default.png").unwrap(),
+            "assets/textures/default.png"
+        );
         assert!(asset_path("").is_none());
     }
 
@@ -479,7 +560,12 @@ mod tests {
         assert_eq!(mips_of(512), 10);
         assert_eq!(m.last().unwrap(), &vec![255; 4]);
         // A 2 x 2 checker averages to grey.
-        let m = mip_chain(vec![0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0], 2);
+        let m = mip_chain(
+            vec![
+                0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0,
+            ],
+            2,
+        );
         assert_eq!(m[1], vec![128, 128, 128, 128]);
     }
 
@@ -497,7 +583,13 @@ mod tests {
     #[test]
     fn preload_matches_lazy_loading() {
         let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
-        let names = ["Dev/256.jpg", "tools/nodraw.jpg", "default.png", "no/such.png", "Dev/256.jpg"];
+        let names = [
+            "Dev/256.jpg",
+            "tools/nodraw.jpg",
+            "default.png",
+            "no/such.png",
+            "Dev/256.jpg",
+        ];
         let mut a = Textures::new(&root);
         a.preload(names);
         // Ids and sizes are known at once; the pixels come later.
@@ -511,7 +603,10 @@ mod tests {
             assert_eq!(sa, sb, "{n}");
             assert_eq!(ia == MISSING, ib == MISSING, "{n}");
         }
-        assert_eq!(a.resolve("no/such.png"), (MISSING, crate::mapview::UNLOADED_SIZE));
+        assert_eq!(
+            a.resolve("no/such.png"),
+            (MISSING, crate::mapview::UNLOADED_SIZE)
+        );
         assert_eq!(a.resolve("Dev/256.jpg").1, (256, 256));
         assert_eq!(a.layers.len(), b.layers.len());
     }
@@ -533,7 +628,10 @@ mod tests {
         assert_eq!(t.map[id as usize], texture_id(0, 0), "white until uploaded");
         let v = t.map_version;
         t.uploaded(layer, rid);
-        assert_eq!(t.map[id as usize], texture_id(t.layers[layer].bucket, t.layers[layer].index));
+        assert_eq!(
+            t.map[id as usize],
+            texture_id(t.layers[layer].bucket, t.layers[layer].index)
+        );
         assert!(t.map_version > v);
     }
 }

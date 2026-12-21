@@ -5,6 +5,7 @@
 //! | [`level`] | map document model; `EditorState.load_from_data` / `get_level_data` (document steps), `brush_placement.drop_play_state`, `prop_entity` mass migration |
 //! | [`validation`] | `engine/level_validation.py` (messages identical) |
 //! | [`fiopak`] | `engine/fiopak.py` |
+//! | [`gltf`] | `engine/glb_loader.py` (`GLBLoader`, `flat_normals`) |
 //! | [`package`] | `editor/package_exporter.py` (layout + document discovery) |
 //! | [`savegame`] | `engine/savegame.py` (format: read / validate / migrate / write) |
 //! | [`fileio`] | `engine/fileio.py`, the map writer's strict JSON |
@@ -17,6 +18,7 @@ pub mod audio_paths;
 pub mod crc32;
 pub mod fileio;
 pub mod fiopak;
+pub mod gltf;
 pub mod ids;
 pub mod level;
 pub mod npy;
