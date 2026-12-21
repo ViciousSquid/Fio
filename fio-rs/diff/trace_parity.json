@@ -460,7 +460,7 @@
   "digest": "same"
  },
  "maps/Terrain_Test_medium.json": {
-  "player_pos": 1,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -480,10 +480,10 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 1
+  "digest": "same"
  },
  "maps/Terrain_Test_medium2.json": {
-  "player_pos": 7,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -503,7 +503,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 7
+  "digest": "same"
  },
  "maps/Terrain_Test_small.json": {
   "player_pos": "same",
@@ -529,7 +529,7 @@
   "digest": "same"
  },
  "maps/Terrain_Test_small2.json": {
-  "player_pos": 509,
+  "player_pos": "same",
   "player_angle": "same",
   "player_health": "same",
   "thing_pos": "same",
@@ -549,7 +549,7 @@
   "sprite_fixed_yaw": "same",
   "model_recipe_id": "same",
   "visible": "same",
-  "digest": 509
+  "digest": "same"
  },
  "maps/Topdown_example.json": {
   "player_pos": "same",

@@ -584,8 +584,10 @@ fn terrain_batch(session: &PlaySession, doc: &Value, t: &mut Tally) -> usize {
         let terrain = if name == "session" {
             session.terrain.as_deref().expect("the session's terrain")
         } else {
-            built = fio_sim::terrain::Terrain::from_dict(get(v, "record").as_object().unwrap())
-                .expect("a terrain from the record");
+            built = fio_sim::terrain::TerrainSet::single(
+                fio_sim::terrain::Terrain::from_dict(get(v, "record").as_object().unwrap())
+                    .expect("a terrain from the record"),
+            );
             &built
         };
         let (x, z) = (floats(get(v, "x")), floats(get(v, "z")));

@@ -959,6 +959,7 @@ dependencies = [
  "fio-physics",
  "fio-prof",
  "fio-world",
+ "miniz_oxide 0.8.9",
 ]
 
 [[package]]

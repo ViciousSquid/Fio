@@ -27,18 +27,33 @@
 //! it was checked on (11.9 million, every mantissa of one binade among
 //! them). The scalar query (the player's) stays `float64`.
 //!
+//! # Terraces, heightmaps, tiles, several terrains
+//!
+//! * Terracing (`appearance.terrace_mode`: `smooth`, `sharp`, `blocks`;
+//!   `style`): `_get_height_scalar` / `_get_heights_batch` reshape the raw
+//!   surface (`terrace_heights`); `blocks` reads it at the block's centre.
+//! * A heightmap overlay (`heightmap_blob`, `heightmap`): the `.npy` keeps
+//!   its type, and a `float32` one turns the scalar query's arithmetic
+//!   `float32` from the sample on, as NumPy's scalars do.
+//! * Sculpt saved as tiles (`sculpt_tiles`, `sculpt`), over the legacy
+//!   triples.
+//! * Several terrains (`additional_terrains`, `set`): the first terrain
+//!   that has a point answers; terrains that touch are welded into one
+//!   surface (`weld`); Big World's fill makes the others holes in the
+//!   first.
+//!
 //! # Not ported
 //!
 //! * The built surface (`TerrainTable.height_at`): where a renderer has
-//!   built a chunk Python answers from that chunk's float32 height grid,
-//!   interpolated over its triangles at the chunk's level of detail. A
-//!   head-less session (the trace oracle) never builds a chunk, so every
-//!   query there is the height function, which is what this is.
-//! * A heightmap overlay (`heightmap_blob`), terracing
-//!   (`appearance.terrace_mode` other than `none`), sculpt saved as tiles
-//!   (`sculpt_tiles`), several terrains welded (`engine/terrain_set.py`:
-//!   `additional_terrains`, holes). [`Terrain::from_level`] returns `None`
-//!   for a terrain that uses any of them, rather than a wrong height.
+//!   built a chunk, Python's collision reads that chunk's `float32` grid,
+//!   interpolated over its triangles at the chunk's level of detail; which
+//!   chunks are built when depends on the camera and on a per-frame time
+//!   budget. A head-less session (the trace oracle) never builds one, and
+//!   this port has no terrain renderer: every query is the height
+//!   function, as head-less Python's is.
+//! * A heightmap NumPy reads and this port does not (big-endian, `float16`,
+//!   Fortran order): [`TerrainSet::from_level`] returns `None` for such a
+//!   map rather than a wrong height.
 //! * Rendering, grass, paint, streaming of chunks, editing.
 
 use fio_math::det;
@@ -47,7 +62,19 @@ use std::collections::HashMap;
 pub use self::svml::svml_powf;
 
 use fio_json::{Map, Value};
-use fio_world::World;
+use std::sync::Arc;
+
+mod heightmap;
+mod sculpt;
+mod set;
+mod style;
+mod weld;
+
+pub use self::heightmap::Heightmap;
+use self::heightmap::Sample;
+pub use self::set::{touching_side, TerrainSet};
+pub use self::style::{terrace, Shape, TerraceMode};
+use self::weld::Weld;
 
 /// `Terrain.DEFAULT_CHUNK_SIZE`.
 pub const DEFAULT_CHUNK_SIZE: f64 = 256.0;
@@ -629,6 +656,9 @@ fn chunk_index(v: Option<&Value>, default: i64) -> i64 {
 /// `engine.terrain.Terrain`, as far as collision asks it.
 #[derive(Clone, Debug)]
 pub struct Terrain {
+    /// `id` (`""` until [`TerrainSet::build`] gives one to a record
+    /// without).
+    pub id: String,
     pub enabled: bool,
     pub solid: bool,
     pub seed: u32,
@@ -642,57 +672,33 @@ pub struct Terrain {
     pub height_rect: Option<[f64; 4]>,
     pub height_gain: f64,
     pub height_bias: f64,
+    /// How wide (chunks) it blends into welded neighbours.
+    pub blend_width: f64,
     pub min_chunk_x: i64,
     pub max_chunk_x: i64,
     pub min_chunk_z: i64,
     pub max_chunk_z: i64,
+    /// The appearance's Shape options (terracing).
+    pub shape: Shape,
     pub sculpt_grid_resolution: f64,
-    sculpt_offsets: HashMap<(i64, i64), f64>,
+    sculpt_offsets: Arc<HashMap<(i64, i64), f64>>,
     /// Whether `_dense_sculpt` packs the offsets into a `float32` grid
     /// (their bounding box at most `MAX_DENSE_SCULPT_CELLS`): the batch
     /// query then reads them rounded to `float32`.
     sculpt_dense: bool,
     /// `[min_x, min_y, min_z, max_x, max_y, max_z]` cutters.
     csg_subtractions: Vec<[f64; 6]>,
+    heightmap: Option<Arc<Heightmap>>,
+    /// `_holes`: world rectangles `(x0, x1, z0, z1)` another terrain holds.
+    pub(crate) holes: Vec<[f64; 4]>,
+    /// `_weld_members`, when it touches others.
+    pub(crate) weld: Option<Arc<Weld>>,
     features: Features,
 }
 
 impl Terrain {
-    /// The terrain of `world` (`terrain_data`), or `None`: the map has
-    /// none, or it uses something this port does not reproduce (see the
-    /// module docs) and no height is better than a wrong one.
-    pub fn from_level(world: &World) -> Option<Terrain> {
-        if world
-            .level_value("additional_terrains")
-            .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
-        {
-            return None;
-        }
-        let data = world.level_value("terrain_data")?.as_object()?;
-        Terrain::from_dict(data)
-    }
-
     /// `Terrain.from_dict(data)`.
     pub fn from_dict(data: &Map) -> Option<Terrain> {
-        if data.contains_key("heightmap_blob") {
-            return None;
-        }
-        if data
-            .get("sculpt_tiles")
-            .and_then(Value::as_array)
-            .is_some_and(|a| !a.is_empty())
-        {
-            return None;
-        }
-        let terrace = data
-            .get("appearance")
-            .and_then(Value::as_object)
-            .and_then(|a| a.get("terrace_mode"))
-            .and_then(Value::as_str)
-            .unwrap_or("none");
-        if terrace == "steps" || terrace == "blocks" || (terrace != "none" && terrace != "") {
-            return None;
-        }
         let seed = finite_number(data.get("seed"), 42.0, 0.0, MAX_SEED);
         let seed = if seed == seed.trunc() {
             seed as u32
@@ -770,6 +776,19 @@ impl Terrain {
                 sculpt_offsets.insert(key, val);
             }
         }
+        // Tiles, over the legacy triples (`update`): every finite cell.
+        for entry in data
+            .get("sculpt_tiles")
+            .and_then(Value::as_array)
+            .map(|a| a.as_slice())
+            .unwrap_or(&[])
+        {
+            for (gx, gz, val) in sculpt::decode_tile(entry).unwrap_or_default() {
+                if val.is_finite() {
+                    sculpt_offsets.insert((gx, gz), val);
+                }
+            }
+        }
         let mut csg_subtractions = Vec::new();
         for cut in data
             .get("csg_subtractions")
@@ -790,8 +809,24 @@ impl Terrain {
                 csg_subtractions.push([lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
             }
         }
+        let heightmap = match data.get("heightmap_blob") {
+            None => None,
+            Some(blob) => {
+                let strength = finite_number(data.get("heightmap_strength"), 100.0, -1e7, 1e7);
+                let replace =
+                    matches!(data.get("heightmap_blend"), Some(Value::Str(b)) if b == "replace");
+                Heightmap::decode(blob, strength, replace)
+                    .ok()?
+                    .map(Arc::new)
+            }
+        };
+        let id = match data.get("id") {
+            Some(Value::Str(s)) if (1..=64).contains(&s.chars().count()) => s.clone(),
+            _ => String::new(),
+        };
         let sculpt_dense = dense_sculpt(&sculpt_offsets);
         Some(Terrain {
+            id,
             enabled: flag(data.get("enabled"), true),
             solid: flag(data.get("solid"), true),
             seed,
@@ -804,19 +839,24 @@ impl Terrain {
             height_rect,
             height_gain: finite_number(data.get("height_gain"), 1.0, 1e-3, 1e3),
             height_bias: finite_number(data.get("height_bias"), 0.0, -1e7, 1e7),
+            blend_width: finite_number(data.get("blend_width"), 2.0, 0.25, 8.0),
             min_chunk_x: bounds[0],
             max_chunk_x: bounds[1],
             min_chunk_z: bounds[2],
             max_chunk_z: bounds[3],
+            shape: Shape::from_appearance(data.get("appearance")),
             sculpt_grid_resolution: finite_number(
                 data.get("sculpt_grid_resolution"),
                 4.0,
                 0.05,
                 4096.0,
             ),
-            sculpt_offsets,
+            sculpt_offsets: Arc::new(sculpt_offsets),
             sculpt_dense,
             csg_subtractions,
+            heightmap,
+            holes: Vec::new(),
+            weld: None,
             features: Features::new(seed),
         })
     }
@@ -853,8 +893,58 @@ impl Terrain {
         top + fz * (bot - top)
     }
 
-    /// `_get_raw_height_scalar(world_x, world_z)` (which, untraced, is
-    /// `_get_height_scalar`).
+    /// `get_terrain_bounds()` as `(x0, x1, z0, z1)`.
+    pub fn rect(&self) -> [f64; 4] {
+        let cs = self.chunk_size;
+        [
+            self.min_chunk_x as f64 * cs + self.offset_x,
+            (self.max_chunk_x + 1) as f64 * cs + self.offset_x,
+            self.min_chunk_z as f64 * cs + self.offset_z,
+            (self.max_chunk_z + 1) as f64 * cs + self.offset_z,
+        ]
+    }
+
+    /// `_in_holes(x, z)`: inside a hole (its edge is this terrain's).
+    pub(crate) fn in_holes(&self, x: f64, z: f64) -> bool {
+        self.holes
+            .iter()
+            .any(|h| x > h[0] && x < h[1] && z > h[2] && z < h[3])
+    }
+
+    /// Whether it has any sculpt.
+    pub fn has_sculpt(&self) -> bool {
+        !self.sculpt_offsets.is_empty()
+    }
+
+    /// `_heightmap_bounds()`: the rectangle a heightmap is stretched over.
+    fn heightmap_rect(&self) -> [f64; 4] {
+        self.height_rect.unwrap_or_else(|| self.rect())
+    }
+
+    /// `_terrace_step_world()`.
+    fn terrace_step(&self) -> f64 {
+        self.shape.step * self.mesh_scale
+    }
+
+    /// `_block_centre(x, z)` / `block_cell_centres`.
+    fn block_centre(&self, x: f64, z: f64) -> (f64, f64) {
+        style::block_centre(
+            x,
+            z,
+            self.shape.block_size * self.mesh_scale,
+            self.offset_x,
+            self.offset_z,
+        )
+    }
+
+    /// `terrace_heights(h, ...)` with this terrain's step, ramp and mode.
+    fn terrace(&self, h: f64) -> f64 {
+        style::terrace(h, self.terrace_step(), self.shape.ramp, self.shape.mode)
+    }
+
+    /// `_get_raw_height_scalar(world_x, world_z)`: the surface before any
+    /// terracing (the scalar query's arithmetic, `float64` unless a
+    /// `float32` heightmap's sample makes it `float32`).
     pub fn height_scalar(&self, world_x: f64, world_z: f64) -> f64 {
         let (surface_x, surface_z) = match self.height_rect {
             None => (world_x, world_z),
@@ -888,12 +978,42 @@ impl Terrain {
         height = (height + 1.0) * 0.5;
         height = py_max(0.0, py_min(1.0, height));
         let mut base = b.base_height + height * b.height_scale + self.offset_y;
-        // `_sample_heightmap_scalar`: no heightmap, 0.0.
-        base += 0.0;
-        base += self.sample_sculpt(world_x, world_z);
-        base *= self.mesh_scale;
-        if self.height_gain != 1.0 || self.height_bias != 0.0 {
-            base = self.height_bias + base * self.height_gain;
+        // `_sample_heightmap_scalar`: a Python `0.0` without one (or off
+        // it), else a NumPy scalar of the heightmap's type.
+        let sample = match &self.heightmap {
+            None => Sample::F64(0.0),
+            Some(hm) => hm.sample_scalar(
+                surface_x,
+                surface_z,
+                base,
+                self.heightmap_rect(),
+                b.base_height,
+                self.offset_y,
+            ),
+        };
+        let gained = self.height_gain != 1.0 || self.height_bias != 0.0;
+        match sample {
+            Sample::F64(v) => {
+                base += v;
+                base += self.sample_sculpt(world_x, world_z);
+                base *= self.mesh_scale;
+                if gained {
+                    base = self.height_bias + base * self.height_gain;
+                }
+            }
+            Sample::F32(v) => {
+                // `base` is a NumPy float32 from here on.
+                let mut b32 = base as f32 + v;
+                b32 = b32 + self.sample_sculpt(world_x, world_z) as f32;
+                b32 = b32 * self.mesh_scale as f32;
+                if gained {
+                    b32 = self.height_bias as f32 + b32 * self.height_gain as f32;
+                }
+                base = b32 as f64;
+            }
+        }
+        if let Some(weld) = &self.weld {
+            base = weld.merge(world_x as f32, world_z as f32, base as f32) as f64;
         }
         // `_apply_csg_subtractions_scalar`.
         for c in &self.csg_subtractions {
@@ -908,6 +1028,19 @@ impl Terrain {
             }
         }
         base
+    }
+
+    /// `_get_height_scalar(world_x, world_z)`: the surface including any
+    /// terracing (what collision sees where no chunk is built).
+    pub fn height_function(&self, world_x: f64, world_z: f64) -> f64 {
+        match self.shape.mode {
+            TerraceMode::None => self.height_scalar(world_x, world_z),
+            TerraceMode::Blocks => {
+                let (x, z) = self.block_centre(world_x, world_z);
+                self.terrace(self.height_scalar(x, z))
+            }
+            _ => self.terrace(self.height_scalar(world_x, world_z)),
+        }
     }
 
     /// `_sample_sculpt_batch` for one `float32` point.
@@ -947,10 +1080,10 @@ impl Terrain {
         (top + fz * (bot - top)) as f32
     }
 
-    /// `_get_heights_batch(world_x, world_z)` (terracing `none`) for one
-    /// point already cast to `float32`: `_surface_heights_batch` (no
-    /// heightmap, no weld) then `_apply_csg_subtractions_batch`.
-    pub fn height_f32(&self, world_x: f32, world_z: f32) -> f32 {
+    /// `_surface_heights_batch(x, z, sculpt)` for one `float32` point: the
+    /// terrain's own surface (generator, heightmap, sculpt unless asked
+    /// not to, scale) -- no weld, no cutters.
+    pub fn surface_f32(&self, world_x: f32, world_z: f32, sculpt: bool) -> f32 {
         let (surface_x, surface_z) = match self.height_rect {
             None => (world_x, world_z),
             Some(r) => (
@@ -990,14 +1123,43 @@ impl Terrain {
         height = np_clip_f32(height, 0.0, 1.0);
         let mut result =
             b.base_height as f32 + height * b.height_scale as f32 + self.offset_y as f32;
-        // `_sample_heightmap_batch`: no heightmap, float32 zeros (which
-        // still make a -0.0 +0.0).
-        result = result + 0.0;
-        result = result + self.sample_sculpt_f32(world_x, world_z);
+        // `_sample_heightmap_batch`: float32 zeros without one (which still
+        // make a -0.0 +0.0).
+        let hm = match &self.heightmap {
+            None => 0.0,
+            Some(hm) => hm.sample_f32(
+                surface_x,
+                surface_z,
+                result,
+                self.heightmap_rect(),
+                b.base_height,
+                self.offset_y,
+            ),
+        };
+        result = result + hm;
+        if sculpt {
+            result = result + self.sample_sculpt_f32(world_x, world_z);
+        }
         result = result * ms;
         if self.height_gain != 1.0 || self.height_bias != 0.0 {
             result = self.height_bias as f32 + result * self.height_gain as f32;
         }
+        result
+    }
+
+    /// `_sculpt_heights_batch(x, z)` for one point: the sculpt's part of
+    /// the surface, in world units.
+    pub(crate) fn sculpt_part_f32(&self, world_x: f32, world_z: f32) -> f64 {
+        let out = self.sample_sculpt_f32(world_x, world_z) as f64 * self.mesh_scale;
+        if self.height_gain != 1.0 {
+            out * self.height_gain
+        } else {
+            out
+        }
+    }
+
+    /// `_apply_csg_subtractions_batch` for one point.
+    fn cut_f32(&self, world_x: f32, world_z: f32, mut result: f32) -> f32 {
         for c in &self.csg_subtractions {
             let c = c.map(|v| v as f32);
             if world_x >= c[0]
@@ -1018,48 +1180,109 @@ impl Terrain {
         result
     }
 
-    /// One point of `get_heights_at_safe(world_x, world_z)` (the batch
-    /// query): NaN outside the terrain or with it off; inside, no chunk
-    /// being built here, [`height_f32`](Self::height_f32) of the point cast
-    /// to `float32`, as `float64`.
-    pub fn height_in_batch(&self, world_x: f64, world_z: f64) -> f64 {
+    /// `_get_raw_heights_batch(x, z)` for one point already cast to
+    /// `float32`: the surface, merged with the terrains it is welded to,
+    /// cut by its cutters.
+    pub fn height_f32(&self, world_x: f32, world_z: f32) -> f32 {
+        let mut result = self.surface_f32(world_x, world_z, true);
+        if let Some(weld) = &self.weld {
+            result = weld.merge(world_x, world_z, result);
+        }
+        self.cut_f32(world_x, world_z, result)
+    }
+
+    /// `_get_heights_batch(x, z)` for one `float32` point: the raw heights
+    /// terraced (`blocks`: read at the block's centre).
+    pub fn heights_f32(&self, world_x: f32, world_z: f32) -> f32 {
+        match self.shape.mode {
+            TerraceMode::None => self.height_f32(world_x, world_z),
+            TerraceMode::Blocks => {
+                let (cx, cz) = self.block_centre(world_x as f64, world_z as f64);
+                self.terrace(self.height_f32(cx as f32, cz as f32) as f64) as f32
+            }
+            _ => self.terrace(self.height_f32(world_x, world_z) as f64) as f32,
+        }
+    }
+
+    /// Whether `(x, z)` is on this terrain: on, inside its bounds (edges
+    /// included), not in a hole.
+    fn holds(&self, x: f64, z: f64) -> bool {
         if !self.enabled {
+            return false;
+        }
+        let r = self.rect();
+        let outside = x < r[0] || x > r[1] || z < r[2] || z > r[3];
+        !outside && !self.in_holes(x, z)
+    }
+
+    /// One point of `get_heights_at_safe(world_x, world_z)` (the batch
+    /// query): NaN off the terrain; on it, no chunk being built here,
+    /// [`heights_f32`](Self::heights_f32) of the point (a block's centre for
+    /// `blocks`) cast to `float32`, as `float64`.
+    pub fn height_in_batch(&self, world_x: f64, world_z: f64) -> f64 {
+        if !self.holds(world_x, world_z) {
             return f64::NAN;
         }
-        let cs = self.chunk_size;
-        let min_world_x = self.min_chunk_x as f64 * cs + self.offset_x;
-        let max_world_x = (self.max_chunk_x + 1) as f64 * cs + self.offset_x;
-        let min_world_z = self.min_chunk_z as f64 * cs + self.offset_z;
-        let max_world_z = (self.max_chunk_z + 1) as f64 * cs + self.offset_z;
-        let outside = world_x < min_world_x
-            || world_x > max_world_x
-            || world_z < min_world_z
-            || world_z > max_world_z;
-        if outside {
-            return f64::NAN;
-        }
-        self.height_f32(world_x as f32, world_z as f32) as f64
+        let (x, z) = match self.shape.mode {
+            TerraceMode::Blocks => self.block_centre(world_x, world_z),
+            _ => (world_x, world_z),
+        };
+        self.heights_f32(x as f32, z as f32) as f64
     }
 
     /// `get_height_at_safe(world_x, world_z)`.
     pub fn height_at_safe(&self, world_x: f64, world_z: f64) -> Option<f64> {
-        if !self.enabled {
+        if !self.holds(world_x, world_z) {
             return None;
         }
-        let cs = self.chunk_size;
-        let min_world_x = self.min_chunk_x as f64 * cs + self.offset_x;
-        let max_world_x = (self.max_chunk_x + 1) as f64 * cs + self.offset_x;
-        let min_world_z = self.min_chunk_z as f64 * cs + self.offset_z;
-        let max_world_z = (self.max_chunk_z + 1) as f64 * cs + self.offset_z;
-        if world_x < min_world_x
-            || world_x > max_world_x
-            || world_z < min_world_z
-            || world_z > max_world_z
-        {
-            return None;
-        }
-        Some(self.height_scalar(world_x, world_z))
+        // `get_height_at`: a block reads its centre (no chunk built: the
+        // height function, which takes the centre again).
+        let (x, z) = match self.shape.mode {
+            TerraceMode::Blocks => self.block_centre(world_x, world_z),
+            _ => (world_x, world_z),
+        };
+        Some(self.height_function(x, z))
     }
+
+    /// The low end of `_layer_height_range()` of this terrain on its own
+    /// (`own_height_range`): the least raw height (no weld) on a 48 x 48
+    /// `linspace` grid over its bounds; NaN if any is.
+    pub fn layer_low(&self) -> f64 {
+        let r = self.rect();
+        let (xs, zs) = (linspace48(r[0], r[1]), linspace48(r[2], r[3]));
+        let mut low = f32::INFINITY;
+        for &x in &xs {
+            for &z in &zs {
+                let (x, z) = (x as f32, z as f32);
+                let h = self.cut_f32(x, z, self.surface_f32(x, z, true));
+                if h.is_nan() {
+                    return f64::NAN;
+                }
+                if h < low {
+                    low = h;
+                }
+            }
+        }
+        low as f64
+    }
+}
+
+/// `np.linspace(start, stop, 48)`.
+fn linspace48(start: f64, stop: f64) -> [f64; 48] {
+    let div = 47.0;
+    let delta = stop - start;
+    let step = delta / div;
+    let mut out = [0.0; 48];
+    for (i, v) in out.iter_mut().enumerate() {
+        let y = i as f64;
+        *v = if step == 0.0 {
+            y / div * delta
+        } else {
+            y * step
+        } + start;
+    }
+    out[47] = stop;
+    out
 }
 
 impl fio_physics::Terrain for Terrain {
@@ -1339,24 +1562,67 @@ mod tests {
     }
 
     #[test]
-    fn a_terrain_this_port_cannot_answer_for_is_not_loaded() {
-        for (key, value) in [
-            ("heightmap_blob", Value::Str("x".into())),
-            (
-                "sculpt_tiles",
-                Value::Array(vec![Value::Object(Map::new())]),
-            ),
-            (
-                "appearance",
-                Value::Object(obj(&[("terrace_mode", "blocks".into())])),
-            ),
-        ] {
-            assert!(Terrain::from_dict(&obj(&[(key, value)])).is_none(), "{key}");
-        }
-        let plain = obj(&[(
+    fn terraces_heightmaps_and_tiles_load() {
+        // A blob that is not one: the heightmap is dropped, the terrain kept
+        // (`_decode_heightmap_blob`).
+        let t = Terrain::from_dict(&obj(&[("heightmap_blob", Value::Str("x".into()))])).unwrap();
+        assert!(t.heightmap.is_none());
+        // A damaged tile is skipped.
+        let t = Terrain::from_dict(&obj(&[(
+            "sculpt_tiles",
+            Value::Array(vec![Value::Object(Map::new())]),
+        )]))
+        .unwrap();
+        assert!(!t.has_sculpt());
+        let t = Terrain::from_dict(&obj(&[(
             "appearance",
-            Value::Object(obj(&[("terrace_mode", "none".into())])),
-        )]);
-        assert!(Terrain::from_dict(&plain).is_some());
+            Value::Object(obj(&[("terrace_mode", "blocks".into())])),
+        )]))
+        .unwrap();
+        assert_eq!(t.shape.mode, TerraceMode::Blocks);
+        // Blocks: flat across a block, at a whole step.
+        let (h0, h1) = (t.height_at_safe(1.0, 1.0), t.height_at_safe(15.0, 15.0));
+        assert_eq!(h0, h1);
+        let h = h0.unwrap();
+        assert_eq!(h, (h / 12.0).floor() * 12.0);
+        assert_eq!(
+            t.height_in_batch(3.0, 9.0) as f32,
+            t.height_in_batch(14.0, 2.0) as f32
+        );
+    }
+
+    #[test]
+    fn a_big_endian_heightmap_is_not_guessed_at() {
+        // `np.save` of `np.zeros((2, 2), '>f4')`.
+        let mut npy = b"\x93NUMPY\x01\x00".to_vec();
+        let header = "{'descr': '>f4', 'fortran_order': False, 'shape': (2, 2), }";
+        let mut header = header.to_string();
+        while (10 + header.len() + 1) % 64 != 0 {
+            header.push(' ');
+        }
+        header.push('\n');
+        npy.extend_from_slice(&(header.len() as u16).to_le_bytes());
+        npy.extend_from_slice(header.as_bytes());
+        npy.extend_from_slice(&[0u8; 16]);
+        let blob = base64(&npy);
+        assert!(Terrain::from_dict(&obj(&[("heightmap_blob", Value::Str(blob))])).is_none());
+    }
+
+    fn base64(bytes: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (c[0] as u32) << 16
+                | (*c.get(1).unwrap_or(&0) as u32) << 8
+                | *c.get(2).unwrap_or(&0) as u32;
+            for i in 0..4 {
+                if i <= c.len() {
+                    out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
     }
 }

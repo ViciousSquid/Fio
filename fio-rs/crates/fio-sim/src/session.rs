@@ -271,7 +271,7 @@ pub struct PlaySession {
     /// The map's terrain as collision sees it (`world_runtime.terrain`).
     /// Shared with the grid (`spatial_grid.set_terrain`), which answers
     /// physics' batch queries from it.
-    pub terrain: Option<std::sync::Arc<crate::terrain::Terrain>>,
+    pub terrain: Option<std::sync::Arc<crate::terrain::TerrainSet>>,
     /// The map's sky cycle (`logic.sky_cycle_runtime`): the time of day,
     /// the lights it drives and the frame a view reads.
     pub sky_cycle: crate::sky_cycle::SkyCycleRuntime,
@@ -472,7 +472,7 @@ impl PlaySession {
             scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
             streaming: None,
-            terrain: crate::terrain::Terrain::from_level(world).map(std::sync::Arc::new),
+            terrain: crate::terrain::TerrainSet::from_level(world).map(std::sync::Arc::new),
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
@@ -554,6 +554,14 @@ impl PlaySession {
                 crate::session::kill_height(&s.grid, s.start.pos[1]),
                 f64::min,
             );
+        // ... and the solid terrain's lowest point (`_layer_height_range`),
+        // over its authored bounds: the player's is measured as it is made,
+        // before Big World's fill widens them.
+        if let Some(low) = s.terrain.as_ref().and_then(|t| t.kill_low()) {
+            if low.is_finite() {
+                s.kill_height = s.kill_height.min(low - KILL_MARGIN);
+            }
+        }
         s.player.kill_height = s.kill_height;
         drop(stage);
         let stage = fio_prof::Scope::new("props");
@@ -601,8 +609,7 @@ impl PlaySession {
             // `_setup_terrain()`: the terrain filled over the streamed world.
             if let (Some(extent), Some(terrain)) = (streaming.terrain_extent(), s.terrain.as_mut())
             {
-                std::sync::Arc::make_mut(terrain)
-                    .set_world_extent(extent[0], extent[1], extent[2], extent[3]);
+                std::sync::Arc::make_mut(terrain).fill_world(extent);
                 // The grid asks for the terrain as it is now.
                 s.share_terrain();
             }
