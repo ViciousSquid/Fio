@@ -23,6 +23,11 @@ proves it. Line counts are the Python source (tests and tools excluded).
   pixel captures under Xvfb (`diff/python/capture_*.py`).
 * **Better is allowed.** Where a more optimised approach exists, take it
   instead of copying Python's; list it with the row's deviations.
+* **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
+  be deprecated entirely: any optimisation or fix that makes Rust better
+  is approved without asking, result-changing ones included where
+  Python's behaviour is a defect. Keep it deterministic and list it with
+  the row's deviations (ARCHITECTURE.md).
 * **Console font controls are intentionally omitted (owner, 2026-12-18).** Do not port Python's console font controls to the Rust version.
 
 ## Deletion gate

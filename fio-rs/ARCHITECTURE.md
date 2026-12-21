@@ -113,6 +113,14 @@ Dependency direction is strictly downward in the table above; no cycles.
   texture ids; render thread; on the pool: brush meshes and outlines,
   model bounds at Play start, texture headers, monster AI (nearest enemy,
   write log), ground rays and wall-overlap batches.
+* **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
+  be deprecated entirely. Any optimisation or correction that makes the
+  Rust version better is approved in advance, including ones that change
+  a result where Python's behaviour is a defect (example: Python lets a
+  GUI screen be aimed at through a wall in maps under 16 collision
+  brushes; Rust does not). No need to ask first: do it, keep it
+  deterministic, and list it as a deviation in the PARITY row and STATUS
+  so the differential tests know what differs and why.
 * **Nothing loaded twice (owner, 2026-12-21).** Nothing is loaded or worked
   out, thrown away, and then loaded or worked out again. What is derived
   from the map or the assets (a model's meshes, a brush's collider) is
