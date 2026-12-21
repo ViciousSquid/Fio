@@ -127,6 +127,9 @@ pub struct ModelCache {
     tx: Option<mpsc::Sender<(u32, String)>>,
     rx: Option<mpsc::Receiver<(u32, Option<Mesh>)>>,
     loading: usize,
+    /// The paths whose model file is not there, as the loader found out (the
+    /// console's Missing list drains it).
+    pub missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Bumped whenever a model finishes loading (or fails).
     pub version: u64,
 }
@@ -140,6 +143,7 @@ impl ModelCache {
             tx: None,
             rx: None,
             loading: 0,
+            missed: Default::default(),
             version: 0,
         }
     }
@@ -156,9 +160,10 @@ impl ModelCache {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
             let root = self.root.clone();
+            let missed = self.missed.clone();
             std::thread::Builder::new()
                 .name("fio-models".into())
-                .spawn(move || loader(root, jobs, done))
+                .spawn(move || loader(root, jobs, done, missed))
                 .expect("spawn the model loader");
             self.tx = Some(tx);
             self.rx = Some(rx);
@@ -281,6 +286,7 @@ fn loader(
     root: std::path::PathBuf,
     jobs: mpsc::Receiver<(u32, String)>,
     done: mpsc::Sender<(u32, Option<Mesh>)>,
+    missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
     enum Read {
         Obj(String, String),
@@ -295,6 +301,12 @@ fn loader(
             .into_iter()
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
+                if file.is_none() {
+                    missed
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(path.clone());
+                }
                 let read = file.and_then(|f| {
                     let bytes = assets.bytes(&f)?;
                     if model_glb::is_gltf(&f) {

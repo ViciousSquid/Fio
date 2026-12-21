@@ -232,7 +232,7 @@ impl App {
             format!("Renderer: {}", self.renderer.name()),
             "Display: Textured".into(),
             format!("Shadows: {}", if shadows { "ON" } else { "OFF" }),
-            "Water quality cap: per brush".into(),
+            format!("Water quality cap: {}", if self.scene.water_cheap { "cheap (all water)" } else { "per brush" }),
             "--- View Distance & Fog ---".into(),
         ];
         lines.extend(self.vd().describe().into_iter().map(|(k, v)| format!("{k}: {v}")));

@@ -12,8 +12,8 @@
 //! * Volumes: `[Audio] sound_volume` / `music_volume` at start and whenever
 //!   Settings or the pause menu's sliders change them
 //!   (`_apply_audio_volumes`).
-//! * A sound file not found: a console line naming it and who asked (the
-//!   Missing list), and the `Sound skipped` notice (Python's toast).
+//! * A sound file not found: the console's Missing list and toast
+//!   (`missing`), and the `Sound skipped` notice (Python's toast).
 //!
 //! The Asset Browser's preview is [`GameAudio::view`]'s `preview_bytes` /
 //! `preview_file` / `stop_preview` / `previewing` (STATUS.md).
@@ -133,14 +133,16 @@ impl GameAudio {
         self.view.stop_all();
     }
 
+    /// The sound files not found since the last call, for the console's
+    /// Missing list.
+    pub fn missing(&mut self) -> Vec<fio_audio::library::Missing> {
+        std::mem::take(&mut self.view.library.reports)
+    }
+
     /// What to tell the console since the last call: `(category, line)`.
     pub fn messages(&mut self) -> Vec<(&'static str, String)> {
         let lib = &mut self.view.library;
         let mut out = Vec::new();
-        for m in lib.reports.drain(..) {
-            let by = if m.wanted_by.is_empty() { String::new() } else { format!(" (wanted by {})", m.wanted_by) };
-            out.push(("Missing", format!("{} {}{by}", m.kind, m.path)));
-        }
         for t in lib.toasts.drain(..) {
             out.push(("Notice", t));
         }

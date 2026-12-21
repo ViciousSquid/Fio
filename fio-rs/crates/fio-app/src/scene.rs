@@ -396,6 +396,13 @@ pub struct Scene {
     pub portals_version: u64,
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
+    /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
+    pub debug: crate::debug_draw::DebugDraw,
+    /// `waterquality cheap`: every water draws cheap, its brush's High
+    /// quality or not.
+    pub water_cheap: bool,
+    /// `reflections off`: no screen-space reflections anywhere.
+    pub no_reflections: bool,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -496,6 +503,9 @@ impl Scene {
             portals: Vec::new(),
             portals_version: 0,
             collision: Default::default(),
+            debug: Default::default(),
+            water_cheap: false,
+            no_reflections: false,
             thing_changes: Vec::new(),
             things_full: true,
             entities_play: None,

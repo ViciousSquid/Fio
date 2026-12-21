@@ -201,6 +201,17 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
             .unwrap()
             .insert(0, "Fio Mono".into());
     }
+    // ... and its bold, for the console's links, file names and typed lines.
+    let mut mono_bold = defs.families[&FontFamily::Monospace].clone();
+    if let Some(bold) = read("FioMono-Bold.ttf") {
+        defs.font_data.insert(
+            "Fio Mono Bold".into(),
+            std::sync::Arc::new(egui::FontData::from_owned(bold)),
+        );
+        mono_bold.insert(0, "Fio Mono Bold".into());
+    }
+    defs.families
+        .insert(FontFamily::Name("mono-bold".into()), mono_bold);
     // The Play HUD's fonts (`_HUD_FONT_FILES`), as families "hud1".."hud4"
     // falling back on the proportional ones for what they lack (the ammo's
     // infinity sign), as Qt falls back.

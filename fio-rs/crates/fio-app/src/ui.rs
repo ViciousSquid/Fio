@@ -48,6 +48,19 @@ pub(crate) enum Dialog {
         type_name: String,
         question: String,
     },
+    /// The console's `bind` with no arguments: the next key pressed (while
+    /// `listening`), and the command it is to run.
+    Bind {
+        key: String,
+        command: String,
+        listening: bool,
+    },
+    /// `bind` on a key that has a command: whether to replace it.
+    BindOver {
+        key: String,
+        old: String,
+        command: String,
+    },
 }
 pub(crate) struct UiState {
     pub tool: Tool,
@@ -76,6 +89,8 @@ pub(crate) struct UiState {
     pub dt: f32,
     pub flying: bool,
     pub scene_visible: bool,
+    /// Where the 3D view was drawn last.
+    pub view3d: Option<Rect>,
     pointer_world: Option<(ViewKind, [f64; 2])>,
     /// The 2D views shown this frame (rendered after the UI pass).
     pub jobs: Vec<ViewJob>,
@@ -149,6 +164,7 @@ impl UiState {
             dt: 0.016,
             flying: false,
             scene_visible: true,
+            view3d: None,
             pointer_world: None,
             jobs: Vec::new(),
             tab: 0,
@@ -418,6 +434,7 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
 impl App {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
         self.shortcuts(ui);
+        self.bound_keys(ui.ctx());
         let screen = ui.ctx().content_rect();
         ui.ctx()
             .layer_painter(egui::LayerId::background())
@@ -436,6 +453,7 @@ impl App {
         self.tool_strip_floating(ui.ctx());
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
+        self.pos_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
@@ -953,6 +971,7 @@ impl App {
     }
 
     fn view3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        self.ui.view3d = Some(rect);
         let ppp = ui.ctx().pixels_per_point();
         let tex = self.view_texture(0, (rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let painter = ui.painter_at(rect);
@@ -1440,6 +1459,8 @@ impl App {
         let mut save_to: Option<String> = None;
         match &mut self.ui.dialog {
             Dialog::None => return,
+            Dialog::Bind { .. } => return self.bind_dialog(ctx),
+            Dialog::BindOver { .. } => return self.bind_over_dialog(ctx),
             Dialog::Open { filter } => {
                 egui::Window::new("Open map")
                     .collapsible(false)
@@ -1537,6 +1558,11 @@ impl App {
                                     for (label, key, _) in menus::bound() {
                                         ui.monospace(key);
                                         ui.label(label);
+                                        ui.end_row();
+                                    }
+                                    for (key, command) in &self.tools.binds {
+                                        ui.monospace(key);
+                                        ui.label(format!("Console command: {command}"));
                                         ui.end_row();
                                     }
                                     for (key, what) in menus::OTHER_KEYS {

@@ -74,7 +74,7 @@ pub struct Water {
     waters: Vec<([f64; 3], u32, bool)>,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
     /// `(see_through.version, filtered_version, sky version)` taken.
-    seen: Option<(u64, u64, u64)>,
+    seen: Option<(u64, u64, u64, bool)>,
     reflect_sky: bool,
     started: std::time::Instant,
     version: u64,
@@ -475,7 +475,7 @@ impl ScenePass for Water {
             let share = self.sky.lock().expect("sky share");
             (share.pano.clone(), share.version)
         };
-        let key = (s.scene.see_through.version, s.scene.filtered_version, sky_version);
+        let key = (s.scene.see_through.version, s.scene.filtered_version, sky_version, s.scene.water_cheap);
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.waters.clear();
@@ -501,7 +501,7 @@ impl ScenePass for Water {
                 data.extend([size[0], size[1], size[2], w.spread]);
                 data.extend([p.colour[0], p.colour[1], p.colour[2], if w.emissive { 1.0 } else { 0.0 }]);
                 data.extend([p.params[0], p.params[1], p.params[4], p.params[5].max(1.0)]);
-                data.extend([p.params[6].clamp(0.0, 1.0), if w.high_quality { 1.0 } else { 0.0 }, w.flow[0], w.flow[1]]);
+                data.extend([p.params[6].clamp(0.0, 1.0), if w.high_quality && !s.scene.water_cheap { 1.0 } else { 0.0 }, w.flow[0], w.flow[1]]);
                 data.extend([if w.plane { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0]);
                 self.waters.push((p.centre, (data.len() / RECORD - 1) as u32, !w.plane));
                 for k in 0..3 {
@@ -535,7 +535,7 @@ impl ScenePass for Water {
         self.sync_effects(s);
         // The water's clock: it moves every frame the water is drawn.
         let time = fio_app::clock::since(self.started) as f32;
-        let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, 1.0, self.fx_count as f32];
+        let p = [time, if self.reflect_sky { 1.0 } else { 0.0 }, if s.scene.no_reflections { 0.0 } else { 1.0 }, self.fx_count as f32];
         s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
         s.uploaded += 16;
         self.version += 1;

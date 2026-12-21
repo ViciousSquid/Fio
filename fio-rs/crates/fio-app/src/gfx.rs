@@ -1104,6 +1104,11 @@ pub struct Gfx {
     post: crate::hd_post::Post,
     /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
     hd_preset: fio_app::hd::HdPreset,
+    /// The console's `reflections off` (`Scene::no_reflections`).
+    no_reflections: bool,
+    /// The last frame's time acquiring and presenting its image, in ms, and
+    /// when it was presented (`r_presentation`).
+    pub presented: Option<(f64, std::time::Instant)>,
     /// When the renderer started (`_env_started`: the grain's drift), and
     /// the clock read from it when the frame was handed over (`apply`, on
     /// the main thread: a scripted run's frame clock, `fio_app::clock`).
@@ -2092,6 +2097,8 @@ impl Gfx {
             gui,
             post,
             hd_preset: Default::default(),
+            no_reflections: false,
+            presented: None,
             started: std::time::Instant::now(),
             clock: 0.0,
             renderer: Default::default(),
@@ -2171,6 +2178,16 @@ impl Gfx {
         self.surface.configure(&self.device, &self.config);
     }
 
+    /// `[Display] vsync`: wait for the display's refresh or not, from the
+    /// next frame.
+    pub fn set_vsync(&mut self, on: bool) {
+        let mode = if on { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
     /// Upload what the scene changed since the last call (nothing on an
     /// idle frame).
     /// Take what the GUI screens changed (gui_screens.rs).
@@ -2180,6 +2197,12 @@ impl Gfx {
 
     pub fn apply(&mut self, scene: &mut Scene) {
         self.clock = fio_app::clock::since(self.started);
+        if self.no_reflections != scene.no_reflections {
+            self.no_reflections = scene.no_reflections;
+            if let Some(t) = self.targets[0].as_mut() {
+                t.drawn = None;
+            }
+        }
         // Play's portals (copied when a row changed).
         if self.portal_rows_seen != Some(scene.portals_version) {
             self.portal_rows_seen = Some(scene.portals_version);
@@ -2823,7 +2846,7 @@ impl Gfx {
         u.extend([up[0], up[1], up[2], 0.0]);
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.
-        let fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+        let fx = self.hd_effects();
         let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections);
         let at = env.len() - 28;
         env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
@@ -3002,6 +3025,14 @@ impl Gfx {
         }
     }
 
+    /// What Advanced's frame draws, for the look, the preset and the
+    /// console's `reflections` switch.
+    fn hd_effects(&self) -> fio_app::hd::Effects {
+        let mut fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+        fx.reflections &= !self.no_reflections;
+        fx
+    }
+
     /// Advanced's frame values for the 3D view at `cam` (`_env_begin`).
     fn hd_frame(&self, slot: usize, cam: &Camera) -> crate::hd_post::Frame {
         let t = self.targets[slot].as_ref().expect("target");
@@ -3009,7 +3040,7 @@ impl Gfx {
         let (near, far) = (cam.near, self.fog.far);
         let tn = (cam.fov_y.to_radians() / 2.0).tan();
         let (f, s, up) = cam.basis();
-        let mut fx = fio_app::hd::Effects::new(&self.look, &self.hd_preset);
+        let mut fx = self.hd_effects();
         if slot >= PORTAL_SLOT {
             // A portal view's depth is its oblique projection's: the
             // occlusion and reflections that read it back are left to the
@@ -3195,6 +3226,8 @@ impl Gfx {
         capture: bool,
     ) -> Option<Capture> {
         self.pending.append(textures);
+        self.presented = None;
+        let acquire = std::time::Instant::now();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
@@ -3203,6 +3236,7 @@ impl Gfx {
                 return None;
             }
         };
+        let acquired = acquire.elapsed();
         let textures = std::mem::take(&mut self.pending);
         for (id, deltas) in &textures.set {
             for delta in deltas.iter() {
@@ -3296,7 +3330,10 @@ impl Gfx {
                 rgba,
             });
         }
+        let present = std::time::Instant::now();
         self.queue.present(frame);
+        let now = std::time::Instant::now();
+        self.presented = Some(((acquired + (now - present)).as_secs_f64() * 1000.0, now));
         out
     }
 }
