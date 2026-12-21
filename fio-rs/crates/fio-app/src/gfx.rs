@@ -3270,11 +3270,6 @@ impl Gfx {
             });
             self.egui.render(&mut pass.forget_lifetime(), jobs, &sd);
         }
-        for id in &textures.free {
-            self.egui.free_texture(id);
-        }
-        let mut textures = textures;
-        textures.clear();
         let mut out = None;
         let (w, h) = (self.config.width, self.config.height);
         let bpr = (w * 4 + 255) / 256 * 256;
@@ -3304,6 +3299,13 @@ impl Gfx {
             buf
         });
         self.queue.submit(user.into_iter().chain([enc.finish()]));
+        // Only now: freeing destroys the texture, and this frame may have
+        // drawn one it lets go of (the pause menu's backdrop, on Exit).
+        let mut textures = textures;
+        for id in &textures.free {
+            self.egui.free_texture(id);
+        }
+        textures.clear();
         if let Some(buf) = readback {
             let slice = buf.slice(..);
             slice.map_async(wgpu::MapMode::Read, |_| {});
