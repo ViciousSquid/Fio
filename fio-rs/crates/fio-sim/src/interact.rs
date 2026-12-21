@@ -13,6 +13,7 @@
 use fio_geometry::py::{py_float, py_str};
 use fio_json::Value;
 use fio_logic::EntityRef;
+use fio_math::det;
 use fio_world::{Handle, World};
 
 use crate::index::EntityIndex;
@@ -123,7 +124,7 @@ impl Interaction {
         if self.lc_centres.is_empty() {
             return None;
         }
-        let (fx, fz) = (angle.sin(), angle.cos());
+        let (fx, fz) = (det::sin(angle), det::cos(angle));
         for row in 0..self.lc_centres.len() {
             if !self.lc_eligible[row] {
                 continue;
@@ -217,7 +218,10 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                     it.hud_key_name = key.map(str::to_string);
                 }
             } else {
-                cx.host.state.interaction.hint(Hint::Door, "[RMB] Open", None);
+                cx.host
+                    .state
+                    .interaction
+                    .hint(Hint::Door, "[RMB] Open", None);
                 if use_key_pressed {
                     movers::trigger_door_open(cx, brush, None);
                     door_consumed_use = true;
@@ -246,7 +250,10 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
         return;
     };
     let thing = cx.host.state.interaction.lc_things[row];
-    cx.host.state.interaction.set_message("[RMB] Complete Level");
+    cx.host
+        .state
+        .interaction
+        .set_message("[RMB] Complete Level");
     if use_key_pressed {
         let change = match cx.host.world.things.row(thing) {
             Some(r) => {

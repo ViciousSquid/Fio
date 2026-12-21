@@ -10,7 +10,7 @@
 //! the view ([`ShakeRuntime::wobble`]), draws the scorch decals, and the
 //! audio layer drains the sounds.
 
-
+use fio_math::det;
 /// `SHAKE_DEFAULTS['duration']`, `SHAKE_DURATION_RANGE`.
 pub const SHAKE_DEFAULT_DURATION: f64 = 1.0;
 pub const SHAKE_DURATION_RANGE: (f64, f64) = (0.05, 10.0);
@@ -110,7 +110,8 @@ impl ShakeRuntime {
         let w: Vec<f64> = WOBBLE
             .iter()
             .map(|[(f1, p1), (f2, p2)]| {
-                0.6 * (6.283185307 * f1 * now + p1).sin() + 0.4 * (6.283185307 * f2 * now + p2).sin()
+                0.6 * det::sin(6.283185307 * f1 * now + p1)
+                    + 0.4 * det::sin(6.283185307 * f2 * now + p2)
             })
             .collect();
         let degrees = a * SHAKE_MAX_DEGREES;

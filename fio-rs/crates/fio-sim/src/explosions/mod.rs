@@ -44,6 +44,7 @@
 //!   after the shot's rays instead of between them. Its damage, its fuse
 //!   and every number are as Python's.
 
+use fio_math::det;
 pub mod effects;
 pub mod feedback;
 mod runtime;
@@ -169,7 +170,14 @@ pub fn flag(value: Option<&Value>, default: bool) -> bool {
 
 /// `returns_after_explosion(props)`.
 pub fn returns_after_explosion(props: &Map) -> bool {
-    flag(Some(props.get("return_after_explosion").unwrap_or(&Value::Bool(true))), true)
+    flag(
+        Some(
+            props
+                .get("return_after_explosion")
+                .unwrap_or(&Value::Bool(true)),
+        ),
+        true,
+    )
 }
 
 /// `_finite(value, default)`.
@@ -182,8 +190,15 @@ pub fn finite(value: Option<&Value>, default: f64) -> f64 {
 
 /// `explosion_volume(props)`.
 pub fn explosion_volume(props: &Map) -> f64 {
-    let Some(raw) = props.get("explosion_volume").filter(|v| !matches!(v, Value::Null)) else {
-        return if flag(props.get("silent"), false) { 0.0 } else { 1.0 };
+    let Some(raw) = props
+        .get("explosion_volume")
+        .filter(|v| !matches!(v, Value::Null))
+    else {
+        return if flag(props.get("silent"), false) {
+            0.0
+        } else {
+            1.0
+        };
     };
     match py_float_of(raw) {
         Some(v) if !v.is_nan() => 0.0f64.max(1.0f64.min(v)),
@@ -193,7 +208,10 @@ pub fn explosion_volume(props: &Map) -> f64 {
 
 /// `explosion_shake(props)`.
 pub fn explosion_shake(props: &Map) -> f64 {
-    match props.get("explosion_shake").filter(|v| !matches!(v, Value::Null)) {
+    match props
+        .get("explosion_shake")
+        .filter(|v| !matches!(v, Value::Null))
+    {
         None => EXPLOSION_SHAKE,
         Some(raw) => match py_float_of(raw) {
             Some(v) if !v.is_nan() => 0.0f64.max(1.0f64.min(v)),
@@ -212,7 +230,11 @@ fn blast_number(props: &Map, k: usize) -> f64 {
 
 /// `blast_settings(props)`: `(damage, radius, force)`.
 pub fn blast_settings(props: &Map) -> (f64, f64, f64) {
-    (blast_number(props, 0), blast_number(props, 1), blast_number(props, 2))
+    (
+        blast_number(props, 0),
+        blast_number(props, 1),
+        blast_number(props, 2),
+    )
 }
 
 /// `EXPLOSIVE_DEFAULTS` of the numeric settings.
@@ -295,14 +317,18 @@ pub fn turn(rotation: Option<&Value>) -> Option<[[f64; 3]; 3]> {
     if a.len() < 3 {
         return None;
     }
-    let (rx, ry, rz) = (py_float_of(&a[0])?, py_float_of(&a[1])?, py_float_of(&a[2])?);
+    let (rx, ry, rz) = (
+        py_float_of(&a[0])?,
+        py_float_of(&a[1])?,
+        py_float_of(&a[2])?,
+    );
     if rx == 0.0 && ry == 0.0 && rz == 0.0 {
         return None;
     }
     let rad = fio_ai::props::radians;
-    let (cx, sx) = (rad(rx).cos(), rad(rx).sin());
-    let (cy, sy) = (rad(ry).cos(), rad(ry).sin());
-    let (cz, sz) = (rad(rz).cos(), rad(rz).sin());
+    let (cx, sx) = (det::cos(rad(rx)), det::sin(rad(rx)));
+    let (cy, sy) = (det::cos(rad(ry)), det::sin(rad(ry)));
+    let (cz, sz) = (det::cos(rad(rz)), det::sin(rad(rz)));
     let y = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
     let x = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
     let z = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
@@ -345,7 +371,10 @@ pub fn rotate_back(t: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
 /// fireball rises from it), any other type is centred on it.
 pub fn blast_centre(pos: [f64; 3], props: &Map) -> [f64; 3] {
     let [x, mut y, z] = pos;
-    let kind = props.get("effect_type").map(py_str).unwrap_or_else(|| "FIRE".into());
+    let kind = props
+        .get("effect_type")
+        .map(py_str)
+        .unwrap_or_else(|| "FIRE".into());
     if kind.trim().to_uppercase() == "EXPLOSION" {
         match props.get("height") {
             None => y += 46.0 * 0.5,
@@ -392,8 +421,14 @@ pub fn barrel_effect_props(props: &Map, model_size: (f64, f64)) -> Map {
     );
     let mut m = effect_look();
     m.insert("name", Value::Str(format!("{name}_explosion")));
-    m.insert("width", f((radius * BARREL_FIREBALL_FRACTION).max(cover_w).max(16.0)));
-    m.insert("height", f((radius * BARREL_FIREBALL_FRACTION).max(cover_h).max(16.0)));
+    m.insert(
+        "width",
+        f((radius * BARREL_FIREBALL_FRACTION).max(cover_w).max(16.0)),
+    );
+    m.insert(
+        "height",
+        f((radius * BARREL_FIREBALL_FRACTION).max(cover_h).max(16.0)),
+    );
     m.insert("explosion_skip", f(BARREL_SKIP));
     m.insert("light_radius", f((radius * 2.0).max(128.0)));
     m.insert("explosion_damage", f(number(props, "explosion_damage")));

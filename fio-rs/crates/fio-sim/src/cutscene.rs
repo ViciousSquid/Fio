@@ -33,6 +33,7 @@
 //!   Python would have refused at load still lengthens the cutscene here;
 //! * a played package's cutscenes (`logic.package`).
 
+use fio_math::det;
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 
@@ -974,7 +975,13 @@ impl CutsceneRuntime {
                     .flatten()
                     .or_else(|| cx.index.find_by_name(&event.source_name));
                 if let (Some(source), false) = (source, event.output.is_empty()) {
-                    io.fire_entity_output(self, cx, source, &event.output, event.parameter.as_ref());
+                    io.fire_entity_output(
+                        self,
+                        cx,
+                        source,
+                        &event.output,
+                        event.parameter.as_ref(),
+                    );
                 }
             }
             if !self.is_current(serial) {
@@ -1022,8 +1029,8 @@ impl CutsceneRuntime {
                     let diff = [t.x - pos[0], t.y - pos[1], t.z - pos[2]];
                     let dist = norm3(diff);
                     if dist > 0.01 {
-                        cs.cam_angle = Some(diff[0].atan2(diff[2]));
-                        cs.cam_pitch = Some((diff[1] / dist).clamp(-1.0, 1.0).asin());
+                        cs.cam_angle = Some(det::atan2(diff[0], diff[2]));
+                        cs.cam_pitch = Some(det::asin((diff[1] / dist).clamp(-1.0, 1.0)));
                     }
                 }
             }
@@ -1150,14 +1157,14 @@ impl CutsceneRuntime {
         ];
         let dist = norm3(diff);
         if dist > 0.01 {
-            let desired_angle = diff[0].atan2(diff[2]);
-            let desired_pitch = (diff[1] / dist).clamp(-1.0, 1.0).asin();
+            let desired_angle = det::atan2(diff[0], diff[2]);
+            let desired_pitch = det::asin((diff[1] / dist).clamp(-1.0, 1.0));
             if !p.look_initialized {
                 cs.cam_angle = Some(desired_angle);
                 cs.cam_pitch = Some(desired_pitch);
                 p.look_initialized = true;
             } else {
-                let alpha = 1.0 - (-8.0 * delta.max(0.0)).exp();
+                let alpha = 1.0 - det::exp(-8.0 * delta.max(0.0));
                 let angle = cs.cam_angle.unwrap_or(desired_angle);
                 let step = py_mod(desired_angle - angle + PI, 2.0 * PI) - PI;
                 cs.cam_angle = Some(angle + step * alpha);

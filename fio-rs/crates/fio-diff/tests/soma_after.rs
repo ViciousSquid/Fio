@@ -33,7 +33,13 @@ fn contacts_of(v: &Value) -> Option<Contacts> {
     let normal = list(v.get("normal").unwrap());
     let speed = list(v.get("speed").unwrap());
     for k in 0..body.len() {
-        c.push(f(&body[k]) as usize, f(&other[k]) as i64, [0.0; 3], arr(&normal[k]), 0.0);
+        c.push(
+            f(&body[k]) as usize,
+            f(&other[k]) as i64,
+            [0.0; 3],
+            arr(&normal[k]),
+            0.0,
+        );
         c.speed[k] = f(&speed[k]);
     }
     Some(c)
@@ -50,8 +56,15 @@ fn event_of(e: &Value) -> Event {
             speed: f(&e[4]),
             normal: arr(&e[5]),
         },
-        "landed" => Event::Landed { row, speed: f(&e[2]) },
-        "toppled" => Event::Toppled { row, axis: f(&e[2]) as usize, sign: f(&e[3]) },
+        "landed" => Event::Landed {
+            row,
+            speed: f(&e[2]),
+        },
+        "toppled" => Event::Toppled {
+            row,
+            axis: f(&e[2]) as usize,
+            sign: f(&e[3]),
+        },
         _ => Event::Rest { row },
     }
 }
@@ -61,18 +74,40 @@ fn notice_of(n: &Value) -> Notice {
     let row = f(&n[1]) as usize;
     match n[0].as_str().unwrap() {
         "restcb" => Notice::RestCallback { row },
-        "rest" => Notice::Rest { row, listener: f(&n[2]) as u32 },
-        _ => Notice::Impact { row, listener: f(&n[2]) as u32, speed: f(&n[3]), other: opt_row(&n[4]) },
+        "rest" => Notice::Rest {
+            row,
+            listener: f(&n[2]) as u32,
+        },
+        _ => Notice::Impact {
+            row,
+            listener: f(&n[2]) as u32,
+            speed: f(&n[3]),
+            other: opt_row(&n[4]),
+        },
     }
 }
 
 fn same_event(a: &Event, b: &Event) -> bool {
     match (a, b) {
         (
-            Event::Contact { row, other, axis, speed, normal },
-            Event::Contact { row: r2, other: o2, axis: a2, speed: s2, normal: n2 },
+            Event::Contact {
+                row,
+                other,
+                axis,
+                speed,
+                normal,
+            },
+            Event::Contact {
+                row: r2,
+                other: o2,
+                axis: a2,
+                speed: s2,
+                normal: n2,
+            },
         ) => row == r2 && other == o2 && axis == a2 && same(*speed, *s2) && same_n(normal, n2),
-        (Event::Landed { row, speed }, Event::Landed { row: r2, speed: s2 }) => row == r2 && same(*speed, *s2),
+        (Event::Landed { row, speed }, Event::Landed { row: r2, speed: s2 }) => {
+            row == r2 && same(*speed, *s2)
+        }
         _ => a == b,
     }
 }
@@ -92,9 +127,16 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
         "recover" => {
             let ok = intact(inp);
             s.recover(grid, Some(gv), |i| ok[i], &mut writes);
-            diff_cols(&s, out, &["x", "awake", "quiet", "support", "still", "origin", "spos", "sturn", "g", "known", "grace", "glo", "ghi"])
-                .or_else(|| diff_recover_prev(&s, out))
-                .or_else(|| diff_writes(&writes, out))
+            diff_cols(
+                &s,
+                out,
+                &[
+                    "x", "awake", "quiet", "support", "still", "origin", "spos", "sturn", "g",
+                    "known", "grace", "glo", "ghi",
+                ],
+            )
+            .or_else(|| diff_recover_prev(&s, out))
+            .or_else(|| diff_writes(&writes, out))
         }
         "stop_lost" => {
             let mut moving = rows_of(inp.get("moving").unwrap());
@@ -112,7 +154,11 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
         "refresh_carried" => {
             let place = list(inp.get("place").unwrap());
             let at = |i: usize| -> (Option<[f64; 3]>, Option<[f64; 3]>) {
-                let p = place.iter().map(list).find(|p| f(&p[0]) as usize == i).expect("carried row placed");
+                let p = place
+                    .iter()
+                    .map(list)
+                    .find(|p| f(&p[0]) as usize == i)
+                    .expect("carried row placed");
                 (Some(arr(&p[1])), p[2].as_array().map(|_| arr(&p[2])))
             };
             s.refresh_carried(at);
@@ -120,7 +166,10 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
         }
         "after_step" => {
             let moving = rows_of(inp.get("moving").unwrap());
-            let was_awake: Vec<bool> = list(inp.get("was_awake").unwrap()).iter().map(|v| v.as_bool().unwrap()).collect();
+            let was_awake: Vec<bool> = list(inp.get("was_awake").unwrap())
+                .iter()
+                .map(|v| v.as_bool().unwrap())
+                .collect();
             let contacts = contacts_of(inp.get("contacts").unwrap());
             if let Some(g) = inp.get("own_g").and_then(Value::as_array) {
                 s.own_g = g.iter().map(arr).collect();
@@ -144,21 +193,54 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
             }
             s.events_wanted = true;
             let ok = intact(inp);
-            s.after_step(grid, Some(gv), &moving, contacts.as_ref(), &was_awake, |i| ok[i], &mut writes);
-            if let Some(d) = diff_cols(&s, out, &["grounded", "support", "quiet", "was_tipped", "origin", "spos", "sturn", "g", "known", "grace", "glo", "ghi"])
-                .or_else(|| diff_writes(&writes, out))
+            s.after_step(
+                grid,
+                Some(gv),
+                &moving,
+                contacts.as_ref(),
+                &was_awake,
+                |i| ok[i],
+                &mut writes,
+            );
+            if let Some(d) = diff_cols(
+                &s,
+                out,
+                &[
+                    "grounded",
+                    "support",
+                    "quiet",
+                    "was_tipped",
+                    "origin",
+                    "spos",
+                    "sturn",
+                    "g",
+                    "known",
+                    "grace",
+                    "glo",
+                    "ghi",
+                ],
+            )
+            .or_else(|| diff_writes(&writes, out))
             {
                 return Some(d);
             }
             let mut events = Vec::new();
             s.drain_events(&mut events);
-            let want: Vec<Event> = list(out.get("events").unwrap()).iter().map(event_of).collect();
-            if events.len() != want.len() || !events.iter().zip(&want).all(|(a, b)| same_event(a, b)) {
+            let want: Vec<Event> = list(out.get("events").unwrap())
+                .iter()
+                .map(event_of)
+                .collect();
+            if events.len() != want.len()
+                || !events.iter().zip(&want).all(|(a, b)| same_event(a, b))
+            {
                 return Some(format!("events {events:?}, Python {want:?}"));
             }
             let mut notices = Vec::new();
             s.drain_notices(&mut notices);
-            let want: Vec<Notice> = list(out.get("notices").unwrap()).iter().map(notice_of).collect();
+            let want: Vec<Notice> = list(out.get("notices").unwrap())
+                .iter()
+                .map(notice_of)
+                .collect();
             if notices != want {
                 return Some(format!("notices {notices:?}, Python {want:?}"));
             }
@@ -173,9 +255,20 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
             if rows != want {
                 return Some(format!("rows {rows:?}, Python {want:?}"));
             }
-            for (k, (o, q)) in list(out.get("origins").unwrap()).iter().zip(list(out.get("turns").unwrap())).enumerate() {
+            for (k, (o, q)) in list(out.get("origins").unwrap())
+                .iter()
+                .zip(list(out.get("turns").unwrap()))
+                .enumerate()
+            {
                 if !same_n(&origins[k], &arr::<3>(o)) || !same_n(&turns[k], &arr::<4>(q)) {
-                    return Some(format!("row {}: {:?} {:?}, Python {:?} {:?}", rows[k], origins[k], turns[k], arr::<3>(o), arr::<4>(q)));
+                    return Some(format!(
+                        "row {}: {:?} {:?}, Python {:?} {:?}",
+                        rows[k],
+                        origins[k],
+                        turns[k],
+                        arr::<3>(o),
+                        arr::<4>(q)
+                    ));
                 }
                 if s.render_position(rows[k]) != Some(origins[k]) {
                     return Some(format!("render_position({})", rows[k]));
@@ -188,14 +281,30 @@ fn check(fx: &mut Fixture, name: &str, rec: &Value) -> Option<String> {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn soma_after_matches_python() {
     if fixtures().is_empty() {
         eprintln!("skipped: no fixtures (run diff/python/emit_soma_after_fixtures.py)");
         return;
     }
-    let fns = ["recover", "stop_lost", "limit_speed", "refresh_carried", "after_step", "render_poses"];
+    let fns = [
+        "recover",
+        "stop_lost",
+        "limit_speed",
+        "refresh_carried",
+        "after_step",
+        "render_poses",
+    ];
     let (count, report) = run(&fns, check);
     eprintln!("{count} records");
     assert!(count > 0);
-    assert!(report.is_empty(), "{} maps diverge:\n{}", report.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} maps diverge:\n{}",
+        report.len(),
+        report.join("\n")
+    );
 }

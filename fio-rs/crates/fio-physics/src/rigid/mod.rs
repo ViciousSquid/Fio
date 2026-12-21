@@ -17,6 +17,7 @@
 //! `step`, `_step_own_gravity`, `_need_near`, `_substep`). NumPy's own
 //! `exp`, `arctan2` and `arcsin` kernels are in [`svml`].
 
+use fio_math::det;
 /// Shape kinds (`BOX, CYLINDER, SPHERE`).
 pub const BOX: u8 = 0;
 pub const CYLINDER: u8 = 1;
@@ -29,20 +30,20 @@ pub const ANGULAR_DAMPING: f64 = 0.6;
 
 /// `(w, x, y, z)`.
 pub type Quat = [f64; 4];
-/// Row-major rotation matrix.
-pub mod world;
-pub mod curves;
-pub mod sweep;
-pub mod ledges;
-pub mod edges;
-pub mod tangent;
 pub mod bodies;
+pub mod curves;
+pub mod edges;
+pub mod ledges;
 pub mod pairs;
 pub mod rest;
 pub mod roll;
 pub mod solve;
 pub mod step;
 pub mod svml;
+pub mod sweep;
+pub mod tangent;
+/// Row-major rotation matrix.
+pub mod world;
 
 pub type Mat3 = [[f64; 3]; 3];
 
@@ -98,8 +99,8 @@ pub fn mat_vec(m: &Mat3, v: [f64; 3]) -> [f64; 3] {
 /// `_axis_quat(axis, radians)` for one row.
 fn axis_quat(axis: usize, radians: f64) -> Quat {
     let mut q = [0.0; 4];
-    q[0] = (radians * 0.5).cos();
-    q[1 + axis] = (radians * 0.5).sin();
+    q[0] = det::cos(radians * 0.5);
+    q[1 + axis] = det::sin(radians * 0.5);
     q
 }
 
@@ -121,17 +122,17 @@ pub fn quat_from_rotation(rotation: [f64; 3]) -> Quat {
 pub fn rotation_from_quat(q: Quat) -> [f64; 3] {
     let [w, x, y, z] = q;
     let lean = 2.0 * (y * z - w * x);
-    let pitch = (-lean).max(-1.0).min(1.0).asin();
+    let pitch = det::asin((-lean).max(-1.0).min(1.0));
     let (yaw, roll) = if lean.abs() > 0.999999 {
         // Looking straight up or down: all yaw.
         (
-            (-2.0 * (x * z - w * y)).atan2(1.0 - 2.0 * (y * y + z * z)),
+            det::atan2(-2.0 * (x * z - w * y), 1.0 - 2.0 * (y * y + z * z)),
             0.0,
         )
     } else {
         (
-            (2.0 * (x * z + w * y)).atan2(1.0 - 2.0 * (x * x + y * y)),
-            (2.0 * (x * y + w * z)).atan2(1.0 - 2.0 * (x * x + z * z)),
+            det::atan2(2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y)),
+            det::atan2(2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z)),
         )
     };
     [pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()]
@@ -166,7 +167,7 @@ pub fn turn_with(q: &mut [Quat], spin: &[[f64; 3]], dt: f64, vector: bool) {
         let angle = r * dt;
         if angle > 1e-12 {
             let half = angle * 0.5;
-            let (c, sn) = (half.cos(), half.sin());
+            let (c, sn) = (det::cos(half), det::sin(half));
             let d = if vector { angle / dt } else { r };
             let (ax, ay, az) = (s[0] / d * sn, s[1] / d * sn, s[2] / d * sn);
             (qw, qx, qy, qz) = (
@@ -183,7 +184,13 @@ pub fn turn_with(q: &mut [Quat], spin: &[[f64; 3]], dt: f64, vector: bool) {
 
 /// `q[rows] = turn(q[rows], spin, dt)`: `spin` one per entry of `rows`.
 /// `scratch` holds the gathered rows.
-pub fn turn_rows(q: &mut [Quat], rows: &[usize], spin: &[[f64; 3]], dt: f64, scratch: &mut Vec<Quat>) {
+pub fn turn_rows(
+    q: &mut [Quat],
+    rows: &[usize],
+    spin: &[[f64; 3]],
+    dt: f64,
+    scratch: &mut Vec<Quat>,
+) {
     scratch.clear();
     scratch.extend(rows.iter().map(|&r| q[r]));
     turn(scratch, spin, dt);

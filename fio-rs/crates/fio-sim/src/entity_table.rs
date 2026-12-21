@@ -1109,6 +1109,7 @@ pub fn publish(world: &World, session: Option<&PlaySession>, frame: &mut Frame) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fio_math::det;
     use fio_math::DVec3;
 
     fn world(things: &str) -> World {
@@ -1406,9 +1407,9 @@ mod tests {
             .collect();
         // glm.rotate(mat4(1), radians(1.5), z): 90 degrees a second, one tick.
         let a = (1.5f64 * (std::f64::consts::PI / 180.0)) as f32;
-        assert_eq!(turned[0], a.cos());
-        assert_eq!(turned[1], a.sin());
-        assert_eq!(turned[4], -a.sin());
+        assert_eq!(turned[0], det::cos(a));
+        assert_eq!(turned[1], det::sin(a));
+        assert_eq!(turned[4], -det::sin(a));
         // Leaving Play puts it back as placed.
         table.begin_frame(&w, None);
         assert_eq!(table.column("model_base_matrix").unwrap(), placed);

@@ -7,6 +7,7 @@
 use super::bodies::{add, cross, dot_c, norm_rows, scale, sub, Bodies, Contacts};
 use super::{qmat, CYLINDER, SPHERE};
 use crate::rules::STANDARD_MASS;
+use fio_math::det;
 
 /// `ROLLING_RESISTANCE`.
 pub const ROLLING_RESISTANCE: f64 = 0.08;
@@ -108,8 +109,8 @@ pub fn roll_resist(b: &mut Bodies, c: &Contacts, slowing: f64, s: &mut RollScrat
         }
         let v = b.velocity[body];
         let at = add(v, cross(b.spin[body], sub(c.point[k], b.position[body])));
-        let flat = v[0].hypot(v[2]);
-        if at[0].hypot(at[2]) < 0.3 * flat.max(1e-9) && flat > 0.0 {
+        let flat = det::hypot(v[0], v[2]);
+        if det::hypot(at[0], at[2]) < 0.3 * flat.max(1e-9) && flat > 0.0 {
             s.marked[body] = true;
             any = true;
         }
@@ -120,7 +121,7 @@ pub fn roll_resist(b: &mut Bodies, c: &Contacts, slowing: f64, s: &mut RollScrat
     s.take_rows();
     for &r in &s.rows {
         let v = &mut b.velocity[r];
-        let speed = v[0].hypot(v[2]);
+        let speed = det::hypot(v[0], v[2]);
         let slow = slowing * (STANDARD_MASS * b.inv_mass[r].min(1.0 / ROLLING_LIGHTEST)).sqrt();
         let keep = (speed - slow).max(0.0) / speed.max(1e-12);
         v[0] *= keep;
@@ -131,7 +132,13 @@ pub fn roll_resist(b: &mut Bodies, c: &Contacts, slowing: f64, s: &mut RollScrat
 
 /// `_roll_resist_up(bodies, contacts, slowing, up)`: [`roll_resist`] with
 /// each body's own `up` and `slowing` (one a body).
-pub fn roll_resist_up(b: &mut Bodies, c: &Contacts, slowing: &[f64], up: &[[f64; 3]], s: &mut RollScratch) {
+pub fn roll_resist_up(
+    b: &mut Bodies,
+    c: &Contacts,
+    slowing: &[f64],
+    up: &[[f64; 3]],
+    s: &mut RollScratch,
+) {
     if c.is_empty() {
         return;
     }

@@ -2,6 +2,7 @@
 //! heading in degrees (0 = +Z, 90 = +X), journalled only on change.
 
 use fio_json::Value;
+use fio_math::det;
 use fio_world::{Handle, World};
 
 use crate::props::{degrees, get_f64_or, py_mod};
@@ -12,7 +13,9 @@ fn angle_of(world: &World, h: Handle) -> Option<f64> {
 }
 
 fn write_if_turned(world: &mut World, h: Handle, angle: f64) -> bool {
-    let Some(previous) = angle_of(world, h) else { return false };
+    let Some(previous) = angle_of(world, h) else {
+        return false;
+    };
     if (py_mod(angle - previous + 180.0, 360.0) - 180.0).abs() > 1e-4 {
         world.set_thing_property(h, "angle", Value::Float(angle));
         return true;
@@ -26,7 +29,7 @@ pub fn face_direction(world: &mut World, h: Handle, x: f64, z: f64) -> bool {
     if !(x.is_finite() && z.is_finite()) || x * x + z * z < 1e-12 {
         return false;
     }
-    let angle = py_mod(degrees(x.atan2(z)), 360.0);
+    let angle = py_mod(degrees(det::atan2(x, z)), 360.0);
     write_if_turned(world, h, angle)
 }
 
@@ -43,7 +46,7 @@ pub fn view_rotation(pos: [f64; 3], angle: f64, camera: [f64; 3]) -> i64 {
     if dx * dx + dz * dz < 1e-12 {
         return 0;
     }
-    let bearing = degrees(dx.atan2(dz));
+    let bearing = degrees(det::atan2(dx, dz));
     let relative = bearing - angle;
     ((relative + 22.5) / 45.0).floor().rem_euclid(8.0) as i64
 }
@@ -55,7 +58,12 @@ pub fn rotation_filename(filename: &str, rotation: i64) -> String {
         _ => (filename, ""),
     };
     let b = stem.as_bytes();
-    let stem = if b.len() >= 2 && b[b.len() - 2] == b'_' && (b'1'..=b'8').contains(&b[b.len() - 1]) { &stem[..stem.len() - 2] } else { stem };
+    let stem = if b.len() >= 2 && b[b.len() - 2] == b'_' && (b'1'..=b'8').contains(&b[b.len() - 1])
+    {
+        &stem[..stem.len() - 2]
+    } else {
+        stem
+    };
     format!("{stem}_{rotation}{ext}")
 }
 

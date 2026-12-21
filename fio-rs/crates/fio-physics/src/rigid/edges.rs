@@ -20,6 +20,7 @@ use super::{Mat3, BOX, CYLINDER, SLOP, SPHERE};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use crate::num::py_hypot;
 use fio_geometry::kinds::PASS_PROPS;
+use fio_math::det;
 
 /// `EDGES_VECTOR_FROM`: (body, box) pairs from which Python runs NumPy.
 pub const EDGES_VECTOR_FROM: usize = 10;
@@ -271,7 +272,7 @@ pub fn world_edges(
                 }
                 CYLINDER => {
                     let radial = if vector {
-                        m[0].hypot(m[2])
+                        det::hypot(m[0], m[2])
                     } else {
                         py_hypot(m[0], m[2])
                     };
@@ -351,7 +352,11 @@ pub fn world_edges(
         for f in &out.found {
             let rot = &rotation[f.who];
             let t = f.t0 + (f.t1 - f.t0) * share;
-            let end = [f.a[0] + f.d[0] * t, f.a[1] + f.d[1] * t, f.a[2] + f.d[2] * t];
+            let end = [
+                f.a[0] + f.d[0] * t,
+                f.a[1] + f.d[1] * t,
+                f.a[2] + f.d[2] * t,
+            ];
             out.body.push(f.who);
             out.point.push(place(x[f.who], rot, end, vector));
             out.normal.push(turn_neg(rot, f.out, vector));

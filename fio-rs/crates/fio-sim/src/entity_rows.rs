@@ -16,6 +16,7 @@
 use fio_entities::class::{ClassInfo, Registry};
 use fio_geometry::py::{py_float, py_float_str, py_str};
 use fio_json::{Map, Value};
+use fio_math::det;
 
 // -- classification bits (`ENT_*`) ----------------------------------------
 
@@ -78,7 +79,10 @@ pub fn render_kind(bits: u16, hidden: bool, show_ordinary: bool) -> u8 {
     let others = remainder && !prop;
     let sprite = prop_sprite
         || (others && entity_sprite)
-        || (others && !entity_sprite && !(has_model && mode_model) && (kind_sprite || show_ordinary));
+        || (others
+            && !entity_sprite
+            && !(has_model && mode_model)
+            && (kind_sprite || show_ordinary));
     u8::from(model) | (u8::from(sprite || (!skip && always_sprite)) << 1)
 }
 
@@ -715,8 +719,8 @@ const IDENTITY: Mat4 = [
 
 /// `glm::rotate(m, angle, axis)` (GLM `matrix_transform.inl`), in `float`.
 fn glm_rotate(m: &Mat4, angle: f32, v: [f32; 3]) -> Mat4 {
-    let c = angle.cos();
-    let s = angle.sin();
+    let c = det::cos(angle);
+    let s = det::sin(angle);
     let inv = 1.0f32 / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let axis = [v[0] * inv, v[1] * inv, v[2] * inv];
     let k = 1.0f32 - c;
@@ -803,7 +807,10 @@ pub fn turnable_scale(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Optio
         }
         Some(_) => return None,
     };
-    scale.iter().all(|v| v.abs() > 1e-9 && v.is_finite()).then_some(scale)
+    scale
+        .iter()
+        .all(|v| v.abs() > 1e-9 && v.is_finite())
+        .then_some(scale)
 }
 
 /// `logic_render._model_matrices` for one body: the model matrix of a
@@ -813,9 +820,21 @@ pub fn body_matrix(q: [f64; 4], scale: [f64; 3]) -> [f32; 16] {
     let scale = scale.map(|v| if v.abs() > 1e-9 { v } else { 1.0 });
     let [w, x, y, z] = q;
     let rot = [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
-        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
-        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - w * z),
+            2.0 * (x * z + w * y),
+        ],
+        [
+            2.0 * (x * y + w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - w * x),
+        ],
+        [
+            2.0 * (x * z - w * y),
+            2.0 * (y * z + w * x),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
     ];
     let mut out = [0.0f32; 16];
     for col in 0..3 {
@@ -833,7 +852,7 @@ fn model_mat4(class: &ClassFacts, props: &Map, turn: ModelTurn) -> Option<Mat4> 
         // entity_models.model_rotation / model_scale for an editor model.
         let heading = 90.0 + float_of(props.get("angle").or(Some(&Value::Float(0.0))))?;
         let yaw = heading.to_radians_py();
-        let fit = 1.0 / (yaw.cos().abs() + yaw.sin().abs());
+        let fit = 1.0 / (det::cos(yaw).abs() + det::sin(yaw).abs());
         ([0.0, heading, 0.0], [fit, 1.0, fit])
     } else {
         let scale = match props.get("scale") {
@@ -920,9 +939,9 @@ pub fn light_offset(class: &ClassFacts, bits: u16, props: &Map) -> Option<[f64; 
         let yaw = light_float("yaw", 0.0).to_radians_py();
         let pitch = light_float("pitch", -90.0).to_radians_py();
         let throw = [
-            pitch.cos() * yaw.cos(),
-            pitch.sin(),
-            -pitch.cos() * yaw.sin(),
+            det::cos(pitch) * det::cos(yaw),
+            det::sin(pitch),
+            -det::cos(pitch) * det::sin(yaw),
         ];
         let offset = throw.map(|axis| -DECAL_LIGHT_STANDOFF * axis);
         if offset.iter().all(|v| v.is_finite()) && intensity.is_finite() && radius.is_finite() {

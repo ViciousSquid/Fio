@@ -51,6 +51,7 @@
 //!   so it stays off.
 //! * The `prop_collected` plugin event, `drop_interceptor`, `freeze`.
 
+use fio_math::det;
 use std::collections::HashMap;
 
 use fio_ai::constants::DEFAULT_GRAVITY;
@@ -63,12 +64,12 @@ use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::combat::Arms;
-use crate::props::PropPhysics;
 use crate::gameplay::Gameplay;
 use crate::interact::Hint;
 use crate::io_host::Parts;
 use crate::items::{Effect, Item};
 use crate::monsters::Combat;
+use crate::props::PropPhysics;
 use crate::writes::WriteLog;
 
 /// `PropSession.DEFAULT_CARRY_REACH`.
@@ -628,9 +629,9 @@ impl Pickups {
         let eye = [pos[0], pos[1] + player.view_height(), pos[2]];
         let (angle, pitch) = (player.angle, player.pitch);
         let forward = [
-            angle.sin() * pitch.cos(),
-            pitch.sin(),
-            angle.cos() * pitch.cos(),
+            det::sin(angle) * det::cos(pitch),
+            det::sin(pitch),
+            det::cos(angle) * det::cos(pitch),
         ];
 
         if self.held.is_some() {
@@ -922,7 +923,8 @@ impl Pickups {
 
     /// `physics.set_kinematic(prop, value)` (nothing without a body).
     fn set_kinematic(cx: &mut Cx<'_>, h: Handle, value: bool) {
-        cx.physics.set_kinematic(cx.parts.world, cx.parts.writes, h, value);
+        cx.physics
+            .set_kinematic(cx.parts.world, cx.parts.writes, h, value);
     }
 
     /// `_carry_extent(prop)`: the body's horizontal half-width, or 0.
@@ -995,7 +997,14 @@ impl Pickups {
     }
 
     /// `_carry(eye, forward, use_pressed, delta)`.
-    fn carry(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3], use_pressed: bool, delta: f64) {
+    fn carry(
+        &mut self,
+        cx: &mut Cx<'_>,
+        eye: [f64; 3],
+        forward: [f64; 3],
+        use_pressed: bool,
+        delta: f64,
+    ) {
         let Some(h) = self.held else { return };
         let Some(p) = cx.props(h) else {
             self.held = None;
@@ -1088,7 +1097,10 @@ impl Pickups {
     fn hold(&mut self, cx: &mut Cx<'_>, h: Handle, hands: [f64; 3]) -> bool {
         let yaw = cx.parts.player.angle;
         let turn = self.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
-        let taken = cx.physics.row_of(h).and_then(|row| cx.physics.soma.hold(row, hands, turn));
+        let taken = cx
+            .physics
+            .row_of(h)
+            .and_then(|row| cx.physics.soma.hold(row, hands, turn));
         match taken {
             None => {
                 self.held = None;
@@ -1113,7 +1125,11 @@ impl Pickups {
         }
         let player = &*cx.parts.player;
         let (angle, pitch) = (player.angle, player.pitch);
-        let forward = [angle.sin() * pitch.cos(), pitch.sin(), angle.cos() * pitch.cos()];
+        let forward = [
+            det::sin(angle) * det::cos(pitch),
+            det::sin(pitch),
+            det::cos(angle) * det::cos(pitch),
+        ];
         let mass = match p.get("mass") {
             None => 1.0f64.max(STANDARD_MASS / STANDARD_MASS),
             Some(v) => py_float(v).map_or(1.0, |m| 1.0f64.max(m / STANDARD_MASS)),
@@ -1194,7 +1210,8 @@ impl Pickups {
             .map_or(Some(0.0), py_float)
             .unwrap_or(0.0);
         let body = cx.physics.row_of(h);
-        let physics_drop = body.is_some() && cx.props(h).is_some_and(|p| truthy(p, "physics_enabled"));
+        let physics_drop =
+            body.is_some() && cx.props(h).is_some_and(|p| truthy(p, "physics_enabled"));
         Self::set_kinematic(cx, h, false);
         if physics_drop {
             let row = body.expect("body");
@@ -1678,7 +1695,10 @@ mod tests {
         assert_eq!(s.arms.ammo, 0);
         step(&mut s, &mut w, true);
         assert_eq!(s.arms.ammo, 4);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Collect Ammo");
+        assert_eq!(
+            s.gameplay.state.interaction.hud_message,
+            "[RMB] Collect Ammo"
+        );
         step(&mut s, &mut w, true);
         assert_eq!(s.arms.ammo, 4, "the one behind is not in view");
         s.stop(&mut w);
@@ -1776,7 +1796,10 @@ mod tests {
             step(&mut s, &mut w, true);
             assert_eq!(s.pickups.held, Some(h));
             assert!(!s.props.soma.is_held(row), "taken in the next carry");
-            assert!(!s.props.soma.kinematic[row], "held as a body, not kinematic");
+            assert!(
+                !s.props.soma.kinematic[row],
+                "held as a body, not kinematic"
+            );
             step(&mut s, &mut w, false);
             assert!(s.props.soma.is_held(row));
             assert!(s.props.soma.rows.awake[row]);
@@ -1784,7 +1807,13 @@ mod tests {
             let gap = s.props.soma.hold_gap(row).unwrap();
             assert!(gap < HOLD_BREAK, "{gap}");
             if throw {
-                s.step(&mut w, &TickInput { shoot: true, ..Default::default() });
+                s.step(
+                    &mut w,
+                    &TickInput {
+                        shoot: true,
+                        ..Default::default()
+                    },
+                );
                 assert_eq!(s.pickups.held, None);
                 assert!(!s.props.soma.is_held(row));
                 let v = s.props.soma.rows.velocity[row];
@@ -1796,7 +1825,10 @@ mod tests {
                 assert_eq!(s.pickups.held, None);
                 assert!(!s.props.soma.is_held(row));
                 let v = s.props.soma.rows.velocity[row];
-                assert!((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() <= fio_physics::soma::Soma::DROP_SPEED + 1e-9);
+                assert!(
+                    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+                        <= fio_physics::soma::Soma::DROP_SPEED + 1e-9
+                );
             }
             s.stop(&mut w);
         }

@@ -63,17 +63,18 @@
 //! one's runtime entry, which Python leaves in `runtime_entries`, is not
 //! kept.
 
+use fio_math::det;
 use std::sync::Arc;
 
 use super::{Soma, SyncWrite};
 use crate::gravity_frame::GravityFrame;
 use crate::grid::{aabb_of, kind, Collider, Shape, SpatialGrid};
+use crate::num::{py_hypot, rd, st};
 use crate::player::{body_handle, body_of, Ground, Player};
 use crate::rigid::bodies::{cross, dot_c, norm_rows, radius, to_local, to_world, Bodies};
 use crate::rigid::pairs::{self, PairScratch};
 use crate::rigid::world::{self as rworld, WorldContacts};
 use crate::rigid::{self, Mat3, Quat, CYLINDER, SPHERE};
-use crate::num::{py_hypot, rd, st};
 use crate::rules::{self, py_max, py_min};
 use fio_geometry::kinds::PASS_PLAYER;
 use fio_math::Vec3;
@@ -118,7 +119,12 @@ pub struct PlayerAxes {
 impl Default for PlayerAxes {
     /// The world's: `+y`, across `x` and `z`.
     fn default() -> Self {
-        PlayerAxes { up: 1, sign: 1.0, a: 0, b: 2 }
+        PlayerAxes {
+            up: 1,
+            sign: 1.0,
+            a: 0,
+            b: 2,
+        }
     }
 }
 
@@ -165,9 +171,20 @@ pub fn proxy_collider(p: &Proxy, t: &Transform) -> Collider {
     use fio_geometry::placement::{rotation_matrix, turned_half, Frame};
     let half = [p.size[0] * 0.5, p.size[1] * 0.5, p.size[2] * 0.5];
     let (centre, axis, angle) = ([t[0], t[1], t[2]], [t[3], t[4], t[5]], t[6]);
-    let h = if angle != 0.0 { turned_half(half[0], half[1], half[2], axis, angle) } else { half };
+    let h = if angle != 0.0 {
+        turned_half(half[0], half[1], half[2], axis, angle)
+    } else {
+        half
+    };
     let cbox = [centre[0], centre[1], centre[2], h[0], h[1], h[2]];
-    let bounds = [centre[0] - h[0], centre[1] - h[1], centre[2] - h[2], centre[0] + h[0], centre[1] + h[1], centre[2] + h[2]];
+    let bounds = [
+        centre[0] - h[0],
+        centre[1] - h[1],
+        centre[2] - h[2],
+        centre[0] + h[0],
+        centre[1] + h[1],
+        centre[2] + h[2],
+    ];
     let shape = match p.ball {
         Some(key) => Some(Shape {
             planes: (0..BALL_FACES.len()).map(|k| ball_plane(key, k)).collect(),
@@ -312,7 +329,8 @@ pub fn overlap_player(
     out.clear();
     out.resize(found.len(), ([0.0; 3], 0.0));
     s.box_rows.clear();
-    s.box_rows.extend(found.iter().copied().filter(|&i| b.kind[i] != SPHERE));
+    s.box_rows
+        .extend(found.iter().copied().filter(|&i| b.kind[i] != SPHERE));
     if !s.box_rows.is_empty() {
         if s.rot.len() < b.len() {
             s.rot.resize(b.len(), [[0.0; 3]; 3]);
@@ -321,7 +339,16 @@ pub fn overlap_player(
             s.rot[i] = rigid::qmat(b.orientation[i]);
         }
         let box_half = add(extent, pad);
-        pairs::overlap_box(&b.kind, &b.half, &b.position, &s.rot, &s.box_rows, centre, box_half, &mut s.box_out);
+        pairs::overlap_box(
+            &b.kind,
+            &b.half,
+            &b.position,
+            &s.rot,
+            &s.box_rows,
+            centre,
+            box_half,
+            &mut s.box_out,
+        );
         let mut next = 0;
         for (k, &i) in found.iter().enumerate() {
             if b.kind[i] != SPHERE {
@@ -333,7 +360,12 @@ pub fn overlap_player(
     if s.box_rows.len() == found.len() {
         return;
     }
-    let PlayerAxes { up: ui, a: ua, b: ub, .. } = axes;
+    let PlayerAxes {
+        up: ui,
+        a: ua,
+        b: ub,
+        ..
+    } = axes;
     if found.len() < PLAYER_VECTOR_FROM {
         // `_overlap_player_small`: Python floats, left to right.
         let radius_ = py_min(extent[ua], extent[ub]);
@@ -351,7 +383,11 @@ pub fn overlap_player(
                 [v[0] / length, v[1] / length, v[2] / length]
             } else {
                 // At the player's very centre: out the way it is on the ground.
-                let flat = if v[ua].abs() + v[ub].abs() > 0.0 { 1.0 } else { 0.0 };
+                let flat = if v[ua].abs() + v[ub].abs() > 0.0 {
+                    1.0
+                } else {
+                    0.0
+                };
                 let mut f = [0.0; 3];
                 f[ui] = 1.0 - flat;
                 f[ub] = flat;
@@ -375,7 +411,11 @@ pub fn overlap_player(
             near[ui] = at[ui].max(centre[ui] - span).min(centre[ui] + span);
             let between = sub(near, at);
             let length = norm_rows(between);
-            let flat = if between[ua].abs() + between[ub].abs() > 0.0 { 1.0 } else { 0.0 };
+            let flat = if between[ua].abs() + between[ub].abs() > 0.0 {
+                1.0
+            } else {
+                0.0
+            };
             let normal = if length > 1e-9 {
                 let l = length.max(1e-9);
                 [between[0] / l, between[1] / l, between[2] / l]
@@ -441,7 +481,11 @@ pub struct PlayerScratch {
 /// floats, stored back as `glm.vec3`.
 pub fn move_player(player: &mut Player, delta: [f64; 3]) {
     let p = player.pos;
-    player.pos = Vec3::new(st(rd(p.x) + delta[0]), st(rd(p.y) + delta[1]), st(rd(p.z) + delta[2]));
+    player.pos = Vec3::new(
+        st(rd(p.x) + delta[0]),
+        st(rd(p.y) + delta[1]),
+        st(rd(p.z) + delta[2]),
+    );
 }
 
 /// `_BALL_FACES`: 128 directions spread over the sphere (a Fibonacci
@@ -486,7 +530,11 @@ pub static BALL_FACES: [[f64; 3]; 128] = [
     [0.3887762013663958, 0.4609375000000001, -0.7977403627401998],
     [-0.8329259898180801, 0.4453125, 0.32852864841490065],
     [0.843190694306946, 0.42968750000000006, 0.3231069565607033],
-    [-0.40673584817665814, 0.4140624999999999, -0.8143206959802535],
+    [
+        -0.40673584817665814,
+        0.4140624999999999,
+        -0.8143206959802535,
+    ],
     [-0.2520605302580668, 0.3984375000000001, 0.8818804044085411],
     [0.7872133087567416, 0.38281250000000006, -0.483476779545836],
     [-0.913256571451911, 0.3671875, -0.17645332114655893],
@@ -499,57 +547,169 @@ pub static BALL_FACES: [[f64; 3]; 128] = [
     [0.5999014736024121, 0.25781250000000006, -0.7573974761070995],
     [-0.957946743150088, 0.24218749999999997, 0.1538936390234811],
     [0.8134600252899379, 0.22656250000000006, 0.535679214501593],
-    [-0.2388298553807905, 0.21093749999999992, -0.9478742908595742],
-    [-0.46571344035152984, 0.19531250000000006, 0.8631129814918161],
+    [
+        -0.2388298553807905,
+        0.21093749999999992,
+        -0.9478742908595742,
+    ],
+    [
+        -0.46571344035152984,
+        0.19531250000000006,
+        0.8631129814918161,
+    ],
     [0.9292445387423254, 0.17968749999999994, -0.3228265626637823],
-    [-0.9057654321487023, 0.16406249999999994, -0.3907332568623058],
+    [
+        -0.9057654321487023,
+        0.16406249999999994,
+        -0.3907332568623058,
+    ],
     [0.4049589269614279, 0.14843749999999992, 0.9022053957209516],
     [0.3115244524221444, 0.13281249999999994, -0.9409109178805575],
     [-0.8670032766127175, 0.11718749999999999, 0.4843267576611494],
     [0.9681324707648337, 0.10156249999999989, 0.22892046139331595],
     [-0.560064325448335, 0.08593749999999999, -0.8239797918965318],
-    [-0.14379285760812155, 0.07031250000000003, 0.9871067654740497],
+    [
+        -0.14379285760812155,
+        0.07031250000000003,
+        0.9871067654740497,
+    ],
     [0.7735674920975367, 0.05468749999999993, -0.6313498337005227],
-    [-0.9976073333593232, 0.03906249999999996, -0.05704147194322919],
+    [
+        -0.9976073333593232,
+        0.03906249999999996,
+        -0.05704147194322919,
+    ],
     [0.6974144443248256, 0.023437499999999938, 0.7162847034809865],
-    [-0.03041576832268194, 0.007812500000000042, -0.9995068013180756],
-    [-0.6527295023747208, -0.0078124999999999185, 0.7575507650140678],
-    [0.9927781289564745, -0.023437500000000035, -0.11765317785521828],
-    [-0.8111207115105762, -0.039062500000000056, -0.5835728852956816],
+    [
+        -0.03041576832268194,
+        0.007812500000000042,
+        -0.9995068013180756,
+    ],
+    [
+        -0.6527295023747208,
+        -0.0078124999999999185,
+        0.7575507650140678,
+    ],
+    [
+        0.9927781289564745,
+        -0.023437500000000035,
+        -0.11765317785521828,
+    ],
+    [
+        -0.8111207115105762,
+        -0.039062500000000056,
+        -0.5835728852956816,
+    ],
     [0.20374772702420982, -0.05468750000000003, 0.97749482918132],
     [0.5095512011500518, -0.0703124999999999, -0.8575626657861742],
-    [-0.953830168944314, -0.08593750000000008, 0.28778942806401236],
+    [
+        -0.953830168944314,
+        -0.08593750000000008,
+        0.28778942806401236,
+    ],
     [0.8963978590925271, -0.10156249999999999, 0.4314579200896467],
-    [-0.36889159096108887, -0.11718750000000008, -0.9220553584042265],
-    [-0.35013482113648653, -0.13281250000000006, 0.9272359175913488],
+    [
+        -0.36889159096108887,
+        -0.11718750000000008,
+        -0.9220553584042265,
+    ],
+    [
+        -0.35013482113648653,
+        -0.13281250000000006,
+        0.9272359175913488,
+    ],
     [0.8825367482568032, -0.1484375, -0.44620084779172936],
-    [-0.9497795177339856, -0.16406250000000006, -0.2664626874193602],
+    [
+        -0.9497795177339856,
+        -0.16406250000000006,
+        -0.2664626874193602,
+    ],
     [0.5189068466926288, -0.17968750000000003, 0.8357320663940463],
-    [0.1813516038011803, -0.19531249999999994, -0.9638281087115533],
-    [-0.7821857363971852, -0.21093750000000003, 0.5862515201434816],
+    [
+        0.1813516038011803,
+        -0.19531249999999994,
+        -0.9638281087115533,
+    ],
+    [
+        -0.7821857363971852,
+        -0.21093750000000003,
+        0.5862515201434816,
+    ],
     [0.969280670134356, -0.22656249999999992, 0.09573095684074003],
-    [-0.6475378367688179, -0.24218750000000008, -0.7225233316623829],
-    [-0.010539241457848394, -0.25781249999999994, 0.9661374846434866],
-    [0.6574452302736351, -0.27343750000000006, -0.7021379513914603],
-    [-0.9545009174490988, -0.2890624999999999, 0.07328621754858547],
+    [
+        -0.6475378367688179,
+        -0.24218750000000008,
+        -0.7225233316623829,
+    ],
+    [
+        -0.010539241457848394,
+        -0.25781249999999994,
+        0.9661374846434866,
+    ],
+    [
+        0.6574452302736351,
+        -0.27343750000000006,
+        -0.7021379513914603,
+    ],
+    [
+        -0.9545009174490988,
+        -0.2890624999999999,
+        0.07328621754858547,
+    ],
     [0.7495006745800357, -0.30468749999999994, 0.5877195471888116],
     [-0.15481951772312436, -0.3203125, -0.9345752079291046],
-    [-0.5141744321107801, -0.33593749999999994, 0.7891581903885346],
-    [0.9066652925800134, -0.3515624999999999, -0.23315629055324397],
-    [-0.8207319593681094, -0.3671875000000001, -0.4376898339184199],
-    [0.30742355511110414, -0.38281249999999994, 0.8711746940806994],
+    [
+        -0.5141744321107801,
+        -0.33593749999999994,
+        0.7891581903885346,
+    ],
+    [
+        0.9066652925800134,
+        -0.3515624999999999,
+        -0.23315629055324397,
+    ],
+    [
+        -0.8207319593681094,
+        -0.3671875000000001,
+        -0.4376898339184199,
+    ],
+    [
+        0.30742355511110414,
+        -0.38281249999999994,
+        0.8711746940806994,
+    ],
     [0.35918884628176967, -0.3984375, -0.8439377532143714],
     [-0.8286025284826432, -0.4140625, 0.3767891928995848],
-    [0.8585897775725493, -0.42968750000000017, 0.27962876495752415],
-    [-0.44047091825197887, -0.4453124999999999, -0.7795397023359417],
+    [
+        0.8585897775725493,
+        -0.42968750000000017,
+        0.27962876495752415,
+    ],
+    [
+        -0.44047091825197887,
+        -0.4453124999999999,
+        -0.7795397023359417,
+    ],
     [-0.19999200661618743, -0.4609375, 0.8646038505485508],
     [0.7246643951077014, -0.4765625, -0.49774461127865477],
-    [-0.8619996163400702, -0.4921874999999999, -0.12127706408600983],
+    [
+        -0.8619996163400702,
+        -0.4921874999999999,
+        -0.12127706408600983,
+    ],
     [0.5479518684708563, -0.5078125, 0.6647369514951363],
-    [0.044489707137011364, -0.5234375000000001, -0.8509017860791062],
+    [
+        0.044489707137011364,
+        -0.5234375000000001,
+        -0.8509017860791062,
+    ],
     [-0.6005943463345611, -0.5390625000000001, 0.5905066064361273],
     [0.8315404113738053, -0.5546875, -0.029365312803250557],
-    [-0.6249005213954686, -0.5703124999999999, -0.5331444369994137],
+    [
+        -0.6249005213954686,
+        -0.5703124999999999,
+        -0.5331444369994137,
+    ],
     [0.09929172145399374, -0.5859375000000002, 0.8042502099125945],
     [0.4633602933413065, -0.6015625000000001, -0.6507071516038596],
     [-0.7694689762381369, -0.6171874999999998, 0.1643078952782966],
@@ -563,13 +723,37 @@ pub static BALL_FACES: [[f64; 3]; 128] = [
     [-0.5676370292144522, -0.7421875000000001, 0.3562947065398823],
     [0.6418013889249105, -0.7578125, 0.1175210279814033],
     [-0.3826324162404534, -0.7734375, -0.5053581577809371],
-    [-0.05739581986342971, -0.7890624999999999, 0.6116257768897211],
+    [
+        -0.05739581986342971,
+        -0.7890624999999999,
+        0.6116257768897211,
+    ],
     [0.4401851164113396, -0.8046875000000001, -0.3983906256849994],
-    [-0.5719051579291361, -0.8203124999999999, -0.0034485761989772224],
-    [0.40244343130857385, -0.8359374999999999, 0.37315918947592774],
-    [-0.04268329984145872, -0.8515624999999999, -0.5225126261712671],
-    [-0.30536894714875634, -0.8671874999999999, 0.39336452046544595],
-    [0.4630300220245289, -0.8828125000000001, -0.07902713804582631],
+    [
+        -0.5719051579291361,
+        -0.8203124999999999,
+        -0.0034485761989772224,
+    ],
+    [
+        0.40244343130857385,
+        -0.8359374999999999,
+        0.37315918947592774,
+    ],
+    [
+        -0.04268329984145872,
+        -0.8515624999999999,
+        -0.5225126261712671,
+    ],
+    [
+        -0.30536894714875634,
+        -0.8671874999999999,
+        0.39336452046544595,
+    ],
+    [
+        0.4630300220245289,
+        -0.8828125000000001,
+        -0.07902713804582631,
+    ],
     [-0.3690663061451533, -0.8984375, -0.23790779781697374],
     [0.10292496594571943, -0.9140625, 0.39229605845435483],
     [0.17174276910788244, -0.9296875, -0.3258612796926117],
@@ -599,7 +783,12 @@ impl Soma {
                     1 => (0, 2),
                     _ => (0, 1),
                 };
-                PlayerAxes { up: ui, sign: if up[ui] > 0.0 { 1.0 } else { -1.0 }, a, b }
+                PlayerAxes {
+                    up: ui,
+                    sign: if up[ui] > 0.0 { 1.0 } else { -1.0 },
+                    a,
+                    b,
+                }
             }
         };
     }
@@ -627,7 +816,16 @@ impl Soma {
         out: &mut Vec<([f64; 3], f64)>,
     ) {
         let mut s = std::mem::take(&mut self.player_scratch);
-        overlap_player(&self.rows, self.player_axes, found, centre, extent, pad, &mut s.ov, out);
+        overlap_player(
+            &self.rows,
+            self.player_axes,
+            found,
+            centre,
+            extent,
+            pad,
+            &mut s.ov,
+            out,
+        );
         self.player_scratch = s;
     }
 
@@ -635,11 +833,19 @@ impl Soma {
     pub fn transform(centre: [f64; 3], q: Quat) -> Transform {
         let w = py_max(-1.0, py_min(1.0, q[0]));
         let s = py_max(0.0, 1.0 - w * w).sqrt();
-        let angle = (2.0 * w.acos()).to_degrees();
+        let angle = (2.0 * det::acos(w)).to_degrees();
         if s < 1e-6 || angle < 1e-4 {
             return [centre[0], centre[1], centre[2], 0.0, 1.0, 0.0, 0.0];
         }
-        [centre[0], centre[1], centre[2], q[1] / s, q[2] / s, q[3] / s, angle]
+        [
+            centre[0],
+            centre[1],
+            centre[2],
+            q[1] / s,
+            q[2] / s,
+            q[3] / s,
+            angle,
+        ]
     }
 
     /// `_proxy_transform(i)`: row `i`'s pose as its proxy is placed -- a
@@ -737,9 +943,20 @@ impl Soma {
         for &i in &cache.rows {
             let Some(p) = self.proxy[i] else { continue };
             let Some(t) = p.transform else { continue };
-            let held = cache.made.iter().position(|(serial, _, _)| *serial == p.serial);
+            let held = cache
+                .made
+                .iter()
+                .position(|(serial, _, _)| *serial == p.serial);
             let k = match held {
-                Some(k) if cache.made[k].1.iter().zip(&t).all(|(a, b)| a.to_bits() == b.to_bits()) => k,
+                Some(k)
+                    if cache.made[k]
+                        .1
+                        .iter()
+                        .zip(&t)
+                        .all(|(a, b)| a.to_bits() == b.to_bits()) =>
+                {
+                    k
+                }
                 Some(k) => {
                     cache.made[k] = (p.serial, t, proxy_collider(&p, &t));
                     k
@@ -770,7 +987,9 @@ impl Soma {
             Ground::Brush(h) => body_of(h)?,
             Ground::Terrain => return None,
         };
-        self.proxy.iter().position(|p| p.is_some_and(|p| p.serial == serial))
+        self.proxy
+            .iter()
+            .position(|p| p.is_some_and(|p| p.serial == serial))
     }
 
     /// `_apply(rows_, impulse, point)` for one body of a batch: velocity by
@@ -806,7 +1025,12 @@ impl Soma {
 
     fn push_with(&mut self, player: &Player, s: &mut PlayerScratch) {
         let axes = self.player_axes;
-        let PlayerAxes { up: ui, a: ua, b: ub, .. } = axes;
+        let PlayerAxes {
+            up: ui,
+            a: ua,
+            b: ub,
+            ..
+        } = axes;
         let pv = player.push_velocity;
         let (vx, vz) = (rd(pv[ua]), rd(pv[ub]));
         let speed = py_hypot(vx, vz);
@@ -822,12 +1046,24 @@ impl Soma {
         let reach = add(extent, pad);
         self.rows_in_box(sub(centre, reach), add(centre, reach), &mut s.found);
         s.found.retain(|&i| {
-            !self.kinematic[i] && !self.held[i] && self.mass[i] < rules::HEAVY_MASS && self.tier[i] < TIER_DISTANT
+            !self.kinematic[i]
+                && !self.held[i]
+                && self.mass[i] < rules::HEAVY_MASS
+                && self.tier[i] < TIER_DISTANT
         });
         if s.found.is_empty() {
             return;
         }
-        overlap_player(&self.rows, axes, &s.found, centre, extent, pad, &mut s.ov, &mut s.overlap);
+        overlap_player(
+            &self.rows,
+            axes,
+            &s.found,
+            centre,
+            extent,
+            pad,
+            &mut s.ov,
+            &mut s.overlap,
+        );
         let b = &self.rows;
         let balls = s.found.iter().filter(|&&i| b.kind[i] == SPHERE).count();
         let mut wish = [0.0; 3];
@@ -843,10 +1079,18 @@ impl Soma {
                 // walked into.
                 let mut across = [1.0; 3];
                 across[ui] = 0.0;
-                let flat = [-normal[0] * across[0], -normal[1] * across[1], -normal[2] * across[2]];
+                let flat = [
+                    -normal[0] * across[0],
+                    -normal[1] * across[1],
+                    -normal[2] * across[2],
+                ];
                 let length = norm_rows(flat).max(1e-9);
                 dir = [flat[0] / length, flat[1] / length, flat[2] / length];
-                along = if balls == 1 { dot_blas(dir, wish) } else { gemv_row(dir, wish) };
+                along = if balls == 1 {
+                    dot_blas(dir, wish)
+                } else {
+                    gemv_row(dir, wish)
+                };
                 if !(normal[ui].abs() < 0.7) {
                     along = 0.0;
                 }
@@ -855,12 +1099,23 @@ impl Soma {
             if !(depth > 0.0 && ahead && along > 1.0) {
                 continue;
             }
-            s.push.push(PushRow { row: i, dir, along, ..Default::default() });
+            s.push.push(PushRow {
+                row: i,
+                dir,
+                along,
+                ..Default::default()
+            });
         }
         if s.push.is_empty() {
             return;
         }
-        let lift = py_min(1.0, py_max(0.0, (speed - PUSH_LOW_SPEED) / (PUSH_HIGH_SPEED - PUSH_LOW_SPEED)));
+        let lift = py_min(
+            1.0,
+            py_max(
+                0.0,
+                (speed - PUSH_LOW_SPEED) / (PUSH_HIGH_SPEED - PUSH_LOW_SPEED),
+            ),
+        );
         for p in s.push.iter_mut() {
             let i = p.row;
             let rot = rigid::qmat(b.orientation[i]);
@@ -883,7 +1138,14 @@ impl Soma {
         }
         s.asleep.clear();
         for k in 0..s.push.len() {
-            let PushRow { row: i, dir, arm, need, rot, .. } = s.push[k];
+            let PushRow {
+                row: i,
+                dir,
+                arm,
+                need,
+                rot,
+                ..
+            } = s.push[k];
             self.blame[i] = true;
             let b = &self.rows;
             let l = to_local(&rot, cross(arm, dir));
@@ -913,7 +1175,13 @@ impl Soma {
     /// `_into_world(moved, shift)`: per body of `moved`, whether moving it
     /// by its `shift` would put any of its points deeper into the world than
     /// they are; into `s.walled`.
-    fn player_into_world(&self, grid: &SpatialGrid, moved: &[usize], shift: &[[f64; 3]], s: &mut PlayerScratch) {
+    fn player_into_world(
+        &self,
+        grid: &SpatialGrid,
+        moved: &[usize],
+        shift: &[[f64; 3]],
+        s: &mut PlayerScratch,
+    ) {
         let b = &self.rows;
         s.owner.clear();
         s.before.clear();
@@ -933,7 +1201,12 @@ impl Soma {
             }
         }
         s.after.clear();
-        s.after.extend(s.before.iter().zip(&s.owner).map(|(&p, &k)| add(p, shift[k])));
+        s.after.extend(
+            s.before
+                .iter()
+                .zip(&s.owner)
+                .map(|(&p, &k)| add(p, shift[k])),
+        );
         rworld::world_contacts(grid, &s.before, &s.before, None, &mut s.contacts);
         s.was.clear();
         s.was.extend_from_slice(&s.contacts.depth);
@@ -961,7 +1234,10 @@ impl Soma {
         s.frontier.extend_from_slice(&s.moved);
         s.light.clear();
         s.light.extend((0..n).map(|i| {
-            self.physics_enabled[i] && self.solid[i] && !self.inactive[i] && !self.heavy_to_player(i)
+            self.physics_enabled[i]
+                && self.solid[i]
+                && !self.inactive[i]
+                && !self.heavy_to_player(i)
         }));
         for _ in 0..8 {
             s.lo.clear();
@@ -976,7 +1252,15 @@ impl Soma {
             for &i in &s.frontier {
                 s.mine[i] = true;
             }
-            pairs::body_pairs(&s.lo, &s.hi, &s.mine, &s.light, &mut s.pairs, &mut s.pa, &mut s.pb);
+            pairs::body_pairs(
+                &s.lo,
+                &s.hi,
+                &s.mine,
+                &s.light,
+                &mut s.pairs,
+                &mut s.pa,
+                &mut s.pb,
+            );
             if s.pa.is_empty() {
                 break;
             }
@@ -990,8 +1274,14 @@ impl Soma {
             for (&a, &c) in s.pa.iter().zip(&s.pb) {
                 let (a, c) = (a as usize, c as usize);
                 let (normal, depth) = pairs::pair_axis_one::<false>(
-                    b.kind[a], b.half[a], b.position[a], &s.rotations[a],
-                    b.kind[c], b.half[c], b.position[c], &s.rotations[c],
+                    b.kind[a],
+                    b.half[a],
+                    b.position[a],
+                    &s.rotations[a],
+                    b.kind[c],
+                    b.half[c],
+                    b.position[c],
+                    &s.rotations[c],
                 );
                 // Beside each other, and one of them just moved into the
                 // other; the one that was not goes (normal points into a).
@@ -1051,13 +1341,23 @@ impl Soma {
     ) {
         let (centre, extent) = self.player_box(player);
         self.rows_in_box(sub(centre, extent), add(centre, extent), &mut s.found);
-        s.found.retain(|&i| !self.heavy_to_player(i) && !self.held[i] && Some(i) != ground);
+        s.found
+            .retain(|&i| !self.heavy_to_player(i) && !self.held[i] && Some(i) != ground);
         if s.found.is_empty() {
             return;
         }
         let axes = self.player_axes;
         let ui = axes.up;
-        overlap_player(&self.rows, axes, &s.found, centre, extent, [0.0; 3], &mut s.ov, &mut s.overlap);
+        overlap_player(
+            &self.rows,
+            axes,
+            &s.found,
+            centre,
+            extent,
+            [0.0; 3],
+            &mut s.ov,
+            &mut s.overlap,
+        );
         let pv = player.velocity;
         let pv = [rd(pv.x), rd(pv.y), rd(pv.z)];
         s.moved.clear();
@@ -1072,9 +1372,17 @@ impl Soma {
             // its way -- it is stopped; one that bounces bounces off it.
             let closing = dot_c(b.velocity[i], normal);
             let away = dot_c(normal, pv);
-            let away = if away > 0.0 || away.is_nan() { away } else { 0.0 };
+            let away = if away > 0.0 || away.is_nan() {
+                away
+            } else {
+                0.0
+            };
             let rel = closing - away;
-            let bounce = if rel > rigid::solve::BOUNCE_MIN { b.restitution[i] * rel } else { 0.0 };
+            let bounce = if rel > rigid::solve::BOUNCE_MIN {
+                b.restitution[i] * rel
+            } else {
+                0.0
+            };
             let stop = (if rel > 0.0 || rel.is_nan() { rel } else { 0.0 }) + bounce;
             b.velocity[i] = sub(b.velocity[i], mul(normal, stop));
             let mut shift = mul(neg(normal), depth + CONTACT_SKIN);
@@ -1142,7 +1450,9 @@ impl Soma {
         writes: &mut Vec<SyncWrite>,
         s: &mut PlayerScratch,
     ) {
-        let PlayerAxes { up: ui, sign: us, .. } = self.player_axes;
+        let PlayerAxes {
+            up: ui, sign: us, ..
+        } = self.player_axes;
         let mut up = [0.0; 3];
         up[ui] = us;
         s.moved.clear();
@@ -1218,7 +1528,12 @@ impl Soma {
         writes: &mut Vec<SyncWrite>,
         s: &mut PlayerScratch,
     ) {
-        let PlayerAxes { up: ui, sign: us, a: ua, b: ub } = self.player_axes;
+        let PlayerAxes {
+            up: ui,
+            sign: us,
+            a: ua,
+            b: ub,
+        } = self.player_axes;
         if let (Some(i), Some((prev_x, prev_q))) = (ground, prev) {
             if i < self.len() {
                 // Ride it: the feet carried as its pose moved them.
@@ -1228,8 +1543,9 @@ impl Soma {
                 let before = rigid::qmat(prev_q[i]);
                 let after = rigid::qmat(self.rows.orientation[i]);
                 let x = sub(feet, prev_x[i]);
-                let local: [f64; 3] =
-                    std::array::from_fn(|k| dot_blas([before[0][k], before[1][k], before[2][k]], x));
+                let local: [f64; 3] = std::array::from_fn(|k| {
+                    dot_blas([before[0][k], before[1][k], before[2][k]], x)
+                });
                 let turned: [f64; 3] = std::array::from_fn(|k| gemv_row(after[k], local));
                 let carried = sub(add(self.rows.position[i], turned), feet);
                 if carried.iter().all(|v| v.is_finite()) && abs_max(carried) > 1e-6 {
@@ -1240,11 +1556,21 @@ impl Soma {
         self.clear_with(grid, player, ground, intact, writes, s);
         let (centre, extent) = self.player_box(player);
         self.rows_in_box(sub(centre, extent), add(centre, extent), &mut s.found);
-        s.found.retain(|&i| self.heavy_to_player(i) && !self.held[i]);
+        s.found
+            .retain(|&i| self.heavy_to_player(i) && !self.held[i]);
         if s.found.is_empty() {
             return;
         }
-        overlap_player(&self.rows, self.player_axes, &s.found, centre, extent, [0.0; 3], &mut s.ov, &mut s.overlap);
+        overlap_player(
+            &self.rows,
+            self.player_axes,
+            &s.found,
+            centre,
+            extent,
+            [0.0; 3],
+            &mut s.ov,
+            &mut s.overlap,
+        );
         if !s.overlap.iter().any(|o| o.1 > 0.25) {
             return;
         }

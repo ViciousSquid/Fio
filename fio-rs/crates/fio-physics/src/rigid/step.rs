@@ -39,6 +39,7 @@ use super::world::{world_contacts, world_contacts_with, Query, WorldContacts, SE
 use super::{turn, Mat3, Quat, SLOP};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use fio_geometry::kinds::PASS_PROPS;
+use fio_math::det;
 
 /// `WAKE_SPEED`: a sleeping body is woken by a contact closing faster than
 /// this, past what one step of gravity closes.
@@ -177,7 +178,8 @@ pub fn step(
     out.clear();
     let n = b.len();
     s.rows.clear();
-    s.rows.extend((0..n).filter(|&r| b.moves[r] && b.awake[r] && !b.fixed[r]));
+    s.rows
+        .extend((0..n).filter(|&r| b.moves[r] && b.awake[r] && !b.fixed[r]));
     if s.rows.is_empty() {
         return false;
     }
@@ -217,7 +219,7 @@ pub fn step(
     }
     if own {
         // Zero-g: a little damped, drifting to a stop.
-        let drift = (-ZERO_G_DAMPING * dt).exp();
+        let drift = det::exp(-ZERO_G_DAMPING * dt);
         for &r in &s.rows {
             if b.falls[r] && s.pull[r] < ZERO_G_PULL {
                 for k in 0..3 {
@@ -250,7 +252,11 @@ pub fn step(
     // int(min(MAX_SUBSTEPS, max(1, ceil))): Python's max/min keep the
     // first argument unless the second is strictly past it (NaN: 1).
     let most = if top > 1.0 { top } else { 1.0 };
-    let substeps = if most < MAX_SUBSTEPS as f64 { most as usize } else { MAX_SUBSTEPS };
+    let substeps = if most < MAX_SUBSTEPS as f64 {
+        most as usize
+    } else {
+        MAX_SUBSTEPS
+    };
     let h = dt / substeps as f64;
     // What wakes a sleeping body is a knock, not the weight of one resting
     // on it: one step of gravity closes that fast.
@@ -260,7 +266,11 @@ pub fn step(
     }
     let wake_one = WAKE_SPEED + gravity.abs() * dt;
     let up = if own { Some(&s.up[..]) } else { None };
-    let wake = if own { Wake::Each(&s.wake) } else { Wake::One(wake_one) };
+    let wake = if own {
+        Wake::Each(&s.wake)
+    } else {
+        Wake::One(wake_one)
+    };
     if substeps > 1 {
         // Only the bodies that need them take the substeps; the rest move
         // once, a whole step, in the last substep, with the fast ones' last.
@@ -280,9 +290,27 @@ pub fn step(
                 s.each.push(if fast { h } else { dt });
             }
             for _ in 0..substeps - 1 {
-                substep(b, grid, &s.fast_rows, Length::One(h), wake, up, out, &mut s.sub);
+                substep(
+                    b,
+                    grid,
+                    &s.fast_rows,
+                    Length::One(h),
+                    wake,
+                    up,
+                    out,
+                    &mut s.sub,
+                );
             }
-            substep(b, grid, &s.rows, Length::Each(&s.each), wake, up, out, &mut s.sub);
+            substep(
+                b,
+                grid,
+                &s.rows,
+                Length::Each(&s.each),
+                wake,
+                up,
+                out,
+                &mut s.sub,
+            );
         }
     } else {
         substep(b, grid, &s.rows, Length::One(h), wake, up, out, &mut s.sub);
@@ -293,7 +321,15 @@ pub fn step(
         s.slowing.extend(s.pull.iter().map(|p| p * per));
         roll_resist_up(b, out, &s.slowing, &s.up, &mut s.roll);
         if sleep {
-            rest(b, &s.rows, Some(out), dt, Some(grid), Some((&s.up, &s.pull)), &mut s.rest);
+            rest(
+                b,
+                &s.rows,
+                Some(out),
+                dt,
+                Some(grid),
+                Some((&s.up, &s.pull)),
+                &mut s.rest,
+            );
         }
     } else {
         roll_resist(b, out, gravity.abs() * ROLLING_RESISTANCE * dt, &mut s.roll);
@@ -326,7 +362,8 @@ fn np_max(v: &[f64]) -> f64 {
 fn need_near(b: &Bodies, grid: &SpatialGrid, s: &mut StepScratch) {
     let n = b.len();
     s.fast.clear();
-    s.fast.extend((0..s.rows.len()).filter(|&k| s.need[k] > 1.0));
+    s.fast
+        .extend((0..s.rows.len()).filter(|&k| s.need[k] > 1.0));
     s.lo.clear();
     s.hi.clear();
     for r in 0..n {
@@ -349,7 +386,15 @@ fn need_near(b: &Bodies, grid: &SpatialGrid, s: &mut StepScratch) {
     s.solid_mine.extend((0..n).map(|r| s.mine[r] && b.solid[r]));
     s.thinnest.clear();
     s.thinnest.resize(n, f64::INFINITY);
-    body_pairs(&s.lo, &s.hi, &s.solid_mine, &b.solid, &mut s.pairs, &mut s.a, &mut s.b);
+    body_pairs(
+        &s.lo,
+        &s.hi,
+        &s.solid_mine,
+        &b.solid,
+        &mut s.pairs,
+        &mut s.a,
+        &mut s.b,
+    );
     let size = |r: usize| {
         let h = b.half[r];
         h[0].min(h[1]).min(h[2]).max(1.0)
@@ -367,7 +412,8 @@ fn need_near(b: &Bodies, grid: &SpatialGrid, s: &mut StepScratch) {
         s.reach.push(if alone { s.own[k] } else { reach });
     }
     s.loose.clear();
-    s.loose.extend((0..s.fast.len()).filter(|&j| !s.reach[j].is_finite()));
+    s.loose
+        .extend((0..s.fast.len()).filter(|&j| !s.reach[j].is_finite()));
     if !s.loose.is_empty() {
         s.loose_lo.clear();
         s.loose_hi.clear();
@@ -443,13 +489,18 @@ fn substep(
             // Each distinct length in turn, ascending (np.unique).
             s.values.clear();
             s.values.extend_from_slice(each);
-            s.values.sort_by(|p, q| p.partial_cmp(q).unwrap_or(std::cmp::Ordering::Equal));
+            s.values
+                .sort_by(|p, q| p.partial_cmp(q).unwrap_or(std::cmp::Ordering::Equal));
             s.values.dedup();
             for vi in 0..s.values.len() {
                 let len = s.values[vi];
                 s.some.clear();
-                s.some
-                    .extend(rows.iter().zip(each).filter(|(_, &e)| e == len).map(|(&r, _)| r));
+                s.some.extend(
+                    rows.iter()
+                        .zip(each)
+                        .filter(|(_, &e)| e == len)
+                        .map(|(&r, _)| r),
+                );
                 move_rows(b, &s.some, len, &mut s.turn_q, &mut s.turn_w);
             }
             s.by_body.clear();
@@ -468,15 +519,25 @@ fn substep(
 
     // The points of the moving bodies against the world.
     s.solid_rows.clear();
-    s.solid_rows.extend(rows.iter().copied().filter(|&r| b.solid[r]));
-    points_of(b, &s.rotation, &s.solid_rows, up, &mut s.owner, &mut s.local);
+    s.solid_rows
+        .extend(rows.iter().copied().filter(|&r| b.solid[r]));
+    points_of(
+        b,
+        &s.rotation,
+        &s.solid_rows,
+        up,
+        &mut s.owner,
+        &mut s.local,
+    );
     s.owner_us.clear();
     s.owner_us.extend(s.owner.iter().map(|&o| o as usize));
     s.world.clear();
     s.before.clear();
     for (&o, &l) in s.owner_us.iter().zip(&s.local) {
-        s.world.push(add(b.position[o], to_world(&s.rotation[o], l)));
-        s.before.push(add(s.before_x[o], to_world(&s.before_rot[o], l)));
+        s.world
+            .push(add(b.position[o], to_world(&s.rotation[o], l)));
+        s.before
+            .push(add(s.before_x[o], to_world(&s.before_rot[o], l)));
     }
     sweep(grid, &s.world, &s.before, SEAM, &mut s.sweep);
     if s.sweep.times.iter().any(|&t| t < 1.0) {
@@ -522,7 +583,8 @@ fn substep(
         &mut s.wc,
     );
     s.hit.clear();
-    s.hit.extend((0..s.world.len()).filter(|&q| s.wc.depth[q] > 0.0));
+    s.hit
+        .extend((0..s.world.len()).filter(|&q| s.wc.depth[q] > 0.0));
     s.h_owner.clear();
     s.h_local.clear();
     s.h_point.clear();
@@ -549,11 +611,23 @@ fn substep(
     );
     for (j, &q) in s.hit.iter().enumerate() {
         if s.tangent.keep[j] {
-            out.push(s.owner_us[q], -1, s.tangent.point[j], s.wc.normal[q], s.tangent.depth[j]);
+            out.push(
+                s.owner_us[q],
+                -1,
+                s.tangent.point[j],
+                s.wc.normal[q],
+                s.tangent.depth[j],
+            );
         }
     }
     for (k, &q) in s.wc.second.iter().enumerate() {
-        out.push(s.owner_us[q], -1, s.world[q], s.wc.s_normal[k], s.wc.s_depth[k]);
+        out.push(
+            s.owner_us[q],
+            -1,
+            s.world[q],
+            s.wc.s_normal[k],
+            s.wc.s_depth[k],
+        );
     }
     world_ledges(
         grid,
@@ -567,11 +641,31 @@ fn substep(
         &mut s.ledges,
     );
     for k in 0..s.ledges.body.len() {
-        out.push(s.ledges.body[k], -1, s.ledges.point[k], s.ledges.normal[k], s.ledges.depth[k]);
+        out.push(
+            s.ledges.body[k],
+            -1,
+            s.ledges.point[k],
+            s.ledges.normal[k],
+            s.ledges.depth[k],
+        );
     }
-    world_edges(grid, &b.kind, &b.half, &b.position, &s.rotation, &s.solid_rows, &mut s.edges);
+    world_edges(
+        grid,
+        &b.kind,
+        &b.half,
+        &b.position,
+        &s.rotation,
+        &s.solid_rows,
+        &mut s.edges,
+    );
     for k in 0..s.edges.body.len() {
-        out.push(s.edges.body[k], -1, s.edges.point[k], s.edges.normal[k], s.edges.depth[k]);
+        out.push(
+            s.edges.body[k],
+            -1,
+            s.edges.point[k],
+            s.edges.normal[k],
+            s.edges.depth[k],
+        );
     }
 
     // Bodies against bodies: any solid one near a moving one.
@@ -589,8 +683,17 @@ fn substep(
         s.moving[r] = true;
     }
     s.candidates.clear();
-    s.candidates.extend((0..n).map(|r| s.moving[r] && b.solid[r]));
-    body_pairs(&s.lo, &s.hi, &s.candidates, &b.solid, &mut s.pairs, &mut s.a, &mut s.b);
+    s.candidates
+        .extend((0..n).map(|r| s.moving[r] && b.solid[r]));
+    body_pairs(
+        &s.lo,
+        &s.hi,
+        &s.candidates,
+        &b.solid,
+        &mut s.pairs,
+        &mut s.a,
+        &mut s.b,
+    );
     if !s.a.is_empty() {
         s.marked.clear();
         s.marked.resize(n, false);
@@ -604,7 +707,8 @@ fn substep(
         s.world.clear();
         for (&o, &l) in s.owner.iter().zip(&s.local) {
             let o = o as usize;
-            s.world.push(add(b.position[o], to_world(&s.rotation[o], l)));
+            s.world
+                .push(add(b.position[o], to_world(&s.rotation[o], l)));
         }
         // A Mesh body standing as placed is met as its model
         // (`getattr(bodies, 'meshes', None)`).
@@ -621,7 +725,16 @@ fn substep(
             &mut s.pairs,
             out,
         );
-        balls_met(&b.kind, &b.half, &b.position, &b.velocity, out, from, h_pair, up);
+        balls_met(
+            &b.kind,
+            &b.half,
+            &b.position,
+            &b.velocity,
+            out,
+            from,
+            h_pair,
+            up,
+        );
     }
     if out.is_empty() {
         return;
@@ -634,7 +747,14 @@ fn substep(
         o >= 0 && (!b.awake[o as usize] || !b.awake[out.body[k] as usize])
     });
     if asleep {
-        closing(b, &out.body, &out.other, &out.point, &out.normal, &mut s.speed);
+        closing(
+            b,
+            &out.body,
+            &out.other,
+            &out.point,
+            &out.normal,
+            &mut s.speed,
+        );
         s.marked.clear();
         s.marked.resize(n, false);
         for k in 0..out.len() {
@@ -669,8 +789,16 @@ fn substep(
             // on: settled at rest, it stands exactly on it (no depth), so
             // it is looked for a little under each point.
             s.solid_rows.clear();
-            s.solid_rows.extend(s.woken.iter().copied().filter(|&r| b.solid[r]));
-            points_of(b, &s.rotation, &s.solid_rows, up, &mut s.owner, &mut s.local);
+            s.solid_rows
+                .extend(s.woken.iter().copied().filter(|&r| b.solid[r]));
+            points_of(
+                b,
+                &s.rotation,
+                &s.solid_rows,
+                up,
+                &mut s.owner,
+                &mut s.local,
+            );
             if !s.owner.is_empty() {
                 s.w_world.clear();
                 s.probe.clear();
@@ -724,7 +852,13 @@ fn substep(
 }
 
 /// `x[rows] += v[rows] * h; q[rows] = turn(q[rows], w[rows], h)`.
-fn move_rows(b: &mut Bodies, rows: &[usize], h: f64, turn_q: &mut Vec<Quat>, turn_w: &mut Vec<[f64; 3]>) {
+fn move_rows(
+    b: &mut Bodies,
+    rows: &[usize],
+    h: f64,
+    turn_q: &mut Vec<Quat>,
+    turn_w: &mut Vec<[f64; 3]>,
+) {
     for &r in rows {
         let v = b.velocity[r];
         let x = &mut b.position[r];

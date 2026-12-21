@@ -247,6 +247,10 @@ fn check(case: &str) {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn a_test_map_s_groups_ride_their_movers_and_doors() {
     check("brush_groups");
 }
@@ -262,6 +266,10 @@ fn elevator_test_s_car_rides_its_floor() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn the_player_rides_a_turning_model() {
     check("brush_groups_turner");
 }

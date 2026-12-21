@@ -9,6 +9,25 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Same simulation on every machine (owner, 2026-12-21):** Fio ships on
+Windows, macOS and Linux, and the platform libms round `sin`, `cos`, `exp`,
+... differently in the last bit. The simulation crates (fio-physics, fio-sim,
+fio-ai, fio-geometry, fio-logic, fio-editor) now call `fio_math::det`, which is
+correctly rounded (pxfm, a pure-Rust port of CORE-MATH): one answer per
+argument, on any OS or CPU. `fio-physics/src/rigid/svml.rs` reproduces Intel's
+`vrcp14pd` / `vrsqrt14pd` from tables (checked against the instructions on
+every entry), so NumPy's SVML kernels no longer depend on the CPU, and
+`FIO_FORCE_LIBM` is gone. Python's fixtures carry glibc's rounding (not always
+correct: `sin` 0.15% of arguments, `log10` 3%, `tanh` 11%), so 9 parity tests
+differ in the last bit with the portable maths; they run bit-exact with
+`--features fio-diff/platform-libm` (glibc, as Python) and are skipped
+without it. Guards: `fio-math/tests/portable_calls.rs` (no platform
+transcendental in the simulation crates) and `fio-diff/tests/portable.rs`
+(digests of 7 Play sessions, `diff/portable_digests.json`; CI runs it on
+Linux, macOS and Windows). Linux CI runs the parity suite with glibc maths and
+the rigid fixtures are no longer regenerated on the runner. Not yet seen on
+a real macOS or Windows machine: CI has not run (owner's instruction).
+
 **GLB models (2026-12-21):** `fio-format::gltf` ports `glb_loader.py`'s
 `GLBLoader` (GLB and `.gltf`, accessors, `fio_scale`, decode budget) and is
 the one parser for drawing (`fio-app::model_glb`, both renderers, loaded in the
@@ -281,6 +300,16 @@ python -m pytest fio-rs/diff/python -q
 ```
 
 Rust tests that consume `diff/fixtures/**` skip when the fixtures are absent.
+
+Python's fixtures carry glibc's rounding of the transcendental functions.
+Run the full parity suite with the simulation rounding as glibc does:
+
+```bash
+cargo test --workspace --all-targets --features fio-diff/platform-libm
+```
+
+Without the feature (the shipped, portable maths) the tests that depend on
+glibc's last bit are skipped (`ignore` says why).
 
 ### Fixture environment: plugins are loaded
 

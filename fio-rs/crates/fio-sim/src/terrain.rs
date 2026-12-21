@@ -41,6 +41,7 @@
 //!   for a terrain that uses any of them, rather than a wrong height.
 //! * Rendering, grass, paint, streaming of chunks, editing.
 
+use fio_math::det;
 use std::collections::HashMap;
 
 pub use self::svml::svml_powf;
@@ -229,7 +230,8 @@ impl PerlinNoise {
     /// frequency and their sum cast to `float32` where they meet the
     /// array).
     pub fn fbm_f32(&self, x: f32, y: f32, octaves: u32, persistence: f64, lacunarity: f64) -> f32 {
-        let (mut total, mut amplitude, mut frequency, mut max_value) = (0.0f32, 1.0f64, 1.0f64, 0.0f64);
+        let (mut total, mut amplitude, mut frequency, mut max_value) =
+            (0.0f32, 1.0f64, 1.0f64, 0.0f64);
         for _ in 0..octaves {
             let f = frequency as f32;
             total += self.noise2d_f32(x * f, y * f) * amplitude as f32;
@@ -241,8 +243,16 @@ impl PerlinNoise {
     }
 
     /// `ridge_batch` for one `float32` point.
-    pub fn ridge_f32(&self, x: f32, y: f32, octaves: u32, persistence: f64, lacunarity: f64) -> f32 {
-        let (mut total, mut amplitude, mut frequency, mut max_value) = (0.0f32, 1.0f64, 1.0f64, 0.0f64);
+    pub fn ridge_f32(
+        &self,
+        x: f32,
+        y: f32,
+        octaves: u32,
+        persistence: f64,
+        lacunarity: f64,
+    ) -> f32 {
+        let (mut total, mut amplitude, mut frequency, mut max_value) =
+            (0.0f32, 1.0f64, 1.0f64, 0.0f64);
         for _ in 0..octaves {
             let f = frequency as f32;
             let n = 1.0 - self.noise2d_f32(x * f, y * f).abs();
@@ -334,7 +344,7 @@ impl Features {
             .feature_noise
             .fbm(x * scale * 0.5, z * scale * 0.5, 2, 0.5, 2.0);
         let mask = py_max(0.0, (mask_value - 0.1) * 2.0);
-        let mask = mask.powf(1.5);
+        let mask = det::powf(mask, 1.5);
         let mask = py_min(1.0, mask);
         let ridge = self.noise.ridge(x * scale, z * scale, 3, 0.5, 2.2);
         let detail = self
@@ -348,7 +358,7 @@ impl Features {
     fn valleys(&self, x: f64, z: f64, scale: f64, depth: f64) -> f64 {
         let valley = self.valley_noise.fbm(x * scale, z * scale, 2, 0.4, 2.0);
         let valley = 1.0 - valley.abs();
-        let valley = valley.powf(3.0);
+        let valley = det::powf(valley, 3.0);
         -valley * depth
     }
 
@@ -363,7 +373,9 @@ impl Features {
     /// `get_mountains_batch` for one point.
     fn mountains_f32(&self, x: f32, z: f32, scale: f64, sharpness: f64) -> f32 {
         let s = scale as f32;
-        let mask_value = self.feature_noise.fbm_f32(x * s * 0.5, z * s * 0.5, 2, 0.5, 2.0);
+        let mask_value = self
+            .feature_noise
+            .fbm_f32(x * s * 0.5, z * s * 0.5, 2, 0.5, 2.0);
         let mask = np_clip_f32((mask_value - 0.1) * 2.0, 0.0, f32::INFINITY);
         let mask = svml_powf(mask, 1.5);
         let mask = np_clip_f32(mask, 0.0, 1.0);
@@ -387,9 +399,9 @@ impl Features {
     /// `get_plateaus_batch` for one point.
     fn plateaus_f32(&self, x: f32, z: f32, scale: f64, flatness: f64) -> f32 {
         let s = scale as f32;
-        let mask_value = self
-            .feature_noise
-            .fbm_f32(x * s * 0.4 + 50.0, z * s * 0.4 + 50.0, 2, 0.5, 2.0);
+        let mask_value =
+            self.feature_noise
+                .fbm_f32(x * s * 0.4 + 50.0, z * s * 0.4 + 50.0, 2, 0.5, 2.0);
         let mask = np_clip_f32((mask_value - 0.2) * 2.5, 0.0, 1.0);
         let base = self.noise.fbm_f32(x * s, z * s, 1, 0.5, 2.0);
         let plateau_height = if base > 0.3 {
@@ -912,14 +924,23 @@ impl Terrain {
         let key = |dx: i32, dz: i32| (gx0 as i64 + dx as i64, gz0 as i64 + dz as i64);
         if self.sculpt_dense {
             // The packed grid: offsets as float32, their differences too.
-            let at = |dx, dz| self.sculpt_offsets.get(&key(dx, dz)).map_or(0.0, |v| *v as f32);
+            let at = |dx, dz| {
+                self.sculpt_offsets
+                    .get(&key(dx, dz))
+                    .map_or(0.0, |v| *v as f32)
+            };
             let (h00, h10, h01, h11) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
             let top = h00 as f64 + fx * (h10 - h00) as f64;
             let bot = h01 as f64 + fx * (h11 - h01) as f64;
             return (top + fz * (bot - top)) as f32;
         }
         // The per-point loop over the dict (Python floats).
-        let at = |dx, dz| self.sculpt_offsets.get(&key(dx, dz)).copied().unwrap_or(0.0);
+        let at = |dx, dz| {
+            self.sculpt_offsets
+                .get(&key(dx, dz))
+                .copied()
+                .unwrap_or(0.0)
+        };
         let (h00, h10, h01, h11) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
         let top = h00 + fx * (h10 - h00);
         let bot = h01 + fx * (h11 - h01);
@@ -937,7 +958,11 @@ impl Terrain {
                 np_clip_f32(world_z, r[2] as f32, r[3] as f32),
             ),
         };
-        let (ox, oz, ms) = (self.offset_x as f32, self.offset_z as f32, self.mesh_scale as f32);
+        let (ox, oz, ms) = (
+            self.offset_x as f32,
+            self.offset_z as f32,
+            self.mesh_scale as f32,
+        );
         let x = (surface_x - ox) / ms;
         let z = (surface_z - oz) / ms;
         let b = &self.biome;
@@ -950,7 +975,10 @@ impl Terrain {
             height = height + m * b.mountains_intensity as f32;
         }
         if b.valleys_enabled {
-            height = height + self.features.valleys_f32(x, z, b.valleys_scale, b.valleys_depth);
+            height = height
+                + self
+                    .features
+                    .valleys_f32(x, z, b.valleys_scale, b.valleys_depth);
         }
         if b.plateaus_enabled {
             let p = self
@@ -960,7 +988,8 @@ impl Terrain {
         }
         height = (height + 1.0) * 0.5;
         height = np_clip_f32(height, 0.0, 1.0);
-        let mut result = b.base_height as f32 + height * b.height_scale as f32 + self.offset_y as f32;
+        let mut result =
+            b.base_height as f32 + height * b.height_scale as f32 + self.offset_y as f32;
         // `_sample_heightmap_batch`: no heightmap, float32 zeros (which
         // still make a -0.0 +0.0).
         result = result + 0.0;
@@ -979,7 +1008,11 @@ impl Terrain {
                 && result < c[4]
             {
                 // `np.minimum(result, np.float32(min_y))`.
-                result = if result < c[1] || result.is_nan() { result } else { c[1] };
+                result = if result < c[1] || result.is_nan() {
+                    result
+                } else {
+                    c[1]
+                };
             }
         }
         result
@@ -1066,6 +1099,7 @@ fn dense_sculpt(offsets: &HashMap<(i64, i64), f64>) -> bool {
 /// `__svml_powf16` (`svml_z0_pow_s_la.s`, BSD-3-Clause, shipped in NumPy),
 /// its arithmetic emulated lane by lane.
 mod svml {
+    use fio_math::det;
     /// `log2` of the reciprocal table: high parts, then low parts.
     const LOG_HI: [u32; 32] = [
         0x00000000, 0xbd35d000, 0xbdb32000, 0xbe046400, 0xbe2e0000, 0xbe567c00, 0xbe7de000,
@@ -1106,7 +1140,11 @@ mod svml {
     fn round_directed(s: f64, e: f64, zero: bool) -> f32 {
         let r = s as f32;
         let d = s - r as f64;
-        let (below, above) = if d != 0.0 { (d < 0.0, d > 0.0) } else { (e < 0.0, e > 0.0) };
+        let (below, above) = if d != 0.0 {
+            (d < 0.0, d > 0.0)
+        } else {
+            (e < 0.0, e > 0.0)
+        };
         if !below && !above {
             return r;
         }
@@ -1161,7 +1199,7 @@ mod svml {
     pub fn svml_powf(x: f32, y: f32) -> f32 {
         let bits = x.to_bits();
         if !(x > 0.0) || !x.is_finite() || !y.is_finite() {
-            return (x as f64).powf(y as f64) as f32;
+            return det::powf(x as f64, y as f64) as f32;
         }
         // getexp / getmant to [0.5, 1): x = mant * 2^(expon + 1).
         let (expon, mant) = if bits >> 23 == 0 {
@@ -1169,7 +1207,10 @@ mod svml {
             let b = bits << shift;
             (-126.0 - shift as f32, f((b & 0x007f_ffff) | 0x3f00_0000))
         } else {
-            (((bits >> 23) as i32 - 127) as f32, f((bits & 0x007f_ffff) | 0x3f00_0000))
+            (
+                ((bits >> 23) as i32 - 127) as f32,
+                f((bits & 0x007f_ffff) | 0x3f00_0000),
+            )
         };
         // The reciprocal to 5 fractional bits; R = rcp * mant - 1 (exact).
         let rcp = ((1.0 / mant) * 32.0).round_ties_even() / 32.0;
@@ -1196,7 +1237,7 @@ mod svml {
         let zl = fma_rz(y, tll, yh_low);
         let z = add_dir(zh, zl, true);
         if !(z.abs() <= 125.5) {
-            return (x as f64).powf(y as f64) as f32;
+            return det::powf(x as f64, y as f64) as f32;
         }
         let zz = z - zh;
         // The shifter: the integer and four fractional bits of z, down.

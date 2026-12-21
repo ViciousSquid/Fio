@@ -13,6 +13,7 @@
 //!   collision brush minus `KILL_MARGIN` (1024), respawn at the start;
 //! * fixed tick — the logic thread steps at 60 Hz.
 
+use fio_math::det;
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
@@ -187,9 +188,9 @@ impl Eye {
             return forward;
         }
         [
-            self.angle.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            self.angle.cos() * self.pitch.cos(),
+            det::sin(self.angle) * det::cos(self.pitch),
+            det::sin(self.pitch),
+            det::cos(self.angle) * det::cos(self.pitch),
         ]
     }
 }
@@ -1201,7 +1202,7 @@ impl PlaySession {
         self.was_in_water = in_water;
         let wading = in_water && !p.swimming && p.on_ground;
         let (vx, vz) = (p.velocity.x as f64, p.velocity.z as f64);
-        if wading && vx.hypot(vz) > 20.0 {
+        if wading && det::hypot(vx, vz) > 20.0 {
             self.waterwalk_timer -= TICK_DT;
             if self.waterwalk_timer <= 0.0 {
                 sounds.push(SoundRequest::Play(Play::new(WATER_WALK_SOUND, 0.8)));

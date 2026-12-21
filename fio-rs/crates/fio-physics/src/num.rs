@@ -14,6 +14,7 @@
 //! only *chains* of component arithmetic need care: they are computed in
 //! `f64` and rounded once, exactly where Python stores.
 
+use fio_math::det;
 use fio_math::Vec3;
 
 /// Store a Python float into a `glm.vec3` component (round to nearest).
@@ -119,8 +120,8 @@ pub fn py_hypot(x: f64, y: f64) -> f64 {
     }
     // Scale by a power of two so the squares neither overflow nor go
     // subnormal (exact).
-    let e = m.log2().floor() as i32;
-    let scale = 2f64.powi(-e);
+    let e = det::log2(m).floor() as i32;
+    let scale = det::powi(2f64, -e);
     let (xs, ys) = (x * scale, y * scale);
     let p1 = xs * xs;
     let e1 = xs.mul_add(xs, -p1);
@@ -163,7 +164,7 @@ mod tests {
             let x = (i as f64) * 0.37 - 300.0;
             let y = (i as f64) * 1.13 + 0.001;
             let a = py_hypot(x, y);
-            let b = x.hypot(y);
+            let b = det::hypot(x, y);
             assert!((a - b).abs() <= b * 2.3e-16, "{x} {y}");
         }
     }

@@ -62,7 +62,10 @@ fn bodies(rows: &Value) -> Bodies {
         spin: vns::<3>(c("spin")),
         still: fs(c("still")),
         awake: bools(c("awake")),
-        kind: arr(c("kind")).iter().map(|k| k.as_f64().unwrap() as u8).collect(),
+        kind: arr(c("kind"))
+            .iter()
+            .map(|k| k.as_f64().unwrap() as u8)
+            .collect(),
         half: vns::<3>(c("half")),
         inv_mass: fs(c("inv_mass")),
         inv_moments: vns::<3>(c("inv_moments")),
@@ -137,7 +140,12 @@ fn state_gap(b: &Bodies, state: &Value) -> Option<String> {
     let awake = bools(state.get("awake").unwrap());
     let gap = |a: &[f64], p: &[f64]| {
         let same = a.iter().zip(p).all(|(x, y)| x.to_bits() == y.to_bits());
-        (!same).then(|| a.iter().zip(p).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max))
+        (!same).then(|| {
+            a.iter()
+                .zip(p)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f64::max)
+        })
     };
     for i in 0..b.len() {
         let fields: [(&str, Option<f64>); 6] = [
@@ -171,9 +179,15 @@ fn contact_gap(c: &Contacts, want: &Value) -> String {
     for k in 0..body.len().max(c.len()) {
         if k >= body.len() || k >= c.len() {
             let extra = if k < c.len() {
-                format!("Rust's ({}, {}, {:?}, {:?}, {})", c.body[k], c.other[k], c.point[k], c.normal[k], c.depth[k])
+                format!(
+                    "Rust's ({}, {}, {:?}, {:?}, {})",
+                    c.body[k], c.other[k], c.point[k], c.normal[k], c.depth[k]
+                )
             } else {
-                format!("Python's ({}, {}, {:?}, {:?}, {})", body[k], other[k], point[k], normal[k], depth[k])
+                format!(
+                    "Python's ({}, {}, {:?}, {:?}, {})",
+                    body[k], other[k], point[k], normal[k], depth[k]
+                )
             };
             return format!("; contact {k} only {extra}");
         }
@@ -204,8 +218,13 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     // rows), left out of the static world by Python's Play start
     // (`brush_body.prepare`); Rust's Play does not hand such brushes to Soma
     // yet, so they are taken out of the map here.
-    let mut map = fio_json::parse_bytes(&std::fs::read(root.join("..").join(level)).unwrap()).unwrap();
-    if let Some(brushes) = map.as_object_mut().and_then(|m| m.get_mut("brushes")).and_then(Value::as_array_mut) {
+    let mut map =
+        fio_json::parse_bytes(&std::fs::read(root.join("..").join(level)).unwrap()).unwrap();
+    if let Some(brushes) = map
+        .as_object_mut()
+        .and_then(|m| m.get_mut("brushes"))
+        .and_then(Value::as_array_mut)
+    {
         brushes.retain(|b| !b.get("is_physics").is_some_and(Value::truthy));
     }
     let mut world = load_world_doc(&map).unwrap();
@@ -245,8 +264,9 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
                     (false, true) => "rows",
                     _ => "contacts",
                 };
-                let mut report =
-                    format!("{name}: tick {t}: {what} differ ({rust_count} contacts, Python {count})");
+                let mut report = format!(
+                    "{name}: tick {t}: {what} differ ({rust_count} contacts, Python {count})"
+                );
                 if let Some(c) = tick.get("c") {
                     report += &contact_gap(&contacts, c);
                 }
@@ -262,6 +282,10 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn rigid_step_matches_python() {
     let dir = std::env::var_os("RIGID_STEP_DIR")
         .map(std::path::PathBuf::from)
@@ -286,7 +310,13 @@ fn rigid_step_matches_python() {
             }
         }
     }
-    assert!(report.is_empty(), "{} of {} scenes diverge:\n{}", report.len(), files.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} of {} scenes diverge:\n{}",
+        report.len(),
+        files.len(),
+        report.join("\n")
+    );
 }
 
 /// NumPy's float64 kernels on the reference machine, bit for bit.
@@ -304,7 +334,11 @@ fn numpy_kernels_match() {
     }
     let a = arr(doc.get("arctan2").unwrap());
     for ((y, x), want) in fs(&a[0]).into_iter().zip(fs(&a[1])).zip(fs(&a[2])) {
-        assert_eq!(svml::atan2(y, x).to_bits(), want.to_bits(), "np.arctan2({y:e}, {x:e})");
+        assert_eq!(
+            svml::atan2(y, x).to_bits(),
+            want.to_bits(),
+            "np.arctan2({y:e}, {x:e})"
+        );
     }
     let s = arr(doc.get("arcsin").unwrap());
     for (x, want) in fs(&s[0]).into_iter().zip(fs(&s[1])) {

@@ -18,6 +18,7 @@
 //! spawned are session things (`GameState::session_things`), removed at
 //! Stop. A map without explosive Props pays a length compare per call.
 
+use fio_math::det;
 use std::f64::consts::PI;
 
 use fio_ai::rng::PyRandom;
@@ -31,11 +32,11 @@ use fio_world::{Handle, ObjectRef, World};
 
 use super::effects::{authored_type, EffectStore};
 use super::feedback::{Scorch, ShakeRuntime};
-use crate::sounds::{Owner, Play, SoundRequest};
 use super::*;
 use crate::assets::Assets;
 use crate::io_host::Parts;
 use crate::obj_bounds::ModelBounds;
+use crate::sounds::{Owner, Play, SoundRequest};
 
 /// A burning barrel (`burning[id(prop)] = [prop, when it goes, fire]`).
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +167,10 @@ fn props_of(world: &World, h: Handle) -> Option<&Map> {
 }
 
 fn pos_of(world: &World, h: Handle) -> [f64; 3] {
-    world.things.row(h).map_or([0.0; 3], |r| world.things.pos[r].to_array())
+    world
+        .things
+        .row(h)
+        .map_or([0.0; 3], |r| world.things.pos[r].to_array())
 }
 
 fn truthy(p: &Map, key: &str) -> bool {
@@ -275,7 +279,13 @@ impl Explosions {
 
     /// `io_manager.fire_output(thing, output, value)`; the explosions
     /// inputs it delivers run at once, as Python's handlers do.
-    fn fire_output(&mut self, cx: &mut Cx<'_>, h: Handle, output: &'static str, value: Option<&str>) {
+    fn fire_output(
+        &mut self,
+        cx: &mut Cx<'_>,
+        h: Handle,
+        output: &'static str,
+        value: Option<&str>,
+    ) {
         self.note_output(cx.parts.world, h, output, value);
         cx.gameplay
             .fire_thing_output_value(cx.parts.reborrow(), h, output, value);
@@ -358,7 +368,13 @@ impl Explosions {
         world: &World,
         root: &std::path::Path,
         h: Handle,
-    ) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3], Option<[[f64; 3]; 3]>) {
+    ) -> (
+        [f64; 3],
+        [f64; 3],
+        [f64; 3],
+        [f64; 3],
+        Option<[[f64; 3]; 3]>,
+    ) {
         let empty = Map::new();
         let props = props_of(world, h).unwrap_or(&empty);
         let path = props.get("model_path").map(py_str).unwrap_or_default();
@@ -386,12 +402,25 @@ impl Explosions {
     }
 
     /// `box(prop)`: its world box, scaled and turned as it is drawn.
-    pub fn box_of(&mut self, world: &World, root: &std::path::Path, h: Handle) -> ([f64; 3], [f64; 3]) {
+    pub fn box_of(
+        &mut self,
+        world: &World,
+        root: &std::path::Path,
+        h: Handle,
+    ) -> ([f64; 3], [f64; 3]) {
         let (lo, hi, s, p, t) = self.model_box(world, root, h);
         let Some(t) = t else {
             return (
-                [p[0] + lo[0] * s[0], p[1] + lo[1] * s[1], p[2] + lo[2] * s[2]],
-                [p[0] + hi[0] * s[0], p[1] + hi[1] * s[1], p[2] + hi[2] * s[2]],
+                [
+                    p[0] + lo[0] * s[0],
+                    p[1] + lo[1] * s[1],
+                    p[2] + lo[2] * s[2],
+                ],
+                [
+                    p[0] + hi[0] * s[0],
+                    p[1] + hi[1] * s[1],
+                    p[2] + hi[2] * s[2],
+                ],
             );
         };
         let mut corners = Vec::with_capacity(8);
@@ -405,8 +434,14 @@ impl Explosions {
         let mut a = [0.0; 3];
         let mut b = [0.0; 3];
         for i in 0..3 {
-            let lo = corners.iter().map(|c| c[i]).fold(f64::INFINITY, |m, v| if v < m { v } else { m });
-            let hi = corners.iter().map(|c| c[i]).fold(f64::NEG_INFINITY, |m, v| if v > m { v } else { m });
+            let lo = corners
+                .iter()
+                .map(|c| c[i])
+                .fold(f64::INFINITY, |m, v| if v < m { v } else { m });
+            let hi = corners
+                .iter()
+                .map(|c| c[i])
+                .fold(f64::NEG_INFINITY, |m, v| if v > m { v } else { m });
             a[i] = lo + p[i];
             b[i] = hi + p[i];
         }
@@ -416,7 +451,11 @@ impl Explosions {
     /// `centre(prop)`.
     pub fn centre(&mut self, world: &World, root: &std::path::Path, h: Handle) -> [f64; 3] {
         let (lo, hi) = self.box_of(world, root, h);
-        [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5]
+        [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+        ]
     }
 
     /// `_to_model(prop, point, direction)`: `(lo, hi, point, direction)`
@@ -493,7 +532,12 @@ impl Explosions {
 
     /// `point_hit(x, y, z)`: the explosive Prop whose model box holds the
     /// point.
-    pub fn point_hit(&mut self, world: &World, root: &std::path::Path, p: [f64; 3]) -> Option<Handle> {
+    pub fn point_hit(
+        &mut self,
+        world: &World,
+        root: &std::path::Path,
+        p: [f64; 3],
+    ) -> Option<Handle> {
         let standing = self.explosives(world).to_vec();
         standing.into_iter().find(|&h| {
             let (lo, hi, q, _) = self.to_model(world, root, h, p, None);
@@ -504,7 +548,10 @@ impl Explosions {
     // -- damage -----------------------------------------------------------
 
     fn taken(&self, h: Handle) -> f64 {
-        self.damage_taken.iter().find(|e| e.0 == h).map_or(0.0, |e| e.1)
+        self.damage_taken
+            .iter()
+            .find(|e| e.0 == h)
+            .map_or(0.0, |e| e.1)
     }
 
     fn set_taken(&mut self, h: Handle, v: f64) {
@@ -640,7 +687,9 @@ impl Explosions {
     /// there, and `OnBurn` (unless quiet).
     pub fn light_fires(&mut self, cx: &mut Cx<'_>) {
         for h in std::mem::take(&mut self.unlit) {
-            let Some(i) = self.burning_index(h) else { continue };
+            let Some(i) = self.burning_index(h) else {
+                continue;
+            };
             if self.burning[i].fire.is_some() {
                 continue;
             }
@@ -652,7 +701,9 @@ impl Explosions {
             if let Some(i) = self.burning_index(h) {
                 self.burning[i].fire = Some(fire);
             }
-            let mut play = Play::new(FIRE_LOOP_SOUND, 0.8).owned(Owner::Fire(h)).at(top, Some(512.0));
+            let mut play = Play::new(FIRE_LOOP_SOUND, 0.8)
+                .owned(Owner::Fire(h))
+                .at(top, Some(512.0));
             play.looping = true;
             cx.gameplay.state.sounds.push(SoundRequest::Play(play));
             if !quiet {
@@ -671,13 +722,18 @@ impl Explosions {
 
     /// `_put_out(key)`: its fire and its sound stop.
     fn put_out(&mut self, cx: &mut Cx<'_>, h: Handle) {
-        let Some(i) = self.burning_index(h) else { return };
+        let Some(i) = self.burning_index(h) else {
+            return;
+        };
         let entry = self.burning.remove(i);
         self.unlit.retain(|u| *u != h);
         if let Some(fire) = entry.fire {
             self.remove_session_things(cx, &[fire]);
         }
-        cx.gameplay.state.sounds.push(SoundRequest::Stop(Owner::Fire(h)));
+        cx.gameplay
+            .state
+            .sounds
+            .push(SoundRequest::Stop(Owner::Fire(h)));
     }
 
     // -- session things ---------------------------------------------------
@@ -686,13 +742,26 @@ impl Explosions {
     /// world for this session (`add_session_thing`). An Effect's
     /// constructor draws Python's `random.random()` once (its animation
     /// phase).
-    fn add_session_thing(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map) -> Handle {
+    fn add_session_thing(
+        &mut self,
+        cx: &mut Cx<'_>,
+        class: &str,
+        pos: [f64; 3],
+        props: Map,
+    ) -> Handle {
         self.spawn(cx, class, pos, props, true)
     }
 
     /// [`Explosions::add_session_thing`], an Effect drawing its phase only
     /// with `draw`.
-    fn spawn(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map, draw: bool) -> Handle {
+    fn spawn(
+        &mut self,
+        cx: &mut Cx<'_>,
+        class: &str,
+        pos: [f64; 3],
+        props: Map,
+        draw: bool,
+    ) -> Handle {
         if draw && class == "Effect" {
             cx.monsters.combat.rng.random();
         }
@@ -719,7 +788,10 @@ impl Explosions {
             })
         });
         let at = Value::Array(pos.iter().map(|v| Value::Float(*v)).collect());
-        match f.registry.construct(class, Some(&at), Some(props.clone()), &mut f.cx) {
+        match f
+            .registry
+            .construct(class, Some(&at), Some(props.clone()), &mut f.cx)
+        {
             Ok(t) => match t.to_dict() {
                 Value::Object(rec) => rec,
                 _ => bare_record(class, pos, props),
@@ -738,7 +810,10 @@ impl Explosions {
         for &h in gone {
             world.remove_thing(h);
         }
-        cx.gameplay.state.session_things.retain(|t| !gone.contains(t));
+        cx.gameplay
+            .state
+            .session_things
+            .retain(|t| !gone.contains(t));
         self.after_membership(before, world.things.len());
         cx.parts.index.rebuild(cx.parts.world);
     }
@@ -776,7 +851,12 @@ impl Explosions {
         if self.pending.is_empty() || !self.pending.iter().any(|p| p.0 <= now) {
             return;
         }
-        let due: Vec<(f64, Handle)> = self.pending.iter().copied().filter(|p| p.0 <= now).collect();
+        let due: Vec<(f64, Handle)> = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|p| p.0 <= now)
+            .collect();
         self.pending.retain(|p| p.0 > now);
         for (_, h) in due {
             if !self.is_exploded(h) {
@@ -792,7 +872,9 @@ impl Explosions {
         let now = cx.now;
         let snapshot: Vec<Handle> = self.burning.iter().map(|b| b.prop).collect();
         for h in snapshot {
-            let Some(i) = self.burning_index(h) else { continue };
+            let Some(i) = self.burning_index(h) else {
+                continue;
+            };
             if distant(cx.parts.world, h) {
                 self.burning[i].when += elapsed;
                 continue;
@@ -801,11 +883,15 @@ impl Explosions {
                 self.explode_prop(cx, h);
                 continue;
             }
-            let Some(fire) = self.burning[i].fire else { continue };
+            let Some(fire) = self.burning[i].fire else {
+                continue;
+            };
             let spot = self.fire_spot(cx.parts.world, cx.parts.root, h);
             let at = pos_of(cx.parts.world, fire);
             if (0..3).any(|k| (spot[k] - at[k]).abs() > 0.5) {
-                cx.parts.world.set_thing_pos(fire, fio_math::DVec3::from_array(spot));
+                cx.parts
+                    .world
+                    .set_thing_pos(fire, fio_math::DVec3::from_array(spot));
                 self.effects.set_position(fire, spot);
             }
         }
@@ -835,8 +921,15 @@ impl Explosions {
             }
             let [fx, fy, fz] = pos_of(world, fire);
             let fp = props_of(world, fire);
-            let height = fp.and_then(|p| p.get("height")).and_then(py_float_of).unwrap_or(BURN_FIRE_HEIGHT);
-            let reach = fp.and_then(|p| p.get("width")).and_then(py_float_of).unwrap_or(BURN_FIRE_WIDTH) * BURN_REACH;
+            let height = fp
+                .and_then(|p| p.get("height"))
+                .and_then(py_float_of)
+                .unwrap_or(BURN_FIRE_HEIGHT);
+            let reach = fp
+                .and_then(|p| p.get("width"))
+                .and_then(py_float_of)
+                .unwrap_or(BURN_FIRE_WIDTH)
+                * BURN_REACH;
             let (foot, crown) = (fy - height * 0.5, fy + height * 0.5);
             let source = self.blame.iter().find(|e| e.0 == h).map(|e| e.1);
             if !cx.monsters.combat.dead {
@@ -850,23 +943,35 @@ impl Explosions {
                     && py + half >= foot
                 {
                     let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(BURN_DAMAGE as f64, Some([fx, fy, fz]), at, &mut cx.gameplay.state.sounds);
+                    cx.monsters.combat.hurt_player(
+                        BURN_DAMAGE as f64,
+                        Some([fx, fy, fz]),
+                        at,
+                        &mut cx.gameplay.state.sounds,
+                    );
                 }
             }
             let parts = cx.parts.reborrow();
-            cx.monsters.with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                for m in fio_ai::host::monster_handles(ax.world) {
-                    let Some(r) = ax.world.things.row(m) else { continue };
-                    let mp = &ax.world.things.props[r];
-                    if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
-                        continue;
+            cx.monsters
+                .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
+                    for m in fio_ai::host::monster_handles(ax.world) {
+                        let Some(r) = ax.world.things.row(m) else {
+                            continue;
+                        };
+                        let mp = &ax.world.things.props[r];
+                        if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                            continue;
+                        }
+                        let ([mx, my, mz], rad) =
+                            crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
+                        if py_hypot(mx - fx, mz - fz) <= reach + rad
+                            && my - rad <= crown
+                            && my + rad >= foot
+                        {
+                            hurt_monster(ai, ax, m, BURN_DAMAGE, source);
+                        }
                     }
-                    let ([mx, my, mz], rad) = crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
-                    if py_hypot(mx - fx, mz - fz) <= reach + rad && my - rad <= crown && my + rad >= foot {
-                        hurt_monster(ai, ax, m, BURN_DAMAGE, source);
-                    }
-                }
-            });
+                });
         }
     }
 
@@ -876,9 +981,12 @@ impl Explosions {
         let blown: Vec<Handle> = present
             .iter()
             .copied()
-            .filter(|&h| self.exploded.iter().any(|e| e.0 == h) && !self.husks.iter().any(|k| k.prop == h))
+            .filter(|&h| {
+                self.exploded.iter().any(|e| e.0 == h) && !self.husks.iter().any(|k| k.prop == h)
+            })
             .collect();
-        cx.physics.sync_bodies(&mut cx.parts.reborrow(), cx.grid, present, gone, &blown);
+        cx.physics
+            .sync_bodies(&mut cx.parts.reborrow(), cx.grid, present, gone, &blown);
     }
 
     /// `_clear_wrecks(now)`: husks and debris whose time is up go.
@@ -946,7 +1054,11 @@ impl Explosions {
 
     /// `_throw(prop, body, physics, strength, tumble)`.
     fn throw(&mut self, cx: &mut Cx<'_>, h: Handle, body: BodyPose, strength: f64, tumble: f64) {
-        let m = if body.mass != 0.0 { body.mass } else { STANDARD_MASS };
+        let m = if body.mass != 0.0 {
+            body.mass
+        } else {
+            STANDARD_MASS
+        };
         let mass = (m / STANDARD_MASS).max(1.0);
         self.serial += 1;
         let a = (self.serial as f64 * 0.61803398875) % 1.0;
@@ -961,7 +1073,7 @@ impl Explosions {
             2.0 * (y * z + w * x),
         ];
         let standing = up[1].abs().min(1.0);
-        let mut side = (turn.cos(), turn.sin());
+        let mut side = (det::cos(turn), det::sin(turn));
         let flat = py_hypot(up[0], up[2]);
         if standing < 0.7 && flat > 1e-6 {
             let sign = if b < 0.5 { 1.0 } else { -1.0 };
@@ -976,7 +1088,7 @@ impl Explosions {
         let lift = 0.2 + 0.8 * rise;
         let velocity = [
             side.0 * strength * lean / mass,
-            strength * lift / mass.powf(0.5),
+            strength * lift / det::powf(mass, 0.5),
             side.1 * strength * lean / mass,
         ];
         let spin = [side.1 * tumble, b * 2.0, -side.0 * tumble];
@@ -1002,12 +1114,19 @@ impl Explosions {
     }
 
     /// `_away_from_walls(cx, cy, cz, reach)`.
-    fn away_from_walls(&self, cx: &Cx<'_>, x: f64, y: f64, z: f64, reach: f64) -> Option<(f64, f64)> {
+    fn away_from_walls(
+        &self,
+        cx: &Cx<'_>,
+        x: f64,
+        y: f64,
+        z: f64,
+        reach: f64,
+    ) -> Option<(f64, f64)> {
         let (mut ax, mut az) = (0.0, 0.0);
         let mut hit = false;
         for k in 0..8 {
             let t = k as f64 * PI / 4.0;
-            let (dx, dz) = (t.cos(), t.sin());
+            let (dx, dz) = (det::cos(t), det::sin(t));
             if !self.sight(cx, [x, y, z], [x + dx * reach, y, z + dz * reach]) {
                 ax -= dx;
                 az -= dz;
@@ -1022,7 +1141,13 @@ impl Explosions {
     }
 
     /// `_throw_debris(prop, centre, count, physics, now)`.
-    fn throw_debris(&mut self, cx: &mut Cx<'_>, h: Handle, centre: [f64; 3], count: i64) -> Vec<Handle> {
+    fn throw_debris(
+        &mut self,
+        cx: &mut Cx<'_>,
+        h: Handle,
+        centre: [f64; 3],
+        count: i64,
+    ) -> Vec<Handle> {
         if self.physics(cx).is_none() || count <= 0 {
             return Vec::new();
         }
@@ -1035,7 +1160,11 @@ impl Explosions {
         for k in 0..(count as usize).min(DEBRIS_MAX) {
             self.serial += 1;
             let s = self.serial as f64;
-            let (a, b, c) = ((s * 0.61803398875) % 1.0, (s * 0.75487766625) % 1.0, (s * 0.56984029099) % 1.0);
+            let (a, b, c) = (
+                (s * 0.61803398875) % 1.0,
+                (s * 0.75487766625) % 1.0,
+                (s * 0.56984029099) % 1.0,
+            );
             let turn = 2.0 * PI * (k as f64 + a) / count.max(1) as f64;
             let mut props = Map::new();
             props.insert("name", Value::Str(format!("{name}_debris{k}")));
@@ -1048,14 +1177,18 @@ impl Explosions {
             props.insert("bounciness", Value::Float(0.25));
             props.insert(
                 "rotation",
-                Value::Array(vec![Value::Float(0.0), Value::Float(turn * (180.0 / PI)), Value::Float(0.0)]),
+                Value::Array(vec![
+                    Value::Float(0.0),
+                    Value::Float(turn * (180.0 / PI)),
+                    Value::Float(0.0),
+                ]),
             );
             props.insert("is_debris", Value::Bool(true));
             let offset = 14.0;
             let pos = [
-                centre[0] + turn.cos() * offset,
+                centre[0] + det::cos(turn) * offset,
                 centre[1] + (b - 0.5) * 20.0,
-                centre[2] + turn.sin() * offset,
+                centre[2] + det::sin(turn) * offset,
             ];
             let piece = self.add_session_thing(cx, "prop_physics", pos, props);
             pieces.push((piece, turn, b, c));
@@ -1064,10 +1197,15 @@ impl Explosions {
         self.sync_bodies(cx, &made, &[]);
         for (piece, turn, b, c) in pieces {
             let speed = DEBRIS_SPEED * (0.6 + 0.6 * c);
-            let velocity = [turn.cos() * speed, DEBRIS_SPEED * (0.5 + 0.7 * b), turn.sin() * speed];
+            let velocity = [
+                det::cos(turn) * speed,
+                DEBRIS_SPEED * (0.5 + 0.7 * b),
+                det::sin(turn) * speed,
+            ];
             let spin = [(b - 0.5) * 24.0, (c - 0.5) * 12.0, (0.5 - c) * 24.0];
             cx.physics.wake(piece, velocity, Some(spin));
-            self.debris.push((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)));
+            self.debris
+                .push((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)));
         }
         made
     }
@@ -1076,11 +1214,17 @@ impl Explosions {
     /// where it stood.
     fn scorch(&mut self, cx: &mut Cx<'_>, base: [f64; 3], radius: f64) -> Option<usize> {
         // `layer_of(SCORCH_IMAGE)`: the image is in the decal folder.
-        let image = cx.parts.root.join("assets/textures/decals").join(SCORCH_IMAGE);
+        let image = cx
+            .parts
+            .root
+            .join("assets/textures/decals")
+            .join(SCORCH_IMAGE);
         if !image.is_file() {
             return None;
         }
-        let found = cx.grid.raycast_down(base[0], base[2], base[1] + 16.0, PASS_SHOTS)?;
+        let found = cx
+            .grid
+            .raycast_down(base[0], base[2], base[1] + 16.0, PASS_SHOTS)?;
         if base[1] - found > 96.0 {
             return None; // nothing under it near enough to mark
         }
@@ -1142,7 +1286,12 @@ impl Explosions {
     /// explosion and sound, shake, the noise monsters hear, `OnExplode`
     /// (and `OnChanged` if it became an EXPLOSION for good), and its blast.
     /// Returns the type it will go back to.
-    pub fn explode_effect(&mut self, cx: &mut Cx<'_>, effect: Handle, source: Option<Blame>) -> String {
+    pub fn explode_effect(
+        &mut self,
+        cx: &mut Cx<'_>,
+        effect: Handle,
+        source: Option<Blame>,
+    ) -> String {
         let now = cx.now;
         let Some(props) = props_of(cx.parts.world, effect).cloned() else {
             return "EXPLOSION".into();
@@ -1163,8 +1312,13 @@ impl Explosions {
             "EXPLOSION".into()
         };
         let world = &*cx.parts.world;
-        self.effects
-            .trigger_explosion(world, effect, now, Some(&return_to), &mut cx.monsters.combat.rng);
+        self.effects.trigger_explosion(
+            world,
+            effect,
+            now,
+            Some(&return_to),
+            &mut cx.monsters.combat.rng,
+        );
         let props = props_of(world, effect).cloned().unwrap_or_default();
         let pos = pos_of(world, effect);
         queue_explosion_sound(&mut cx.gameplay.state.sounds, pos, &props);
@@ -1187,7 +1341,13 @@ impl Explosions {
 
     /// `shake_for_explosion(logic, centre, radius, strength, now)`: the
     /// intensity started (0: none).
-    pub fn shake_for_explosion(&mut self, cx: &Cx<'_>, centre: [f64; 3], radius: f64, strength: f64) -> f64 {
+    pub fn shake_for_explosion(
+        &mut self,
+        cx: &Cx<'_>,
+        centre: [f64; 3],
+        radius: f64,
+        strength: f64,
+    ) -> f64 {
         if strength <= 0.0 {
             return 0.0;
         }
@@ -1195,7 +1355,10 @@ impl Explosions {
         let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
         let [cx_, cy, cz] = centre;
         let reach = (radius * SHAKE_REACH_RADII).max(SHAKE_MIN_REACH);
-        let d = ((px - cx_) * (px - cx_) + (py - cy) * (py - cy) + (pz - cz) * (pz - cz)).powf(0.5);
+        let d = det::powf(
+            (px - cx_) * (px - cx_) + (py - cy) * (py - cy) + (pz - cz) * (pz - cz),
+            0.5,
+        );
         if !(d < reach) {
             return 0.0;
         }
@@ -1205,17 +1368,27 @@ impl Explosions {
             return 0.0;
         }
         let (lo, hi) = SHAKE_DURATION;
-        self.shake.start(intensity, lo + (hi - lo) * intensity, cx.now);
+        self.shake
+            .start(intensity, lo + (hi - lo) * intensity, cx.now);
         intensity
     }
 
     /// `preview_explosion(effect, effect_store, game_state, now)`: the
     /// editor's play of an Effect's explosion -- the row alone, back to
     /// the authored type when it has played; no output fires.
-    pub fn preview_explosion(&mut self, world: &World, effect: Handle, now: f64, rng: &mut PyRandom) {
-        let Some(props) = props_of(world, effect) else { return };
+    pub fn preview_explosion(
+        &mut self,
+        world: &World,
+        effect: Handle,
+        now: f64,
+        rng: &mut PyRandom,
+    ) {
+        let Some(props) = props_of(world, effect) else {
+            return;
+        };
         let authored = authored_type(props);
-        self.effects.trigger_explosion(world, effect, now, Some(&authored), rng);
+        self.effects
+            .trigger_explosion(world, effect, now, Some(&authored), rng);
         let pos = pos_of(world, effect);
         let props = props.clone();
         queue_explosion_sound(&mut self.sounds, pos, &props);
@@ -1229,9 +1402,9 @@ impl Explosions {
             return Vec::new();
         }
         let now = cx.now;
-        let finished = self
-            .effects
-            .finish_explosions(cx.parts.world, now, &mut cx.monsters.combat.rng);
+        let finished =
+            self.effects
+                .finish_explosions(cx.parts.world, now, &mut cx.monsters.combat.rng);
         for (h, _) in &finished {
             self.fire_output(cx, *h, "OnExplodeFinished", None);
         }
@@ -1249,7 +1422,12 @@ impl Explosions {
     /// `_clear_transient(now)`.
     fn clear_transient(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
-        let due: Vec<Handle> = self.transient_due.iter().filter(|e| e.0 <= now).map(|e| e.1).collect();
+        let due: Vec<Handle> = self
+            .transient_due
+            .iter()
+            .filter(|e| e.0 <= now)
+            .map(|e| e.1)
+            .collect();
         if due.is_empty() {
             return;
         }
@@ -1300,9 +1478,16 @@ impl Explosions {
         let now = cx.now;
         let [cx_, cy, cz] = centre;
         let grid = cx.grid;
-        let seen = |x: f64, y: f64, z: f64| grid.has_line_of_sight(v3(cx_, cy, cz), v3(x, y, z), true);
+        let seen =
+            |x: f64, y: f64, z: f64| grid.has_line_of_sight(v3(cx_, cy, cz), v3(x, y, z), true);
         let falloff = |d: f64| f64::max(0.0, 1.0 - d / radius);
-        let hurt = |d: f64| if damage_falloff { damage * falloff(d) } else { damage };
+        let hurt = |d: f64| {
+            if damage_falloff {
+                damage * falloff(d)
+            } else {
+                damage
+            }
+        };
 
         // The player.
         if !cx.monsters.combat.dead {
@@ -1310,16 +1495,24 @@ impl Explosions {
             let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
             let half = cx.parts.player.height * 0.5;
             let ny = f64::min(f64::max(cy, py - half), py + half);
-            let d = ((px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz)).powf(0.5);
+            let d = det::powf(
+                (px - cx_) * (px - cx_) + (ny - cy) * (ny - cy) + (pz - cz) * (pz - cz),
+                0.5,
+            );
             if d <= radius && seen(px, ny, pz) {
                 if hurt(d) > 0.0 {
                     let at = crate::sounds::player_at(cx.parts.player);
-                    cx.monsters.combat.hurt_player(hurt(d), Some([cx_, cy, cz]), at, &mut cx.gameplay.state.sounds);
+                    cx.monsters.combat.hurt_player(
+                        hurt(d),
+                        Some([cx_, cy, cz]),
+                        at,
+                        &mut cx.gameplay.state.sounds,
+                    );
                 }
                 let push = force * ACTOR_PUSH * falloff(d);
                 if push > 0.0 {
                     let (hx, hz) = (px - cx_, pz - cz);
-                    let flat = (hx * hx + hz * hz).powf(0.5);
+                    let flat = det::powf(hx * hx + hz * hz, 0.5);
                     let v = &mut cx.parts.player.velocity;
                     if flat > 1e-3 {
                         v.x = (v.x as f64 + hx / flat * push) as f32;
@@ -1332,34 +1525,41 @@ impl Explosions {
 
         // Monsters.
         let parts = cx.parts.reborrow();
-        cx.monsters.with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
-            for m in fio_ai::host::monster_handles(ax.world) {
-                let Some(r) = ax.world.things.row(m) else { continue };
-                let mp = &ax.world.things.props[r];
-                if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
-                    continue;
+        cx.monsters
+            .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
+                for m in fio_ai::host::monster_handles(ax.world) {
+                    let Some(r) = ax.world.things.row(m) else {
+                        continue;
+                    };
+                    let mp = &ax.world.things.props[r];
+                    if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                        continue;
+                    }
+                    let ([mx, my, mz], rad) =
+                        crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
+                    let d = f64::max(
+                        det::powf(
+                            (mx - cx_) * (mx - cx_) + (my - cy) * (my - cy) + (mz - cz) * (mz - cz),
+                            0.5,
+                        ) - rad,
+                        0.0,
+                    );
+                    if d > radius || !seen(mx, my, mz) {
+                        continue;
+                    }
+                    let amount = hurt(d);
+                    if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
+                        hurt_monster(ai, ax, m, py_round(amount), source);
+                    }
+                    // By momentum: the push is the speed it gives the standard
+                    // 20 kg body.
+                    let mass = mass_of(ai, ax.world, m);
+                    let push = force * ACTOR_PUSH * falloff(d) * STANDARD_MASS / mass.max(1e-6);
+                    if push > 0.0 {
+                        ai.knock_back(m, mx - cx_, mz - cz, push);
+                    }
                 }
-                let ([mx, my, mz], rad) = crate::combat::hit_sphere(ax.world.things.pos[r].to_array(), mp);
-                let d = f64::max(
-                    ((mx - cx_) * (mx - cx_) + (my - cy) * (my - cy) + (mz - cz) * (mz - cz)).powf(0.5) - rad,
-                    0.0,
-                );
-                if d > radius || !seen(mx, my, mz) {
-                    continue;
-                }
-                let amount = hurt(d);
-                if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
-                    hurt_monster(ai, ax, m, py_round(amount), source);
-                }
-                // By momentum: the push is the speed it gives the standard
-                // 20 kg body.
-                let mass = mass_of(ai, ax.world, m);
-                let push = force * ACTOR_PUSH * falloff(d) * STANDARD_MASS / mass.max(1e-6);
-                if push > 0.0 {
-                    ai.knock_back(m, mx - cx_, mz - cz, push);
-                }
-            }
-        });
+            });
 
         // Other explosive Props: they go off in turn.
         let root = cx.parts.root;
@@ -1369,10 +1569,17 @@ impl Explosions {
                 continue;
             }
             let (lo, hi) = self.box_of(cx.parts.world, root, other);
-            let (ox, oy, oz) = ((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5);
+            let (ox, oy, oz) = (
+                (lo[0] + hi[0]) * 0.5,
+                (lo[1] + hi[1]) * 0.5,
+                (lo[2] + hi[2]) * 0.5,
+            );
             let reach = f64::max(hi[0] - lo[0], hi[2] - lo[2]) * 0.5;
             let d = f64::max(
-                ((ox - cx_) * (ox - cx_) + (oy - cy) * (oy - cy) + (oz - cz) * (oz - cz)).powf(0.5) - reach,
+                det::powf(
+                    (ox - cx_) * (ox - cx_) + (oy - cy) * (oy - cy) + (oz - cz) * (oz - cz),
+                    0.5,
+                ) - reach,
                 0.0,
             );
             if d > radius {
@@ -1399,7 +1606,9 @@ impl Explosions {
         cx.pickups.props_within(cx_, cz, radius, &mut near_props);
         for prop in near_props {
             let world = &*cx.parts.world;
-            let Some(pp) = props_of(world, prop) else { continue };
+            let Some(pp) = props_of(world, prop) else {
+                continue;
+            };
             if !flag(pp.get("physics_enabled"), false) {
                 continue;
             }
@@ -1408,7 +1617,7 @@ impl Explosions {
             }
             let [bx, by, bz] = self.centre(world, root, prop);
             let (hx, hy, hz) = (bx - cx_, by - cy, bz - cz);
-            let d = (hx * hx + hy * hy + hz * hz).powf(0.5);
+            let d = det::powf(hx * hx + hy * hy + hz * hz, 0.5);
             if d >= radius {
                 continue;
             }
@@ -1454,7 +1663,10 @@ impl Explosions {
         let mut burning = Map::new();
         for b in &self.burning {
             if !ident(b.prop).is_empty() {
-                burning.insert(ident(b.prop).as_str(), Value::Float((b.when - now).max(0.0)));
+                burning.insert(
+                    ident(b.prop).as_str(),
+                    Value::Float((b.when - now).max(0.0)),
+                );
             }
         }
         let mut exploded = Map::new();
@@ -1494,12 +1706,21 @@ impl Explosions {
         let by_id = |ident: &str| -> Option<Handle> {
             let t = &world.things;
             (0..t.len())
-                .find(|&r| t.props[r].get("id").filter(|v| v.truthy()).map(py_str).as_deref() == Some(ident))
+                .find(|&r| {
+                    t.props[r]
+                        .get("id")
+                        .filter(|v| v.truthy())
+                        .map(py_str)
+                        .as_deref()
+                        == Some(ident)
+                })
                 .map(|r| t.handle(r))
         };
         let items = |name: &str| -> Vec<(String, Value)> {
             match data.get(name) {
-                Some(Value::Object(m)) => m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+                Some(Value::Object(m)) => {
+                    m.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+                }
                 _ => Vec::new(),
             }
         };
@@ -1510,7 +1731,10 @@ impl Explosions {
         }
         for (ident, saved) in items("husks") {
             if let (Some(h), Some(saved)) = (by_id(&ident), saved.as_object()) {
-                let tint = saved.get("tint").cloned().filter(|v| !matches!(v, Value::Null));
+                let tint = saved
+                    .get("tint")
+                    .cloned()
+                    .filter(|v| !matches!(v, Value::Null));
                 self.husks.push(Husk {
                     prop: h,
                     when: now + finite(saved.get("left"), 0.0),
@@ -1538,10 +1762,17 @@ impl Explosions {
 
 /// A thing record when the class registry cannot build one.
 fn bare_record(class: &str, pos: [f64; 3], props: Map) -> Map {
-    let kind = if class == "Effect" { "effect" } else { "prop_physics" };
+    let kind = if class == "Effect" {
+        "effect"
+    } else {
+        "prop_physics"
+    };
     let mut rec = Map::new();
     rec.insert("type", Value::Str(kind.into()));
-    rec.insert("pos", Value::Array(pos.iter().map(|v| Value::Float(*v)).collect()));
+    rec.insert(
+        "pos",
+        Value::Array(pos.iter().map(|v| Value::Float(*v)).collect()),
+    );
     rec.insert("properties", Value::Object(props));
     rec
 }
@@ -1557,7 +1788,13 @@ fn mass_of(ai: &fio_ai::MonsterAi, world: &World, m: Handle) -> f64 {
 
 /// `_hurt_monster(monster, damage, source)`: it turns on the monster to
 /// blame, or on the player; a monster is not angry with itself.
-fn hurt_monster(ai: &mut fio_ai::MonsterAi, ax: &mut fio_ai::Cx<'_>, m: Handle, damage: i64, source: Option<Blame>) {
+fn hurt_monster(
+    ai: &mut fio_ai::MonsterAi,
+    ax: &mut fio_ai::Cx<'_>,
+    m: Handle,
+    damage: i64,
+    source: Option<Blame>,
+) {
     let attacker = match source {
         Some(Blame::Monster(a)) if a != m => Some(a),
         _ => None,
@@ -1576,5 +1813,7 @@ fn queue_explosion_sound(sounds: &mut Vec<SoundRequest>, pos: [f64; 3], props: &
     if volume <= 0.0 {
         return;
     }
-    sounds.push(SoundRequest::Play(Play::new(EXPLOSION_SOUND, volume).at(pos, None)));
+    sounds.push(SoundRequest::Play(
+        Play::new(EXPLOSION_SOUND, volume).at(pos, None),
+    ));
 }

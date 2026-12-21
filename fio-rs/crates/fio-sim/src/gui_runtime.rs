@@ -34,6 +34,7 @@
 //! curve meshes do not block the aim (`_blocked` walks Python's collision
 //! rows, which include them).
 
+use fio_math::det;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
@@ -94,7 +95,11 @@ fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// `smoothstep(0, 1, t)`.
@@ -306,13 +311,23 @@ impl LiveValues for Live<'_> {
         Some(crate::movers::door_state_name(self.movers.doors[row].code))
     }
     fn mover_path(&self, brush: Handle) -> Option<(String, bool)> {
-        self.movers.path_state(brush).map(|s| (s.current_node.to_string(), s.waiting))
+        self.movers
+            .path_state(brush)
+            .map(|s| (s.current_node.to_string(), s.waiting))
     }
     fn mover_reached(&self, brush: Handle) -> String {
-        self.movers.reached_nodes.get(&brush).map(|s| s.to_string()).unwrap_or_default()
+        self.movers
+            .reached_nodes
+            .get(&brush)
+            .map(|s| s.to_string())
+            .unwrap_or_default()
     }
     fn portal_active(&self, thing: Handle) -> Option<bool> {
-        self.portals?.rows.iter().find(|r| r.handle == thing).map(|r| r.active)
+        self.portals?
+            .rows
+            .iter()
+            .find(|r| r.handle == thing)
+            .map(|r| r.active)
     }
     /// `player_value(key)`.
     fn player(&self, key: &str) -> Option<StateValue> {
@@ -329,7 +344,12 @@ impl LiveValues for Live<'_> {
             "keys" => {
                 let mut held: Vec<&String> = keys.map(|k| k.iter().collect()).unwrap_or_default();
                 held.sort();
-                Some(StateValue::Str(held.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
+                Some(StateValue::Str(
+                    held.iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ))
             }
             "key_count" => Some(StateValue::Int(keys.map_or(0, |k| k.len()) as i64)),
             "x" | "y" | "z" => {
@@ -343,7 +363,9 @@ impl LiveValues for Live<'_> {
             }
             _ => {
                 let wanted = key.strip_prefix("has_")?;
-                Some(StateValue::Bool(keys.is_some_and(|k| k.iter().any(|s| s.to_lowercase() == wanted))))
+                Some(StateValue::Bool(keys.is_some_and(|k| {
+                    k.iter().any(|s| s.to_lowercase() == wanted)
+                })))
             }
         }
     }
@@ -395,7 +417,8 @@ impl GuiRuntime {
             self.carriers.clear();
             for r in 0..world.brushes.len() {
                 if gui::carries_layouts(&world.brushes.records[r]) {
-                    self.carriers.push(ObjectRef::Brush(world.brushes.handle(r)));
+                    self.carriers
+                        .push(ObjectRef::Brush(world.brushes.handle(r)));
                 }
             }
             for r in 0..world.things.len() {
@@ -419,7 +442,11 @@ impl GuiRuntime {
     /// `gui_faces(carrier)`: its faces (materials) that show a GUI.
     pub fn gui_faces(&mut self, world: &World, carrier: ObjectRef) -> Vec<String> {
         match carrier {
-            ObjectRef::Brush(h) => world.brushes.record(h).map(gui::brush_gui_faces).unwrap_or_default(),
+            ObjectRef::Brush(h) => world
+                .brushes
+                .record(h)
+                .map(gui::brush_gui_faces)
+                .unwrap_or_default(),
             ObjectRef::Thing(h) => {
                 let Some(r) = world.things.row(h) else {
                     return Vec::new();
@@ -443,13 +470,24 @@ impl GuiRuntime {
     }
 
     /// `face_frame(carrier, face, layout)` where it is now.
-    pub fn frame(&mut self, scene: &Scene<'_>, carrier: ObjectRef, face: &str) -> Option<FaceFrame> {
+    pub fn frame(
+        &mut self,
+        scene: &Scene<'_>,
+        carrier: ObjectRef,
+        face: &str,
+    ) -> Option<FaceFrame> {
         let world = scene.world;
         match carrier {
             ObjectRef::Brush(h) => {
                 let rec = world.brushes.record(h)?;
                 let runtime = scene.movers.runtime(h);
-                gui::brush_face_frame(rec, face, gui::layout_for(rec, face), scene.solver, runtime.as_ref())
+                gui::brush_face_frame(
+                    rec,
+                    face,
+                    gui::layout_for(rec, face),
+                    scene.solver,
+                    runtime.as_ref(),
+                )
             }
             ObjectRef::Thing(h) => {
                 let r = world.things.row(h)?;
@@ -463,7 +501,8 @@ impl GuiRuntime {
                     .find(|i| i.handle == h)
                     .map(|i| i.turn())
                     .unwrap_or_default();
-                let (basis, pos) = gui_models::placement_of(props, world.things.pos[r].to_array(), turn);
+                let (basis, pos) =
+                    gui_models::placement_of(props, world.things.pos[r].to_array(), turn);
                 gui_models::screen_frame(screen, basis, pos, gui::layout_for(props, face))
             }
         }
@@ -477,7 +516,10 @@ impl GuiRuntime {
                 let Some(r) = world.things.row(h) else {
                     return false;
                 };
-                if world.things.props[r].get("hidden").is_some_and(Value::truthy) {
+                if world.things.props[r]
+                    .get("hidden")
+                    .is_some_and(Value::truthy)
+                {
                     return false;
                 }
                 (world.things.pos[r].to_array(), THING_SCREEN_SLACK)
@@ -490,7 +532,10 @@ impl GuiRuntime {
                     return false;
                 }
                 let b = placement::placed_box(rec, scene.solver, scene.movers.runtime(h).as_ref());
-                ([b[0], b[1], b[2]], (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]).sqrt())
+                (
+                    [b[0], b[1], b[2]],
+                    (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]).sqrt(),
+                )
             }
         };
         let d = sub(centre, origin);
@@ -520,7 +565,13 @@ impl GuiRuntime {
                     continue;
                 };
                 if best.as_ref().map_or(true, |b| t < b.t) {
-                    best = Some(Found { carrier, face, t, u, v });
+                    best = Some(Found {
+                        carrier,
+                        face,
+                        t,
+                        u,
+                        v,
+                    });
                 }
             }
         }
@@ -532,8 +583,19 @@ impl GuiRuntime {
     }
 
     /// `_through_portal(origin, direction, reach, nearer_than)`.
-    fn through_portal(&mut self, scene: &Scene<'_>, origin: V3, dir: V3, reach: f64, nearer_than: Option<f64>) -> Option<Found> {
-        let pairs: Vec<_> = scene.portals.open_pairs().map(|(a, b)| (a.clone(), b.clone())).collect();
+    fn through_portal(
+        &mut self,
+        scene: &Scene<'_>,
+        origin: V3,
+        dir: V3,
+        reach: f64,
+        nearer_than: Option<f64>,
+    ) -> Option<Found> {
+        let pairs: Vec<_> = scene
+            .portals
+            .open_pairs()
+            .map(|(a, b)| (a.clone(), b.clone()))
+            .collect();
         let mut best: Option<Found> = None;
         for (portal, target) in pairs {
             let normal = portal.basis[2];
@@ -547,19 +609,34 @@ impl GuiRuntime {
                 continue;
             }
             let hit = add(origin, mul(dir, t));
-            if !crate::portals::contains_point(portal.pos, &portal.basis, portal.width, portal.height, hit, 0.01) {
+            if !crate::portals::contains_point(
+                portal.pos,
+                &portal.basis,
+                portal.width,
+                portal.height,
+                hit,
+                0.01,
+            ) {
                 continue;
             }
             if blocked(scene, None, origin, dir, t) {
                 continue;
             }
-            let out_origin = crate::portals::map_point(portal.pos, &portal.basis, target.pos, &target.basis, hit);
+            let out_origin = crate::portals::map_point(
+                portal.pos,
+                &portal.basis,
+                target.pos,
+                &target.basis,
+                hit,
+            );
             let out_dir = crate::portals::map_direction(&portal.basis, &target.basis, dir);
             let length = norm(out_dir);
             if length <= 1e-9 {
                 continue;
             }
-            let Some(found) = self.nearest(scene, out_origin, mul(out_dir, 1.0 / length), reach - t) else {
+            let Some(found) =
+                self.nearest(scene, out_origin, mul(out_dir, 1.0 / length), reach - t)
+            else {
                 continue;
             };
             let total = t + found.t;
@@ -576,7 +653,13 @@ impl GuiRuntime {
             return None;
         }
         let direct = self.nearest(scene, origin, dir, gui::USE_REACH);
-        let through = self.through_portal(scene, origin, dir, gui::USE_REACH, direct.as_ref().map(|d| d.t));
+        let through = self.through_portal(
+            scene,
+            origin,
+            dir,
+            gui::USE_REACH,
+            direct.as_ref().map(|d| d.t),
+        );
         through.or(direct)
     }
 
@@ -610,25 +693,33 @@ impl GuiRuntime {
             return;
         }
         if let Some(p) = previous {
-            if p.carrier == cur.carrier && p.face == cur.face && p.hit.is_some_and(|h| h.0 == hit.0) {
+            if p.carrier == cur.carrier && p.face == cur.face && p.hit.is_some_and(|h| h.0 == hit.0)
+            {
                 return;
             }
         }
-        let Some(layout) = Self::layout(cx.world, cur.carrier, &cur.face).cloned() else { return };
-        let Some(item) = gui::elements(&layout).get(hit.0).and_then(Value::as_object) else { return };
+        let Some(layout) = Self::layout(cx.world, cur.carrier, &cur.face).cloned() else {
+            return;
+        };
+        let Some(item) = gui::elements(&layout).get(hit.0).and_then(Value::as_object) else {
+            return;
+        };
         if item.get("type").and_then(Value::as_str) != Some("button") {
             return;
         }
         let enabled = cx.with_lookup(|lk| {
-            let lk = gui::LayoutLookup { layout: &layout, inner: lk };
+            let lk = gui::LayoutLookup {
+                layout: &layout,
+                inner: lk,
+            };
             gui::element_enabled(item, Some(&lk))
         });
         if enabled {
             use crate::sounds::{Play, SoundRequest, GUI_BEEP_SOUND, GUI_BEEP_VOLUME};
-            cx.gameplay
-                .state
-                .sounds
-                .push(SoundRequest::Play(Play::new(GUI_BEEP_SOUND, GUI_BEEP_VOLUME)));
+            cx.gameplay.state.sounds.push(SoundRequest::Play(Play::new(
+                GUI_BEEP_SOUND,
+                GUI_BEEP_VOLUME,
+            )));
         }
     }
 
@@ -688,7 +779,13 @@ impl GuiRuntime {
                 }
                 Some(l) => {
                     let hit = cx.with_lookup(|lk| gui::element_at(&l, f.u, f.v, lk));
-                    self.focus = Some(Focus { carrier: f.carrier, face: f.face, u: f.u, v: f.v, hit });
+                    self.focus = Some(Focus {
+                        carrier: f.carrier,
+                        face: f.face,
+                        u: f.u,
+                        v: f.v,
+                        hit,
+                    });
                 }
                 None => {}
             }
@@ -735,9 +832,17 @@ impl GuiRuntime {
         });
         self.leave_asked = false;
         self.cursor_motion = (0.0, 0.0);
-        let layout = Self::layout(cx.world, found.carrier, &found.face).cloned().unwrap_or_default();
+        let layout = Self::layout(cx.world, found.carrier, &found.face)
+            .cloned()
+            .unwrap_or_default();
         let hit = cx.with_lookup(|lk| gui::element_at(&layout, found.u, found.v, lk));
-        self.focus = Some(Focus { carrier: found.carrier, face: found.face, u: found.u, v: found.v, hit });
+        self.focus = Some(Focus {
+            carrier: found.carrier,
+            face: found.face,
+            u: found.u,
+            v: found.v,
+            hit,
+        });
         let current = self.focus.clone();
         Self::announce(cx, None, current.as_ref());
     }
@@ -816,9 +921,17 @@ impl GuiRuntime {
         z.cursor.0 = (z.cursor.0 + du).clamp(0.0, 1.0);
         z.cursor.1 = (z.cursor.1 + dv).clamp(0.0, 1.0);
         let (carrier, face, (u, v)) = (z.carrier, z.face.clone(), z.cursor);
-        let layout = Self::layout(cx.world, carrier, &face).cloned().unwrap_or_default();
+        let layout = Self::layout(cx.world, carrier, &face)
+            .cloned()
+            .unwrap_or_default();
         let hit = cx.with_lookup(|lk| gui::element_at(&layout, u, v, lk));
-        self.focus = Some(Focus { carrier, face, u, v, hit });
+        self.focus = Some(Focus {
+            carrier,
+            face,
+            u,
+            v,
+            hit,
+        });
         if use_pressed {
             self.press(cx);
             return true;
@@ -898,9 +1011,12 @@ pub fn blend_eye(eye: Eye, pose: Eye, s: f64) -> Eye {
 /// How far in front of `frame` the camera must be for the whole GUI to fit
 /// the view with [`ZOOM_MARGIN`] round it.
 pub fn fit_distance(frame: &FaceFrame, view: &ViewShape) -> f64 {
-    let half = (view.fov_y * 0.5).tan().max(1e-6);
+    let half = det::tan(view.fov_y * 0.5).max(1e-6);
     let aspect = view.aspect.max(1e-6);
-    let (w, h) = (frame.width * ZOOM_MARGIN * 0.5, frame.height * ZOOM_MARGIN * 0.5);
+    let (w, h) = (
+        frame.width * ZOOM_MARGIN * 0.5,
+        frame.height * ZOOM_MARGIN * 0.5,
+    );
     (h / half).max(w / (half * aspect))
 }
 
@@ -908,18 +1024,27 @@ pub fn fit_distance(frame: &FaceFrame, view: &ViewShape) -> f64 {
 pub fn pose_for(frame: &FaceFrame, distance: f64) -> Eye {
     let centre = frame.centre();
     let look = mul(frame.normal, -1.0);
-    let pitch = look[1].clamp(-1.0, 1.0).asin().clamp(-ZOOM_PITCH_LIMIT, ZOOM_PITCH_LIMIT);
+    let pitch = det::asin(look[1].clamp(-1.0, 1.0)).clamp(-ZOOM_PITCH_LIMIT, ZOOM_PITCH_LIMIT);
     let angle = if look[0].abs() < 1e-9 && look[2].abs() < 1e-9 {
         // Straight down or up: face along the GUI's up (minus `down`).
         let up = mul(frame.down, -1.0);
         let up = if look[1] < 0.0 { up } else { mul(up, -1.0) };
-        up[0].atan2(up[2])
+        det::atan2(up[0], up[2])
     } else {
-        look[0].atan2(look[2])
+        det::atan2(look[0], look[2])
     };
     // Held off the pole, the camera still looks at the centre.
-    let dir = [angle.sin() * pitch.cos(), pitch.sin(), angle.cos() * pitch.cos()];
-    Eye { pos: sub(centre, mul(dir, distance)), angle, pitch, basis: None }
+    let dir = [
+        det::sin(angle) * det::cos(pitch),
+        det::sin(pitch),
+        det::cos(angle) * det::cos(pitch),
+    ];
+    Eye {
+        pos: sub(centre, mul(dir, distance)),
+        angle,
+        pitch,
+        basis: None,
+    }
 }
 
 /// The view's right and down (world units per unit), as the app's camera
@@ -935,11 +1060,17 @@ pub fn view_axes(eye: &Eye) -> (V3, V3) {
 
 /// The cursor step `(du, dv)` for mouse motion `(dx, dy)` pixels with the
 /// camera at `pose`, `distance` from `frame`.
-pub fn cursor_step(frame: &FaceFrame, pose: &Eye, distance: f64, view: &ViewShape, motion: (f64, f64)) -> (f64, f64) {
+pub fn cursor_step(
+    frame: &FaceFrame,
+    pose: &Eye,
+    distance: f64,
+    view: &ViewShape,
+    motion: (f64, f64),
+) -> (f64, f64) {
     if motion == (0.0, 0.0) {
         return (0.0, 0.0);
     }
-    let per_px = 2.0 * distance * (view.fov_y * 0.5).tan() / view.height_px.max(1.0);
+    let per_px = 2.0 * distance * det::tan(view.fov_y * 0.5) / view.height_px.max(1.0);
     let (right, down) = view_axes(pose);
     let world = add(mul(right, motion.0 * per_px), mul(down, motion.1 * per_px));
     (
@@ -951,7 +1082,13 @@ pub fn cursor_step(frame: &FaceFrame, pose: &Eye, distance: f64, view: &ViewShap
 /// `_blocked(brush, origin, direction, distance)`: whether a blocking
 /// brush other than `carrier` (or a curve's mesh) is nearer than
 /// `distance` along the ray.
-pub fn blocked(scene: &Scene<'_>, carrier: Option<ObjectRef>, origin: V3, dir: V3, distance: f64) -> bool {
+pub fn blocked(
+    scene: &Scene<'_>,
+    carrier: Option<ObjectRef>,
+    origin: V3,
+    dir: V3,
+    distance: f64,
+) -> bool {
     let world = scene.world;
     let store = &world.brushes;
     let own = match carrier {
@@ -977,7 +1114,14 @@ pub fn blocked(scene: &Scene<'_>, carrier: Option<ObjectRef>, origin: V3, dir: V
             continue;
         }
         let b = placement::world_box(rec, scene.solver, scene.movers.runtime(h).as_ref());
-        let aabb = [b[0] - b[3], b[1] - b[4], b[2] - b[5], b[0] + b[3], b[1] + b[4], b[2] + b[5]];
+        let aabb = [
+            b[0] - b[3],
+            b[1] - b[4],
+            b[2] - b[5],
+            b[0] + b[3],
+            b[1] + b[4],
+            b[2] + b[5],
+        ];
         let Some(dist) = crate::combat::intersect_ray_aabb(origin, dir, &aabb, distance) else {
             continue;
         };
@@ -1005,7 +1149,11 @@ pub fn blocked(scene: &Scene<'_>, carrier: Option<ObjectRef>, origin: V3, dir: V
 
 /// `_shape_hit_before(brush, origin, direction, distance)`.
 pub fn shape_hit_before(rec: &Map, origin: V3, dir: V3, distance: f64) -> bool {
-    let planes = match rec.get("geometry").and_then(Value::as_object).and_then(|g| g.get("planes")) {
+    let planes = match rec
+        .get("geometry")
+        .and_then(Value::as_object)
+        .and_then(|g| g.get("planes"))
+    {
         Some(Value::Array(p)) if !p.is_empty() => p,
         _ => return true,
     };
@@ -1015,7 +1163,10 @@ pub fn shape_hit_before(rec: &Map, origin: V3, dir: V3, distance: f64) -> bool {
         let Some(p) = plane.as_object() else {
             return true;
         };
-        let (Some(n), Some(d)) = (p.get("n").and_then(Value::as_vec3), p.get("d").and_then(gui::float_of)) else {
+        let (Some(n), Some(d)) = (
+            p.get("n").and_then(Value::as_vec3),
+            p.get("d").and_then(gui::float_of),
+        ) else {
             return true;
         };
         let offset = d + dot(n, pos);
@@ -1070,9 +1221,10 @@ fn reads_values(layout: &Map) -> bool {
     }
     gui::elements(layout).iter().any(|e| {
         e.as_object().is_some_and(|e| {
-            ["enabled_if", "visible_if"]
-                .iter()
-                .any(|k| e.get(*k).is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty())))
+            ["enabled_if", "visible_if"].iter().any(|k| {
+                e.get(*k)
+                    .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+            })
         })
     })
 }
@@ -1097,7 +1249,9 @@ impl GuiViews {
             let Some(revision) = revision else {
                 continue;
             };
-            let Some(layout) = GuiRuntime::record(world, *carrier).and_then(|r| gui::layout_for(r, face)) else {
+            let Some(layout) =
+                GuiRuntime::record(world, *carrier).and_then(|r| gui::layout_for(r, face))
+            else {
                 continue;
             };
             let held = self.faces.get(key);
@@ -1117,7 +1271,11 @@ impl GuiViews {
                 None => {
                     self.faces.insert(
                         key.clone(),
-                        FaceView { revision, dynamic: reads_values(layout), views: Arc::new(views) },
+                        FaceView {
+                            revision,
+                            dynamic: reads_values(layout),
+                            views: Arc::new(views),
+                        },
                     );
                     changed = true;
                 }
@@ -1136,7 +1294,12 @@ mod tests {
     fn frame_xy() -> FaceFrame {
         // A 160 x 120 screen facing +z at z = 0, its top left at (-80, 60).
         gui::frame_from_parts(
-            vec![[-80.0, 60.0, 0.0], [80.0, 60.0, 0.0], [80.0, -60.0, 0.0], [-80.0, -60.0, 0.0]],
+            vec![
+                [-80.0, 60.0, 0.0],
+                [80.0, 60.0, 0.0],
+                [80.0, -60.0, 0.0],
+                [-80.0, -60.0, 0.0],
+            ],
             vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             [-80.0, 60.0, 0.0],
             [160.0, 0.0, 0.0],
@@ -1148,19 +1311,30 @@ mod tests {
     #[test]
     fn the_zoom_pose_frames_the_screen_square_on() {
         let f = frame_xy();
-        let view = ViewShape { aspect: 2.0, fov_y: std::f64::consts::FRAC_PI_2, height_px: 600.0 };
+        let view = ViewShape {
+            aspect: 2.0,
+            fov_y: std::f64::consts::FRAC_PI_2,
+            height_px: 600.0,
+        };
         let d = fit_distance(&f, &view);
         // Height decides: 120 * 1.08 / 2 / tan(45 deg) = 64.8; width needs
         // 160 * 1.08 / 2 / 2 = 43.2.
         assert!((d - 64.8).abs() < 1e-9, "{d}");
         let pose = pose_for(&f, d);
-        assert!((pose.pos[0]).abs() < 1e-9 && (pose.pos[1]).abs() < 1e-9 && (pose.pos[2] - 64.8).abs() < 1e-9);
+        assert!(
+            (pose.pos[0]).abs() < 1e-9
+                && (pose.pos[1]).abs() < 1e-9
+                && (pose.pos[2] - 64.8).abs() < 1e-9
+        );
         let dir = pose.dir();
         assert!((dir[2] + 1.0).abs() < 1e-9, "{dir:?}");
         // Looking down -z the view's right is the screen's right (+x) and
         // its down the screen's down.
         let (r, dn) = view_axes(&pose);
-        assert!((r[0] - 1.0).abs() < 1e-9 && (dn[1] + 1.0).abs() < 1e-9, "{r:?} {dn:?}");
+        assert!(
+            (r[0] - 1.0).abs() < 1e-9 && (dn[1] + 1.0).abs() < 1e-9,
+            "{r:?} {dn:?}"
+        );
         // The whole view is 2 * 64.8 = 129.6 high over 600 px: 300 px right
         // is 64.8 units, 0.405 of the screen's width.
         let (du, dv) = cursor_step(&f, &pose, d, &view, (300.0, -150.0));
@@ -1170,13 +1344,27 @@ mod tests {
 
     #[test]
     fn blending_turns_the_short_way() {
-        let eye = Eye { pos: [0.0; 3], angle: 3.0, pitch: 0.0, basis: None };
-        let pose = Eye { pos: [10.0, 0.0, 0.0], angle: -3.0, pitch: 0.5, basis: None };
+        let eye = Eye {
+            pos: [0.0; 3],
+            angle: 3.0,
+            pitch: 0.0,
+            basis: None,
+        };
+        let pose = Eye {
+            pos: [10.0, 0.0, 0.0],
+            angle: -3.0,
+            pitch: 0.5,
+            basis: None,
+        };
         let half = blend_eye(eye, pose, 0.5);
         assert!((half.pos[0] - 5.0).abs() < 1e-12);
         // 3 -> -3 the short way is +0.283 through pi.
         let short = std::f64::consts::TAU - 6.0;
-        assert!((half.angle - (3.0 + short / 2.0)).abs() < 1e-12, "{}", half.angle);
+        assert!(
+            (half.angle - (3.0 + short / 2.0)).abs() < 1e-12,
+            "{}",
+            half.angle
+        );
         assert_eq!(blend_eye(eye, pose, 0.0), eye);
         assert!((smoothstep(0.5) - 0.5).abs() < 1e-12 && smoothstep(2.0) == 1.0);
     }
@@ -1251,7 +1439,12 @@ mod play_tests {
         let r = (0..w.brushes.len())
             .find(|&r| w.brushes.records[r].get("name").and_then(Value::as_str) == Some(name))
             .unwrap();
-        let row = s.gameplay.state.movers.door_row(w.brushes.handle(r)).unwrap();
+        let row = s
+            .gameplay
+            .state
+            .movers
+            .door_row(w.brushes.handle(r))
+            .unwrap();
         s.gameplay.state.movers.doors[row].code
     }
 
@@ -1259,21 +1452,28 @@ mod play_tests {
     fn aim_at(s: &mut PlaySession, target: V3) {
         let e = s.eye_now();
         let d = sub(target, e.pos);
-        s.player.angle = d[0].atan2(d[2]);
-        s.player.pitch = (d[1] / norm(d)).asin();
+        s.player.angle = det::atan2(d[0], d[2]);
+        s.player.pitch = det::asin(d[1] / norm(d));
     }
 
     /// The middle of the Door button: rect [16, 300, 236, 64] of 512 x 384
     /// on the panel's north face (GUI (0, 0) at (-80, 160, 147), right
     /// (160, 0, 0), down (0, -120, 0)).
-    const DOOR_BUTTON: V3 = [-80.0 + 134.0 / 512.0 * 160.0, 160.0 - 332.0 / 384.0 * 120.0, 147.0];
+    const DOOR_BUTTON: V3 = [
+        -80.0 + 134.0 / 512.0 * 160.0,
+        160.0 - 332.0 / 384.0 * 120.0,
+        147.0,
+    ];
 
     fn step(s: &mut PlaySession, w: &mut World, input: TickInput) {
         s.step(w, &input);
     }
 
     fn use_key() -> TickInput {
-        TickInput { use_key: true, ..Default::default() }
+        TickInput {
+            use_key: true,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1287,9 +1487,15 @@ mod play_tests {
         let f = s.gui.focus.clone().expect("focused");
         // element_at(layout, u, v): the Door button, (2, -1).
         assert_eq!(f.hit, Some((2, -1)));
-        assert!((f.u - 134.0 / 512.0).abs() < 1e-3 && (f.v - 332.0 / 384.0).abs() < 1e-3, "{f:?}");
+        assert!(
+            (f.u - 134.0 / 512.0).abs() < 1e-3 && (f.v - 332.0 / 384.0).abs() < 1e-3,
+            "{f:?}"
+        );
         // OnGuiFocus opened Door_B; the use key has not been pressed.
-        assert_eq!((door(&s, &w, "Door_B"), door(&s, &w, "Door_A")), (OPENING, CLOSED));
+        assert_eq!(
+            (door(&s, &w, "Door_B"), door(&s, &w, "Door_A")),
+            (OPENING, CLOSED)
+        );
         assert_eq!(s.gui_prompt(), None);
         // Use presses the button: OnDoor toggles Door_A; it shows pressed.
         step(&mut s, &mut w, use_key());
@@ -1304,7 +1510,14 @@ mod play_tests {
             step(&mut s, &mut w, TickInput::default());
         }
         // Fire presses it too (no shot): Door_A turns back.
-        step(&mut s, &mut w, TickInput { shoot: true, ..Default::default() });
+        step(
+            &mut s,
+            &mut w,
+            TickInput {
+                shoot: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(door(&s, &w, "Door_A"), CLOSING);
         // Looking away blurs it: OnGuiBlur closes Door_B.
         s.player.angle += 1.5;
@@ -1321,13 +1534,21 @@ mod play_tests {
     /// reads beside each button).
     #[test]
     fn every_button_of_gui_control_test_works() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps/gui_control_test.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../maps/gui_control_test.json");
         let mut doc = fio_json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         // Within reach of the panel, facing it.
         if let Some(Value::Array(things)) = doc.as_object_mut().and_then(|d| d.get_mut("things")) {
             for t in things.iter_mut().filter_map(Value::as_object_mut) {
                 if t.get("type").and_then(Value::as_str) == Some("playerstart") {
-                    t.insert("pos", Value::from(vec![Value::from(0.0), Value::from(32.0), Value::from(230.0)]));
+                    t.insert(
+                        "pos",
+                        Value::from(vec![
+                            Value::from(0.0),
+                            Value::from(32.0),
+                            Value::from(230.0),
+                        ]),
+                    );
                 }
             }
         }
@@ -1338,13 +1559,19 @@ mod play_tests {
         step(&mut s, &mut w, TickInput::default());
 
         let panel = (0..w.brushes.len())
-            .find(|&r| w.brushes.records[r].get("name").and_then(Value::as_str) == Some("Control_Panel"))
+            .find(|&r| {
+                w.brushes.records[r].get("name").and_then(Value::as_str) == Some("Control_Panel")
+            })
             .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
             .unwrap();
         // The panel's north face: GUI (0, 0) at (-80, 100, 147), 160 x 120
         // world units for its 512 x 384.
         let centre = |x: f64, y: f64, wd: f64, h: f64| -> V3 {
-            [-80.0 + (x + wd / 2.0) / 512.0 * 160.0, 100.0 - (y + h / 2.0) / 384.0 * 120.0, 147.0]
+            [
+                -80.0 + (x + wd / 2.0) / 512.0 * 160.0,
+                100.0 - (y + h / 2.0) / 384.0 * 120.0,
+                147.0,
+            ]
         };
         let portals = centre(16.0, 66.0, 236.0, 64.0);
         let spawn = centre(16.0, 144.0, 236.0, 64.0);
@@ -1354,16 +1581,28 @@ mod play_tests {
         // 7 spawned / max, 8 PULL ..., 9 the door's state.
         let views = |s: &mut PlaySession, w: &World| -> Vec<gui::ElementView> {
             let v = s.refresh_gui_views(w);
-            v.faces[&(panel, "north".to_string())].views.as_ref().clone()
+            v.faces[&(panel, "north".to_string())]
+                .views
+                .as_ref()
+                .clone()
         };
         let press = |s: &mut PlaySession, w: &mut World, at: V3, name: &str| {
             aim_at(s, at);
             step(s, w, TickInput::default());
-            let f = s.gui.focus.clone().unwrap_or_else(|| panic!("{name}: the panel is not focused"));
+            let f = s
+                .gui
+                .focus
+                .clone()
+                .unwrap_or_else(|| panic!("{name}: the panel is not focused"));
             assert_eq!(f.carrier, panel, "{name}: the control panel is focused");
-            let ObjectRef::Brush(h) = panel else { unreachable!() };
-            let layout = gui::layout_for(&w.brushes.records[w.brushes.row(h).unwrap()], "north").unwrap();
-            let hit = f.hit.unwrap_or_else(|| panic!("{name}: no element under the cursor"));
+            let ObjectRef::Brush(h) = panel else {
+                unreachable!()
+            };
+            let layout =
+                gui::layout_for(&w.brushes.records[w.brushes.row(h).unwrap()], "north").unwrap();
+            let hit = f
+                .hit
+                .unwrap_or_else(|| panic!("{name}: no element under the cursor"));
             let el = gui::elements(layout)[hit.0].as_object().unwrap();
             assert_eq!(gui::name_of(el), name, "the cursor is on {name}");
             step(s, w, use_key());
@@ -1373,7 +1612,10 @@ mod play_tests {
         };
 
         let v = views(&mut s, &w);
-        assert!(v[1..5].iter().all(|e| e.shown && e.enabled), "all four buttons enabled");
+        assert!(
+            v[1..5].iter().all(|e| e.shown && e.enabled),
+            "all four buttons enabled"
+        );
         assert_eq!((v[5].shown, v[6].shown), (false, true), "portals CLOSED");
         assert_eq!(v[7].text, "0 / 3");
         assert_eq!(v[8].text, "PULL down");
@@ -1387,10 +1629,17 @@ mod play_tests {
             .filter(|&r| &*w.things.kind[r] == "portal")
             .map(|r| crate::portals::is_active(&w.things.props[r]))
             .collect();
-        assert!(open.len() == 2 && open.iter().all(|&a| a), "both linked portals open: {open:?}");
+        assert!(
+            open.len() == 2 && open.iter().all(|&a| a),
+            "both linked portals open: {open:?}"
+        );
         press(&mut s, &mut w, portals, "Portals");
         let v = views(&mut s, &w);
-        assert_eq!((v[5].shown, v[6].shown), (false, true), "portals CLOSED again");
+        assert_eq!(
+            (v[5].shown, v[6].shown),
+            (false, true),
+            "portals CLOSED again"
+        );
 
         // SPAWN: one Prop a press, up to the spawner's 3; then the button
         // is disabled (`!Spawner.full`) and a press spawns nothing.
@@ -1406,7 +1655,11 @@ mod play_tests {
         step(&mut s, &mut w, TickInput::default());
         step(&mut s, &mut w, use_key());
         step(&mut s, &mut w, TickInput::default());
-        assert_eq!(w.things.len(), things_before + 3, "nothing spawned past the max");
+        assert_eq!(
+            w.things.len(),
+            things_before + 3,
+            "nothing spawned past the max"
+        );
 
         // FLIP GRAVITY: the zone's pull turns over (and back).
         press(&mut s, &mut w, gravity, "Gravity");
@@ -1427,9 +1680,19 @@ mod play_tests {
         assert_eq!(views(&mut s, &w)[9].text, "closing");
 
         s.stop(&mut w);
-        assert_eq!(w.things.len(), things_before, "Stop takes the spawned props away");
-        assert!(w.brushes.records == authored.0, "Stop restores the gravity zone and the door");
-        assert!(w.things.props == authored.1, "Stop restores the portals and the spawner's count");
+        assert_eq!(
+            w.things.len(),
+            things_before,
+            "Stop takes the spawned props away"
+        );
+        assert!(
+            w.brushes.records == authored.0,
+            "Stop restores the gravity zone and the door"
+        );
+        assert!(
+            w.things.props == authored.1,
+            "Stop restores the portals and the spawner's count"
+        );
     }
 
     #[test]
@@ -1450,7 +1713,11 @@ mod play_tests {
         let text = |w: &World| {
             let rec = &w.brushes.records[1];
             let l = gui::layout_for(rec, "north").unwrap();
-            gui::elements(l)[0].as_object().unwrap().get("text").cloned()
+            gui::elements(l)[0]
+                .as_object()
+                .unwrap()
+                .get("text")
+                .cloned()
         };
         assert_eq!(text(&w), Some(Value::from("HELLO")));
         s.stop(&mut w);
@@ -1462,7 +1729,11 @@ mod play_tests {
     fn a_zoom_screen_asks_to_be_used_then_holds_the_player_until_tab() {
         let mut w = world(true);
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.set_gui_view(ViewShape { aspect: 16.0 / 9.0, fov_y: std::f64::consts::FRAC_PI_2, height_px: 720.0 });
+        s.set_gui_view(ViewShape {
+            aspect: 16.0 / 9.0,
+            fov_y: std::f64::consts::FRAC_PI_2,
+            height_px: 720.0,
+        });
         step(&mut s, &mut w, TickInput::default());
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
@@ -1476,12 +1747,18 @@ mod play_tests {
         step(&mut s, &mut w, use_key());
         assert!(s.gui_holds_player());
         assert_eq!(s.gui_prompt(), None);
-        assert_eq!((door(&s, &w, "Door_B"), door(&s, &w, "Door_A")), (OPENING, CLOSED));
+        assert_eq!(
+            (door(&s, &w, "Door_B"), door(&s, &w, "Door_A")),
+            (OPENING, CLOSED)
+        );
         assert_eq!(s.gui.focus.as_ref().unwrap().hit, Some((2, -1)));
         let eye = s.eye_now();
         // The camera eases in over ZOOM_EASE seconds to the pose.
         let ticks = (ZOOM_EASE / crate::TICK_DT).ceil() as usize;
-        let held = Held { forward: true, ..Default::default() };
+        let held = Held {
+            forward: true,
+            ..Default::default()
+        };
         // (The camera is drawn a tick behind, as the eye is: one more.)
         for _ in 0..ticks + 1 {
             s.tick(&mut w, held);
@@ -1492,27 +1769,57 @@ mod play_tests {
         // Square on to the face (looking -z) at the fitted distance: the
         // 120 high panel fills 1/1.08 of a 90 degree view: 64.8 away.
         assert!((cam.pos[2] - (147.0 + 64.8)).abs() < 1e-6, "{cam:?}");
-        assert!((cam.pos[0]).abs() < 1e-6 && (cam.pos[1] - 100.0).abs() < 1e-6, "{cam:?}");
+        assert!(
+            (cam.pos[0]).abs() < 1e-6 && (cam.pos[1] - 100.0).abs() < 1e-6,
+            "{cam:?}"
+        );
         assert!((cam.dir()[2] + 1.0).abs() < 1e-9);
         // Held W did not move the player, and the view did not turn.
         let now = s.eye_now();
-        assert!((now.pos[0] - eye.pos[0]).abs() < 1e-3 && (now.pos[2] - eye.pos[2]).abs() < 1e-3, "{eye:?} {now:?}");
+        assert!(
+            (now.pos[0] - eye.pos[0]).abs() < 1e-3 && (now.pos[2] - eye.pos[2]).abs() < 1e-3,
+            "{eye:?} {now:?}"
+        );
         // The mouse moves the cursor: up 200 px from the Door button is
         // 200 * 129.6 / 720 = 36 units, 0.3 of the panel: onto nothing.
         let before = z.cursor;
         let angle = s.player.angle;
-        step(&mut s, &mut w, TickInput { mouse: (0.0, -200.0), ..Default::default() });
+        step(
+            &mut s,
+            &mut w,
+            TickInput {
+                mouse: (0.0, -200.0),
+                ..Default::default()
+            },
+        );
         let after = s.gui.zoom.as_ref().unwrap().cursor;
-        assert!((after.1 - (before.1 - 0.3)).abs() < 1e-9 && (after.0 - before.0).abs() < 1e-9, "{before:?} {after:?}");
+        assert!(
+            (after.1 - (before.1 - 0.3)).abs() < 1e-9 && (after.0 - before.0).abs() < 1e-9,
+            "{before:?} {after:?}"
+        );
         assert_eq!(s.player.angle, angle);
-        step(&mut s, &mut w, TickInput { mouse: (0.0, 200.0), ..Default::default() });
+        step(
+            &mut s,
+            &mut w,
+            TickInput {
+                mouse: (0.0, 200.0),
+                ..Default::default()
+            },
+        );
         // Use presses under the cursor; so does the fire button (no shot).
         step(&mut s, &mut w, use_key());
         assert_eq!(door(&s, &w, "Door_A"), OPENING);
         for _ in 0..70 {
             step(&mut s, &mut w, TickInput::default());
         }
-        step(&mut s, &mut w, TickInput { shoot: true, ..Default::default() });
+        step(
+            &mut s,
+            &mut w,
+            TickInput {
+                shoot: true,
+                ..Default::default()
+            },
+        );
         assert_eq!(door(&s, &w, "Door_A"), CLOSING);
         // Tab leaves: OnGuiBlur, the camera eases back, then control returns.
         s.leave_gui();
@@ -1529,7 +1836,10 @@ mod play_tests {
         for _ in 0..10 {
             s.tick(&mut w, held);
         }
-        assert!((s.eye_now().pos[2] - z0[2]).abs() > 1.0, "the player walks again");
+        assert!(
+            (s.eye_now().pos[2] - z0[2]).abs() > 1.0,
+            "the player walks again"
+        );
         s.stop(&mut w);
     }
 
@@ -1566,7 +1876,11 @@ mod play_tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, TickInput::default());
         let (u, v) = (0.25, 0.75);
-        let target = [-14.77896 + 29.55792 * u, 60.0 + 25.62705 - 16.62633 * v, 150.5556];
+        let target = [
+            -14.77896 + 29.55792 * u,
+            60.0 + 25.62705 - 16.62633 * v,
+            150.5556,
+        ];
         aim_at(&mut s, target);
         step(&mut s, &mut w, use_key());
         let f = s.gui.focus.clone().expect("focused");

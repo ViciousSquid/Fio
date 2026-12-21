@@ -208,6 +208,10 @@ macro_rules! fixture {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn turn_matches_python() {
     let doc = fixture!("turn.json");
     for (i, c) in arr(get(&doc, "cases")).iter().enumerate() {

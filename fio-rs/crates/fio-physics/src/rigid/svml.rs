@@ -1,8 +1,10 @@
 //! NumPy's float64 `exp`, `arctan2`, `arcsin` and `arccos`, one element.
 //!
-//! On AVX-512 this uses NumPy's SVML reciprocal estimates; on other CPUs
-//! the same polynomial path uses scalar reciprocal estimates. `FIO_FORCE_LIBM=1`
-//! selects libm in CI so fixtures do not depend on the runner CPU.
+//! The same bits on every CPU: the kernels are written out in portable
+//! arithmetic, and the two AVX-512 estimate instructions they start from
+//! are reproduced from tables (below), so a machine without AVX-512, an
+//! ARM Mac or an AMD CPU computes what NumPy computes on the Intel AVX-512
+//! machine the fixtures were made on.
 //!
 //! NumPy (2.x, built with SVML, run on a CPU with AVX512_SKX) computes
 //! `np.exp`, `np.arctan2`, `np.arcsin` and `np.arccos` of float64 arrays
@@ -27,29 +29,27 @@
 //! What is not written out: the kernels' rare paths (`exp` of `|x| >=
 //! 707.7`, NaN or infinite; `arctan2` with a NaN, an infinite, a denormal
 //! or a huge argument; `arcsin` past 1 or NaN), which run a scalar routine;
-//! libm stands in there (none of them reaches a body's step). A zero
+//! [`fio_math::det`] (correctly rounded) stands in there (none of them
+//! reaches a body's step). A zero
 //! argument of `arctan2` gives the IEEE value, as libm's does. `arccos`
 //! past 1 gives x86's invalid-operation NaN (negative), as NumPy's does;
 //! its NaN goes through the main path, as the kernel's does (the sign
 //! flipped).
 //!
 //! `arctan2` starts from `vrcp14pd`, a 14-bit reciprocal estimate, and
-//! `arcsin` and `arccos` (from 1/2 up) from `vrsqrt14pd`, whose low bits
-//! are the CPU's;
-//! the Newton steps after make the results nearly, not quite, independent
-//! of them (about one `arctan2` in 150,000 differs in the last bit). On an
-//! x86-64 CPU with AVX-512 the instructions themselves are used; without it,
-//! the reciprocal estimates are scalar `1 / b` and `1 / sqrt(y)`.
+//! `arcsin` and `arccos` (from 1/2 up) from `vrsqrt14pd`; the Newton steps
+//! after make the results nearly, not quite, independent of the estimate
+//! (with an exact `1 / b` instead, about one `arctan2` in 150,000 differs in
+//! the last bit). Intel's estimates depend only on the input's exponent and
+//! the top 16 (`vrcp14`) or 15 (`vrsqrt14`) bits of its mantissa, and give
+//! 16 bits: [`rcp14`] and [`rsqrt14`] read them from tables recorded from
+//! the instructions (`rcp14.bin`, `rsqrt14.bin`: 65,536 little-endian `u16`
+//! mantissas each), checked against the instructions on every table entry
+//! and millions of random arguments by this module's tests on an Intel
+//! CPU with AVX-512. Other CPUs' instructions are not used, as their low
+//! bits may differ.
 
-use std::sync::OnceLock;
-
-/// Whether CI has requested the portable libm baseline.
-/// Read the override once: these functions are on the physics hot path.
-#[inline]
-fn force_libm() -> bool {
-    static FORCE_LIBM: OnceLock<bool> = OnceLock::new();
-    *FORCE_LIBM.get_or_init(|| std::env::var_os("FIO_FORCE_LIBM").is_some())
-}
+use fio_math::det;
 
 /// `f64::from_bits`, for the tables.
 const fn f(bits: u64) -> f64 {
@@ -112,8 +112,8 @@ const EXP_LIMIT: f64 = f(0x40861da04cbafe44);
 
 /// `np.exp(x)` for one float64 (`__svml_exp8_ha`).
 pub fn exp(x: f64) -> f64 {
-    if force_libm() || !(x.abs() < EXP_LIMIT) {
-        return x.exp(); // the kernel's callout (see the module docs)
+    if !(x.abs() < EXP_LIMIT) {
+        return det::exp(x); // the kernel's callout (see the module docs)
     }
     // N ~ x * log2(e), rounded toward zero to four fractional bits: the
     // kernel's `vfmadd213pd {rz-sae}`. Rounded to nearest, then one step
@@ -192,32 +192,67 @@ const ATAN_P2: [f64; 6] = [
 const PI_HI: f64 = f(0x400921fb54442d18);
 const PI_LO: f64 = f(0x3ca1a64000000000);
 
-/// `vrcp14pd` of one value (see the module docs).
+/// Intel's `vrcp14pd`: the reciprocal's 16 leading mantissa bits for the
+/// top 16 bits of a mantissa (the exponent sets the result's).
+static RCP14: &[u8; 131072] = include_bytes!("rcp14.bin");
+/// Intel's `vrsqrt14pd`: the mantissa bits of `1 / sqrt(m)` for `m` in
+/// `[1, 2)` (the first 32,768) and `[2, 4)`, by the top 15 bits of its
+/// mantissa.
+static RSQRT14: &[u8; 131072] = include_bytes!("rsqrt14.bin");
+
 #[inline]
-fn rcp14(b: f64) -> f64 {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx512f") {
-            // SAFETY: the CPU has AVX-512F, checked just above.
-            return unsafe { rcp14_avx512(b) };
-        }
-    }
-    1.0 / b
+fn table(t: &[u8; 131072], i: u64) -> u64 {
+    let i = i as usize * 2;
+    u16::from_le_bytes([t[i], t[i + 1]]) as u64
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f")]
-fn rcp14_avx512(b: f64) -> f64 {
-    use std::arch::x86_64::{_mm_cvtsd_f64, _mm_rcp14_sd, _mm_set_sd};
-    let v = _mm_set_sd(b);
-    _mm_cvtsd_f64(_mm_rcp14_sd(v, v))
+const MANTISSA: u64 = (1 << 52) - 1;
+
+/// `vrcp14pd` of one value, as Intel's instruction gives it (see the module
+/// docs) for a normal `b` whose reciprocal is normal, zero, infinite or
+/// NaN. The kernels pass nothing else; anything else gets an exact `1 / b`.
+#[inline]
+fn rcp14(b: f64) -> f64 {
+    let bits = b.to_bits();
+    let (sign, e, m) = (bits & (1 << 63), (bits >> 52) & 0x7ff, bits & MANTISSA);
+    if e == 0 || e >= 0x7fd {
+        return if b.is_nan() {
+            f64::from_bits(bits | 1 << 51)
+        } else {
+            1.0 / b
+        };
+    }
+    if m == 0 {
+        return f64::from_bits(sign | (2046 - e) << 52); // a power of two: exact
+    }
+    f64::from_bits(sign | (2045 - e) << 52 | table(RCP14, m >> 36) << 36)
+}
+
+/// `vrsqrt14pd` of one value, as Intel's instruction gives it (see the
+/// module docs) for a positive normal `y`, zero, `+inf` or NaN. The kernels
+/// pass nothing else; anything else gets an exact `1 / sqrt(y)`.
+#[inline]
+fn rsqrt14(y: f64) -> f64 {
+    let bits = y.to_bits();
+    let (e, m) = ((bits >> 52) & 0x7ff, bits & MANTISSA);
+    if y.is_nan() {
+        return f64::from_bits(bits | 1 << 51);
+    }
+    if e == 0 || e == 0x7ff || bits >> 63 != 0 {
+        return 1.0 / y.sqrt();
+    }
+    // y = 2^(2h) * (2^p m), 2^p m in [1, 4)
+    let ue = e as i64 - 1023;
+    let p = ue.rem_euclid(2) as u64;
+    let h = (ue - p as i64) / 2;
+    if m == 0 && p == 0 {
+        return f64::from_bits(((1023 - h) as u64) << 52); // a power of four: exact
+    }
+    f64::from_bits(((1022 - h) as u64) << 52 | table(RSQRT14, p << 15 | m >> 37) << 36)
 }
 
 /// `np.arctan2(y, x)` for one pair of float64 (`__svml_atan28_ha`).
 pub fn atan2(y: f64, x: f64) -> f64 {
-    if force_libm() {
-        return y.atan2(x);
-    }
     let (ax, ay) = (x.abs(), y.abs());
     // The main path takes exponents well inside the normal range; zeros
     // (IEEE values, as libm's) and the rest (the callout) go to libm.
@@ -226,7 +261,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
         (0x0030_0000..0x7e00_0000).contains(&hi)
     };
     if !main(ax) || !main(ay) {
-        return y.atan2(x);
+        return det::atan2(y, x);
     }
     // Reduce |y/x| to [0, 7/16]: a = c*y - d*x, b = c*x + d*y about the
     // base atan(d/c) of the interval the ratio is in.
@@ -319,35 +354,11 @@ const ASIN_C: [f64; 12] = [
 const HALF_PI_HI: f64 = f(0x3ff921fb54442d18);
 const HALF_PI_LO: f64 = f(0x3c91a62633145c07);
 
-/// `vrsqrt14pd` of one value (see the module docs).
-#[inline]
-fn rsqrt14(y: f64) -> f64 {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx512f") {
-            // SAFETY: the CPU has AVX-512F, checked just above.
-            return unsafe { rsqrt14_avx512(y) };
-        }
-    }
-    1.0 / y.sqrt()
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f")]
-fn rsqrt14_avx512(y: f64) -> f64 {
-    use std::arch::x86_64::{_mm_cvtsd_f64, _mm_rsqrt14_sd, _mm_set_sd};
-    let v = _mm_set_sd(y);
-    _mm_cvtsd_f64(_mm_rsqrt14_sd(v, v))
-}
-
 /// `np.arcsin(x)` for one float64 (`__svml_asin8_ha`).
 pub fn asin(x: f64) -> f64 {
-    if force_libm() {
-        return x.asin();
-    }
     let ax = x.abs();
     if !(ax <= 1.0) {
-        return x.asin(); // the callout (see the module docs)
+        return det::asin(x); // the callout (see the module docs)
     }
     let x2 = ax * ax;
     let big = !(ax < 0.5);
@@ -404,9 +415,6 @@ const ACOS_PI_LO: f64 = f(0x3ca1a62633145c07);
 /// 1/2 `acos(x) = pi/2 - x - x p(x^2)`, from 1/2 up `2 sqrt(Y) (1 + p(Y))`
 /// with `Y = (1 - |x|) / 2`, taken from `pi` when `x` is negative.
 pub fn acos(x: f64) -> f64 {
-    if force_libm() {
-        return x.acos();
-    }
     let sign = x.to_bits() & (1 << 63);
     let nx = f64::from_bits(x.to_bits() | (1 << 63)); // -|x|
     if nx < -1.0 {
@@ -467,15 +475,81 @@ mod tests {
     /// Values NumPy 2.5 gives on an AVX-512 machine where glibc's differ.
     #[test]
     fn exp_and_atan2_are_numpys() {
-        // AVX-512 NumPy uses SVML; the portable NumPy path uses libm.
-        if !force_libm() {
-            assert_eq!(exp(-0.3 / 30.0).to_bits(), 0x3fefae7cfd2b9cfd);
-        } else {
-            assert_eq!(exp(-0.3 / 30.0).to_bits(), (-0.3f64 / 30.0).exp().to_bits());
-        }
+        assert_eq!(exp(-0.3 / 30.0).to_bits(), 0x3fefae7cfd2b9cfd);
         assert_eq!(exp(0.0), 1.0);
         assert_eq!(atan2(0.0, -1.0), std::f64::consts::PI);
         assert_eq!(atan2(-0.0, 1.0).to_bits(), (-0.0f64).to_bits());
         assert_eq!(atan2(1.0, 1.0), std::f64::consts::FRAC_PI_4);
+    }
+
+    /// The tables against the instructions, on an Intel CPU with AVX-512
+    /// (elsewhere there is nothing to compare with; AMD's estimates may
+    /// differ): every table entry, the edges the kernels pass, and random
+    /// arguments of every exponent. To rebuild a table, record the
+    /// instruction's mantissa bits for each index the same way.
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn tables_are_intels_instructions() {
+        use std::arch::x86_64::{__cpuid, _mm_cvtsd_f64, _mm_rcp14_sd, _mm_rsqrt14_sd, _mm_set_sd};
+        // SAFETY: CPUID leaf 0 exists on every x86-64 CPU.
+        let id = unsafe { __cpuid(0) };
+        let vendor: Vec<u8> = [id.ebx, id.edx, id.ecx]
+            .iter()
+            .flat_map(|r| r.to_le_bytes())
+            .collect();
+        if &vendor[..] != b"GenuineIntel" || !std::arch::is_x86_feature_detected!("avx512f") {
+            eprintln!("not an Intel CPU with AVX-512: the tables are not checked");
+            return;
+        }
+        #[target_feature(enable = "avx512f")]
+        fn rcp(b: f64) -> f64 {
+            let v = _mm_set_sd(b);
+            _mm_cvtsd_f64(_mm_rcp14_sd(v, v))
+        }
+        #[target_feature(enable = "avx512f")]
+        fn rsqrt(b: f64) -> f64 {
+            let v = _mm_set_sd(b);
+            _mm_cvtsd_f64(_mm_rsqrt14_sd(v, v))
+        }
+        let check = |x: f64| {
+            // SAFETY: AVX-512F was detected above.
+            let (want_r, want_s) = unsafe { (rcp(x), rsqrt(x)) };
+            let (e, nan) = ((x.to_bits() >> 52) & 0x7ff, x.is_nan());
+            if nan || (e != 0 && e < 0x7fd) || x == 0.0 || x.is_infinite() {
+                assert_eq!(rcp14(x).to_bits(), want_r.to_bits(), "rcp14({x:e})");
+            }
+            if nan || x == 0.0 || x == f64::INFINITY || (e != 0 && x > 0.0) {
+                assert_eq!(rsqrt14(x).to_bits(), want_s.to_bits(), "rsqrt14({x:e})");
+            }
+        };
+        for i in 0..1u64 << 16 {
+            for low in [0, 1, (1 << 36) - 1] {
+                check(f64::from_bits(0x3ff0_0000_0000_0000 | i << 36 | low));
+                check(f64::from_bits(0x4000_0000_0000_0000 | i << 36 | low));
+            }
+        }
+        for x in [
+            0.0,
+            f64::INFINITY,
+            f64::NAN,
+            -f64::NAN,
+            0.25,
+            0.5,
+            1.0,
+            2.0,
+            4.0,
+            f64::from_bits(0x3c90_0000_0000_0000), /* 2^-54 */
+            0.5 - 1e-17,
+        ] {
+            check(x);
+            check(-x);
+        }
+        let mut s: u64 = 0x1234_5678_9abc_def1;
+        for _ in 0..2_000_000 {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            check(f64::from_bits(s));
+        }
     }
 }

@@ -32,11 +32,16 @@ fn arr<const N: usize>(v: &Value) -> [f64; N] {
 }
 
 fn same<const N: usize>(a: [f64; N], b: [f64; N]) -> bool {
-    a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
+    a.iter()
+        .zip(b.iter())
+        .all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
 }
 
 fn gap<const N: usize>(a: [f64; N], b: [f64; N]) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
 }
 
 fn v3(v: Vec3) -> [f64; 3] {
@@ -61,7 +66,10 @@ fn keys_of(k: &str) -> TickInput {
                 _ => Keys::NONE,
             };
     }
-    TickInput { keys, ..Default::default() }
+    TickInput {
+        keys,
+        ..Default::default()
+    }
 }
 
 /// The handle of the map's thing `index`.
@@ -85,7 +93,10 @@ fn apply_op(session: &mut PlaySession, world: &mut World, op: &Value) {
         }
         _ => {}
     }
-    let h = thing(world, op.get("thing").and_then(Value::as_f64).unwrap() as usize);
+    let h = thing(
+        world,
+        op.get("thing").and_then(Value::as_f64).unwrap() as usize,
+    );
     if kind == "kinematic" {
         let on = op.get("on").and_then(Value::as_bool).unwrap();
         session.set_body_kinematic(world, h, on);
@@ -101,7 +112,11 @@ fn apply_op(session: &mut PlaySession, world: &mut World, op: &Value) {
         }
         "let_go" => soma.let_go(row, opt_arr(op.get("v"))),
         "impulse" => {
-            soma.impulse(row, arr::<3>(op.get("j").unwrap()), opt_arr(op.get("point")));
+            soma.impulse(
+                row,
+                arr::<3>(op.get("j").unwrap()),
+                opt_arr(op.get("point")),
+            );
             if let Some(spin) = opt_arr(op.get("spin")) {
                 soma.rows.spin[row] = spin;
             }
@@ -113,7 +128,8 @@ fn apply_op(session: &mut PlaySession, world: &mut World, op: &Value) {
 
 /// What the player stands on, as the fixture names it.
 fn ground_of(session: &PlaySession, world: &World) -> Value {
-    let named = |kind: &str, index: i64| Value::Array(vec![Value::Str(kind.into()), Value::Int(index)]);
+    let named =
+        |kind: &str, index: i64| Value::Array(vec![Value::Str(kind.into()), Value::Int(index)]);
     match session.player.ground_object {
         None => Value::Null,
         Some(Ground::Terrain) => Value::Array(vec![Value::Str("other".into())]),
@@ -131,8 +147,12 @@ fn ground_of(session: &PlaySession, world: &World) -> Value {
 
 fn agree(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| agree(p, q)),
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => a.as_f64() == b.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| agree(p, q))
+        }
+        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+            a.as_f64() == b.as_f64()
+        }
         _ => a == b,
     }
 }
@@ -146,36 +166,58 @@ fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Optio
         ("v", v3(p.velocity), arr::<3>(want.get("v").unwrap())),
     ] {
         if !same(have, py) {
-            return Some(format!("tick {t}: player {name} {have:?}, Python {py:?} (off by {:e})", gap(have, py)));
+            return Some(format!(
+                "tick {t}: player {name} {have:?}, Python {py:?} (off by {:e})",
+                gap(have, py)
+            ));
         }
     }
     if let Some(pv) = opt_arr(want.get("pv")) {
         let have = v3(p.push_velocity);
         if !same(have, pv) {
-            return Some(format!("tick {t}: player push velocity {have:?}, Python {pv:?}"));
+            return Some(format!(
+                "tick {t}: player push velocity {have:?}, Python {pv:?}"
+            ));
         }
     }
     let on_ground = want.get("on_ground").and_then(Value::as_bool).unwrap();
     if p.on_ground != on_ground {
-        return Some(format!("tick {t}: player on the ground {}, Python {on_ground}", p.on_ground));
+        return Some(format!(
+            "tick {t}: player on the ground {}, Python {on_ground}",
+            p.on_ground
+        ));
     }
     let ground = ground_of(session, world);
     let py_ground = want.get("ground").unwrap();
     if !agree(&ground, py_ground) {
-        return Some(format!("tick {t}: player stands on {ground:?}, Python {py_ground:?}"));
+        return Some(format!(
+            "tick {t}: player stands on {ground:?}, Python {py_ground:?}"
+        ));
     }
     let health = want.get("health").and_then(Value::as_f64).unwrap();
     if session.player_health() != health {
-        return Some(format!("tick {t}: player health {}, Python {health}", session.player_health()));
+        return Some(format!(
+            "tick {t}: player health {}, Python {health}",
+            session.player_health()
+        ));
     }
     let bodies = rec.get("bodies").and_then(Value::as_array).unwrap();
     let soma = &session.props.soma;
     if soma.len() != bodies.len() {
-        return Some(format!("tick {t}: {} bodies, Python {}", soma.len(), bodies.len()));
+        return Some(format!(
+            "tick {t}: {} bodies, Python {}",
+            soma.len(),
+            bodies.len()
+        ));
     }
     for (i, b) in bodies.iter().enumerate() {
         let index = b.get("thing").and_then(Value::as_f64).unwrap() as i64;
-        let row = session.props.things.get(i).and_then(|h| world.things.row(*h)).map_or(-1, |r| r as i64);
+        let row = session
+            .props
+            .things
+            .get(i)
+            .and_then(|h| world.things.row(*h))
+            .map_or(-1, |r| r as i64);
         if row != index {
             return Some(format!("tick {t}: body {i} is thing {row}, Python {index}"));
         }
@@ -190,7 +232,11 @@ fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Optio
             ("q", same(r.orientation[i], q), gap(r.orientation[i], q)),
             ("v", same(r.velocity[i], v), gap(r.velocity[i], v)),
             ("w", same(r.spin[i], w), gap(r.spin[i], w)),
-            ("awake", r.awake[i] == awake, f64::from(u8::from(r.awake[i] != awake))),
+            (
+                "awake",
+                r.awake[i] == awake,
+                f64::from(u8::from(r.awake[i] != awake)),
+            ),
         ];
         if let Some((name, _, g)) = fields.iter().find(|f| !f.1) {
             return Some(format!(
@@ -234,17 +280,39 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
         // `SOMA_PLAY_DEBUG=<map>:<from>:<to>` prints Rust's state over ticks.
         if let Ok(spec) = std::env::var("SOMA_PLAY_DEBUG") {
             let mut it = spec.split(':');
-            let (name, a, b) = (it.next().unwrap(), it.next().unwrap().parse::<usize>().unwrap(), it.next().unwrap().parse::<usize>().unwrap());
+            let (name, a, b) = (
+                it.next().unwrap(),
+                it.next().unwrap().parse::<usize>().unwrap(),
+                it.next().unwrap().parse::<usize>().unwrap(),
+            );
             if level.contains(name) && (a..=b).contains(&t) {
                 let p = &session.player;
-                eprintln!("DBG {t} pos {:?} v {:?} pv {:?} on {} ground {:?} hp {} dead {} bodies {:?}", v3(p.pos), v3(p.velocity), v3(p.push_velocity), p.on_ground, ground_of(&session, &world), session.player_health(), session.monsters.combat.dead,
-                    (0..session.props.soma.len()).map(|i| (session.props.soma.rows.position[i], session.props.soma.rows.velocity[i], session.props.soma.rows.awake[i])).collect::<Vec<_>>());
+                eprintln!(
+                    "DBG {t} pos {:?} v {:?} pv {:?} on {} ground {:?} hp {} dead {} bodies {:?}",
+                    v3(p.pos),
+                    v3(p.velocity),
+                    v3(p.push_velocity),
+                    p.on_ground,
+                    ground_of(&session, &world),
+                    session.player_health(),
+                    session.monsters.combat.dead,
+                    (0..session.props.soma.len())
+                        .map(|i| (
+                            session.props.soma.rows.position[i],
+                            session.props.soma.rows.velocity[i],
+                            session.props.soma.rows.awake[i]
+                        ))
+                        .collect::<Vec<_>>()
+                );
             }
         }
         if let Some(d) = compare(t, rec, &session, &world) {
             return (Some(format!("{level}: {d}")), on_body);
         }
-        on_body += usize::from(matches!(session.player.ground_object, Some(Ground::Body(_))));
+        on_body += usize::from(matches!(
+            session.player.ground_object,
+            Some(Ground::Body(_))
+        ));
     }
     (None, on_body)
 }
@@ -260,9 +328,16 @@ const KNOWN: &[(&str, &str)] = &[(
 )];
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn the_player_meets_bodies_as_python() {
     // `SOMA_PLAY_DIR` reads fixtures emitted elsewhere (a probe's).
-    let dir = std::env::var_os("SOMA_PLAY_DIR").map_or_else(|| workspace_root().join("diff/fixtures/soma_play"), std::path::PathBuf::from);
+    let dir = std::env::var_os("SOMA_PLAY_DIR").map_or_else(
+        || workspace_root().join("diff/fixtures/soma_play"),
+        std::path::PathBuf::from,
+    );
     let Ok(entries) = std::fs::read_dir(&dir) else {
         eprintln!("skipped: no soma Play fixtures (run diff/python/emit_soma_play_fixtures.py)");
         return;
@@ -272,7 +347,11 @@ fn the_player_meets_bodies_as_python() {
     assert!(!files.is_empty());
     let mut report = Vec::new();
     for f in &files {
-        let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        let stem = f
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
         match first_divergence(f) {
             (None, on_body) => eprintln!("{stem}: same ({on_body} ticks on a body)"),
             (Some(d), _) => match KNOWN.iter().find(|(name, _)| *name == stem) {
@@ -284,5 +363,11 @@ fn the_player_meets_bodies_as_python() {
             },
         }
     }
-    assert!(report.is_empty(), "{} of {} maps diverge:\n{}", report.len(), files.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} of {} maps diverge:\n{}",
+        report.len(),
+        files.len(),
+        report.join("\n")
+    );
 }

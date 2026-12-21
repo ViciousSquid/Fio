@@ -1,6 +1,7 @@
 //! The 2D views' axes and the editor grid (`editor/view_2d.py`).
 
 use fio_json::Value;
+use fio_math::det;
 
 /// One of the three orthographic views (`View2D.view_type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,7 +103,7 @@ impl Grid {
 
     /// `set_grid_size`: snapped to a power of two (`2**round(log2 n)`) in range.
     pub fn set(&mut self, n: f64) {
-        let p = n.max(1.0).log2().round_ties_even() as i32;
+        let p = det::log2(n.max(1.0)).round_ties_even() as i32;
         self.size = (1i64 << p.clamp(1, 7)).clamp(Self::MIN, Self::MAX);
     }
 

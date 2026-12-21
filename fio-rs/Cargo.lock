@@ -885,11 +885,15 @@ name = "fio-logic"
 version = "0.1.0"
 dependencies = [
  "fio-json",
+ "fio-math",
 ]
 
 [[package]]
 name = "fio-math"
 version = "0.1.0"
+dependencies = [
+ "pxfm",
+]
 
 [[package]]
 name = "fio-par"

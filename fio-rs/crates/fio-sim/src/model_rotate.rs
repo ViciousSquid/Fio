@@ -18,6 +18,7 @@
 //! collision following its turn (`logic_groups.follow_models`), and save
 //! games. The motions' control methods are here for the I/O port to call.
 
+use fio_math::det;
 use std::path::PathBuf;
 
 use fio_geometry::py::{py_float, py_str};
@@ -317,7 +318,7 @@ impl RotateMotion {
                     self.phase += omega * self.direction * self.amount * delta;
                     self.phase = py_mod(self.phase, 2.0 * std::f64::consts::PI);
                 }
-                self.angle = (arc / 2.0) * self.phase.sin();
+                self.angle = (arc / 2.0) * det::sin(self.phase);
             }
             Mode::Turn => {
                 let target = if self.running { 1.0 } else { 0.0 };
@@ -349,7 +350,7 @@ impl RotateMotion {
     fn sync(&mut self) {
         match self.settings.mode {
             Mode::Turn => self.angle = self.settings.angle * smoothstep(self.turned),
-            Mode::Swing => self.angle = (self.settings.angle.abs() / 2.0) * self.phase.sin(),
+            Mode::Swing => self.angle = (self.settings.angle.abs() / 2.0) * det::sin(self.phase),
             Mode::Continuous => {}
         }
     }
@@ -418,7 +419,10 @@ impl Rotations {
                 revision: things.revision[row],
             });
         }
-        Rotations { items, pickup_clock: 0.0 }
+        Rotations {
+            items,
+            pickup_clock: 0.0,
+        }
     }
 
     /// `PropSession.update_rotations(delta)`.

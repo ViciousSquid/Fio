@@ -27,6 +27,7 @@
 use super::{Mat3, BOX, CYLINDER};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use fio_geometry::kinds::PASS_PROPS;
+use fio_math::det;
 
 /// `SEAM`, `EDGE`, `UNDER`, `RIM_POINTS`.
 pub const SEAM: f64 = 4.0;
@@ -95,7 +96,7 @@ pub fn points(kind: u8, half: [f64; 3], rotation: &Mat3, up: [f64; 3], out: &mut
                 ((0.0 + rotation[0][1] * n[0]) + rotation[1][1] * n[1]) + rotation[2][1] * n[2],
                 ((0.0 + rotation[0][2] * n[0]) + rotation[1][2] * n[1]) + rotation[2][2] * n[2],
             ];
-            let phase = if down[0].hypot(down[2]) > 1e-3 {
+            let phase = if det::hypot(down[0], down[2]) > 1e-3 {
                 super::svml::atan2(down[2], down[0])
             } else {
                 0.0
@@ -103,7 +104,11 @@ pub fn points(kind: u8, half: [f64; 3], rotation: &Mat3, up: [f64; 3], out: &mut
             for y in [-1.0, 1.0] {
                 for k in 0..RIM_POINTS {
                     let angle = phase + k as f64 * (2.0 * std::f64::consts::PI / RIM_POINTS as f64);
-                    out.push([half[0] * angle.cos(), half[1] * y, half[2] * angle.sin()]);
+                    out.push([
+                        half[0] * det::cos(angle),
+                        half[1] * y,
+                        half[2] * det::sin(angle),
+                    ]);
                 }
             }
         }
@@ -261,7 +266,11 @@ fn argmin6(v: &[f64; 6], keep: impl Fn(usize) -> bool) -> usize {
 /// world box it is against -- the one it came in through; already in, the
 /// one its body is outside of; else the one it was nearest at the start.
 /// `(inside, depth, face)`.
-pub fn face(gap: &[f64; 6], gap_before: &[f64; 6], gap_centre: Option<&[f64; 6]>) -> (bool, f64, usize) {
+pub fn face(
+    gap: &[f64; 6],
+    gap_before: &[f64; 6],
+    gap_centre: Option<&[f64; 6]>,
+) -> (bool, f64, usize) {
     let face = if gap_before.iter().any(|g| *g < -EDGE) {
         argmin6(gap, |i| gap_before[i] < -EDGE)
     } else if let Some(c) = gap_centre.filter(|c| c.iter().any(|g| *g < 0.0)) {
@@ -481,12 +490,20 @@ pub fn world_contacts_with(
             out.batch.push((q, d, nrm));
         }
     }
-    keep_deepest(&mut out.depth, &mut out.normal, &mut out.batch, &mut out.snapshot);
+    keep_deepest(
+        &mut out.depth,
+        &mut out.normal,
+        &mut out.batch,
+        &mut out.snapshot,
+    );
 
     // -- curves --
     if grid.any_curves() {
         let (side_depth, side_normal) = if sides {
-            (Some(&mut out.side_depth[..]), Some(&mut out.side_normal[..]))
+            (
+                Some(&mut out.side_depth[..]),
+                Some(&mut out.side_normal[..]),
+            )
         } else {
             (None, None)
         };
@@ -517,7 +534,12 @@ pub fn world_contacts_with(
             let n = slope_normal(ht, at(p[0] + step, p[2]), at(p[0], p[2] + step), step);
             out.batch.push((q, (ht - p[1]) * n[1], n));
         }
-        keep_deepest(&mut out.depth, &mut out.normal, &mut out.batch, &mut out.snapshot);
+        keep_deepest(
+            &mut out.depth,
+            &mut out.normal,
+            &mut out.batch,
+            &mut out.snapshot,
+        );
     }
     if sides {
         seconds(out);
@@ -546,10 +568,18 @@ mod tests {
     fn face_follows_pythons_argmin() {
         let inf = f64::INFINITY;
         // Came in through -x: that face, however deep the others.
-        let (inside, d, f) = face(&[1.0, 5.0, 5.0, 9.0, 0.5, 5.0], &[-1.0, 5.0, 5.0, 9.0, 0.5, 5.0], None);
+        let (inside, d, f) = face(
+            &[1.0, 5.0, 5.0, 9.0, 0.5, 5.0],
+            &[-1.0, 5.0, 5.0, 9.0, 0.5, 5.0],
+            None,
+        );
         assert_eq!((inside, d, f), (true, 1.0, 0));
         // Entered only through a face whose gap is now inf: face 0.
-        let (_, d, f) = face(&[3.0, inf, 5.0, 9.0, 0.5, 5.0], &[1.0, -4.0, 5.0, 9.0, 0.5, 5.0], None);
+        let (_, d, f) = face(
+            &[3.0, inf, 5.0, 9.0, 0.5, 5.0],
+            &[1.0, -4.0, 5.0, 9.0, 0.5, 5.0],
+            None,
+        );
         assert_eq!((d, f), (3.0, 0));
         // Not entered, centre outside +z: the centre's nearest face.
         let (_, _, f) = face(&[3.0; 6], &[3.0; 6], Some(&[2.0, 2.0, 2.0, 2.0, 2.0, -1.0]));

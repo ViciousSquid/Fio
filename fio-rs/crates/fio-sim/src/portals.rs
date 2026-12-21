@@ -44,6 +44,7 @@
 //!   gravity frame, gravity volumes): the yaw/pitch mapping is used for
 //!   every pair. A pair whose up axes agree -- every wall portal -- is exact.
 
+use fio_math::det;
 use std::collections::HashMap;
 
 use fio_geometry::placement::{self, rotation_matrix};
@@ -58,8 +59,8 @@ use crate::writes::WriteLog;
 
 mod bodies;
 pub use bodies::{
-    portal_turn, qmul, quat_from_matrix, BodyCandidate, BodyState, BodyTransit, BodyWorld, BODY_EDGE_TOLERANCE,
-    BODY_EXIT_CLEARANCE, BODY_FACE_TOLERANCE, BODY_NEAR, EXIT_PUSH_BODY_SPEED,
+    portal_turn, qmul, quat_from_matrix, BodyCandidate, BodyState, BodyTransit, BodyWorld,
+    BODY_EDGE_TOLERANCE, BODY_EXIT_CLEARANCE, BODY_FACE_TOLERANCE, BODY_NEAR, EXIT_PUSH_BODY_SPEED,
 };
 
 /// `_PORTAL_PLAYER_EXIT_EPSILON`.
@@ -97,9 +98,9 @@ pub fn basis_from_rotation(rotation: P3) -> Basis {
         rotation[1].to_radians(),
         rotation[2].to_radians(),
     );
-    let (cy, sy) = (yaw.cos(), yaw.sin());
-    let (cp, sp) = (pitch.cos(), pitch.sin());
-    let (cr, sr) = (roll.cos(), roll.sin());
+    let (cy, sy) = (det::cos(yaw), det::sin(yaw));
+    let (cp, sp) = (det::cos(pitch), det::sin(pitch));
+    let (cr, sr) = (det::cos(roll), det::sin(roll));
     [
         [cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr],
         [-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr],
@@ -111,12 +112,15 @@ pub fn basis_from_rotation(rotation: P3) -> Basis {
 pub fn rotation_from_basis(basis: &Basis) -> P3 {
     let [right, up, normal] = basis;
     let ny = (-1.0f64).max(normal[1].min(1.0));
-    let pitch = (-ny).asin();
-    let cp = pitch.cos();
+    let pitch = det::asin(-ny);
+    let cp = det::cos(pitch);
     let (yaw, roll) = if cp > 1e-6 {
-        (normal[0].atan2(normal[2]), right[1].atan2(up[1]))
+        (
+            det::atan2(normal[0], normal[2]),
+            det::atan2(right[1], up[1]),
+        )
     } else {
-        ((-right[2]).atan2(right[0]), 0.0)
+        (det::atan2(-right[2], right[0]), 0.0)
     };
     [yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees()]
 }
@@ -853,8 +857,12 @@ impl Portals {
     pub fn transit_sounds_since(&self, mark: usize, out: &mut Vec<crate::sounds::SoundRequest>) {
         use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
         for e in self.events.get(mark..).unwrap_or(&[]) {
-            let PortalEvent::Sound { name, from, to } = e else { continue };
-            let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else { continue };
+            let PortalEvent::Sound { name, from, to } = e else {
+                continue;
+            };
+            let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
+                continue;
+            };
             if is_water_transition_sound(name) {
                 continue;
             }
@@ -1167,11 +1175,24 @@ impl Portals {
             frame: None,
             bodies: &[],
         };
-        self.safe_exit_by(b, mapped, half, |lo, hi| Player::box_fits(scene, &ex, lo, hi), "Player")
+        self.safe_exit_by(
+            b,
+            mapped,
+            half,
+            |lo, hi| Player::box_fits(scene, &ex, lo, hi),
+            "Player",
+        )
     }
 
     /// `_safe_exit` with the fit test given (`_box_fits(lo, hi, holes)`).
-    fn safe_exit_by(&self, b: usize, mapped: P3, half: &P3, box_fits: impl Fn(P3, P3) -> bool, what: &str) -> P3 {
+    fn safe_exit_by(
+        &self,
+        b: usize,
+        mapped: P3,
+        half: &P3,
+        box_fits: impl Fn(P3, P3) -> bool,
+        what: &str,
+    ) -> P3 {
         let fits = |c: P3| {
             box_fits(
                 [c[0] - half[0], c[1] - half[1], c[2] - half[2]],
@@ -1265,13 +1286,13 @@ impl Portals {
         }
         let (angle, pitch) = (player.angle, player.pitch);
         let f = [
-            angle.sin() * pitch.cos(),
-            pitch.sin(),
-            angle.cos() * pitch.cos(),
+            det::sin(angle) * det::cos(pitch),
+            det::sin(pitch),
+            det::cos(angle) * det::cos(pitch),
         ];
         let m = map_direction(&pa.basis, &pb.basis, f);
-        player.angle = m[0].atan2(m[2]);
-        player.pitch = (-1.0f64).max(1.0f64.min(m[1])).asin();
+        player.angle = det::atan2(m[0], m[2]);
+        player.pitch = det::asin((-1.0f64).max(1.0f64.min(m[1])));
 
         let (from, to) = (pa.handle, pb.handle);
         self.events.push(PortalEvent::Transit { from, to });

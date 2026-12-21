@@ -18,6 +18,7 @@
 //! each by increasing x, ties in list order) and the exited ones in the order
 //! they were recorded.
 
+use fio_math::det;
 use std::collections::BTreeSet;
 
 use fio_json::{Map, Value};
@@ -105,7 +106,11 @@ pub struct Contact {
 pub fn parse_actor_filters(value: Option<&Value>) -> u8 {
     let names: Vec<String> = match value {
         None | Some(Value::Null) => return 1,
-        Some(Value::Str(s)) => s.replace(',', " ").split_whitespace().map(str::to_string).collect(),
+        Some(Value::Str(s)) => s
+            .replace(',', " ")
+            .split_whitespace()
+            .map(str::to_string)
+            .collect(),
         Some(Value::Array(a)) => a.iter().map(py_str).collect(),
         Some(_) => return 1,
     };
@@ -123,7 +128,10 @@ pub fn parse_actor_filters(value: Option<&Value>) -> u8 {
 
 /// `_trigger_is_once(brush)`: `trigger_type` 'Once' (any case), the default.
 pub fn trigger_is_once(props: &Map) -> bool {
-    let v = props.get("trigger_type").map(py_str).unwrap_or_else(|| "Once".into());
+    let v = props
+        .get("trigger_type")
+        .map(py_str)
+        .unwrap_or_else(|| "Once".into());
     py_lower(py_strip(&v)) == "once"
 }
 
@@ -191,7 +199,10 @@ pub fn trigger_poll_interval(props: &Map) -> f64 {
 }
 
 fn use_radius(props: &Map) -> f64 {
-    props.get("use_radius").and_then(py_float_of).unwrap_or(96.0)
+    props
+        .get("use_radius")
+        .and_then(py_float_of)
+        .unwrap_or(96.0)
 }
 
 fn truthy(props: &Map, key: &str) -> bool {
@@ -221,8 +232,17 @@ pub struct PlayerView {
 /// A plugin event the trigger runtime raises (`trigger_enter`/`trigger_exit`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TriggerEvent {
-    Enter { trigger: EntityRef, key: TriggerKey, action: String, activator: ActorCategory },
-    Exit { trigger: EntityRef, key: TriggerKey, activator: ActorCategory },
+    Enter {
+        trigger: EntityRef,
+        key: TriggerKey,
+        action: String,
+        activator: ActorCategory,
+    },
+    Exit {
+        trigger: EntityRef,
+        key: TriggerKey,
+        activator: ActorCategory,
+    },
 }
 
 /// What a trigger needs from the world.
@@ -307,7 +327,10 @@ fn set_kv<V>(v: &mut Vec<(TriggerKey, V)>, k: &TriggerKey, val: V) {
 
 impl TriggerRuntime {
     /// `rebuild_trigger_index(brushes)`: the live triggers, in level order.
-    pub fn rebuild_trigger_index<'a>(&mut self, brushes: impl IntoIterator<Item = (EntityRef, &'a Map)>) {
+    pub fn rebuild_trigger_index<'a>(
+        &mut self,
+        brushes: impl IntoIterator<Item = (EntityRef, &'a Map)>,
+    ) {
         self.brushes = brushes
             .into_iter()
             .enumerate()
@@ -327,7 +350,9 @@ impl TriggerRuntime {
 
     /// The activators currently recorded in a trigger.
     pub fn contacts(&self, key: &TriggerKey) -> &[Contact] {
-        get_kv(&self.contacts, key).map(Vec::as_slice).unwrap_or(&[])
+        get_kv(&self.contacts, key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// `_reset_trigger_state()` (the fired set and hurt cadence survive;
@@ -354,7 +379,10 @@ impl TriggerRuntime {
                 }
             }
         }
-        self.brushes.iter().find(|(_, b)| *b == e).map(|(k, _)| k.clone())
+        self.brushes
+            .iter()
+            .find(|(_, b)| *b == e)
+            .map(|(k, _)| k.clone())
     }
 
     /// `claim_once(brush)`: may it fire now (TouchTest)? A Once trigger
@@ -363,10 +391,12 @@ impl TriggerRuntime {
         if !trigger_is_once(props) {
             return true;
         }
-        let key = self.trigger_id_of(e, props).unwrap_or_else(|| match props.get("id") {
-            Some(v) if v.truthy() => TriggerKey::from_value(v),
-            _ => TriggerKey::Entity(e.0),
-        });
+        let key = self
+            .trigger_id_of(e, props)
+            .unwrap_or_else(|| match props.get("id") {
+                Some(v) if v.truthy() => TriggerKey::from_value(v),
+                _ => TriggerKey::Entity(e.0),
+            });
         self.fired_once.insert(key)
     }
 
@@ -404,7 +434,11 @@ impl TriggerRuntime {
         self.contacts
             .iter()
             .filter_map(|(k, c)| {
-                let v: Vec<Contact> = c.iter().copied().filter(|c| c.category != ActorCategory::Player).collect();
+                let v: Vec<Contact> = c
+                    .iter()
+                    .copied()
+                    .filter(|c| c.category != ActorCategory::Player)
+                    .collect();
                 if v.is_empty() {
                     None
                 } else {
@@ -424,7 +458,8 @@ struct Entry {
 }
 
 fn forward_of(p: &PlayerView) -> [f64; 3] {
-    p.flat_forward.unwrap_or([p.angle.sin(), 0.0, p.angle.cos()])
+    p.flat_forward
+        .unwrap_or([det::sin(p.angle), 0.0, det::cos(p.angle)])
 }
 
 impl IoManager {
@@ -437,11 +472,15 @@ impl IoManager {
     /// `_sample_use_prompt()`: the "[E] ..." line for the use trigger the
     /// player is facing now ("" for none).
     pub fn sample_use_prompt<H: TriggerHost>(&self, host: &H) -> String {
-        let Some(player) = host.player() else { return String::new() };
+        let Some(player) = host.player() else {
+            return String::new();
+        };
         let t = &self.triggers;
         let forward = forward_of(&player);
         for (key, e) in &t.brushes {
-            let Some(props) = host.props(*e) else { continue };
+            let Some(props) = host.props(*e) else {
+                continue;
+            };
             if trigger_activation(props) != "use" {
                 continue;
             }
@@ -456,13 +495,18 @@ impl IoManager {
             }
             let centre = host.use_centre(*e);
             let radius = use_radius(props);
-            let off = [centre[0] - player.pos[0], centre[1] - player.pos[1], centre[2] - player.pos[2]];
+            let off = [
+                centre[0] - player.pos[0],
+                centre[1] - player.pos[1],
+                centre[2] - player.pos[2],
+            ];
             let dsq = off[0] * off[0] + off[1] * off[1] + off[2] * off[2];
             if !use_trigger_contains(dsq, radius) {
                 continue;
             }
             let coincident = dsq <= 1.0e-8;
-            let facing = (off[0] * forward[0] + off[1] * forward[1] + off[2] * forward[2]) / dsq.sqrt();
+            let facing =
+                (off[0] * forward[0] + off[1] * forward[1] + off[2] * forward[2]) / dsq.sqrt();
             if coincident || facing > 0.5 {
                 let label = match props.get("use_label") {
                     Some(v) if v.truthy() => py_str(v),
@@ -475,7 +519,12 @@ impl IoManager {
     }
 
     /// `_handle_triggers(use_key_pressed, delta)`: the per-tick entry point.
-    pub fn handle_triggers<H: TriggerHost>(&mut self, host: &mut H, use_key_pressed: bool, delta: f64) {
+    pub fn handle_triggers<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        use_key_pressed: bool,
+        delta: f64,
+    ) {
         if use_key_pressed {
             self.triggers.use_generation += 1;
         }
@@ -496,7 +545,8 @@ impl IoManager {
                 let mut elapsed = match get_kv(&self.triggers.poll_elapsed_by_key, key) {
                     Some(v) => *v,
                     None => {
-                        let steps = ((interval / TRIGGER_POLL_TICK).round_ties_even() as i64).max(1);
+                        let steps =
+                            ((interval / TRIGGER_POLL_TICK).round_ties_even() as i64).max(1);
                         (slot as i64 % steps) as f64 * TRIGGER_POLL_TICK
                     }
                 };
@@ -519,14 +569,24 @@ impl IoManager {
 
     /// `_poll_triggers(use_key_pressed, trigger_ids)`: one occupancy poll of
     /// the given triggers (all when `None`).
-    pub fn poll_triggers<H: TriggerHost>(&mut self, host: &mut H, use_key_pressed: bool, trigger_ids: Option<&[TriggerKey]>) {
+    pub fn poll_triggers<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        use_key_pressed: bool,
+        trigger_ids: Option<&[TriggerKey]>,
+    ) {
         let Some(player) = host.player() else { return };
         if use_key_pressed {
             self.triggers.use_generation += 1;
         }
         let ids: Vec<TriggerKey> = match trigger_ids {
             Some(ids) => ids.to_vec(),
-            None => self.triggers.brushes.iter().map(|(k, _)| k.clone()).collect(),
+            None => self
+                .triggers
+                .brushes
+                .iter()
+                .map(|(k, _)| k.clone())
+                .collect(),
         };
         if ids.is_empty() {
             return;
@@ -555,12 +615,23 @@ impl IoManager {
             };
             let mask = parse_actor_filters(props.get("trigger_filters"));
             if mask != 0 {
-                entries.push(Entry { key, brush: b, bounds: bounds.map(|x| x as f32), mask, activation });
+                entries.push(Entry {
+                    key,
+                    brush: b,
+                    bounds: bounds.map(|x| x as f32),
+                    mask,
+                    activation,
+                });
             }
         }
 
-        let mut new_contacts: Vec<(TriggerKey, Vec<Contact>)> =
-            self.triggers.contacts.iter().filter(|(k, _)| !polled.contains(k)).cloned().collect();
+        let mut new_contacts: Vec<(TriggerKey, Vec<Contact>)> = self
+            .triggers
+            .contacts
+            .iter()
+            .filter(|(k, _)| !polled.contains(k))
+            .cloned()
+            .collect();
 
         if entries.is_empty() {
             self.triggers.contacts = new_contacts;
@@ -570,28 +641,53 @@ impl IoManager {
 
         let wanted = entries.iter().fold(0u8, |m, e| m | e.mask);
         let mut rows: Vec<(Contact, [f32; 3])> = vec![(
-            Contact { category: ActorCategory::Player, entity: None },
+            Contact {
+                category: ActorCategory::Player,
+                entity: None,
+            },
             player.pos.map(|x| x as f32),
         )];
         if wanted & 2 != 0 {
             for (e, p) in host.physics_props() {
-                rows.push((Contact { category: ActorCategory::Props, entity: Some(e) }, p.map(|x| x as f32)));
+                rows.push((
+                    Contact {
+                        category: ActorCategory::Props,
+                        entity: Some(e),
+                    },
+                    p.map(|x| x as f32),
+                ));
             }
         }
         if wanted & 4 != 0 {
             for (e, p) in host.monsters() {
-                rows.push((Contact { category: ActorCategory::Monsters, entity: Some(e) }, p.map(|x| x as f32)));
+                rows.push((
+                    Contact {
+                        category: ActorCategory::Monsters,
+                        entity: Some(e),
+                    },
+                    p.map(|x| x as f32),
+                ));
             }
         }
 
         // The sorted-axis sweep, per category, per trigger.
         let mut pairs: Vec<(usize, usize)> = Vec::new(); // (row, entry)
-        for cat in [ActorCategory::Player, ActorCategory::Props, ActorCategory::Monsters] {
-            let mut cat_rows: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].0.category == cat).collect();
+        for cat in [
+            ActorCategory::Player,
+            ActorCategory::Props,
+            ActorCategory::Monsters,
+        ] {
+            let mut cat_rows: Vec<usize> = (0..rows.len())
+                .filter(|&i| rows[i].0.category == cat)
+                .collect();
             if cat_rows.is_empty() {
                 continue;
             }
-            cat_rows.sort_by(|&a, &b| rows[a].1[0].partial_cmp(&rows[b].1[0]).unwrap_or(std::cmp::Ordering::Equal));
+            cat_rows.sort_by(|&a, &b| {
+                rows[a].1[0]
+                    .partial_cmp(&rows[b].1[0])
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
             for (ti, entry) in entries.iter().enumerate() {
                 if entry.mask & cat.bit() == 0 {
                     continue;
@@ -609,7 +705,11 @@ impl IoManager {
                 }
             }
         }
-        let player_inside: BTreeSet<usize> = pairs.iter().filter(|(r, _)| *r == 0).map(|(_, t)| *t).collect();
+        let player_inside: BTreeSet<usize> = pairs
+            .iter()
+            .filter(|(r, _)| *r == 0)
+            .map(|(_, t)| *t)
+            .collect();
         for &(r, ti) in &pairs {
             let key = &entries[ti].key;
             let contact = rows[r].0;
@@ -629,16 +729,24 @@ impl IoManager {
             let new = get_kv(&new_contacts, key).cloned().unwrap_or_default();
             let entered: Vec<Contact> = new.iter().copied().filter(|c| !old.contains(c)).collect();
             let exited: Vec<Contact> = old.iter().copied().filter(|c| !new.contains(c)).collect();
-            let Some(brush) = self.triggers.brush_of(key) else { continue };
+            let Some(brush) = self.triggers.brush_of(key) else {
+                continue;
+            };
             for c in &entered {
-                let is_use = host.props(brush).map(|p| trigger_activation(p) == "use").unwrap_or(false);
+                let is_use = host
+                    .props(brush)
+                    .map(|p| trigger_activation(p) == "use")
+                    .unwrap_or(false);
                 if !is_use {
                     self.on_trigger_enter(host, brush, key, *c);
                 }
             }
             if !exited.is_empty() {
                 for c in &exited {
-                    let is_use = host.props(brush).map(|p| trigger_activation(p) == "use").unwrap_or(false);
+                    let is_use = host
+                        .props(brush)
+                        .map(|p| trigger_activation(p) == "use")
+                        .unwrap_or(false);
                     if !is_use {
                         self.on_trigger_exit(host, brush, key, *c);
                     }
@@ -658,17 +766,25 @@ impl IoManager {
                 continue;
             }
             let generation = self.triggers.use_generation;
-            let last_seen = get_kv(&self.triggers.use_seen, &entry.key).copied().unwrap_or(generation);
+            let last_seen = get_kv(&self.triggers.use_seen, &entry.key)
+                .copied()
+                .unwrap_or(generation);
             let use_edge = last_seen < generation;
             set_kv(&mut self.triggers.use_seen, &entry.key, generation);
             if !player_inside.contains(&ti) || !use_edge {
                 continue;
             }
-            let Some(props) = host.props(entry.brush) else { continue };
+            let Some(props) = host.props(entry.brush) else {
+                continue;
+            };
             let radius = use_radius(props);
             let once = trigger_is_once(props);
             let centre = host.use_centre(entry.brush).map(|x| x as f32);
-            let off = [centre[0] - player_pos[0], centre[1] - player_pos[1], centre[2] - player_pos[2]];
+            let off = [
+                centre[0] - player_pos[0],
+                centre[1] - player_pos[1],
+                centre[2] - player_pos[2],
+            ];
             let dsq = (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]) as f64;
             if !use_trigger_contains(dsq, radius) {
                 continue;
@@ -684,7 +800,15 @@ impl IoManager {
             if once && self.triggers.fired_once.contains(&entry.key) {
                 continue;
             }
-            self.on_trigger_enter(host, entry.brush, &entry.key.clone(), Contact { category: ActorCategory::Player, entity: None });
+            self.on_trigger_enter(
+                host,
+                entry.brush,
+                &entry.key.clone(),
+                Contact {
+                    category: ActorCategory::Player,
+                    entity: None,
+                },
+            );
         }
 
         // Persistent hurt triggers, for the triggers sampled now.
@@ -692,8 +816,12 @@ impl IoManager {
             if !self.triggers.player_in_triggers.contains(key) {
                 continue;
             }
-            let Some(brush) = self.triggers.brush_of(key) else { continue };
-            let Some(props) = host.props(brush) else { continue };
+            let Some(brush) = self.triggers.brush_of(key) else {
+                continue;
+            };
+            let Some(props) = host.props(brush) else {
+                continue;
+            };
             let is_hurt = matches!(props.get("trigger_action"), Some(Value::Str(s)) if s == "hurt");
             if is_hurt && trigger_activation(props) != "use" {
                 let interval = trigger_poll_interval(props);
@@ -717,8 +845,16 @@ impl IoManager {
     }
 
     /// `_on_trigger_enter(brush, trigger_id, activator_type, activator)`.
-    pub fn on_trigger_enter<H: TriggerHost>(&mut self, host: &mut H, brush: EntityRef, key: &TriggerKey, c: Contact) {
-        let Some(props) = host.props(brush) else { return };
+    pub fn on_trigger_enter<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        brush: EntityRef,
+        key: &TriggerKey,
+        c: Contact,
+    ) {
+        let Some(props) = host.props(brush) else {
+            return;
+        };
         let once = trigger_is_once(props);
         if once && self.triggers.fired_once.contains(key) {
             return;
@@ -727,7 +863,10 @@ impl IoManager {
             self.triggers.wrong_way.insert(key.clone());
             return;
         }
-        let action_value = props.get("trigger_action").cloned().unwrap_or(Value::Str("target".into()));
+        let action_value = props
+            .get("trigger_action")
+            .cloned()
+            .unwrap_or(Value::Str("target".into()));
         let action = match &action_value {
             Value::Str(s) => s.clone(),
             other => py_str(other),
@@ -735,7 +874,10 @@ impl IoManager {
         let activator = Self::activator_entity(host, c);
         match action_value {
             Value::Str(ref s) if s == "teleport" => {
-                let node = host.props(brush).and_then(|p| p.get("target_node")).cloned();
+                let node = host
+                    .props(brush)
+                    .and_then(|p| p.get("target_node"))
+                    .cloned();
                 match node {
                     Some(n) if n.truthy() => {
                         let node = py_str(&n);
@@ -743,7 +885,10 @@ impl IoManager {
                             self.fire_output(host, brush, "OnTeleport", None, activator);
                         }
                     }
-                    _ => host.log("Warning", "Trigger action 'teleport' used but no target_node set."),
+                    _ => host.log(
+                        "Warning",
+                        "Trigger action 'teleport' used but no target_node set.",
+                    ),
                 }
             }
             Value::Str(ref s) if s == "hurt" => {
@@ -771,7 +916,12 @@ impl IoManager {
         if let Some(cmd) = save {
             host.queue_console_command(cmd);
         }
-        host.trigger_event(TriggerEvent::Enter { trigger: brush, key: key.clone(), action, activator: c.category });
+        host.trigger_event(TriggerEvent::Enter {
+            trigger: brush,
+            key: key.clone(),
+            action,
+            activator: c.category,
+        });
         if once {
             self.triggers.fired_once.insert(key.clone());
             self.triggers.once_open.insert(key.clone());
@@ -779,7 +929,13 @@ impl IoManager {
     }
 
     /// `_on_trigger_exit(brush, trigger_id, activator_type, activator)`.
-    pub fn on_trigger_exit<H: TriggerHost>(&mut self, host: &mut H, brush: EntityRef, key: &TriggerKey, c: Contact) {
+    pub fn on_trigger_exit<H: TriggerHost>(
+        &mut self,
+        host: &mut H,
+        brush: EntityRef,
+        key: &TriggerKey,
+        c: Contact,
+    ) {
         if c.category == ActorCategory::Player {
             host.end_dolly(key);
             if self.triggers.wrong_way.remove(key) {
@@ -793,6 +949,10 @@ impl IoManager {
         }
         let activator = Self::activator_entity(host, c);
         self.fire_output(host, brush, "OnEndTouch", None, activator);
-        host.trigger_event(TriggerEvent::Exit { trigger: brush, key: key.clone(), activator: c.category });
+        host.trigger_event(TriggerEvent::Exit {
+            trigger: brush,
+            key: key.clone(),
+            activator: c.category,
+        });
     }
 }

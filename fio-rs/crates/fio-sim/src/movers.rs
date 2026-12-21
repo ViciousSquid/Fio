@@ -53,6 +53,7 @@
 //!   its next tick (a Python cache artefact between an input and the next
 //!   door tick): readers here derive the turned box from the transform.
 
+use fio_math::det;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -171,7 +172,7 @@ pub fn eased(t: f64) -> f64 {
     } else {
         // black_box: keep the call to libm's pow whatever the optimiser
         // thinks of a constant exponent.
-        1.0 - (-2.0 * t + 2.0).powf(std::hint::black_box(3.0)) / 2.0
+        1.0 - det::powf(-2.0 * t + 2.0, std::hint::black_box(3.0)) / 2.0
     }
 }
 
@@ -860,7 +861,7 @@ impl MoverTable {
         let push = (v[2] * d.thin[0] - v[0] * d.thin[2]) * side;
         let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * d.swing_max * progress;
         let r = theta.to_radians();
-        let (c, sn) = (r.cos(), r.sin());
+        let (c, sn) = (det::cos(r), det::sin(r));
         let turned = [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
         (
             [

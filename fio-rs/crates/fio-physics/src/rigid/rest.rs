@@ -27,6 +27,7 @@ use super::solve::SLOP;
 use super::world::{self, WorldContacts};
 use super::{qmat, qmul, Mat3, BOX, CYLINDER, SPHERE};
 use crate::grid::SpatialGrid;
+use fio_math::det;
 
 /// `REST_SPEED`, `REST_SPIN`, `REST_TIME`.
 pub const REST_SPEED: f64 = 8.0;
@@ -110,7 +111,14 @@ pub fn points_of(
 
 /// `_balanced(bodies, body, point, up)`: per body, whether its centre is
 /// over the ground its supports (`body`, `point`) span. Into `out`.
-pub fn balanced(b: &Bodies, body: &[u32], point: &[[f64; 3]], up: Option<&[[f64; 3]]>, far: &mut Vec<[f64; 16]>, out: &mut Vec<bool>) {
+pub fn balanced(
+    b: &Bodies,
+    body: &[u32],
+    point: &[[f64; 3]],
+    up: Option<&[[f64; 3]]>,
+    far: &mut Vec<[f64; 16]>,
+    out: &mut Vec<bool>,
+) {
     let n = b.len();
     far.clear();
     far.resize(n, [f64::NEG_INFINITY; 16]);
@@ -118,7 +126,10 @@ pub fn balanced(b: &Bodies, body: &[u32], point: &[[f64; 3]], up: Option<&[[f64;
     for (k, &r) in body.iter().enumerate() {
         let r = r as usize;
         let rel = match up {
-            None => [point[k][0] - b.position[r][0], point[k][2] - b.position[r][2]],
+            None => [
+                point[k][0] - b.position[r][0],
+                point[k][2] - b.position[r][2],
+            ],
             Some(up) => {
                 let (t1, t2) = across(up[r]);
                 let d = sub(point[k], b.position[r]);
@@ -128,9 +139,13 @@ pub fn balanced(b: &Bodies, body: &[u32], point: &[[f64; 3]], up: Option<&[[f64;
         let f = &mut far[r];
         for (j, slot) in f.iter_mut().enumerate() {
             let a = (j as f64) * std::f64::consts::PI / 8.0;
-            let (a0, a1) = (a.cos(), a.sin());
+            let (a0, a1) = (det::cos(a), det::sin(a));
             // OpenBLAS: a matrix-vector product for one row, else dgemm.
-            let v = if single { rel[0].mul_add(a0, rel[1] * a1) } else { rel[1].mul_add(a1, rel[0] * a0) };
+            let v = if single {
+                rel[0].mul_add(a0, rel[1] * a1)
+            } else {
+                rel[1].mul_add(a1, rel[0] * a0)
+            };
             if v > *slot || slot.is_nan() {
                 *slot = v;
             }
@@ -167,7 +182,9 @@ fn held_by(b: &Bodies, rows: &[usize], c: &Contacts, up: Option<&[[f64; 3]]>, s:
         }
     };
     let ball = |k: usize| {
-        c.other[k] >= 0 && b.kind[c.body[k] as usize] == SPHERE && b.kind[c.other[k].max(0) as usize] == SPHERE
+        c.other[k] >= 0
+            && b.kind[c.body[k] as usize] == SPHERE
+            && b.kind[c.other[k].max(0) as usize] == SPHERE
     };
     for k in 0..c.len() {
         let (ab, _) = along(k);
@@ -205,7 +222,8 @@ fn held_by(b: &Bodies, rows: &[usize], c: &Contacts, up: Option<&[[f64; 3]]>, s:
     for &r in rows {
         let need = REST_CONTACTS[b.kind[r] as usize];
         let held = s.support[r] >= need && bal[r];
-        s.held.push(held || (s.support[r] >= 1 && s.sides[r] >= 1 && s.touching[r] >= need));
+        s.held
+            .push(held || (s.support[r] >= 1 && s.sides[r] >= 1 && s.touching[r] >= need));
     }
     s.tilted = bal;
     s.upper = sup_body;
@@ -227,7 +245,8 @@ pub fn rest(
 ) {
     s.slow.clear();
     for &r in rows {
-        s.slow.push(norm_rows(b.velocity[r]) < REST_SPEED && norm_rows(b.spin[r]) < REST_SPIN);
+        s.slow
+            .push(norm_rows(b.velocity[r]) < REST_SPEED && norm_rows(b.spin[r]) < REST_SPIN);
     }
     let up = own.map(|o| o.0);
     match c {
@@ -251,7 +270,11 @@ pub fn rest(
     s.sleep.clear();
     for (k, &r) in rows.iter().enumerate() {
         let held = s.held[k] || !b.falls[r];
-        b.still[r] = if s.slow[k] && held { b.still[r] + dt } else { 0.0 };
+        b.still[r] = if s.slow[k] && held {
+            b.still[r] + dt
+        } else {
+            0.0
+        };
         if b.still[r] >= REST_TIME {
             s.sleep.push(r);
         }
@@ -279,7 +302,13 @@ pub fn rest(
 
 /// `_on_still(bodies, contacts, sleep, up)`: of `sleep`, keep those not
 /// resting on a body that goes on moving (in place).
-pub fn on_still(b: &Bodies, c: &Contacts, sleep: &mut Vec<usize>, up: Option<&[[f64; 3]]>, s: &mut RestScratch) {
+pub fn on_still(
+    b: &Bodies,
+    c: &Contacts,
+    sleep: &mut Vec<usize>,
+    up: Option<&[[f64; 3]]>,
+    s: &mut RestScratch,
+) {
     let n = b.len();
     s.going.clear();
     s.going.resize(n, false);
@@ -329,12 +358,17 @@ pub fn on_still(b: &Bodies, c: &Contacts, sleep: &mut Vec<usize>, up: Option<&[[
     sleep.retain(|&r| s.going[r]);
 }
 
-
 /// `_square(bodies, rows, grid, up)`: turn each of `rows` (not balls) whose
 /// own axis nearest its up is within 2 degrees of it exactly onto it,
 /// where everything under it is level. `up`: every body's up (None: the
 /// world's).
-pub fn square(b: &mut Bodies, rows: &[usize], grid: Option<&SpatialGrid>, up: Option<&[[f64; 3]]>, s: &mut RestScratch) {
+pub fn square(
+    b: &mut Bodies,
+    rows: &[usize],
+    grid: Option<&SpatialGrid>,
+    up: Option<&[[f64; 3]]>,
+    s: &mut RestScratch,
+) {
     let u_of = |r: usize| up.map_or(UP, |u| u[r]);
     // The near-level ones, with the axis nearest their up.
     let mut near: Vec<usize> = std::mem::take(&mut s.rows);
@@ -414,7 +448,7 @@ pub fn square(b: &mut Bodies, rows: &[usize], grid: Option<&SpatialGrid>, up: Op
         let angle = super::svml::asin(sn.max(0.0).min(1.0));
         let unit = [t[0] / sn, t[1] / sn, t[2] / sn];
         let half = angle * 0.5;
-        let (c, h) = (half.cos(), half.sin());
+        let (c, h) = (det::cos(half), det::sin(half));
         let out = qmul([c, unit[0] * h, unit[1] * h, unit[2] * h], q);
         let l = (out[0] * out[0] + out[1] * out[1] + out[2] * out[2] + out[3] * out[3]).sqrt();
         b.orientation[r] = [out[0] / l, out[1] / l, out[2] / l, out[3] / l];
@@ -428,7 +462,13 @@ pub fn square(b: &mut Bodies, rows: &[usize], grid: Option<&SpatialGrid>, up: Op
 /// overlap by what separation left: out of the world, then off the
 /// resting bodies they touch. Position only. `up`: every body's up (None:
 /// the world's).
-pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Option<&[[f64; 3]]>, s: &mut RestScratch) {
+pub fn settle(
+    b: &mut Bodies,
+    grid: Option<&SpatialGrid>,
+    rows: &[usize],
+    up: Option<&[[f64; 3]]>,
+    s: &mut RestScratch,
+) {
     if rows.is_empty() {
         return;
     }
@@ -455,7 +495,10 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
             s.centres.clear();
             for (&o, &l) in s.owner.iter().zip(&s.local) {
                 let o = o as usize;
-                s.world.push(add(b.position[o], super::bodies::to_world(&s.rotation[o], l)));
+                s.world.push(add(
+                    b.position[o],
+                    super::bodies::to_world(&s.rotation[o], l),
+                ));
                 s.centres.push(b.position[o]);
             }
             s.most.clear();
@@ -472,8 +515,16 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
                 world::world_contacts_with(grid, &s.world, &s.world, query, &mut s.wc);
                 // Each point's deepest contact, then the side contacts of
                 // those whose deepest is a floor (`_seconds`).
-                let firsts = s.owner.iter().enumerate().map(|(q, &o)| (o, s.wc.depth[q], s.wc.normal[q]));
-                let seconds = s.wc.second.iter().enumerate().map(|(k, &q)| (s.owner[q], s.wc.s_depth[k], s.wc.s_normal[k]));
+                let firsts = s
+                    .owner
+                    .iter()
+                    .enumerate()
+                    .map(|(q, &o)| (o, s.wc.depth[q], s.wc.normal[q]));
+                let seconds =
+                    s.wc.second
+                        .iter()
+                        .enumerate()
+                        .map(|(k, &q)| (s.owner[q], s.wc.s_depth[k], s.wc.s_normal[k]));
                 for (o, d, nrm) in firsts.filter(|f| f.1 > 0.0).chain(seconds) {
                     hit = true;
                     let (most, least) = (&mut s.most[o as usize], &mut s.least[o as usize]);
@@ -490,7 +541,11 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
                 let x = &mut b.position[r];
                 for i in 0..3 {
                     // Pushed both ways along an axis: wedged; left as it is.
-                    let shift = if most[i] > 0.0 && least[i] < 0.0 { 0.0 } else { most[i] + least[i] };
+                    let shift = if most[i] > 0.0 && least[i] < 0.0 {
+                        0.0
+                    } else {
+                        most[i] + least[i]
+                    };
                     x[i] += shift;
                 }
             }
@@ -518,7 +573,15 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
             s.lo.push([x[0] - radius, x[1] - radius, x[2] - radius]);
             s.hi.push([x[0] + radius, x[1] + radius, x[2] + radius]);
         }
-        body_pairs(&s.lo, &s.hi, &s.mine, &s.resting, &mut s.pairs, &mut s.a, &mut s.b);
+        body_pairs(
+            &s.lo,
+            &s.hi,
+            &s.mine,
+            &s.resting,
+            &mut s.pairs,
+            &mut s.a,
+            &mut s.b,
+        );
         if s.a.is_empty() {
             continue;
         }
@@ -533,14 +596,23 @@ pub fn settle(b: &mut Bodies, grid: Option<&SpatialGrid>, rows: &[usize], up: Op
         for (&i, &j) in s.a.iter().zip(&s.b) {
             let (i, j) = (i as usize, j as usize);
             let (nrm, depth) = pair_axis_one::<false>(
-                b.kind[i], b.half[i], b.position[i], &s.rotation[i], b.kind[j], b.half[j],
-                b.position[j], &s.rotation[j],
+                b.kind[i],
+                b.half[i],
+                b.position[i],
+                &s.rotation[i],
+                b.kind[j],
+                b.half[j],
+                b.position[j],
+                &s.rotation[j],
             );
             let (ny, height) = match up {
                 None => (nrm[1], b.position[i][1].min(b.position[j][1])),
                 Some(up) => {
                     let u = if s.mine[i] { up[i] } else { up[j] };
-                    (dot_c(nrm, u), dot_c(b.position[i], u).min(dot_c(b.position[j], u)))
+                    (
+                        dot_c(nrm, u),
+                        dot_c(b.position[i], u).min(dot_c(b.position[j], u)),
+                    )
                 }
             };
             let stacked = ny.abs() > 0.5;

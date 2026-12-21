@@ -94,47 +94,50 @@ jobs:
         working-directory: fio-rs
         run: cargo check --workspace --all-targets
 
-      # NumPy dispatches different floating-point kernels on different CPUs.
-      # Disable AVX2/FMA and AVX-512 dispatch so the fixture uses its portable
-      # baseline, matching FIO_FORCE_LIBM and avoiding runner-specific results.
-      - uses: actions/setup-python@v7
+      # Python's fixtures carry glibc's rounding of sin, cos, exp, ... The
+      # platform-libm feature makes the simulation round as glibc does (as
+      # Python did, on this runner's glibc 2.39), so the parity tests run bit-exact.
+      # The simulation's SVML kernels no longer depend on the CPU (fio-physics
+      # rigid/svml.rs), so the committed fixtures need no regenerating.
+      - name: Run every workspace test (Python parity with glibc's rounding)
+        working-directory: fio-rs
+        run: cargo test --workspace --all-targets --features fio-diff/platform-libm
+
+      # The shipped maths (fio_math::det, correctly rounded): the same
+      # digests here as on the macOS and Windows runners below.
+      - name: Run the portable-maths tests and simulation digests
+        working-directory: fio-rs
+        run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
+
+  portable:
+    name: Same simulation on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Maps and fixtures exactly as committed (no CRLF on Windows).
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
         with:
-          python-version: "3.14"
-          cache: pip
+          sparse-checkout: |
+            fio-rs
+            maps
+            assets
+            plugins
+            cutscenes
+          sparse-checkout-cone-mode: true
 
-      - name: Install Python oracle dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Regenerate rigid-step parity fixtures for this runner
-        env:
-          PYTHONHASHSEED: "0"
-          QT_QPA_PLATFORM: offscreen
-          NPY_DISABLE_CPU_FEATURES: "X86_V3,X86_V4,AVX512_ICL,AVX512_SPR"
-        run: python fio-rs/diff/python/emit_rigid_step_fixtures.py
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
 
-      - name: Regenerate rigid-world parity fixtures for this runner
-        env:
-          PYTHONHASHSEED: "0"
-          QT_QPA_PLATFORM: offscreen
-        run: python fio-rs/diff/python/emit_rigid_world_fixtures.py
-
-      # Only the rigid fixtures above were regenerated on NumPy's portable
-      # path, so only their tests take the libm baseline. Every other
-      # fixture (Soma, Play traces, ...) is the committed oracle and is
-      # compared on the normal math path: FIO_FORCE_LIBM there moves Soma
-      # bodies by an ulp (soma_play diverges on 2 of 11 maps).
-      - name: Run the runner-regenerated rigid parity tests (libm baseline)
+      - name: Run the portable-maths tests and simulation digests
         working-directory: fio-rs
-        env:
-          FIO_FORCE_LIBM: "1"
-        run: cargo test -p fio-diff --test rigid_step --test rigid_world
-
-      - name: Run every other workspace test
-        working-directory: fio-rs
-        run: >-
-          cargo test --workspace --all-targets --
-          --skip rigid_step_matches_python
-          --skip numpy_kernels_match
-          --skip rigid_world_matches_python
+        run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib

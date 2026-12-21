@@ -65,6 +65,7 @@ use fio_geometry::kinds::{self, PASS_SHOTS};
 use fio_geometry::placement::world_box;
 use fio_geometry::GeoCache;
 use fio_json::{Map, Value};
+use fio_math::det;
 use fio_math::Vec3;
 use fio_physics::classify::is_solid_world_brush;
 use fio_physics::grid::aabb_of;
@@ -439,9 +440,9 @@ impl Arms {
         let raise_time = SWITCH_TIME - lower;
         let mut offset = self.weapon_offset;
         if phase == Phase::Lower {
-            let t = offset.powf(1.0 / SWITCH_LOWER_EASE) * lower + delta;
+            let t = det::powf(offset, 1.0 / SWITCH_LOWER_EASE) * lower + delta;
             if t < lower {
-                self.weapon_offset = (t / lower).powf(SWITCH_LOWER_EASE);
+                self.weapon_offset = det::powf(t / lower, SWITCH_LOWER_EASE);
                 return;
             }
             delta = t - lower;
@@ -449,14 +450,14 @@ impl Arms {
             self.hud_weapon = self.active;
             self.switch = Some(Phase::Raise);
         }
-        let t = (1.0 - offset.powf(1.0 / SWITCH_RAISE_EASE)) * raise_time + delta;
+        let t = (1.0 - det::powf(offset, 1.0 / SWITCH_RAISE_EASE)) * raise_time + delta;
         if t >= raise_time {
             self.weapon_offset = 0.0;
             self.switch = None;
             self.hud_weapon = None;
             return;
         }
-        self.weapon_offset = (1.0 - t / raise_time).powf(SWITCH_RAISE_EASE);
+        self.weapon_offset = det::powf(1.0 - t / raise_time, SWITCH_RAISE_EASE);
     }
 
     /// `advance_gui_lower(delta, screen_focused)`.
@@ -1235,9 +1236,9 @@ fn mesh_bounds64(bounds: ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
 pub fn aim(player: &fio_physics::Player) -> (Vec3, Vec3) {
     let (yaw, pitch) = (player.angle, player.pitch);
     let dir = v3(
-        yaw.sin() * pitch.cos(),
-        pitch.sin(),
-        yaw.cos() * pitch.cos(),
+        det::sin(yaw) * det::cos(pitch),
+        det::sin(pitch),
+        det::cos(yaw) * det::cos(pitch),
     );
     let origin = v3(
         player.pos.x as f64,
@@ -1271,8 +1272,8 @@ pub fn scatter(direction: Vec3, spread: f64, pellet: usize) -> Vec3 {
     }
     let right = glm_normalize(right);
     let up = glm_normalize(glm_cross(right, direction));
-    let a = vmul(right, angle.cos() * radius);
-    let b = vmul(up, angle.sin() * radius);
+    let a = vmul(right, det::cos(angle) * radius);
+    let b = vmul(up, det::sin(angle) * radius);
     let offset = Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z);
     glm_normalize(Vec3::new(
         direction.x + offset.x,
@@ -1441,8 +1442,8 @@ fn spawn_blood(
         let e = (n as f64 * SEQUENCE[3]).fract();
         let angle = a * std::f64::consts::TAU;
         let spread = cone * b.sqrt();
-        let sx = angle.cos() * spread;
-        let sy = angle.sin() * spread;
+        let sx = det::cos(angle) * spread;
+        let sy = det::sin(angle) * spread;
         let gravity_bias = 0.12 + 0.20 * c;
         let thrown = glm_normalize(Vec3::new(
             direction.x + side.x * sx as f32 + lift.x * sy as f32,
@@ -1808,7 +1809,10 @@ mod tests {
             let s = scatter(d, 4.0, pellet);
             assert!((glm_length(s) - 1.0).abs() < 1e-6);
             let cos = s.x * d.x + s.y * d.y + s.z * d.z;
-            assert!(cos > (4.0f32).to_radians().cos() - 1e-4, "pellet {pellet}");
+            assert!(
+                cos > det::cos((4.0f32).to_radians()) - 1e-4,
+                "pellet {pellet}"
+            );
             assert_eq!(s, scatter(d, 4.0, pellet));
         }
         // Straight up: the cone's frame falls back to +x.

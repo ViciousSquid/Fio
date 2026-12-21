@@ -6,6 +6,7 @@
 //! `da / (da - db)`, round-half-even welding keys) so results match NumPy's
 //! float64 to the last bit wherever NumPy's own reductions are sequential.
 
+use fio_math::det;
 use std::collections::HashMap;
 
 use fio_json::Map;
@@ -266,8 +267,8 @@ pub fn compute_windings(planes: &[Map], eps: f64) -> (Vec<DVec3>, Vec<RawFace>) 
 /// `_rotation_matrix(axis, theta)` (rows), `axis` already normalised.
 pub fn rotation_matrix_rows(axis: DVec3, theta: f64) -> [[f64; 3]; 3] {
     let (x, y, z) = (axis.x, axis.y, axis.z);
-    let c = theta.cos();
-    let s = theta.sin();
+    let c = det::cos(theta);
+    let s = det::sin(theta);
     let cc = 1.0 - c;
     [
         [c + x * x * cc, x * y * cc - z * s, x * z * cc + y * s],

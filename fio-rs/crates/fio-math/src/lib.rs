@@ -12,7 +12,11 @@
 //! All types are `#[repr(C)]` plain data so tables of them can be uploaded or
 //! hashed as bytes.
 
-use std::ops::{Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign};
+pub mod det;
+
+use std::ops::{
+    Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign,
+};
 
 macro_rules! vec3_impl {
     ($name:ident, $t:ty) => {
@@ -41,7 +45,11 @@ macro_rules! vec3_impl {
             }
             #[inline]
             pub const fn from_array(a: [$t; 3]) -> Self {
-                Self { x: a[0], y: a[1], z: a[2] }
+                Self {
+                    x: a[0],
+                    y: a[1],
+                    z: a[2],
+                }
             }
             #[inline]
             pub const fn to_array(self) -> [$t; 3] {
@@ -53,7 +61,11 @@ macro_rules! vec3_impl {
             }
             #[inline]
             pub fn cross(self, o: Self) -> Self {
-                Self::new(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+                Self::new(
+                    self.y * o.z - self.z * o.y,
+                    self.z * o.x - self.x * o.z,
+                    self.x * o.y - self.y * o.x,
+                )
             }
             #[inline]
             pub fn length_squared(self) -> $t {
@@ -67,7 +79,11 @@ macro_rules! vec3_impl {
             #[inline]
             pub fn normalize_or_zero(self) -> Self {
                 let l = self.length();
-                if l > 0.0 { self / l } else { Self::ZERO }
+                if l > 0.0 {
+                    self / l
+                } else {
+                    Self::ZERO
+                }
             }
             #[inline]
             pub fn min(self, o: Self) -> Self {
@@ -240,7 +256,10 @@ pub struct Aabb {
 }
 
 impl Aabb {
-    pub const EMPTY: Aabb = Aabb { lo: DVec3::splat(f64::INFINITY), hi: DVec3::splat(f64::NEG_INFINITY) };
+    pub const EMPTY: Aabb = Aabb {
+        lo: DVec3::splat(f64::INFINITY),
+        hi: DVec3::splat(f64::NEG_INFINITY),
+    };
 
     #[inline]
     pub fn new(lo: DVec3, hi: DVec3) -> Self {
@@ -250,7 +269,10 @@ impl Aabb {
     #[inline]
     pub fn from_center_size(pos: DVec3, size: DVec3) -> Self {
         let h = size.abs() * 0.5;
-        Self { lo: pos - h, hi: pos + h }
+        Self {
+            lo: pos - h,
+            hi: pos + h,
+        }
     }
     #[inline]
     pub fn center(&self) -> DVec3 {
@@ -266,7 +288,10 @@ impl Aabb {
     }
     #[inline]
     pub fn union(&self, o: &Aabb) -> Aabb {
-        Aabb { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
+        Aabb {
+            lo: self.lo.min(o.lo),
+            hi: self.hi.max(o.hi),
+        }
     }
     #[inline]
     pub fn grow_point(&mut self, p: DVec3) {
@@ -276,11 +301,21 @@ impl Aabb {
     /// Closed-interval overlap test.
     #[inline]
     pub fn overlaps(&self, o: &Aabb) -> bool {
-        self.lo.x <= o.hi.x && self.hi.x >= o.lo.x && self.lo.y <= o.hi.y && self.hi.y >= o.lo.y && self.lo.z <= o.hi.z && self.hi.z >= o.lo.z
+        self.lo.x <= o.hi.x
+            && self.hi.x >= o.lo.x
+            && self.lo.y <= o.hi.y
+            && self.hi.y >= o.lo.y
+            && self.lo.z <= o.hi.z
+            && self.hi.z >= o.lo.z
     }
     #[inline]
     pub fn contains_point(&self, p: DVec3) -> bool {
-        p.x >= self.lo.x && p.x <= self.hi.x && p.y >= self.lo.y && p.y <= self.hi.y && p.z >= self.lo.z && p.z <= self.hi.z
+        p.x >= self.lo.x
+            && p.x <= self.hi.x
+            && p.y >= self.lo.y
+            && p.y <= self.hi.y
+            && p.z >= self.lo.z
+            && p.z <= self.hi.z
     }
     pub fn from_points(points: impl IntoIterator<Item = DVec3>) -> Aabb {
         let mut b = Aabb::EMPTY;
@@ -300,7 +335,9 @@ pub struct DMat3 {
 }
 
 impl DMat3 {
-    pub const IDENTITY: DMat3 = DMat3 { m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] };
+    pub const IDENTITY: DMat3 = DMat3 {
+        m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    };
 
     #[inline]
     pub fn from_rows(m: [[f64; 3]; 3]) -> Self {
@@ -326,12 +363,18 @@ impl DMat3 {
     }
     pub fn transpose(&self) -> DMat3 {
         let m = &self.m;
-        DMat3 { m: [[m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]] }
+        DMat3 {
+            m: [
+                [m[0][0], m[1][0], m[2][0]],
+                [m[0][1], m[1][1], m[2][1]],
+                [m[0][2], m[1][2], m[2][2]],
+            ],
+        }
     }
     /// Rotation by `theta` radians about a unit `axis` (Rodrigues).
     pub fn from_axis_angle(axis: DVec3, theta: f64) -> DMat3 {
         let a = axis.normalize_or_zero();
-        let (s, c) = theta.sin_cos();
+        let (s, c) = det::sin_cos(theta);
         let t = 1.0 - c;
         let (x, y, z) = (a.x, a.y, a.z);
         DMat3 {
@@ -352,7 +395,14 @@ pub struct Mat4 {
 }
 
 impl Mat4 {
-    pub const IDENTITY: Mat4 = Mat4 { cols: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]] };
+    pub const IDENTITY: Mat4 = Mat4 {
+        cols: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+    };
 
     pub fn mul(&self, o: &Mat4) -> Mat4 {
         let mut r = [[0.0f32; 4]; 4];
@@ -378,7 +428,9 @@ impl Mat4 {
     /// `glm.perspective(fovy, aspect, near, far)` (right-handed, depth -1..1).
     pub fn perspective(fovy_rad: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
         let f = 1.0 / (fovy_rad / 2.0).tan();
-        let mut m = Mat4 { cols: [[0.0; 4]; 4] };
+        let mut m = Mat4 {
+            cols: [[0.0; 4]; 4],
+        };
         m.cols[0][0] = f / aspect;
         m.cols[1][1] = f;
         m.cols[2][2] = (far + near) / (near - far);
@@ -406,7 +458,11 @@ impl Mat4 {
         let y = c[0][1] * p.x + c[1][1] * p.y + c[2][1] * p.z + c[3][1];
         let z = c[0][2] * p.x + c[1][2] * p.y + c[2][2] * p.z + c[3][2];
         let w = c[0][3] * p.x + c[1][3] * p.y + c[2][3] * p.z + c[3][3];
-        if w != 0.0 && w != 1.0 { Vec3::new(x / w, y / w, z / w) } else { Vec3::new(x, y, z) }
+        if w != 0.0 && w != 1.0 {
+            Vec3::new(x / w, y / w, z / w)
+        } else {
+            Vec3::new(x, y, z)
+        }
     }
     pub fn as_flat(&self) -> [f32; 16] {
         let mut out = [0.0; 16];
@@ -454,7 +510,8 @@ mod tests {
 
     #[test]
     fn aabb_center_size() {
-        let b = Aabb::from_center_size(DVec3::new(0.0, 416.0, 16.0), DVec3::new(832.0, 64.0, 800.0));
+        let b =
+            Aabb::from_center_size(DVec3::new(0.0, 416.0, 16.0), DVec3::new(832.0, 64.0, 800.0));
         assert_eq!(b.lo, DVec3::new(-416.0, 384.0, -384.0));
         assert_eq!(b.size(), DVec3::new(832.0, 64.0, 800.0));
         assert!(b.contains_point(b.center()));

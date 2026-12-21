@@ -10,6 +10,10 @@
 use fio_diff::{replay_file, workspace_root, Verdict};
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn player_goes_through_portals_as_python_does() {
     let dir = workspace_root().join("diff/fixtures/portals");
     let mut seen = 0;

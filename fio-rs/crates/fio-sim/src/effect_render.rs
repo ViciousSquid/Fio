@@ -42,9 +42,12 @@
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
+use fio_math::det;
 use fio_world::{Handle, World};
 
-use crate::explosions::effects::{EffectStore, EFFECT_KIND, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES};
+use crate::explosions::effects::{
+    EffectStore, EFFECT_KIND, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES,
+};
 
 /// `EXPLOSION_TIME_WRAP`, `PARTICLE_TIME_WRAP`.
 pub const EXPLOSION_TIME_WRAP: f64 = 4096.0;
@@ -161,11 +164,16 @@ pub const EXPLOSION_LIGHT_FADE_FROM: f64 = 0.35;
 /// `explosion_light_scale(elapsed, lifetime)`: how bright an explosion's
 /// light is, as a multiple of its `light_intensity` (0 at the end).
 pub fn explosion_light_scale(elapsed: f64, lifetime: f64) -> f64 {
-    let t = if lifetime > 0.0 { elapsed / lifetime } else { 1.0 };
+    let t = if lifetime > 0.0 {
+        elapsed / lifetime
+    } else {
+        1.0
+    };
     if t >= 1.0 {
         return 0.0;
     }
-    let flash = 1.0 + EXPLOSION_FLASH_GAIN * (-py_max(elapsed, 0.0) / EXPLOSION_FLASH_DECAY).exp();
+    let flash =
+        1.0 + EXPLOSION_FLASH_GAIN * det::exp(-py_max(elapsed, 0.0) / EXPLOSION_FLASH_DECAY);
     if t <= EXPLOSION_LIGHT_FADE_FROM {
         return flash;
     }
@@ -225,7 +233,7 @@ pub fn numpy_sinf(x: f32) -> f32 {
         return f32::NAN;
     }
     if x.abs() > 117435.992f32 {
-        return x.sin();
+        return det::sin(x);
     }
     let two_over_pi = f32::from_bits(0x3f22f983); // 0x1.45f306p-1
     let pio2_high = -f32::from_bits(0x3fc90fd8); // -0x1.921fb0p+00
@@ -275,9 +283,17 @@ pub fn flicker(seed: f32, elapsed: f32) -> f32 {
 /// `phase` of its cycle along: looping (FIRE, ORB, a looping CUSTOM) or
 /// holding its last frame.
 pub fn fire_frame(elapsed: f32, phase: f32, cumulative: &[f32], looping: bool) -> usize {
-    let Some(&total) = cumulative.last() else { return 0 };
+    let Some(&total) = cumulative.last() else {
+        return 0;
+    };
     let t = elapsed + phase * total;
-    let local = if looping { py_mod32(t, total) } else if total < t { total } else { t };
+    let local = if looping {
+        py_mod32(t, total)
+    } else if total < t {
+        total
+    } else {
+        t
+    };
     // `np.searchsorted(cumulative, local, side='right')`.
     let i = cumulative.partition_point(|&c| c <= local);
     i.min(cumulative.len() - 1)
@@ -302,7 +318,12 @@ pub const ORB_TEXTURES: [&str; 5] = [
 pub const EXPLOSION_SHEET: &str = "assets/textures/effects/explosion.png";
 
 /// `_EFFECT_FIRE_LIGHT_COLOURS` (fire01-fire04) and `_EFFECT_ORB_LIGHT_COLOUR`.
-const FIRE_LIGHT: [[u8; 3]; 4] = [[0xE4, 0x92, 0x34], [0xFF, 0x9A, 0x00], [0xFC, 0x24, 0x00], [0xFE, 0xAC, 0x1D]];
+const FIRE_LIGHT: [[u8; 3]; 4] = [
+    [0xE4, 0x92, 0x34],
+    [0xFF, 0x9A, 0x00],
+    [0xFC, 0x24, 0x00],
+    [0xFE, 0xAC, 0x1D],
+];
 const ORB_LIGHT: [u8; 3] = [0x4A, 0x9B, 0xFF];
 
 fn rgb255(c: [u8; 3]) -> [f32; 3] {
@@ -321,7 +342,10 @@ fn effect_float(props: &Map, key: &str, default: f64) -> f64 {
 fn effect_bool(props: &Map, key: &str, default: bool) -> bool {
     match props.get(key) {
         None => default,
-        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     }
 }
@@ -332,10 +356,14 @@ fn effect_colour(props: &Map, key: &str, default: [u8; 3]) -> [f32; 3] {
     let parsed = match props.get(key) {
         None => None,
         Some(Value::Array(a)) => {
-            let v: Vec<f32> = a.iter().take(3).filter_map(|x| match x {
-                Value::Null | Value::Array(_) | Value::Object(_) => None,
-                other => py_float_of(other).map(|f| f as f32),
-            }).collect();
+            let v: Vec<f32> = a
+                .iter()
+                .take(3)
+                .filter_map(|x| match x {
+                    Value::Null | Value::Array(_) | Value::Object(_) => None,
+                    other => py_float_of(other).map(|f| f as f32),
+                })
+                .collect();
             (v.len() == 3 && a.len() >= 3).then(|| [v[0], v[1], v[2]])
         }
         Some(_) => None,
@@ -426,7 +454,14 @@ impl EffectLook {
             _ => 0,
         };
         let width = py_max(0.01, effect_float(props, "width", 32.0));
-        let height = py_max(0.01, effect_float(props, "height", if effect_type == "ORB" { 32.0 } else { 46.0 }));
+        let height = py_max(
+            0.01,
+            effect_float(
+                props,
+                "height",
+                if effect_type == "ORB" { 32.0 } else { 46.0 },
+            ),
+        );
         let intensity = py_max(0.0, effect_float(props, "intensity", 1.0));
         let light_intensity = py_max(0.0, effect_float(props, "light_intensity", 2.5));
         let light_radius = py_max(0.01, effect_float(props, "light_radius", 128.0));
@@ -447,17 +482,29 @@ impl EffectLook {
             }),
             custom_loop: effect_bool(props, "custom_loop", true),
             preview: effect_bool(props, "preview", false),
-            params: [width as f32, intensity as f32, light_intensity as f32, light_radius as f32],
+            params: [
+                width as f32,
+                intensity as f32,
+                light_intensity as f32,
+                light_radius as f32,
+            ],
             emitter: emitter_id(props),
             emitter_params: [
                 py_max(0.0, py_min(1.0, effect_float(props, "emitter_rate", 1.0))) as f32,
-                py_max(EMITTER_SCALE_RANGE.0, py_min(EMITTER_SCALE_RANGE.1, effect_float(props, "emitter_scale", 1.0))) as f32,
+                py_max(
+                    EMITTER_SCALE_RANGE.0,
+                    py_min(
+                        EMITTER_SCALE_RANGE.1,
+                        effect_float(props, "emitter_scale", 1.0),
+                    ),
+                ) as f32,
                 width as f32,
                 height as f32,
             ],
             emitter_tint: effect_colour(props, "emitter_tint", [255, 255, 255]),
             skip: py_max(0.0, py_min(0.9, effect_float(props, "explosion_skip", 0.0))) as f32,
-            haze: matches!(effect_type.as_str(), "FIRE" | "EXPLOSION") && effect_bool(props, "heat_haze", true),
+            haze: matches!(effect_type.as_str(), "FIRE" | "EXPLOSION")
+                && effect_bool(props, "heat_haze", true),
             colour: effect_colour(props, "colour", [255, 110, 25]),
             light_colour,
             light_enabled: effect_bool(props, "light_enabled", true),
@@ -503,10 +550,22 @@ impl EffectRender {
         let [x, y, z] = self.pos;
         let [r, g, b] = self.look.light_colour;
         Some([
-            x, y, z, self.light_intensity,
-            r, g, b, self.look.params[3],
-            0.0, 0.0, 0.0, 0.0,
-            0.0, 0.0, 0.0, 0.0,
+            x,
+            y,
+            z,
+            self.light_intensity,
+            r,
+            g,
+            b,
+            self.look.params[3],
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
         ])
     }
 }
@@ -532,7 +591,10 @@ pub struct EffectTable {
 
 impl EffectTable {
     pub fn new(origin: f64) -> EffectTable {
-        EffectTable { origin, ..Default::default() }
+        EffectTable {
+            origin,
+            ..Default::default()
+        }
     }
 
     /// Bring the rows up to date: every Effect afresh when things came or
@@ -540,7 +602,12 @@ impl EffectTable {
     /// (thing slots, from the things journal); then the execution columns
     /// from `store` when its generation moved. Returns whether anything
     /// changed.
-    pub fn sync(&mut self, world: &World, store: Option<&EffectStore>, changed: Option<&[u32]>) -> bool {
+    pub fn sync(
+        &mut self,
+        world: &World,
+        store: Option<&EffectStore>,
+        changed: Option<&[u32]>,
+    ) -> bool {
         let t = &world.things;
         let mut moved = false;
         let mut full = changed.is_none() || self.epoch != Some(world.epoch);
@@ -549,8 +616,14 @@ impl EffectTable {
             // one removed): the rows are read again, keeping the execution
             // state of those that stay.
             full = slots.iter().any(|&s| {
-                let live = t.slot_row(s).filter(|&r| &*t.kind[r] == EFFECT_KIND).map(|r| t.handle(r));
-                let known = self.rows.iter().any(|o| o.thing.slot == s && Some(o.thing) == live);
+                let live = t
+                    .slot_row(s)
+                    .filter(|&r| &*t.kind[r] == EFFECT_KIND)
+                    .map(|r| t.handle(r));
+                let known = self
+                    .rows
+                    .iter()
+                    .any(|o| o.thing.slot == s && Some(o.thing) == live);
                 match live {
                     Some(_) => !known,
                     None => self.rows.iter().any(|o| o.thing.slot == s),
@@ -612,7 +685,9 @@ impl EffectTable {
                     continue;
                 }
                 let h = t.handle(r);
-                let Some(row) = self.rows.iter_mut().find(|o| o.thing == h) else { continue };
+                let Some(row) = self.rows.iter_mut().find(|o| o.thing == h) else {
+                    continue;
+                };
                 let p = t.pos[r];
                 let pos = [p.x as f32, p.y as f32, p.z as f32];
                 let look = EffectLook::of(&t.props[r]);
@@ -638,7 +713,11 @@ impl EffectTable {
                         };
                         let family = s.family;
                         let lifetime = s.lifetime.max(0.01);
-                        let spawn = if s.spawn_time > 0.0 { s.spawn_time } else { self.origin };
+                        let spawn = if s.spawn_time > 0.0 {
+                            s.spawn_time
+                        } else {
+                            self.origin
+                        };
                         let phase = s.phase.clamp(0.0, 1.0);
                         if (row.family, row.lifetime, row.spawn, row.phase, row.active)
                             != (family, lifetime, spawn, phase, s.active)
@@ -701,7 +780,11 @@ impl EffectTable {
         let mut lights_moved = false;
         // The editor: an explosion played from the panel runs as in a game,
         // and the frozen Preview stands aside while it does.
-        let playing_any = !runtime && self.rows.iter().any(|r| r.family == FAMILY_EXPLOSION && r.active);
+        let playing_any = !runtime
+            && self
+                .rows
+                .iter()
+                .any(|r| r.family == FAMILY_EXPLOSION && r.active);
         let mut frame: Vec<(f32, Option<bool>, bool)> = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
             let explosion = row.family == FAMILY_EXPLOSION;
@@ -710,7 +793,11 @@ impl EffectTable {
                 let e = py_max(now - row.spawn, 0.0) as f32;
                 (e, Some(explosion && row.active && e < lifetime), false)
             } else {
-                let mut e = if explosion { 0.0f32 } else { (now - origin) as f32 };
+                let mut e = if explosion {
+                    0.0f32
+                } else {
+                    (now - origin) as f32
+                };
                 let mut preview = explosion && row.look.preview;
                 let mut active = None;
                 if playing_any {
@@ -737,16 +824,30 @@ impl EffectTable {
             let (light_on, light_intensity) = if explosion {
                 match explosion_active {
                     Some(play) => {
-                        let scale = if play { explosion_light_scale(elapsed as f64, lifetime as f64) } else { 0.0 };
-                        (row.look.light_enabled && scale > 0.0, (row.look.params[2] as f64 * scale) as f32)
+                        let scale = if play {
+                            explosion_light_scale(elapsed as f64, lifetime as f64)
+                        } else {
+                            0.0
+                        };
+                        (
+                            row.look.light_enabled && scale > 0.0,
+                            (row.look.params[2] as f64 * scale) as f32,
+                        )
                     }
                     None => (false, row.look.params[2]),
                 }
             } else {
                 let f = flicker(EFFECT_SEED, elapsed + row.phase);
-                (row.look.light_enabled, row.look.params[2] * (0.78 + 0.38 * f))
+                (
+                    row.look.light_enabled,
+                    row.look.params[2] * (0.78 + 0.38 * f),
+                )
             };
-            let elapsed = if preview { lifetime * EXPLOSION_PREVIEW_T as f32 } else { elapsed };
+            let elapsed = if preview {
+                lifetime * EXPLOSION_PREVIEW_T as f32
+            } else {
+                elapsed
+            };
             let alive = !explosion || explosion_active == Some(true) || preview;
             if alive != row.alive {
                 alive_moved = true;
@@ -779,12 +880,26 @@ impl EffectTable {
                 let [x, y, z] = r.pos;
                 let [cr, cg, cb] = r.look.colour;
                 [
-                    x, y, z,
+                    x,
+                    y,
+                    z,
                     py_mod(r.spawn - self.origin, EXPLOSION_TIME_WRAP) as f32,
-                    r.look.params[0], r.look.size[1], r.look.params[1], r.lifetime,
-                    EFFECT_SEED, if r.look.preview && !r.active { 1.0 } else { 0.0 },
-                    r.look.skip, if r.look.haze { 1.0 } else { 0.0 },
-                    cr, cg, cb, 0.0,
+                    r.look.params[0],
+                    r.look.size[1],
+                    r.look.params[1],
+                    r.lifetime,
+                    EFFECT_SEED,
+                    if r.look.preview && !r.active {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    r.look.skip,
+                    if r.look.haze { 1.0 } else { 0.0 },
+                    cr,
+                    cg,
+                    cb,
+                    0.0,
                 ]
             })
             .collect();
@@ -807,7 +922,11 @@ impl EffectTable {
     /// an emitter that is drawn -- a looping one while its Effect is alive,
     /// a burst (an EXPLOSION's) from its trigger until its particles have
     /// died -- farthest from `camera_xz` first.
-    pub fn particle_rows(&self, now: f64, camera_xz: Option<(f64, f64)>) -> Vec<[f32; PARTICLE_FLOATS]> {
+    pub fn particle_rows(
+        &self,
+        now: f64,
+        camera_xz: Option<(f64, f64)>,
+    ) -> Vec<[f32; PARTICLE_FLOATS]> {
         let mut out: Vec<&EffectRender> = self
             .rows
             .iter()
@@ -839,7 +958,11 @@ impl EffectTable {
                 let p = &r.look.emitter_params;
                 let burst = r.family == FAMILY_EXPLOSION;
                 let mode = if burst {
-                    if r.look.preview && !r.active { 2.0 } else { 1.0 }
+                    if r.look.preview && !r.active {
+                        2.0
+                    } else {
+                        1.0
+                    }
                 } else {
                     0.0
                 };
@@ -853,11 +976,26 @@ impl EffectTable {
                 let [tr, tg, tb] = r.look.emitter_tint;
                 let [lr, lg, lb] = r.look.light_colour;
                 [
-                    r.pos[0], r.pos[1], r.pos[2], EFFECT_SEED,
-                    r.look.emitter as f32, (p[0] * PARTICLES_PER_EMITTER as f32).round_ties_even(), p[1], mode,
-                    p[2], p[3], py_mod(r.spawn - self.origin, PARTICLE_TIME_WRAP) as f32, lift,
-                    tr, tg, tb, if r.look.light_enabled { 1.0 } else { 0.0 },
-                    lr, lg, lb, 0.0,
+                    r.pos[0],
+                    r.pos[1],
+                    r.pos[2],
+                    EFFECT_SEED,
+                    r.look.emitter as f32,
+                    (p[0] * PARTICLES_PER_EMITTER as f32).round_ties_even(),
+                    p[1],
+                    mode,
+                    p[2],
+                    p[3],
+                    py_mod(r.spawn - self.origin, PARTICLE_TIME_WRAP) as f32,
+                    lift,
+                    tr,
+                    tg,
+                    tb,
+                    if r.look.light_enabled { 1.0 } else { 0.0 },
+                    lr,
+                    lg,
+                    lb,
+                    0.0,
                 ]
             })
             .collect()
@@ -877,7 +1015,16 @@ impl EffectTable {
                     dx * dx + dz * dz < reach
                 }
             })
-            .map(|r| [r.pos[0], r.pos[1], r.pos[2], EFFECT_SEED, r.look.size[0], r.look.size[1]])
+            .map(|r| {
+                [
+                    r.pos[0],
+                    r.pos[1],
+                    r.pos[2],
+                    EFFECT_SEED,
+                    r.look.size[0],
+                    r.look.size[1],
+                ]
+            })
             .collect()
     }
 
@@ -919,7 +1066,7 @@ mod tests {
     fn numpy_sine_is_close_to_libm() {
         for i in 0..2000 {
             let x = i as f32 * 37.77 - 30000.0;
-            assert!((numpy_sinf(x) - x.sin()).abs() < 1e-6, "{x}");
+            assert!((numpy_sinf(x) - det::sin(x)).abs() < 1e-6, "{x}");
         }
     }
 

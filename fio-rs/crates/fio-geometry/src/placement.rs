@@ -10,6 +10,7 @@
 //! [`runtime_of`] are the hook a world uses to resolve it. Only a dynamic
 //! brush ([`is_dynamic`]) is ever asked about, as in Python.
 
+use fio_math::det;
 use std::collections::HashMap;
 
 use fio_json::{Map, Value};
@@ -50,10 +51,18 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn moved(centre: [f64; 3]) -> Self {
-        Runtime { centre, axis: DEFAULT_AXIS, angle: 0.0 }
+        Runtime {
+            centre,
+            axis: DEFAULT_AXIS,
+            angle: 0.0,
+        }
     }
     pub fn spun(centre: [f64; 3], axis: [f64; 3], angle: f64) -> Self {
-        Runtime { centre, axis, angle }
+        Runtime {
+            centre,
+            axis,
+            angle,
+        }
     }
 }
 
@@ -83,13 +92,27 @@ impl RuntimeOverrides {
     }
     /// `set(brush, offset, spin, centre)`: carry the brush to `centre` (or its
     /// authored centre plus `offset`) and turn it by `spin`.
-    pub fn set(&mut self, brush: &Map, solver: &dyn Solver, offset: DVec3, spin: Option<(DVec3, f64)>, centre: Option<DVec3>) {
+    pub fn set(
+        &mut self,
+        brush: &Map,
+        solver: &dyn Solver,
+        offset: DVec3,
+        spin: Option<(DVec3, f64)>,
+        centre: Option<DVec3>,
+    ) {
         let centre = centre.unwrap_or_else(|| {
             let home = authored_box(brush, solver);
             DVec3::new(home[0] + offset.x, home[1] + offset.y, home[2] + offset.z)
         });
         let (axis, angle) = spin.unwrap_or((DVec3::new(0.0, 1.0, 0.0), 0.0));
-        self.entries.insert(brush_key(brush), Runtime { centre: centre.to_array(), axis: axis.to_array(), angle });
+        self.entries.insert(
+            brush_key(brush),
+            Runtime {
+                centre: centre.to_array(),
+                axis: axis.to_array(),
+                angle,
+            },
+        );
     }
     pub fn clear(&mut self, brush: Option<&Map>) {
         match brush {
@@ -136,7 +159,10 @@ fn mesh_box(brush: &Map) -> Option<CentreHalf> {
     if brush.get("_collision_mode").and_then(Value::as_str) != Some("mesh") {
         return None;
     }
-    let b = brush.get("_mesh_bounds").filter(|v| v.truthy())?.as_array()?;
+    let b = brush
+        .get("_mesh_bounds")
+        .filter(|v| v.truthy())?
+        .as_array()?;
     if b.len() != 2 {
         return None;
     }
@@ -153,11 +179,19 @@ fn mesh_box(brush: &Map) -> Option<CentreHalf> {
 }
 
 fn pos_or_default(brush: &Map) -> DVec3 {
-    brush.get("pos").filter(|v| v.truthy()).and_then(vec3).unwrap_or(DVec3::ZERO)
+    brush
+        .get("pos")
+        .filter(|v| v.truthy())
+        .and_then(vec3)
+        .unwrap_or(DVec3::ZERO)
 }
 
 fn size_or_default(brush: &Map) -> DVec3 {
-    brush.get("size").filter(|v| v.truthy()).and_then(vec3).unwrap_or(DVec3::splat(64.0))
+    brush
+        .get("size")
+        .filter(|v| v.truthy())
+        .and_then(vec3)
+        .unwrap_or(DVec3::splat(64.0))
 }
 
 fn dict_box(brush: &Map) -> CentreHalf {
@@ -221,8 +255,8 @@ pub fn rotation_matrix(axis: [f64; 3], angle_degrees: f64) -> Option<Rot3> {
     }
     let (ax, ay, az) = (ax / length, ay / length, az / length);
     let theta = angle_degrees.to_radians();
-    let c = theta.cos();
-    let s = theta.sin();
+    let c = det::cos(theta);
+    let s = det::sin(theta);
     let t = 1.0 - c;
     Some([
         [c + ax * ax * t, ax * ay * t - az * s, ax * az * t + ay * s],
@@ -249,14 +283,22 @@ pub fn turned_half(hx: f64, hy: f64, hz: f64, axis: [f64; 3], angle_degrees: f64
 
 /// `turned_half_now`: [`turned_half`] in scalars with the vertical-axis
 /// shortcut, to the bit.
-pub fn turned_half_now(hx: f64, hy: f64, hz: f64, ax: f64, ay: f64, az: f64, angle_degrees: f64) -> [f64; 3] {
+pub fn turned_half_now(
+    hx: f64,
+    hy: f64,
+    hz: f64,
+    ax: f64,
+    ay: f64,
+    az: f64,
+    angle_degrees: f64,
+) -> [f64; 3] {
     if angle_degrees == 0.0 {
         return [hx, hy, hz];
     }
     if ax == 0.0 && az == 0.0 && ay.abs() > MIN_AXIS {
         let theta = angle_degrees.to_radians();
-        let c = theta.cos();
-        let s = theta.sin().abs();
+        let c = det::cos(theta);
+        let s = det::sin(theta).abs();
         let a = c.abs();
         return [a * hx + s * hz, (c + (1.0 - c)).abs() * hy, s * hx + a * hz];
     }
@@ -266,13 +308,19 @@ pub fn turned_half_now(hx: f64, hy: f64, hz: f64, ax: f64, ay: f64, az: f64, ang
     }
     let (ax, ay, az) = (ax / length, ay / length, az / length);
     let theta = angle_degrees.to_radians();
-    let c = theta.cos();
-    let s = theta.sin();
+    let c = det::cos(theta);
+    let s = det::sin(theta);
     let t = 1.0 - c;
     [
-        (c + ax * ax * t).abs() * hx + (ax * ay * t - az * s).abs() * hy + (ax * az * t + ay * s).abs() * hz,
-        (ay * ax * t + az * s).abs() * hx + (c + ay * ay * t).abs() * hy + (ay * az * t - ax * s).abs() * hz,
-        (az * ax * t - ay * s).abs() * hx + (az * ay * t + ax * s).abs() * hy + (c + az * az * t).abs() * hz,
+        (c + ax * ax * t).abs() * hx
+            + (ax * ay * t - az * s).abs() * hy
+            + (ax * az * t + ay * s).abs() * hz,
+        (ay * ax * t + az * s).abs() * hx
+            + (c + ay * ay * t).abs() * hy
+            + (ay * az * t - ax * s).abs() * hz,
+        (az * ax * t - ay * s).abs() * hx
+            + (az * ay * t + ax * s).abs() * hy
+            + (c + az * az * t).abs() * hz,
     ]
 }
 
@@ -291,14 +339,26 @@ pub fn rotation_matrices(rot: &[[f64; 4]]) -> (Vec<usize>, Vec<Rot3>) {
         }
         let (ux, uy, uz) = (r[0] / length, r[1] / length, r[2] / length);
         let angle = r[3].to_radians();
-        let c = angle.cos();
-        let s = angle.sin();
+        let c = det::cos(angle);
+        let s = det::sin(angle);
         let oc = 1.0 - c;
         rows.push(i);
         mats.push([
-            [c + ux * ux * oc, ux * uy * oc - uz * s, ux * uz * oc + uy * s],
-            [uy * ux * oc + uz * s, c + uy * uy * oc, uy * uz * oc - ux * s],
-            [uz * ux * oc - uy * s, uz * uy * oc + ux * s, c + uz * uz * oc],
+            [
+                c + ux * ux * oc,
+                ux * uy * oc - uz * s,
+                ux * uz * oc + uy * s,
+            ],
+            [
+                uy * ux * oc + uz * s,
+                c + uy * uy * oc,
+                uy * uz * oc - ux * s,
+            ],
+            [
+                uz * ux * oc - uy * s,
+                uz * uy * oc + ux * s,
+                c + uz * uz * oc,
+            ],
         ]);
     }
     (rows, mats)
@@ -306,7 +366,10 @@ pub fn rotation_matrices(rot: &[[f64; 4]]) -> (Vec<usize>, Vec<Rot3>) {
 
 /// `turned_bounds(bounds, rot)`: centre|half rows with every turned row's
 /// half replaced by its turned AABB's. Unturned input comes back as is.
-pub fn turned_bounds<'a>(bounds: &'a [CentreHalf], rot: &[[f64; 4]]) -> std::borrow::Cow<'a, [CentreHalf]> {
+pub fn turned_bounds<'a>(
+    bounds: &'a [CentreHalf],
+    rot: &[[f64; 4]],
+) -> std::borrow::Cow<'a, [CentreHalf]> {
     if !rot.iter().any(|r| r[3] != 0.0) {
         return std::borrow::Cow::Borrowed(bounds);
     }
@@ -350,7 +413,11 @@ pub fn world_box_at(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>)
         (hx, hy, hz) = (b[3], b[4], b[5]);
     }
     let r = runtime.unwrap();
-    let [hx, hy, hz] = if r.angle != 0.0 { turned_half(hx, hy, hz, r.axis, r.angle) } else { [hx, hy, hz] };
+    let [hx, hy, hz] = if r.angle != 0.0 {
+        turned_half(hx, hy, hz, r.axis, r.angle)
+    } else {
+        [hx, hy, hz]
+    };
     [r.centre[0], r.centre[1], r.centre[2], hx, hy, hz]
 }
 
@@ -367,17 +434,29 @@ pub fn world_box(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) ->
 /// `carried_box(box, runtime)`.
 pub fn carried_box(b: CentreHalf, runtime: Option<&Runtime>) -> CentreHalf {
     let Some(r) = runtime else { return b };
-    let [hx, hy, hz] = if r.angle != 0.0 { turned_half(b[3], b[4], b[5], r.axis, r.angle) } else { [b[3], b[4], b[5]] };
+    let [hx, hy, hz] = if r.angle != 0.0 {
+        turned_half(b[3], b[4], b[5], r.axis, r.angle)
+    } else {
+        [b[3], b[4], b[5]]
+    };
     [r.centre[0], r.centre[1], r.centre[2], hx, hy, hz]
 }
 
 fn to_bounds(b: CentreHalf) -> Bounds {
-    [b[0] - b[3], b[1] - b[4], b[2] - b[5], b[0] + b[3], b[1] + b[4], b[2] + b[5]]
+    [
+        b[0] - b[3],
+        b[1] - b[4],
+        b[2] - b[5],
+        b[0] + b[3],
+        b[1] + b[4],
+        b[2] + b[5],
+    ]
 }
 
 /// `world_bounds(brush)`: the derived world AABB, spin included.
 pub fn world_bounds(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) -> Bounds {
-    if !is_dynamic(brush) && !brush.contains_key("geometry") && !brush.contains_key("_mesh_bounds") {
+    if !is_dynamic(brush) && !brush.contains_key("geometry") && !brush.contains_key("_mesh_bounds")
+    {
         // Python's inline box rule: pos -/+ size/2 with pos taken as is.
         let p = pos_or_default(brush);
         let s = size_or_default(brush);
@@ -410,13 +489,21 @@ pub fn ray_to_shape_parts(
     runtime: Option<&Runtime>,
     ray_o: DVec3,
     ray_d: DVec3,
-) -> (DVec3, DVec3, Option<std::sync::Arc<ConvexGeometry>>, CentreHalf) {
+) -> (
+    DVec3,
+    DVec3,
+    Option<std::sync::Arc<ConvexGeometry>>,
+    CentreHalf,
+) {
     let convex = shape_convex(brush, solver);
     let (b, a) = match &convex {
         Some(c) => {
             let sb = c.shape_box();
             let p = pos_or_default(brush);
-            ([p.x + sb[0], p.y + sb[1], p.z + sb[2], sb[3], sb[4], sb[5]], [sb[0], sb[1], sb[2]])
+            (
+                [p.x + sb[0], p.y + sb[1], p.z + sb[2], sb[3], sb[4], sb[5]],
+                [sb[0], sb[1], sb[2]],
+            )
         }
         None => {
             let b = mesh_box(brush).unwrap_or_else(|| dict_box(brush));
@@ -442,11 +529,22 @@ pub fn ray_to_shape_parts(
             r[0][2] * dx + r[1][2] * dy + r[2][2] * dz,
         );
     }
-    (DVec3::new(a[0] + ox, a[1] + oy, a[2] + oz), DVec3::new(dx, dy, dz), convex, b)
+    (
+        DVec3::new(a[0] + ox, a[1] + oy, a[2] + oz),
+        DVec3::new(dx, dy, dz),
+        convex,
+        b,
+    )
 }
 
 /// `ray_to_shape(brush, ray_o, ray_d)`.
-pub fn ray_to_shape(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>, ray_o: DVec3, ray_d: DVec3) -> (DVec3, DVec3) {
+pub fn ray_to_shape(
+    brush: &Map,
+    solver: &dyn Solver,
+    runtime: Option<&Runtime>,
+    ray_o: DVec3,
+    ray_d: DVec3,
+) -> (DVec3, DVec3) {
     let (o, d, _, _) = ray_to_shape_parts(brush, solver, runtime, ray_o, ray_d);
     (o, d)
 }
@@ -508,8 +606,21 @@ pub struct Frame {
 
 impl Frame {
     pub fn new(authored: [f64; 3], centre: [f64; 3], rotation: Option<Rot3>) -> Self {
-        let r = rotation.map(|m| [m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]]);
-        Frame { a: authored, p: centre, r, o: [authored[0] - centre[0], authored[1] - centre[1], authored[2] - centre[2]] }
+        let r = rotation.map(|m| {
+            [
+                m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2],
+            ]
+        });
+        Frame {
+            a: authored,
+            p: centre,
+            r,
+            o: [
+                authored[0] - centre[0],
+                authored[1] - centre[1],
+                authored[2] - centre[2],
+            ],
+        }
     }
     pub fn to_shape(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         let (mut dx, mut dy, mut dz) = (x - self.p[0], y - self.p[1], z - self.p[2]);
@@ -525,13 +636,21 @@ impl Frame {
     pub fn dir_to_shape(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         match &self.r {
             None => [x, y, z],
-            Some(r) => [r[0] * x + r[3] * y + r[6] * z, r[1] * x + r[4] * y + r[7] * z, r[2] * x + r[5] * y + r[8] * z],
+            Some(r) => [
+                r[0] * x + r[3] * y + r[6] * z,
+                r[1] * x + r[4] * y + r[7] * z,
+                r[2] * x + r[5] * y + r[8] * z,
+            ],
         }
     }
     pub fn to_world_dir(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         match &self.r {
             None => [x, y, z],
-            Some(r) => [r[0] * x + r[1] * y + r[2] * z, r[3] * x + r[4] * y + r[5] * z, r[6] * x + r[7] * y + r[8] * z],
+            Some(r) => [
+                r[0] * x + r[1] * y + r[2] * z,
+                r[3] * x + r[4] * y + r[5] * z,
+                r[6] * x + r[7] * y + r[8] * z,
+            ],
         }
     }
 }
@@ -540,9 +659,16 @@ impl Frame {
 #[derive(Clone, Debug)]
 pub enum BrushCollision {
     /// A convex brush: its shape's collision data (local frame) and frame.
-    Convex { shape: std::sync::Arc<ConvexGeometry>, frame: Frame },
+    Convex {
+        shape: std::sync::Arc<ConvexGeometry>,
+        frame: Frame,
+    },
     /// A spinning box: its six planes and bounds in its authored frame.
-    TurnedBox { planes: Vec<[f64; 4]>, bounds: (DVec3, DVec3), frame: Frame },
+    TurnedBox {
+        planes: Vec<[f64; 4]>,
+        bounds: (DVec3, DVec3),
+        frame: Frame,
+    },
 }
 
 impl BrushCollision {
@@ -563,7 +689,11 @@ impl BrushCollision {
 /// `collision_shape_at(brush, runtime)` for a convex brush or a spinning
 /// box; `None` for the AABB fast path. (Mesh proxies and physics balls are
 /// entity runtime objects in Python and are not modelled here.)
-pub fn collision_shape_at(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) -> Option<BrushCollision> {
+pub fn collision_shape_at(
+    brush: &Map,
+    solver: &dyn Solver,
+    runtime: Option<&Runtime>,
+) -> Option<BrushCollision> {
     let runtime = if is_dynamic(brush) { runtime } else { None };
     if let Some(convex) = shape_convex(brush, solver) {
         let sb = convex.shape_box();
@@ -573,11 +703,24 @@ pub fn collision_shape_at(brush: &Map, solver: &dyn Solver, runtime: Option<&Run
                 let b = authored_box(brush, solver);
                 Frame::new(origin, [b[0], b[1], b[2]], None)
             }
-            Some(r) => Frame::new(origin, r.centre, if r.angle != 0.0 { rotation_matrix(r.axis, r.angle) } else { None }),
+            Some(r) => Frame::new(
+                origin,
+                r.centre,
+                if r.angle != 0.0 {
+                    rotation_matrix(r.axis, r.angle)
+                } else {
+                    None
+                },
+            ),
         };
-        return Some(BrushCollision::Convex { shape: convex, frame });
+        return Some(BrushCollision::Convex {
+            shape: convex,
+            frame,
+        });
     }
-    if brush.get("_collision_mode").and_then(Value::as_str) == Some("mesh") && !brush.contains_key("geometry") {
+    if brush.get("_collision_mode").and_then(Value::as_str) == Some("mesh")
+        && !brush.contains_key("geometry")
+    {
         return None;
     }
     let r = runtime?;
@@ -594,8 +737,15 @@ pub fn collision_shape_at(brush: &Map, solver: &dyn Solver, runtime: Option<&Run
         [0.0, 0.0, 1.0, cz + hz],
         [0.0, 0.0, -1.0, -(cz - hz)],
     ];
-    let bounds = (DVec3::new(cx - hx, cy - hy, cz - hz), DVec3::new(cx + hx, cy + hy, cz + hz));
-    Some(BrushCollision::TurnedBox { planes, bounds, frame: Frame::new([cx, cy, cz], r.centre, Some(rotation)) })
+    let bounds = (
+        DVec3::new(cx - hx, cy - hy, cz - hz),
+        DVec3::new(cx + hx, cy + hy, cz + hz),
+    );
+    Some(BrushCollision::TurnedBox {
+        planes,
+        bounds,
+        frame: Frame::new([cx, cy, cz], r.centre, Some(rotation)),
+    })
 }
 
 /// `Placement`: authored centre, centre now, spin, half and world bounds.
@@ -629,14 +779,22 @@ pub fn placement(brush: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) ->
 /// `drop_play_state(brush)`: remove play-time keys (a box saved mid-motion
 /// goes back to `original_pos`). Returns the keys that were present.
 pub fn drop_play_state(brush: &mut Map) -> Vec<&'static str> {
-    let found: Vec<&'static str> = PLAY_STATE_KEYS.iter().copied().filter(|k| brush.contains_key(k)).collect();
+    let found: Vec<&'static str> = PLAY_STATE_KEYS
+        .iter()
+        .copied()
+        .filter(|k| brush.contains_key(k))
+        .collect();
     if found.is_empty() {
         return found;
     }
     if let Some(rest) = brush.get("original_pos").filter(|v| !v.is_null()) {
         if !brush.contains_key("geometry") {
             if let Some(a) = rest.as_array().filter(|a| a.len() >= 3) {
-                if let (Some(x), Some(y), Some(z)) = (crate::py::py_float(&a[0]), crate::py::py_float(&a[1]), crate::py::py_float(&a[2])) {
+                if let (Some(x), Some(y), Some(z)) = (
+                    crate::py::py_float(&a[0]),
+                    crate::py::py_float(&a[1]),
+                    crate::py::py_float(&a[2]),
+                ) {
                     brush.insert("pos", vval(DVec3::new(x, y, z)));
                 }
             }
@@ -654,7 +812,10 @@ pub fn normalise_loaded(brush: &mut Map) -> f64 {
     if let Some(c) = local_convex(brush, &brush::Solve) {
         if c.is_valid() {
             let sb = c.shape_box();
-            brush.insert("size", vval(DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0)));
+            brush.insert(
+                "size",
+                vval(DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0)),
+            );
         }
     }
     0.0
@@ -670,10 +831,22 @@ pub fn localise_legacy(brush: &mut Map) -> f64 {
     let planes = brush::planes_of(brush);
     let world = ConvexGeometry::from_planes(&planes);
     let old = pos_or_default(brush);
-    let origin = if world.is_valid() { world.center() } else { old };
+    let origin = if world.is_valid() {
+        world.center()
+    } else {
+        old
+    };
     let local = translate_planes(&planes, -origin);
     if let Some(Value::Object(g)) = brush.get_mut("geometry") {
-        g.insert("planes", Value::Array(local.iter().map(|p| Value::Object(plane_to_json(p))).collect()));
+        g.insert(
+            "planes",
+            Value::Array(
+                local
+                    .iter()
+                    .map(|p| Value::Object(plane_to_json(p)))
+                    .collect(),
+            ),
+        );
     }
     let dx = old.x - origin.x;
     let dy = old.y - origin.y;
@@ -702,7 +875,15 @@ pub fn world_layout(record: &Map) -> Map {
     let pos = pos_or_default(&out);
     let world = translate_planes(&brush::planes_of(&out), pos);
     if let Some(Value::Object(g)) = out.get_mut("geometry") {
-        g.insert("planes", Value::Array(world.iter().map(|p| Value::Object(plane_to_json(p))).collect()));
+        g.insert(
+            "planes",
+            Value::Array(
+                world
+                    .iter()
+                    .map(|p| Value::Object(plane_to_json(p)))
+                    .collect(),
+            ),
+        );
     }
     let convex = ConvexGeometry::from_planes(&world);
     if convex.is_valid() {
@@ -723,7 +904,14 @@ pub fn export_world_level(level: &Map) -> Map {
     }
     out.insert("version", Value::Int(MAP_VERSION - 1));
     let brushes = match level.get("brushes") {
-        Some(Value::Array(a)) => a.iter().map(|b| b.as_object().map(|m| Value::Object(world_layout(m))).unwrap_or_else(|| b.clone())).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|b| {
+                b.as_object()
+                    .map(|m| Value::Object(world_layout(m)))
+                    .unwrap_or_else(|| b.clone())
+            })
+            .collect(),
         _ => Vec::new(),
     };
     out.insert("brushes", Value::Array(brushes));

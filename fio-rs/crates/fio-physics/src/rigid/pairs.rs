@@ -22,11 +22,12 @@
 //! All scratch lives in [`PairScratch`], reused call to call.
 
 use super::bodies::{
-    add, cross, dot_c, dot_p, matmul_row, norm_rows, np_sign, py_mod, radius, scale, sub,
-    to_local, to_world, Contacts, MeshBodies,
+    add, cross, dot_c, dot_p, matmul_row, norm_rows, np_sign, py_mod, radius, scale, sub, to_local,
+    to_world, Contacts, MeshBodies,
 };
 use super::roll::across;
 use super::{Mat3, BOX, CYLINDER, SPHERE};
+use fio_math::det;
 
 /// `EDGE`: a point this close to a face, inside or out, is on it.
 pub const EDGE: f64 = 0.05;
@@ -214,7 +215,11 @@ pub fn body_pairs(
             .filter(|(_, &w)| !w)
             .map(|(&w, _)| w)
             .fold(f64::NEG_INFINITY, f64::max);
-        let reach = if reach == f64::NEG_INFINITY { 0.0 } else { reach };
+        let reach = if reach == f64::NEG_INFINITY {
+            0.0
+        } else {
+            reach
+        };
         s.big.clear();
         s.big.extend((0..n as u32).filter(|&p| s.wide[p as usize]));
         let nn = n as u64;
@@ -263,7 +268,13 @@ pub fn body_pairs(
 /// `_reach` (and `_extent`) of one shape along unit `axis`; `dot` is the
 /// sum `np.einsum('pki,pi->pk')` (or the loop) makes of the box's terms.
 #[inline]
-fn reach_with(kind: u8, half: [f64; 3], rot: &Mat3, axis: [f64; 3], dot: fn([f64; 3], [f64; 3]) -> f64) -> f64 {
+fn reach_with(
+    kind: u8,
+    half: [f64; 3],
+    rot: &Mat3,
+    axis: [f64; 3],
+    dot: fn([f64; 3], [f64; 3]) -> f64,
+) -> f64 {
     let l = to_local(rot, axis);
     let local = [l[0].abs(), l[1].abs(), l[2].abs()];
     match kind {
@@ -342,7 +353,11 @@ pub fn pair_axis_one<const SMALL: bool>(
             }
         }
     }
-    let sign = if dot(best_n, between) > 0.0 { 1.0 } else { -1.0 };
+    let sign = if dot(best_n, between) > 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     (scale(best_n, sign), best)
 }
 
@@ -365,9 +380,27 @@ pub fn overlap_box(
     let small = rows.len() < OVERLAP_VECTOR_FROM;
     for &r in rows {
         out.push(if small {
-            pair_axis_one::<true>(BOX, box_half, centre, &id, kind[r], half[r], position[r], &rotation[r])
+            pair_axis_one::<true>(
+                BOX,
+                box_half,
+                centre,
+                &id,
+                kind[r],
+                half[r],
+                position[r],
+                &rotation[r],
+            )
         } else {
-            pair_axis_one::<false>(BOX, box_half, centre, &id, kind[r], half[r], position[r], &rotation[r])
+            pair_axis_one::<false>(
+                BOX,
+                box_half,
+                centre,
+                &id,
+                kind[r],
+                half[r],
+                position[r],
+                &rotation[r],
+            )
         });
     }
 }
@@ -378,7 +411,7 @@ pub fn overlap_box(
 pub fn within(kind: u8, half: [f64; 3], l: [f64; 3]) -> bool {
     match kind {
         BOX => (0..3).all(|i| l[i].abs() <= half[i] + EDGE),
-        CYLINDER => l[0].hypot(l[2]) <= half[0] + EDGE && l[1].abs() <= half[1] + EDGE,
+        CYLINDER => det::hypot(l[0], l[2]) <= half[0] + EDGE && l[1].abs() <= half[1] + EDGE,
         _ => norm_rows(l) <= radius(half) + EDGE,
     }
 }
@@ -392,7 +425,7 @@ pub fn support(kind: u8, half: [f64; 3], position: [f64; 3], rot: &Mat3, n: [f64
     let far = match kind {
         BOX => [pick(0) * half[0], pick(1) * half[1], pick(2) * half[2]],
         CYLINDER => {
-            let across = local[0].hypot(local[2]);
+            let across = det::hypot(local[0], local[2]);
             let ring = if across > 1e-6 {
                 let a = across.max(1e-9);
                 [local[0] / a, 0.0, local[2] / a]
@@ -410,7 +443,16 @@ pub fn support(kind: u8, half: [f64; 3], position: [f64; 3], rot: &Mat3, n: [f64
 /// `_pair_contacts`): in its shape, and behind its surface along the pair's
 /// normal. `(meets, depth)`.
 #[inline]
-fn meets(kind: u8, half: [f64; 3], x: [f64; 3], rot: &Mat3, sign: f64, n: [f64; 3], reach: f64, q: [f64; 3]) -> (bool, f64) {
+fn meets(
+    kind: u8,
+    half: [f64; 3],
+    x: [f64; 3],
+    rot: &Mat3,
+    sign: f64,
+    n: [f64; 3],
+    reach: f64,
+    q: [f64; 3],
+) -> (bool, f64) {
     let rel = to_local(rot, sub(q, x));
     let dep = sign * dot_c(sub(x, q), n) + reach;
     (within(kind, half, rel) && dep > 0.0, dep)
@@ -453,7 +495,9 @@ pub fn mesh_meet(
     let step = 2.0;
     for k in 0..n {
         let r = owner[k] as usize;
-        let m = meshes.model[r].as_deref().expect("a standing Mesh body has a model");
+        let m = meshes.model[r]
+            .as_deref()
+            .expect("a standing Mesh body has a model");
         let rows = out.count[r] as usize;
         // (points - position) @ rotation; centre + local @ placed.T.
         let local = matmul_row(sub(points[k], position[r]), &rotation[r], false, rows);
@@ -472,7 +516,9 @@ pub fn mesh_meet(
             continue;
         }
         let r = owner[k] as usize;
-        let m = meshes.model[r].as_deref().expect("a standing Mesh body has a model");
+        let m = meshes.model[r]
+            .as_deref()
+            .expect("a standing Mesh body has a model");
         let rows = out.hits[r] as usize;
         let ([x, y, z], top) = (out.p0[k], out.top[k]);
         let (_, top_x) = m.mesh.column(x + step, z, [0.0; 3]);
@@ -500,7 +546,9 @@ pub fn pair_contacts(
     s: &mut PairScratch,
     out: &mut Contacts,
 ) -> usize {
-    pair_contacts_meshed(kind, half, position, rotation, owner, world, a, b, None, s, out)
+    pair_contacts_meshed(
+        kind, half, position, rotation, owner, world, a, b, None, s, out,
+    )
 }
 
 /// `_pair_contacts(kind, half, position, rotation, owner, world, a, b,
@@ -537,7 +585,13 @@ pub fn pair_contacts_meshed(
     for (&i, &j) in a.iter().zip(b) {
         let (i_, j_) = (i as usize, j as usize);
         let (n, d) = pair_axis_one::<false>(
-            kind[i_], half[i_], position[i_], &rotation[i_], kind[j_], half[j_], position[j_],
+            kind[i_],
+            half[i_],
+            position[i_],
+            &rotation[i_],
+            kind[j_],
+            half[j_],
+            position[j_],
             &rotation[j_],
         );
         if d > 0.0 {
@@ -598,7 +652,16 @@ pub fn pair_contacts_meshed(
             sd.reach.push(reach);
             for idx in s.count[m]..s.count[m + 1] {
                 let p = world[s.sorted[idx as usize] as usize];
-                let (keep, depth) = meets(kind[o], half[o], position[o], &rotation[o], sign, n, reach, p);
+                let (keep, depth) = meets(
+                    kind[o],
+                    half[o],
+                    position[o],
+                    &rotation[o],
+                    sign,
+                    n,
+                    reach,
+                    p,
+                );
                 sd.p.push(p);
                 sd.which.push(k as u32);
                 sd.depth.push(depth);
@@ -620,7 +683,14 @@ pub fn pair_contacts_meshed(
                 }
             }
             if !s.model_at.is_empty() {
-                mesh_meet(mb, position, rotation, &s.model_owner, &s.model_point, &mut s.meet);
+                mesh_meet(
+                    mb,
+                    position,
+                    rotation,
+                    &s.model_owner,
+                    &s.model_point,
+                    &mut s.meet,
+                );
                 for (i, &q) in s.model_at.iter().enumerate() {
                     let q = q as usize;
                     if !s.meet.inside[i] {
@@ -634,12 +704,22 @@ pub fn pair_contacts_meshed(
         }
         for k in 0..pairs {
             sd.met_at.push(sd.met.len() as u32);
-            let end = if k + 1 < pairs { sd.at[k + 1] as usize } else { sd.p.len() };
+            let end = if k + 1 < pairs {
+                sd.at[k + 1] as usize
+            } else {
+                sd.p.len()
+            };
             for q in sd.at[k] as usize..end {
                 if sd.keep[q] {
                     sd.met.push(sd.p[q]);
                     s.deepest[k] = s.deepest[k].max(sd.depth[q]);
-                    out.push(s.pa[k] as usize, s.pb[k] as i64, sd.p[q], sd.nrm[q], sd.depth[q]);
+                    out.push(
+                        s.pa[k] as usize,
+                        s.pb[k] as i64,
+                        sd.p[q],
+                        sd.nrm[q],
+                        sd.depth[q],
+                    );
                 }
             }
         }
@@ -660,7 +740,11 @@ pub fn pair_contacts_meshed(
                     }
                     let base = sd.at[k] as usize;
                     for e in 0..edges {
-                        let (i, j) = if kind_sel == BOX { BOX_EDGES[e] } else { cylinder_edge(e) };
+                        let (i, j) = if kind_sel == BOX {
+                            BOX_EDGES[e]
+                        } else {
+                            cylinder_edge(e)
+                        };
                         let (ea, eb) = (base + i, base + j);
                         let (ia, ib) = if pass == 0 { (ea, eb) } else { (eb, ea) };
                         if !(sd.keep[ia] && !sd.keep[ib]) {
@@ -731,7 +815,11 @@ pub fn pair_contacts_meshed(
             let n = s.pn[k];
             let sa = support(kind[i], half[i], position[i], &rotation[i], scale(n, -1.0));
             let sb = support(kind[j], half[j], position[j], &rotation[j], n);
-            let point = [0.5 * (sa[0] + sb[0]), 0.5 * (sa[1] + sb[1]), 0.5 * (sa[2] + sb[2])];
+            let point = [
+                0.5 * (sa[0] + sb[0]),
+                0.5 * (sa[1] + sb[1]),
+                0.5 * (sa[2] + sb[2]),
+            ];
             out.push(i, j as i64, point, n, ov);
         }
     }
@@ -797,11 +885,15 @@ pub fn balls_met(
                     let at = x[if ny > 0.0 { b } else { a }];
                     let (t1, t2) = across(u);
                     let angle = py_mod(
-                        (dot_c(at, t1) * 12.9898 + dot_c(at, t2) * 78.233).sin() * 43758.5453,
+                        det::sin(dot_c(at, t1) * 12.9898 + dot_c(at, t2) * 78.233) * 43758.5453,
                         1.0,
                     ) * 2.0
                         * std::f64::consts::PI;
-                    let (cs, sn, k_up) = (angle.cos() * BALL_LEAN, angle.sin() * BALL_LEAN, np_sign(ny) * lean_up);
+                    let (cs, sn, k_up) = (
+                        det::cos(angle) * BALL_LEAN,
+                        det::sin(angle) * BALL_LEAN,
+                        np_sign(ny) * lean_up,
+                    );
                     c.normal[k] = [
                         cs * t1[0] + sn * t2[0] + k_up * u[0],
                         cs * t1[1] + sn * t2[1] + k_up * u[1],
@@ -810,15 +902,16 @@ pub fn balls_met(
                 }
             }
             None => {
-                if n[0].hypot(n[2]) < BALL_LEAN {
+                if det::hypot(n[0], n[2]) < BALL_LEAN {
                     let at = x[if n[1] > 0.0 { b } else { a }];
-                    let angle = py_mod((at[0] * 12.9898 + at[2] * 78.233).sin() * 43758.5453, 1.0)
-                        * 2.0
-                        * std::f64::consts::PI;
+                    let angle =
+                        py_mod(det::sin(at[0] * 12.9898 + at[2] * 78.233) * 43758.5453, 1.0)
+                            * 2.0
+                            * std::f64::consts::PI;
                     c.normal[k] = [
-                        angle.cos() * BALL_LEAN,
+                        det::cos(angle) * BALL_LEAN,
                         np_sign(n[1]) * lean_up,
-                        angle.sin() * BALL_LEAN,
+                        det::sin(angle) * BALL_LEAN,
                     ];
                 }
             }
@@ -834,32 +927,69 @@ mod tests {
     #[test]
     fn pairs_of_overlapping_boxes() {
         let lo = [[0.0; 3], [5.0, 0.0, 0.0], [20.0, 0.0, 0.0], [9.0, 0.0, 0.0]];
-        let hi = [[10.0; 3], [15.0, 10.0, 10.0], [30.0, 10.0, 10.0], [21.0, 10.0, 10.0]];
+        let hi = [
+            [10.0; 3],
+            [15.0, 10.0, 10.0],
+            [30.0, 10.0, 10.0],
+            [21.0, 10.0, 10.0],
+        ];
         let mut s = PairScratch::default();
         let (mut a, mut b) = (Vec::new(), Vec::new());
         body_pairs(&lo, &hi, &[true; 4], &[true; 4], &mut s, &mut a, &mut b);
         // Sorted by lo.x: 0, 1, 3, 2.
         assert_eq!((a.clone(), b.clone()), (vec![0, 0, 1, 2], vec![1, 3, 3, 3]));
         // Only body 2 a candidate: the sweep from it alone.
-        body_pairs(&lo, &hi, &[false, false, true, false], &[true; 4], &mut s, &mut a, &mut b);
+        body_pairs(
+            &lo,
+            &hi,
+            &[false, false, true, false],
+            &[true; 4],
+            &mut s,
+            &mut a,
+            &mut b,
+        );
         assert_eq!((a, b), (vec![2], vec![3]));
     }
 
     #[test]
     fn stacked_boxes_meet_along_y() {
         let id = qmat(UNTURNED);
-        let (n, d) = pair_axis_one::<false>(BOX, [10.0; 3], [0.0, 19.0, 0.0], &id, BOX, [10.0; 3], [0.0; 3], &id);
+        let (n, d) = pair_axis_one::<false>(
+            BOX,
+            [10.0; 3],
+            [0.0, 19.0, 0.0],
+            &id,
+            BOX,
+            [10.0; 3],
+            [0.0; 3],
+            &id,
+        );
         assert_eq!(n, [0.0, 1.0, 0.0]);
         assert_eq!(d, 1.0);
-        let (n2, d2) = pair_axis_one::<true>(BOX, [10.0; 3], [0.0, 19.0, 0.0], &id, BOX, [10.0; 3], [0.0; 3], &id);
+        let (n2, d2) = pair_axis_one::<true>(
+            BOX,
+            [10.0; 3],
+            [0.0, 19.0, 0.0],
+            &id,
+            BOX,
+            [10.0; 3],
+            [0.0; 3],
+            &id,
+        );
         assert_eq!((n2, d2), (n, d));
     }
 
     #[test]
     fn support_of_a_box_is_its_face_middle() {
         let id = qmat(UNTURNED);
-        assert_eq!(support(BOX, [1.0, 2.0, 3.0], [0.0; 3], &id, [0.0, 1.0, 0.0]), [0.0, 2.0, 0.0]);
-        assert_eq!(support(SPHERE, [2.0; 3], [1.0, 0.0, 0.0], &id, [1.0, 0.0, 0.0]), [3.0, 0.0, 0.0]);
+        assert_eq!(
+            support(BOX, [1.0, 2.0, 3.0], [0.0; 3], &id, [0.0, 1.0, 0.0]),
+            [0.0, 2.0, 0.0]
+        );
+        assert_eq!(
+            support(SPHERE, [2.0; 3], [1.0, 0.0, 0.0], &id, [1.0, 0.0, 0.0]),
+            [3.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -882,7 +1012,18 @@ mod tests {
         }
         let mut s = PairScratch::default();
         let mut c = Contacts::default();
-        pair_contacts(&kind, &half, &position, &rotation, &owner, &world, &[0], &[1], &mut s, &mut c);
+        pair_contacts(
+            &kind,
+            &half,
+            &position,
+            &rotation,
+            &owner,
+            &world,
+            &[0],
+            &[1],
+            &mut s,
+            &mut c,
+        );
         // The upper box's four lower corners, then the lower's four upper.
         assert_eq!(c.len(), 8);
         assert!(c.normal.iter().all(|n| *n == [0.0, 1.0, 0.0]));

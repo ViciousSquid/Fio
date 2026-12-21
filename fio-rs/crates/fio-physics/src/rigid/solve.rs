@@ -37,6 +37,7 @@
 
 use super::bodies::{cross, dot_c, dot_p, dot_s, radius, sub, Bodies, Contacts};
 use super::{turn, Mat3, Quat, SPHERE};
+use fio_math::det;
 
 /// `ITERATIONS`.
 pub const ITERATIONS: usize = 20;
@@ -119,13 +120,13 @@ pub const NUMPY_POW_075: [(u32, u64); 54] = [
     (957, 0x406581f89d71e0f5),
     (991, 0x4066140a37013cc3),
     (995, 0x406625243269c7f0),
-    (1012, 0x40666da1d28cfb2c)
+    (1012, 0x40666da1d28cfb2c),
 ];
 
 /// libm `pow(x, y)`, never folded into `sqrt` or anything else.
 #[inline]
 fn pow(x: f64, y: f64) -> f64 {
-    x.powf(std::hint::black_box(y))
+    det::powf(x, std::hint::black_box(y))
 }
 
 /// `1 / max(most, 1) ** SHARE_POWER`: the loop's (libm) or NumPy's.
@@ -167,14 +168,29 @@ impl Along<'_> {
 #[inline]
 pub fn stacked(has_b: bool, ny: f64, nb: f64, ball_a: bool, ball_b: bool) -> (f64, f64) {
     (
-        if has_b && nb < -0.5 && !ball_a { STACK_SCALE } else { 1.0 },
-        if has_b && ny > 0.5 && !ball_b { STACK_SCALE } else { 1.0 },
+        if has_b && nb < -0.5 && !ball_a {
+            STACK_SCALE
+        } else {
+            1.0
+        },
+        if has_b && ny > 0.5 && !ball_b {
+            STACK_SCALE
+        } else {
+            1.0
+        },
     )
 }
 
 /// `_closing`: each contact's normal speed of its point on `body` against
 /// `other` (negative: closing), NumPy's sums, into `out`.
-pub fn closing(b: &Bodies, body: &[u32], other: &[i32], point: &[[f64; 3]], normal: &[[f64; 3]], out: &mut Vec<f64>) {
+pub fn closing(
+    b: &Bodies,
+    body: &[u32],
+    other: &[i32],
+    point: &[[f64; 3]],
+    normal: &[[f64; 3]],
+    out: &mut Vec<f64>,
+) {
     out.clear();
     for k in 0..body.len() {
         let a = body[k] as usize;
@@ -206,7 +222,11 @@ fn inv_inertia_apply<const VECTOR: bool>(m: &Mat3, inv: [f64; 3], v: [f64; 3]) -
         first(col(1), v) * inv[1],
         first(col(2), v) * inv[2],
     ];
-    [second(m[0], local), second(m[1], local), second(m[2], local)]
+    [
+        second(m[0], local),
+        second(m[1], local),
+        second(m[2], local),
+    ]
 }
 
 /// One contact's constants for the passes.
@@ -305,7 +325,13 @@ impl SolveScratch {
 /// contact impulses to the bodies' velocity and spin; each contact's
 /// closing speed before them goes to `c.speed`. `rotation`: `qmat` of every
 /// body's orientation.
-pub fn solve(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Along, s: &mut SolveScratch) {
+pub fn solve(
+    b: &mut Bodies,
+    rotation: &[Mat3],
+    c: &mut Contacts,
+    along: Along,
+    s: &mut SolveScratch,
+) {
     if c.len() < SOLVE_VECTOR_FROM {
         solve_with::<false>(b, rotation, c, along, s);
     } else {
@@ -314,7 +340,13 @@ pub fn solve(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Along, 
 }
 
 /// [`solve`] by one path: `VECTOR` NumPy's, else the loop's.
-pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Along, s: &mut SolveScratch) {
+pub fn solve_with<const VECTOR: bool>(
+    b: &mut Bodies,
+    rotation: &[Mat3],
+    c: &mut Contacts,
+    along: Along,
+    s: &mut SolveScratch,
+) {
     let count = c.len();
     c.speed.clear();
     c.speed.resize(count, 0.0);
@@ -366,7 +398,11 @@ pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut
         } else {
             sub(p, b.position[o])
         };
-        let helper = if n[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+        let helper = if n[1].abs() < 0.9 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
         let t1 = cross(n, helper);
         // A unit normal gives a tangent at least 0.43 long; a zero one (a
         // degenerate contact that got this far) gives none, and its
@@ -419,7 +455,11 @@ pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut
         let sh = share::<VECTOR>(s.most(a as u32, ob));
         row.k = [sh / row.k[0], sh / row.k[1], sh / row.k[2]];
         row.mu = mu;
-        row.target = if closing < -BOUNCE_MIN { -e * closing } else { 0.0 };
+        row.target = if closing < -BOUNCE_MIN {
+            -e * closing
+        } else {
+            0.0
+        };
         c.speed[k] = closing;
         s.contacts.push(row);
     }
@@ -477,7 +517,8 @@ pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut
                 dn * r.n[1] + d1 * r.t1[1] + d2 * r.t2[1],
                 dn * r.n[2] + d1 * r.t1[2] + d2 * r.t2[2],
             ];
-            let turn_of = |sp: &[[f64; 3]; 3], i: usize| dn * sp[0][i] + d1 * sp[1][i] + d2 * sp[2][i];
+            let turn_of =
+                |sp: &[[f64; 3]; 3], i: usize| dn * sp[0][i] + d1 * sp[1][i] + d2 * sp[2][i];
             let acc = &mut s.acc[s.slot[a] as usize];
             for i in 0..3 {
                 acc[0][i] += imp[i] * r.ima;
@@ -515,7 +556,13 @@ pub fn solve_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut
 /// move bodies out of what they are still inside past [`SLOP`] (position
 /// only), then turn each a little toward level ([`level`]). `c.depth`
 /// becomes each contact's depth left.
-pub fn separate(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Along, s: &mut SolveScratch) {
+pub fn separate(
+    b: &mut Bodies,
+    rotation: &[Mat3],
+    c: &mut Contacts,
+    along: Along,
+    s: &mut SolveScratch,
+) {
     if c.len() < SEPARATE_VECTOR_FROM {
         separate_with::<false>(b, rotation, c, along, s);
     } else {
@@ -524,7 +571,13 @@ pub fn separate(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Alon
 }
 
 /// [`separate`] by one path: `VECTOR` NumPy's, else the loop's.
-pub fn separate_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &mut Contacts, along: Along, s: &mut SolveScratch) {
+pub fn separate_with<const VECTOR: bool>(
+    b: &mut Bodies,
+    rotation: &[Mat3],
+    c: &mut Contacts,
+    along: Along,
+    s: &mut SolveScratch,
+) {
     let count = c.len();
     if count == 0 {
         return;
@@ -543,7 +596,11 @@ pub fn separate_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &
         let ball_b = has_b && b.kind[o] == SPHERE;
         let (scale_a, scale_b) = stacked(has_b, ny, nb, b.kind[a] == SPHERE, ball_b);
         let ia = (if b.movable(a) { b.inv_mass[a] } else { 0.0 }) * scale_a;
-        let ib = (if has_b && b.movable(o) { b.inv_mass[o] } else { 0.0 }) * scale_b;
+        let ib = (if has_b && b.movable(o) {
+            b.inv_mass[o]
+        } else {
+            0.0
+        }) * scale_b;
         let total = ia + ib;
         let total = if total > 1e-12 { total } else { 1e-12 };
         let sh = share::<VECTOR>(s.most(a as u32, ob));
@@ -590,7 +647,11 @@ pub fn separate_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &
                     continue;
                 }
                 let n = c.normal[k];
-                let m = if VECTOR { SEPARATION * e * s.mv[k] / s.total[k] } else { e * s.mv[k] };
+                let m = if VECTOR {
+                    SEPARATION * e * s.mv[k] / s.total[k]
+                } else {
+                    e * s.mv[k]
+                };
                 let mv = [m * n[0], m * n[1], m * n[2]];
                 let acc = &mut s.acc[s.slot[c.body[k] as usize] as usize][0];
                 for i in 0..3 {
@@ -645,7 +706,8 @@ pub fn separate_with<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], c: &
     for k in 0..count {
         let (ob, n) = (c.other[k], c.normal[k]);
         if ob >= 0 && along.at(k, n).1 < -0.5 && b.movable(ob as usize) {
-            s.held.push((ob as u32, c.point[k], [-n[0], -n[1], -n[2]], c.depth[k]));
+            s.held
+                .push((ob as u32, c.point[k], [-n[0], -n[1], -n[2]], c.depth[k]));
         }
     }
     level_held::<VECTOR>(b, rotation, s);
@@ -709,7 +771,11 @@ fn level_held<const VECTOR: bool>(b: &mut Bodies, rotation: &[Mat3], s: &mut Sol
         let arm = sub(p, b.position[row]);
         let turn_ = inv_inertia_apply::<VECTOR>(&rotation[row], b.inv_moments[row], cross(arm, n));
         let k = dot(cross(turn_, arm), n);
-        let step = (if k > 1e-9 { LEVEL * (d - mean) / k.max(1e-9) } else { 0.0 }) / many as f64;
+        let step = (if k > 1e-9 {
+            LEVEL * (d - mean) / k.max(1e-9)
+        } else {
+            0.0
+        }) / many as f64;
         let a = &mut s.angle[j];
         for i in 0..3 {
             a[i] += turn_[i] * step;
@@ -789,15 +855,26 @@ mod tests {
         c.push(0, -1, [0.0, 0.0, 0.0], [0.0; 3], 10.0);
         let mut zero = one_box([0.0, -30.0, 0.0]);
         solve(&mut zero, &rot, &mut c, Along::World, &mut s);
-        assert_eq!((zero.velocity[0], zero.spin[0]), ([0.0, -30.0, 0.0], [0.0; 3]));
+        assert_eq!(
+            (zero.velocity[0], zero.spin[0]),
+            ([0.0, -30.0, 0.0], [0.0; 3])
+        );
         assert_eq!(c.speed, [0.0]);
         // With the floor's four: the shares count it, as they count any
         // contact, but nothing goes NaN.
         let mut c = floor_contacts();
         c.push(0, -1, [0.0, 0.0, 0.0], [0.0; 3], 10.0);
         solve(&mut b, &rot, &mut c, Along::World, &mut s);
-        assert!(b.velocity[0].iter().chain(b.spin[0].iter()).all(|v| v.is_finite()));
-        assert!(b.velocity[0][1].abs() < 1.0, "{:?} (alone {:?})", b.velocity[0], alone.velocity[0]);
+        assert!(b.velocity[0]
+            .iter()
+            .chain(b.spin[0].iter())
+            .all(|v| v.is_finite()));
+        assert!(
+            b.velocity[0][1].abs() < 1.0,
+            "{:?} (alone {:?})",
+            b.velocity[0],
+            alone.velocity[0]
+        );
     }
 
     /// A box landing slowly on four corners stops; landing fast, bounces.
@@ -825,7 +902,11 @@ mod tests {
         let mut b = one_box([5.0, -10.0, 0.0]);
         let mut c = floor_contacts();
         solve(&mut b, &rot, &mut c, Along::World, &mut s);
-        assert!(b.velocity[0][0].abs() < 0.5 && b.velocity[0][0] >= 0.0, "{:?}", b.velocity[0]);
+        assert!(
+            b.velocity[0][0].abs() < 0.5 && b.velocity[0][0] >= 0.0,
+            "{:?}",
+            b.velocity[0]
+        );
         let y = b.position[0][1];
         separate(&mut b, &rot, &mut c, Along::World, &mut s);
         assert!(b.position[0][1] > y);

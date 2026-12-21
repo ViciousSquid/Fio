@@ -12,6 +12,7 @@
 //! perception log and the F7 debug lines.
 
 use fio_json::{Map, Value};
+use fio_math::det;
 use fio_math::Vec3;
 use fio_world::{Handle, World};
 
@@ -1039,7 +1040,8 @@ impl MonsterAi {
             let flat = fio_physics::num::py_hypot(dx, dz);
             if flat > 1e-6 {
                 let a = radians(get_f64_or(p, "angle", 0.0));
-                if (a.sin() * dx + a.cos() * dz) / flat < radians(INVESTIGATE_LOOK_HALF_ANGLE).cos()
+                if (det::sin(a) * dx + det::cos(a) * dz) / flat
+                    < det::cos(radians(INVESTIGATE_LOOK_HALF_ANGLE))
                 {
                     return false;
                 }

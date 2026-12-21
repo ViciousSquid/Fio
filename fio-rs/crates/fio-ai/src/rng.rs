@@ -31,6 +31,7 @@
 //! effect phases (`random.random()`), terrain (`np.random.seed` +
 //! `shuffle`, `random.uniform`/`choice`) and the lens-water drops.
 
+use fio_math::det;
 /// Mersenne Twister state size.
 pub const N: usize = 624;
 const M: usize = 397;
@@ -70,7 +71,9 @@ impl Mt19937 {
         self.mt[0] = s;
         for i in 1..N {
             let prev = self.mt[i - 1];
-            self.mt[i] = 1_812_433_253u32.wrapping_mul(prev ^ (prev >> 30)).wrapping_add(i as u32);
+            self.mt[i] = 1_812_433_253u32
+                .wrapping_mul(prev ^ (prev >> 30))
+                .wrapping_add(i as u32);
         }
         self.mti = N;
     }
@@ -84,7 +87,9 @@ impl Mt19937 {
         while k > 0 {
             let prev = self.mt[i - 1];
             let kj = key.get(j).copied().unwrap_or(0);
-            self.mt[i] = (self.mt[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_664_525)).wrapping_add(kj).wrapping_add(j as u32);
+            self.mt[i] = (self.mt[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_664_525))
+                .wrapping_add(kj)
+                .wrapping_add(j as u32);
             i += 1;
             j += 1;
             if i >= N {
@@ -99,7 +104,8 @@ impl Mt19937 {
         k = N - 1;
         while k > 0 {
             let prev = self.mt[i - 1];
-            self.mt[i] = (self.mt[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_566_083_941)).wrapping_sub(i as u32);
+            self.mt[i] = (self.mt[i] ^ (prev ^ (prev >> 30)).wrapping_mul(1_566_083_941))
+                .wrapping_sub(i as u32);
             i += 1;
             if i >= N {
                 self.mt[0] = self.mt[N - 1];
@@ -177,7 +183,9 @@ impl PyRandom {
         if key.is_empty() {
             key.push(0);
         }
-        PyRandom { mt: Mt19937::from_key(&key) }
+        PyRandom {
+            mt: Mt19937::from_key(&key),
+        }
     }
 
     pub fn seed(&mut self, seed: i128) {
@@ -263,12 +271,18 @@ pub struct NpRandomState {
 impl NpRandomState {
     /// `RandomState(seed)` / `np.random.seed(seed)`, `0 <= seed < 2**32`.
     pub fn new(seed: u32) -> Self {
-        NpRandomState { mt: Mt19937::new(seed), gauss: None }
+        NpRandomState {
+            mt: Mt19937::new(seed),
+            gauss: None,
+        }
     }
 
     /// Seeding with an array of integers (`init_by_array`).
     pub fn from_array(key: &[u32]) -> Self {
-        NpRandomState { mt: Mt19937::from_key(key), gauss: None }
+        NpRandomState {
+            mt: Mt19937::from_key(key),
+            gauss: None,
+        }
     }
 
     pub fn seed(&mut self, seed: u32) {
@@ -344,14 +358,18 @@ impl NpRandomState {
                 break (x1, x2, r2);
             }
         };
-        let f = (-2.0 * r2.ln() / r2).sqrt();
+        let f = (-2.0 * det::ln(r2) / r2).sqrt();
         self.gauss = Some(f * x1);
         f * x2
     }
 }
 
 /// `engine/gameplay_sounds.py` `PAIN_SOUNDS`.
-pub const PAIN_SOUNDS: [&str; 3] = ["assets/sounds/pain01.mp3", "assets/sounds/pain02.mp3", "assets/sounds/pain03.mp3"];
+pub const PAIN_SOUNDS: [&str; 3] = [
+    "assets/sounds/pain01.mp3",
+    "assets/sounds/pain02.mp3",
+    "assets/sounds/pain03.mp3",
+];
 /// `DEATH_SOUND`, played in place of a pain cry by the blow that kills.
 pub const DEATH_SOUND: &str = "assets/sounds/death.mp3";
 
@@ -372,7 +390,10 @@ mod tests {
     fn mt19937_reference_outputs() {
         let mut m = Mt19937::from_key(&[0x123, 0x234, 0x345, 0x456]);
         let got: Vec<u32> = (0..5).map(|_| m.next_u32()).collect();
-        assert_eq!(got, [1067595299, 955945823, 477289528, 4107218783, 4228976476]);
+        assert_eq!(
+            got,
+            [1067595299, 955945823, 477289528, 4107218783, 4228976476]
+        );
         let mut m = Mt19937::new(5489);
         let got: Vec<u32> = (0..3).map(|_| m.next_u32()).collect();
         assert_eq!(got, [3499211612, 581869302, 3890346734]);

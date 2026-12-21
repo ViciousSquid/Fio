@@ -10,15 +10,16 @@
 //! (`fio_physics::gravity_volumes`): they blend, answer what to fire, and
 //! their state is written back onto the brush through the write log.
 
+use fio_math::det;
 use std::fmt;
 
 use fio_ai::rng::PyRandom;
 use fio_entities::{EntityContext, EntityEnv, RandomIds, Registry};
-use fio_physics::gravity_volumes::InputOutcome;
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::{IoHost, IoManager};
 use fio_logic::EntityRef;
+use fio_physics::gravity_volumes::InputOutcome;
 use fio_world::{Handle, ObjectRef};
 
 use crate::io_host::Host;
@@ -56,7 +57,11 @@ impl SpawnFactory {
     /// names, exactly or ignoring case (and, with `squash`, spaces).
     fn class_named(&self, text: &str, squash: bool) -> Option<String> {
         let types = self.registry.entity_types();
-        let wanted = if squash { text.trim().to_lowercase().replace(' ', "") } else { text.to_lowercase() };
+        let wanted = if squash {
+            text.trim().to_lowercase().replace(' ', "")
+        } else {
+            text.to_lowercase()
+        };
         if !squash {
             if let Some(t) = types.iter().find(|t| t.as_str() == text) {
                 return Some(t.clone());
@@ -102,7 +107,9 @@ impl Host<'_> {
     }
 
     fn name_of(&self, rec: &Map) -> String {
-        rec.get("name").map(py_str).unwrap_or_else(|| "unnamed".into())
+        rec.get("name")
+            .map(py_str)
+            .unwrap_or_else(|| "unnamed".into())
     }
 
     /// `set_group_active(portal, things, active)` through the write log:
@@ -110,7 +117,11 @@ impl Host<'_> {
     fn set_portal_group_active(&mut self, row: usize, active: bool) {
         let group = portals::portal_group(self.world, row);
         let mut rows = vec![row];
-        rows.extend(group.into_iter().filter(|&r| r != row && portals::is_active(&self.world.things.props[r]) != active));
+        rows.extend(
+            group
+                .into_iter()
+                .filter(|&r| r != row && portals::is_active(&self.world.things.props[r]) != active),
+        );
         for r in rows {
             let h = self.world.things.handle(r);
             self.edit_object(ObjectRef::Thing(h), |p| {
@@ -120,9 +131,19 @@ impl Host<'_> {
     }
 
     /// A portal's inputs (`portal_enable` ... `portal_set_height`).
-    pub(crate) fn portal_input(&mut self, io: &mut IoManager, target: EntityRef, input: &str, param: &str) {
-        let Some(h) = self.index.thing_handle(target) else { return };
-        let Some(row) = self.world.things.row(h) else { return };
+    pub(crate) fn portal_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        let Some(h) = self.index.thing_handle(target) else {
+            return;
+        };
+        let Some(row) = self.world.things.row(h) else {
+            return;
+        };
         let o = ObjectRef::Thing(h);
         let name = self.name_of(&self.world.things.props[row]);
         match input {
@@ -138,7 +159,10 @@ impl Host<'_> {
                     "disable" => ("OnDisabled", format!("Portal '{name}' disabled")),
                     _ => (
                         "OnToggled",
-                        format!("Portal '{name}' toggled → {}", if active { "enabled" } else { "disabled" }),
+                        format!(
+                            "Portal '{name}' toggled → {}",
+                            if active { "enabled" } else { "disabled" }
+                        ),
                     ),
                 };
                 IoHost::log(self, "IO", &line);
@@ -149,14 +173,27 @@ impl Host<'_> {
                 if parts.len() < 3 {
                     return;
                 }
-                let rgb: Option<Vec<i64>> = parts[..3].iter().map(|p| p.replace('_', "").parse::<i64>().ok()).collect();
+                let rgb: Option<Vec<i64>> = parts[..3]
+                    .iter()
+                    .map(|p| p.replace('_', "").parse::<i64>().ok())
+                    .collect();
                 match rgb {
                     Some(c) => {
                         let c: Vec<i64> = c.into_iter().map(|v| v.clamp(0, 255)).collect();
                         self.edit_object(o, |p| {
-                            p.insert("color", Value::Array(c.iter().map(|&v| Value::Int(v)).collect()));
+                            p.insert(
+                                "color",
+                                Value::Array(c.iter().map(|&v| Value::Int(v)).collect()),
+                            );
                         });
-                        IoHost::log(self, "IO", &format!("Portal '{name}' color set to ({}, {}, {})", c[0], c[1], c[2]));
+                        IoHost::log(
+                            self,
+                            "IO",
+                            &format!(
+                                "Portal '{name}' color set to ({}, {}, {})",
+                                c[0], c[1], c[2]
+                            ),
+                        );
                     }
                     None => IoHost::log(
                         self,
@@ -186,7 +223,11 @@ impl Host<'_> {
             }
             "setwidth" | "setheight" => {
                 if let Some(v) = finite_param(param) {
-                    let key = if input == "setwidth" { "width" } else { "height" };
+                    let key = if input == "setwidth" {
+                        "width"
+                    } else {
+                        "height"
+                    };
                     self.edit_object(o, |p| {
                         p.insert(key, Value::Float(v.max(16.0)));
                     });
@@ -200,14 +241,24 @@ impl Host<'_> {
     /// the live volume takes it (`GravityVolumes.handle_input`: it blends,
     /// fires and keeps the setting on the brush); a brush with no live
     /// volume keeps the setting alone (`_edit_brush`).
-    pub(crate) fn gravity_input(&mut self, io: &mut IoManager, target: EntityRef, input: &str, param: &str) {
-        let Some(h) = self.index.brush_handle(target) else { return };
+    pub(crate) fn gravity_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        let Some(h) = self.index.brush_handle(target) else {
+            return;
+        };
         let rec = self.world.brushes.record(h);
         match self.state.gravity.handle_input(h, input, param, rec) {
             InputOutcome::EditBrush(Some((k, v))) => self.edit_object(ObjectRef::Brush(h), |p| {
                 p.insert(k, v);
             }),
-            InputOutcome::EditBrush(None) | InputOutcome::Unknown => self.state.unported_inputs += 1,
+            InputOutcome::EditBrush(None) | InputOutcome::Unknown => {
+                self.state.unported_inputs += 1
+            }
             InputOutcome::Ignored => {}
             InputOutcome::Taken { fire } => {
                 // Python fires inside the input, then `write_back()`.
@@ -227,7 +278,12 @@ impl Host<'_> {
 
     /// The primary player went out of `left` and into `entered` this tick
     /// (`player_gravity`'s OnPlayerLeave, then OnPlayerEnter).
-    pub(crate) fn gravity_player_outputs(&mut self, io: &mut IoManager, left: Option<Handle>, entered: Option<Handle>) {
+    pub(crate) fn gravity_player_outputs(
+        &mut self,
+        io: &mut IoManager,
+        left: Option<Handle>,
+        entered: Option<Handle>,
+    ) {
         for (h, output) in [(left, "OnPlayerLeave"), (entered, "OnPlayerEnter")] {
             if let Some(h) = h {
                 let e = self.brush_ref(h);
@@ -237,9 +293,19 @@ impl Host<'_> {
     }
 
     /// A LogicSpawner's host inputs: `spawn` and `setspawntype`.
-    pub(crate) fn spawner_input(&mut self, io: &mut IoManager, target: EntityRef, input: &str, param: &str) {
-        let Some(h) = self.index.thing_handle(target) else { return };
-        let Some(row) = self.world.things.row(h) else { return };
+    pub(crate) fn spawner_input(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        input: &str,
+        param: &str,
+    ) {
+        let Some(h) = self.index.thing_handle(target) else {
+            return;
+        };
+        let Some(row) = self.world.things.row(h) else {
+            return;
+        };
         let props = self.world.things.props[row].clone();
         let name = self.name_of(&props);
         match input {
@@ -260,18 +326,32 @@ impl Host<'_> {
 
     fn factory(&mut self) -> &mut SpawnFactory {
         let root = self.root;
-        self.state.spawn_factory.get_or_insert_with(|| Box::new(SpawnFactory::new(root)))
+        self.state
+            .spawn_factory
+            .get_or_insert_with(|| Box::new(SpawnFactory::new(root)))
     }
 
     /// `spawner_spawn`: spawn_count things (scattered within spawn_radius)
     /// at the target PathNode or the spawner, up to max_spawn.
-    fn spawner_spawn(&mut self, io: &mut IoManager, target: EntityRef, h: Handle, row: usize, props: &Map, name: &str) {
+    fn spawner_spawn(
+        &mut self,
+        io: &mut IoManager,
+        target: EntityRef,
+        h: Handle,
+        row: usize,
+        props: &Map,
+        name: &str,
+    ) {
         if props.get("disabled").is_some_and(Value::truthy) {
             return;
         }
         let node_name = props.get("target_node").map(py_str).unwrap_or_default();
         let node = if node_name.is_empty() {
-            IoHost::log(self, "IO", &format!("LogicSpawner '{name}': no target_node set. Using spawner position."));
+            IoHost::log(
+                self,
+                "IO",
+                &format!("LogicSpawner '{name}': no target_node set. Using spawner position."),
+            );
             None
         } else {
             let n = self.index.find_path_node(self.world, &node_name);
@@ -291,15 +371,30 @@ impl Host<'_> {
         let mut spawn_count = props.get("_spawn_count").and_then(py_int).unwrap_or(0);
         if max_spawn > 0 && spawn_count >= max_spawn {
             io.fire_output(self, target, "OnMaxReached", None, None);
-            IoHost::log(self, "IO", &format!("LogicSpawner '{name}': max_spawn reached ({max_spawn})"));
+            IoHost::log(
+                self,
+                "IO",
+                &format!("LogicSpawner '{name}': max_spawn reached ({max_spawn})"),
+            );
             return;
         }
-        let spawn_type = props.get("spawn_type").map(py_str).unwrap_or_else(|| "Monster".into());
+        let spawn_type = props
+            .get("spawn_type")
+            .map(py_str)
+            .unwrap_or_else(|| "Monster".into());
         let Some(class) = self.factory().class_named(&spawn_type, false) else {
-            IoHost::log(self, "Error", &format!("LogicSpawner: unknown spawn_type '{spawn_type}'"));
+            IoHost::log(
+                self,
+                "Error",
+                &format!("LogicSpawner: unknown spawn_type '{spawn_type}'"),
+            );
             return;
         };
-        let mut extra = props.get("spawn_properties").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut extra = props
+            .get("spawn_properties")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         if spawn_type == "Monster" && extra.get("random").is_some_and(Value::truthy) {
             let rng = &mut self.factory().rng;
             let kinds = ["human", "flying"];
@@ -310,8 +405,16 @@ impl Host<'_> {
             extra.insert("monster_type", Value::Str(kind.into()));
             extra.insert("variant", Value::Str(variant.into()));
         }
-        let mut per_spawn = props.get("spawn_count").map_or(Some(1), py_int).unwrap_or(1).max(1);
-        let scatter = props.get("spawn_radius").map_or(Some(0.0), py_float).unwrap_or(0.0).max(0.0);
+        let mut per_spawn = props
+            .get("spawn_count")
+            .map_or(Some(1), py_int)
+            .unwrap_or(1)
+            .max(1);
+        let scatter = props
+            .get("spawn_radius")
+            .map_or(Some(0.0), py_float)
+            .unwrap_or(0.0)
+            .max(0.0);
         if max_spawn > 0 {
             per_spawn = per_spawn.min(max_spawn - spawn_count);
         }
@@ -322,19 +425,30 @@ impl Host<'_> {
                 if scatter > 0.0 {
                     // Evenly round the circle, each at a random distance,
                     // so a batch spreads out rather than piling up.
-                    let angle = (k as f64 + f.rng.random() * 0.8) / per_spawn as f64 * std::f64::consts::TAU;
+                    let angle = (k as f64 + f.rng.random() * 0.8) / per_spawn as f64
+                        * std::f64::consts::TAU;
                     let reach = scatter * (0.15 + 0.85 * f.rng.random()).sqrt();
-                    pos.x += angle.cos() * reach;
-                    pos.z += angle.sin() * reach;
+                    pos.x += det::cos(angle) * reach;
+                    pos.z += det::sin(angle) * reach;
                 }
-                let at = Value::Array(vec![Value::Float(pos.x), Value::Float(pos.y), Value::Float(pos.z)]);
-                f.registry.construct(&class, Some(&at), Some(extra.clone()), &mut f.cx).map(|t| (t.to_dict(), pos))
+                let at = Value::Array(vec![
+                    Value::Float(pos.x),
+                    Value::Float(pos.y),
+                    Value::Float(pos.z),
+                ]);
+                f.registry
+                    .construct(&class, Some(&at), Some(extra.clone()), &mut f.cx)
+                    .map(|t| (t.to_dict(), pos))
             };
             let (rec, pos) = match built {
                 Ok((Value::Object(rec), pos)) => (rec, pos),
                 Ok(_) => return,
                 Err(e) => {
-                    IoHost::log(self, "Error", &format!("LogicSpawner '{name}': {class}: {e}"));
+                    IoHost::log(
+                        self,
+                        "Error",
+                        &format!("LogicSpawner '{name}': {class}: {e}"),
+                    );
                     return;
                 }
             };
@@ -349,7 +463,10 @@ impl Host<'_> {
                 p.insert("_spawn_count", Value::Int(spawn_count));
             });
             io.fire_output(self, target, "OnSpawn", None, None);
-            let line = format!("LogicSpawner '{name}' spawned '{spawn_type}' at [{}, {}, {}]", pos.x, pos.y, pos.z);
+            let line = format!(
+                "LogicSpawner '{name}' spawned '{spawn_type}' at [{}, {}, {}]",
+                pos.x, pos.y, pos.z
+            );
             IoHost::log(self, "IO", &line);
         }
     }
@@ -363,6 +480,7 @@ mod tests {
     use crate::movers::CLOSED;
     use crate::session::PlaySession;
     use fio_json::Value;
+    use fio_math::det;
     use fio_world::World;
 
     const FLOOR: &str = r#"{"name":"floor","pos":[0,-8,0],"size":[2048,16,2048]}"#;
@@ -374,7 +492,11 @@ mod tests {
         b.extend_from_slice(brushes);
         let mut t = vec![START];
         t.extend_from_slice(things);
-        let text = format!(r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#, b.join(","), t.join(","));
+        let text = format!(
+            r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+            b.join(","),
+            t.join(",")
+        );
         World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
     }
 
@@ -393,11 +515,18 @@ mod tests {
     }
 
     fn brush<'w>(w: &'w World, name: &str) -> &'w fio_json::Map {
-        w.brushes.records.iter().find(|r| r.get("name").and_then(Value::as_str) == Some(name)).unwrap()
+        w.brushes
+            .records
+            .iter()
+            .find(|r| r.get("name").and_then(Value::as_str) == Some(name))
+            .unwrap()
     }
 
     fn thing<'w>(w: &'w World, name: &str) -> &'w fio_json::Map {
-        (0..w.things.len()).map(|r| &w.things.props[r]).find(|p| p.get("name").and_then(Value::as_str) == Some(name)).unwrap()
+        (0..w.things.len())
+            .map(|r| &w.things.props[r])
+            .find(|p| p.get("name").and_then(Value::as_str) == Some(name))
+            .unwrap()
     }
 
     #[test]
@@ -416,7 +545,10 @@ mod tests {
         assert!(!gate_moved(&s), "no change, no OnGravityChanged");
         s.fire_input(&mut w, "zone", "SetGravity", "ceiling");
         step(&mut s, &mut w);
-        assert_eq!(brush(&w, "zone").get("gravity_direction"), Some(&Value::Str("up".into())));
+        assert_eq!(
+            brush(&w, "zone").get("gravity_direction"),
+            Some(&Value::Str("up".into()))
+        );
         assert!(gate_moved(&s), "OnGravityChanged fired");
         s.fire_input(&mut w, "zone", "FlipGravity", "");
         s.fire_input(&mut w, "zone", "SetStrength", "99");
@@ -441,7 +573,10 @@ mod tests {
     fn world_spawn(brushes: &[&str], start: &str) -> World {
         let mut b = vec![FLOOR, GATE];
         b.extend_from_slice(brushes);
-        let text = format!(r#"{{"version":5,"brushes":[{}],"things":[{start}]}}"#, b.join(","));
+        let text = format!(
+            r#"{{"version":5,"brushes":[{}],"things":[{start}]}}"#,
+            b.join(",")
+        );
         World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
     }
 
@@ -458,7 +593,10 @@ mod tests {
         assert!(gate_moved(&s), "OnDisabled fired at spawn");
         assert!(!s.gameplay.state.gravity.volumes[0].enabled);
         step(&mut s, &mut w);
-        assert!(s.player.gravity_frame.is_none(), "a disabled volume does not pull");
+        assert!(
+            s.player.gravity_frame.is_none(),
+            "a disabled volume does not pull"
+        );
         // And Stop puts back what the designer authored.
         s.stop(&mut w);
         assert_eq!(w.to_level(), authored);
@@ -481,7 +619,10 @@ mod tests {
         let v = &s.gameplay.state.gravity.volumes[0];
         assert!(v.down == [0.0, 1.0, 0.0] && !v.blending());
         // The player, standing in it, now stands on the ceiling.
-        assert_eq!(s.player.gravity_frame.map(|f| f.down), Some([0.0, 1.0, 0.0]));
+        assert_eq!(
+            s.player.gravity_frame.map(|f| f.down),
+            Some([0.0, 1.0, 0.0])
+        );
         // Its eye hangs below its feet and the view is drawn by its basis.
         let eye = s.eye_now();
         assert!(eye.basis.is_some() && eye.pos[1] < s.player.pos.y as f64);
@@ -512,7 +653,10 @@ mod tests {
         assert!(s.monsters.combat.dead, "noticed after the monster step");
         assert!(gate_moved(&s), "OnPlayerDeath fired");
         let at = s.player.pos;
-        let walk = TickInput { keys: crate::input::Keys::W, ..Default::default() };
+        let walk = TickInput {
+            keys: crate::input::Keys::W,
+            ..Default::default()
+        };
         for _ in 0..10 {
             s.step(&mut w, &walk);
         }
@@ -543,7 +687,11 @@ mod tests {
         step(&mut s, &mut w);
         s.fire_input(&mut w, "A", "Disable", "");
         assert_eq!(thing(&w, "A").get("active"), Some(&Value::Bool(false)));
-        assert_eq!(thing(&w, "B").get("active"), Some(&Value::Bool(false)), "the linked portal follows");
+        assert_eq!(
+            thing(&w, "B").get("active"),
+            Some(&Value::Bool(false)),
+            "the linked portal follows"
+        );
         s.fire_input(&mut w, "B", "Toggle", "");
         assert_eq!(thing(&w, "A").get("active"), Some(&Value::Bool(true)));
         s.fire_input(&mut w, "A", "SetColor", "300 -4 7");
@@ -551,12 +699,22 @@ mod tests {
         s.fire_input(&mut w, "A", "SetHeight", "inf");
         s.fire_input(&mut w, "A", "HideRim", "");
         let p = thing(&w, "A");
-        assert_eq!(p.get("color"), Some(&Value::Array(vec![Value::Int(255), Value::Int(0), Value::Int(7)])));
+        assert_eq!(
+            p.get("color"),
+            Some(&Value::Array(vec![
+                Value::Int(255),
+                Value::Int(0),
+                Value::Int(7)
+            ]))
+        );
         assert_eq!(p.get("width"), Some(&Value::Float(16.0)));
         assert_eq!(p.get("height"), None, "a non-finite height is ignored");
         assert_eq!(p.get("show_rim"), Some(&Value::Bool(false)));
         s.fire_input(&mut w, "B", "SetTarget", " A ");
-        assert_eq!(thing(&w, "B").get("portal_target"), Some(&Value::Str("A".into())));
+        assert_eq!(
+            thing(&w, "B").get("portal_target"),
+            Some(&Value::Str("A".into()))
+        );
         step(&mut s, &mut w);
         s.stop(&mut w);
         assert_eq!(w.to_level(), authored);
@@ -576,10 +734,16 @@ mod tests {
         s.fire_input(&mut w, "Sp", "Spawn", "");
         assert_eq!(w.things.len(), before + 2, "spawn_count things a spawn");
         for r in before..w.things.len() {
-            assert_eq!(&*w.things.kind[r], "prop", "the class is found whatever its case");
+            assert_eq!(
+                &*w.things.kind[r], "prop",
+                "the class is found whatever its case"
+            );
             let p = w.things.pos[r];
-            let reach = ((p.x - 100.0).powi(2) + (p.z - 100.0).powi(2)).sqrt();
-            assert!(reach <= 32.0 + 1e-9 && reach > 0.0, "scattered within spawn_radius: {reach}");
+            let reach = (det::powi(p.x - 100.0, 2) + det::powi(p.z - 100.0, 2)).sqrt();
+            assert!(
+                reach <= 32.0 + 1e-9 && reach > 0.0,
+                "scattered within spawn_radius: {reach}"
+            );
             assert_eq!(p.y, 0.0, "at the spawner's height");
         }
         s.fire_input(&mut w, "Sp", "Spawn", "");
@@ -591,10 +755,20 @@ mod tests {
         assert_eq!(w.things.len(), before + 3);
         assert!(gate_moved(&s), "OnMaxReached fired");
         s.fire_input(&mut w, "Sp", "SetSpawnType", "Path Node");
-        assert_eq!(thing(&w, "Sp").get("spawn_type"), Some(&Value::Str("PathNode".into())));
+        assert_eq!(
+            thing(&w, "Sp").get("spawn_type"),
+            Some(&Value::Str("PathNode".into()))
+        );
         s.fire_input(&mut w, "Sp", "SetSpawnType", "Nonsense");
-        assert_eq!(thing(&w, "Sp").get("spawn_type"), Some(&Value::Str("PathNode".into())));
+        assert_eq!(
+            thing(&w, "Sp").get("spawn_type"),
+            Some(&Value::Str("PathNode".into()))
+        );
         s.stop(&mut w);
-        assert_eq!(w.to_level(), authored, "Stop removes the spawned things and the count");
+        assert_eq!(
+            w.to_level(),
+            authored,
+            "Stop removes the spawned things and the count"
+        );
     }
 }

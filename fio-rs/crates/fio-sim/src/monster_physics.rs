@@ -38,13 +38,14 @@
 use fio_ai::constants::MONSTER_WALL_MARGIN;
 use fio_ai::{Cx, MonsterAi};
 use fio_geometry::kinds::PASS_MONSTERS;
+use fio_json::Value;
+use fio_math::det;
 use fio_math::Vec3;
 use fio_physics::rules::{impact_damage, push_speed, CRUSH_DAMAGE};
 use fio_physics::soma::player::CRUSH_SPEED;
 use fio_physics::soma::query::{ddot, norm_ddot};
 use fio_physics::soma::Soma;
 use fio_physics::SpatialGrid;
-use fio_json::Value;
 use fio_world::Handle;
 
 use crate::props::PropPhysics;
@@ -104,7 +105,13 @@ impl MonsterPhysics {
     /// `after_step(soma)`: after Soma stepped, bodies and monsters meet.
     /// `monsters` is `world_runtime.monster_things`; `ai` and `cx` are the
     /// monster AI and its context ([`crate::monsters::Monsters::with_ai`]).
-    pub fn after_step(&mut self, ai: &mut MonsterAi, cx: &mut Cx<'_>, monsters: &[Handle], physics: &mut PropPhysics) {
+    pub fn after_step(
+        &mut self,
+        ai: &mut MonsterAi,
+        cx: &mut Cx<'_>,
+        monsters: &[Handle],
+        physics: &mut PropPhysics,
+    ) {
         if self.begin(&physics.soma, !monsters.is_empty()) {
             self.pass(ai, cx, monsters, physics);
         }
@@ -131,7 +138,13 @@ impl MonsterPhysics {
 
     /// The rest of [`MonsterPhysics::after_step`], after
     /// [`MonsterPhysics::begin`] said there is work.
-    pub fn pass(&mut self, ai: &mut MonsterAi, cx: &mut Cx<'_>, monsters: &[Handle], physics: &mut PropPhysics) {
+    pub fn pass(
+        &mut self,
+        ai: &mut MonsterAi,
+        cx: &mut Cx<'_>,
+        monsters: &[Handle],
+        physics: &mut PropPhysics,
+    ) {
         let elapsed = self.elapsed;
         {
             let t = &mut ai.table;
@@ -165,11 +178,12 @@ impl MonsterPhysics {
         seen.extend_from_slice(&t.pos[..n]);
         self.seen = Some((t.generation, seen));
         self.live.clear();
-        self.live.extend((0..n).map(|i| !(t.dead[i] || t.hidden[i] || t.disabled[i])));
+        self.live
+            .extend((0..n).map(|i| !(t.dead[i] || t.hidden[i] || t.disabled[i])));
         self.walked.clear();
         let reach = WALK_MAX_SPEED * elapsed;
         self.walked.extend((0..n).map(|i| {
-            let by = self.step[i][0].hypot(self.step[i][2]);
+            let by = det::hypot(self.step[i][0], self.step[i][2]);
             self.live[i] && by > WALK_MIN && by < reach
         }));
         let any_walked = self.walked.iter().any(|&w| w);
@@ -229,8 +243,11 @@ impl MonsterPhysics {
                 }
                 let s = self.step[row];
                 let mvel = [s[0] / elapsed, s[1] / elapsed, s[2] / elapsed];
-                let (mass, flying, extent) = (ai.table.mass[row], ai.table.flying[row], self.extent[row]);
-                if self.meet(ai, cx, physics, body, row, monster, extent, mvel, mass, flying) {
+                let (mass, flying, extent) =
+                    (ai.table.mass[row], ai.table.flying[row], self.extent[row]);
+                if self.meet(
+                    ai, cx, physics, body, row, monster, extent, mvel, mass, flying,
+                ) {
                     touching.push((body, monster));
                 }
             }
@@ -263,7 +280,9 @@ impl MonsterPhysics {
             None => return false,
         };
         let grid: &SpatialGrid = cx.grid;
-        physics.soma.meet_box(&[body], centre, extent, &mut self.met);
+        physics
+            .soma
+            .meet_box(&[body], centre, extent, &mut self.met);
         let (n, depth) = self.met[0];
         if !(depth > 0.0) {
             return false;
@@ -273,7 +292,11 @@ impl MonsterPhysics {
         let rel = [vel[0] - mvel[0], vel[1] - mvel[1], vel[2] - mvel[2]];
         let closing = ddot(&rel, &n);
         let first = self.touching.binary_search(&(body, monster)).is_err();
-        let source = if blame { None } else { Some(physics.soma.row_centre(body)) };
+        let source = if blame {
+            None
+        } else {
+            Some(physics.soma.row_centre(body))
+        };
         if first && closing > 0.0 {
             let damage = impact_damage(mass, closing);
             if damage > 0 && hurt(ai, cx, monster, damage, blame, source) {
@@ -282,7 +305,10 @@ impl MonsterPhysics {
         }
         let speed = ddot(&vel, &n);
         let mvel_n = ddot(&mvel, &n);
-        if heavy && speed > CRUSH_SPEED && pinned(&mut physics.soma, grid, body, centre, extent, n, depth) {
+        if heavy
+            && speed > CRUSH_SPEED
+            && pinned(&mut physics.soma, grid, body, centre, extent, n, depth)
+        {
             hurt(ai, cx, monster, CRUSH_DAMAGE, blame, source);
             return true;
         }
@@ -299,7 +325,11 @@ impl MonsterPhysics {
         let is_pinned = pinned(&mut physics.soma, grid, body, centre, extent, n, depth);
         if closing > 0.0 {
             // Momentum shared: the two go on together at the speed it gives.
-            let mut shared = if is_pinned { 0.0 } else { closing * mass / (mass + mmass) };
+            let mut shared = if is_pinned {
+                0.0
+            } else {
+                closing * mass / (mass + mmass)
+            };
             if shared > 0.0 {
                 let rise = n[1];
                 if rise.abs() > 0.7 {
@@ -320,7 +350,14 @@ impl MonsterPhysics {
             let length = norm_ddot(&flat);
             if length > 1e-6 && away > 0.0 {
                 flat = flat.map(|v| v / length);
-                physics.pushed_by_monster_deferred(cx.world, grid, body, flat, push_speed(away, mass, mmass), depth);
+                physics.pushed_by_monster_deferred(
+                    cx.world,
+                    grid,
+                    body,
+                    flat,
+                    push_speed(away, mass, mmass),
+                    depth,
+                );
             } else {
                 physics.meet_monster_deferred(cx.world, grid, body, n, 0.0, depth);
             }
@@ -346,7 +383,15 @@ fn dead(cx: &Cx<'_>, monster: Handle) -> bool {
 /// `_pinned(soma, body, centre, extent, n, depth)`: whether the monster at
 /// `centre` has nothing to give along `n`: a wall, floor or ceiling, or
 /// another heavy body, `depth` further on.
-fn pinned(soma: &mut Soma, grid: &SpatialGrid, body: usize, centre: [f64; 3], extent: [f64; 3], n: [f64; 3], depth: f64) -> bool {
+fn pinned(
+    soma: &mut Soma,
+    grid: &SpatialGrid,
+    body: usize,
+    centre: [f64; 3],
+    extent: [f64; 3],
+    n: [f64; 3],
+    depth: f64,
+) -> bool {
     let shift = n.map(|v| v * (depth + 1.0));
     let mut inset = [PIN_INSET; 3];
     // `np.argmax(np.abs(n))`: the first largest.
@@ -366,20 +411,35 @@ fn pinned(soma: &mut Soma, grid: &SpatialGrid, body: usize, centre: [f64; 3], ex
 /// body along `n` by `depth`: across the floor for a walker, any way for a
 /// flyer. False if a wall (or, going down, the floor) is in the way.
 #[allow(clippy::too_many_arguments)]
-fn shove(ai: &mut MonsterAi, cx: &mut Cx<'_>, monster: Handle, row: usize, n: [f64; 3], depth: f64, flying: bool) -> bool {
+fn shove(
+    ai: &mut MonsterAi,
+    cx: &mut Cx<'_>,
+    monster: Handle,
+    row: usize,
+    n: [f64; 3],
+    depth: f64,
+    flying: bool,
+) -> bool {
     let Some(r) = cx.world.things.row(monster) else {
         return false;
     };
     let [x, y, z] = cx.world.things.pos[r].to_array();
-    let (dx, mut dy, dz) = (n[0] * (depth + 1.0), n[1] * (depth + 1.0), n[2] * (depth + 1.0));
+    let (dx, mut dy, dz) = (
+        n[0] * (depth + 1.0),
+        n[1] * (depth + 1.0),
+        n[2] * (depth + 1.0),
+    );
     if !flying {
-        if dx.hypot(dz) < 1e-6 {
+        if det::hypot(dx, dz) < 1e-6 {
             return false;
         }
         dy = 0.0;
     }
     let (mut nx, mut ny, mut nz) = (x + dx, y + dy, z + dz);
-    if cx.grid.overlaps_wall(nx, ny, nz, MONSTER_WALL_MARGIN, PASS_MONSTERS) {
+    if cx
+        .grid
+        .overlaps_wall(nx, ny, nz, MONSTER_WALL_MARGIN, PASS_MONSTERS)
+    {
         return false;
     }
     if flying {
@@ -391,27 +451,43 @@ fn shove(ai: &mut MonsterAi, cx: &mut Cx<'_>, monster: Handle, row: usize, n: [f
         ny = at.y as f64;
         nz = at.z as f64;
     }
-    cx.world.set_thing_pos(monster, fio_math::DVec3::new(nx, ny, nz));
+    cx.world
+        .set_thing_pos(monster, fio_math::DVec3::new(nx, ny, nz));
     ai.table.pos[row] = [nx, ny, nz];
     true
 }
 
 /// `_hurt(monster, damage, blame, source)`: `damage` to the monster from a
 /// body; true if it died of it.
-fn hurt(ai: &mut MonsterAi, cx: &mut Cx<'_>, monster: Handle, damage: i64, blame: bool, source: Option<[f64; 3]>) -> bool {
-    let source = if blame { Some(cx.player.pos64()) } else { source };
+fn hurt(
+    ai: &mut MonsterAi,
+    cx: &mut Cx<'_>,
+    monster: Handle,
+    damage: i64,
+    blame: bool,
+    source: Option<[f64; 3]>,
+) -> bool {
+    let source = if blame {
+        Some(cx.player.pos64())
+    } else {
+        source
+    };
     ai.apply_monster_damage(cx, monster, damage, None, source);
     let Some(r) = cx.world.things.row(monster) else {
         return false;
     };
-    if cx.world.things.props[r].get("dead").is_some_and(Value::truthy) {
+    if cx.world.things.props[r]
+        .get("dead")
+        .is_some_and(Value::truthy)
+    {
         return true;
     }
     if blame {
         // The player's doing, as a blast the player set off: it turns on
         // the player.
         cx.world.remove_thing_property(monster, "_aggro_target");
-        cx.world.set_thing_property(monster, "awake", Value::Bool(true));
+        cx.world
+            .set_thing_property(monster, "awake", Value::Bool(true));
     }
     false
 }

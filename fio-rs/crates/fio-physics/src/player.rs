@@ -40,6 +40,7 @@
 //! Not ported (deferred, see `STATUS.md`): carried/turning models'
 //! (`is_mover`) meshes and the editor-preview `overridden` movers.
 
+use fio_math::det;
 mod mesh_passes;
 mod portal_fit;
 pub use portal_fit::SAFE_EXIT_SKIN;
@@ -77,7 +78,10 @@ pub const BALL_SLOT: u32 = u32::MAX - 1;
 /// these slots), unique per proxy (`serial`), and telling a ball apart.
 #[inline]
 pub fn body_handle(serial: u32, ball: bool) -> Handle {
-    Handle { slot: if ball { BALL_SLOT } else { BODY_SLOT }, gen: serial }
+    Handle {
+        slot: if ball { BALL_SLOT } else { BODY_SLOT },
+        gen: serial,
+    }
 }
 
 /// The proxy serial of a body proxy's collider handle.
@@ -383,9 +387,9 @@ impl Player {
     pub fn view_matrix(&self) -> Mat4 {
         let cam = self.pos + v3(0.0, self.view_height(), 0.0);
         let dir = v3(
-            self.angle.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            self.angle.cos() * self.pitch.cos(),
+            det::sin(self.angle) * det::cos(self.pitch),
+            det::sin(self.pitch),
+            det::cos(self.angle) * det::cos(self.pitch),
         );
         Mat4::look_at(cam, cam + dir, Vec3::new(0.0, 1.0, 0.0))
     }
@@ -683,7 +687,10 @@ impl Player {
         let (shape_cache, model_cache) = cache.split();
         let models: Vec<&MeshProxy> = match (ex.meshes, &frame) {
             (Some(w), None) => model_ids.iter().map(|&i| &w.proxies[i as usize]).collect(),
-            (Some(_), Some(f)) => model_ids.iter().filter_map(|&i| model_cache.model(f, i)).collect(),
+            (Some(_), Some(f)) => model_ids
+                .iter()
+                .filter_map(|&i| model_cache.model(f, i))
+                .collect(),
             (None, _) => Vec::new(),
         };
         let shape_cache = std::cell::RefCell::new(shape_cache);
@@ -693,26 +700,53 @@ impl Player {
             .filter_map(|&h| Self::collider_of(scene, h))
             .collect();
         let mut cover: Option<Reach> = None;
-        let mut g =
-            if let (Some(grid), true, true) = (scene.grid, moving_handles.len() >= MOVER_NEAR_FROM, frame.is_none()) {
-                match self.near_movers(grid, &moving_handles) {
-                    Some((reach, near)) => {
-                        cover = Some(reach);
-                        let near_c: Vec<Collider> = full_moving
-                            .iter()
-                            .filter(|c| near.contains(&c.handle))
-                            .cloned()
-                            .collect();
-                        Self::gather(&colliders, &near_c, scene, ex, &mut shape_cache.borrow_mut())
-                    }
-                    None => Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut()),
+        let mut g = if let (Some(grid), true, true) = (
+            scene.grid,
+            moving_handles.len() >= MOVER_NEAR_FROM,
+            frame.is_none(),
+        ) {
+            match self.near_movers(grid, &moving_handles) {
+                Some((reach, near)) => {
+                    cover = Some(reach);
+                    let near_c: Vec<Collider> = full_moving
+                        .iter()
+                        .filter(|c| near.contains(&c.handle))
+                        .cloned()
+                        .collect();
+                    Self::gather(
+                        &colliders,
+                        &near_c,
+                        scene,
+                        ex,
+                        &mut shape_cache.borrow_mut(),
+                    )
                 }
-            } else {
-                Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut())
-            };
+                None => Self::gather(
+                    &colliders,
+                    &full_moving,
+                    scene,
+                    ex,
+                    &mut shape_cache.borrow_mut(),
+                ),
+            }
+        } else {
+            Self::gather(
+                &colliders,
+                &full_moving,
+                scene,
+                ex,
+                &mut shape_cache.borrow_mut(),
+            )
+        };
         let full = |cover: &mut Option<Reach>, g: &mut Gathered| {
             *cover = None;
-            *g = Self::gather(&colliders, &full_moving, scene, ex, &mut shape_cache.borrow_mut());
+            *g = Self::gather(
+                &colliders,
+                &full_moving,
+                scene,
+                ex,
+                &mut shape_cache.borrow_mut(),
+            );
         };
 
         // --- water ---------------------------------------------------------
@@ -773,12 +807,12 @@ impl Player {
         }
 
         // --- 1. movement -----------------------------------------------------
-        let forward_vec = v3(self.angle.sin(), 0.0, self.angle.cos());
-        let right_vec = v3(self.angle.cos(), 0.0, -self.angle.sin());
+        let forward_vec = v3(det::sin(self.angle), 0.0, det::cos(self.angle));
+        let right_vec = v3(det::cos(self.angle), 0.0, -det::sin(self.angle));
         let run = if input.sprint { CL_RUN_SCALE } else { 1.0 };
         let fmove = py_max(-1.0, py_min(1.0, rd(input.z))) * CL_FORWARDSPEED * run;
         let smove = py_max(-1.0, py_min(1.0, rd(input.x))) * CL_SIDESPEED * run;
-        let wish = vmul(forward_vec, fmove * (self.pitch / 3.0).cos()) + vmul(right_vec, smove);
+        let wish = vmul(forward_vec, fmove * det::cos(self.pitch / 3.0)) + vmul(right_vec, smove);
         let wish_len = glm_length(wish);
         let mut wish_speed = rd(wish_len);
         let wish_dir = if wish_speed > 0.0 {
@@ -1060,11 +1094,11 @@ impl Player {
     }
 
     fn apply_swim_physics(&mut self, delta: f64, input: MoveInput, right_vec: Vec3) {
-        let cos_p = self.pitch.cos();
+        let cos_p = det::cos(self.pitch);
         let swim_fwd = v3(
-            self.angle.sin() * cos_p,
-            self.pitch.sin(),
-            self.angle.cos() * cos_p,
+            det::sin(self.angle) * cos_p,
+            det::sin(self.pitch),
+            det::cos(self.angle) * cos_p,
         );
         let mut wish = vmul(swim_fwd, rd(input.z)) + vmul(right_vec, rd(input.x));
         if rd(glm_length(wish)) > 0.1 {
@@ -1097,11 +1131,11 @@ impl Player {
     }
 
     fn apply_zero_g_physics(&mut self, delta: f64, input: MoveInput, right_vec: Vec3) {
-        let cos_p = self.pitch.cos();
+        let cos_p = det::cos(self.pitch);
         let fwd = v3(
-            self.angle.sin() * cos_p,
-            self.pitch.sin(),
-            self.angle.cos() * cos_p,
+            det::sin(self.angle) * cos_p,
+            det::sin(self.pitch),
+            det::cos(self.angle) * cos_p,
         );
         let mut wish = vmul(fwd, rd(input.z)) + vmul(right_vec, rd(input.x));
         if input.jump {

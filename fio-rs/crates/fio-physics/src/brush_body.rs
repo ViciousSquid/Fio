@@ -57,7 +57,11 @@ pub fn unmake(brush: &mut Map) {
 pub fn setting(brush: &Map, key: &str) -> Value {
     match brush.get(key) {
         Some(v) if !v.is_null() => v.clone(),
-        _ => defaults().into_iter().find(|(k, _)| *k == key).map(|(_, v)| v).unwrap_or(Value::Null),
+        _ => defaults()
+            .into_iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+            .unwrap_or(Value::Null),
     }
 }
 
@@ -110,15 +114,25 @@ pub fn volume(brush: &Map, solver: &dyn Solver) -> f64 {
         .get("size")
         .filter(|v| v.truthy())
         .and_then(Value::as_array)
-        .map(|a| a.iter().map(|x| fio_geometry::py::py_float(x).unwrap_or(0.0)).collect::<Vec<_>>())
+        .map(|a| {
+            a.iter()
+                .map(|x| fio_geometry::py::py_float(x).unwrap_or(0.0))
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_else(|| vec![64.0, 64.0, 64.0]);
-    (size.first().copied().unwrap_or(0.0) * size.get(1).copied().unwrap_or(0.0) * size.get(2).copied().unwrap_or(0.0)).abs()
+    (size.first().copied().unwrap_or(0.0)
+        * size.get(1).copied().unwrap_or(0.0)
+        * size.get(2).copied().unwrap_or(0.0))
+    .abs()
 }
 
 /// `mass(brush)`: kilograms, volume times density.
 pub fn mass(brush: &Map, solver: &dyn Solver) -> f64 {
     let density = crate::rules::py_max(0.0, number(&setting(brush, "physics_density"), 1.0));
-    crate::rules::py_max(MIN_MASS, density * UNIT_MASS * volume(brush, solver) / UNIT_VOLUME)
+    crate::rules::py_max(
+        MIN_MASS,
+        density * UNIT_MASS * volume(brush, solver) / UNIT_VOLUME,
+    )
 }
 
 /// `set_mass(brush, value)`: the density that gives `value` kg at this size.
@@ -138,16 +152,50 @@ pub fn body_properties(brush: &Map, solver: &dyn Solver) -> Map {
     m.insert("type", Value::Str("prop_physics".into()));
     m.insert("physics_enabled", Value::Bool(true));
     m.insert("mass", Value::Float(mass(brush, solver)));
-    m.insert("no_collision", Value::Bool(!setting(brush, "physics_solid").truthy()));
-    m.insert("gravity", Value::Bool(setting(brush, "physics_gravity").truthy()));
-    m.insert("friction", Value::Float(number(&setting(brush, "physics_friction"), 0.55)));
-    m.insert("bounciness", Value::Float(number(&setting(brush, "physics_bounciness"), 0.0)));
-    m.insert("linear_damping", Value::Float(number(&setting(brush, "physics_linear_damping"), 0.08)));
-    m.insert("angular_damping", Value::Float(number(&setting(brush, "physics_angular_damping"), 0.12)));
-    m.insert("rolls", Value::Bool(setting(brush, "physics_rolls").truthy()));
-    m.insert("topples", Value::Bool(setting(brush, "physics_topples").truthy()));
-    m.insert("collision_shape", Value::Str(if collision == "aabb" { "aabb" } else { "mesh" }.into()));
-    m.insert("rotation", Value::Array(vec![Value::Float(0.0), Value::Float(0.0), Value::Float(0.0)]));
+    m.insert(
+        "no_collision",
+        Value::Bool(!setting(brush, "physics_solid").truthy()),
+    );
+    m.insert(
+        "gravity",
+        Value::Bool(setting(brush, "physics_gravity").truthy()),
+    );
+    m.insert(
+        "friction",
+        Value::Float(number(&setting(brush, "physics_friction"), 0.55)),
+    );
+    m.insert(
+        "bounciness",
+        Value::Float(number(&setting(brush, "physics_bounciness"), 0.0)),
+    );
+    m.insert(
+        "linear_damping",
+        Value::Float(number(&setting(brush, "physics_linear_damping"), 0.08)),
+    );
+    m.insert(
+        "angular_damping",
+        Value::Float(number(&setting(brush, "physics_angular_damping"), 0.12)),
+    );
+    m.insert(
+        "rolls",
+        Value::Bool(setting(brush, "physics_rolls").truthy()),
+    );
+    m.insert(
+        "topples",
+        Value::Bool(setting(brush, "physics_topples").truthy()),
+    );
+    m.insert(
+        "collision_shape",
+        Value::Str(if collision == "aabb" { "aabb" } else { "mesh" }.into()),
+    );
+    m.insert(
+        "rotation",
+        Value::Array(vec![
+            Value::Float(0.0),
+            Value::Float(0.0),
+            Value::Float(0.0),
+        ]),
+    );
     m.insert("brush_body", Value::Bool(true));
     m
 }
@@ -156,6 +204,7 @@ pub fn body_properties(brush: &Map, solver: &dyn Solver) -> Map {
 mod tests {
     use super::*;
     use fio_geometry::Solve;
+    use fio_math::det;
     use fio_math::DVec3;
 
     fn crate_brush(size: [f64; 3]) -> Map {
@@ -200,7 +249,11 @@ mod tests {
     fn mass_is_volume_times_density() {
         assert!(close(mass(&crate_brush([64.0; 3]), &Solve), 20.0, 1e-9));
         assert!(close(mass(&crate_brush([32.0; 3]), &Solve), 2.5, 1e-9));
-        assert!(close(mass(&crate_brush([128.0, 64.0, 64.0]), &Solve), 40.0, 1e-9));
+        assert!(close(
+            mass(&crate_brush([128.0, 64.0, 64.0]), &Solve),
+            40.0,
+            1e-9
+        ));
         assert_eq!(mass(&crate_brush([1.0; 3]), &Solve), MIN_MASS);
     }
 
@@ -210,7 +263,11 @@ mod tests {
     fn set_mass_sets_density() {
         let mut b = crate_brush([64.0; 3]);
         set_mass(&mut b, &Value::Float(80.0), &Solve);
-        assert!(close(b.get("physics_density").unwrap().as_f64().unwrap(), 4.0, 1e-9));
+        assert!(close(
+            b.get("physics_density").unwrap().as_f64().unwrap(),
+            4.0,
+            1e-9
+        ));
         let mut b = crate_brush([64.0; 3]);
         set_mass(&mut b, &Value::Float(100.0), &Solve);
         b.insert("size", Value::vec3([128.0, 64.0, 64.0]));
@@ -225,15 +282,27 @@ mod tests {
         let n = n / n.length();
         // Python: clip_offset = 32 / sqrt(2) with the unit normal: the plane
         // through the cube's centre (0, 32, 0).
-        assert!(fio_geometry::clip_brush(&mut b, n, 32.0 / 2f64.sqrt(), false, None, None));
-        assert!(close(volume(&b, &Solve), 64.0f64.powi(3) / 2.0, 1e-3));
+        assert!(fio_geometry::clip_brush(
+            &mut b,
+            n,
+            32.0 / 2f64.sqrt(),
+            false,
+            None,
+            None
+        ));
+        assert!(close(volume(&b, &Solve), det::powi(64.0f64, 3) / 2.0, 1e-3));
         assert!(close(mass(&b, &Solve), 10.0, 1e-3));
     }
 
     // test_the_body_takes_the_brushs_settings
     #[test]
     fn body_properties_follow_settings() {
-        for (collision, shape) in [("mesh", "mesh"), ("aabb", "aabb"), ("AABB", "aabb"), ("nonsense", "mesh")] {
+        for (collision, shape) in [
+            ("mesh", "mesh"),
+            ("aabb", "aabb"),
+            ("AABB", "aabb"),
+            ("nonsense", "mesh"),
+        ] {
             let mut b = crate_brush([64.0; 3]);
             b.insert("physics_collision", Value::Str(collision.into()));
             b.insert("physics_solid", Value::Bool(false));
@@ -244,7 +313,11 @@ mod tests {
             assert_eq!(p.get("collision_shape").unwrap().as_str(), Some(shape));
             assert!(p.get("no_collision").unwrap().truthy());
             assert!(!p.get("gravity").unwrap().truthy());
-            assert!(close(p.get("friction").unwrap().as_f64().unwrap(), 0.2, 1e-12));
+            assert!(close(
+                p.get("friction").unwrap().as_f64().unwrap(),
+                0.2,
+                1e-12
+            ));
             assert!(close(p.get("mass").unwrap().as_f64().unwrap(), 20.0, 1e-9));
         }
     }

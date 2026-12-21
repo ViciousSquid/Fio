@@ -23,6 +23,10 @@ fn reach(v: &Value) -> u64 {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn trace_parity_does_not_regress() {
     let files = fixtures();
     if files.is_empty() {

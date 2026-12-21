@@ -30,6 +30,7 @@
 //! shape they were made from ([`FrameCache`]): a static brush is turned
 //! once, a mover again only when it moves.
 
+use fio_math::det;
 use std::sync::Arc;
 
 use fio_geometry::placement::Frame;
@@ -37,8 +38,8 @@ use fio_math::Vec3;
 use fio_world::fasthash::FastMap as HashMap;
 use fio_world::Handle;
 
-use crate::grid::{Collider, Shape};
 use crate::gravity_volumes::GravityState;
+use crate::grid::{Collider, Shape};
 use crate::mesh::{MeshProxy, MeshWorld};
 use crate::num::{py_hypot, rd, v3};
 use crate::player::{MoveInput, Player, Scene};
@@ -72,11 +73,26 @@ impl Eq for GravityFrame {}
 
 /// `_COLUMNS`: the down vector and the local axes' world images.
 const COLUMNS: [([f64; 3], [[f64; 3]; 3]); 5] = [
-    ([0.0, 1.0, 0.0], [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]]),
-    ([0.0, 0.0, 1.0], [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]),
-    ([0.0, 0.0, -1.0], [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]]),
-    ([1.0, 0.0, 0.0], [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
-    ([-1.0, 0.0, 0.0], [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]),
+    (
+        [0.0, 1.0, 0.0],
+        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+    ),
+    (
+        [0.0, 0.0, 1.0],
+        [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+    ),
+    (
+        [0.0, 0.0, -1.0],
+        [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+    ),
+    (
+        [1.0, 0.0, 0.0],
+        [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+    ),
+    (
+        [-1.0, 0.0, 0.0],
+        [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+    ),
 ];
 
 /// `frame_for(down)`: the frame for gravity along `down` (a unit axis), or
@@ -89,8 +105,12 @@ pub fn frame_for(down: [f64; 3]) -> Option<GravityFrame> {
         id: i as u8 + 1,
         down: key,
         up: [-key[0], -key[1], -key[2]],
-        m: [cx[0], cy[0], cz[0], cx[1], cy[1], cz[1], cx[2], cy[2], cz[2]],
-        mt: [cx[0], cx[1], cx[2], cy[0], cy[1], cy[2], cz[0], cz[1], cz[2]],
+        m: [
+            cx[0], cy[0], cz[0], cx[1], cy[1], cz[1], cx[2], cy[2], cz[2],
+        ],
+        mt: [
+            cx[0], cx[1], cx[2], cy[0], cy[1], cy[2], cz[0], cz[1], cz[2],
+        ],
     })
 }
 
@@ -98,13 +118,21 @@ impl GravityFrame {
     #[inline]
     pub fn to_world(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         let m = &self.m;
-        [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z]
+        [
+            m[0] * x + m[1] * y + m[2] * z,
+            m[3] * x + m[4] * y + m[5] * z,
+            m[6] * x + m[7] * y + m[8] * z,
+        ]
     }
 
     #[inline]
     pub fn to_local(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         let t = &self.mt;
-        [t[0] * x + t[1] * y + t[2] * z, t[3] * x + t[4] * y + t[5] * z, t[6] * x + t[7] * y + t[8] * z]
+        [
+            t[0] * x + t[1] * y + t[2] * z,
+            t[3] * x + t[4] * y + t[5] * z,
+            t[6] * x + t[7] * y + t[8] * z,
+        ]
     }
 
     /// `vec_to_world(v)` (`glm.vec3` in and out).
@@ -132,7 +160,14 @@ impl GravityFrame {
     pub fn bounds_to_local(&self, b: &[f64; 6]) -> [f64; 6] {
         let a = self.to_local(b[0], b[1], b[2]);
         let c = self.to_local(b[3], b[4], b[5]);
-        [pmin(a[0], c[0]), pmin(a[1], c[1]), pmin(a[2], c[2]), pmax(a[0], c[0]), pmax(a[1], c[1]), pmax(a[2], c[2])]
+        [
+            pmin(a[0], c[0]),
+            pmin(a[1], c[1]),
+            pmin(a[2], c[2]),
+            pmax(a[0], c[0]),
+            pmax(a[1], c[1]),
+            pmax(a[2], c[2]),
+        ]
     }
 
     /// `_box_copy(brush, bounds)`: a plain box copy of world `bounds`, as
@@ -140,7 +175,11 @@ impl GravityFrame {
     /// copy's `pos` and `size`).
     fn box_copy(&self, c: &Collider, bounds: &[f64; 6]) -> Collider {
         let l = self.bounds_to_local(bounds);
-        let pos = [(l[0] + l[3]) * 0.5, (l[1] + l[4]) * 0.5, (l[2] + l[5]) * 0.5];
+        let pos = [
+            (l[0] + l[3]) * 0.5,
+            (l[1] + l[4]) * 0.5,
+            (l[2] + l[5]) * 0.5,
+        ];
         let size = [l[3] - l[0], l[4] - l[1], l[5] - l[2]];
         // glm.vec3(pos) -/+ glm.vec3(size) * 0.5, in f32.
         let mut aabb = [0.0; 6];
@@ -153,7 +192,14 @@ impl GravityFrame {
             wb[k] = pos[k] - hh;
             wb[k + 3] = pos[k] + hh;
         }
-        Collider { handle: c.handle, aabb, bounds: wb, shape: None, kind: 0, blocks_player: c.blocks_player }
+        Collider {
+            handle: c.handle,
+            aabb,
+            bounds: wb,
+            shape: None,
+            kind: 0,
+            blocks_player: c.blocks_player,
+        }
     }
 
     /// `shape(brush, shape)`'s convex branch: its frame composed with this
@@ -176,8 +222,16 @@ impl GravityFrame {
                 rows
             }
         };
-        let frame = Frame::new(authored, self.to_local(centre[0], centre[1], centre[2]), Some(rows));
-        Shape { planes: shape.planes.clone(), bounds: shape.bounds, frame: Some(frame) }
+        let frame = Frame::new(
+            authored,
+            self.to_local(centre[0], centre[1], centre[2]),
+            Some(rows),
+        );
+        Shape {
+            planes: shape.planes.clone(),
+            bounds: shape.bounds,
+            frame: Some(frame),
+        }
     }
 
     /// A model's world-space mesh turned into the frame.
@@ -303,8 +357,8 @@ pub fn world_up_of(frame: Option<&GravityFrame>) -> [f64; 3] {
 /// `view_vectors(angle, pitch, frame)`: `(forward, up)` world unit vectors
 /// of a view in `frame`'s local space.
 pub fn view_vectors(angle: f64, pitch: f64, frame: Option<&GravityFrame>) -> ([f64; 3], [f64; 3]) {
-    let cp = pitch.cos();
-    let fwd = [angle.sin() * cp, pitch.sin(), angle.cos() * cp];
+    let cp = det::cos(pitch);
+    let fwd = [det::sin(angle) * cp, det::sin(pitch), det::cos(angle) * cp];
     match frame {
         None => (fwd, [0.0, 1.0, 0.0]),
         Some(f) => (f.to_world(fwd[0], fwd[1], fwd[2]), f.up),
@@ -323,9 +377,13 @@ pub fn angles_of(direction: [f64; 3], frame: Option<&GravityFrame>) -> Option<(O
         return None;
     }
     (x, y, z) = (x / length, y / length, z / length);
-    let pitch = (-1.0f64).max(1.0f64.min(y)).asin();
+    let pitch = det::asin((-1.0f64).max(1.0f64.min(y)));
     let flat = py_hypot(x, z);
-    let angle = if flat > 1e-6 { Some(x.atan2(z)) } else { None };
+    let angle = if flat > 1e-6 {
+        Some(det::atan2(x, z))
+    } else {
+        None
+    };
     Some((angle, pitch))
 }
 
@@ -334,7 +392,7 @@ pub fn rotate_towards(start: [f64; 3], target: [f64; 3], forward: [f64; 3], t: f
     let [sx, sy, sz] = start;
     let [tx, ty, tz] = target;
     let dot = (-1.0f64).max(1.0f64.min(sx * tx + sy * ty + sz * tz));
-    let angle = dot.acos();
+    let angle = det::acos(dot);
     if angle < 1e-6 {
         return target;
     }
@@ -346,13 +404,17 @@ pub fn rotate_towards(start: [f64; 3], target: [f64; 3], forward: [f64; 3], t: f
         (kx, ky, kz) = (fx - sx * along, fy - sy * along, fz - sz * along);
         k = (kx * kx + ky * ky + kz * kz).sqrt();
         if k < 1e-6 {
-            (kx, ky, kz) = if sx.abs() < 0.9 { (1.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) };
+            (kx, ky, kz) = if sx.abs() < 0.9 {
+                (1.0, 0.0, 0.0)
+            } else {
+                (0.0, 0.0, 1.0)
+            };
             k = 1.0;
         }
     }
     (kx, ky, kz) = (kx / k, ky / k, kz / k);
     let a = angle * t;
-    let (c, s) = (a.cos(), a.sin());
+    let (c, s) = (det::cos(a), det::sin(a));
     let kv = kx * sx + ky * sy + kz * sz;
     let (cx, cy, cz) = (ky * sz - kz * sy, kz * sx - kx * sz, kx * sy - ky * sx);
     [
@@ -365,7 +427,9 @@ pub fn rotate_towards(start: [f64; 3], target: [f64; 3], forward: [f64; 3], t: f
 /// `advance_roll(player, delta)`: ease the displayed up toward the frame's;
 /// back at the world's, `view_up` is `None` again.
 pub fn advance_roll(player: &mut Player, delta: f64) {
-    let Some((start, t)) = player.gravity_roll else { return };
+    let Some((start, t)) = player.gravity_roll else {
+        return;
+    };
     let t = 1.0f64.min(t + delta / ROLL_TIME);
     let target = world_up_of(player.gravity_frame.as_ref());
     if t >= 1.0 {
@@ -382,7 +446,12 @@ pub fn advance_roll(player: &mut Player, delta: f64) {
 /// `_hull_fits(player, frame, centre, grid, moving)`: the hull stood up in
 /// `frame` with its centre at `centre` is clear of everything solid (boxes
 /// by their derived bounds).
-pub fn hull_fits(player: &Player, frame: Option<&GravityFrame>, centre: [f64; 3], scene: &Scene<'_>) -> bool {
+pub fn hull_fits(
+    player: &Player,
+    frame: Option<&GravityFrame>,
+    centre: [f64; 3],
+    scene: &Scene<'_>,
+) -> bool {
     let half = player.half;
     let [hx, hy, hz] = match frame {
         None => [rd(half.x), rd(half.y), rd(half.z)],
@@ -396,7 +465,12 @@ pub fn hull_fits(player: &Player, frame: Option<&GravityFrame>, centre: [f64; 3]
             return true;
         }
         let b = &c.bounds;
-        !(rd(lo.x) < b[3] && rd(hi.x) > b[0] && rd(lo.y) < b[4] && rd(hi.y) > b[1] && rd(lo.z) < b[5] && rd(hi.z) > b[2])
+        !(rd(lo.x) < b[3]
+            && rd(hi.x) > b[0]
+            && rd(lo.y) < b[4]
+            && rd(hi.y) > b[1]
+            && rd(lo.z) < b[5]
+            && rd(hi.z) > b[2])
     };
     if let Some(grid) = scene.grid {
         for r in grid.get_potential_colliders(lo, hi) {
@@ -425,7 +499,11 @@ pub fn try_reorient(player: &mut Player, frame: Option<GravityFrame>, scene: &Sc
     let (px, py, pz) = (rd(player.pos.x), rd(player.pos.y), rd(player.pos.z));
     let mut found = None;
     for along in [0.0, reach, -reach, 2.0 * reach, -2.0 * reach] {
-        let centre = [px + down[0] * along, py + down[1] * along, pz + down[2] * along];
+        let centre = [
+            px + down[0] * along,
+            py + down[1] * along,
+            pz + down[2] * along,
+        ];
         if hull_fits(player, frame.as_ref(), centre, scene) {
             found = Some(centre);
             break;
@@ -464,7 +542,11 @@ pub fn step_player(
     scene: &Scene<'_>,
     update: impl FnOnce(&mut Player, Option<GravityFrame>, bool, f64),
 ) {
-    let target = if state.volume.is_none() { None } else { frame_for(state.down) };
+    let target = if state.volume.is_none() {
+        None
+    } else {
+        frame_for(state.down)
+    };
     let reorient = state.volume.is_none() || state.reorient;
     if target != player.gravity_frame && reorient {
         try_reorient(player, target, scene);
@@ -509,11 +591,22 @@ pub fn step_player_with(
     scene: &Scene<'_>,
     ex: &crate::player::Extras<'_>,
 ) {
-    step_player(player, state, delta, base_gravity, scene, |p, frame, zero_g, gravity| {
-        let scene = Scene { gravity: Some(gravity), zero_g, ..*scene };
-        let ex = crate::player::Extras { frame, ..*ex };
-        p.update_with(delta, input, &scene, &ex);
-    });
+    step_player(
+        player,
+        state,
+        delta,
+        base_gravity,
+        scene,
+        |p, frame, zero_g, gravity| {
+            let scene = Scene {
+                gravity: Some(gravity),
+                zero_g,
+                ..*scene
+            };
+            let ex = crate::player::Extras { frame, ..*ex };
+            p.update_with(delta, input, &scene, &ex);
+        },
+    );
 }
 
 /// `view_basis(player)`: `(eye, forward, up)` as `glm.vec3`s in world
@@ -531,11 +624,19 @@ pub fn view_basis_looking(player: &Player, angle: f64, pitch: f64) -> (Vec3, Vec
         up = shown;
     }
     let h = player.view_height();
-    let eye = v3(rd(player.pos.x) + up[0] * h, rd(player.pos.y) + up[1] * h, rd(player.pos.z) + up[2] * h);
+    let eye = v3(
+        rd(player.pos.x) + up[0] * h,
+        rd(player.pos.y) + up[1] * h,
+        rd(player.pos.z) + up[2] * h,
+    );
     if player.view_up.is_some() {
         up = look_up(forward, up, world_up_of(frame.as_ref()));
     }
-    (eye, v3(forward[0], forward[1], forward[2]), v3(up[0], up[1], up[2]))
+    (
+        eye,
+        v3(forward[0], forward[1], forward[2]),
+        v3(up[0], up[1], up[2]),
+    )
 }
 
 /// `_look_up(forward, up, goal)`.
@@ -558,8 +659,8 @@ fn look_up(forward: [f64; 3], up: [f64; 3], goal: [f64; 3]) -> [f64; 3] {
 pub fn flat_forward(player: &Player) -> [f64; 3] {
     let a = player.angle;
     match &player.gravity_frame {
-        None => [a.sin(), 0.0, a.cos()],
-        Some(f) => f.to_world(a.sin(), 0.0, a.cos()),
+        None => [det::sin(a), 0.0, det::cos(a)],
+        Some(f) => f.to_world(det::sin(a), 0.0, det::cos(a)),
     }
 }
 
@@ -586,7 +687,11 @@ pub fn carry_view_through(
     }
     let forward = map_direction(forward);
     let up = map_direction(up);
-    let target = if state.volume.is_none() { None } else { frame_for(state.down) };
+    let target = if state.volume.is_none() {
+        None
+    } else {
+        frame_for(state.down)
+    };
     let mut frame = old;
     if target != old && (state.volume.is_none() || state.reorient) {
         let c = [rd(player.pos.x), rd(player.pos.y), rd(player.pos.z)];

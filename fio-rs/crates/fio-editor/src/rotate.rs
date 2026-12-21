@@ -14,6 +14,7 @@ use crate::editor::Editor;
 use crate::grid::ViewKind;
 use crate::pynum::float;
 use fio_json::Value;
+use fio_math::det;
 use fio_math::DVec3;
 use fio_world::ObjectRef;
 
@@ -208,7 +209,7 @@ impl Editor {
             view,
             pivot,
             pivot3: centre,
-            start_ang: (world[1] - pivot[1]).atan2(world[0] - pivot[0]),
+            start_ang: det::atan2(world[1] - pivot[1], world[0] - pivot[0]),
             applied: 0.0,
             dragging: true,
         });
@@ -222,7 +223,7 @@ impl Editor {
         let Some(d) = self.rotate.filter(|d| d.dragging) else {
             return false;
         };
-        let ang = (world[1] - d.pivot[1]).atan2(world[0] - d.pivot[0]);
+        let ang = det::atan2(world[1] - d.pivot[1], world[0] - d.pivot[0]);
         let mut total = (ang - d.start_ang).to_degrees();
         let step = self.rotate_snap_deg();
         if self.grid.snap && step > 0.0 {

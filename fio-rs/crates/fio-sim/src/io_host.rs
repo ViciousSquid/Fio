@@ -23,6 +23,7 @@
 //! counted in
 //! [`GameState::unported_inputs`]; they do nothing.
 
+use fio_math::det;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -528,14 +529,23 @@ impl<'a> IoHost for Host<'a> {
             return Vec::new();
         };
         let faces = gui_layouts_of(self.index.object(e), rec);
-        let held: Vec<&Map> = faces.iter().filter_map(|f| crate::gui::layout_for(rec, f)).collect();
+        let held: Vec<&Map> = faces
+            .iter()
+            .filter_map(|f| crate::gui::layout_for(rec, f))
+            .collect();
         crate::gui::outputs_of(&held)
     }
 
     /// `_gui_entity_input`: a GUI input on a brush with GUI faces or a Prop
     /// with GUI screens (`apply_input`; `PressElement` presses and fires
     /// what the press fires, in this chain).
-    fn entity_input(&mut self, io: &mut IoManager, e: EntityRef, input_lower: &str, parameter: &str) -> Result<bool, String> {
+    fn entity_input(
+        &mut self,
+        io: &mut IoManager,
+        e: EntityRef,
+        input_lower: &str,
+        parameter: &str,
+    ) -> Result<bool, String> {
         if !crate::gui::is_gui_input(input_lower) {
             return Ok(false);
         }
@@ -1053,7 +1063,7 @@ impl<'a> TriggerHost for Host<'a> {
             return moving > 0.0;
         }
         let angle = self.player.angle;
-        let facing = [angle.sin(), 0.0, angle.cos()][axis] * sign;
+        let facing = [det::sin(angle), 0.0, det::cos(angle)][axis] * sign;
         facing > 0.0
     }
     fn teleport(&mut self, _trigger: EntityRef, node: &str, activator: Contact) -> bool {

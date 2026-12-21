@@ -1,8 +1,17 @@
 [package]
 name = "fio-math"
-description = "Small, dependency-free vector/matrix maths for Fio: f64 for authoring and simulation parity, f32 for GPU data."
+description = "Small vector/matrix maths for Fio (f64 for authoring and simulation parity, f32 for GPU data) and the portable transcendental functions the simulation uses."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# Correctly rounded sin, cos, exp, ... in pure Rust (CORE-MATH's
+# algorithms): one result per argument on every OS and CPU. See `det`.
+pxfm = "0.2"
+
+[features]
+# Experiment only: route `det` to the platform's libm (glibc, Apple, MSVC)
+# instead, to compare with fixtures made by Python on one platform. A build
+# with it is not deterministic across machines.
+platform-libm = []

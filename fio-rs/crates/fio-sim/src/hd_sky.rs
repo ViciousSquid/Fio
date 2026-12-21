@@ -7,6 +7,7 @@
 
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
+use fio_math::det;
 
 /// `SKY_NONE`, `SKY_PANORAMA`, `SKY_PROCEDURAL`.
 pub const SKY_NONE: &str = "none";
@@ -45,16 +46,40 @@ pub struct Field {
 }
 
 const fn f(key: &'static str, default: f64, low: f64, high: f64) -> Field {
-    Field { key, kind: Kind::Float, default: Default::Num(default), low, high }
+    Field {
+        key,
+        kind: Kind::Float,
+        default: Default::Num(default),
+        low,
+        high,
+    }
 }
 
 /// `hd_graphics.FIELDS`, in order (Levitate's `Environment` defaults).
 pub const FIELDS: [Field; 27] = [
-    Field { key: "hd_sky", kind: Kind::Choice, default: Default::None, low: 0.0, high: 1.0 },
-    Field { key: "hd_sun", kind: Kind::Bool, default: Default::None, low: 0.0, high: 1.0 },
+    Field {
+        key: "hd_sky",
+        kind: Kind::Choice,
+        default: Default::None,
+        low: 0.0,
+        high: 1.0,
+    },
+    Field {
+        key: "hd_sun",
+        kind: Kind::Bool,
+        default: Default::None,
+        low: 0.0,
+        high: 1.0,
+    },
     f("hd_sun_azimuth", 135.0, 0.0, 360.0),
     f("hd_sun_elevation", 42.0, 1.0, 89.5),
-    Field { key: "hd_sun_color", kind: Kind::Colour, default: Default::None, low: 0.0, high: 1.0 },
+    Field {
+        key: "hd_sun_color",
+        kind: Kind::Colour,
+        default: Default::None,
+        low: 0.0,
+        high: 1.0,
+    },
     f("hd_sun_intensity", 3.4, 0.0, 10.0),
     f("hd_shadow_strength", 1.0, 0.0, 1.0),
     f("hd_turbidity", 3.5, 1.0, 20.0),
@@ -66,13 +91,25 @@ pub const FIELDS: [Field; 27] = [
     f("hd_wind_x", 26.0, -200.0, 200.0),
     f("hd_wind_z", 11.0, -200.0, 200.0),
     f("hd_cloud_shadows", 0.55, 0.0, 1.0),
-    Field { key: "hd_ground_color", kind: Kind::Colour, default: Default::Rgb([0.20, 0.19, 0.17]), low: 0.0, high: 1.0 },
+    Field {
+        key: "hd_ground_color",
+        kind: Kind::Colour,
+        default: Default::Rgb([0.20, 0.19, 0.17]),
+        low: 0.0,
+        high: 1.0,
+    },
     f("hd_haze", 0.00003, 0.0, 0.01),
     f("hd_haze_falloff", 0.0008, 0.0, 0.05),
     f("hd_exposure", 0.0, -4.0, 4.0),
     f("hd_bloom", 0.10, 0.0, 1.0),
     f("hd_ao", 1.0, 0.0, 2.0),
-    Field { key: "hd_tint", kind: Kind::Colour, default: Default::Rgb([1.0, 1.0, 1.0]), low: 0.0, high: 1.0 },
+    Field {
+        key: "hd_tint",
+        kind: Kind::Colour,
+        default: Default::Rgb([1.0, 1.0, 1.0]),
+        low: 0.0,
+        high: 1.0,
+    },
     f("hd_saturation", 1.04, 0.0, 2.0),
     f("hd_contrast", 1.05, 0.5, 2.0),
     f("hd_vignette", 0.22, 0.0, 1.0),
@@ -122,7 +159,10 @@ pub(crate) fn py_hex(text: &str) -> Option<i64> {
         Some(b'-') => (true, &t[1..]),
         _ => (false, t),
     };
-    let body = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")).unwrap_or(body);
+    let body = body
+        .strip_prefix("0x")
+        .or_else(|| body.strip_prefix("0X"))
+        .unwrap_or(body);
     if body.is_empty() || !body.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -170,7 +210,7 @@ pub fn colour(v: &Value) -> Option<[f64; 3]> {
 
 /// `to_linear(colour)`: display (gamma 2.2) to linear light.
 pub fn to_linear(c: [f64; 3]) -> [f64; 3] {
-    c.map(|v| v.max(0.0).powf(2.2))
+    c.map(|v| det::powf(v.max(0.0), 2.2))
 }
 
 /// `_number(value, field)`: clamped to the field's range, the default
@@ -403,7 +443,9 @@ mod tests {
     #[test]
     fn values_are_clamped_parsed_and_linearised_as_python() {
         let s = sky_settings(
-            &map(r##"{"hd_exposure": "9", "hd_tint": "#ff8000", "hd_sun_color": [300, "x", 0], "hd_contrast": "nan", "hd_grain": true}"##),
+            &map(
+                r##"{"hd_exposure": "9", "hd_tint": "#ff8000", "hd_sun_color": [300, "x", 0], "hd_contrast": "nan", "hd_grain": true}"##,
+            ),
             "a",
         );
         assert_eq!(s.exposure, 4.0);

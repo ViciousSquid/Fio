@@ -18,6 +18,7 @@
 //! the Big World overhead rectangle (`_view_rect() is None`) and the
 //! F7 debug view (`monster_debug_active` false).
 
+use fio_math::det;
 use fio_world::fasthash::FastMap as HashMap;
 
 use fio_geometry::kinds::PASS_MONSTERS;
@@ -224,7 +225,7 @@ impl MonsterAi {
 
     /// `knock_back(monster, dx, dz, speed)`.
     pub fn knock_back(&mut self, monster: Handle, dx: f64, dz: f64, speed: f64) {
-        let length = (dx * dx + dz * dz).powf(0.5);
+        let length = det::powf(dx * dx + dz * dz, 0.5);
         if length < 1e-6 || speed <= 0.0 {
             return;
         }
@@ -240,7 +241,7 @@ impl MonsterAi {
 
     /// `_apply_knockback(delta)`.
     fn apply_knockback(&mut self, cx: &mut Cx, delta: f64) {
-        let decay = (-KNOCKBACK_DRAG * delta).exp();
+        let decay = det::exp(-KNOCKBACK_DRAG * delta);
         let mut entries = std::mem::take(&mut self.knockback);
         entries.retain_mut(|entry| {
             let (monster, mut vx, mut vz) = *entry;
@@ -1642,7 +1643,10 @@ impl MonsterAi {
     }
 
     fn signature(&self, world: &World) -> Signature {
-        let mut sig = Signature { rows: Vec::with_capacity(self.tick_monsters.len()), teams: Vec::new() };
+        let mut sig = Signature {
+            rows: Vec::with_capacity(self.tick_monsters.len()),
+            teams: Vec::new(),
+        };
         for &h in &self.tick_monsters {
             let p = props(world, h);
             let code = match team(p) {
@@ -1655,7 +1659,13 @@ impl MonsterAi {
                 },
                 None => -1,
             };
-            sig.rows.push((h, truthy(p, "dead"), truthy(p, "hidden"), code, pos64(world, h)));
+            sig.rows.push((
+                h,
+                truthy(p, "dead"),
+                truthy(p, "hidden"),
+                code,
+                pos64(world, h),
+            ));
         }
         sig
     }
@@ -1690,7 +1700,11 @@ impl MonsterAi {
             if with_table {
                 return self.enemy_nearest.clone();
             }
-            if self.enemy_signature.as_ref().is_some_and(|sig| self.signature_matches(cx.world, sig)) {
+            if self
+                .enemy_signature
+                .as_ref()
+                .is_some_and(|sig| self.signature_matches(cx.world, sig))
+            {
                 return self.enemy_nearest.clone();
             }
             self.enemy_ready = false;
@@ -2216,7 +2230,14 @@ pub fn nearest_enemy_rows(
         // Few teams: one packed list per team, of its enemies only.
         let lists: Vec<Candidates> = teams
             .iter()
-            .map(|&t| Candidates::of(active.iter().copied().filter(|&c| team[c] != t), &p, team, n))
+            .map(|&t| {
+                Candidates::of(
+                    active.iter().copied().filter(|&c| team[c] != t),
+                    &p,
+                    team,
+                    n,
+                )
+            })
             .collect();
         fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
             let k = teams.iter().position(|&t| t == team[r]).unwrap();
@@ -2229,9 +2250,11 @@ pub fn nearest_enemy_rows(
     } else {
         // Many teams: one list, the own team masked.
         let list = Candidates::of(active.iter().copied(), &p, team, n);
-        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| match list.nearest(p[r], Some(team[r])) {
-            Some(i) if best_within(&list, i, p[r], limit) => list.row[i] as i32,
-            _ => -1,
+        fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
+            match list.nearest(p[r], Some(team[r])) {
+                Some(i) if best_within(&list, i, p[r], limit) => list.row[i] as i32,
+                _ => -1,
+            }
         })
     };
     for (k, &r) in active.iter().enumerate() {
@@ -2260,7 +2283,10 @@ mod tests {
         let mut nearest = vec![-1i32; count];
         let active: Vec<usize> = (0..count).filter(|&r| alive[r] && team[r] >= 0).collect();
         let limit = max_range as f32 * max_range as f32;
-        let p: Vec<[f32; 3]> = pos.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+        let p: Vec<[f32; 3]> = pos
+            .iter()
+            .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+            .collect();
         for &r in &active {
             let (mut best, mut best_row, mut first) = (f32::INFINITY, -1i32, false);
             for &c in &active {
@@ -2311,7 +2337,11 @@ mod tests {
             let alive: Vec<bool> = (0..n).map(|_| next() % 7 != 0).collect();
             let range = [1e9, 64.0, 0.0, f64::INFINITY][case % 4];
             let want = reference(&pos, &team, &alive, range);
-            assert_eq!(nearest_enemy_rows(&pos, &team, &alive, range), want, "case {case}");
+            assert_eq!(
+                nearest_enemy_rows(&pos, &team, &alive, range),
+                want,
+                "case {case}"
+            );
             let four = fio_par::with_threads(4, || nearest_enemy_rows(&pos, &team, &alive, range));
             assert_eq!(four, want, "case {case}, 4 threads");
         }
@@ -2361,7 +2391,9 @@ mod nearest_cost {
     #[ignore]
     fn nearest_kernel_cost() {
         for &n in &[256usize, 512, 1024, 4096] {
-            let pos: Vec<[f64; 3]> = (0..n).map(|i| [(i % 37) as f64 * 40.0, 160.0, (i / 37) as f64 * 40.0]).collect();
+            let pos: Vec<[f64; 3]> = (0..n)
+                .map(|i| [(i % 37) as f64 * 40.0, 160.0, (i / 37) as f64 * 40.0])
+                .collect();
             let team: Vec<i32> = (0..n).map(|i| (i % 2) as i32).collect();
             let alive = vec![true; n];
             let time = |threads: usize| {
@@ -2376,7 +2408,10 @@ mod nearest_cost {
                 })
             };
             let (one, four) = (time(1), time(4));
-            println!("{n:6} rows  1 thread {one:8.3} ms  4 threads {four:8.3} ms  {:.2}x", one / four);
+            println!(
+                "{n:6} rows  1 thread {one:8.3} ms  4 threads {four:8.3} ms  {:.2}x",
+                one / four
+            );
         }
     }
 }

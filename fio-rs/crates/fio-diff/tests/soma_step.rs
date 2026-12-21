@@ -22,11 +22,16 @@ fn arr<const N: usize>(v: &Value) -> [f64; N] {
 }
 
 fn same<const N: usize>(a: [f64; N], b: [f64; N]) -> bool {
-    a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
+    a.iter()
+        .zip(b.iter())
+        .all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
 }
 
 fn gap<const N: usize>(a: [f64; N], b: [f64; N]) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
 }
 
 fn opt_arr(v: Option<&Value>) -> Option<[f64; 3]> {
@@ -52,7 +57,11 @@ fn apply_op(session: &mut PlaySession, world: &fio_world::World, op: &Value) {
         }
         "let_go" => soma.let_go(row, opt_arr(op.get("v"))),
         "impulse" => {
-            soma.impulse(row, arr::<3>(op.get("j").unwrap()), opt_arr(op.get("point")));
+            soma.impulse(
+                row,
+                arr::<3>(op.get("j").unwrap()),
+                opt_arr(op.get("point")),
+            );
         }
         other => panic!("unknown op {other}"),
     }
@@ -79,16 +88,28 @@ fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String
         let bodies = tick.as_array().unwrap();
         let soma = &session.props.soma;
         if soma.len() != bodies.len() {
-            return Some(format!("{level}: tick {t}: {} bodies, Python {}", soma.len(), bodies.len()));
+            return Some(format!(
+                "{level}: tick {t}: {} bodies, Python {}",
+                soma.len(),
+                bodies.len()
+            ));
         }
         for (i, b) in bodies.iter().enumerate() {
             let thing = b.get("thing").and_then(Value::as_f64).unwrap() as i64;
-            let row = session.props.things.get(i).and_then(|h| world.things.row(*h)).map_or(-1, |r| r as i64);
+            let row = session
+                .props
+                .things
+                .get(i)
+                .and_then(|h| world.things.row(*h))
+                .map_or(-1, |r| r as i64);
             if row != thing {
                 return Some(format!("{level}: body {i} is thing {row}, Python {thing}"));
             }
             // A brush made prop_physics: the brush it stands for.
-            let brush = b.get("brush").and_then(Value::as_f64).map_or(-1, |v| v as i64);
+            let brush = b
+                .get("brush")
+                .and_then(Value::as_f64)
+                .map_or(-1, |v| v as i64);
             let row = session
                 .props
                 .brushes
@@ -109,11 +130,27 @@ fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String
             let w = arr::<3>(b.get("w").unwrap());
             let awake = b.get("awake").and_then(Value::as_bool).unwrap();
             let fields = [
-                ("x", same(soma.rows.position[i], x), gap(soma.rows.position[i], x)),
-                ("q", same(soma.rows.orientation[i], q), gap(soma.rows.orientation[i], q)),
-                ("v", same(soma.rows.velocity[i], v), gap(soma.rows.velocity[i], v)),
+                (
+                    "x",
+                    same(soma.rows.position[i], x),
+                    gap(soma.rows.position[i], x),
+                ),
+                (
+                    "q",
+                    same(soma.rows.orientation[i], q),
+                    gap(soma.rows.orientation[i], q),
+                ),
+                (
+                    "v",
+                    same(soma.rows.velocity[i], v),
+                    gap(soma.rows.velocity[i], v),
+                ),
                 ("w", same(soma.rows.spin[i], w), gap(soma.rows.spin[i], w)),
-                ("awake", soma.rows.awake[i] == awake, f64::from(u8::from(soma.rows.awake[i] != awake))),
+                (
+                    "awake",
+                    soma.rows.awake[i] == awake,
+                    f64::from(u8::from(soma.rows.awake[i] != awake)),
+                ),
             ];
             if let Some((name, _, g)) = fields.iter().find(|f| !f.1) {
                 return Some(format!(
@@ -136,6 +173,10 @@ const KNOWN: &[(&str, &str)] = &[
 ];
 
 #[test]
+#[cfg_attr(
+    not(feature = "platform-libm"),
+    ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
+)]
 fn soma_steps_match_python() {
     let dir = workspace_root().join("diff/fixtures/soma_step");
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -160,7 +201,13 @@ fn soma_steps_match_python() {
             }
         }
     }
-    assert!(report.is_empty(), "{} of {} maps diverge:\n{}", report.len(), files.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} of {} maps diverge:\n{}",
+        report.len(),
+        files.len(),
+        report.join("\n")
+    );
 }
 
 /// The brushes made prop_physics alone (`brush_body.py`), on every scene
@@ -184,5 +231,9 @@ fn brush_bodies_match_python() {
         })
         .filter_map(|f| first_divergence(f, true))
         .collect();
-    assert!(report.is_empty(), "brush bodies diverge:\n{}", report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "brush bodies diverge:\n{}",
+        report.join("\n")
+    );
 }
