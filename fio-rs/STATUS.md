@@ -9,6 +9,18 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Collision grid kept between edits and Play (owner, 2026-12-21):** what the
+grid derives from each brush record (filing, passes, collider, angled
+bakes) is kept in `fio_physics::grid_prep::BrushPrep`, current by the brush
+journal. The editor keeps it (`Editor::grid_prep`, refreshed on the owner
+thread), F5 lends it to Play (`PlaySession::start_prepared`), Stop gives it
+back. Filing Office_1970s from it: 2-4 ms instead of 10. Guarded by
+`fio-physics/tests/grid_prep.rs` (random edits, kept grid equals a fresh
+one, field by field) and a debug-build check of every kept entry. Journal
+cursors now name their journal; Stop unsubscribes the session grid's and
+the props' cursors (they used to stay on the editor's World). New owner
+rule in ARCHITECTURE.md: nothing loaded twice. THREADING.md has the numbers.
+
 **Threading audit (2026-12-21):** THREADING.md: what runs where, measured
 costs (Soma at 50-1,000 moving props: `fio-diff/tests/soma_cost.rs`; F5 by
 thread count: `fio-app/tests/load_cost.rs` `play_big_map`), and the proposed

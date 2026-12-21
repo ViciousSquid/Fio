@@ -361,14 +361,26 @@ impl World {
         if self.id_collisions == 0 {
             return;
         }
-        let brush = self.brushes.ids.iter().enumerate().find(|(r, x)| ***x == *id && ObjectRef::Brush(self.brushes.handle(*r)) != o);
+        let brush = self
+            .brushes
+            .ids
+            .iter()
+            .enumerate()
+            .find(|(r, x)| ***x == *id && ObjectRef::Brush(self.brushes.handle(*r)) != o);
         if let Some((r, _)) = brush {
-            self.id_index.insert(id.into(), ObjectRef::Brush(self.brushes.handle(r)));
+            self.id_index
+                .insert(id.into(), ObjectRef::Brush(self.brushes.handle(r)));
             return;
         }
-        let thing = self.things.ids.iter().enumerate().find(|(r, x)| ***x == *id && ObjectRef::Thing(self.things.handle(*r)) != o);
+        let thing = self
+            .things
+            .ids
+            .iter()
+            .enumerate()
+            .find(|(r, x)| ***x == *id && ObjectRef::Thing(self.things.handle(*r)) != o);
         if let Some((r, _)) = thing {
-            self.id_index.insert(id.into(), ObjectRef::Thing(self.things.handle(r)));
+            self.id_index
+                .insert(id.into(), ObjectRef::Thing(self.things.handle(r)));
         }
     }
 
@@ -435,7 +447,10 @@ impl World {
         };
         // The id index changes only with the id: compared in place, copied
         // only when it moved.
-        let id_now = self.brushes.records[r].get("id").and_then(Value::as_str).unwrap_or("");
+        let id_now = self.brushes.records[r]
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let old_id = (*self.brushes.ids[r] != *id_now).then(|| self.brushes.ids[r].clone());
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
         if let Some(old_id) = old_id {
@@ -461,7 +476,10 @@ impl World {
         };
         // The id index changes only with the id: compared in place, copied
         // only when it moved.
-        let id_now = self.things.props[r].get("id").and_then(Value::as_str).unwrap_or("");
+        let id_now = self.things.props[r]
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let old_id = (*self.things.ids[r] != *id_now).then(|| self.things.ids[r].clone());
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
         if let Some(old_id) = old_id {
@@ -505,11 +523,22 @@ impl World {
     pub fn drain_brushes(&mut self, c: Cursor) -> Drained {
         self.brush_journal.drain(c)
     }
+    /// Whether `c` is a live cursor on this world's brush journal.
+    pub fn owns_brush_cursor(&self, c: Cursor) -> bool {
+        self.brush_journal.owns(c)
+    }
+    /// Whether `c` has drained every brush change so far.
+    pub fn brush_cursor_caught_up(&self, c: Cursor) -> bool {
+        self.brush_journal.caught_up(c)
+    }
     pub fn unsubscribe_brushes(&mut self, c: Cursor) {
         self.brush_journal.unsubscribe(c)
     }
     pub fn subscribe_things(&mut self, watch: u8) -> Cursor {
         self.thing_journal.subscribe(watch)
+    }
+    pub fn unsubscribe_things(&mut self, c: Cursor) {
+        self.thing_journal.unsubscribe(c)
     }
     pub fn drain_things(&mut self, c: Cursor) -> Drained {
         self.thing_journal.drain(c)
@@ -540,7 +569,12 @@ mod tests {
         w.remove_thing(t0);
         assert_eq!(w.lookup_id("a"), None);
         // Setting an id another object holds does not steal it.
-        let t1 = w.add_thing_record(parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#).unwrap().as_object().unwrap());
+        let t1 = w.add_thing_record(
+            parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#)
+                .unwrap()
+                .as_object()
+                .unwrap(),
+        );
         assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)));
         w.remove_brush(b1);
         assert_eq!(w.lookup_id("b"), Some(ObjectRef::Thing(t1)));

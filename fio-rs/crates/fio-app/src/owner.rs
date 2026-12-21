@@ -46,6 +46,11 @@ fn work(o: &mut Owned, w: Work) -> Report {
         (Some((dt, held)), Some(s)) => s.advance(&mut o.ed.world, dt, held),
         _ => 0,
     };
+    // Editing: the collision grid's per-brush data follows the edits here,
+    // off the UI thread, so F5 finds it ready.
+    if o.session.is_none() {
+        o.ed.refresh_grid_prep();
+    }
     Report { outcomes, ticks }
 }
 

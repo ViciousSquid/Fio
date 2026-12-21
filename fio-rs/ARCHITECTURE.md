@@ -113,6 +113,17 @@ Dependency direction is strictly downward in the table above; no cycles.
   texture ids; render thread; on the pool: brush meshes and outlines,
   model bounds at Play start, texture headers, monster AI (nearest enemy,
   write log), ground rays and wall-overlap batches.
+* **Nothing loaded twice (owner, 2026-12-21).** Nothing is loaded or worked
+  out, thrown away, and then loaded or worked out again. What is derived
+  from the map or the assets (a model's meshes, a brush's collider) is
+  kept, by whoever needs it next, until its source changes, and handed
+  from the editor to Play and back rather than rebuilt. Where Python does
+  a piece of work (at Play start, say) is not a reason to do it there:
+  work goes where it costs least. Its guard is the invalidation: a kept
+  value is current by the World's change journal or the file's stamp, and
+  a test edits at random and compares the kept result with a fresh one.
+  First done: the collision grid's per-brush data
+  (`fio_physics::grid_prep`, THREADING.md).
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per

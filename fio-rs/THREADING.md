@@ -158,3 +158,51 @@ fio-rs/target/release/fio-app --map maps/Office_1970s.json --play-audit 20 --aud
 
 Each step keeps the rule: the same bits on any core count, with a test that
 runs the stage on 1 and on several threads and compares.
+
+The owner reordered this (2026-12-21): the collision grid first, because
+everything that collides depends on it; the models after.
+
+## Done: the collision grid kept between edits and Play (2026-12-21)
+
+Play used to file the grid from the brush records at every F5, and again at
+every population during Play (a moved or reshaped brush repopulates). A
+callgrind of that filing (Office_1970s, 9,406 brushes, about 120 M
+instructions) found it was the records' predicates, not geometry: about 60%
+in `is_water_brush` and `blocks_player`, lower-casing every face's texture
+name to look for "water".
+
+Now `fio_physics::grid_prep::BrushPrep` keeps, per brush, everything the
+grid derives from its record alone: its filing for both physics settings,
+its pass mask, its collider (boxes and solved shape), a gravity volume's or
+still water's bounds, and an angled brush's baked triangles. It is current
+by the World's brush journal: a refresh forgets the brushes written since
+(added and removed ones included) and works out the missing ones on every
+core. The editor owns one (`Editor::grid_prep`), refreshed on the World's
+owner thread after each frame's edits; F5 lends it to the session's grid
+(`PlaySession::start_prepared`), whose populations file from it and keep it
+current while playing; Stop gives it back, and the brushes Play changed are
+worked out again at the next refresh. Movers and moving water are still
+read where their runtime puts them at each population.
+
+Guards: `fio-physics/tests/grid_prep.rs` makes random edits of every kind
+(move, resize, flags, add, insert, remove, whole-record replace, writes
+through `brush_record_mut`) on 7 shipped maps, hands the prep between grids
+as the editor and Play do, and compares every field of the grid with one
+filed from the records; it fails when invalidation is broken on purpose.
+Debug builds also check every kept entry against its record at each
+population, so a write that bypassed the journal panics there. A journal
+cursor now names its journal, so a prep moved to another World (a map
+opened) starts over instead of reading the wrong journal.
+
+Measured, Office_1970s, release, this 4-core container (noisy):
+
+| | before | after |
+|---|---|---|
+| filing the grid, 1 thread | 9.5-11 ms | 2.2-4 ms (from kept data) |
+| grid part of F5 (groups, bodies, filing, bakes), 4 threads | 16.7 ms | 6.5-7.7 ms |
+| grid part of F5, 1 thread | 20.6 ms | 7.3-11 ms |
+| working out every brush, once after a map opens (owner thread) | - | 8.5-9 ms on 1 thread, about 5 ms on 4 |
+
+What is left of the grid part: `Groups::attach` (about 3 ms, grouped brushes
+entered as movers) and the filing itself (cells and line-of-sight lists).
+The whole F5 is still 0.6-1.1 s, the models' share (next).

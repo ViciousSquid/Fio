@@ -38,9 +38,9 @@
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
 use fio_math::DVec3;
-use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::gravity_volumes::GravityVolumes;
 use fio_physics::player::Player;
+use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
 use fio_world::journal::{Cursor, Drained, STATE, TURNED, VISIBILITY};
 use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
@@ -49,8 +49,8 @@ use fio_world::{Handle, ObjectRef, World};
 use crate::assets::Assets;
 use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
-use fio_physics::mesh_columns::MeshColumns;
 use crate::writes::WriteLog;
+use fio_physics::mesh_columns::MeshColumns;
 
 /// `_float(value, default)`.
 fn float_or(v: Option<&Value>, default: f64) -> f64 {
@@ -177,7 +177,10 @@ pub fn body_of(
 
 /// `things[row]` of a row that stands for a brush made `prop_physics`: no
 /// thing (it resolves to none).
-pub const NO_THING: Handle = Handle { slot: u32::MAX, gen: u32::MAX };
+pub const NO_THING: Handle = Handle {
+    slot: u32::MAX,
+    gen: u32::MAX,
+};
 
 /// The session's physics world and the things its rows stand for.
 #[derive(Default)]
@@ -230,7 +233,15 @@ impl PropPhysics {
         assets: &mut Assets,
         solver: &dyn fio_geometry::brush::Solver,
     ) -> PropPhysics {
-        Self::start_with(world, grid, log, assets, solver, ModelBounds::default(), ModelCollision::default())
+        Self::start_with(
+            world,
+            grid,
+            log,
+            assets,
+            solver,
+            ModelBounds::default(),
+            ModelCollision::default(),
+        )
     }
 
     /// [`PropPhysics::start`] with the models' bounds and collision read so
@@ -254,7 +265,14 @@ impl PropPhysics {
         bounds.collect();
         for r in 0..world.things.len() {
             let t = &world.things;
-            body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut bounds, &mut p.collision);
+            body_of(
+                &t.kind[r],
+                t.pos[r].to_array(),
+                &t.props[r],
+                assets,
+                &mut bounds,
+                &mut p.collision,
+            );
         }
         bounds.read_asked(assets);
         for r in 0..world.things.len() {
@@ -277,7 +295,8 @@ impl PropPhysics {
         for r in 0..store.len() {
             let h = store.handle(r);
             if grid.is_physics_body(h) {
-                let desc = crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h));
+                let desc =
+                    crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h));
                 let row = p.soma.register(&desc);
                 p.soma.mark_brush(row);
                 p.things.push(NO_THING);
@@ -297,6 +316,13 @@ impl PropPhysics {
         // `JOURNAL.drain(self)`: from now on, the flags written are heard.
         p.cursor = Some(world.subscribe_things(STATE | VISIBILITY));
         p
+    }
+
+    /// Stop listening to `world`'s thing journal (Play stopped).
+    pub fn detach(&mut self, world: &mut World) {
+        if let Some(c) = self.cursor.take() {
+            world.unsubscribe_things(c);
+        }
     }
 
     /// `set_positions` / `set_turns` for the rows `_sync` chose.
@@ -350,7 +376,12 @@ impl PropPhysics {
     /// `prepare_first_tick`'s physics part (`Soma.prepare`): the flags
     /// written since the bodies were made taken in (streaming parked the
     /// world), then the bodies placed in the air woken.
-    pub fn prepare(&mut self, world: &mut World, grid: &SpatialGrid, field: Option<&GravityVolumes>) {
+    pub fn prepare(
+        &mut self,
+        world: &mut World,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+    ) {
         if self.soma.is_empty() {
             return;
         }
@@ -360,7 +391,13 @@ impl PropPhysics {
 
     /// `prepare()`'s last part: bodies placed inside each other parted
     /// (`_recover`, over every body, once), their poses written back.
-    pub fn prepare_recover(&mut self, world: &mut World, log: &mut WriteLog, grid: &SpatialGrid, field: Option<&GravityVolumes>) {
+    pub fn prepare_recover(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+    ) {
         if self.soma.is_empty() || !self.soma.recover_all {
             return;
         }
@@ -402,7 +439,8 @@ impl PropPhysics {
                     // The body the player stands on (`_proxy_row[id(ground)]`).
                     let ground = self.soma.ground_row(p.ground_object);
                     let mut intact = Self::intact(world, &self.things, &self.written);
-                    self.soma.player_clear(grid, p, ground, &mut intact, &mut writes);
+                    self.soma
+                        .player_clear(grid, p, ground, &mut intact, &mut writes);
                 }
                 self.apply(world, log, &mut writes);
             }
@@ -419,8 +457,19 @@ impl PropPhysics {
                 let w: &World = world;
                 let placement = |row: usize| Self::placement(w, things[row]);
                 let intact = Self::intact(w, things, &self.written);
-                let ground = player.as_deref().and_then(|p| self.soma.ground_row(p.ground_object));
-                self.soma.fixed_step(grid, field, player.as_deref_mut(), ground, placement, intact, &mut writes, &mut audit);
+                let ground = player
+                    .as_deref()
+                    .and_then(|p| self.soma.ground_row(p.ground_object));
+                self.soma.fixed_step(
+                    grid,
+                    field,
+                    player.as_deref_mut(),
+                    ground,
+                    placement,
+                    intact,
+                    &mut writes,
+                    &mut audit,
+                );
             }
             self.apply(world, log, &mut writes);
             if !audit.is_empty() {
@@ -449,7 +498,9 @@ impl PropPhysics {
     /// The thing's entity placement as Soma reads it (`_origin_of`,
     /// `properties['rotation']`).
     pub fn placement(world: &World, h: Handle) -> (Option<[f64; 3]>, Option<[f64; 3]>) {
-        let Some(r) = world.things.row(h) else { return (None, None) };
+        let Some(r) = world.things.row(h) else {
+            return (None, None);
+        };
         let rotation = world.things.props[r].get("rotation").and_then(vec3_of);
         (Some(world.things.pos[r].to_array()), rotation)
     }
@@ -463,7 +514,10 @@ impl PropPhysics {
             let o = ObjectRef::Thing(h);
             log.begin(world, o, false);
             if let Some(props) = world.thing_props_mut(h) {
-                props.insert("rotation", Value::Array(turn.iter().map(|v| Value::Float(*v)).collect()));
+                props.insert(
+                    "rotation",
+                    Value::Array(turn.iter().map(|v| Value::Float(*v)).collect()),
+                );
             }
             if log.flush_one(world, o) {
                 world.commit_thing(h, TURNED);
@@ -483,16 +537,21 @@ impl PropPhysics {
             return;
         }
         let same_rows = self.reported_cell.len() == origins.len();
-        if same_rows && self.reported_at.iter().zip(origins).all(|(a, b)| {
-            a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
-        }) {
+        if same_rows
+            && self
+                .reported_at
+                .iter()
+                .zip(origins)
+                .all(|(a, b)| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()))
+        {
             return;
         }
         self.reported_at.clear();
         self.reported_at.extend_from_slice(origins);
         if !same_rows {
             self.reported_cell.clear();
-            self.reported_cell.extend(origins.iter().map(|o| cell_of_point(o[0], o[2], CELL_SIZE)));
+            self.reported_cell
+                .extend(origins.iter().map(|o| cell_of_point(o[0], o[2], CELL_SIZE)));
             return;
         }
         for (row, o) in origins.iter().enumerate() {
@@ -544,12 +603,20 @@ impl PropPhysics {
                 }
             }
         }
-        let rows = if all { self.things.len() } else { changed.len() };
+        let rows = if all {
+            self.things.len()
+        } else {
+            changed.len()
+        };
         for k in 0..rows {
             let row = if all {
                 Some(k)
             } else {
-                world.things.row(changed[k]).and_then(|r| body[r].checked_sub(1)).map(|b| b as usize)
+                world
+                    .things
+                    .row(changed[k])
+                    .and_then(|r| body[r].checked_sub(1))
+                    .map(|b| b as usize)
             };
             let Some(row) = row else { continue };
             if let Some((inactive, tier)) = flags_of(world, self.things[row]) {
@@ -565,7 +632,9 @@ impl PropPhysics {
             changed.extend_from_slice(&self.stowed);
         }
         for &h in &changed {
-            let Some(at) = self.stowed.iter().position(|t| *t == h) else { continue };
+            let Some(at) = self.stowed.iter().position(|t| *t == h) else {
+                continue;
+            };
             match flags_of(world, h) {
                 Some((inactive, tier)) if !stow::parked(inactive, tier) => {
                     self.soma.unstow(at, inactive, tier);
@@ -624,7 +693,14 @@ impl PropPhysics {
     ) -> Option<usize> {
         let r = world.things.row(h)?;
         let t = &world.things;
-        let desc = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision)?;
+        let desc = body_of(
+            &t.kind[r],
+            t.pos[r].to_array(),
+            &t.props[r],
+            assets,
+            &mut self.bounds,
+            &mut self.collision,
+        )?;
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
         self.things.push(h);
@@ -647,9 +723,18 @@ impl PropPhysics {
     ) {
         let mut descs = Vec::new();
         for &h in hs {
-            let Some(r) = world.things.row(h) else { continue };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             let t = &world.things;
-            if let Some(d) = body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision) {
+            if let Some(d) = body_of(
+                &t.kind[r],
+                t.pos[r].to_array(),
+                &t.props[r],
+                assets,
+                &mut self.bounds,
+                &mut self.collision,
+            ) {
                 descs.push(d);
                 self.things.push(h);
                 self.brushes.push(None);
@@ -690,7 +775,15 @@ impl PropPhysics {
             let wants = !blown.contains(&h)
                 && world.things.row(h).is_some_and(|r| {
                     let t = &world.things;
-                    body_of(&t.kind[r], t.pos[r].to_array(), &t.props[r], assets, &mut self.bounds, &mut self.collision).is_some()
+                    body_of(
+                        &t.kind[r],
+                        t.pos[r].to_array(),
+                        &t.props[r],
+                        assets,
+                        &mut self.bounds,
+                        &mut self.collision,
+                    )
+                    .is_some()
                 });
             match (has(self, h), wants) {
                 (true, false) => remove.push(h),
@@ -755,7 +848,8 @@ impl PropPhysics {
         rows.clear();
         rows.extend(hs.iter().filter_map(|h| self.row_of(*h)));
         let things = &self.things;
-        self.soma.restore_placements(grid, &rows, |row| Self::placement(world, things[row]));
+        self.soma
+            .restore_placements(grid, &rows, |row| Self::placement(world, things[row]));
         self.rows = rows;
     }
 
@@ -772,7 +866,9 @@ impl PropPhysics {
         velocity: Option<[f64; 3]>,
         spin: Option<[f64; 3]>,
     ) -> bool {
-        let Some(row) = self.row_of(h) else { return false };
+        let Some(row) = self.row_of(h) else {
+            return false;
+        };
         let mut writes = std::mem::take(&mut self.writes);
         let done = self.soma.teleport_body(
             row,
@@ -790,9 +886,15 @@ impl PropPhysics {
 
     /// `stand(entity)`: a lying body stood up again, its thing written.
     pub fn stand(&mut self, world: &mut World, log: &mut WriteLog, h: Handle) -> bool {
-        let Some(row) = self.row_of(h) else { return false };
+        let Some(row) = self.row_of(h) else {
+            return false;
+        };
         let mut writes = std::mem::take(&mut self.writes);
-        let done = self.soma.stand(row, Self::intact(world, &self.things, &self.written), &mut writes);
+        let done = self.soma.stand(
+            row,
+            Self::intact(world, &self.things, &self.written),
+            &mut writes,
+        );
         self.apply(world, log, &mut writes);
         self.writes = writes;
         done
@@ -808,7 +910,11 @@ impl PropPhysics {
         let mut asked = std::mem::take(&mut self.rows);
         asked.clear();
         // An entity without properties is not looked at.
-        asked.extend(rows.iter().copied().filter(|&row| flags_of(world, self.things[row]).is_some()));
+        asked.extend(
+            rows.iter()
+                .copied()
+                .filter(|&row| flags_of(world, self.things[row]).is_some()),
+        );
         let things = &self.things;
         self.soma.audit_flags(
             &asked,
@@ -846,7 +952,8 @@ impl PropPhysics {
     ) {
         let mut writes = std::mem::take(&mut self.writes);
         let intact = Self::intact(world, &self.things, &self.written);
-        self.soma.meet_monster(grid, row, normal, keep, depth, intact, &mut writes);
+        self.soma
+            .meet_monster(grid, row, normal, keep, depth, intact, &mut writes);
         self.apply(world, log, &mut writes);
         self.writes = writes;
     }
@@ -866,7 +973,8 @@ impl PropPhysics {
     ) {
         let mut writes = std::mem::take(&mut self.writes);
         let intact = Self::intact(world, &self.things, &self.written);
-        self.soma.pushed_by_monster(grid, row, direction, target, depth, intact, &mut writes);
+        self.soma
+            .pushed_by_monster(grid, row, direction, target, depth, intact, &mut writes);
         self.apply(world, log, &mut writes);
         self.writes = writes;
     }
@@ -877,17 +985,42 @@ impl PropPhysics {
     /// (`crate::monster_physics`): the pose is handed back at
     /// [`PropPhysics::flush_writes`].
     #[allow(clippy::too_many_arguments)]
-    pub fn meet_monster_deferred(&mut self, world: &World, grid: &SpatialGrid, row: usize, normal: [f64; 3], keep: f64, depth: f64) {
+    pub fn meet_monster_deferred(
+        &mut self,
+        world: &World,
+        grid: &SpatialGrid,
+        row: usize,
+        normal: [f64; 3],
+        keep: f64,
+        depth: f64,
+    ) {
         let intact = Self::intact(world, &self.things, &self.written);
-        self.soma.meet_monster(grid, row, normal, keep, depth, intact, &mut self.writes);
+        self.soma
+            .meet_monster(grid, row, normal, keep, depth, intact, &mut self.writes);
     }
 
     /// [`PropPhysics::pushed_by_monster`] within a monster pass, the pose
     /// handed back at [`PropPhysics::flush_writes`].
     #[allow(clippy::too_many_arguments)]
-    pub fn pushed_by_monster_deferred(&mut self, world: &World, grid: &SpatialGrid, row: usize, direction: [f64; 3], target: f64, depth: f64) {
+    pub fn pushed_by_monster_deferred(
+        &mut self,
+        world: &World,
+        grid: &SpatialGrid,
+        row: usize,
+        direction: [f64; 3],
+        target: f64,
+        depth: f64,
+    ) {
         let intact = Self::intact(world, &self.things, &self.written);
-        self.soma.pushed_by_monster(grid, row, direction, target, depth, intact, &mut self.writes);
+        self.soma.pushed_by_monster(
+            grid,
+            row,
+            direction,
+            target,
+            depth,
+            intact,
+            &mut self.writes,
+        );
     }
 
     /// Write the poses the deferred calls handed back to their things.
@@ -938,7 +1071,13 @@ mod tests {
         grid.populate(world, &Still, &GeoCache::new());
         let mut log = WriteLog::default();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let p = PropPhysics::start(world, &grid, &mut log, &mut Assets::new(&root), &GeoCache::new());
+        let p = PropPhysics::start(
+            world,
+            &grid,
+            &mut log,
+            &mut Assets::new(&root),
+            &GeoCache::new(),
+        );
         (p, log)
     }
 

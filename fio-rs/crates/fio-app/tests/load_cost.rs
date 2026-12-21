@@ -127,10 +127,18 @@ fn play_big_map() {
     );
     let registry = fio_editor::default_registry(Some(std::path::Path::new(&root)));
     let mut ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
-    let t = Instant::now();
-    let s = fio_sim::PlaySession::start(&mut ed.world);
-    println!("F5 {:.1} ms", ms(t));
-    if let Some(s) = s {
-        s.stop(&mut ed.world);
+    let project = std::path::PathBuf::from(&root);
+    // As the app does: the editor keeps the grid's per-brush data (refreshed
+    // on the owner thread after the map opens), F5 borrows it, Stop gives
+    // it back; the second F5 finds it current again.
+    ed.refresh_grid_prep();
+    for press in ["F5", "F5 again"] {
+        let t = Instant::now();
+        let s = fio_sim::PlaySession::start_prepared(&mut ed.world, &project, &mut ed.grid_prep);
+        println!("{press} {:.1} ms", ms(t));
+        if let Some(prep) = s.and_then(|s| s.stop(&mut ed.world)) {
+            ed.grid_prep = prep;
+        }
+        ed.refresh_grid_prep();
     }
 }

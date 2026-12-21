@@ -37,8 +37,16 @@ pub const PENDING_LIMIT: usize = 1 << 17;
 /// store; the store's generation check happens at the consumer.
 pub type Row = u32;
 
+/// A consumer's place in one journal. It names its journal too: a cursor
+/// shown to another journal (another `World`'s) never reads that journal's
+/// consumers -- [`Journal::drain`] answers [`Drained::Overflow`] -- so a
+/// cache kept across worlds cannot mistake one world's changes for
+/// another's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Cursor(u32);
+pub struct Cursor {
+    id: u32,
+    journal: u64,
+}
 
 /// What a consumer gets from [`Journal::drain`].
 #[derive(Debug, PartialEq)]
@@ -50,8 +58,10 @@ pub enum Drained {
     Overflow,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Journal {
+    /// This journal's identity, unique in the process ([`Cursor`]).
+    uid: u64,
     log: Vec<(Row, u8)>,
     /// Absolute sequence number of `log[0]`.
     base: u64,
@@ -59,21 +69,56 @@ pub struct Journal {
     next_id: u32,
 }
 
+impl Default for Journal {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Journal {
+            uid: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            log: Vec::new(),
+            base: 0,
+            consumers: HashMap::new(),
+            next_id: 0,
+        }
+    }
+}
+
 impl Journal {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether `c` is a live consumer of this journal.
+    pub fn owns(&self, c: Cursor) -> bool {
+        c.journal == self.uid && self.consumers.contains_key(&c.id)
     }
 
     /// Register a consumer that sees changes recorded from now on.
     pub fn subscribe(&mut self, watch: u8) -> Cursor {
         let id = self.next_id;
         self.next_id += 1;
-        self.consumers.insert(id, (self.base + self.log.len() as u64, watch));
-        Cursor(id)
+        self.consumers
+            .insert(id, (self.base + self.log.len() as u64, watch));
+        Cursor {
+            id,
+            journal: self.uid,
+        }
+    }
+
+    /// Whether `c` has drained everything recorded (a cursor of another
+    /// journal never has).
+    pub fn caught_up(&self, c: Cursor) -> bool {
+        c.journal == self.uid
+            && self
+                .consumers
+                .get(&c.id)
+                .is_some_and(|&(next, _)| next == self.base + self.log.len() as u64)
     }
 
     pub fn unsubscribe(&mut self, c: Cursor) {
-        self.consumers.remove(&c.0);
+        if c.journal != self.uid {
+            return;
+        }
+        self.consumers.remove(&c.id);
         self.trim();
     }
 
@@ -92,8 +137,13 @@ impl Journal {
 
     pub fn drain(&mut self, c: Cursor) -> Drained {
         let head = self.base + self.log.len() as u64;
-        let Some(&(next, watch)) = self.consumers.get(&c.0) else { return Drained::Overflow };
-        self.consumers.insert(c.0, (head, watch));
+        if c.journal != self.uid {
+            return Drained::Overflow;
+        }
+        let Some(&(next, watch)) = self.consumers.get(&c.id) else {
+            return Drained::Overflow;
+        };
+        self.consumers.insert(c.id, (head, watch));
         let result = if (head - next) as usize > PENDING_LIMIT {
             Drained::Overflow
         } else {
@@ -122,7 +172,12 @@ impl Journal {
     /// Drop the prefix every consumer has seen; cap runaway growth.
     fn trim(&mut self) {
         let head = self.base + self.log.len() as u64;
-        let min = self.consumers.values().map(|(n, _)| *n).min().unwrap_or(head);
+        let min = self
+            .consumers
+            .values()
+            .map(|(n, _)| *n)
+            .min()
+            .unwrap_or(head);
         // A consumer more than PENDING_LIMIT behind will overflow anyway; let
         // the log forget what only it would have needed.
         let floor = head.saturating_sub(PENDING_LIMIT as u64 + 1);
@@ -152,7 +207,10 @@ mod tests {
         j.record(3, MOVED);
         j.record(4, STATE);
         j.record(3, FACING);
-        assert_eq!(j.drain(a), Drained::Rows(vec![(3, MOVED | FACING), (4, STATE)]));
+        assert_eq!(
+            j.drain(a),
+            Drained::Rows(vec![(3, MOVED | FACING), (4, STATE)])
+        );
         assert_eq!(j.drain(a), Drained::Rows(vec![]));
         j.record(5, STATE);
         assert_eq!(j.drain(b), Drained::Rows(vec![(4, STATE), (5, STATE)]));
@@ -176,6 +234,21 @@ mod tests {
         assert_eq!(j.drain(lazy), Drained::Overflow);
         j.record(1, MOVED);
         assert_eq!(j.drain(lazy), Drained::Rows(vec![(1, MOVED)]));
+    }
+
+    #[test]
+    fn a_cursor_reads_only_its_own_journal() {
+        let mut a = Journal::new();
+        let mut b = Journal::new();
+        let ca = a.subscribe(ALL);
+        let cb = b.subscribe(ALL);
+        a.record(1, MOVED);
+        b.record(2, STATE);
+        assert!(a.owns(ca) && !a.owns(cb) && b.owns(cb) && !b.owns(ca));
+        assert_eq!(b.drain(ca), Drained::Overflow);
+        b.unsubscribe(ca);
+        assert_eq!(b.drain(cb), Drained::Rows(vec![(2, STATE)]));
+        assert_eq!(a.drain(ca), Drained::Rows(vec![(1, MOVED)]));
     }
 
     #[test]

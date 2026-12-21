@@ -362,6 +362,18 @@ impl PlaySession {
     /// [`PlaySession::start`] with the project folder given (Python's
     /// working directory: where `assets/` and `cutscenes/` are).
     pub fn start_in(world: &mut World, root: &std::path::Path) -> Option<PlaySession> {
+        Self::start_prepared(world, root, &mut fio_physics::grid_prep::BrushPrep::new())
+    }
+
+    /// [`PlaySession::start_in`] with the editor's kept per-brush grid data
+    /// (`fio_physics::grid_prep`): the session's grid is filed from it and
+    /// keeps it current while playing; [`PlaySession::stop`] gives it back.
+    /// Left in `prep` when Play does not start.
+    pub fn start_prepared(
+        world: &mut World,
+        root: &std::path::Path,
+        prep: &mut fio_physics::grid_prep::BrushPrep,
+    ) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
@@ -376,6 +388,7 @@ impl PlaySession {
         let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
         write_log.flush(world);
         let mut grid = SpatialGrid::new();
+        grid.adopt_prep(std::mem::take(prep));
         // `prepare_physics_brushes`: the brushes made prop_physics are
         // Soma's, out of the static world (crate::brush_bodies).
         grid.set_physics_bodies(crate::brush_bodies::session_bodies(world));
@@ -615,12 +628,19 @@ impl PlaySession {
 
     /// Leave Play and restore runtime-authored fields written through the
     /// session's write log. Editor changes made after a runtime write survive.
-    pub fn stop(self, world: &mut World) {
-        self.stop_with_policy(world, StopPolicy::RestoreAuthored);
+    pub fn stop(self, world: &mut World) -> Option<fio_physics::grid_prep::BrushPrep> {
+        self.stop_with_policy(world, StopPolicy::RestoreAuthored)
     }
 
     /// Leave Play using the same choices as Fio's two Python Stop policies.
-    pub fn stop_with_policy(mut self, world: &mut World, policy: StopPolicy) {
+    /// Gives back the kept per-brush grid data ([`PlaySession::start_prepared`]),
+    /// still listening to the world: what Stop restores is re-derived at its
+    /// next refresh.
+    pub fn stop_with_policy(
+        mut self,
+        world: &mut World,
+        policy: StopPolicy,
+    ) -> Option<fio_physics::grid_prep::BrushPrep> {
         self.input.clear();
         self.pending_actions.clear();
         // Commit any in-place mutation whose caller has opened a write-log
@@ -637,6 +657,10 @@ impl PlaySession {
             world.remove_thing(h);
         }
         world.mode = Mode::Edit;
+        // The session's own journal cursors go with it.
+        self.grid.detach(world);
+        self.props.detach(world);
+        self.grid.take_prep()
     }
 
     /// The write log used by systems before mutating authored world records.

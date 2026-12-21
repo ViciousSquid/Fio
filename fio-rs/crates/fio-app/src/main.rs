@@ -621,7 +621,9 @@ impl App {
             // Leaving Play stops every game sound, before the session goes
             // and again after (`stop_all_sounds`, twice in Python).
             self.audio.stop_all(Some(&mut s));
-            s.stop(&mut self.ed.world);
+            if let Some(prep) = s.stop(&mut self.ed.world) {
+                self.ed.grid_prep = prep;
+            }
             self.audio.stop_all(None);
             self.drop_pause();
             self.ui.console_overlay = false;
@@ -638,7 +640,11 @@ impl App {
             self.rmb_look = false;
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
-            self.session = PlaySession::start(&mut self.ed.world);
+            self.session = PlaySession::start_prepared(
+                &mut self.ed.world,
+                &fio_sim::assets::default_project_root(),
+                &mut self.ed.grid_prep,
+            );
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),

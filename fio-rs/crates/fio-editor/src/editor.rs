@@ -141,6 +141,11 @@ pub struct Editor {
     pub revision: u64,
     /// Brush bounds, journal-refreshed: picking, marquee and the 2D views.
     pub bounds: crate::bounds::BoundsIndex,
+    /// What the collision grid derives from each brush, journal-refreshed
+    /// ([`Editor::refresh_grid_prep`]) and handed to Play at F5, which
+    /// gives it back at Stop (`fio_physics::grid_prep`). Empty while Play
+    /// has it.
+    pub grid_prep: fio_physics::grid_prep::BrushPrep,
     /// Objects the view filters leave out (Filter menu): not picked, not
     /// marquee-selected. The app keeps it, from its scene's cached groups.
     pub view_hidden: std::collections::HashSet<ObjectRef>,
@@ -178,6 +183,7 @@ impl Editor {
             level_dirty: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
+            grid_prep: Default::default(),
             view_hidden: Default::default(),
             locked_not_selectable_2d: false,
         };
@@ -193,6 +199,15 @@ impl Editor {
     /// Bring the bounds index up to date (call once per frame in an app).
     pub fn refresh_bounds(&mut self) {
         self.bounds.refresh(&mut self.world);
+    }
+
+    /// Bring the collision grid's per-brush data up to date: the brushes
+    /// written since the last refresh are worked out again (all of them,
+    /// on every core, the first time). Only in Edit: Play holds it.
+    pub fn refresh_grid_prep(&mut self) {
+        if self.world.mode == fio_world::Mode::Edit {
+            self.grid_prep.refresh(&mut self.world);
+        }
     }
 
     /// Load a map document through the full pipeline.
