@@ -669,6 +669,12 @@ impl App {
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
+        // The map's model collision, read ahead in the background
+        // (`warm_level_collision`): F5 finds it read.
+        fio_sim::model_cache::warm(
+            self.root.clone(),
+            fio_sim::model_cache::Want::of_world(&self.ed.world),
+        );
     }
 
     /// The status bar as Python's (`create_status_bar`): Grid Size (the

@@ -132,6 +132,14 @@ fn play_big_map() {
     // on the owner thread after the map opens), F5 borrows it, Stop gives
     // it back; the second F5 finds it current again.
     ed.refresh_grid_prep();
+    // `FIO_PREWARM`: the models read ahead first, as the editor does in the
+    // background when a map opens (`model_cache::warm`).
+    if std::env::var_os("FIO_PREWARM").is_some() {
+        let t = Instant::now();
+        let wants = fio_sim::model_cache::Want::of_world(&ed.world);
+        fio_sim::model_cache::prefetch(&mut fio_sim::assets::Assets::new(&project), &wants);
+        println!("read ahead {:.1} ms", ms(t));
+    }
     for press in ["F5", "F5 again"] {
         let t = Instant::now();
         let s = fio_sim::PlaySession::start_prepared(&mut ed.world, &project, &mut ed.grid_prep);

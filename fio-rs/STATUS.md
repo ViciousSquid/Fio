@@ -9,6 +9,17 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**One model cache for the editor and Play (owner, 2026-12-21):**
+`fio_sim::model_cache` keeps every model's bounds, triangles and simplified
+collision for the whole process, per version of its files (`Assets::stamp`),
+as Python's `_MODEL_BOUNDS` / `_MODEL_MESHES` / `_SIMPLE_MESHES` do but with
+no size limit. Play reads ahead what its map needs on every core; the editor
+reads it ahead in the background when a map opens (`warm_level_collision`).
+Office_1970s F5 after the read-ahead: 0.17-0.28 s (was 0.6-1.1 s); Lift: 0.02
+s. The editor's simplified collision now falls back to the model when a
+collision file's pieces make no mesh, as Python does. THREADING.md has the
+numbers and what is left.
+
 **Collision grid kept between edits and Play (owner, 2026-12-21):** what the
 grid derives from each brush record (filing, passes, collider, angled
 bakes) is kept in `fio_physics::grid_prep::BrushPrep`, current by the brush

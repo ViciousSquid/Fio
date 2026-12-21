@@ -28,6 +28,7 @@ pub mod io_host;
 mod io_sounds;
 pub mod io_world_inputs;
 pub mod model_bounds;
+pub mod model_cache;
 pub mod model_collision;
 pub mod model_rotate;
 pub mod monster_physics;

@@ -10,11 +10,12 @@
 //! and the geometry are `fio_physics::{model_mesh, collision_simplify,
 //! collision_file}`; this is where they meet the session's assets.
 //!
-//! Python keeps what it read across sessions per file stamp
-//! (`_MODEL_MESHES`, `_SIMPLE_MESHES`); here a session reads each model
-//! once, keyed by path (a model file does not change during Play), the
-//! files one after another and their parsing and simplifying on every core
-//! ([`ModelCollision::prefetch`]).
+//! What is read from the model files is kept for the whole process, per
+//! version of each file, as Python's module caches keep it
+//! (`crate::model_cache`); a session keeps its own answers by path on top
+//! (a model file does not change during Play). Reading ahead
+//! ([`ModelCollision::prefetch`]) reads the files one after another and
+//! parses and simplifies them on every core.
 //!
 //! [`scenery`] is `build_model_collision_brushes` for the models that are
 //! not bodies: the solid scenery the player (and the grid's other readers)
@@ -29,7 +30,7 @@ use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::collision_file::{self as cf, PropFrame};
 use fio_physics::grid::{collider_from_record, scenery_handle, Collider};
 use fio_physics::mesh::{MeshProxy, Tri};
-use fio_physics::model_mesh::{self, ModelMesh, PlacedMesh, SimpleCollision};
+use fio_physics::model_mesh::{ModelMesh, PlacedMesh, SimpleCollision};
 use fio_world::{Handle, World};
 
 use crate::assets::Assets;
@@ -37,7 +38,7 @@ use crate::obj_bounds::{model_file_path, ModelBounds};
 
 /// The Collision Shape a model Prop asks for (`collision_shape`): `aabb`
 /// (and anything else), `mesh` or `simple`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
     Aabb,
     Mesh,
@@ -71,128 +72,49 @@ impl ModelCollision {
     /// `resolved_model_path`: `assets/models/<path>` when that is an
     /// asset, else the path as given.
     pub fn resolved(assets: &mut Assets, path: &str) -> String {
-        let nested = format!("assets/models/{path}");
-        if assets.exists(&nested) {
-            nested
-        } else {
-            path.to_string()
-        }
+        crate::model_cache::resolved(assets, path)
     }
 
-    /// `_model_file_mesh(model_path)`.
+    /// `_model_file_mesh(model_path)`: from the process's model cache
+    /// (`crate::model_cache`), kept for the session.
     pub fn model(&mut self, assets: &mut Assets, model_path: &str) -> Option<Arc<ModelMesh>> {
         let path = model_file_path(model_path);
         if let Some(found) = self.meshes.get(&path) {
             return found.clone();
         }
-        let full = Self::resolved(assets, &path);
-        let found = assets
-            .bytes(&full)
-            .and_then(|b| model_mesh::model_mesh(&path, &b))
-            .map(Arc::new);
+        let found = crate::model_cache::mesh(assets, &path);
         self.meshes.insert(path, found.clone());
         found
     }
 
-    /// `simple_collision(model_path)`.
+    /// `simple_collision(model_path)`: from the process's model cache,
+    /// kept for the session.
     pub fn simple(&mut self, assets: &mut Assets, model_path: &str) -> SimpleCollision {
         let path = model_file_path(model_path);
-        if path.is_empty() {
-            return SimpleCollision {
-                mesh: None,
-                source: model_mesh::SimpleSource::None,
-                candidate: None,
-            };
-        }
         if let Some(found) = self.simple.get(&path) {
             return found.clone();
         }
-        let cpath = cf::collision_path_of(&Self::resolved(assets, &path));
-        let pieces = match assets.bytes(&cpath).map(|b| cf::parse_pieces(&b)) {
-            Some(Ok(p)) => p,
-            Some(Err(e)) => {
-                eprintln!("[Collision] Cannot read {cpath}: {e}");
-                None
-            }
-            None => None,
-        };
-        let model = if pieces.is_some() {
-            None
-        } else {
-            self.model(assets, &path)
-        };
-        let mut found = model_mesh::simple_collision(pieces.as_deref(), model.as_deref());
-        if found.source == model_mesh::SimpleSource::None && pieces.is_some() {
-            // Pieces that make no mesh: the model's own, simplified.
-            let model = self.model(assets, &path);
-            found = model_mesh::simple_collision(None, model.as_deref());
-        }
+        let found = crate::model_cache::simple(assets, &path);
         self.simple.insert(path, found.clone());
         found
     }
 
     /// Read the models `wants` names (and, for `Simple`, their simplified
-    /// collision) now: the files in turn, then parsing and simplifying on
-    /// every core. What [`model`](Self::model) and
-    /// [`simple`](Self::simple) answer is unchanged: each depends only on
-    /// the files' bytes.
+    /// collision) now, into the process's model cache: the files in turn,
+    /// their parsing and simplifying on every core
+    /// ([`crate::model_cache::prefetch`]). What [`model`](Self::model) and
+    /// [`simple`](Self::simple) answer is unchanged.
     pub fn prefetch(&mut self, assets: &mut Assets, wants: &[(String, Shape)]) {
-        let mut models: Vec<String> = Vec::new();
-        let mut simple: Vec<String> = Vec::new();
-        for (path, shape) in wants {
-            let path = model_file_path(path);
-            if path.is_empty() || *shape == Shape::Aabb {
-                continue;
-            }
-            if !self.meshes.contains_key(&path) {
-                models.push(path.clone());
-            }
-            if *shape == Shape::Simple && !self.simple.contains_key(&path) {
-                simple.push(path);
-            }
-        }
-        models.sort();
-        models.dedup();
-        simple.sort();
-        simple.dedup();
-        let jobs: Vec<(String, Option<crate::assets::Deferred>)> = models
-            .into_iter()
-            .map(|p| {
-                let full = Self::resolved(assets, &p);
-                let raw = assets.bytes_deferred(&full);
-                (p, raw)
+        let wants: Vec<crate::model_cache::Want> = wants
+            .iter()
+            .filter(|(_, shape)| *shape != Shape::Aabb)
+            .map(|(p, shape)| crate::model_cache::Want {
+                path: model_file_path(p),
+                shape: *shape,
+                body: false,
             })
             .collect();
-        let read = fio_par::map_owned(jobs, 2, |(p, raw)| {
-            let found = raw
-                .and_then(|r| r.finish())
-                .and_then(|b| model_mesh::model_mesh(&p, &b))
-                .map(Arc::new);
-            (p, found)
-        });
-        self.meshes.extend(read);
-        let jobs: Vec<(String, Option<Vec<u8>>, Option<Arc<ModelMesh>>)> = simple
-            .into_iter()
-            .map(|p| {
-                let cpath = cf::collision_path_of(&Self::resolved(assets, &p));
-                let file = assets.bytes(&cpath);
-                let model = self.meshes.get(&p).cloned().flatten();
-                (p, file, model)
-            })
-            .collect();
-        let made = fio_par::map_owned(jobs, 2, |(p, file, model)| {
-            let pieces = match file.map(|b| cf::parse_pieces(&b)) {
-                Some(Ok(p)) => p,
-                Some(Err(_)) => None,
-                None => None,
-            };
-            let mut found = model_mesh::simple_collision(pieces.as_deref(), model.as_deref());
-            if found.source == model_mesh::SimpleSource::None && pieces.is_some() {
-                found = model_mesh::simple_collision(None, model.as_deref());
-            }
-            (p, found)
-        });
-        self.simple.extend(made);
+        crate::model_cache::prefetch(assets, &wants);
     }
 
     /// `_placed_mesh(thing, model_path, pos, scale, rot, simple)`: the

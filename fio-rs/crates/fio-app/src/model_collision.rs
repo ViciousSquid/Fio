@@ -8,21 +8,21 @@
 //!
 //! Each model is read once per version of its file (and of its collision
 //! file), as Python keys `_MODEL_MESHES` and `_SIMPLE_MESHES` on
-//! `asset_stamp`; a Prop's lines are built again only when it or its
+//! `asset_stamp`, in the process's model cache (`fio_sim::model_cache`)
+//! that Play reads too; a Prop's lines are built again only when it or its
 //! collision settings change.
 
 use crate::collision::{self, Record, Source, Wire};
 use fio_json::{Map, Value};
 use fio_physics::collision_file as cf;
-use fio_physics::collision_simplify::V3;
 use fio_physics::collision_simplify::SimpleMesh;
-use fio_physics::model_mesh::{model_mesh, simple_collision, ModelMesh, PlacedMesh, SimpleSource};
+use fio_physics::collision_simplify::V3;
+use fio_physics::model_mesh::{ModelMesh, PlacedMesh, SimpleSource};
 use fio_sim::assets::Assets;
-use fio_sim::obj_bounds::ModelBounds;
+use fio_sim::model_cache;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 /// `simple_collision(model_path)`: the mesh a Simplified Prop collides as
 /// (`None`: its model's own triangles), where it comes from, and the
@@ -37,15 +37,8 @@ pub struct Simple {
 /// Each Prop's records' lines by key, with the stamp they were built at.
 type Built = HashMap<u64, ((u64, bool), Vec<collision::Lines>)>;
 
-/// A file's version: its modification time when loose (an archive member
-/// does not change while the editor runs).
-type Stamp = Option<SystemTime>;
-
 pub struct ModelCollision {
     assets: Assets,
-    bounds: ModelBounds,
-    meshes: HashMap<String, (Stamp, Option<Arc<ModelMesh>>)>,
-    simple: HashMap<String, (Stamp, Stamp, Simple)>,
     /// Each Prop's records and lines, with what they were built from.
     built: Built,
     built_all: Built,
@@ -86,9 +79,6 @@ impl ModelCollision {
     pub fn new(root: &Path) -> ModelCollision {
         ModelCollision {
             assets: Assets::new(root),
-            bounds: ModelBounds::default(),
-            meshes: HashMap::new(),
-            simple: HashMap::new(),
             built: HashMap::new(),
             built_all: HashMap::new(),
         }
@@ -98,20 +88,10 @@ impl ModelCollision {
         self.assets.root()
     }
 
-    fn stamp(&self, rel: &str) -> Stamp {
-        std::fs::metadata(self.assets.root().join(rel)).and_then(|m| m.modified()).ok()
-    }
-
     /// `resolved_model_path(model_path)`: under `assets/models` when it
     /// names one there, as given otherwise.
     pub fn resolved_model_path(&mut self, model_path: &str) -> String {
-        let path = model_file_path(model_path);
-        let under = format!("assets/models/{path}");
-        if self.assets.exists(&under) {
-            under
-        } else {
-            path
-        }
+        model_cache::resolved(&mut self.assets, &model_file_path(model_path))
     }
 
     /// `collision_path(model_path)`: the model's collision file.
@@ -122,61 +102,23 @@ impl ModelCollision {
     /// `_model_file_mesh(model_path)`: the model's triangles in its own
     /// space, or `None`.
     pub fn model_mesh(&mut self, model_path: &str) -> Option<Arc<ModelMesh>> {
-        let path = model_file_path(model_path);
-        if path.is_empty() {
-            return None;
-        }
-        let full = self.resolved_model_path(&path);
-        let stamp = self.stamp(&full);
-        if let Some((s, m)) = self.meshes.get(&path) {
-            if *s == stamp {
-                return m.clone();
-            }
-        }
-        let mesh = self.assets.bytes(&full).and_then(|b| model_mesh(&path, &b)).map(Arc::new);
-        self.meshes.insert(path, (stamp, mesh.clone()));
-        mesh
+        model_cache::mesh(&mut self.assets, model_path)
     }
 
     /// `simple_collision(model_path)`.
     pub fn simple_collision(&mut self, model_path: &str) -> Simple {
-        let path = model_file_path(model_path);
-        if path.is_empty() {
-            return Simple::default();
-        }
-        let full = self.resolved_model_path(&path);
-        let file = cf::collision_path_of(&full);
-        let stamps = (self.stamp(&full), self.stamp(&file));
-        if let Some((a, b, s)) = self.simple.get(&path) {
-            if (*a, *b) == stamps {
-                return s.clone();
-            }
-        }
-        let found = self.read_simple(&path, &file);
-        self.simple.insert(path, (stamps.0, stamps.1, found.clone()));
-        found
-    }
-
-    /// `_read_simple_mesh`: the collision file's pieces, else the model
-    /// simplified (`fio_physics::model_mesh::simple_collision`).
-    fn read_simple(&mut self, path: &str, file: &str) -> Simple {
-        let pieces = self.assets.bytes(file).and_then(|bytes| match cf::parse_pieces(&bytes) {
-            Ok(p) => p,
-            Err(e) => {
-                eprintln!("[Collision] Cannot read {file}: {e}");
-                None
-            }
-        });
-        // The model is read only when the file gives no pieces.
-        let model = if pieces.is_some() { None } else { self.model_mesh(path) };
-        let s = simple_collision(pieces.as_deref(), model.as_deref());
+        let s = model_cache::simple(&mut self.assets, model_path);
         let source = match s.source {
             SimpleSource::File => Source::File,
             SimpleSource::Generated => Source::Generated,
             SimpleSource::Unusable => Source::Unusable,
             SimpleSource::None => Source::None,
         };
-        Simple { mesh: s.mesh, source, candidate: s.candidate }
+        Simple {
+            mesh: s.mesh,
+            source,
+            candidate: s.candidate,
+        }
     }
 
     /// `(source, pieces)` for the Collision tab's status line.
@@ -192,7 +134,10 @@ impl ModelCollision {
         if let Some(c) = s.candidate.filter(|c| !c.pieces.is_empty()) {
             return c.pieces.clone();
         }
-        let Some(model) = self.model_mesh(model_path).filter(|m| !m.vertices.is_empty()) else {
+        let Some(model) = self
+            .model_mesh(model_path)
+            .filter(|m| !m.vertices.is_empty())
+        else {
             return Vec::new();
         };
         let mut lo = [f64::INFINITY; 3];
@@ -216,18 +161,27 @@ impl ModelCollision {
     /// `build_model_collision_brushes(things=[thing])` in the editor, as
     /// the overlay reads its records. `kind` is the entity's type token,
     /// `edited` the Props whose pieces are in the scene.
-    pub fn records(&mut self, kind: &str, pos: [f64; 3], p: &Map, edited: &HashSet<String>) -> Vec<Record> {
+    pub fn records(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+        p: &Map,
+        edited: &HashSet<String>,
+    ) -> Vec<Record> {
         let model_path = text(p, "model_path", "");
         if model_path.is_empty() || !p.get("model_path").is_some_and(Value::truthy) {
             return Vec::new();
         }
         // Only a prop_physics is ever a body (physics on, as the editor's
         // session runtime has it).
-        let physics = (kind == "propphysics" || text(p, "type", "") == "prop_physics") && truthy(p, "physics_enabled", true);
+        let physics = (kind == "propphysics" || text(p, "type", "") == "prop_physics")
+            && truthy(p, "physics_enabled", true);
         if truthy(p, "no_collision", false) && !physics {
             return Vec::new();
         }
-        let Some(scale) = scale_of(p) else { return Vec::new() };
+        let Some(scale) = scale_of(p) else {
+            return Vec::new();
+        };
         if !pos.iter().chain(&scale).all(|v| v.is_finite()) {
             return Vec::new();
         }
@@ -247,7 +201,13 @@ impl ModelCollision {
             .get("collision_size")
             .and_then(Value::as_array)
             .filter(|a| a.len() == 3)
-            .and_then(|a| Some([fio_geometry::py::py_float(&a[0])?, fio_geometry::py::py_float(&a[1])?, fio_geometry::py::py_float(&a[2])?]))
+            .and_then(|a| {
+                Some([
+                    fio_geometry::py::py_float(&a[0])?,
+                    fio_geometry::py::py_float(&a[1])?,
+                    fio_geometry::py::py_float(&a[2])?,
+                ])
+            })
             .filter(|s| s.iter().any(|v| *v != 0.0));
         if let Some(size) = size {
             return vec![Record::Aabb { pos, size }];
@@ -258,20 +218,35 @@ impl ModelCollision {
         let path = model_file_path(&model_path);
         let basis = cf::model_basis(rotation, scale);
         if shape != "aabb" {
-            let local = if shape == "simple" { self.simple_collision(&path).mesh } else { None };
+            let local = if shape == "simple" {
+                self.simple_collision(&path).mesh
+            } else {
+                None
+            };
             let placed = match &local {
                 Some(m) => PlacedMesh::place(&m.vertices, &m.triangles, pos, &basis),
-                None => self.model_mesh(&path).and_then(|m| PlacedMesh::of_model(&m, pos, &basis)),
+                None => self
+                    .model_mesh(&path)
+                    .and_then(|m| PlacedMesh::of_model(&m, pos, &basis)),
             };
             // As the overlay reads them: `np.asarray(..., float32)`.
-            let corners: Vec<[[f32; 3]; 3]> =
-                placed.map(|m| m.corners.iter().map(|c| c.map(|p| p.map(|v| v as f32))).collect()).unwrap_or_default();
+            let corners: Vec<[[f32; 3]; 3]> = placed
+                .map(|m| {
+                    m.corners
+                        .iter()
+                        .map(|c| c.map(|p| p.map(|v| v as f32)))
+                        .collect()
+                })
+                .unwrap_or_default();
             if !corners.is_empty() {
-                return vec![Record::Mesh { corners, simple: shape == "simple" && local.is_some() }];
+                return vec![Record::Mesh {
+                    corners,
+                    simple: shape == "simple" && local.is_some(),
+                }];
             }
         }
         // AABB, or the fallback for a model with no triangles.
-        let bounds = self.bounds.get(&mut self.assets, &path);
+        let bounds = model_cache::bounds(&mut self.assets, &path);
         let (centre, size) = model_world_box(bounds, pos, &basis);
         if !centre.iter().chain(&size).all(|v| v.is_finite()) {
             return Vec::new();
@@ -321,8 +296,11 @@ impl ModelCollision {
         for (key, stamp, kind, pos, p) in things {
             let stamp = (stamp, edited.contains(&collision::id_text(p)));
             if !matches!(cache.get(&key), Some((s, _)) if *s == stamp) {
-                let lines =
-                    self.records(kind, pos, p, edited).iter().filter_map(|r| collision::record_lines(r, collision::outline_lines)).collect();
+                let lines = self
+                    .records(kind, pos, p, edited)
+                    .iter()
+                    .filter_map(|r| collision::record_lines(r, collision::outline_lines))
+                    .collect();
                 cache.insert(key, (stamp, lines));
             }
             if let Some((_, lines)) = cache.get(&key) {
@@ -346,7 +324,11 @@ impl ModelCollision {
 /// `model_world_box(bounds, pos, rotation, scale)`: `(centre, size)` of the
 /// world AABB around the model's turned bounds (the 64-unit cube when it
 /// has none).
-pub fn model_world_box(bounds: Option<([f64; 3], [f64; 3])>, pos: [f64; 3], basis: &cf::Mat3) -> ([f64; 3], [f64; 3]) {
+pub fn model_world_box(
+    bounds: Option<([f64; 3], [f64; 3])>,
+    pos: [f64; 3],
+    basis: &cf::Mat3,
+) -> ([f64; 3], [f64; 3]) {
     let (low, high) = bounds.unwrap_or(([-32.0; 3], [32.0; 3]));
     let mid: [f64; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
     let half: [f64; 3] = std::array::from_fn(|k| (high[k] - low[k]) * 0.5);
@@ -354,7 +336,10 @@ pub fn model_world_box(bounds: Option<([f64; 3], [f64; 3])>, pos: [f64; 3], basi
     let mut size = [0.0; 3];
     for i in 0..3 {
         centre[i] = pos[i] + (basis[i][0] * mid[0] + basis[i][1] * mid[1] + basis[i][2] * mid[2]);
-        size[i] = (basis[i][0].abs() * half[0] + basis[i][1].abs() * half[1] + basis[i][2].abs() * half[2]) * 2.0;
+        size[i] = (basis[i][0].abs() * half[0]
+            + basis[i][1].abs() * half[1]
+            + basis[i][2].abs() * half[2])
+            * 2.0;
     }
     (centre, size)
 }
@@ -381,7 +366,10 @@ mod tests {
     #[test]
     fn a_drum_has_generated_pieces_to_start_from() {
         let mut mc = ModelCollision::new(&root());
-        assert_eq!(mc.resolved_model_path("Oil_Drum.obj"), "assets/models/Oil_Drum.obj");
+        assert_eq!(
+            mc.resolved_model_path("Oil_Drum.obj"),
+            "assets/models/Oil_Drum.obj"
+        );
         let (source, pieces) = mc.status("assets/models/Oil_Drum.obj");
         assert_eq!(source, Source::Generated);
         assert!(pieces > 0);
@@ -394,19 +382,31 @@ mod tests {
         let none = HashSet::new();
         let at = [0.0, 0.0, 280.0];
         let simple = mc.records("propphysics", at, &drum("prop_physics", "simple"), &none);
-        assert!(matches!(simple.as_slice(), [Record::Mesh { simple: true, .. }]));
+        assert!(matches!(
+            simple.as_slice(),
+            [Record::Mesh { simple: true, .. }]
+        ));
         let mesh = mc.records("propphysics", at, &drum("prop_physics", "mesh"), &none);
-        assert!(matches!(mesh.as_slice(), [Record::Mesh { simple: false, .. }]));
+        assert!(matches!(
+            mesh.as_slice(),
+            [Record::Mesh { simple: false, .. }]
+        ));
         let aabb = mc.records("propphysics", at, &drum("prop_physics", "aabb"), &none);
         assert!(matches!(aabb.as_slice(), [Record::Aabb { .. }]));
         let mut sized = drum("prop_physics", "simple");
         sized.insert("collision_size", fio_json::parse("[10, 20, 30]").unwrap());
-        assert!(matches!(mc.records("propphysics", at, &sized, &none).as_slice(),
-            [Record::Aabb { pos, size }] if *pos == at && *size == [10.0, 20.0, 30.0]));
+        assert!(
+            matches!(mc.records("propphysics", at, &sized, &none).as_slice(),
+            [Record::Aabb { pos, size }] if *pos == at && *size == [10.0, 20.0, 30.0])
+        );
         // A plain Prop whose pieces are being edited: the pieces stand in.
         let edited: HashSet<String> = ["d".to_string()].into();
-        assert!(mc.records("prop", at, &drum("prop", "simple"), &edited).is_empty());
-        assert!(!mc.records("propphysics", at, &drum("prop_physics", "simple"), &edited).is_empty());
+        assert!(mc
+            .records("prop", at, &drum("prop", "simple"), &edited)
+            .is_empty());
+        assert!(!mc
+            .records("propphysics", at, &drum("prop_physics", "simple"), &edited)
+            .is_empty());
         let mut sprite = drum("prop", "aabb");
         sprite.insert("render_mode", Value::from("billboard"));
         assert!(mc.records("prop", at, &sprite, &none).is_empty());
@@ -417,15 +417,29 @@ mod tests {
         let mut mc = ModelCollision::new(&root());
         let p = drum("prop_physics", "simple");
         let none = HashSet::new();
-        let a = mc.wire([(1, 7, "propphysics", [0.0; 3], &p)], &none, collision::VisMode::All);
+        let a = mc.wire(
+            [(1, 7, "propphysics", [0.0; 3], &p)],
+            &none,
+            collision::VisMode::All,
+        );
         assert!(!a.is_empty());
         assert!(a.runs.iter().all(|r| r.2 == collision::SIMPLE_COLOUR));
         assert_eq!(mc.built.len(), 1);
-        let b = mc.wire([(1, 7, "propphysics", [0.0; 3], &p)], &none, collision::VisMode::All);
+        let b = mc.wire(
+            [(1, 7, "propphysics", [0.0; 3], &p)],
+            &none,
+            collision::VisMode::All,
+        );
         assert_eq!(a.lines, b.lines);
-        let moved = mc.wire([(1, 8, "propphysics", [5.0, 0.0, 0.0], &p)], &none, collision::VisMode::All);
+        let moved = mc.wire(
+            [(1, 8, "propphysics", [5.0, 0.0, 0.0], &p)],
+            &none,
+            collision::VisMode::All,
+        );
         assert_eq!(moved.lines[0][0], a.lines[0][0] + 5.0);
-        assert!(mc.wire(std::iter::empty(), &none, collision::VisMode::All).is_empty());
+        assert!(mc
+            .wire(std::iter::empty(), &none, collision::VisMode::All)
+            .is_empty());
         assert!(mc.built.is_empty());
     }
 }

@@ -206,3 +206,56 @@ Measured, Office_1970s, release, this 4-core container (noisy):
 What is left of the grid part: `Groups::attach` (about 3 ms, grouped brushes
 entered as movers) and the filing itself (cells and line-of-sight lists).
 The whole F5 is still 0.6-1.1 s, the models' share (next).
+
+## Done: one model cache for the editor and Play (2026-12-21)
+
+Every F5 used to make a new asset reader, new bounds and a new collision
+cache, and read, inflate, parse and simplify every model again; the
+editor's collision view kept a second copy of its own. Python keeps all
+three per file stamp across sessions and reads the open map's models on a
+background thread (`warm_level_collision`); the Rust port had neither.
+
+Now `fio_sim::model_cache` keeps each model's bounds, triangles and
+simplified collision for the whole process, keyed by path and file stamp
+(`Assets::stamp`: a loose file's path, modification time and size; an
+archive member's archive, CRC and size; for simplified collision the
+collision file's stamp too). An edited model or a saved `.collision.json`
+is read afresh and the older version dropped. Each value is a slot filled
+once, so the background read-ahead and F5 asking for the same model wait
+for one reading. `prefetch` reads the files in turn and parses on every
+core. The session's bounds and collision caches, and the editor's collision
+view, answer from it; Play starts by reading ahead everything the map's
+things need (`Want::of_world`, Python's `read_key`), and the editor reads
+the same ahead in the background when a map opens (`model_cache::warm`).
+The editor's simplified collision now falls back to the model when a
+collision file's pieces make no mesh, as Python's `_read_simple_mesh`
+does (it used to give none).
+
+Guards (`fio-sim/src/model_cache.rs` tests): every model of four shipped
+maps read ahead on 1 and 4 threads and one by one equals what the files
+give read directly; two readers at once get the same value; an edited
+model and a collision file saved then removed are read again (fails when
+the stamp is ignored on purpose); Play on physics_test is the same cold and
+warm. The full suites pass in both maths modes.
+
+Measured, release, this 4-core container (noisy):
+
+| | before | after |
+|---|---|---|
+| Office_1970s F5, nothing read yet, 4 threads | 0.63 s | 0.52 s |
+| Office_1970s F5, nothing read yet, 1 thread | 1.15 s | 1.11 s |
+| Office_1970s F5 after the editor's read-ahead (or a second F5) | same as first | 0.17-0.28 s |
+| Lift_1970s_Test F5 after read-ahead | 0.19-0.43 s | 0.02 s |
+| The read-ahead itself (background, Office_1970s) | - | 0.27-0.30 s on 4 threads, 0.87-0.92 s on 1 |
+
+What is left of a warm Office_1970s F5 (callgrind, one thread): placing
+each prop's triangles where it stands (`PlacedMesh::place` and
+`MeshColumns::prepare`, about a quarter, for props and scenery), BigWorld
+streaming's start (about a quarter, much of it growing vectors one push
+at a time), the entity index (8%) and waking floating bodies (5%). None of
+it reads a file. Odd: a warm F5 measured slower on 4 work-pool threads
+than on 1 here, as the grid filing did; not yet explained.
+
+Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
+same model files again for the GPU, and every `Assets` indexes the
+`.fiopak` archives again (1-3 ms each).

@@ -193,7 +193,7 @@ impl ModelBounds {
             asked.push(path);
             return None;
         }
-        let found = Self::read(assets, &path);
+        let found = crate::model_cache::bounds(assets, &path);
         self.cache.insert(path, found);
         found
     }
@@ -202,7 +202,10 @@ impl ModelBounds {
     /// props finds every model, [`ModelBounds::read_asked`] reads them all at
     /// once.
     pub fn collecting() -> Self {
-        Self { cache: HashMap::new(), asked: Some(Vec::new()) }
+        Self {
+            cache: HashMap::new(),
+            asked: Some(Vec::new()),
+        }
     }
 
     /// Collect again on top of what is cached: models not cached yet are
@@ -218,48 +221,52 @@ impl ModelBounds {
     /// them from now on. Each model's bounds depend only on its bytes, so
     /// the cache holds what reading them one by one gives.
     pub fn read_asked(&mut self, assets: &mut Assets) {
-        let Some(mut asked) = self.asked.take() else { return };
+        let Some(mut asked) = self.asked.take() else {
+            return;
+        };
         asked.sort();
         asked.dedup();
-        let jobs: Vec<(String, Option<crate::assets::Deferred>)> = asked
-            .into_iter()
-            .filter(|p| !self.cache.contains_key(p))
-            .map(|p| {
-                let raw = Self::locate(assets, &p).and_then(|full| assets.bytes_deferred(&full));
-                (p, raw)
+        asked.retain(|p| !self.cache.contains_key(p));
+        // Read into the process's model cache on every core (what is read
+        // already, by the editor or an earlier session, is not read again),
+        // then answered from it.
+        let wants: Vec<crate::model_cache::Want> = asked
+            .iter()
+            .map(|p| crate::model_cache::Want {
+                path: p.clone(),
+                shape: crate::model_collision::Shape::Aabb,
+                body: true,
             })
             .collect();
-        let read = fio_par::map_owned(jobs, 2, |(p, raw)| {
-            let found = raw.and_then(|r| r.finish()).and_then(|b| Self::parse(&p, &b));
-            (p, found)
-        });
-        self.cache.extend(read);
+        crate::model_cache::prefetch(assets, &wants);
+        for p in asked {
+            let found = crate::model_cache::bounds(assets, &p);
+            self.cache.insert(p, found);
+        }
     }
 
     /// Where `path` is read from (None: neither an OBJ nor a GLB).
-    fn locate(assets: &mut Assets, path: &str) -> Option<String> {
+    pub(crate) fn locate(assets: &mut Assets, path: &str) -> Option<String> {
         let lower = path.to_lowercase();
         if !lower.ends_with(".obj") && !lower.ends_with(".glb") {
             return None;
         }
         let nested = format!("assets/models/{path}");
-        Some(if assets.exists(&nested) { nested } else { path.to_string() })
+        Some(if assets.exists(&nested) {
+            nested
+        } else {
+            path.to_string()
+        })
     }
 
     /// `_read_model_bounds` on the file's bytes: an OBJ's recentred
     /// `float32` bounds, a GLB's positions' (`crate::model_bounds`).
-    fn parse(path: &str, bytes: &[u8]) -> Option<Bounds> {
+    pub(crate) fn parse(path: &str, bytes: &[u8]) -> Option<Bounds> {
         if path.to_lowercase().ends_with(".glb") {
             crate::model_bounds::glb_bounds(bytes)
         } else {
             obj_model_bounds(std::str::from_utf8(bytes).ok()?)
         }
-    }
-
-    fn read(assets: &mut Assets, path: &str) -> Option<Bounds> {
-        let full = Self::locate(assets, path)?;
-        let bytes = assets.bytes(&full)?;
-        Self::parse(path, &bytes)
     }
 }
 
@@ -335,7 +342,10 @@ mod tests {
         let mut one = ModelBounds::default();
         let mut assets = Assets::new(&root);
         let serial: Vec<_> = paths.iter().map(|p| one.get(&mut assets, p)).collect();
-        assert!(serial[0].is_some() && serial[1].is_some(), "the 1970s models are shipped");
+        assert!(
+            serial[0].is_some() && serial[1].is_some(),
+            "the 1970s models are shipped"
+        );
         for threads in [1, 4] {
             let mut assets = Assets::new(&root);
             let mut all = ModelBounds::collecting();
@@ -346,7 +356,11 @@ mod tests {
             let together: Vec<_> = paths.iter().map(|p| all.get(&mut assets, p)).collect();
             let bits = |v: &[Option<Bounds>]| -> Vec<Option<[u64; 6]>> {
                 v.iter()
-                    .map(|b| b.map(|(lo, hi)| [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]].map(f64::to_bits)))
+                    .map(|b| {
+                        b.map(|(lo, hi)| {
+                            [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]].map(f64::to_bits)
+                        })
+                    })
                     .collect()
             };
             assert_eq!(bits(&together), bits(&serial), "{threads} threads");

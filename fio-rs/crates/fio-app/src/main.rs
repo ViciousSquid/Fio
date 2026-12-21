@@ -640,11 +640,8 @@ impl App {
             self.rmb_look = false;
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
-            self.session = PlaySession::start_prepared(
-                &mut self.ed.world,
-                &fio_sim::assets::default_project_root(),
-                &mut self.ed.grid_prep,
-            );
+            self.session =
+                PlaySession::start_prepared(&mut self.ed.world, &self.root, &mut self.ed.grid_prep);
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
@@ -1639,6 +1636,14 @@ fn main() {
         eprintln!("fio-app: {e:?}");
         std::process::exit(1)
     });
+    // The map's model collision, read ahead in the background
+    // (`warm_level_collision`), unless a scripted run measures the machine.
+    if bench.is_none() && suite_out.is_none() {
+        fio_sim::model_cache::warm(
+            root.clone(),
+            fio_sim::model_cache::Want::of_world(&ed.world),
+        );
+    }
     let mut scene = Scene::new();
     scene.textures = Some(fio_app::textures::Textures::new(&root));
     scene.models = Some(fio_app::models::Models::new(&root));

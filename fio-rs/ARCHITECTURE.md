@@ -122,8 +122,9 @@ Dependency direction is strictly downward in the table above; no cycles.
   work goes where it costs least. Its guard is the invalidation: a kept
   value is current by the World's change journal or the file's stamp, and
   a test edits at random and compares the kept result with a fresh one.
-  First done: the collision grid's per-brush data
-  (`fio_physics::grid_prep`, THREADING.md).
+  Done so far: the collision grid's per-brush data
+  (`fio_physics::grid_prep`) and the models' collision data
+  (`fio_sim::model_cache`); THREADING.md.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per

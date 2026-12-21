@@ -497,6 +497,11 @@ impl PlaySession {
         // their floors), then the spawn outputs fire (a start cutscene),
         // then `prepare_first_tick`.
         let mut assets = crate::assets::Assets::new(root);
+        // Every model the scenery and the bodies will read, read now on
+        // every core into the process's model cache -- none at all when the
+        // editor read them ahead (`model_cache::warm`) or an earlier
+        // session did.
+        crate::model_cache::prefetch(&mut assets, &crate::model_cache::Want::of_world(world));
         // `build_model_collision_brushes()`: the solid scenery models, in
         // the grid (their boxes) and the mesh proxies (their triangles)
         // after the brushes and curves, before the bodies settle on them.

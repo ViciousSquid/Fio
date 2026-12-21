@@ -58,6 +58,9 @@ fn user_member_name(member: &str) -> Option<String> {
 }
 
 struct Archive {
+    /// Where it is, and its modification time and size when indexed.
+    path: PathBuf,
+    file_stamp: (Option<std::time::SystemTime>, u64),
     /// Kept open: a read seeks to its member instead of reopening the file
     /// and parsing the central directory again.
     zip: ZipArchive<std::io::BufReader<std::fs::File>>,
@@ -83,9 +86,31 @@ impl Deferred {
     }
 }
 
+/// An asset's version ([`Assets::stamp`]): equal stamps, equal bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Stamp {
+    File {
+        path: PathBuf,
+        modified: Option<std::time::SystemTime>,
+        size: u64,
+    },
+    Member {
+        archive: PathBuf,
+        archive_modified: Option<std::time::SystemTime>,
+        archive_size: u64,
+        member: String,
+        crc: u32,
+        size: u64,
+    },
+}
+
 /// The project's assets (`<root>/assets`).
 pub struct Assets {
     root: PathBuf,
+    /// `root` with `..`, `.` and links resolved, made once: stamps name
+    /// files by it, so two readers given the same folder spelt two ways
+    /// agree on what is the same file.
+    canonical: Option<PathBuf>,
     archives: Option<Vec<Archive>>,
 }
 
@@ -93,6 +118,7 @@ impl Assets {
     pub fn new(root: &Path) -> Assets {
         Assets {
             root: root.to_path_buf(),
+            canonical: None,
             archives: None,
         }
     }
@@ -131,6 +157,11 @@ impl Assets {
                 let Ok(file) = std::fs::File::open(&path) else {
                     continue;
                 };
+                let meta = file.metadata().ok();
+                let file_stamp = (
+                    meta.as_ref().and_then(|m| m.modified().ok()),
+                    meta.map_or(0, |m| m.len()),
+                );
                 let Ok(zip) = ZipArchive::new(std::io::BufReader::new(file)) else {
                     continue;
                 };
@@ -154,6 +185,8 @@ impl Assets {
                     members.insert(asset, name.to_string());
                 }
                 archives.push(Archive {
+                    path: path.canonicalize().unwrap_or(path),
+                    file_stamp,
                     zip,
                     members,
                     folded,
@@ -209,6 +242,52 @@ impl Assets {
                 .cloned();
             if let Some(member) = member {
                 return a.zip.read_raw_named(&member).ok().map(Deferred::Member);
+            }
+        }
+        None
+    }
+
+    /// `asset_stamp(path)`: what changes when the asset at `rel` does,
+    /// without reading it -- a loose file's path, modification time and
+    /// size; an archive member's archive (path, modification time, size),
+    /// name, CRC and size. `None` when the asset is in neither. For caches
+    /// keyed on an asset's content (`crate::model_cache`).
+    pub fn stamp(&mut self, rel: &str) -> Option<Stamp> {
+        let full = self.root.join(rel);
+        if let Ok(meta) = std::fs::metadata(&full) {
+            if meta.is_file() {
+                let root = self.canonical.get_or_insert_with(|| {
+                    self.root
+                        .canonicalize()
+                        .unwrap_or_else(|_| self.root.clone())
+                });
+                return Some(Stamp::File {
+                    path: root.join(rel),
+                    modified: meta.modified().ok(),
+                    size: meta.len(),
+                });
+            }
+        }
+        if !rel.starts_with("assets/") {
+            return None;
+        }
+        let key = rel.to_lowercase();
+        self.index();
+        for a in self.archives.iter().flatten() {
+            let member = a
+                .members
+                .get(rel)
+                .or_else(|| a.folded.get(&key).and_then(|n| a.members.get(n)));
+            if let Some(member) = member {
+                let e = a.zip.entry(member)?;
+                return Some(Stamp::Member {
+                    archive: a.path.clone(),
+                    archive_modified: a.file_stamp.0,
+                    archive_size: a.file_stamp.1,
+                    member: member.clone(),
+                    crc: e.crc32,
+                    size: e.file_size,
+                });
             }
         }
         None
@@ -298,8 +377,14 @@ mod tests {
         std::fs::create_dir_all(&elsewhere).unwrap();
 
         assert_eq!(project_root_from(&checkout, Some(&flat)), flat);
-        assert_eq!(project_root_from(&elsewhere, Some(&app.join("MacOS"))), app.join("Resources"));
-        assert_eq!(project_root_from(&checkout.join("maps"), Some(&target)), checkout);
+        assert_eq!(
+            project_root_from(&elsewhere, Some(&app.join("MacOS"))),
+            app.join("Resources")
+        );
+        assert_eq!(
+            project_root_from(&checkout.join("maps"), Some(&target)),
+            checkout
+        );
         assert_eq!(project_root_from(&elsewhere, Some(&target)), checkout);
         assert_eq!(project_root_from(&elsewhere, None), elsewhere);
         let _ = std::fs::remove_dir_all(&t);
