@@ -2196,7 +2196,7 @@ mod tests {
         let eye = s.eye_now().pos;
         let at = s.props.soma.origin[row];
         let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
-        s.player.pitch = d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt());
+        s.player.pitch = det::atan2(d[1], (d[0] * d[0] + d[2] * d[2]).sqrt());
     }
 
     /// Held in the hands looking straight ahead for a while, then thrown by
@@ -2216,7 +2216,8 @@ mod tests {
             step(s, w, false);
             if s.props.soma.grounded(row) {
                 let at = s.props.soma.rows.position[row];
-                return ((at[0] - from[0]).powi(2) + (at[2] - from[2]).powi(2)).sqrt();
+                let (dx, dz) = (at[0] - from[0], at[2] - from[2]);
+                return (dx * dx + dz * dz).sqrt();
             }
         }
         panic!("never came down");
@@ -2242,6 +2243,8 @@ mod tests {
         let h = w.brushes.handle(1);
         let row = s.props.row_of_brush(h).expect("the brush is a body");
         assert_eq!(s.props.soma.mass[row], 2.0);
+        // A brush body's row holds no thing: no thing's lookup finds it.
+        assert_eq!(s.props.row_of(crate::props::NO_THING), None);
         for _ in 0..30 {
             step(&mut s, &mut w, false);
         }

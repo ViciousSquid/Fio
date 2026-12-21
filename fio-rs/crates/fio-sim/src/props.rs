@@ -534,6 +534,10 @@ impl PropPhysics {
 
     /// `get_body(thing)`: the row of the thing's body.
     pub fn row_of(&self, h: Handle) -> Option<usize> {
+        // Every brush body's row holds NO_THING: none of them is "its" row.
+        if h == NO_THING {
+            return None;
+        }
         self.things.iter().position(|t| *t == h)
     }
 

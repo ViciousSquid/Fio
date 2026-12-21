@@ -42,11 +42,17 @@ impl BodyWorld for SessionBodies<'_> {
         out.clear();
         self.props.soma.portal_candidates(lo, hi, &mut self.rows);
         let things = &self.props.things;
-        out.extend(self.rows.iter().map(|c| BodyCandidate {
-            entity: things[c.row],
-            centre: c.centre,
-            reach: c.reach,
-        }));
+        // Brush bodies (no thing) do not go through portals yet.
+        out.extend(
+            self.rows
+                .iter()
+                .filter(|c| things[c.row] != crate::props::NO_THING)
+                .map(|c| BodyCandidate {
+                    entity: things[c.row],
+                    centre: c.centre,
+                    reach: c.reach,
+                }),
+        );
     }
 
     fn body(&self, entity: Handle) -> Option<BodyState> {
