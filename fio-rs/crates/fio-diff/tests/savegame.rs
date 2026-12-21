@@ -1353,3 +1353,44 @@ fn a_version_2_save_gives_back_the_weapons_it_kept() {
         ("0".into(), "61".into())
     );
 }
+
+/// How long a save and a load hold the World, and how long the rest takes on
+/// its own thread. `cargo test --release -p fio-diff --test savegame
+/// how_long -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing: run on its own, in release"]
+fn how_long_a_save_holds_the_world() {
+    use std::time::Instant;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let dir = std::env::temp_dir().join(format!("fio-save-time-{}", std::process::id()));
+    for map in [
+        "Office_1970s",
+        "BigWorld_streaming_test",
+        "Email_Terminals_Test",
+    ] {
+        let mut w = load_world(&root().join(format!("maps/{map}.json"))).expect("the map loads");
+        let base = base_of(&w);
+        let mut s = PlaySession::start(&mut w).expect("a player start");
+        for t in 0..60 {
+            tick(&mut s, &mut w, t);
+        }
+        let t = Instant::now();
+        let full = s.capture_save(&w, map, AT);
+        let capture = ms(t);
+        let t = Instant::now();
+        let save = doc::with_mode(full, "both", Some(&base));
+        doc::write(dir.join("t.fiosave"), &save).unwrap();
+        let write = ms(t);
+        let t = Instant::now();
+        let data = doc::read(dir.join("t.fiosave")).unwrap();
+        let plan = doc::plan(data, Some(&base), map, false).unwrap();
+        let read = ms(t);
+        let t = Instant::now();
+        s.restore_save(&mut w, plan);
+        println!(
+            "{map}: capture {capture:.1} ms, write {write:.1} ms (aside), read {read:.1} ms (aside), restore {:.1} ms",
+            ms(t)
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

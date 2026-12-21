@@ -2789,3 +2789,41 @@ Of the shipped maps only Portal_Test names a file that is not there
 
 Tests: the whole workspace 1466 passed, 0 failed (21 ignored); the Python
 differential 10 passed, 0 failed.
+
+## 2026-12-21: savegames
+
+A running Play is saved to a `.fiosave` and brought back: `save`, `load`,
+`quicksave`, `quickload` (and `savegame`, `loadgame`, `qs`, `ql`), and the
+pause menu's Save Game and Load Game slots. Full, delta and both; versions 1
+to 3; exact, related and incompatible base maps with Python's question. What
+is not kept and every deviation: PARITY.md, "Savegames in detail".
+
+**How it is split.** `PlaySession::capture_save` makes the whole document on
+the World's thread, between ticks. `fio_format::savegame::with_mode` makes a
+delta of it, `write` replaces the file atomically. `read` and `plan` check a
+file and decide what of it to restore before anything is touched;
+`restore_save` applies it, through the session's write log, so Stop still
+gives the authored map back. The app (`savegame_ui.rs`) runs all but the
+capture and the restore on a thread of its own. Measured in release:
+
+| Map | Capture | Write (aside) | Read (aside) | Restore |
+| --- | --- | --- | --- | --- |
+| Office_1970s (the largest) | 29 ms | 242 ms | 329 ms | 149 ms |
+| BigWorld_streaming_test | 3 ms | 30 ms | 24 ms | 10 ms |
+| Email_Terminals_Test | 1 ms | 6 ms | 5 ms | 2 ms |
+
+**Against Python** (15 maps, `emit_savegame_fixtures.py`): Rust's save after
+151 ticks is Python's, value for value; Rust loads Python's save and Python
+loads Rust's, and the 120 ticks after each agree (two maps are compared for
+less: PARITY.md). What Python does not keep but Rust can is in
+`runtime.rust`, which Python ignores.
+
+**In the app**, driven by xdotool: saved to Slot 1 in Office_Floor, walked
+off, loaded; the view is the same but for the spinning pickup. Python's
+`savegame.read` accepts that file. The Windows build was type-checked, not
+run (`local_time.rs` asks each system for the local time).
+
+Not done: Big World's per-cell saves (refused with a message).
+
+Tests: the whole workspace 1494 passed, 0 failed (22 ignored); the Python
+differential, now with `savegame`, 22 passed, 0 failed.
