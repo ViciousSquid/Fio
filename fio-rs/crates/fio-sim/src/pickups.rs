@@ -60,7 +60,7 @@ use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::props::{degrees, py_float, py_int};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_physics::rules::{HEAVY_MASS, STANDARD_MASS};
+use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
@@ -82,10 +82,32 @@ pub const MIN_CARRY_GAP: f64 = 30.0;
 /// from the hands for this long slips from them.
 pub const HOLD_BREAK: f64 = 48.0;
 pub const HOLD_BREAK_TIME: f64 = 0.2;
-/// `THROW_SPEED`: a standard body's throw, units a second. Deviation
-/// (owner, 2026-12-21): 450, slower than Python's 750, now that a click
-/// throws the held body (`PlaySession::click`).
+/// `THROW_SPEED`: the throw of a body of [`THROW_MASS`], units a second.
+/// Deviation (owner, 2026-12-21): 450, slower than Python's 750, now that a
+/// click throws the held body (`PlaySession::click`).
 pub const THROW_SPEED: f64 = 450.0;
+
+/// The mass thrown at [`THROW_SPEED`], kg.
+pub const THROW_MASS: f64 = 8.0;
+
+/// The fastest throw (the lightest bodies), units a second.
+pub const THROW_SPEED_MAX: f64 = 700.0;
+
+/// How fast a body of mass `mass` (its `mass` property; none or not a
+/// number: `STANDARD_MASS`, as its body) is thrown: `THROW_SPEED *
+/// sqrt(THROW_MASS / mass)`, at most `THROW_SPEED_MAX`, so the distance
+/// falls with the mass over every mass that can be held (1 kg 700, 8 kg 450,
+/// 20 kg 285, 199 kg 90). Deviation (owner, 2026-12-21): Python's
+/// `THROW_SPEED / sqrt(max(1, mass / STANDARD_MASS))` throws everything up
+/// to 20 kg (every shipped Prop) at the same speed.
+pub fn throw_speed(mass: Option<&Value>) -> f64 {
+    let m = mass
+        .and_then(py_float)
+        .filter(|m| m.is_finite())
+        .unwrap_or(STANDARD_MASS)
+        .max(MIN_MASS);
+    THROW_SPEED_MAX.min(THROW_SPEED * (THROW_MASS / m).sqrt())
+}
 /// `DEFAULT_COLLECT_USE_REACH`.
 pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;
 /// `DEFAULT_COLLECT_WALK_REACH`.
@@ -1230,11 +1252,7 @@ impl Pickups {
             det::sin(pitch),
             det::cos(angle) * det::cos(pitch),
         ];
-        let mass = match p.get("mass") {
-            None => 1.0f64.max(STANDARD_MASS / STANDARD_MASS),
-            Some(v) => py_float(v).map_or(1.0, |m| 1.0f64.max(m / STANDARD_MASS)),
-        };
-        let speed = THROW_SPEED / mass.sqrt();
+        let speed = throw_speed(p.get("mass"));
         let moving = player.velocity;
         let velocity = [
             forward[0] * speed + moving.x as f64,
@@ -1888,10 +1906,32 @@ mod tests {
         s.stop(&mut w);
     }
 
+    /// The throw falls with the mass over every mass that can be held:
+    /// light bodies at the cap, 8 kg at THROW_SPEED, heavier ever slower; no
+    /// mass (or not a number) as the standard 20 kg body.
+    #[test]
+    fn a_heavier_body_is_thrown_slower() {
+        let at = |m: f64| throw_speed(Some(&Value::Float(m)));
+        assert_eq!(at(1.0), THROW_SPEED_MAX);
+        assert_eq!(at(THROW_MASS), THROW_SPEED);
+        let masses = [4.0, 8.0, 12.0, 20.0, 50.0, 100.0, HEAVY_MASS - 1.0];
+        for w in masses.windows(2) {
+            assert!(at(w[0]) > at(w[1]), "{} kg vs {} kg", w[0], w[1]);
+        }
+        assert!((at(20.0) - 284.6049894151541).abs() < 1e-9);
+        assert_eq!(throw_speed(None), at(STANDARD_MASS));
+        assert_eq!(
+            throw_speed(Some(&Value::Str("x".into()))),
+            at(STANDARD_MASS)
+        );
+        assert_eq!(at(0.0), THROW_SPEED_MAX, "no mass is MIN_MASS, capped");
+    }
+
     /// tests/test_prop_runtime.py's held-body cases: a physics model is
     /// held as a body (`Soma.hold`, from the tick after it is taken), the
-    /// fire button throws it along the view at THROW_SPEED for a standard
-    /// mass, and use puts it down no faster than DROP_SPEED.
+    /// fire button throws it along the view at its mass's `throw_speed`
+    /// (285 for this 20 kg drum), and use puts it down no faster than
+    /// DROP_SPEED.
     #[test]
     fn a_physics_body_is_held_thrown_and_put_down() {
         let drum = r#"{"type":"prop_physics","pos":[0,70,-80],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true}}"#;
@@ -1928,8 +1968,9 @@ mod tests {
                 assert!(!s.props.soma.is_held(row));
                 let v = s.props.soma.rows.velocity[row];
                 let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                assert!((speed - THROW_SPEED).abs() < 1e-6, "{v:?}");
-                assert!(v[2] < -0.9 * THROW_SPEED, "thrown along the view: {v:?}");
+                let want = throw_speed(Some(&Value::Float(20.0)));
+                assert!((speed - want).abs() < 1e-6, "{v:?}");
+                assert!(v[2] < -0.9 * want, "thrown along the view: {v:?}");
             } else {
                 step(&mut s, &mut w, true);
                 assert_eq!(s.pickups.held, None);
@@ -1971,7 +2012,8 @@ mod tests {
         step(&mut s, &mut w, false);
         assert_eq!(s.pickups.held, None);
         let v = s.props.soma.rows.velocity[row];
-        assert!(v[2] < -0.9 * THROW_SPEED, "thrown along the view: {v:?}");
+        let want = throw_speed(Some(&Value::Float(20.0)));
+        assert!(v[2] < -0.9 * want, "thrown along the view: {v:?}");
         assert!(!s.click(), "thrown: nothing held any more");
         s.monsters.combat.dead = true;
         assert!(!s.click(), "a dead player's click does nothing");

@@ -13,13 +13,14 @@ a drum on its side), ``soma_play_noclip`` (walked through a drum with the
 player's physics off, then into it with it on), ``soma_play_jump`` (a light
 drum jumped on and ridden as it is knocked) and ``soma_play_throw`` (unarmed, a
 drum taken off a shelf with the use key, carried, thrown by the fire button; a
-heavier one taken and put down). A tick's keys may carry ``E`` (the use key,
+heavier one taken, put down, taken again and thrown). A tick's keys may carry ``E`` (the use key,
 ``set_use_key_pressed``) and ``F`` (the fire button as the tick takes it,
 ``queue_shot``: Python's view would queue no click here, unarmed; Rust's
 ``PlaySession::click`` does, to throw the held body -- a deviation). The
-throw case runs with Rust's slower throw (``RUST_THROW_SPEED``, owner
-2026-12-21) put into ``PropSession.THROW_SPEED``, so the rest of the throw is
-still compared tick by tick.
+throw case runs with Rust's throw (owner, 2026-12-21: ``rust_throw_speed``,
+slower and falling with the mass over every mass that can be held) put into
+``PropSession.throw``, so the rest of the throw is still compared tick by
+tick.
 
 After every tick it records the player (``pos``, ``velocity``,
 ``push_velocity``, ``on_ground``, what it stands on: a body by its thing's
@@ -137,15 +138,17 @@ def throw_case():
     """Unarmed: E picks a drum up (held as a body, ``Soma.hold``), it is
     carried a while, and the fire button throws it (``prop_runtime.throw``:
     ``THROW_SPEED`` over the square root of the mass, plus the player's
-    velocity); a second, heavier drum is picked up and put down with E. The
+    velocity; Rust's ``rust_throw_speed`` here); a second, heavier drum
+    (12 kg) is picked up and put down with E, then picked up again and
+    thrown, slower. The
     fire button reaches the tick as ``queue_shot`` (see the module doc: the
     view's gate is Rust's ``PlaySession::click``)."""
     lvl = level([
         brush("shelf", (0, 30, -110), (80, 60, 80)),
         brush("shelf2", (90, 30, -200), (80, 60, 80)),
     ], [
-        prop("Thrown", (0, 95, -110), DRUM, mass=1.0),
-        prop("Dropped", (90, 95, -200), DRUM, mass=3.0),
+        prop("Thrown", (0, 95, -110), DRUM, mass=0.1),    # 2 kg (legacy units)
+        prop("Dropped", (90, 95, -200), DRUM, mass=0.6),  # 12 kg
     ], start=(0.0, 60.0, -200.0))
 
     def keys(t):
@@ -164,12 +167,48 @@ def throw_case():
             k += 'E'                      # the heavy one picked up
         if t == 190:
             k += 'E'                      # and put down
+        if t == 215:
+            k += 'E'                      # taken again
+        if t == 240:
+            k += 'F'                      # and thrown: slower, being heavier
         return k
     return lvl, 300, keys, None
 
 
-# Rust's ``fio_sim::pickups::THROW_SPEED`` (Python's is 750).
-RUST_THROW_SPEED = 450.0
+# Rust's ``fio_sim::pickups::throw_speed`` (Python: ``THROW_SPEED`` 750
+# over ``sqrt(max(1, mass / STANDARD_MASS))``, the same speed up to 20 kg).
+RUST_THROW_SPEED, RUST_THROW_MASS, RUST_THROW_SPEED_MAX = 450.0, 8.0, 700.0
+
+
+def rust_throw_speed(mass):
+    from engine.physics.rules import MIN_MASS, STANDARD_MASS
+    try:
+        m = float(mass)
+    except (TypeError, ValueError):
+        m = STANDARD_MASS
+    if not math.isfinite(m):
+        m = STANDARD_MASS
+    m = max(MIN_MASS, m)
+    return min(RUST_THROW_SPEED_MAX, RUST_THROW_SPEED * math.sqrt(RUST_THROW_MASS / m))
+
+
+def rust_throw(self):
+    """``PropSession.throw`` with ``rust_throw_speed``: otherwise Python's."""
+    import engine.prop_runtime as pr
+    prop = self.held
+    player = self.logic.player_runtime.player
+    if prop is None or player is None or not self._holds(prop):
+        return False
+    forward = pr._forward(player)
+    speed = rust_throw_speed(prop.properties.get("mass", pr.STANDARD_MASS))
+    velocity = [forward[i] * speed for i in range(3)]
+    moving = getattr(player, "velocity", None)
+    try:
+        velocity = [velocity[i] + float(moving[i]) for i in range(3)]
+    except (TypeError, ValueError, IndexError):
+        pass
+    self._let_go(prop, velocity)
+    return True
 
 CASES = dict(player_fx.CASES)
 CASES.update({
@@ -261,7 +300,9 @@ def run_case(app, name, build):
     table = {'W': Qt.Key_W, 'S': Qt.Key_S, 'A': Qt.Key_A, 'D': Qt.Key_D,
              ' ': Qt.Key_Space, 'R': Qt.Key_Shift}
     from engine.prop_runtime import PropSession
-    PropSession.THROW_SPEED = RUST_THROW_SPEED if name == 'soma_play_throw' else 750.0
+    if not hasattr(PropSession, '_python_throw'):
+        PropSession._python_throw = PropSession.throw
+    PropSession.throw = rust_throw if name == 'soma_play_throw' else PropSession._python_throw
     session = FioTestSession(app, path, size=(160, 120))
     real_clocks = time.perf_counter, time.monotonic
     clock = [real_clocks[0]() + 1000.0]

@@ -79,7 +79,7 @@
      0.0
     ],
     "collect_enabled": false,
-    "mass": 1.0,
+    "mass": 0.1,
     "collision_size": [
      0.0,
      0.0,
@@ -129,7 +129,7 @@
      0.0
     ],
     "collect_enabled": false,
-    "mass": 3.0,
+    "mass": 0.6,
     "collision_size": [
      0.0,
      0.0,
