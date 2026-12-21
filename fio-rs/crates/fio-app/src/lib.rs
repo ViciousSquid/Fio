@@ -29,6 +29,7 @@ pub mod hd_noise;
 pub mod hierarchy_menu;
 pub mod key_bindings;
 pub mod lightgrid;
+pub mod local_time;
 pub mod mapview;
 pub mod missing;
 pub mod model_collision;

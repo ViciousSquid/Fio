@@ -406,6 +406,8 @@ pub const ACCEPTED: &[&str] = &[
     "portal_delete",
     // Play, saves, view distance and fog (`console_view.rs`).
     "noclip", "physics", "saves", "listsaves",
+    // Save games (`savegame_ui.rs`).
+    "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
     // Soma's controls (`fio_sim::phys_console`).
     "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
     "phys_reset",
@@ -428,7 +430,6 @@ pub const ACCEPTED: &[&str] = &[
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-    (&["save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql"], "Play sessions cannot be saved or loaded"),
     (&["phys_mode"], "Play always runs Soma"),
     (&["cam", "camera"], "there is no overhead camera"),
     (&["ss"], "there is no split screen"),

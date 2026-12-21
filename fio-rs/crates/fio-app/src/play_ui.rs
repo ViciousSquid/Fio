@@ -158,18 +158,7 @@ impl App {
     fn pause_page(&self, kind: PageKind) -> Page {
         let s = &self.ui.settings;
         match kind {
-            // Slots are shown as Python's; a session cannot be saved or
-            // restored yet (fio-sim has no capture), so they are disabled.
-            PageKind::Save | PageKind::Load => {
-                let save = kind == PageKind::Save;
-                let items = (1..=3u8)
-                    .map(|n| {
-                        let act = if save { Act::SaveSlot(n) } else { Act::LoadSlot(n) };
-                        Item::act(format!("Slot {n}    Empty"), act).enabled(false)
-                    })
-                    .collect();
-                Page::new(if save { "Save Game" } else { "Load Game" }, items)
-            }
+            PageKind::Save | PageKind::Load => self.slots_page(kind == PageKind::Save),
             PageKind::Options => Page::new(
                 "Options",
                 vec![
@@ -190,19 +179,18 @@ impl App {
         }
     }
 
-    fn pause_act(&mut self, act: Act) {
+    pub(crate) fn pause_act(&mut self, act: Act) {
         match act {
             Act::Resume => self.close_pause(),
             Act::Open(kind) => {
                 let page = self.pause_page(kind);
                 if let Some(m) = self.pause.as_mut() {
                     m.push(page);
-                    if matches!(kind, PageKind::Save | PageKind::Load) {
-                        m.notice = "Saved games are not ported yet".into();
-                    }
                 }
             }
-            Act::SaveSlot(_) | Act::LoadSlot(_) | Act::Back => {}
+            Act::SaveSlot(n) => self.run_slot(n, true),
+            Act::LoadSlot(n) => self.run_slot(n, false),
+            Act::Back => {}
             Act::VideoMode(i) => {
                 let mode = fio_app::settings::Settings::KIOSK_WINDOW_MODES[i];
                 if let Err(e) = self.ui.settings.save_key("Kiosk", "window_mode", mode) {

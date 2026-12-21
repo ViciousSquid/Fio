@@ -48,15 +48,18 @@ egui = { version = "0.38", features = ["default_fonts"] }
 egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
 egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }
 
-# Settings > Advanced: the CPU's name (shaders._arm_cpu_name reads the registry).
+# Settings > Advanced: the CPU's name (shaders._arm_cpu_name reads the registry);
+# the local time a save slot shows (local_time.rs).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Registry"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Time"] }
 
 # Fio.exe's icon (build.rs, packaged builds only).
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
-[target.'cfg(target_os = "macos")'.dependencies]
+# The local time a save slot shows (local_time.rs), macOS's thread times
+# (bench_suite.rs).
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]

@@ -7,6 +7,7 @@
 //! which Play's end restores. A command Python has and this console does
 //! not says so and why (`console::UNAVAILABLE`), rather than "Unknown command".
 
+use crate::savegame_ui::{Origin, QUICKSAVE_NAME};
 use crate::App;
 use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED};
 use fio_editor::Command;
@@ -35,6 +36,12 @@ impl App {
     /// `handle_command(line, from_map)`.
     pub(crate) fn console_command(&mut self, line: &str, from_map: bool) {
         let Some((cmd, args)) = parse(line) else { return };
+        // A load is under way: what comes after it acts on the session it
+        // brings back.
+        if self.saves.loading() {
+            self.saves.hold(line, from_map);
+            return;
+        }
         if from_map && user_only(&cmd) {
             self.log("Error", format!("'{cmd}' cannot be run by map logic."));
             return;
@@ -111,6 +118,18 @@ impl App {
             "physics" => self.cmd_physics(a),
             "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
             | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
+            "save" | "savegame" => {
+                self.cmd_save(a, from_map, Origin::Console);
+            }
+            "quicksave" | "qs" => {
+                self.cmd_save(QUICKSAVE_NAME, from_map, Origin::Console);
+            }
+            "load" | "loadgame" => {
+                self.cmd_load(a, from_map, Origin::Console);
+            }
+            "quickload" | "ql" => {
+                self.cmd_load(QUICKSAVE_NAME, from_map, Origin::Console);
+            }
             "saves" | "listsaves" => self.cmd_list_saves(),
             "r_viewdistance" | "r_culldistance" | "r_cullfogdist" | "r_cullfogdistance" | "viewdistance"
             | "culldistance" | "cullfogdist" | "cullfogdistance" | "farplane" => self.cmd_view_distance(a),

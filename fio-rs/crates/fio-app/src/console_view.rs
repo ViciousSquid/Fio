@@ -282,8 +282,7 @@ impl App {
     /// `cmd_list_saves` (`saves`, `listsaves`): the `.fiosave` files in
     /// `saves/` (made when missing), with each one's map and time.
     pub(crate) fn cmd_list_saves(&mut self) {
-        let dir = self.root.join("saves");
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = fio_app::user_paths::saves_dir(&self.root);
         let mut files: Vec<String> = std::fs::read_dir(&dir)
             .map(|rd| {
                 rd.filter_map(|e| e.ok())
