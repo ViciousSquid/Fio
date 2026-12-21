@@ -391,9 +391,12 @@ impl HdEnv {
     }
 
     /// The outdoor exposure's light (`scene_light` under the sky).
-    pub fn outdoor_light(&self, look: &Look, ambient: [f64; 3]) -> f64 {
+    /// `terrain`: a terrain is drawn, which a sky without a sun lights by
+    /// the fixed one (`_TERRAIN_MAIN`).
+    pub fn outdoor_light(&self, look: &Look, ambient: [f64; 3], terrain: bool) -> f64 {
         let (sun, elevation) = match look.sun {
             Some(s) => (s.rgb, look.sun_elevation),
+            None if terrain => ([3.6, 3.15, 2.45], 54.0),
             None => ([0.0; 3], 0.0),
         };
         fio_app::hd::scene_light(self.sky_up, sun, elevation, ambient.map(|a| a + 0.1), 0.0)
@@ -544,6 +547,8 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
 /// samples more than the default 16 textures in its fragment stage.
 pub fn limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
     wgpu::Limits {
+        // The terrains' painted tiles, a layer each.
+        max_texture_array_layers: adapter.limits().max_texture_array_layers.clamp(256, 2048),
         max_sampled_textures_per_shader_stage: adapter.limits().max_sampled_textures_per_shader_stage.clamp(16, 32),
         ..Default::default()
     }

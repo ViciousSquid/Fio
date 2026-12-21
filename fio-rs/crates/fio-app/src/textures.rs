@@ -60,6 +60,8 @@ pub struct Textures {
     by_path: HashMap<String, Option<u32>>,
     /// Texture id -> source pixel size (`_texture_pixel_size`).
     sizes: Vec<(u32, u32)>,
+    /// Texture id -> its pixels' mean colour, 0..1, once decoded.
+    means: Vec<Option<[f64; 3]>>,
     /// Texture id -> the layer drawn for it (`texture_id(bucket, layer)`):
     /// the white layer until its pixels are on the GPU. Meshes and sprites
     /// carry texture ids, so a texture arriving later changes one entry
@@ -102,6 +104,7 @@ struct Decoded {
     bucket: usize,
     mips: Vec<Vec<u8>>,
     size: (u32, u32),
+    mean: [f64; 3],
 }
 
 /// Decodes running on the worker pool, reporting `(layer, id, pixels)`.
@@ -134,6 +137,7 @@ impl Textures {
             by_name: HashMap::new(),
             by_path: HashMap::new(),
             sizes: Vec::new(),
+            means: Vec::new(),
             map: Vec::new(),
             map_version: 0,
             counts: [0; BUCKETS.len()],
@@ -148,6 +152,7 @@ impl Textures {
         let white = Decoded {
             bucket: 0,
             mips: mip_chain(vec![255; (side * side * 4) as usize], side),
+            mean: [1.0; 3],
             size: crate::mapview::UNLOADED_SIZE,
         };
         let id = t.add_decoded(white);
@@ -155,6 +160,7 @@ impl Textures {
         let clear = Decoded {
             bucket: 0,
             mips: mip_chain(vec![0; (side * side * 4) as usize], side),
+            mean: [0.0; 3],
             size: crate::mapview::UNLOADED_SIZE,
         };
         let id = t.add_decoded(clear);
@@ -447,8 +453,15 @@ impl Textures {
         let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else {
             return;
         };
+        self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
+    }
+
+    /// The mean colour (0..1) of texture `id`'s pixels; None while they
+    /// decode, or when they do not.
+    pub fn mean(&self, id: u32) -> Option<[f64; 3]> {
+        self.means.get(id as usize).copied().flatten()
     }
 
     /// A texture id for a new layer of `bucket` (pixels to come), drawn as
@@ -468,6 +481,7 @@ impl Textures {
             .copied()
             .unwrap_or(texture_id(0, 0));
         self.map.push(shown);
+        self.means.push(None);
         self.sizes.push(size);
         self.map_version += 1;
         (self.layers.len() - 1, id)
@@ -476,6 +490,7 @@ impl Textures {
     /// A texture id for pixels decoded already (ready to upload).
     fn add_decoded(&mut self, d: Decoded) -> u32 {
         let (layer, id) = self.allocate(d.bucket, d.size, MISSING);
+        self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
         id
@@ -518,11 +533,28 @@ fn decode(bytes: &[u8]) -> Option<Decoded> {
     } else {
         image::imageops::resize(&img, side, side, image::imageops::FilterType::Triangle)
     };
+    let mips = mip_chain(img.into_raw(), side);
     Some(Decoded {
         bucket,
-        mips: mip_chain(img.into_raw(), side),
+        mean: mean_of(&mips),
+        mips,
         size,
     })
+}
+
+/// The mean colour of a mip chain, off its largest level of at most 64
+/// texels a side (`terrain_style.texture_average` scales to that).
+fn mean_of(mips: &[Vec<u8>]) -> [f64; 3] {
+    let level = mips.iter().find(|m| m.len() <= 64 * 64 * 4);
+    let mut sum = [0u64; 3];
+    let texels = level.map_or(&[][..], |m| m).chunks_exact(4);
+    let n = texels.len().max(1) as f64;
+    for t in texels {
+        for c in 0..3 {
+            sum[c] += t[c] as u64;
+        }
+    }
+    sum.map(|s| s as f64 / n / 255.0)
 }
 
 /// `assets/textures/<name>` for a face's texture name (leading `/`, `./`,

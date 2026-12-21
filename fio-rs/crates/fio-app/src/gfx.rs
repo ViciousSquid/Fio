@@ -2320,7 +2320,9 @@ impl Gfx {
             n += self.segs[v].sync(d, q, &mut p.segs[v]);
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, uploaded: 0 };
+        let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
+        let materials = advanced.then_some(&self.hd_materials);
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -2369,7 +2371,7 @@ impl Gfx {
         {
             self.rebind_lights();
         }
-        let outdoor = fio_app::hd::outdoor_exposure(self.hd_env.outdoor_light(&self.look, ambient));
+        let outdoor = fio_app::hd::outdoor_exposure(self.hd_env.outdoor_light(&self.look, ambient, scene.terrain.enabled()));
         self.hd_outdoor_exposure = outdoor;
     }
 

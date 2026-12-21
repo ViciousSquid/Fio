@@ -77,6 +77,7 @@ pub mod sun_map;
 mod glass;
 mod sky;
 mod sprites;
+mod terrain;
 mod water;
 mod volumetric_fog;
 
@@ -281,6 +282,8 @@ pub struct Sync<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub scene: &'a mut Scene,
+    /// Advanced's material maps, while it draws (the terrain's layers').
+    pub materials: Option<&'a crate::hd_material_gpu::HdMaterials>,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }
@@ -390,6 +393,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
     let fx = std::sync::Arc::new(std::sync::Mutex::new(EffectShare::default()));
     vec![
+        Box::new(terrain::Terrain::new(b)),
         Box::new(models::Models::new(b)),
         Box::new(effects::Effects::new(b, fx.clone())),
         Box::new(sprites::Sprites::new(b)),

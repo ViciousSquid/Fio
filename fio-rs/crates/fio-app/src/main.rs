@@ -773,6 +773,26 @@ impl App {
                 .as_ref()
                 .map(|r| r as &dyn fio_physics::MoverRuntime),
         );
+        // The terrains: their chunks built in the background as the camera
+        // nears them; with nothing to do, a few compares.
+        let forward = match self.session.as_ref().map(|s| s.render_eye()) {
+            Some(fio_sim::session::Eye { basis: Some([f, _]), .. }) => f,
+            Some(e) => [
+                e.angle.sin() * e.pitch.cos(),
+                e.pitch.sin(),
+                e.angle.cos() * e.pitch.cos(),
+            ],
+            None => self.cam.forward().map(f64::from),
+        };
+        let at = match self.session.as_ref() {
+            Some(s) => s.render_eye().pos,
+            None => self.cam.pos.map(f64::from),
+        };
+        self.scene.sync_terrain(
+            &self.ed.world,
+            self.session.as_ref(),
+            fio_app::terrain::Eye { pos: at, forward },
+        );
         // Picking leaves out what the filters hide: copied when that changes.
         if self.ui.filtered_seen != Some(self.scene.filtered_version) {
             self.ui.filtered_seen = Some(self.scene.filtered_version);
@@ -1070,6 +1090,9 @@ impl App {
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
             || materials_loading
+            // Terrain is being built, or its grass sways.
+            || self.scene.terrain.loading()
+            || self.scene.terrain.animating
             || self.scene.sky.animating()
             // Water moves with its clock while it is drawn.
             || !self.scene.see_through.water.is_empty()
@@ -1703,6 +1726,7 @@ fn main() {
     if let Some(m) = scene.models.as_mut() {
         m.blocking = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     }
+    scene.terrain.wait = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
     scene.sky.cube_size = fio_app::sky::read_cube_size(

@@ -64,15 +64,21 @@ pub use self::svml::svml_powf;
 use fio_json::{Map, Value};
 use std::sync::Arc;
 
+pub mod frame;
+pub mod grass;
 mod heightmap;
+pub mod look;
+pub mod mesh;
+pub mod paint;
 mod sculpt;
 mod set;
 mod style;
+pub mod table;
 mod weld;
 
 pub use self::heightmap::Heightmap;
 use self::heightmap::Sample;
-pub use self::set::{touching_side, TerrainSet};
+pub use self::set::{kept, records, touching_side, TerrainSet};
 pub use self::style::{terrace, Shape, TerraceMode};
 use self::weld::Weld;
 
@@ -693,6 +699,14 @@ pub struct Terrain {
     pub(crate) holes: Vec<[f64; 4]>,
     /// `_weld_members`, when it touches others.
     pub(crate) weld: Option<Arc<Weld>>,
+    /// `_weld_joins`: the edges it shares, `(side, from, to)` with the
+    /// sides -x, +x, -z, +z.
+    pub(crate) joins: Vec<(u8, f64, f64)>,
+    /// `_authored_bounds`: its own chunk bounds while Big World's fill
+    /// holds others.
+    pub(crate) authored: Option<[i64; 4]>,
+    /// Its colours, textures and grass.
+    pub look: Arc<look::Look>,
     features: Features,
 }
 
@@ -857,6 +871,9 @@ impl Terrain {
             heightmap,
             holes: Vec::new(),
             weld: None,
+            joins: Vec::new(),
+            authored: None,
+            look: Arc::new(look::Look::from_dict(data)),
             features: Features::new(seed),
         })
     }
@@ -869,6 +886,12 @@ impl Terrain {
         let min_cz = ((min_wz - self.offset_z) / cs).floor() as i64;
         let max_cx = min_cx.max(((max_wx - self.offset_x) / cs).ceil() as i64 - 1);
         let max_cz = min_cz.max(((max_wz - self.offset_z) / cs).ceil() as i64 - 1);
+        self.authored.get_or_insert([
+            self.min_chunk_x,
+            self.max_chunk_x,
+            self.min_chunk_z,
+            self.max_chunk_z,
+        ]);
         self.min_chunk_x = min_cx;
         self.max_chunk_x = max_cx;
         self.min_chunk_z = min_cz;

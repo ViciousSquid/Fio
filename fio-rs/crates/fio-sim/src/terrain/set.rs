@@ -4,7 +4,7 @@
 //! does to them (`plugins/bigworld/runtime.py`, `_setup_terrain`).
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use fio_format::terrain_set::{record_chunks, MAX_TERRAINS, MAX_TOTAL_CHUNKS};
 use fio_json::{Map, Value};
@@ -35,30 +35,31 @@ impl TerrainSet {
     /// there), welded; `None` for a map without terrain, or with a record
     /// this port cannot read (see the module docs of `terrain`).
     pub fn from_level(world: &World) -> Option<TerrainSet> {
-        // `if level_data.get('terrain_data')`: only a map with a first
-        // terrain has any.
-        let first = world.level_value("terrain_data")?;
-        if !first.truthy() {
+        let records = records(world);
+        if records.is_empty() {
             return None;
         }
-        // `level_terrains(level)`.
-        let mut records: Vec<&Map> = Vec::new();
-        if let Some(first) = first.as_object().filter(|m| !m.is_empty()) {
-            records.push(first);
-        }
-        if let Some(others) = world
-            .level_value("additional_terrains")
-            .and_then(Value::as_array)
-        {
-            records.extend(
-                others
-                    .iter()
-                    .filter_map(Value::as_object)
-                    .filter(|m| !m.is_empty()),
-            );
-        }
-        records.truncate(MAX_TERRAINS);
         TerrainSet::build(&records)
+    }
+
+    /// [`TerrainSet::from_level`], made once for a map's terrain data and
+    /// shared by all who hold it: the editor's view and Play (F5 parses
+    /// nothing the view has).
+    pub fn shared(world: &World) -> Option<Arc<TerrainSet>> {
+        static LAST: Mutex<(u64, Weak<TerrainSet>)> = Mutex::new((0, Weak::new()));
+        let stamp = world.terrain_stamp();
+        if stamp == 0 {
+            return None;
+        }
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.0 == stamp {
+            if let Some(set) = last.1.upgrade() {
+                return Some(set);
+            }
+        }
+        let set = Arc::new(TerrainSet::from_level(world)?);
+        *last = (stamp, Arc::downgrade(&set));
+        Some(set)
     }
 
     /// `build_terrains(records, Terrain)`: each record's terrain (records
@@ -69,14 +70,8 @@ impl TerrainSet {
     /// weld jitter differs from run to run; here it gets a fixed one.
     pub fn build(records: &[&Map]) -> Option<TerrainSet> {
         let mut terrains: Vec<Terrain> = Vec::new();
-        let mut total: i128 = 0;
-        for record in records.iter().take(MAX_TERRAINS) {
-            let chunks = record_chunks(record);
-            if !terrains.is_empty() && total.saturating_add(chunks) > MAX_TOTAL_CHUNKS {
-                continue;
-            }
+        for record in kept(records) {
             terrains.push(Terrain::from_dict(record)?);
-            total = total.saturating_add(chunks);
         }
         if terrains.is_empty() {
             return None;
@@ -115,6 +110,8 @@ impl TerrainSet {
             })
             .collect();
         let mut parent: Vec<usize> = (0..n).collect();
+        // Side `side` of terrain `a` along what `b` shares with it.
+        let mut joins: Vec<Vec<(u8, f64, f64)>> = vec![Vec::new(); n];
         fn root(parent: &mut [usize], mut i: usize) -> usize {
             while parent[i] != i {
                 parent[i] = parent[parent[i]];
@@ -125,7 +122,22 @@ impl TerrainSet {
         for (k, &a) in live.iter().enumerate() {
             for &b in &live[k + 1..] {
                 let (ta, tb) = (&self.terrains[a], &self.terrains[b]);
-                if touching_side(ta, tb).is_some() || in_hole_of(tb, ta) || in_hole_of(ta, tb) {
+                let side = touching_side(ta, tb);
+                let held = side.is_none() && (in_hole_of(tb, ta) || in_hole_of(ta, tb));
+                if side.is_some() || held {
+                    let (ra, rb) = (ta.rect(), tb.rect());
+                    let along = |side: u8| {
+                        let k = if side < 2 { 2 } else { 0 };
+                        (side, py_max(ra[k], rb[k]), py_min(ra[k + 1], rb[k + 1]))
+                    };
+                    if held {
+                        // Every edge of the one inside joins the other.
+                        let inner = if in_hole_of(tb, ta) { b } else { a };
+                        joins[inner].extend((0..4).map(along));
+                    } else {
+                        joins[a].extend(side.map(|s| along(side_index(s))));
+                        joins[b].extend(touching_side(tb, ta).map(|s| along(side_index(s))));
+                    }
                     let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
                     parent[ra.max(rb)] = ra.min(rb);
                 }
@@ -149,6 +161,7 @@ impl TerrainSet {
                         t
                     })
                     .collect(),
+                members.clone(),
             ));
             for (own, &i) in members.iter().enumerate() {
                 welds[i] = Some(Weld {
@@ -157,8 +170,14 @@ impl TerrainSet {
                 });
             }
         }
-        for (t, w) in self.terrains.iter_mut().zip(welds) {
+        for ((t, w), mut j) in self.terrains.iter_mut().zip(welds).zip(joins) {
             t.weld = w.map(Arc::new);
+            j.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then(a.1.total_cmp(&b.1))
+                    .then(a.2.total_cmp(&b.2))
+            });
+            t.joins = j;
         }
     }
 
@@ -228,6 +247,47 @@ impl TerrainSet {
     }
 }
 
+/// The map's terrain records (`level_terrains(level)`), none unless
+/// `terrain_data` is there: `if level_data.get('terrain_data')`.
+pub fn records(world: &World) -> Vec<&Map> {
+    let mut records: Vec<&Map> = Vec::new();
+    let Some(first) = world.level_value("terrain_data").filter(|v| v.truthy()) else {
+        return records;
+    };
+    if let Some(first) = first.as_object().filter(|m| !m.is_empty()) {
+        records.push(first);
+    }
+    if let Some(others) = world
+        .level_value("additional_terrains")
+        .and_then(Value::as_array)
+    {
+        records.extend(
+            others
+                .iter()
+                .filter_map(Value::as_object)
+                .filter(|m| !m.is_empty()),
+        );
+    }
+    records.truncate(MAX_TERRAINS);
+    records
+}
+
+/// Which of `records` make terrains: those past the map's chunk budget are
+/// left out (`build_terrains`). A set's terrains are these, in order.
+pub fn kept<'a>(records: &[&'a Map]) -> Vec<&'a Map> {
+    let mut total: i128 = 0;
+    let mut out = Vec::new();
+    for record in records.iter().take(MAX_TERRAINS) {
+        let chunks = record_chunks(record);
+        if !out.is_empty() && total.saturating_add(chunks) > MAX_TOTAL_CHUNKS {
+            continue;
+        }
+        total = total.saturating_add(chunks);
+        out.push(*record);
+    }
+    out
+}
+
 impl fio_physics::Terrain for TerrainSet {
     fn is_solid(&self) -> bool {
         TerrainSet::is_solid(self)
@@ -280,8 +340,18 @@ pub fn touching_side(a: &Terrain, b: &Terrain) -> Option<&'static str> {
     }
 }
 
+/// `_SIDE_INDEX[side]`.
+fn side_index(side: &str) -> u8 {
+    match side {
+        "-x" => 0,
+        "+x" => 1,
+        "-z" => 2,
+        _ => 3,
+    }
+}
+
 /// `overlaps(a, b)`: two `(x0, x1, z0, z1)` rectangles share area.
-fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
+pub(super) fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
     let tol = 1e-6;
     py_min(a[1], b[1]) - py_max(a[0], b[0]) > tol && py_min(a[3], b[3]) - py_max(a[2], b[2]) > tol
 }

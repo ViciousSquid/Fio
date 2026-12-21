@@ -474,7 +474,7 @@ impl PlaySession {
             scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
             streaming: None,
-            terrain: crate::terrain::TerrainSet::from_level(world).map(std::sync::Arc::new),
+            terrain: crate::terrain::TerrainSet::shared(world),
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),

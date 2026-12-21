@@ -386,6 +386,11 @@ pub struct Scene {
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
     pub models: Option<crate::models::Models>,
+    /// Moves whenever a brush or a thing does ([`Scene::sync`]).
+    pub objects_version: u64,
+    /// The map's terrains as drawn (`crate::terrain`): brought up to date
+    /// by the app, for the camera it draws from.
+    pub terrain: crate::terrain::TerrainView,
     /// Volumetric fog's density field while `r_fogvolumetric` is on
     /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
     /// it; the renderer's fog pass uploads it when its version moves.
@@ -499,6 +504,8 @@ impl Scene {
             pickup_lights_key: None,
             pickup_lights_version: 0,
             models: None,
+            terrain: Default::default(),
+            objects_version: 0,
             volumetric: None,
             portals: Vec::new(),
             portals_version: 0,
@@ -548,6 +555,19 @@ impl Scene {
         }
         self.retest_filters();
         true
+    }
+
+    /// Bring the terrains up to date (`terrain::TerrainView::sync`): the
+    /// session's in Play, else the editor's.
+    pub fn sync_terrain(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: crate::terrain::Eye,
+    ) {
+        self.terrain.hidden = self.filter_mask & (1 << crate::filters::group::TERRAIN) != 0;
+        let (at, bounds) = (self.objects_version, self.bounds);
+        self.terrain.sync(world, session, &eye, at, bounds, self.textures.as_mut());
     }
 
     /// Set the filter groups alone (no visgroups, no cordon); whether that
@@ -653,6 +673,7 @@ impl Scene {
                 }
             },
         }
+        self.objects_version += u64::from(rebuild || !touched.is_empty());
         if rebuild {
             self.things_full = true;
         } else {

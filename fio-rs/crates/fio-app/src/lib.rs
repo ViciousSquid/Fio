@@ -50,6 +50,7 @@ pub mod sky;
 pub mod skylight;
 pub mod sound;
 pub mod sprites;
+pub mod terrain;
 pub mod textures;
 pub mod type_labels;
 pub mod user_paths;

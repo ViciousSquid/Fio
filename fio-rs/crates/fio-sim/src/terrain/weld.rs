@@ -28,6 +28,8 @@ const WELD_WAVES: [(f64, f64); 3] = [(3.5, 0.55), (6.0, 0.3), (10.0, 0.15)];
 #[derive(Debug)]
 pub struct Group {
     pub members: Vec<Terrain>,
+    /// Each member's place in the map's list.
+    pub index: Vec<usize>,
     /// `_weld_blend()`: half the blend's width in world units.
     band: f64,
     /// `_weld_reach()`.
@@ -37,7 +39,7 @@ pub struct Group {
 }
 
 impl Group {
-    pub fn new(members: Vec<Terrain>) -> Group {
+    pub fn new(members: Vec<Terrain>, index: Vec<usize>) -> Group {
         let band = members
             .iter()
             .map(|m| 0.5 * m.blend_width * m.chunk_size)
@@ -46,14 +48,40 @@ impl Group {
         let waves = members.iter().map(|m| waves(&m.id, band)).collect();
         Group {
             members,
+            index,
             band,
             reach,
             waves,
         }
     }
 
+    pub fn band(&self) -> f64 {
+        self.band
+    }
+
+    pub fn reach(&self) -> f64 {
+        self.reach
+    }
+
+    pub fn waves(&self, i: usize) -> [[f64; 4]; 3] {
+        self.waves[i]
+    }
+
+    /// Whether `o` welds the same terrains in the same places, so that only
+    /// their own surfaces can make the two differ.
+    pub fn same_shape(&self, o: &Group) -> bool {
+        self.band == o.band
+            && self.waves == o.waves
+            && self.members.len() == o.members.len()
+            && self
+                .members
+                .iter()
+                .zip(&o.members)
+                .all(|(a, b)| a.rect() == b.rect() && a.holes == b.holes)
+    }
+
     /// `_weld_weight(x, z, band)` of member `i`.
-    fn weight(&self, i: usize, x: f64, z: f64) -> f64 {
+    pub(super) fn weight(&self, i: usize, x: f64, z: f64) -> f64 {
         let mut jitter = 0.0;
         for [kx, kz, phase, amplitude] in self.waves[i] {
             jitter += amplitude * det::sin(kx * x + kz * z + phase);

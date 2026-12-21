@@ -374,6 +374,23 @@ impl HdMaterials {
         bytes
     }
 
+    /// The texture LOD bias as a scale on the gradients.
+    pub fn lod_scale(&self) -> f32 {
+        self.lod_bias.exp2()
+    }
+
+    /// The normal maps of the terrain's layers (texture `ids`): each one's
+    /// layer, -1 without, and the array they are in, with a number that
+    /// moves when the array is replaced. One size class serves them all:
+    /// the first's (Fio's own are of one size).
+    pub fn layer_maps(&self, ids: [u32; 4]) -> ([f32; 4], Option<(&wgpu::TextureView, u64)>) {
+        let slots = ids.map(|id| self.rows.get(id as usize).filter(|r| r[2] >= 0.0).map(|r| r[2] as u32));
+        let Some(b) = slots.iter().flatten().next().map(|s| s >> 16) else { return ([-1.0; 4], None) };
+        let layers = slots.map(|s| s.filter(|s| s >> 16 == b).map_or(-1.0, |s| ((s & 0xffff) * 2) as f32));
+        let array = self.arrays[b as usize].as_ref();
+        (layers, array.map(|a| (&a.view, u64::from(b) << 32 | u64::from(a.capacity))))
+    }
+
     /// Whether maps are still being decoded or wait to be uploaded.
     pub fn loading(&self) -> bool {
         self.cpu.as_ref().is_some_and(|c| c.loading() || !c.ready.is_empty())

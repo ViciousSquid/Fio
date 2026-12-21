@@ -33,6 +33,8 @@ pub struct World {
     /// Every top-level map key other than `brushes`/`things`, in file order,
     /// with placeholders marking where those two sat so saves keep key order.
     level_extra: Map,
+    /// Names what the map's terrain keys hold: see [`World::terrain_stamp`].
+    terrain_stamp: u64,
     id_index: HashMap<Box<str>, ObjectRef>,
     /// How many times an id was filed while another object already held it.
     /// While zero no id is shared, so an object losing its id never has to
@@ -75,6 +77,14 @@ fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
 
 const BRUSHES: &str = "brushes";
 const THINGS: &str = "things";
+/// The keys [`World::terrain_stamp`] names.
+const TERRAIN_KEYS: [&str; 2] = ["terrain_data", "additional_terrains"];
+
+/// A number no other call gives.
+fn next_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 #[derive(Debug, PartialEq)]
 pub enum LoadError {
@@ -128,6 +138,9 @@ impl World {
                     w.level_extra.insert(THINGS, Value::Null);
                 }
                 _ => {
+                    if TERRAIN_KEYS.contains(&k.as_str()) {
+                        w.terrain_stamp = next_stamp();
+                    }
                     w.level_extra.insert(k, v);
                 }
             }
@@ -170,6 +183,7 @@ impl World {
     pub fn subset(&self, brush_rows: &[usize], thing_rows: &[usize]) -> World {
         let mut w = World::new();
         w.level_extra = self.level_extra.clone();
+        w.terrain_stamp = self.terrain_stamp;
         for &r in brush_rows {
             w.add_brush(self.brushes.records[r].clone());
         }
@@ -534,7 +548,7 @@ impl World {
         if matches!(key, BRUSHES | THINGS) {
             return false;
         }
-        match value {
+        let changed = match value {
             Some(v) => {
                 if self.level_extra.get(key) == Some(&v) {
                     return false;
@@ -543,7 +557,19 @@ impl World {
                 true
             }
             None => self.level_extra.remove(key).is_some(),
+        };
+        if changed && TERRAIN_KEYS.contains(&key) {
+            self.terrain_stamp = next_stamp();
         }
+        changed
+    }
+
+    /// A number that names this world's terrain data: two worlds of one
+    /// run with the same stamp hold the same `terrain_data` and
+    /// `additional_terrains` (0: neither was ever there), so what was made
+    /// of them for one serves the other.
+    pub fn terrain_stamp(&self) -> u64 {
+        self.terrain_stamp
     }
 
     pub fn subscribe_brushes(&mut self, watch: u8) -> Cursor {
