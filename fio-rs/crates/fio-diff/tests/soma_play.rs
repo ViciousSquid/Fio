@@ -212,7 +212,10 @@ fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Optio
     // What the player holds (`prop_runtime.held`), by its thing's index;
     // recorded by the fixtures that carry by the use key.
     if let Some(py_held) = rec.get("held") {
-        let have = session.pickups.held.and_then(|h| world.things.row(h));
+        let have = session
+            .pickups
+            .held_thing()
+            .and_then(|h| world.things.row(h));
         let want = py_held.as_f64().map(|i| i as usize);
         if have != want {
             return Some(format!("tick {t}: holds thing {have:?}, Python {want:?}"));

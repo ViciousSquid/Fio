@@ -1176,6 +1176,39 @@ pub const PHYSICS: &[Field] = &[
         invert: false,
         tip: "Knocked hard enough it goes over and lies on its side.",
     },
+    Field::Rows(BRUSH_CARRY),
+];
+
+const fn carry_spin(key: &'static str, label: &'static str, min: f64, default: f64, tip: &'static str) -> Field {
+    Field::Spin { key, label, min, max: 10000.0, step: 1.0, decimals: 1, suffix: "", default, store: Store::Float, tip }
+}
+
+/// A physics brush's carrying (Rust-only, owner 2026-12-21: "a
+/// prop_physics is a prop_physics"): a prop_physics's Carryable box
+/// (`Collect::Interaction`, without Collectible: a brush gives nothing) and
+/// the carry settings its Advanced tab lists (`advanced_properties`), the
+/// same keys, defaults and meaning (`brush_body::carry_defaults`).
+pub const BRUSH_CARRY: &[Field] = &[
+    Field::Heading("Interaction"),
+    Field::Check {
+        key: "carry_enabled",
+        label: "Carryable",
+        default: false,
+        invert: false,
+        tip: "Allow the player to carry and drop this brush, as a prop_physics: picked up and put down with use, thrown with a \
+              click, the heavier the shorter. From 200 kg it is too heavy to pick up.",
+    },
+    carry_spin("carry_reach", "Carry Reach", 0.0, 110.0, "How far from the eye the player can pick it up."),
+    carry_spin(
+        "carry_distance",
+        "Carry Distance",
+        0.0,
+        55.0,
+        "The gap from the eye to its near side while it is carried.",
+    ),
+    Field::Vec3 { key: "carry_offset", label: "Carry Offset", default: [0.0, -6.0, 0.0] },
+    carry_spin("drop_velocity", "Drop Velocity", -10000.0, 0.0, "Upward speed it is given when put down."),
+    Field::Vec3 { key: "drop_angular_velocity", label: "Drop Angular Velocity", default: [0.0, 0.0, 0.0] },
 ];
 
 const GRAVITY_WAYS: &[(&str, &str)] =
@@ -3610,6 +3643,76 @@ mod tests {
         let own = set_explosive(&mut after, true);
         let keys: Vec<String> = shared_keys(&before, &after, &own).into_iter().map(|(k, _)| k).collect();
         assert_eq!(keys, ["scale", "explosive"]);
+    }
+
+    /// Owner, 2026-12-21: physics brushes have a prop_physics's Carryable
+    /// box and carry settings (Rust-only). A brush made prop_physics shows
+    /// them on its Physics tab, the keys a prop_physics's Carryable and
+    /// Advanced rows edit, and is carryable with a placed prop_physics's
+    /// settings; made a plain brush again, they go.
+    #[test]
+    fn a_physics_brush_shows_the_carry_controls_of_a_prop_physics() {
+        use crate::props::{advanced_properties, brush_tabs, BrushTab};
+        let mut b = map(&[("pos", Value::vec3([0.0, 32.0, 0.0])), ("size", Value::vec3([64.0; 3]))]);
+        assert!(!brush_tabs(&b).contains(&BrushTab::Physics));
+        fio_physics::brush_body::make(&mut b);
+        assert!(brush_tabs(&b).contains(&BrushTab::Physics));
+        let fields = tab_fields(BrushTab::Physics, &b).unwrap();
+        let rows = shown(fields, &b);
+        let carry: Vec<&str> =
+            rows.iter().copied().filter(|k| k.starts_with("carry_") || k.starts_with("drop_")).collect();
+        assert_eq!(carry, fio_geometry::kinds::CARRY_KEYS);
+        // The prop_physics's own: Carryable (Interaction) and Advanced.
+        let mut prop = Vec::new();
+        keys_of(&[Field::Collect(Collect::Interaction)], &mut prop);
+        prop.retain(|k| *k == "carry_enabled");
+        prop.extend(advanced_properties("prop_physics"));
+        assert_eq!(carry, prop);
+        // Labelled as a prop_physics's: "Carryable", then its Advanced rows'
+        // titles.
+        let mut labels = Vec::new();
+        fn label_of(fields: &[Field], out: &mut Vec<&'static str>) {
+            for f in fields {
+                match *f {
+                    Field::Check { key, label, .. } | Field::Spin { key, label, .. } | Field::Vec3 { key, label, .. }
+                        if fio_geometry::kinds::CARRY_KEYS.contains(&key) =>
+                    {
+                        out.push(label)
+                    }
+                    Field::Rows(fields) => label_of(fields, out),
+                    _ => {}
+                }
+            }
+        }
+        label_of(fields, &mut labels);
+        let titles: Vec<String> = advanced_properties("prop_physics").iter().map(|k| crate::props::title(k)).collect();
+        assert_eq!(labels[0], "Carryable");
+        assert_eq!(labels[1..], titles.iter().map(String::as_str).collect::<Vec<_>>()[..]);
+        // Made carryable as a placed prop_physics is, its settings a
+        // prop_physics's defaults.
+        let placed = fio_entities::prop::prop_physics_defaults();
+        assert!(placed.contains(&("carry_enabled", Value::Bool(true))));
+        assert_eq!(b.get("carry_enabled"), Some(&Value::Bool(true)));
+        for (k, v) in fio_entities::prop::physics_setting_defaults() {
+            if fio_geometry::kinds::CARRY_KEYS.contains(&k) && k != "carry_enabled" {
+                assert_eq!(b.get(k), Some(&v), "{k}");
+            }
+        }
+        // The fields' defaults are the same.
+        for f in BRUSH_CARRY {
+            match *f {
+                Field::Spin { key, default, .. } => assert_eq!(b.get(key), Some(&Value::Float(default)), "{key}"),
+                Field::Vec3 { key, default, .. } => assert_eq!(b.get(key), Some(&floats(default)), "{key}"),
+                _ => {}
+            }
+        }
+        // Unticking Carryable is kept; a plain brush again has none of it.
+        set(&mut b, "carry_enabled", Value::Bool(false)).unwrap();
+        assert_eq!(b.get("carry_enabled"), Some(&Value::Bool(false)));
+        fio_physics::brush_body::unmake(&mut b);
+        for k in fio_geometry::kinds::CARRY_KEYS {
+            assert!(!b.contains_key(k), "{k}");
+        }
     }
 
     /// The keys of the rows `fields` shows for `b` (as `forms_ui` flattens

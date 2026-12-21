@@ -31,24 +31,46 @@ pub fn defaults() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The carry settings [`make`] gives a brush made prop_physics, with a
+/// prop_physics's names, values and meaning: carryable, as a newly placed
+/// prop_physics is (`PROP_PHYSICS_DEFAULTS`), the rest
+/// `PHYSICS_SETTING_DEFAULTS`. Rust-only (owner, 2026-12-21: "a
+/// prop_physics is a prop_physics"): Python never carries a brush. A brush
+/// without them (a map saved before) is not carryable, as a Prop without
+/// `carry_enabled` is not (`prop_runtime`'s `get('carry_enabled', False)`).
+pub fn carry_defaults() -> Vec<(&'static str, Value)> {
+    vec![
+        ("carry_enabled", Value::Bool(true)),
+        ("carry_reach", Value::Float(110.0)),
+        ("carry_distance", Value::Float(55.0)),
+        ("carry_offset", Value::vec3([0.0, -6.0, 0.0])),
+        ("drop_velocity", Value::Float(0.0)),
+        ("drop_angular_velocity", Value::vec3([0.0, 0.0, 0.0])),
+    ]
+}
+
 pub fn is_physics_brush(brush: &Map) -> bool {
     brush.get(FLAG).is_some_and(Value::truthy)
 }
 
-/// `make(brush)`: keeps settings already set.
+/// `make(brush)`: keeps settings already set. Its carry settings too
+/// ([`carry_defaults`]).
 pub fn make(brush: &mut Map) {
     brush.insert(FLAG, Value::Bool(true));
-    for (k, v) in defaults() {
+    for (k, v) in defaults().into_iter().chain(carry_defaults()) {
         if !brush.contains_key(k) {
             brush.insert(k, v);
         }
     }
 }
 
-/// `unmake(brush)`.
+/// `unmake(brush)`, the carry settings going too.
 pub fn unmake(brush: &mut Map) {
     brush.remove(FLAG);
     for (k, _) in defaults() {
+        brush.remove(k);
+    }
+    for k in fio_geometry::kinds::CARRY_KEYS {
         brush.remove(k);
     }
 }
@@ -230,6 +252,12 @@ mod tests {
         for (k, v) in defaults() {
             assert_eq!(b.get(k), Some(&v));
         }
+        // Carryable, as a newly placed prop_physics (Rust-only).
+        for (k, v) in carry_defaults() {
+            assert_eq!(b.get(k), Some(&v));
+        }
+        let keys: Vec<&str> = carry_defaults().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(keys, fio_geometry::kinds::CARRY_KEYS);
         unmake(&mut b);
         assert_eq!(b, plain);
     }

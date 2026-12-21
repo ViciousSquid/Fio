@@ -2649,3 +2649,67 @@ else type; `fio_entities::prop::no_mass_notice`).
   `console::tests::a_toast_shows_under_toasts_and_its_category_and_counts_repeats`.
   Checked in the app (editor Console tab and Play's overlay). No shipped
   map has such a prop.
+
+## Carryable physics brushes (`fio-sim::pickups`, Rust-only, 2026-12-21)
+
+Owner: "physics brushes need a 'carryable' flag the same as physics props
+have - i don't want them to be considered differently: (a prop_physics is a
+prop_physics)", and "the player should not be able to throw a 20kg barrel
+as far as a 2kg physics brush". Python has no equivalent: its brush bodies
+(`brush_body.py`) are never carried (`prop_runtime` looks at Props only).
+
+Settings: a physics brush has a prop_physics's carry settings, the same
+names, values and meaning, on its record (saved as any brush key):
+`carry_enabled`, `carry_reach` (110), `carry_distance` (55), `carry_offset`
+([0, -6, 0]), `drop_velocity` (0), `drop_angular_velocity` ([0, 0, 0])
+(`fio_geometry::kinds::CARRY_KEYS`, `fio_physics::brush_body::carry_defaults`).
+A brush made prop_physics (`brush_body::make`: the editor's "Convert To Prop
+Physics" and the General tab's Physics box) gets them with `carry_enabled`
+true, as a newly placed prop_physics (`PROP_PHYSICS_DEFAULTS`); settings
+already set are kept. Made a plain brush again (`unmake`, `kinds::
+unmake_physics`), they go. A brush without them -- every map saved before --
+is not carryable, as a Prop without `carry_enabled` is not
+(`get('carry_enabled', False)`), so old maps play as before; tick the box to
+carry one.
+
+Play: what the hands take is an `ObjectRef` (`Pickups::held`; `held_thing()`
+for the Prop held), a Prop or a physics brush, and one code path takes both:
+`_carry_in_view` (the Props in reach by cell, then the physics brushes in
+body order, nearest wins) with the same tests (`disabled`, `carry_enabled`,
+`collect_collected`, `_too_heavy`, `carry_reach`, the 0.86 view cone) at the
+brush body's origin; `_too_heavy` and `throw_speed` read the brush body's
+mass (volume times density, as registered: `soma.mass`, not worked out
+again); a brush is always held as a body (`_holds`: its `BrushBody` has
+physics on) through `Soma.hold` with `carry_distance` past its half-width,
+slips at `HOLD_BREAK`, shows "[RMB] Drop", lowers the weapon, is thrown by
+a click (`PlaySession::click` queues while any body is held) and put down by
+use (`_let_go`: no faster than `DROP_SPEED`, then `drop_velocity` upward);
+its body drops with its `drop_angular_velocity` spin
+(`brush_bodies::body_of`). `PropPhysics::row_of_brush` / `row_of_body`.
+
+Prop-only, and why: the I/O outputs `OnCarried` / `OnDropped` (a physics
+brush has no I/O tab or outputs); a billboard's locked facing and a model's
+carried turn (`_carry_sprite_yaw`, `_turn_with_player`: a body held as one
+turns with the hold); carrying through a portal: brush bodies do not go
+through portals yet (the portals' body world is keyed by thing), so the
+hands do not reach through a portal with a brush and a player who goes
+through one holding a brush lets go of it (`carry_held_through`); the
+non-physics carry and fall (`put_down`, `_update_falling`): a brush body is
+never carried kinematic.
+
+Editor: the brush Physics tab ends with an Interaction heading, Carryable
+(the prop_physics's box, its tip) and the five settings a prop_physics's
+Advanced tab lists, labelled as those rows are (`forms::BRUSH_CARRY`).
+
+Proof: `pickups::tests::a_carryable_physics_brush_is_carried_and_thrown_as_a_prop_physics`
+(a 2 kg brush taken with use, held by Soma, "[RMB] Drop", thrown by a click
+at `throw_speed(2 kg)` = 700 along the view; thrown the same way as a solid
+20 kg drum it comes down 275 units out, the drum 124),
+`a_brush_not_carryable_or_too_heavy_is_not_picked_up` (unticked, no key,
+200 kg and 250 kg not taken, 199 kg taken), `a_held_brush_is_put_down_with_use`
+(no faster than `DROP_SPEED`, `drop_velocity` added, falls to the floor, taken
+again), `brush_bodies::tests::a_brush_drops_with_its_drop_spin`,
+`brush_body::tests::make_and_unmake_round_trip`, and fio-app
+`forms::tests::a_physics_brush_shows_the_carry_controls_of_a_prop_physics`
+(the keys, labels and defaults of a prop_physics's Carryable and Advanced
+rows). The fixtures are unchanged (none of their brushes is carryable).
