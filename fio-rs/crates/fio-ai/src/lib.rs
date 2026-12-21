@@ -10,6 +10,7 @@ pub mod alert;
 pub mod constants;
 pub mod doors;
 pub mod facing;
+pub mod gravity;
 pub mod host;
 pub mod patrol;
 pub mod projectile;

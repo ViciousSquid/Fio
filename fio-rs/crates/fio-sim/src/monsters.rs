@@ -328,9 +328,11 @@ impl MonsterHost for Host<'_> {
         let r = world.things.row(h)?;
         (&*world.things.kind[r] == PATH_NODE_KIND).then_some(h)
     }
-    fn find_entity_pos(&self, world: &World, name: &str) -> Option<[f64; 3]> {
-        let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
-        world.things.row(h).map(|r| world.things.pos[r].to_array())
+    fn find_entity(&self, _world: &World, name: &str) -> Option<Handle> {
+        self.index.thing_handle(self.index.find_by_name(name)?)
+    }
+    fn gravity_volumes(&self) -> Option<&fio_physics::GravityVolumes> {
+        Some(&self.gameplay.state.gravity)
     }
 }
 
@@ -447,6 +449,7 @@ impl Monsters {
             camera_height: player.camera_height,
             notarget: self.combat.notarget,
             dead: self.combat.dead,
+            up: player.gravity_frame.as_ref().map(|f| f.up),
         };
         let mut host = Host {
             combat: &mut self.combat,
@@ -497,6 +500,7 @@ impl Monsters {
             camera_height: player.camera_height,
             notarget: self.combat.notarget,
             dead: self.combat.dead,
+            up: player.gravity_frame.as_ref().map(|f| f.up),
         };
         let mut host = Host {
             combat: &mut self.combat,

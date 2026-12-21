@@ -76,6 +76,9 @@ fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String
     let mut session = PlaySession::start_in(&mut world, &root.join("..")).unwrap();
     let ticks = doc.get("ticks").and_then(Value::as_array).unwrap();
     let ops = doc.get("ops").and_then(Value::as_array);
+    // `FioTestSession.step(1)` runs the monster AI after each tick (every
+    // other tick, two ticks' time): gravity_test's Flyer is placed by it.
+    let mut frame = fio_sim::publish::Frame::default();
     for (t, tick) in ticks.iter().enumerate() {
         if t > 0 {
             if let Some(now) = ops.and_then(|o| o.get(t - 1)).and_then(Value::as_array) {
@@ -84,6 +87,8 @@ fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String
                 }
             }
             session.step(&mut world, &TickInput::default());
+            PlaySession::publish(&world, Some(&session), &mut frame);
+            session.step_monster_ai(&mut world);
         }
         let bodies = tick.as_array().unwrap();
         let soma = &session.props.soma;
@@ -164,13 +169,11 @@ fn first_divergence(path: &std::path::Path, only_brushes: bool) -> Option<String
 }
 
 /// The scenes that still leave Python, and why. Each is reported; every
-/// other scene must be the same bit for bit.
-const KNOWN: &[(&str, &str)] = &[
-    (
-        "gravity_test",
-        "the Flyer meets Drum_3 at tick 42 and the brush Crate_1 at tick 46 (monster_physics' Soma.meet_monster is not wired yet)",
-    ),
-];
+/// other scene must be the same bit for bit. None now: gravity_test, whose
+/// Flyer (under the chamber's up gravity) meets Drum_3 and the brush
+/// Crate_1, matches since the monster AI is stepped as Python's session
+/// steps it and monster gravity is ported (`fio_ai::gravity`).
+const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
 #[cfg_attr(
@@ -211,9 +214,7 @@ fn soma_steps_match_python() {
 }
 
 /// The brushes made prop_physics alone (`brush_body.py`), on every scene
-/// not in `KNOWN` (gravity_test's Flyer meets its crates too; its chamber
-/// without monsters is `soma_brush_chamber`): each such body's state after
-/// every tick, bit for bit.
+/// not in `KNOWN`: each such body's state after every tick, bit for bit.
 #[test]
 fn brush_bodies_match_python() {
     let dir = workspace_root().join("diff/fixtures/soma_step");

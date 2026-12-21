@@ -11,7 +11,7 @@ use fio_json::Map;
 use fio_math::Vec3;
 use fio_world::Handle;
 
-use crate::ai::{flatten_to_ground, glen, ground_vector, pos32, props, set_pos_v, Cx, MonsterAi};
+use crate::ai::{glen, pos32, props, set_pos_v, Cx, MonsterAi};
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
 use crate::facing::face_direction;
 use crate::host::PATH_NODE_KIND;
@@ -101,12 +101,12 @@ impl MonsterAi {
     }
 
     /// `to_node, dist_to_node` from `m_pos` to `node`.
-    fn toward(cx: &Cx, node: Handle, m_pos: Vec3, flying: bool) -> (Vec3, f32) {
+    fn toward(&self, cx: &Cx, node: Handle, m_pos: Vec3, flying: bool) -> (Vec3, f32) {
         let n_pos = pos32(cx.world, node);
         let to_node = if flying {
             n_pos - m_pos
         } else {
-            ground_vector(n_pos, m_pos)
+            self.ground_vec(n_pos, m_pos)
         };
         (to_node, glen(to_node))
     }
@@ -205,7 +205,7 @@ impl MonsterAi {
 
         // ---- Distance to target node ----
         let m_pos = pos32(cx.world, monster);
-        let (mut to_node, mut dist_to_node) = Self::toward(cx, node, m_pos, flying);
+        let (mut to_node, mut dist_to_node) = self.toward(cx, node, m_pos, flying);
         let radius = node_radius(props(cx.world, node));
 
         // ---- Arrived at current node? ----
@@ -232,7 +232,7 @@ impl MonsterAi {
                 }
                 None => return,
             }
-            (to_node, dist_to_node) = Self::toward(cx, node, m_pos, flying);
+            (to_node, dist_to_node) = self.toward(cx, node, m_pos, flying);
             if dist_to_node as f64 <= node_radius(props(cx.world, node)) {
                 return;
             }
@@ -271,7 +271,7 @@ impl MonsterAi {
                     .detour_node
                     .clear(),
                 Some(d) => {
-                    let (d_vec, d_dist) = Self::toward(cx, d, m_pos, flying);
+                    let (d_vec, d_dist) = self.toward(cx, d, m_pos, flying);
                     let dp = props(cx.world, d);
                     if d_dist as f64 <= node_radius(dp) {
                         let st = self.states.get_mut(&monster).expect("state");
@@ -299,13 +299,15 @@ impl MonsterAi {
         }
         let mut direction = to_node / dir_len;
         if !flying {
-            match flatten_to_ground(direction) {
+            match self.flatten(direction) {
                 Some(d) => direction = d,
                 None => return, // the node is directly overhead
             }
         }
         face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self.doors.wanted(cx, monster);
+        let door_work = self
+            .doors
+            .wanted(cx, monster, self.gravity.current.is_some());
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");
             if self.doors.before_step(
@@ -540,7 +542,7 @@ impl MonsterAi {
             let diff = if flying {
                 n_pos - m_pos
             } else {
-                ground_vector(n_pos, m_pos)
+                self.ground_vec(n_pos, m_pos)
             };
             let dist = glen(diff);
             if dist as f64 > MONSTER_DETOUR_RANGE || (dist as f64) < 1.0 {

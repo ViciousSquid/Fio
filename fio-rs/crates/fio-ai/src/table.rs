@@ -6,9 +6,10 @@
 //! scattered back. Rows are monsters in `monster_things` order (thing
 //! order), so "first in order" means the same monster everywhere.
 //!
-//! Ported: every column but the gravity-volume ones (`g_*`, see
-//! `engine/monster_gravity.py`, deferred), `gather`, `gather_states`,
-//! `_reconcile` and `crossfire` (both its scalar walk below
+//! Ported: every column (the gravity-volume ones, `g_*`, as one
+//! [`GRow`] per row, written by `crate::gravity`), `gather`,
+//! `gather_states`, `_reconcile` (which carries a monster's `g_*` row to its
+//! new row) and `crossfire` (both its scalar walk below
 //! [`MonsterTable::CROSSFIRE_NUMPY_MIN`] rows and the NumPy row query
 //! above, with the scalar walk's fall-backs to the NumPy arithmetic).
 
@@ -27,7 +28,62 @@ pub const MODE_CHASE: u8 = 3;
 pub const MODE_SEARCH: u8 = 4;
 pub const MODE_SCALAR: u8 = 5;
 pub const MODE_WAITING: u8 = 6;
-pub const MODE_NAMES: [&str; 7] = ["skipped", "dead", "asleep", "chase", "search", "scalar", "waiting"];
+pub const MODE_NAMES: [&str; 7] = [
+    "skipped", "dead", "asleep", "chase", "search", "scalar", "waiting",
+];
+
+/// A monster's gravity-volume columns (`g_*`, `engine.monster_gravity`):
+/// kept from tick to tick by monster (`_reconcile` carries them over), never
+/// gathered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GRow {
+    /// `g_volume`: an index into the gravity module's volume arrays, -1 none.
+    pub volume: i32,
+    /// `g_grace`: how long a volume it left keeps pulling.
+    pub grace: f64,
+    /// `g_cell`: the grid cell it was last placed in.
+    pub cell: (i64, i64),
+    /// `g_cellvol`: whether that cell holds any volume.
+    pub cellvol: bool,
+    /// `g_active`: under a volume's gravity this tick.
+    pub active: bool,
+    /// `g_axis`: its up, an index into `gravity::SPRITE_UPS`.
+    pub axis: u8,
+    /// `g_scale`: the share of world gravity pulling it.
+    pub scale: f64,
+    /// `g_sprite`: the up last published as `_sprite_up`.
+    pub sprite: u8,
+    /// `g_vel`: its velocity (world).
+    pub vel: [f64; 3],
+    /// `g_floor`: the floor last found under it (NaN: none).
+    pub floor: f64,
+    /// `g_probe`: where it stood when it found that floor.
+    pub probe: [f64; 3],
+    /// `g_probe_ver`: under which `GravityVolumes.version` (-1: none).
+    pub probe_ver: i64,
+    /// `g_floor_moving`: that floor can move.
+    pub floor_moving: bool,
+}
+
+impl Default for GRow {
+    fn default() -> Self {
+        GRow {
+            volume: -1,
+            grace: 0.0,
+            cell: (i64::MIN, i64::MIN),
+            cellvol: false,
+            active: false,
+            axis: 0,
+            scale: 1.0,
+            sprite: 0,
+            vel: [0.0; 3],
+            floor: f64::NAN,
+            probe: [f64::NAN; 3],
+            probe_ver: -1,
+            floor_moving: false,
+        }
+    }
+}
 
 pub const TARGET_NONE: i32 = -2;
 pub const TARGET_PLAYER: i32 = -1;
@@ -74,6 +130,8 @@ pub struct MonsterTable {
     pub mode: Vec<u8>,
     pub ray_cast: Vec<bool>,
     pub fired: Vec<bool>,
+    /// The `g_*` columns (see [`GRow`]).
+    pub g: Vec<GRow>,
 }
 
 impl MonsterTable {
@@ -81,7 +139,10 @@ impl MonsterTable {
     pub const CROSSFIRE_NUMPY_MIN: usize = 32;
 
     pub fn new() -> Self {
-        MonsterTable { path: "not run".into(), ..Default::default() }
+        MonsterTable {
+            path: "not run".into(),
+            ..Default::default()
+        }
     }
 
     fn resize(&mut self, n: usize) {
@@ -113,11 +174,33 @@ impl MonsterTable {
         self.mode.resize(cap, MODE_SKIPPED);
         self.ray_cast.resize(cap, false);
         self.fired.resize(cap, false);
+        self.g.resize(cap, GRow::default());
     }
 
     fn reconcile(&mut self, world: &World, monsters: &[Handle]) {
         let n = monsters.len();
+        let old_count = self.monsters.len();
         self.resize(n);
+        if old_count > 0 {
+            // The columns a monster keeps across ticks (the `g_` ones) follow
+            // it to its new row; every other row's are filled afresh.
+            let kept: Vec<Option<GRow>> = monsters
+                .iter()
+                .map(|h| {
+                    self.row_of
+                        .get(h)
+                        .filter(|&&old| old < old_count && self.monsters[old] == *h)
+                        .map(|&old| self.g[old])
+                })
+                .collect();
+            let end = n.max(old_count);
+            self.g[..end].fill(GRow::default());
+            for (row, g) in kept.into_iter().enumerate() {
+                if let Some(g) = g {
+                    self.g[row] = g;
+                }
+            }
+        }
         self.monsters = monsters.to_vec();
         self.row_of = monsters.iter().enumerate().map(|(r, h)| (*h, r)).collect();
         self.slot_of_id.clear();
@@ -151,7 +234,9 @@ impl MonsterTable {
         // scan beats hashing (and allocates only a new team's name).
         let mut names: Vec<String> = Vec::new();
         for row in 0..n {
-            let Some(r) = world.things.row(self.monsters[row]) else { continue };
+            let Some(r) = world.things.row(self.monsters[row]) else {
+                continue;
+            };
             let p = &world.things.props[r];
             self.pos[row] = world.things.pos[r].to_array();
             // One pass over the record: each key is matched once (keys are
@@ -185,13 +270,15 @@ impl MonsterTable {
             self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
             self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
             self.team[row] = match f.team {
-                Some(Value::Str(name)) if !name.is_empty() => match names.iter().position(|x| **x == **name) {
-                    Some(i) => i as i32,
-                    None => {
-                        names.push(name.to_string());
-                        names.len() as i32 - 1
+                Some(Value::Str(name)) if !name.is_empty() => {
+                    match names.iter().position(|x| **x == **name) {
+                        Some(i) => i as i32,
+                        None => {
+                            names.push(name.to_string());
+                            names.len() as i32 - 1
+                        }
                     }
-                },
+                }
                 _ => -1,
             };
         }
@@ -231,13 +318,24 @@ impl MonsterTable {
 
     fn ensure_live(&mut self, world: &World) {
         if self.live.is_none() {
-            self.live = Some(self.monsters[..self.count].iter().map(|h| Self::live_of(world, *h)).collect());
+            self.live = Some(
+                self.monsters[..self.count]
+                    .iter()
+                    .map(|h| Self::live_of(world, *h))
+                    .collect(),
+            );
         }
     }
 
     /// The first monster row a shot from row `shooter` at `ray_end` passes
     /// through (radius 80 on the middle of the body), or `None`.
-    pub fn crossfire(&mut self, world: &World, shooter: usize, ray_start: [f64; 3], ray_end: [f64; 3]) -> Option<usize> {
+    pub fn crossfire(
+        &mut self,
+        world: &World,
+        shooter: usize,
+        ray_start: [f64; 3],
+        ray_end: [f64; 3],
+    ) -> Option<usize> {
         let radius = 80.0;
         let n = self.count;
         if n < Self::CROSSFIRE_NUMPY_MIN {
@@ -257,7 +355,14 @@ impl MonsterTable {
         self.crossfire_numpy_ray(world, shooter, ray_start, ray_end, radius)
     }
 
-    fn crossfire_numpy_ray(&mut self, world: &World, shooter: usize, start: [f64; 3], end: [f64; 3], radius: f64) -> Option<usize> {
+    fn crossfire_numpy_ray(
+        &mut self,
+        world: &World,
+        shooter: usize,
+        start: [f64; 3],
+        end: [f64; 3],
+        radius: f64,
+    ) -> Option<usize> {
         let n = self.count;
         let mut d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
         // `direction @ direction`: a three-term dot product.
@@ -273,7 +378,16 @@ impl MonsterTable {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn crossfire_scalar(&mut self, world: &World, shooter: usize, start: [f64; 3], dir: [f64; 3], length: f64, radius: f64, ray_end: [f64; 3]) -> Option<usize> {
+    fn crossfire_scalar(
+        &mut self,
+        world: &World,
+        shooter: usize,
+        start: [f64; 3],
+        dir: [f64; 3],
+        length: f64,
+        radius: f64,
+        ray_end: [f64; 3],
+    ) -> Option<usize> {
         let [sx, sy, sz] = start;
         let [dx, dy, dz] = dir;
         let shooter_team = self.team[shooter];
@@ -311,7 +425,10 @@ impl MonsterTable {
             if !(0.0 < t && t < length) {
                 continue;
             }
-            if victim.is_some() && (t - best).abs() <= edge.max(best_edge) && Some((x, y, z)) != best_offset {
+            if victim.is_some()
+                && (t - best).abs() <= edge.max(best_edge)
+                && Some((x, y, z)) != best_offset
+            {
                 return self.crossfire_numpy_ray(world, shooter, start, ray_end, radius);
             }
             hits.push((t, row, edge));
@@ -327,7 +444,11 @@ impl MonsterTable {
             return Some(victim);
         }
         // Python sorts the (t, row, edge) tuples.
-        hits.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+        hits.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+        });
         for w in hits.windows(2) {
             let ((ta, ra, ea), (tb, rb, eb)) = (w[0], w[1]);
             if tb - ta <= ea.max(eb) && self.pos[ra] != self.pos[rb] {
@@ -344,11 +465,23 @@ impl MonsterTable {
         None
     }
 
-    fn crossfire_numpy(&mut self, world: &World, shooter: usize, start: [f64; 3], dir: [f64; 3], length: f64, radius: f64) -> Option<usize> {
+    fn crossfire_numpy(
+        &mut self,
+        world: &World,
+        shooter: usize,
+        start: [f64; 3],
+        dir: [f64; 3],
+        length: f64,
+        radius: f64,
+    ) -> Option<usize> {
         let n = self.count;
         let live = self.live.as_ref().unwrap();
         let shooter_team = self.team[shooter];
-        let rows: Vec<usize> = (0..n).filter(|&r| live[r] && r != shooter && !(shooter_team >= 0 && self.team[r] == shooter_team)).collect();
+        let rows: Vec<usize> = (0..n)
+            .filter(|&r| {
+                live[r] && r != shooter && !(shooter_team >= 0 && self.team[r] == shooter_team)
+            })
+            .collect();
         if rows.is_empty() {
             return None;
         }
@@ -356,7 +489,11 @@ impl MonsterTable {
         let mut valid = vec![false; rows.len()];
         for (i, &r) in rows.iter().enumerate() {
             let c = self.pos[r];
-            let oc = [start[0] - c[0], start[1] - (c[1] + MONSTER_BODY_RISE * self.sprite_height[r]), start[2] - c[2]];
+            let oc = [
+                start[0] - c[0],
+                start[1] - (c[1] + MONSTER_BODY_RISE * self.sprite_height[r]),
+                start[2] - c[2],
+            ];
             let b = 2.0 * (oc[0] * dir[0] + oc[1] * dir[1] + oc[2] * dir[2]);
             let cc = (oc[0] * oc[0] + oc[1] * oc[1] + oc[2] * oc[2]) - radius * radius;
             let disc = b * b - 4.0 * cc;
@@ -448,7 +585,11 @@ impl PartialEq for TableRow {
             && self.dead == o.dead
             && self.in_sight == o.in_sight
             && self.target == o.target
-            && self.target_pos.iter().zip(&o.target_pos).all(|(a, b)| a.to_bits() == b.to_bits())
+            && self
+                .target_pos
+                .iter()
+                .zip(&o.target_pos)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
             && self.dist_sq.to_bits() == o.dist_sq.to_bits()
             && f(self.ground_y, o.ground_y)
             && f(self.shoot_timer, o.shoot_timer)

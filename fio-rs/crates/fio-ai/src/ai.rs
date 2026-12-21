@@ -12,10 +12,13 @@
 //! ([`fio_math::Vec3`]), NumPy float32 columns are `f32` component
 //! arithmetic in NumPy's evaluation order, everything else is `f64`.
 //!
+//! Monsters under a gravity volume's gravity (`engine.monster_gravity`,
+//! [`crate::gravity`]) sit the dense pass out and run the per-monster tick
+//! with `gravity.current` naming their row (`_update_with_gravity`).
+//!
 //! Not ported (each needs a system another lane owns; a session without
 //! them takes exactly the code paths here): portal sight and transit
-//! (`_portal_sight is None`), gravity volumes (`gravity.wanted()` false),
-//! the Big World overhead rectangle (`_view_rect() is None`) and the
+//! (`_portal_sight is None`), the Big World overhead rectangle (`_view_rect() is None`) and the
 //! F7 debug view (`monster_debug_active` false).
 
 use fio_math::det;
@@ -198,6 +201,8 @@ pub struct MonsterAi {
     pub path_node_scans: u64,
     pub(crate) alerts: crate::alert::Alerts,
     pub(crate) doors: crate::doors::Doors,
+    /// `gravity`: the monsters in gravity volumes (`engine.monster_gravity`).
+    pub gravity: crate::gravity::MonsterGravity,
     scratch: Scratch,
 }
 
@@ -327,19 +332,33 @@ impl MonsterAi {
         self.enemy_nearest = None;
         self.enemy_signature = None;
 
-        if cx.player.notarget {
-            if self.table.path != "per-monster (notarget)" {
-                self.table.path = "per-monster (notarget)".into();
-            }
+        let dense = !cx.player.notarget;
+        let path = if dense {
+            "dense"
+        } else {
+            "per-monster (notarget)"
+        };
+        if self.table.path != path {
+            self.table.path = path.into();
+        }
+        let mut gravity_rows = None;
+        let mut gathered = false;
+        if self.gravity.wanted(cx.host.gravity_volumes()) {
+            // Monsters under a gravity volume's gravity, chosen over the
+            // table's columns: gathered here, once, for the whole tick.
+            self.table.gather(cx.world, monsters);
+            gathered = true;
+            gravity_rows = self.gravity_select(cx, delta);
+        }
+        if let Some(rows) = gravity_rows {
+            self.update_with_gravity(cx, delta, dense, &rows);
+        } else if dense {
+            self.update_dense(cx, delta, gathered, None);
+        } else {
             self.table.rows_read = 0;
             for &h in monsters {
                 self.update_monster(cx, h, delta);
             }
-        } else {
-            if self.table.path != "dense" {
-                self.table.path = "dense".into();
-            }
-            self.update_dense(cx, delta);
         }
 
         // ---- Player death check (after all monsters processed) ----
@@ -349,9 +368,44 @@ impl MonsterAi {
         }
     }
 
-    /// `_update_dense(monsters, delta, player_pos)`.
-    fn update_dense(&mut self, cx: &mut Cx, delta: f64) {
-        self.table.gather(cx.world, &self.tick_monsters);
+    /// `_update_with_gravity(...)`: every other monster as ever, the gravity
+    /// rows sitting that pass out (they stay in its table, so they are still
+    /// seen as targets), then each of them on its own.
+    fn update_with_gravity(
+        &mut self,
+        cx: &mut Cx,
+        delta: f64,
+        dense: bool,
+        gravity_rows: &[usize],
+    ) {
+        let mut held = vec![false; self.tick_monsters.len()];
+        for &row in gravity_rows {
+            held[row] = true;
+        }
+        if dense {
+            self.update_dense(cx, delta, true, Some(&held));
+        } else {
+            self.table.rows_read = 0;
+            let monsters = std::mem::take(&mut self.tick_monsters);
+            for (i, &thing) in monsters.iter().enumerate() {
+                if !held[i] {
+                    self.update_monster(cx, thing, delta);
+                }
+            }
+            self.tick_monsters = monsters;
+        }
+        for &row in gravity_rows {
+            self.gravity_update_row(cx, row, delta);
+        }
+    }
+
+    /// `_update_dense(monsters, delta, player_pos, sit_out, gathered)`:
+    /// `sit_out` marks rows that skip this tick altogether.
+    fn update_dense(&mut self, cx: &mut Cx, delta: f64, gathered: bool, sit_out: Option<&[bool]>) {
+        if !gathered {
+            // (the gravity rows' tick gathered it already)
+            self.table.gather(cx.world, &self.tick_monsters);
+        }
         let n = self.table.count;
         if n == 0 {
             return;
@@ -363,10 +417,11 @@ impl MonsterAi {
         let mut awake_rows: Vec<usize> = Vec::new();
         let mut dead_rows: Vec<usize> = Vec::new();
         let mut watching: Vec<usize> = Vec::new();
+        // A row sitting the tick out is not touched at all.
+        let sitting = |row: usize| sit_out.is_some_and(|s| s.get(row).copied().unwrap_or(false));
         for row in 0..n {
             let t = &mut self.table;
-            let hidden = t.hidden[row];
-            let skip = hidden || t.disabled[row];
+            let skip = t.hidden[row] || t.disabled[row] || sitting(row);
             let dead = !skip && t.dead[row];
             if dead {
                 t.mode[row] = MODE_DEAD;
@@ -387,7 +442,8 @@ impl MonsterAi {
         }
         // Hidden and dead monsters are never mid-shot.
         for row in 0..n {
-            if !(self.table.hidden[row] || (self.table.mode[row] == MODE_DEAD)) {
+            let hidden = self.table.hidden[row] && !sitting(row);
+            if !(hidden || (self.table.mode[row] == MODE_DEAD)) {
                 continue;
             }
             let h = self.table.monsters[row];
@@ -1220,7 +1276,10 @@ impl MonsterAi {
         self.state_for(cx.world, thing);
 
         // ---- Gravity for ground monsters ----
-        if !flying {
+        // (A monster under a gravity volume fell before its tick:
+        // `gravity_update_row`.)
+        let g = self.gravity.current;
+        if !flying && g.is_none() {
             let mut vel_y = self.states[&thing].vel_y;
             let ground = cx.grid.raycast_down(
                 thing_pos.x as f64,
@@ -1291,11 +1350,21 @@ impl MonsterAi {
 
         // ---- Target name override (set via I/O settarget input) ----
         let mut override_target: Option<Vec3> = None;
+        let mut target_entity: Option<Handle> = None;
         match props(cx.world, thing).get("target_name") {
             None | Some(Value::Null) => {}
             Some(Value::Str(name)) if !name.is_empty() => {
-                match cx.host.find_entity_pos(cx.world, name) {
-                    Some(p) => override_target = Some(v3(p[0], p[1], p[2])),
+                let found = cx.host.find_entity(cx.world, name).and_then(|h| {
+                    cx.world
+                        .things
+                        .row(h)
+                        .map(|r| (h, cx.world.things.pos[r].to_array()))
+                });
+                match found {
+                    Some((h, p)) => {
+                        override_target = Some(v3(p[0], p[1], p[2]));
+                        target_entity = Some(h);
+                    }
                     None => {
                         pop_prop(cx.world, thing, "target_name");
                     }
@@ -1350,22 +1419,10 @@ impl MonsterAi {
         };
 
         // ---- Line of sight check ----
-        let monster_eye = v3(
-            thing_pos.x as f64,
-            thing_pos.y as f64 + monster_eye_rise(props(cx.world, thing)),
-            thing_pos.z as f64,
-        );
-        let target_eye = match aggro_monster {
-            Some(a) => v3(
-                target_pos.x as f64,
-                target_pos.y as f64 + monster_eye_rise(props(cx.world, a)),
-                target_pos.z as f64,
-            ),
-            None => v3(
-                cx.player.pos.x as f64,
-                cx.player.pos.y as f64 + cx.player.camera_height,
-                cx.player.pos.z as f64,
-            ),
+        let (monster_eye, target_eye) = match g {
+            // Each eye along its own up.
+            Some(row) => self.gravity_eyes(cx, row, thing, target_pos, aggro_monster),
+            None => self.eye_line(cx, thing, thing_pos, target_pos, aggro_monster),
         };
         let has_los = cx.grid.has_line_of_sight(monster_eye, target_eye, true);
 
@@ -1382,16 +1439,29 @@ impl MonsterAi {
             }
 
             // ---- Move toward target ----
-            if distance_sq > STOP_SQ {
-                let mut direction = Some(target_pos - thing_pos);
-                let dir_len = glen(target_pos - thing_pos) as f64;
+            // (Under a gravity volume a walker holds off a target it cannot
+            // reach, and a flyer closes on a hover above it.)
+            if distance_sq > STOP_SQ
+                && g.is_none_or(|row| {
+                    !self.gravity_unreachable(
+                        cx,
+                        row,
+                        thing_pos,
+                        target_pos,
+                        aggro_monster,
+                        target_entity,
+                    )
+                })
+            {
+                let to = match g {
+                    None => target_pos - thing_pos,
+                    Some(row) => self.gravity_aim(row, target_pos) - thing_pos,
+                };
+                let mut direction = Some(to);
+                let dir_len = glen(to) as f64;
                 if dir_len > 0.001 {
-                    let d = (target_pos - thing_pos) / dir_len as f32;
-                    direction = if flying {
-                        Some(d)
-                    } else {
-                        flatten_to_ground(d)
-                    };
+                    let d = to / dir_len as f32;
+                    direction = if flying { Some(d) } else { self.flatten(d) };
                 }
                 match direction {
                     Some(direction) if dir_len > 0.001 => {
@@ -1478,6 +1548,36 @@ impl MonsterAi {
     // ---------------------------------------------------------------------
     // One monster's events -- shared by the per-monster and the dense paths
     // ---------------------------------------------------------------------
+
+    /// The eye line of a monster under the world's gravity: its eye over
+    /// its centre, the target monster's over its, or the player's camera.
+    fn eye_line(
+        &self,
+        cx: &Cx,
+        thing: Handle,
+        thing_pos: Vec3,
+        target_pos: Vec3,
+        aggro: Option<Handle>,
+    ) -> (Vec3, Vec3) {
+        let monster_eye = v3(
+            thing_pos.x as f64,
+            thing_pos.y as f64 + monster_eye_rise(props(cx.world, thing)),
+            thing_pos.z as f64,
+        );
+        let target_eye = match aggro {
+            Some(a) => v3(
+                target_pos.x as f64,
+                target_pos.y as f64 + monster_eye_rise(props(cx.world, a)),
+                target_pos.z as f64,
+            ),
+            None => v3(
+                cx.player.pos.x as f64,
+                cx.player.pos.y as f64 + cx.player.camera_height,
+                cx.player.pos.z as f64,
+            ),
+        };
+        (monster_eye, target_eye)
+    }
 
     /// `_sight_gained(thing, aggro_monster)`.
     fn sight_gained(&mut self, cx: &mut Cx, thing: Handle, aggro_monster: Option<Handle>) {
@@ -1576,7 +1676,12 @@ impl MonsterAi {
 
     /// `_search(thing, state, mtype, delta, player_pos)`.
     fn search(&mut self, cx: &mut Cx, thing: Handle, flying: bool, delta: f64) {
-        if self.alerts_search(cx, thing, flying, delta, true) {
+        let can_walk = self.gravity.current.is_none_or(|g| self.g_may_walk(g));
+        // Adrift in zero-g it still hears (and shows it), but walks nowhere.
+        if self.alerts_search(cx, thing, flying, delta, can_walk) {
+            return;
+        }
+        if !can_walk {
             return;
         }
         self.update_monster_patrol(cx, thing, flying, delta);
@@ -1594,6 +1699,10 @@ impl MonsterAi {
     /// `_floor_clamp(thing, pos)`.
     pub fn floor_clamp(&mut self, cx: &mut Cx, thing: Handle, pos: Vec3) -> Vec3 {
         self.flyer_floor_checks += 1;
+        let g = self.gravity.current.or_else(|| self.gravity_row_of(thing));
+        if let Some(row) = g {
+            return self.gravity_floor_clamp(cx.grid, row, pos);
+        }
         let half = monster_sprite_height(props(cx.world, thing)) * 0.5;
         if let Some(ground) = cx.grid.raycast_down(
             pos.x as f64,
@@ -1928,14 +2037,72 @@ impl MonsterAi {
             .overlaps_wall(x, y, z, MONSTER_WALL_MARGIN, PASS_MONSTERS)
     }
 
-    /// `_step_blocked(pos)`.
+    /// `_step_blocked(pos)`: the monster's body at `pos` meets a wall
+    /// (stood along a gravity row's up, under a volume).
     #[inline]
     pub(crate) fn step_blocked(&self, cx: &Cx, pos: Vec3) -> bool {
+        if let Some(g) = self.gravity.current {
+            return self.gravity_blocked_v(cx.grid, g, pos);
+        }
         self.overlaps_wall(cx, pos.x as f64, pos.y as f64, pos.z as f64)
+    }
+
+    /// `_flatten(direction)`: a ground monster's walking direction --
+    /// horizontal, or in its floor plane under a gravity volume.
+    #[inline]
+    pub(crate) fn flatten(&self, direction: Vec3) -> Option<Vec3> {
+        match self.gravity.current {
+            None => flatten_to_ground(direction),
+            Some(g) => self.g_flatten(g, direction),
+        }
+    }
+
+    /// `_ground_vector(to_pos, from_pos)`: along the ground (XZ, or a
+    /// gravity row's floor plane).
+    #[inline]
+    pub(crate) fn ground_vec(&self, to: Vec3, from: Vec3) -> Vec3 {
+        match self.gravity.current {
+            None => ground_vector(to, from),
+            Some(g) => self.g_planar(g, to - from),
+        }
+    }
+
+    /// `_side_direction(direction, side, flyer)`: the unit way a stuck
+    /// monster sidesteps (under a gravity volume: along the row's own up,
+    /// and across it).
+    pub(crate) fn side_dir(&self, direction: Vec3, side: i64, flyer: bool) -> Vec3 {
+        let Some(g) = self.gravity.current else {
+            return side_direction(direction, side, flyer);
+        };
+        let [ux, uy, uz] = self.g_up(g);
+        let up = v3(ux, uy, uz);
+        if flyer && side < 2 {
+            return if side == 0 { up } else { -up };
+        }
+        let mut lateral = direction.cross(up);
+        let mut length = glen(lateral);
+        if (length as f64) < 1e-6 {
+            let other = if (up.x as f64).abs() < 0.9 {
+                Vec3::new(1.0, 0.0, 0.0)
+            } else {
+                Vec3::new(0.0, 0.0, 1.0)
+            };
+            lateral = other.cross(up);
+            length = glen(lateral);
+        }
+        lateral = lateral / length;
+        if side % 2 == 0 {
+            lateral
+        } else {
+            -lateral
+        }
     }
 
     /// `_try_step(pos, step)`: where a step lands, sliding along walls.
     pub(crate) fn try_step(&self, cx: &Cx, pos: Vec3, step: Vec3) -> Option<Vec3> {
+        if let Some(g) = self.gravity.current {
+            return self.gravity_try_step(cx.grid, g, pos, step);
+        }
         let new_pos = pos + step;
         if !self.step_blocked(cx, new_pos) {
             return Some(new_pos);
@@ -1966,7 +2133,7 @@ impl MonsterAi {
     ) -> Stepped {
         let sidestep = rec.is_some_and(|r| r.sidestep > 0);
         let way = match rec {
-            Some(r) if sidestep => side_direction(direction, r.side, flyer),
+            Some(r) if sidestep => self.side_dir(direction, r.side, flyer),
             _ => direction,
         };
         let mut step = way;
