@@ -293,6 +293,7 @@ fn bayer2(a0: vec2<f32>) -> f32 {
     let a = floor(a0);
     return fract(dot(a, vec2<f32>(0.5, a.y * 0.75)));
 }
+// `at`: the pixel, y up (as Python counts it, in a height of fours).
 fn bayer4(at: vec2<f32>) -> f32 { return bayer2(at * 0.5) * 0.25 + bayer2(at); }
 fn stepped(steps: f32, v: f32) -> f32 {
     if (steps <= 0.0) { return v; }
@@ -426,7 +427,7 @@ fn ground_classic(i: TV, shadows: i32) -> vec4<f32> {
         if (a <= 0.0) { discard; }
     }
     let g = ground_material(i.id.y, i.wp, i.uv, i.pc, i.sn, i.n, i.c, i.id.z, dp1, dp2, dx, dy, px, py);
-    return vec4<f32>(terrain_classic(i.id.y, g.colour, i.wp, g.norm, cell, max(length(dp1), length(dp2)), i.pos.xy, shadows), a);
+    return vec4<f32>(terrain_classic(i.id.y, g.colour, i.wp, g.norm, cell, max(length(dp1), length(dp2)), vec2<f32>(i.pos.x, -i.pos.y), shadows), a);
 }
 @fragment fn ground_fs(i: TV) -> @location(0) vec4<f32> { return ground_classic(i, 1); }
 
@@ -482,7 +483,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
     let shines = u.sun_col.r + u.sun_col.g + u.sun_col.b > 0.0;
     let sky = shines || u.sky_up.r + u.sky_up.g + u.sky_up.b > 0.0;
     if (!sky || tlooks[l].flags2.x > 0u || tlooks[l].flags2.y > 0u) {
-        let c = terrain_classic(l, g.colour, i.wp, g.norm, cell, cookie_px, i.pos.xy, 2);
+        let c = terrain_classic(l, g.colour, i.wp, g.norm, cell, cookie_px, vec2<f32>(i.pos.x, -i.pos.y), 2);
         return HdOut(vec4<f32>(display_to_scene(c), a), vec4<f32>(0.5, 0.5, 1.0, 1.0));
     }
     // The classic terrain lifts its colours' saturation a little; so here.
@@ -916,7 +917,7 @@ fn skirt_colour(i: SV, shadows: i32) -> vec3<f32> {
     let ground = ground_material(l, i.wp, i.uv, i.pc, up, up, i.c, i.id.y, dg1, dg2, dx, dy, px, py).colour;
     let c = strata(l, p, i.top, ground, dp1, dp2, beds_fw, sw_fw, beds, g, sw);
     let n = normalize(mix(normalize(i.n), up, c.w));
-    return terrain_classic(l, c.rgb, p, n, cell, max(length(dp1), length(dp2)), i.pos.xy, shadows);
+    return terrain_classic(l, c.rgb, p, n, cell, max(length(dp1), length(dp2)), vec2<f32>(i.pos.x, -i.pos.y), shadows);
 }
 @fragment fn skirt_fs(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(skirt_colour(i, 1), 1.0); }
 @fragment fn skirt_fs_hd(i: SV) -> HdOut {
