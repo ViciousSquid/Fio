@@ -10,13 +10,19 @@ ridden and a ball slid off, held and carried bodies, a crowd, a wall-gravity
 volume) with the same keys and scripted ops, and three more written here:
 ``soma_play_climb`` (a turned heavy crate jumped onto, stood on, walked off;
 a drum on its side), ``soma_play_noclip`` (walked through a drum with the
-player's physics off, then into it with it on) and ``soma_play_jump`` (a light
-drum jumped on and ridden as it is knocked).
+player's physics off, then into it with it on), ``soma_play_jump`` (a light
+drum jumped on and ridden as it is knocked) and ``soma_play_throw`` (unarmed, a
+drum taken off a shelf with the use key, carried, thrown by the fire button; a
+heavier one taken and put down). A tick's keys may carry ``E`` (the use key,
+``set_use_key_pressed``) and ``F`` (the fire button as the tick takes it,
+``queue_shot``: Python's view would queue no click here, unarmed; Rust's
+``PlaySession::click`` does, to throw the held body -- a deviation).
 
 After every tick it records the player (``pos``, ``velocity``,
 ``push_velocity``, ``on_ground``, what it stands on: a body by its thing's
 index, a brush by its index), its health, and every body's centre,
-orientation, velocity, spin and whether it is awake. Read by
+orientation, velocity, spin and whether it is awake, and what the player holds
+(``prop_runtime.held``, by its thing's index). Read by
 ``fio-rs/crates/fio-diff/tests/soma_play.rs``, which replays the session
 through ``fio_sim::PlaySession`` and compares every value bit for bit.
 
@@ -124,11 +130,47 @@ def jump_case():
     return lvl, 320, keys, ops
 
 
+def throw_case():
+    """Unarmed: E picks a drum up (held as a body, ``Soma.hold``), it is
+    carried a while, and the fire button throws it (``prop_runtime.throw``:
+    ``THROW_SPEED`` over the square root of the mass, plus the player's
+    velocity); a second, heavier drum is picked up and put down with E. The
+    fire button reaches the tick as ``queue_shot`` (see the module doc: the
+    view's gate is Rust's ``PlaySession::click``)."""
+    lvl = level([
+        brush("shelf", (0, 30, -110), (80, 60, 80)),
+        brush("shelf2", (90, 30, -200), (80, 60, 80)),
+    ], [
+        prop("Thrown", (0, 95, -110), DRUM, mass=1.0),
+        prop("Dropped", (90, 95, -200), DRUM, mass=3.0),
+    ], start=(0.0, 60.0, -200.0))
+
+    def keys(t):
+        k = 'W' if t < 20 else ''
+        if t == 24:
+            k += 'E'                      # picked up
+        if 40 <= t < 70:
+            k += 'S'                      # carried back
+        if t == 90:
+            k += 'F'                      # thrown
+        if t == 100:
+            k += 'F'                      # nothing held: no weapon, nothing
+        if 130 <= t < 150:
+            k += 'A'
+        if t == 152:
+            k += 'E'                      # the heavy one picked up
+        if t == 190:
+            k += 'E'                      # and put down
+        return k
+    return lvl, 300, keys, None
+
+
 CASES = dict(player_fx.CASES)
 CASES.update({
     'soma_play_climb': climb_case,
     'soma_play_noclip': noclip_case,
     'soma_play_jump': jump_case,
+    'soma_play_throw': throw_case,
 })
 
 
@@ -235,11 +277,16 @@ def run_case(app, name, build):
             now = ops(tick) if ops else []
             all_ops.append(now)
             apply_ops(session, soma, things, now)
-            session.step(1, keys={table[c] for c in keys(tick)})
+            k = keys(tick)
+            session.step(1, keys={table[c] for c in k if c in table},
+                         use='E' in k, shoot='F' in k)
             player = logic.player_runtime.player
             row = player_row(session, player, things, brushes)
             on_body += bool(row['ground'] and row['ground'][0] == 'body')
-            record.append({'player': row, 'bodies': body_rows(soma, things)})
+            held = logic.prop_runtime.held
+            record.append({'player': row, 'bodies': body_rows(soma, things),
+                           'held': None if held is None else
+                           next(k for k, t in enumerate(things) if t is held)})
         doc = {'level': path.replace(os.sep, '/'),
                'keys': [keys(t) for t in range(ticks)], 'ops': all_ops, 'ticks': record}
         last = record[-1]

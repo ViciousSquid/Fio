@@ -2509,4 +2509,49 @@ split-flap clatter (`_tick_boards`); Prop bodies other than brushes and
 curve meshes do not block the aim. Observed, outside this lane: Python's
 view queues a click only when a screen is focused or the weapon in hand
 is `shot_ready`, so unarmed it never queues one (and never throws a held
-body by click); Rust's app always hands the click to the tick.
+body by click); Rust's app always hands the click to the tick. (Settled in the next section.)
+
+## When a left click reaches the Play tick (`PlaySession::click`, 2026-12-21)
+
+Python (`QtGameView.mousePressEvent`, Play, left button) decides on the view
+thread, against the latest published frame: console open or player dead,
+nothing; `gui_focus` not None, `queue_shot()`; `active_weapon` set, queue only
+if `shot_ready` (weapon fires, no switch, `gui_lower == 0`, cooldown over,
+ammunition); otherwise nothing is queued. The tick (`_tick_play_mode`) then
+gives a queued shot to `gui_runtime.press()`, else `prop_runtime.throw()`,
+else `_handle_shooting()`. Holding a body lowers the weapon
+(`advance_gui_lower(..., held is not None)`), so armed it is never
+`shot_ready`, and unarmed there is no weapon: Python's view queues no click
+while a body is held, and `throw()` is never reached by a click (only on the
+tick a screen loses the aim, or on a use+click tick while armed and ready).
+The right button and the use key are separate (use picks up and puts down).
+
+Rust: the gate is ported into `fio-sim` as `PlaySession::click()` (so
+tests and scripted runs can use it as the app does); `fio-app` calls it
+where it called `queue_shot()`, with the session as its last tick left it
+(Python's published frame: `gui.focus`, `arms.shot_ready(clock)`).
+`queue_shot()` / `TickInput::shoot` stay the tick's own `queue_shot` (the
+fixtures feed Python's tick the same way). `session.rs` change: the
+`click` method only (the tick is unchanged).
+
+Deviation (Rust better, owner rule 2026-12-21): `click` also queues while a
+body is held (a Soma row), so the click throws it, armed or not, with no
+shot -- what Python's tick, its "Attack throws, unprompted" HUD and
+`test_fire_throws_a_held_body...` mean; a Zoom screen holding the player
+also takes clicks (Rust-only Zoom). Everything else is Python's gate: an
+unarmed click with no screen and nothing held does nothing and is not
+queued; clicks during a cooldown, a switch or a lowered weapon are dropped,
+not latched for later; a use+click tick while unarmed does not throw the body
+just taken.
+
+Proof: `emit_soma_play_fixtures.py` gains `soma_play_throw` (keys may carry
+`E`, the use key, and `F`, `queue_shot`; each tick records
+`prop_runtime.held`): unarmed, a drum taken off a shelf, carried back,
+thrown (750 along the view), a click with nothing held, a heavier drum taken
+and put down; `fio-diff --test soma_play` replays it bit for bit with what is
+held compared each tick (same for all 300 ticks). Unit tests:
+`pickups::tests::an_unarmed_click_goes_in_only_to_throw_a_held_body`,
+`an_armed_click_goes_in_when_shot_ready_or_to_throw` (gun2: queued when
+ready, not during the 1 s cooldown, queued to throw while the held body has
+the weapon down, not while it comes back up),
+`gui_runtime::play_tests::an_unarmed_click_on_a_focused_screen_presses_it`.

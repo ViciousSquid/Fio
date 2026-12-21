@@ -1834,6 +1834,85 @@ mod tests {
         }
     }
 
+    /// `QtGameView.mousePressEvent`'s Play branch as `PlaySession::click`
+    /// judges it, unarmed: a click with nothing to do is not queued (no
+    /// weapon, no screen, nothing held); holding a body it is, and the tick
+    /// throws the body (the deviation: Python's view queues nothing here,
+    /// so its throw is never reached by a click); dead, nothing.
+    #[test]
+    fn an_unarmed_click_goes_in_only_to_throw_a_held_body() {
+        let drum = r#"{"type":"prop_physics","pos":[0,70,-80],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true}}"#;
+        let mut w = world_of(drum);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let h = w.things.handle(1);
+        let row = s.props.row_of(h).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        assert!(s.arms.active_id().is_none());
+        assert!(!s.click(), "nothing in hand, no screen: not queued");
+        step(&mut s, &mut w, false);
+        assert_eq!(s.arms.shots, 0);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, Some(h));
+        step(&mut s, &mut w, false);
+        assert!(s.props.soma.is_held(row));
+        assert!(s.click(), "holding a body: the click throws it");
+        step(&mut s, &mut w, false);
+        assert_eq!(s.pickups.held, None);
+        let v = s.props.soma.rows.velocity[row];
+        assert!(v[2] < -0.9 * THROW_SPEED, "thrown along the view: {v:?}");
+        assert!(!s.click(), "thrown: nothing held any more");
+        s.monsters.combat.dead = true;
+        assert!(!s.click(), "a dead player's click does nothing");
+        s.stop(&mut w);
+    }
+
+    /// Armed (`starting_weapon` gun2: cooldown 1 s): a click goes in only
+    /// while the weapon is `shot_ready` (so none waits behind the
+    /// cooldown), and holding a body it goes in although the held body has
+    /// lowered the weapon, and throws the body with no shot fired.
+    #[test]
+    fn an_armed_click_goes_in_when_shot_ready_or_to_throw() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"pos":[0,-8,0],"size":[2048,16,2048],"id":"floor"}],"things":[{"type":"playerstart","pos":[0,48,0],"properties":{"name":"PlayerStart","primary":true,"creation_index":0,"angle":90,"starting_weapon":"gun2"}},{"type":"prop_physics","pos":[0,70,-80],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true}}]}"#,
+        )
+        .unwrap();
+        let mut w = World::from_level(&doc).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let h = w.things.handle(1);
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.arms.active_id(), Some("gun2"));
+        assert!(s.click(), "shot_ready: queued");
+        step(&mut s, &mut w, false);
+        assert_eq!(s.arms.shots, 1);
+        let ammo = s.arms.ammo;
+        // The cooldown: no click goes in until it has run out.
+        let mut waited = 0;
+        while !s.click() {
+            step(&mut s, &mut w, false);
+            waited += 1;
+        }
+        assert!((59..=61).contains(&waited), "{waited}");
+        step(&mut s, &mut w, false);
+        assert_eq!((s.arms.shots, s.arms.ammo), (2, ammo - 1));
+        // Hold the drum: the weapon goes down, so it is not shot_ready, but
+        // the click goes in and throws the drum.
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, Some(h));
+        step(&mut s, &mut w, false);
+        assert!(!s.arms.shot_ready(s.clock), "lowered for the held body");
+        assert!(s.click());
+        step(&mut s, &mut w, false);
+        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.arms.shots, 2, "the click threw the body: no shot");
+        // Raising again after the throw: no click goes in until it is up.
+        assert!(!s.click());
+        s.stop(&mut w);
+    }
+
     #[test]
     fn title_and_reach() {
         assert_eq!(py_title("blue key"), "Blue Key");

@@ -9,12 +9,15 @@
 //! (`diff/maps/soma_play_*.json`: a turned heavy drum jumped onto, stood on
 //! and walked off, a drum on its side walked into; a drum walked through
 //! with the player's physics off and into with it on; a raft jumped onto
-//! and ridden while it is knocked and spun) with scripted keys and ops,
+//! and ridden while it is knocked and spun; unarmed, a drum taken off a
+//! shelf by the use key, carried and thrown by the fire button, a heavier
+//! one taken and put down) with scripted keys (and use and fire) and ops,
 //! and records after every tick the player (position, velocity, push
 //! velocity, on the ground, what it stands on -- a body by its thing, a
 //! brush by its index -- and its health) and every body (centre,
-//! orientation, velocity, spin, awake). The session is replayed here
-//! through `fio_sim::PlaySession` and every value compared bit for bit (a
+//! orientation, velocity, spin, awake) and what the player holds. The
+//! session is replayed here through `fio_sim::PlaySession` and every value
+//! compared bit for bit (a
 //! zero's sign aside); the report names, per map, the first tick and value
 //! where Rust leaves Python.
 
@@ -52,6 +55,9 @@ fn opt_arr(v: Option<&Value>) -> Option<[f64; 3]> {
     v.filter(|v| v.as_array().is_some()).map(arr::<3>)
 }
 
+/// A tick's keys as the emitter writes them: held keys, plus `E` (the use
+/// key, `set_use_key_pressed`) and `F` (the fire button as the tick takes
+/// it, `queue_shot`).
 fn keys_of(k: &str) -> TickInput {
     let mut keys = Keys::NONE;
     for c in k.chars() {
@@ -68,6 +74,8 @@ fn keys_of(k: &str) -> TickInput {
     }
     TickInput {
         keys,
+        use_key: k.contains('E'),
+        shoot: k.contains('F'),
         ..Default::default()
     }
 }
@@ -200,6 +208,15 @@ fn compare(t: usize, rec: &Value, session: &PlaySession, world: &World) -> Optio
             "tick {t}: player health {}, Python {health}",
             session.player_health()
         ));
+    }
+    // What the player holds (`prop_runtime.held`), by its thing's index;
+    // recorded by the fixtures that carry by the use key.
+    if let Some(py_held) = rec.get("held") {
+        let have = session.pickups.held.and_then(|h| world.things.row(h));
+        let want = py_held.as_f64().map(|i| i as usize);
+        if have != want {
+            return Some(format!("tick {t}: holds thing {have:?}, Python {want:?}"));
+        }
     }
     let bodies = rec.get("bodies").and_then(Value::as_array).unwrap();
     let soma = &session.props.soma;
