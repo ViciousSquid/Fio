@@ -521,6 +521,19 @@ impl PropPhysics {
         self.things.iter().position(|t| *t == h)
     }
 
+    /// The row of a brush made `prop_physics` (`body._brush == brush`).
+    pub fn row_of_brush(&self, h: Handle) -> Option<usize> {
+        self.brushes.iter().position(|b| *b == Some(h))
+    }
+
+    /// The row of the body `o` is: a physics Prop's, or a physics brush's.
+    pub fn row_of_body(&self, o: ObjectRef) -> Option<usize> {
+        match o {
+            ObjectRef::Thing(h) => self.row_of(h),
+            ObjectRef::Brush(h) => self.row_of_brush(h),
+        }
+    }
+
     /// The thing's entity placement as Soma reads it (`_origin_of`,
     /// `properties['rotation']`).
     pub fn placement(world: &World, h: Handle) -> (Option<[f64; 3]>, Option<[f64; 3]>) {

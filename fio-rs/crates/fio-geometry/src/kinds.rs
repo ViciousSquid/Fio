@@ -72,10 +72,18 @@ pub const PHYSICS_KEYS: [&str; 10] = [
     "physics_bounciness", "physics_linear_damping", "physics_angular_damping", "physics_rolls", "physics_topples",
 ];
 
-/// `brush_body.unmake`: a plain brush again, physics settings gone.
+/// The carry settings a physics brush shares with a prop_physics, same
+/// names and meaning (`engine.prop_entity.PHYSICS_SETTING_DEFAULTS`'
+/// `carry_*` and `drop_*`). Rust-only (owner, 2026-12-21): Python never
+/// carries a brush.
+pub const CARRY_KEYS: [&str; 6] =
+    ["carry_enabled", "carry_reach", "carry_distance", "carry_offset", "drop_velocity", "drop_angular_velocity"];
+
+/// `brush_body.unmake`: a plain brush again, physics settings gone (its
+/// carry settings with them).
 pub fn unmake_physics(brush: &mut Map) {
     brush.remove(PHYSICS_FLAG);
-    for k in PHYSICS_KEYS {
+    for k in PHYSICS_KEYS.iter().chain(&CARRY_KEYS) {
         brush.remove(k);
     }
 }

@@ -116,7 +116,13 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: bool) -> BodyDesc {
         falls: flag("physics_gravity"),
         coarse: false,
         angular_damping: num("physics_angular_damping", 0.12),
-        drop_spin: [0.0; 3],
+        // A carryable brush's `drop_angular_velocity`, as a prop_physics's
+        // (Rust-only: Python never carries a brush).
+        drop_spin: rec
+            .get("drop_angular_velocity")
+            .filter(|v| v.truthy())
+            .and_then(Value::as_vec3)
+            .unwrap_or([0.0; 3]),
         friction: num("physics_friction", 0.55),
         linear_damping: num("physics_linear_damping", 0.08),
         solid: flag("physics_solid"),
@@ -224,6 +230,18 @@ mod tests {
         assert_eq!(d.friction, 0.2);
         assert!(d.solid && d.falls && d.physics_enabled && d.mesh.is_none());
         assert_eq!(fio_physics::soma::Soma::shape_of(&d).0, fio_physics::rigid::BOX);
+    }
+
+    /// A carryable brush let go of spins as its `drop_angular_velocity`
+    /// says, as a prop_physics does (Rust-only).
+    #[test]
+    fn a_brush_drops_with_its_drop_spin() {
+        let w = world(
+            r#"[{"id":"a","pos":[0,32,0],"size":[64,64,64],"is_physics":true,"drop_angular_velocity":[0,90,0]},
+                {"id":"b","pos":[0,32,0],"size":[64,64,64],"is_physics":true}]"#,
+        );
+        assert_eq!(body_of(&w.brushes.records[0], &Solve, false).drop_spin, [0.0, 90.0, 0.0]);
+        assert_eq!(body_of(&w.brushes.records[1], &Solve, false).drop_spin, [0.0; 3]);
     }
 
     #[test]

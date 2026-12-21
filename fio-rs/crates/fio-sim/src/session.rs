@@ -27,7 +27,7 @@ use fio_physics::gravity_frame;
 use fio_physics::gravity_volumes::AFFECTS_PLAYER;
 use fio_physics::rules::SV_GRAVITY;
 use fio_physics::{GravityState, MoveInput, Player, Scene, SpatialGrid, Still};
-use fio_world::{Handle, Mode, World};
+use fio_world::{Handle, Mode, ObjectRef, World};
 
 pub const TICK_HZ: f64 = 60.0;
 pub const TICK_DT: f64 = 1.0 / TICK_HZ;
@@ -763,7 +763,7 @@ impl PlaySession {
         let holds_body = self
             .pickups
             .held
-            .is_some_and(|h| self.props.row_of(h).is_some());
+            .is_some_and(|o| self.props.row_of_body(o).is_some());
         let queued = self.gui.focus.is_some()
             || self.gui.holds_player()
             || holds_body
@@ -980,7 +980,9 @@ impl PlaySession {
             return;
         };
         let mut transits = Vec::new();
-        let keep = {
+        // A held physics brush stays behind: brush bodies do not go
+        // through portals yet, so the player lets go of it.
+        let keep = if let ObjectRef::Thing(held) = held {
             let mut bodies = crate::body_transit::SessionBodies {
                 world,
                 log: &mut self.write_log,
@@ -1005,6 +1007,8 @@ impl PlaySession {
             );
             self.portal_rows = bodies.rows;
             keep
+        } else {
+            false
         };
         self.emit_body_transits(&transits);
         // The held body's transit sound, before the player's.
@@ -1873,7 +1877,6 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fio_world::ObjectRef;
 
     #[test]
     fn game_angle_matches_python() {

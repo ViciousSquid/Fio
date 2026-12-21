@@ -38,6 +38,27 @@
 //! body. Bodies that crossed a cell on the step are re-filed
 //! (`sync_physics_positions`).
 //!
+//! ## Carryable physics brushes (Rust-only)
+//!
+//! A brush made `prop_physics` is carried as a prop_physics is (owner,
+//! 2026-12-21: "a prop_physics is a prop_physics"; Python never carries a
+//! brush). What the hands take is an [`ObjectRef`]: a Prop (a thing) or a
+//! physics brush, whose record has the same carry settings (`carry_enabled`,
+//! `carry_reach`, `carry_distance`, `carry_offset`, `drop_velocity`,
+//! `drop_angular_velocity`) read by the same code: the same reach test (at
+//! its body's origin), the same `_too_heavy` and [`throw_speed`] with its
+//! body's mass (its volume times its density, worked out once when it was
+//! registered), the same hold, put-down and HUD. A brush body is always
+//! held as one (`_holds`: its `BrushBody` has physics on). The Props are
+//! filed in cells; the physics brushes are few and move as bodies, so the
+//! carryable ones are looked at in body order after the Props.
+//!
+//! Prop-only: the I/O outputs (`OnCarried`, `OnDropped`: a physics brush
+//! has no I/O), a billboard's locked facing and a model's carried turn (a
+//! held body turns by the hold), and carrying through a portal (brush
+//! bodies do not go through portals yet: the hands do not reach through
+//! one with a brush, and a player who goes through lets go of it).
+//!
 //! ## Not ported
 //!
 //! * `physics.set_kinematic` on collection, respawn, `_adopt` and
@@ -408,6 +429,42 @@ impl Cx<'_> {
         Some(self.parts.world.things.pos[r].to_array())
     }
 
+    /// The carry settings of what the hands may take: a Prop's properties,
+    /// or a physics brush's record (the same keys).
+    fn settings(&self, o: ObjectRef) -> Option<&Map> {
+        match o {
+            ObjectRef::Thing(h) => self.props(h),
+            ObjectRef::Brush(h) => {
+                let r = self.parts.world.brushes.row(h)?;
+                Some(&self.parts.world.brushes.records[r])
+            }
+        }
+    }
+
+    /// Its body's row (`physics.get_body`).
+    fn body(&self, o: ObjectRef) -> Option<usize> {
+        self.physics.row_of_body(o)
+    }
+
+    /// Where the reach test aims: a Prop's origin, a physics brush's
+    /// body's origin.
+    fn carry_pos(&self, o: ObjectRef) -> Option<[f64; 3]> {
+        match o {
+            ObjectRef::Thing(h) => self.pos(h),
+            ObjectRef::Brush(_) => Some(self.physics.soma.origin[self.body(o)?]),
+        }
+    }
+
+    /// The `mass` `_too_heavy` and `throw` read: a Prop's property; a
+    /// physics brush's body's (`BrushBody.properties['mass']`, its volume
+    /// times its density, as registered).
+    fn mass(&self, o: ObjectRef, p: &Map) -> Option<Value> {
+        match o {
+            ObjectRef::Thing(_) => p.get("mass").cloned(),
+            ObjectRef::Brush(_) => Some(Value::Float(self.physics.soma.mass[self.body(o)?])),
+        }
+    }
+
     /// `io_manager.fire_output(prop, output)`.
     fn fire(&mut self, h: Handle, output: &str) {
         let parts = Parts {
@@ -454,8 +511,8 @@ pub struct Pickups {
     cells: PropCells,
     /// `_max_reach`.
     max_reach: f64,
-    /// `held`.
-    pub held: Option<Handle>,
+    /// `held`: a Prop, or a physics brush.
+    pub held: Option<ObjectRef>,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
@@ -478,7 +535,7 @@ pub struct Pickups {
     held_stuck: f64,
     /// `_held_extent` of `_held_measured`.
     held_extent: f64,
-    held_measured: Option<Handle>,
+    held_measured: Option<ObjectRef>,
     /// `prop._hold_yaw`: the player's yaw when the held body was last
     /// taken (`None`: not yet).
     hold_yaw: Option<f64>,
@@ -539,7 +596,7 @@ impl Pickups {
             if t.row(h).is_none() {
                 self.cells.unfile(h);
                 self.collected.retain(|c| *c != h);
-                if self.held == Some(h) {
+                if self.held == Some(ObjectRef::Thing(h)) {
                     self.held = None;
                 }
                 shrink = true; // its reach is unknown now: recalculate
@@ -577,6 +634,14 @@ impl Pickups {
                 let at = world.things.pos[r];
                 self.cells.moved(h, at.x, at.z);
             }
+        }
+    }
+
+    /// The Prop held, if what is held is a Prop.
+    pub fn held_thing(&self) -> Option<Handle> {
+        match self.held {
+            Some(ObjectRef::Thing(h)) => Some(h),
+            _ => None,
         }
     }
 
@@ -879,7 +944,7 @@ impl Pickups {
         cx.set(h, "collect_collected", Value::Bool(false));
         self.start_respawn_fade(h);
         self.collected.retain(|c| *c != h);
-        if self.held == Some(h) {
+        if self.held == Some(ObjectRef::Thing(h)) {
             self.held = None;
         }
         cx.fire(h, "OnRespawn");
@@ -954,9 +1019,10 @@ impl Pickups {
 
     // -- carrying -------------------------------------------------------------
 
-    /// `_holds(prop)`: carried as a body in the hands.
-    fn holds(cx: &Cx<'_>, h: Handle, p: &Map) -> bool {
-        truthy(p, "physics_enabled") && cx.physics.row_of(h).is_some()
+    /// `_holds(prop)`: carried as a body in the hands (a physics brush's
+    /// `BrushBody` has physics on).
+    fn holds(cx: &Cx<'_>, o: ObjectRef, p: &Map) -> bool {
+        (matches!(o, ObjectRef::Brush(_)) || truthy(p, "physics_enabled")) && cx.body(o).is_some()
     }
 
     /// `physics.set_kinematic(prop, value)` (nothing without a body).
@@ -966,8 +1032,8 @@ impl Pickups {
     }
 
     /// `_carry_extent(prop)`: the body's horizontal half-width, or 0.
-    fn carry_extent(cx: &Cx<'_>, h: Handle) -> f64 {
-        match cx.physics.row_of(h) {
+    fn carry_extent(cx: &Cx<'_>, o: ObjectRef) -> f64 {
+        match cx.body(o) {
             Some(row) => {
                 let half = cx.physics.soma.rows.half[row];
                 half[0].max(half[2])
@@ -976,54 +1042,74 @@ impl Pickups {
         }
     }
 
-    /// `_carry_in_view(eye, forward)`.
+    /// The distance to `o` when the hands can take it from `eye` looking
+    /// along `forward` (`_carry_in_view`'s test of one Prop).
+    fn reaches(cx: &Cx<'_>, o: ObjectRef, eye: [f64; 3], forward: [f64; 3]) -> Option<f64> {
+        let p = cx.settings(o)?;
+        if truthy(p, "disabled") || !truthy(p, "carry_enabled") {
+            return None;
+        }
+        if truthy(p, "collect_collected") || too_heavy(cx.mass(o, p).as_ref()) {
+            return None;
+        }
+        let q = cx.carry_pos(o)?;
+        let d = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
+        let distance = length(d);
+        let reach = match p.get("carry_reach") {
+            None => DEFAULT_CARRY_REACH,
+            Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
+        };
+        if distance < 0.001 || distance > reach {
+            return None;
+        }
+        if dot(forward, [d[0] / distance, d[1] / distance, d[2] / distance]) < 0.86 {
+            return None;
+        }
+        Some(distance)
+    }
+
+    /// `_carry_in_view(eye, forward)`: the nearest carryable Prop in view,
+    /// then the physics brushes (Rust-only), each as a Prop.
     fn carry_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) {
         let mut found = std::mem::take(&mut self.found);
         self.cells
             .within(eye[0], eye[2], self.max_reach, &mut found);
-        let mut best: Option<(Handle, f64)> = None;
-        for &h in &found {
-            let Some(p) = cx.props(h) else { continue };
-            if truthy(p, "disabled") || !truthy(p, "carry_enabled") {
+        let mut best: Option<(ObjectRef, f64)> = None;
+        let brushes = cx
+            .physics
+            .brushes
+            .iter()
+            .filter_map(|b| b.map(ObjectRef::Brush));
+        for o in found.iter().map(|&h| ObjectRef::Thing(h)).chain(brushes) {
+            let Some(distance) = Self::reaches(cx, o, eye, forward) else {
                 continue;
-            }
-            if truthy(p, "collect_collected") || too_heavy(p) {
-                continue;
-            }
-            let Some(q) = cx.pos(h) else { continue };
-            let d = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
-            let distance = length(d);
-            let reach = match p.get("carry_reach") {
-                None => DEFAULT_CARRY_REACH,
-                Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
             };
-            if distance < 0.001 || distance > reach {
-                continue;
-            }
-            if dot(forward, [d[0] / distance, d[1] / distance, d[2] / distance]) < 0.86 {
-                continue;
-            }
             if best.map_or(true, |b| distance < b.1) {
-                best = Some((h, distance));
+                best = Some((o, distance));
             }
         }
         self.found = found;
         let Some((best, _)) = best else { return };
         self.held = Some(best);
         let yaw = cx.parts.player.angle;
-        // The billboard's facing is locked at pickup.
-        self.set_fixed_yaw(best, Some(yaw));
-        self.falling.retain(|f| f.0 != best);
         self.held_stuck = 0.0;
         self.hold_yaw = None;
-        let holds = Self::holds(cx, best, cx.props(best).expect("candidate"));
+        let ObjectRef::Thing(h) = best else {
+            // A physics brush is a body held as one, taken in the first
+            // `_carry`; it has no facing, no carried turn and no I/O.
+            return;
+        };
+        // The billboard's facing is locked at pickup.
+        self.set_fixed_yaw(h, Some(yaw));
+        self.falling.retain(|f| f.0 != h);
+        let holds = Self::holds(cx, best, cx.props(h).expect("candidate"));
         if !holds {
             // Before its turn is remembered: taking a body over may turn
             // it (a barrel on its side is stood up in the hands). A body
             // held as one is taken in the first `_carry`.
-            Self::set_kinematic(cx, best, true);
+            Self::set_kinematic(cx, h, true);
         }
-        let p = cx.props(best).expect("candidate");
+        let p = cx.props(h).expect("candidate");
         self.carry_turn = is_model(p).then(|| CarryTurn {
             yaw0: yaw,
             rotation0: match p.get("rotation") {
@@ -1031,7 +1117,7 @@ impl Pickups {
                 _ => vec![Value::Float(0.0); 3],
             },
         });
-        cx.fire(best, "OnCarried");
+        cx.fire(h, "OnCarried");
     }
 
     /// `_carry(eye, forward, use_pressed, delta)`.
@@ -1043,8 +1129,8 @@ impl Pickups {
         use_pressed: bool,
         delta: f64,
     ) {
-        let Some(h) = self.held else { return };
-        let Some(p) = cx.props(h) else {
+        let Some(o) = self.held else { return };
+        let Some(p) = cx.settings(o) else {
             self.held = None;
             return;
         };
@@ -1063,10 +1149,10 @@ impl Pickups {
             None => 55.0,
             Some(v) => py_float(v).unwrap_or(55.0),
         };
-        let holds = Self::holds(cx, h, p);
-        if self.held_measured != Some(h) {
-            self.held_extent = Self::carry_extent(cx, h);
-            self.held_measured = Some(h);
+        let holds = Self::holds(cx, o, p);
+        if self.held_measured != Some(o) {
+            self.held_extent = Self::carry_extent(cx, o);
+            self.held_measured = Some(o);
         }
         if self.held_extent > 0.0 {
             gap = gap.max(MIN_CARRY_GAP);
@@ -1077,39 +1163,48 @@ impl Pickups {
             eye[1] + forward[1] * distance + offset[1],
             eye[2] + forward[2] * distance + offset[2],
         ];
-        let (hands, yaw_through) = self.hands_through_portal(cx, eye, hands, h, holds);
+        let (hands, yaw_through) = match o {
+            ObjectRef::Thing(h) => self.hands_through_portal(cx, eye, hands, h, holds),
+            // Brush bodies do not go through portals yet.
+            ObjectRef::Brush(_) => (hands, 0.0),
+        };
         if holds {
             // A body in the hands: steered to them, never put there, so a
             // wall stops it. Kept from them too long, it slips.
-            if self.hold(cx, h, hands) {
+            if self.hold(cx, o, hands) {
                 return;
             }
-            let row = cx.physics.row_of(h).expect("held body");
+            let row = cx.body(o).expect("held body");
             match cx.physics.soma.hold_gap(row) {
                 Some(gap) if gap > HOLD_BREAK => self.held_stuck += delta,
                 _ => self.held_stuck = 0.0,
             }
             if self.held_stuck >= HOLD_BREAK_TIME {
-                self.let_go(cx, h, None);
+                self.let_go(cx, o, None);
                 return;
             }
-            if !(use_pressed || self.take_drop_request(cx, h)) {
+            if !(use_pressed || self.take_drop_request(cx, o)) {
                 cx.gameplay
                     .state
                     .interaction
                     .hint(Hint::Drop, "[RMB] Drop", None);
                 return;
             }
-            self.let_go(cx, h, None);
+            self.let_go(cx, o, None);
             return;
         }
+        let ObjectRef::Thing(h) = o else {
+            // A brush whose body is gone: nothing left to carry.
+            self.held = None;
+            return;
+        };
         cx.parts
             .writes
             .set_thing_pos(cx.parts.world, h, DVec3::from_array(hands), false);
         self.cells.moved(h, hands[0], hands[2]);
         self.turn_with_player(cx, h, yaw_through);
 
-        if !(use_pressed || self.take_drop_request(cx, h)) {
+        if !(use_pressed || self.take_drop_request(cx, o)) {
             cx.gameplay
                 .state
                 .interaction
@@ -1204,7 +1299,9 @@ impl Pickups {
 
     /// `p.pop("_drop_requested", False)`: a portal too small for what is
     /// held asked the player to let go of it.
-    fn take_drop_request(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
+    fn take_drop_request(&mut self, cx: &mut Cx<'_>, o: ObjectRef) -> bool {
+        // Only a Prop is held up to a portal (`hands_through_portal`).
+        let ObjectRef::Thing(h) = o else { return false };
         let Some(v) = cx.props(h).and_then(|p| p.get("_drop_requested")).cloned() else {
             return false;
         };
@@ -1216,12 +1313,11 @@ impl Pickups {
 
     /// `_hold(prop, hands)`: `Soma.hold`, turned as far as the player has
     /// turned since taking it. True when it can no longer be held.
-    fn hold(&mut self, cx: &mut Cx<'_>, h: Handle, hands: [f64; 3]) -> bool {
+    fn hold(&mut self, cx: &mut Cx<'_>, o: ObjectRef, hands: [f64; 3]) -> bool {
         let yaw = cx.parts.player.angle;
         let turn = self.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
         let taken = cx
-            .physics
-            .row_of(h)
+            .body(o)
             .and_then(|row| cx.physics.soma.hold(row, hands, turn));
         match taken {
             None => {
@@ -1240,11 +1336,14 @@ impl Pickups {
     /// `throw()`: throw what the player holds as a body, along the view.
     /// False when nothing is held that way (the shot is then a shot).
     pub fn throw(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(h) = self.held else { return false };
-        let Some(p) = cx.props(h) else { return false };
-        if !Self::holds(cx, h, p) {
+        let Some(o) = self.held else { return false };
+        let Some(p) = cx.settings(o) else {
+            return false;
+        };
+        if !Self::holds(cx, o, p) {
             return false;
         }
+        let speed = throw_speed(cx.mass(o, p).as_ref());
         let player = &*cx.parts.player;
         let (angle, pitch) = (player.angle, player.pitch);
         let forward = [
@@ -1252,29 +1351,28 @@ impl Pickups {
             det::sin(pitch),
             det::cos(angle) * det::cos(pitch),
         ];
-        let speed = throw_speed(p.get("mass"));
         let moving = player.velocity;
         let velocity = [
             forward[0] * speed + moving.x as f64,
             forward[1] * speed + moving.y as f64,
             forward[2] * speed + moving.z as f64,
         ];
-        self.let_go(cx, h, Some(velocity));
+        self.let_go(cx, o, Some(velocity));
         true
     }
 
     /// `_let_go(prop, velocity)`: a held body out of the hands (thrown at
     /// `velocity`).
-    fn let_go(&mut self, cx: &mut Cx<'_>, h: Handle, velocity: Option<[f64; 3]>) {
+    fn let_go(&mut self, cx: &mut Cx<'_>, o: ObjectRef, velocity: Option<[f64; 3]>) {
         self.held = None;
         self.held_stuck = 0.0;
-        let row = cx.physics.row_of(h);
+        let row = cx.body(o);
         if let Some(row) = row {
             cx.physics.soma.let_go(row, velocity);
         }
         if velocity.is_none() {
             let drop = cx
-                .props(h)
+                .settings(o)
                 .and_then(|p| p.get("drop_velocity"))
                 .and_then(py_float)
                 .unwrap_or(0.0);
@@ -1285,10 +1383,12 @@ impl Pickups {
                 }
             }
         }
-        self.set_fixed_yaw(h, None);
         self.carry_turn = None;
         self.hold_yaw = None;
-        cx.fire(h, "OnDropped");
+        if let ObjectRef::Thing(h) = o {
+            self.set_fixed_yaw(h, None);
+            cx.fire(h, "OnDropped");
+        }
     }
 
     /// `_turn_with_player(prop, extra)`: `extra` radians more (the turn of
@@ -1321,12 +1421,15 @@ impl Pickups {
 
     /// `drop_held()`.
     pub fn drop_held(&mut self, cx: &mut Cx<'_>) {
-        let Some(h) = self.held else { return };
-        if cx.props(h).is_some_and(|p| Self::holds(cx, h, p)) {
-            self.let_go(cx, h, None);
+        let Some(o) = self.held else { return };
+        if cx.settings(o).is_some_and(|p| Self::holds(cx, o, p)) {
+            self.let_go(cx, o, None);
             return;
         }
-        self.put_down(cx, h);
+        match o {
+            ObjectRef::Thing(h) => self.put_down(cx, h),
+            ObjectRef::Brush(_) => self.held = None,
+        }
     }
 
     /// `_put_down(prop)`: it falls from where it is.
@@ -1495,9 +1598,9 @@ fn activation_by_use(p: &Map, arms: &Arms) -> bool {
     p.get("collect_activation").and_then(Value::as_str) == Some("use")
 }
 
-/// `_too_heavy(properties)`.
-fn too_heavy(p: &Map) -> bool {
-    match p.get("mass") {
+/// `_too_heavy(properties)`, given `properties.get('mass')`.
+fn too_heavy(mass: Option<&Value>) -> bool {
+    match mass {
         None => STANDARD_MASS >= HEAVY_MASS,
         Some(v) => py_float(v).is_some_and(|m| m >= HEAVY_MASS),
     }
@@ -1883,7 +1986,7 @@ mod tests {
         }
         let h = w.things.handle(1);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, Some(h));
+        assert_eq!(s.pickups.held_thing(), Some(h));
         assert_eq!(
             s.pickups.render_states()[0].fixed_yaw,
             s.player.angle as f32
@@ -1944,7 +2047,7 @@ mod tests {
                 step(&mut s, &mut w, false);
             }
             step(&mut s, &mut w, true);
-            assert_eq!(s.pickups.held, Some(h));
+            assert_eq!(s.pickups.held_thing(), Some(h));
             assert!(!s.props.soma.is_held(row), "taken in the next carry");
             assert!(
                 !s.props.soma.kinematic[row],
@@ -2005,7 +2108,7 @@ mod tests {
         step(&mut s, &mut w, false);
         assert_eq!(s.arms.shots, 0);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, Some(h));
+        assert_eq!(s.pickups.held_thing(), Some(h));
         step(&mut s, &mut w, false);
         assert!(s.props.soma.is_held(row));
         assert!(s.click(), "holding a body: the click throws it");
@@ -2053,7 +2156,7 @@ mod tests {
         // Hold the drum: the weapon goes down, so it is not shot_ready, but
         // the click goes in and throws the drum.
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, Some(h));
+        assert_eq!(s.pickups.held_thing(), Some(h));
         step(&mut s, &mut w, false);
         assert!(!s.arms.shot_ready(s.clock), "lowered for the held body");
         assert!(s.click());
@@ -2063,6 +2166,224 @@ mod tests {
         // Raising again after the throw: no click goes in until it is up.
         assert!(!s.click());
         s.stop(&mut w);
+    }
+
+    // -- carryable physics brushes (Rust-only) --------------------------------
+
+    /// A level of the floor, `brushes` after it and `things` after the
+    /// start.
+    fn brush_world(brushes: &str, things: &str) -> World {
+        let things = if things.is_empty() {
+            String::new()
+        } else {
+            format!(",{things}")
+        };
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[2048,16,2048],"id":"floor"}},{brushes}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"PlayerStart","primary":true,"creation_index":0,"angle":90}}}}{things}]}}"#
+        ))
+        .unwrap();
+        World::from_level(&doc).unwrap()
+    }
+
+    /// The physics brush `brush` (its `pos`, `size` and the rest), a
+    /// standard carryable one with its settings as `make` writes them.
+    fn physics_brush(pos: &str, size: &str, rest: &str) -> String {
+        format!(r#"{{"id":"box","pos":{pos},"size":{size},"is_physics":true{rest}}}"#)
+    }
+
+    /// The view turned down (or up) at body `row`'s origin.
+    fn aim_at(s: &mut PlaySession, row: usize) {
+        let eye = s.eye_now().pos;
+        let at = s.props.soma.origin[row];
+        let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
+        s.player.pitch = d[1].atan2((d[0] * d[0] + d[2] * d[2]).sqrt());
+    }
+
+    /// Held in the hands looking straight ahead for a while, then thrown by
+    /// a click: how far it went across the floor when it first came down
+    /// on it.
+    fn throw_and_land(s: &mut PlaySession, w: &mut World, row: usize) -> f64 {
+        s.player.pitch = 0.0;
+        for _ in 0..40 {
+            step(s, w, false);
+        }
+        assert!(s.props.soma.is_held(row));
+        let from = s.props.soma.rows.position[row];
+        assert!(s.click(), "holding a body: the click throws it");
+        step(s, w, false);
+        assert_eq!(s.pickups.held, None);
+        for _ in 0..600 {
+            step(s, w, false);
+            if s.props.soma.grounded(row) {
+                let at = s.props.soma.rows.position[row];
+                return ((at[0] - from[0]).powi(2) + (at[2] - from[2]).powi(2)).sqrt();
+            }
+        }
+        panic!("never came down");
+    }
+
+    /// Owner, 2026-12-21: "physics brushes need a 'carryable' flag the same
+    /// as physics props have" and "the player should not be able to throw a
+    /// 20kg barrel as far as a 2kg physics brush". A carryable 2 kg physics
+    /// brush is taken with use as a prop_physics is (held as a body by
+    /// Soma, the drop hint shown, the weapon lowered), thrown by a click at
+    /// `throw_speed(2 kg)`, and lands farther than the 20 kg drum thrown the
+    /// same way.
+    #[test]
+    fn a_carryable_physics_brush_is_carried_and_thrown_as_a_prop_physics() {
+        // 32 units a side at density 0.8: 2 kg.
+        let brush = physics_brush(
+            "[0,16,-48]",
+            "[32,32,32]",
+            r#","physics_density":0.8,"carry_enabled":true"#,
+        );
+        let mut w = brush_world(&brush, "");
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let h = w.brushes.handle(1);
+        let row = s.props.row_of_brush(h).expect("the brush is a body");
+        assert_eq!(s.props.soma.mass[row], 2.0);
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        aim_at(&mut s, row);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+        assert_eq!(s.pickups.held_thing(), None);
+        assert!(!s.props.soma.is_held(row), "taken in the next carry");
+        step(&mut s, &mut w, false);
+        assert!(s.props.soma.is_held(row));
+        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+        assert!(s.props.soma.hold_gap(row).unwrap() < HOLD_BREAK);
+        // Thrown at its mass's speed (the lightest: the cap).
+        s.player.pitch = 0.0;
+        for _ in 0..40 {
+            step(&mut s, &mut w, false);
+        }
+        assert!(s.click());
+        step(&mut s, &mut w, false);
+        assert_eq!(s.pickups.held, None);
+        assert!(!s.props.soma.is_held(row));
+        let v = s.props.soma.rows.velocity[row];
+        let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let want = throw_speed(Some(&Value::Float(2.0)));
+        assert_eq!(want, THROW_SPEED_MAX);
+        assert!((speed - want).abs() < 1e-6, "{v:?}");
+        assert!(v[2] < -0.9 * want, "thrown along the view: {v:?}");
+        s.stop(&mut w);
+
+        // The same throw, brush against drum: the 2 kg brush goes farther.
+        let mut w = brush_world(&brush, "");
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let row = s.props.row_of_brush(w.brushes.handle(1)).unwrap();
+        for _ in 0..30 {
+            step(&mut s, &mut w, false);
+        }
+        aim_at(&mut s, row);
+        step(&mut s, &mut w, true);
+        let brush_went = throw_and_land(&mut s, &mut w, row);
+        s.stop(&mut w);
+        // A solid drum (`no_collision` off, as the editor places one), so it
+        // comes down on the floor too.
+        let drum = r#"{"type":"prop_physics","pos":[0,70,-56],"properties":{"type":"prop_physics","name":"D","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","physics_enabled":true,"carry_enabled":true,"mass":20.0,"gravity":true,"no_collision":false}}"#;
+        let mut w = world_of(drum);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        let row = s.props.row_of(w.things.handle(1)).unwrap();
+        for _ in 0..60 {
+            step(&mut s, &mut w, false);
+        }
+        assert!(s.props.soma.grounded(row), "the drum stands on the floor");
+        aim_at(&mut s, row);
+        step(&mut s, &mut w, true);
+        assert_eq!(s.pickups.held_thing(), Some(w.things.handle(1)));
+        let drum_went = throw_and_land(&mut s, &mut w, row);
+        s.stop(&mut w);
+        assert!(
+            brush_went > 1.5 * drum_went,
+            "brush {brush_went}, drum {drum_went}"
+        );
+    }
+
+    /// A physics brush that is not Carryable (unticked, or a map saved
+    /// before brushes had the setting), or that weighs `HEAVY_MASS` or
+    /// more, is not taken, as a prop_physics would not be; just under it,
+    /// it is.
+    #[test]
+    fn a_brush_not_carryable_or_too_heavy_is_not_picked_up() {
+        for (rest, taken) in [
+            (r#","carry_enabled":false"#, false),
+            ("", false),
+            // 64 units a side: 20 kg a unit of density.
+            (r#","carry_enabled":true,"physics_density":10.0"#, false),
+            (r#","carry_enabled":true,"physics_density":12.5"#, false),
+            (r#","carry_enabled":true,"physics_density":9.95"#, true),
+        ] {
+            let brush = physics_brush("[0,32,-64]", "[64,64,64]", rest);
+            let mut w = brush_world(&brush, "");
+            let mut s = PlaySession::start(&mut w).unwrap();
+            let h = w.brushes.handle(1);
+            let row = s.props.row_of_brush(h).unwrap();
+            for _ in 0..30 {
+                step(&mut s, &mut w, false);
+            }
+            aim_at(&mut s, row);
+            step(&mut s, &mut w, true);
+            let want = taken.then_some(ObjectRef::Brush(h));
+            assert_eq!(
+                s.pickups.held, want,
+                "{rest} ({} kg)",
+                s.props.soma.mass[row]
+            );
+            s.stop(&mut w);
+        }
+    }
+
+    /// Use puts a held brush down as it does a held prop_physics: let go no
+    /// faster than `DROP_SPEED`, then its `drop_velocity` added upward.
+    #[test]
+    fn a_held_brush_is_put_down_with_use() {
+        for drop in [0.0, 150.0] {
+            let rest =
+                format!(r#","carry_enabled":true,"physics_density":0.8,"drop_velocity":{drop}"#);
+            let brush = physics_brush("[0,16,-48]", "[32,32,32]", &rest);
+            let mut w = brush_world(&brush, "");
+            let mut s = PlaySession::start(&mut w).unwrap();
+            let h = w.brushes.handle(1);
+            let row = s.props.row_of_brush(h).unwrap();
+            for _ in 0..30 {
+                step(&mut s, &mut w, false);
+            }
+            aim_at(&mut s, row);
+            step(&mut s, &mut w, true);
+            s.player.pitch = 0.0;
+            for _ in 0..40 {
+                step(&mut s, &mut w, false);
+            }
+            assert!(s.props.soma.is_held(row));
+            let at = s.props.soma.rows.position[row];
+            step(&mut s, &mut w, true);
+            assert_eq!(s.pickups.held, None);
+            assert!(!s.props.soma.is_held(row));
+            assert_ne!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+            let v = s.props.soma.rows.velocity[row];
+            let up = v[1] - drop;
+            let speed = (v[0] * v[0] + up * up + v[2] * v[2]).sqrt();
+            assert!(speed <= fio_physics::soma::Soma::DROP_SPEED + 1e-9, "{v:?}");
+            if drop > 0.0 {
+                assert!(v[1] > 0.5 * drop, "{v:?}");
+            }
+            // It falls to the floor where it was let go.
+            for _ in 0..240 {
+                step(&mut s, &mut w, false);
+            }
+            let now = s.props.soma.rows.position[row];
+            assert!((now[1] - 16.0).abs() < 1.0, "{now:?}");
+            assert!((now[2] - at[2]).abs() < 48.0, "{now:?} from {at:?}");
+            // And can be taken again.
+            aim_at(&mut s, row);
+            step(&mut s, &mut w, true);
+            assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+            s.stop(&mut w);
+        }
     }
 
     #[test]
