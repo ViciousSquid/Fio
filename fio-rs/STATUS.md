@@ -9,6 +9,14 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Threading audit (2026-12-21):** THREADING.md: what runs where, measured
+costs (Soma at 50-1,000 moving props: `fio-diff/tests/soma_cost.rs`; F5 by
+thread count: `fio-app/tests/load_cost.rs` `play_big_map`), and the proposed
+order: F5's model preparation on the pool and kept between sessions, Soma's
+broad phase then a helper core above a threshold, save in the background, map
+open, monster movement. Soma's step now has profiler spans (world contacts,
+body pairs, solve, separate, rest, after step).
+
 **Same simulation on every machine (owner, 2026-12-21):** Fio ships on
 Windows, macOS and Linux, and the platform libms round `sin`, `cos`, `exp`,
 ... differently in the last bit. The simulation crates (fio-physics, fio-sim,

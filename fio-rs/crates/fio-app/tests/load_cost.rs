@@ -33,7 +33,9 @@ fn load_cost_per_map() {
         };
         let open = ms(t);
         let mut scene = Scene::new();
-        scene.textures = Some(fio_app::textures::Textures::new(std::path::Path::new(&root)));
+        scene.textures = Some(fio_app::textures::Textures::new(std::path::Path::new(
+            &root,
+        )));
         let t = Instant::now();
         scene.sync(&mut ed.world, &ed.selection);
         let build = ms(t);
@@ -93,7 +95,11 @@ fn big_map_records_memory() {
     let ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
     let opened = rss_mb();
     let t = Instant::now();
-    let copy = (ed.world.brushes.records.clone(), ed.world.things.props.clone(), ed.world.things.shape.clone());
+    let copy = (
+        ed.world.brushes.records.clone(),
+        ed.world.things.props.clone(),
+        ed.world.things.shape.clone(),
+    );
     let clone_ms = ms(t);
     let copied = rss_mb();
     let t = Instant::now();
@@ -107,4 +113,24 @@ fn big_map_records_memory() {
         level_ms
     );
     drop((copy, level));
+}
+
+/// F5 on the biggest shipped map alone (for a profiler:
+/// `valgrind --tool=callgrind --toggle-collect='*PlaySession*start*'`).
+#[test]
+#[ignore]
+fn play_big_map() {
+    let root = format!("{}/../../..", env!("CARGO_MANIFEST_DIR"));
+    let map = format!(
+        "{root}/maps/{}.json",
+        std::env::var("FIO_MAP").unwrap_or("Office_1970s".into())
+    );
+    let registry = fio_editor::default_registry(Some(std::path::Path::new(&root)));
+    let mut ed = Editor::open(&map, registry, EntityContext::deterministic()).unwrap();
+    let t = Instant::now();
+    let s = fio_sim::PlaySession::start(&mut ed.world);
+    println!("F5 {:.1} ms", ms(t));
+    if let Some(s) = s {
+        s.stop(&mut ed.world);
+    }
 }

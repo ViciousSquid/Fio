@@ -11,6 +11,7 @@ fio-math.workspace = true
 fio-geometry = { path = "../fio-geometry" }
 fio-world = { path = "../fio-world" }
 fio-par = { path = "../fio-par" }
+fio-prof = { path = "../fio-prof" }
 # `.npy` arrays for Soma's Debug Tables rows (`soma::debug_rows`); already
 # a dependency of fio-world.
 fio-format = { path = "../fio-format" }

@@ -106,6 +106,8 @@ Dependency direction is strictly downward in the table above; no cycles.
      Debug > Profiler. Instrumented: the UI frame, tessellation, the render
      thread, the World owner's work, the Play tick's stages, monster AI.
   Where it stands is tracked in STATUS.md; the steps below are the order.
+  The 2026-12-21 threading audit (measurements, findings, next steps) is
+  THREADING.md.
   Done: one owner thread for the World in Edit and Play (the editor acts
   only by commands); worker pool; background texture decode with logical
   texture ids; render thread; on the pool: brush meshes and outlines,

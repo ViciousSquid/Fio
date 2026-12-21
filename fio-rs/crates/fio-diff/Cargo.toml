@@ -25,5 +25,6 @@ platform-libm = ["fio-math/platform-libm"]
 [dev-dependencies]
 fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
+fio-prof = { path = "../fio-prof" }
 # Brush solving, to file test brushes in a grid (rigid_world, rigid_solver).
 fio-geometry = { path = "../fio-geometry" }

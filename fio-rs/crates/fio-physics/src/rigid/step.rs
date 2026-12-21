@@ -315,6 +315,7 @@ pub fn step(
     } else {
         substep(b, grid, &s.rows, Length::One(h), wake, up, out, &mut s.sub);
     }
+    fio_prof::scope!("soma rest");
     if own {
         s.slowing.clear();
         let per = ROLLING_RESISTANCE * dt;
@@ -518,6 +519,7 @@ fn substep(
     b.rotations(&mut s.rotation);
 
     // The points of the moving bodies against the world.
+    let world_span = fio_prof::Scope::new("soma world contacts");
     s.solid_rows.clear();
     s.solid_rows
         .extend(rows.iter().copied().filter(|&r| b.solid[r]));
@@ -668,7 +670,9 @@ fn substep(
         );
     }
 
+    drop(world_span);
     // Bodies against bodies: any solid one near a moving one.
+    let pairs_span = fio_prof::Scope::new("soma body pairs");
     s.lo.clear();
     s.hi.clear();
     for r in 0..n {
@@ -736,6 +740,7 @@ fn substep(
             up,
         );
     }
+    drop(pairs_span);
     if out.is_empty() {
         return;
     }
@@ -847,7 +852,11 @@ fn substep(
             Along::Two(&s.along)
         }
     };
-    solve(b, &s.rotation, out, along, &mut s.solve);
+    {
+        fio_prof::scope!("soma solve");
+        solve(b, &s.rotation, out, along, &mut s.solve);
+    }
+    fio_prof::scope!("soma separate");
     separate(b, &s.rotation, out, along, &mut s.solve);
 }
 

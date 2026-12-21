@@ -105,6 +105,7 @@ impl Soma {
         P: FnMut(usize) -> (Option<[f64; 3]>, Option<[f64; 3]>),
         I: FnMut(usize) -> (bool, bool),
     {
+        fio_prof::scope!("soma fixed step");
         audit.clear();
         if self.is_empty() {
             return;
@@ -132,10 +133,14 @@ impl Soma {
         let mut sc = std::mem::take(&mut self.fixed_scratch);
         let n = self.len();
         let live = |s: &Soma, i: usize| {
-            s.physics_enabled[i] && !s.kinematic[i] && !s.inactive[i] && s.tier[i] < after::TIER_DISTANT
+            s.physics_enabled[i]
+                && !s.kinematic[i]
+                && !s.inactive[i]
+                && s.tier[i] < after::TIER_DISTANT
         };
         sc.pending.clear();
-        sc.pending.extend((0..n).filter(|&i| self.pending_settle[i] && live(self, i)));
+        sc.pending
+            .extend((0..n).filter(|&i| self.pending_settle[i] && live(self, i)));
         if !sc.pending.is_empty() {
             self.settle_among(grid, &sc.pending, writes);
             for &i in &sc.pending {
@@ -154,7 +159,8 @@ impl Soma {
         }
         let dt = Self::FIXED_DT * self.time_scale.max(0.0);
         sc.moving.clear();
-        sc.moving.extend((0..n).filter(|&i| self.rows.moves[i] && self.rows.awake[i]));
+        sc.moving
+            .extend((0..n).filter(|&i| self.rows.moves[i] && self.rows.awake[i]));
         if sc.moving.is_empty() || !(dt > 0.0) {
             self.last_contact_pairs = 0;
             self.fixed_scratch = sc;
@@ -190,6 +196,7 @@ impl Soma {
         } else {
             None
         };
+        let rigid_span = fio_prof::Scope::new("soma rigid step");
         let stepped = rigid::step::step(
             &mut self.rows,
             grid,
@@ -200,17 +207,31 @@ impl Soma {
             &mut sc.contacts,
             &mut sc.step,
         );
+        drop(rigid_span);
         self.rows.falls.copy_from_slice(&sc.falls);
         self.last_contact_pairs = if stepped { sc.contacts.body.len() } else { 0 };
         self.forget_boxes();
         self.after_solve(&sc.moving, &sc.was_awake);
         let contacts = stepped.then_some(&sc.contacts);
-        self.after_step(grid, field, &sc.moving, contacts, &sc.was_awake, &mut intact, writes);
+        {
+            fio_prof::scope!("soma after step");
+            self.after_step(
+                grid,
+                field,
+                &sc.moving,
+                contacts,
+                &sc.was_awake,
+                &mut intact,
+                writes,
+            );
+        }
         self.publish(&sc.moving);
         if let Some(player) = player {
             let prev_position = std::mem::take(&mut self.prev_position);
             let prev_orientation = std::mem::take(&mut self.prev_orientation);
-            let prev = self.prev_valid.then_some((prev_position.as_slice(), prev_orientation.as_slice()));
+            let prev = self
+                .prev_valid
+                .then_some((prev_position.as_slice(), prev_orientation.as_slice()));
             self.player_after(grid, player, ground, prev, &mut intact, writes);
             self.prev_position = prev_position;
             self.prev_orientation = prev_orientation;
