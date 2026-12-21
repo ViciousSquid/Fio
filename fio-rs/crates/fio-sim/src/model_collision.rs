@@ -29,7 +29,7 @@ use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::collision_file::{self as cf, PropFrame};
 use fio_physics::grid::{collider_from_record, scenery_handle, Collider};
-use fio_physics::mesh::{MeshProxy, Tri};
+use fio_physics::mesh::MeshProxy;
 use fio_physics::model_mesh::{ModelMesh, PlacedMesh, SimpleCollision};
 use fio_world::{Handle, World};
 
@@ -66,6 +66,9 @@ impl Shape {
 pub struct ModelCollision {
     meshes: HashMap<String, Option<Arc<ModelMesh>>>,
     simple: HashMap<String, SimpleCollision>,
+    /// Whether what is placed now is kept for the next session (Play's
+    /// start, [`crate::placed_cache`]), or only used (Play running).
+    pub keep_placed: bool,
 }
 
 impl ModelCollision {
@@ -117,10 +120,38 @@ impl ModelCollision {
         crate::model_cache::prefetch(assets, &wants);
     }
 
-    /// `_placed_mesh(thing, model_path, pos, scale, rot, simple)`: the
-    /// model's triangles -- or, for `Simple`, its simplified mesh when it
-    /// has a usable one -- where the Prop is. `None` when there are none
-    /// (the Prop then collides as its box).
+    /// `_placed_mesh(thing)`: the model's triangles put where the Prop is,
+    /// turned and scaled as it is (`compute_model_collision_mesh`), with the
+    /// collision shape's choice of triangles (`Simple`: the simplified
+    /// collision when there is one); `None` for `Aabb` or no model. The
+    /// entry of the process's placed-mesh cache
+    /// ([`crate::placed_cache`]): what it works out is worked out once.
+    pub fn placed_entry(
+        &mut self,
+        assets: &mut Assets,
+        model_path: &str,
+        shape: Shape,
+        pos: [f64; 3],
+        props: &Map,
+    ) -> Option<Arc<crate::placed_cache::Entry>> {
+        use crate::placed_cache::{entry, Source};
+        if shape == Shape::Aabb || model_file_path(model_path).is_empty() {
+            return None;
+        }
+        let frame = PropFrame::of(pos, props);
+        let mut source = None;
+        if shape == Shape::Simple {
+            source = self.simple(assets, model_path).mesh.map(Source::Simple);
+        }
+        let source = match source {
+            Some(s) => s,
+            None => Source::Model(self.model(assets, model_path)?),
+        };
+        Some(entry(source, pos, &frame.basis, self.keep_placed))
+    }
+
+    /// The triangles of [`placed_entry`](Self::placed_entry), placed
+    /// afresh.
     pub fn placed(
         &mut self,
         assets: &mut Assets,
@@ -129,17 +160,8 @@ impl ModelCollision {
         pos: [f64; 3],
         props: &Map,
     ) -> Option<PlacedMesh> {
-        if shape == Shape::Aabb || model_file_path(model_path).is_empty() {
-            return None;
-        }
-        let frame = PropFrame::of(pos, props);
-        if shape == Shape::Simple {
-            if let Some(mesh) = self.simple(assets, model_path).mesh {
-                return PlacedMesh::place(&mesh.vertices, &mesh.triangles, pos, &frame.basis);
-            }
-        }
-        let model = self.model(assets, model_path)?;
-        PlacedMesh::of_model(&model, pos, &frame.basis)
+        self.placed_entry(assets, model_path, shape, pos, props)?
+            .placed()
     }
 }
 
@@ -334,8 +356,24 @@ pub fn scenery(
         .collect();
     collision.prefetch(assets, &meshes);
 
+    // The Mesh / Simplified models placed (kept from the last session, or
+    // worked out now on every core), then the proxies in thing order.
+    collision.keep_placed = true;
+    let placed: Vec<Option<Arc<crate::placed_cache::Entry>>> = wants
+        .iter()
+        .map(|w| {
+            (w.size.is_none() && w.shape != Shape::Aabb)
+                .then(|| {
+                    collision.placed_entry(assets, &w.model_path, w.shape, w.pos, &t.props[w.row])
+                })
+                .flatten()
+        })
+        .collect();
+    collision.keep_placed = false;
+    crate::placed_cache::fill(placed.iter().flatten(), crate::placed_cache::Form::Shape);
+
     let mut out = Scenery::default();
-    for w in wants {
+    for (w, placed) in wants.into_iter().zip(placed) {
         let props = &t.props[w.row];
         let i = out.things.len();
         let h = scenery_handle(i);
@@ -358,22 +396,10 @@ pub fn scenery(
             continue;
         }
         let rotation = rotation_of(props);
-        if w.shape != Shape::Aabb {
-            let placed = collision.placed(assets, &w.model_path, w.shape, w.pos, props);
-            let tris: Vec<Tri> = placed
-                .map(|p| {
-                    p.corners
-                        .iter()
-                        .zip(&p.normals)
-                        .map(|(c, n)| (*c, *n))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Some(proxy) = MeshProxy::new(h, tris, cell_size) {
-                out.meshes.push(proxy);
-                out.things.push(t.handle(w.row));
-                continue;
-            }
+        if let Some(shape) = placed.and_then(|e| e.shape()) {
+            out.meshes.push(MeshProxy::of_shape(h, shape, cell_size));
+            out.things.push(t.handle(w.row));
+            continue;
         }
         let found = bounds.get(assets, &w.model_path);
         let (centre, size) = model_world_box(found.as_ref(), w.pos, rotation, w.scale);

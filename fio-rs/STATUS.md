@@ -9,6 +9,15 @@ including parity evidence against the Python reference.
 or written before the rename) still load as Advanced. Older entries below
 keep the old name.
 
+**Placed meshes kept between Play sessions (owner, 2026-12-21):** a
+Mesh / Simplified Prop's placed triangles (a body's `MeshColumns`, a
+scenery proxy's `MeshShape`) are worked out once per model, position and
+basis (`fio_sim::placed_cache`), on every core when missing, and found
+again by the next F5; `MeshProxy` shares its triangles (`Arc<MeshShape>`).
+Office_1970s' props stage at a later F5: 40 -> 15-20 ms. Play start's
+stages are named for the profiler; the "4 threads slower than 1" warm F5
+was this container's noise (THREADING.md).
+
 **One model cache for the editor and Play (owner, 2026-12-21):**
 `fio_sim::model_cache` keeps every model's bounds, triangles and simplified
 collision for the whole process, per version of its files (`Assets::stamp`),

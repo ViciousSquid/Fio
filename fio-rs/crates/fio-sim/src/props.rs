@@ -50,7 +50,7 @@ use crate::assets::Assets;
 use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
 use crate::writes::WriteLog;
-use fio_physics::mesh_columns::MeshColumns;
+use std::sync::Arc;
 
 /// `_float(value, default)`.
 fn float_or(v: Option<&Value>, default: f64) -> f64 {
@@ -90,6 +90,21 @@ pub fn body_of(
     bounds: &mut ModelBounds,
     collision: &mut ModelCollision,
 ) -> Option<BodyDesc> {
+    let (mut desc, placed) = body_parts(kind, pos, props, assets, bounds, collision)?;
+    desc.mesh = placed.and_then(|e| e.columns());
+    Some(desc)
+}
+
+/// [`body_of`] with its mesh not worked out yet: the body with no mesh, and
+/// the placed model (`placed_cache` entry) whose columns are its mesh.
+fn body_parts(
+    kind: &str,
+    pos: [f64; 3],
+    props: &Map,
+    assets: &mut Assets,
+    bounds: &mut ModelBounds,
+    collision: &mut ModelCollision,
+) -> Option<(BodyDesc, Option<Arc<crate::placed_cache::Entry>>)> {
     let model_path = props.get("model_path").filter(|v| v.truthy())?;
     let model_path = fio_logic::pystr::py_str(model_path);
     // Only a prop_physics is ever a body.
@@ -134,15 +149,12 @@ pub fn body_of(
         // the body's model while it stands (`register_body`'s `_mesh`). Not
         // read while the bounds are only being collected (no file is).
         if found.is_some() {
-            mesh = collision
-                .placed(assets, &model_path, shape, pos, props)
-                .and_then(|placed| MeshColumns::prepare(placed.corners.iter()))
-                .map(std::sync::Arc::new);
+            mesh = collision.placed_entry(assets, &model_path, shape, pos, props);
         }
         body_local_box(found.as_ref(), scale)
     };
     let mass = rules::MIN_MASS.max(float_or(props.get("mass"), rules::STANDARD_MASS));
-    Some(BodyDesc {
+    let desc = BodyDesc {
         origin: pos,
         rotation: props.get("rotation").and_then(vec3_of),
         local_centre,
@@ -171,8 +183,9 @@ pub fn body_of(
         inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
         // `_pack` reads it afresh for a new row.
         tier: tier_of(props),
-        mesh,
-    })
+        mesh: None,
+    };
+    Some((desc, mesh))
 }
 
 /// `things[row]` of a row that stands for a brush made `prop_physics`: no
@@ -275,9 +288,13 @@ impl PropPhysics {
             );
         }
         bounds.read_asked(assets);
+        // The bodies' placed meshes: kept from the last session, or worked
+        // out now on every core (`placed_cache`).
+        p.collision.keep_placed = true;
+        let mut bodies = Vec::new();
         for r in 0..world.things.len() {
             let t = &world.things;
-            if let Some(desc) = body_of(
+            if let Some(parts) = body_parts(
                 &t.kind[r],
                 t.pos[r].to_array(),
                 &t.props[r],
@@ -285,11 +302,20 @@ impl PropPhysics {
                 &mut bounds,
                 &mut p.collision,
             ) {
-                p.soma.register(&desc);
-                p.things.push(t.handle(r));
-                p.brushes.push(None);
-                p.written.push((None, None));
+                bodies.push((r, parts));
             }
+        }
+        p.collision.keep_placed = false;
+        crate::placed_cache::fill(
+            bodies.iter().filter_map(|(_, (_, e))| e.as_ref()),
+            crate::placed_cache::Form::Columns,
+        );
+        for (r, (mut desc, placed)) in bodies {
+            desc.mesh = placed.and_then(|e| e.columns());
+            p.soma.register(&desc);
+            p.things.push(world.things.handle(r));
+            p.brushes.push(None);
+            p.written.push((None, None));
         }
         let store = &world.brushes;
         for r in 0..store.len() {

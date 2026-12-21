@@ -21,6 +21,7 @@ use fio_json::Value;
 use fio_math::Vec3;
 use fio_world::spatial::cell_range;
 use fio_world::{Handle, World};
+use std::sync::Arc;
 
 use crate::num::{floor_i, rd};
 use fio_world::spatial::CELL_SIZE;
@@ -32,26 +33,23 @@ pub const MESH_CULL_VECTOR_FROM: usize = 32;
 /// One triangle: its corners and its face normal (`_mesh_triangles` entry).
 pub type Tri = ([[f64; 3]; 3], [f64; 3]);
 
-/// A world-space collision mesh (`_collision_mode: 'mesh'` proxy).
-#[derive(Clone, Debug)]
-pub struct MeshProxy {
-    /// The brush the mesh stands in for (a curve), or the scenery proxy
-    /// (`grid::scenery_handle`: a Mesh / Simplified model). The player's
-    /// `ground_object` when it stands on the mesh.
-    pub source: Handle,
+/// A mesh's triangles with what is worked out from them once: the bounds
+/// over every vertex and each triangle's own box. Shared (`Arc`) between
+/// the proxies that file the same placed model, and kept between Play
+/// sessions by the placed-mesh cache (`fio_sim::placed_cache`).
+#[derive(Debug, PartialEq)]
+pub struct MeshShape {
     pub triangles: Vec<Tri>,
     /// `_mesh_bounds`: `(lo, hi)` over every vertex.
     pub bounds: ([f64; 3], [f64; 3]),
     /// `_triangle_bounds`: each triangle's own box.
     tri_lo: Vec<[f64; 3]>,
     tri_hi: Vec<[f64; 3]>,
-    /// The grid cells it is filed under: `(cx0, cz0, cx1, cz1)`.
-    cells: (i64, i64, i64, i64),
 }
 
-impl MeshProxy {
-    /// A proxy for `triangles`, filed at `cell_size`; `None` for none.
-    pub fn new(source: Handle, triangles: Vec<Tri>, cell_size: f64) -> Option<MeshProxy> {
+impl MeshShape {
+    /// The shape of `triangles`; `None` for none.
+    pub fn new(triangles: Vec<Tri>) -> Option<MeshShape> {
         if triangles.is_empty() {
             return None;
         }
@@ -75,18 +73,60 @@ impl MeshProxy {
             tri_lo.push(tl);
             tri_hi.push(th);
         }
-        // world_bounds of a mesh proxy: _mesh_box's centre -/+ half.
-        let (cx, hx) = ((lo[0] + hi[0]) * 0.5, (hi[0] - lo[0]) * 0.5);
-        let (cz, hz) = ((lo[2] + hi[2]) * 0.5, (hi[2] - lo[2]) * 0.5);
-        let cells = cell_range(cx - hx, cz - hz, cx + hx, cz + hz, cell_size);
-        Some(MeshProxy {
-            source,
+        Some(MeshShape {
             triangles,
             bounds: (lo, hi),
             tri_lo,
             tri_hi,
-            cells,
         })
+    }
+}
+
+/// A world-space collision mesh (`_collision_mode: 'mesh'` proxy): a
+/// [`MeshShape`] (its triangles and bounds read through it, `proxy.bounds`)
+/// filed for one source.
+#[derive(Clone, Debug)]
+pub struct MeshProxy {
+    /// The brush the mesh stands in for (a curve), or the scenery proxy
+    /// (`grid::scenery_handle`: a Mesh / Simplified model). The player's
+    /// `ground_object` when it stands on the mesh.
+    pub source: Handle,
+    pub shape: Arc<MeshShape>,
+    /// The grid cells it is filed under: `(cx0, cz0, cx1, cz1)`.
+    cells: (i64, i64, i64, i64),
+}
+
+impl std::ops::Deref for MeshProxy {
+    type Target = MeshShape;
+    #[inline]
+    fn deref(&self) -> &MeshShape {
+        &self.shape
+    }
+}
+
+impl MeshProxy {
+    /// A proxy for `triangles`, filed at `cell_size`; `None` for none.
+    pub fn new(source: Handle, triangles: Vec<Tri>, cell_size: f64) -> Option<MeshProxy> {
+        Some(Self::of_shape(
+            source,
+            Arc::new(MeshShape::new(triangles)?),
+            cell_size,
+        ))
+    }
+
+    /// A proxy for a shape worked out before (shared, or kept from an
+    /// earlier session), filed at `cell_size`.
+    pub fn of_shape(source: Handle, shape: Arc<MeshShape>, cell_size: f64) -> MeshProxy {
+        let (lo, hi) = shape.bounds;
+        // world_bounds of a mesh proxy: _mesh_box's centre -/+ half.
+        let (cx, hx) = ((lo[0] + hi[0]) * 0.5, (hi[0] - lo[0]) * 0.5);
+        let (cz, hz) = ((lo[2] + hi[2]) * 0.5, (hi[2] - lo[2]) * 0.5);
+        let cells = cell_range(cx - hx, cz - hz, cx + hx, cz + hz, cell_size);
+        MeshProxy {
+            source,
+            shape,
+            cells,
+        }
     }
 
     /// `triangles_near(brush, triangles, lo, hi)`: calls `f` with each

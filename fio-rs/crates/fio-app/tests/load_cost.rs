@@ -140,13 +140,85 @@ fn play_big_map() {
         fio_sim::model_cache::prefetch(&mut fio_sim::assets::Assets::new(&project), &wants);
         println!("read ahead {:.1} ms", ms(t));
     }
-    for press in ["F5", "F5 again"] {
+    // `FIO_PROF`: each press's stages (the main thread's), and the time
+    // each worker spent in each stage it was handed.
+    let prof = std::env::var_os("FIO_PROF").is_some();
+    fio_prof::set_enabled(prof);
+    // `FIO_PRESSES`: how many times F5 is pressed (3); from the second,
+    // each stage's median is printed at the end.
+    let presses: usize = std::env::var("FIO_PRESSES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
+    let mut warm: Vec<(&'static str, Vec<f64>)> = Vec::new();
+    for i in 0..presses {
+        let press = format!("F5 #{}", i + 1);
+        fio_prof::take();
         let t = Instant::now();
         let s = fio_sim::PlaySession::start_prepared(&mut ed.world, &project, &mut ed.grid_prep);
-        println!("{press} {:.1} ms", ms(t));
+        let took = ms(t);
+        println!("{press} {took:.1} ms");
+        if i > 0 {
+            match warm.iter_mut().find(|(n, _)| *n == "total") {
+                Some(e) => e.1.push(took),
+                None => warm.push(("total", vec![took])),
+            }
+        }
+        if prof {
+            for th in fio_prof::take() {
+                let main = th.spans.iter().any(|sp| sp.name == "play start");
+                let mut by: Vec<(&str, u64)> = Vec::new();
+                for sp in &th.spans {
+                    let depth: u8 = std::env::var("FIO_PROF_DEPTH")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(1);
+                    let keep = if main {
+                        sp.depth == depth
+                    } else {
+                        sp.depth == 0
+                    };
+                    if !keep {
+                        continue;
+                    }
+                    let d = sp.end_ns - sp.start_ns;
+                    match by.iter_mut().find(|(n, _)| *n == sp.name) {
+                        Some(e) => e.1 += d,
+                        None => by.push((sp.name, d)),
+                    }
+                }
+                if by.is_empty() {
+                    continue;
+                }
+                let row: Vec<String> = by
+                    .iter()
+                    .map(|(n, d)| format!("{n} {:.1}", *d as f64 / 1e6))
+                    .collect();
+                println!("  {}: {}", th.thread, row.join(", "));
+                if main && i > 0 {
+                    for (n, d) in &by {
+                        let d = *d as f64 / 1e6;
+                        match warm.iter_mut().find(|(m, _)| m == n) {
+                            Some(e) => e.1.push(d),
+                            None => warm.push((n, vec![d])),
+                        }
+                    }
+                }
+            }
+        }
         if let Some(prep) = s.and_then(|s| s.stop(&mut ed.world)) {
             ed.grid_prep = prep;
         }
         ed.refresh_grid_prep();
+    }
+    if presses > 1 {
+        let row: Vec<String> = warm
+            .iter_mut()
+            .map(|(n, v)| {
+                v.sort_by(f64::total_cmp);
+                format!("{n} {:.1}", v[v.len() / 2])
+            })
+            .collect();
+        println!("medians from the second press: {}", row.join(", "));
     }
 }

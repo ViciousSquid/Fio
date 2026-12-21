@@ -260,7 +260,7 @@ pub struct PlaySession {
     root: std::path::PathBuf,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`),
     /// then the Mesh / Simplified scenery models'.
-    meshes: fio_physics::MeshWorld,
+    pub(crate) meshes: fio_physics::MeshWorld,
     /// The thing of each scenery proxy (`fio_physics::grid::scenery_index`
     /// of a grid row's or mesh proxy's handle).
     pub scenery: Vec<Handle>,
@@ -380,6 +380,8 @@ impl PlaySession {
             return None;
         }
         let start = pick_start(world)?;
+        fio_prof::scope!("play start");
+        let stage = fio_prof::Scope::new("groups attach");
         let solver = GeoCache::new();
         // `_init_movers` -> `groups.attach()`: grouped brushes that do not
         // move are entered as movers before anything reads the brushes
@@ -387,6 +389,8 @@ impl PlaySession {
         let mut write_log = WriteLog::default();
         let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
         write_log.flush(world);
+        drop(stage);
+        let stage = fio_prof::Scope::new("grid");
         let mut grid = SpatialGrid::new();
         grid.adopt_prep(std::mem::take(prep));
         // `prepare_physics_brushes`: the brushes made prop_physics are
@@ -409,10 +413,14 @@ impl PlaySession {
         let kill_height = kill_height(&grid, start.pos[1]);
         let mut player = spawn(&start);
         player.kill_height = kill_height;
+        drop(stage);
+        let stage = fio_prof::Scope::new("entity index");
         let mut index = EntityIndex::default();
         index.rebuild(world);
         index.init_logic_states(world, false);
         index.reset_connections();
+        drop(stage);
+        let stage = fio_prof::Scope::new("gameplay start");
         let mut gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
         gameplay.state.groups = groups;
         // `logic_session`: after the movers, parented lights and light
@@ -476,6 +484,8 @@ impl PlaySession {
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
         // `random` each, in thing order).
         s.explosions.start(world, &mut s.monsters.combat.rng);
+        drop(stage);
+        let stage = fio_prof::Scope::new("curves, gravity, portals");
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
         // The solid curves' proxies are rows of Python's grid (`curves`):
         // physics meets them triangle by triangle.
@@ -496,6 +506,8 @@ impl PlaySession {
         // `logic_session`: the physics world is built (bodies settled onto
         // their floors), then the spawn outputs fire (a start cutscene),
         // then `prepare_first_tick`.
+        drop(stage);
+        let stage = fio_prof::Scope::new("scenery");
         let mut assets = crate::assets::Assets::new(root);
         // Every model the scenery and the bodies will read, read now on
         // every core into the process's model cache -- none at all when the
@@ -543,6 +555,8 @@ impl PlaySession {
                 f64::min,
             );
         s.player.kill_height = s.kill_height;
+        drop(stage);
+        let stage = fio_prof::Scope::new("props");
         s.props = crate::props::PropPhysics::start_with(
             world,
             &s.grid,
@@ -552,6 +566,11 @@ impl PlaySession {
             bounds,
             models,
         );
+        // What this start did not place (a Prop moved since, a model
+        // changed) is dropped from the kept placed meshes.
+        crate::placed_cache::sweep();
+        drop(stage);
+        let stage = fio_prof::Scope::new("spawn");
         {
             let start = world.things.handle(s.start.row);
             let parts = crate::io_host::Parts {
@@ -572,6 +591,8 @@ impl PlaySession {
         }
         // `dispatch_play_start`: streaming parks the world and brings in
         // the cells round the player, before `prepare_first_tick`.
+        drop(stage);
+        let stage = fio_prof::Scope::new("streaming");
         let at = s.player.pos;
         let at = [at.x as f64, at.y as f64, at.z as f64];
         s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, at);
@@ -586,6 +607,8 @@ impl PlaySession {
                 s.share_terrain();
             }
         }
+        drop(stage);
+        let _stage = fio_prof::Scope::new("props prepare");
         s.props
             .prepare(world, &s.grid, Some(&s.gameplay.state.gravity));
         s.props.prepare_recover(

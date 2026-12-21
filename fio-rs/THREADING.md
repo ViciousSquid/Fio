@@ -253,9 +253,74 @@ each prop's triangles where it stands (`PlacedMesh::place` and
 `MeshColumns::prepare`, about a quarter, for props and scenery), BigWorld
 streaming's start (about a quarter, much of it growing vectors one push
 at a time), the entity index (8%) and waking floating bodies (5%). None of
-it reads a file. Odd: a warm F5 measured slower on 4 work-pool threads
-than on 1 here, as the grid filing did; not yet explained.
+it reads a file. (A warm F5 measured slower on 4 work-pool threads than on
+1 here; looked into below: it was noise.)
 
 Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
 same model files again for the GPU, and every `Assets` indexes the
 `.fiopak` archives again (1-3 ms each).
+
+## Done: placed meshes kept between Play sessions (2026-12-21)
+
+Each Mesh / Simplified model a Prop stands as (a body's height columns,
+`MeshColumns`, or a scenery proxy's triangles and boxes, `MeshShape`) is
+now worked out once and found again by the next F5
+(`fio_sim::placed_cache`). Python makes them again at each Play start
+(`_placed_mesh`).
+
+- Key: the source mesh (the model's triangles or its simplified
+  collision, as the model cache holds them, by address; the entry holds
+  the mesh, so the address is not reused while the entry lives), the
+  Prop's position and its basis, bit for bit. A changed model file gives
+  a new source mesh, and a moved or turned Prop a new key.
+- What a start does not find is worked out on every core
+  (`placed_cache::fill`), then used in thing order as before.
+- Only Play's start keeps what it places; spawns and debris placed while
+  Play runs use what is kept but add nothing. After each start,
+  `placed_cache::sweep` drops what that start did not use, so the cache
+  holds one session's worth. `model_cache::clear` clears it too.
+- `MeshProxy` now shares its triangles and boxes (`Arc<MeshShape>`) and
+  keeps only its source and grid cells; its fields read as before.
+
+Tests: every Mesh / Simplified model of Lift_1970s_Test and
+Email_Terminals_Test (each as both shapes) gives, on 1 and 4 threads, kept
+or not, what placing the model afresh gives (both fail when the key
+ignores the position on purpose); moved and turned Props are other
+entries; a sweep keeps exactly what was asked since the last; Lift's Play
+is the same, mesh proxies and a second of ticks, with nothing kept and with
+everything kept.
+
+Measured, release, Office_1970s after the read-ahead (medians of 14
+presses; the props stage is Soma's bodies, placing included):
+
+| | first F5 | later F5 |
+|---|---|---|
+| props stage, 1 thread | 40 ms | 15-20 ms |
+| props stage, 4 threads | 30 ms (placing spread over the 4) | 16-17 ms |
+
+### The "slower on 4 threads" F5: noise
+
+`load_cost play_big_map` now names Play start's stages (`fio_prof`
+scopes, `FIO_PROF=1`), presses F5 `FIO_PRESSES` times and prints each
+stage's median from the second press on. Office_1970s, warm, two runs
+each:
+
+| | total | entity index | scenery | props | streaming |
+|---|---|---|---|---|---|
+| 1 thread, run 1 | 162.9 ms | 22.3 | 31.0 | 17.3 | 64.4 |
+| 4 threads, run 1 | 158.8 ms | 21.7 | 30.9 | 15.8 | 61.2 |
+| 1 thread, run 2 | 186.0 ms | 26.4 | 35.5 | 20.0 | 72.3 |
+| 4 threads, run 2 | 165.9 ms | 23.4 | 32.3 | 16.9 | 64.3 |
+
+The same setting moves by up to 15% between runs, in every stage at once,
+serial stages included: this container's speed varies. One press against
+one press could show either side ahead. A warm F5 now hands the workers
+about 0.3 ms of work, so the thread count cannot change it much either
+way. What it spends is serial: BigWorld streaming's start (about 60 ms),
+the scenery stage (about 31 ms: about 12 ms of it is instructions, by
+callgrind, `read_asked` bounds 22%, `model_world_box` 18%, malloc 17%; the
+rest is likely the model files' stamps, a `stat` each, and `Assets::new`
+indexing the archives), the entity index (about 22 ms), the props stage
+(about 16 ms) and preparing the bodies (about 7 ms). Those are the next
+targets.
+

@@ -30,6 +30,7 @@ pub mod io_world_inputs;
 pub mod model_bounds;
 pub mod model_cache;
 pub mod model_collision;
+pub mod placed_cache;
 pub mod model_rotate;
 pub mod monster_physics;
 pub mod monsters;

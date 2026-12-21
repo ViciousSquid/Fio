@@ -198,6 +198,7 @@ pub fn counts() -> (usize, usize, usize) {
 /// Forget everything read (Settings > Clear Cache, `clear_caches`).
 pub fn clear() {
     *tables() = Tables::default();
+    crate::placed_cache::clear();
 }
 
 // -- bounds -----------------------------------------------------------------
