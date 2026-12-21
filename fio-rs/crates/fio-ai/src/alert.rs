@@ -8,7 +8,7 @@
 //! ([`icon_of`]), republished only when it changes.
 //!
 //! Not ported: BigWorld tiers (`tier_of(m) >= TIER_DISTANT`: every monster
-//! is resident), gravity volumes (`_reachable` is always true), the
+//! is resident), the
 //! perception log and the F7 debug lines.
 
 use fio_json::{Map, Value};
@@ -17,8 +17,7 @@ use fio_math::Vec3;
 use fio_world::{Handle, World};
 
 use crate::ai::{
-    flatten_to_ground, glen, ground_vector, pos32, pos64, props, record_home, set_pos_v,
-    set_render_flag, v3, Cx, MonsterAi,
+    glen, pos32, pos64, props, record_home, set_pos_v, set_render_flag, v3, Cx, MonsterAi,
 };
 use crate::constants::*;
 use crate::doors;
@@ -712,17 +711,17 @@ impl MonsterAi {
                 .target;
             let target = v3(t[0], t[1], t[2]);
             let here = pos32(cx.world, monster);
-            let mut dist = distance(target, here, flying);
+            let mut dist = self.distance(target, here, flying);
             if dist as f64 <= INVESTIGATE_ARRIVE_DISTANCE {
                 self.start_look(cx, monster);
             } else {
-                let moved = if can_walk {
+                let moved = if can_walk && self.reachable(cx, monster, here, target) {
                     self.walk(cx, monster, target, here, flying, delta)
                 } else {
                     Some(false)
                 };
                 if moved == Some(true) {
-                    dist = distance(target, pos32(cx.world, monster), flying);
+                    dist = self.distance(target, pos32(cx.world, monster), flying);
                 }
                 let inv = self
                     .states
@@ -852,7 +851,8 @@ impl MonsterAi {
             inv.best = None;
             inv.stuck = 0.0;
         }
-        let mut dist = distance(goal, here, flying);
+        let mut dist = self.distance(goal, here, flying);
+        let st = self.states.get_mut(&monster).expect("state");
         if !via_door && dist as f64 <= HOME_ARRIVE_DISTANCE {
             let angle = st.home_angle;
             st.investigation = None;
@@ -860,13 +860,13 @@ impl MonsterAi {
             show(cx.world, monster, st);
             return true;
         }
-        let moved = if can_walk {
+        let moved = if can_walk && self.reachable(cx, monster, here, goal) {
             self.walk(cx, monster, goal, here, flying, delta)
         } else {
             Some(false)
         };
         if moved == Some(true) {
-            dist = distance(goal, pos32(cx.world, monster), flying);
+            dist = self.distance(goal, pos32(cx.world, monster), flying);
         }
         let st = self.states.get_mut(&monster).expect("state");
         let inv = st.investigation.as_mut().expect("investigation");
@@ -927,8 +927,8 @@ impl MonsterAi {
         {
             inv.seen_at = Some(player);
         }
-        if can_walk {
-            let here = pos32(cx.world, monster);
+        let here = pos32(cx.world, monster);
+        if can_walk && self.reachable(cx, monster, here, cx.player.pos) {
             self.walk(cx, monster, cx.player.pos, here, flying, delta);
         }
         true
@@ -988,13 +988,15 @@ impl MonsterAi {
         }
         direction = direction / length;
         if !flying {
-            direction = match flatten_to_ground(direction) {
+            direction = match self.flatten(direction) {
                 Some(d) => d,
                 None => return Some(false),
             };
         }
         face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self.doors.wanted(cx, monster);
+        let door_work = self
+            .doors
+            .wanted(cx, monster, self.gravity.current.is_some());
         if door_work {
             let st = self.states.get_mut(&monster).expect("state");
             if self
@@ -1062,12 +1064,39 @@ impl Alerts {
     }
 }
 
-/// `_distance(target, here, mtype)`.
-fn distance(target: Vec3, here: Vec3, flying: bool) -> f32 {
-    if flying {
-        glen(target - here)
-    } else {
-        glen(ground_vector(target, here))
+impl MonsterAi {
+    /// `_distance(target, here, mtype)`.
+    fn distance(&self, target: Vec3, here: Vec3, flying: bool) -> f32 {
+        if flying {
+            glen(target - here)
+        } else {
+            glen(self.ground_vec(target, here))
+        }
+    }
+
+    /// `_reachable(monster, here, target, inv)`: always, but under a
+    /// gravity volume a walker does not walk at what stands under other
+    /// gravity (the player it hunts or searches for) or well above its
+    /// floor (`gravity_unreachable`, as the chase holds off).
+    fn reachable(&self, cx: &Cx, monster: Handle, here: Vec3, target: Vec3) -> bool {
+        let Some(g) = self.gravity.current else {
+            return true;
+        };
+        let player = self
+            .states
+            .get(&monster)
+            .and_then(|s| s.investigation.as_ref())
+            .is_some_and(|inv| {
+                matches!(inv.kind, Kind::Lost | Kind::Seen) && inv.phase != Phase::Return
+            });
+        !self.gravity_unreachable(
+            cx,
+            g,
+            here,
+            target,
+            None,
+            if player { None } else { Some(monster) },
+        )
     }
 }
 

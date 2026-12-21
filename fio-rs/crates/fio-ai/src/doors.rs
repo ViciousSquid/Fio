@@ -124,9 +124,11 @@ pub struct Doors {
 }
 
 impl Doors {
-    /// `wanted(monster)` (no gravity volume).
-    pub fn wanted(&self, cx: &Cx, monster: Handle) -> bool {
-        cx.grid.has_doors() && monster_opens_doors(props(cx.world, monster))
+    /// `wanted(monster)`: a map with doors, a monster that opens them, not
+    /// under a gravity volume's gravity (`in_gravity`: `gravity.current` is
+    /// a row).
+    pub fn wanted(&self, cx: &Cx, monster: Handle, in_gravity: bool) -> bool {
+        cx.grid.has_doors() && !in_gravity && monster_opens_doors(props(cx.world, monster))
     }
 
     /// `before_step(...)`: true when the monster waits at a door this tick.

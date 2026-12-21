@@ -50,8 +50,9 @@
 //!
 //! Columns that follow runtime state no Rust system owns yet resolve to
 //! their at-rest values: `render_alpha` (`Prop._respawn_fade_alpha`),
-//! `sprite_fixed_yaw` (`Prop._carry_sprite_yaw`, a monster's `_sprite_up`
-//! gravity code) and the Rotate animation's turn in `model_base_matrix`
+//! `sprite_fixed_yaw` where no session is given (`Prop._carry_sprite_yaw`;
+//! a monster's `_sprite_up` gravity code is a property, resolved with its
+//! row) and the Rotate animation's turn in `model_base_matrix`
 //! (`Prop._rotate_angle`, `engine/prop_runtime.py`) where no session is
 //! given. The physics bodies' blended poses written over `pos` /
 //! `model_base_matrix` between simulation steps
@@ -549,9 +550,20 @@ impl EntityTable {
         bytes[..4].copy_from_slice(&size[0].to_le_bytes());
         bytes[4..].copy_from_slice(&size[1].to_le_bytes());
         self.put(SPRITE_SIZE, row, bytes);
-        // `_render_alpha` / `_carry_sprite_yaw`: runtime Prop state, at rest.
+        // `_render_alpha` / `_carry_sprite_yaw`: runtime Prop state, at rest
+        // (a Prop's are put over these in `update`). A monster stood along
+        // another up in a gravity volume (`fio_ai::gravity`): a code no
+        // fixed yaw can be, which the sprite shader turns into that up.
         self.put(RENDER_ALPHA, row, 1.0f32.to_le_bytes());
-        self.put(SPRITE_FIXED_YAW, row, (-10000.0f32).to_le_bytes());
+        let fixed_yaw = match bits & ENT_MONSTER {
+            0 => None,
+            _ => fio_ai::gravity::sprite_up_code(props),
+        };
+        self.put(
+            SPRITE_FIXED_YAW,
+            row,
+            fixed_yaw.map_or(-10000.0f32, |c| c as f32).to_le_bytes(),
+        );
         let wounds = props
             .get("_wounds")
             .and_then(Value::as_i64)
@@ -1245,6 +1257,29 @@ mod tests {
         let added = w.add_thing_record(&rec);
         changes.begin_frame_changes(&w, None, &[added.slot]);
         assert_eq!(changes.count(), 4);
+    }
+
+    /// A monster stood along another up by a gravity volume
+    /// (`_sprite_up`, `fio_ai::gravity`): its fixed-yaw column carries the
+    /// up's code, and the at-rest value again once it stands upright.
+    #[test]
+    fn a_monster_stood_sideways_carries_its_up_code() {
+        let mut w = world(&[LIGHT, MONSTER, START].join(","));
+        let mut t = EntityTable::default();
+        t.begin_frame(&w, None);
+        assert_eq!(t.sprite_fixed_yaw(1), -10000.0);
+        let monster = w.things.handle(1);
+        w.set_thing_property(monster, "_sprite_up", Value::Int(3));
+        t.begin_frame_changes(&w, None, &[monster.slot]);
+        assert_eq!(t.sprite_fixed_yaw(1), -20004.0);
+        w.remove_thing_property(monster, "_sprite_up");
+        t.begin_frame_changes(&w, None, &[monster.slot]);
+        assert_eq!(t.sprite_fixed_yaw(1), -10000.0);
+        // Not a monster: no code.
+        let light = w.things.handle(0);
+        w.set_thing_property(light, "_sprite_up", Value::Int(3));
+        t.begin_frame_changes(&w, None, &[light.slot]);
+        assert_eq!(t.sprite_fixed_yaw(0), -10000.0);
     }
 
     /// The change log a renderer reads: the rows written since its version,

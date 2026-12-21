@@ -96,7 +96,30 @@ one is gone.
 (`engine/monster_physics.py`) runs after each Soma step when the map has
 monsters: impact damage, crushing, shoves, shared momentum, pushes and the
 player's blame. Exact on `fio-diff` test `monster_physics` (two scenario
-maps, 360 ticks). Gravity-volume monsters and plugin actors not ported.
+maps, 360 ticks). Gravity-volume monsters too (2026-12-21, with monster
+gravity below); plugin actors not ported.
+
+**Monster gravity (2026-12-21):** `fio-ai::gravity` ports
+`engine/monster_gravity.py` and its hooks in `monster_ai.py`,
+`monster_alerts.py`, `monster_patrol.py`, `monster_doors.py` and
+`monster_physics.py`: monsters in a gravity volume that pulls them fall,
+walk, see, aim and are shoved along the volume's up (zero-g drift, weak
+volumes, nested and smallest volumes, grace, the standing cache), and a
+turned monster's `_sprite_up` reaches the entity table's fixed-yaw column as
+Python's code (`fio-app`'s sprite pass already turns it). The `g_*` columns
+are one `table::GRow` per row, carried by `_reconcile`. Bit-exact on new
+`fio-diff` test `monster_gravity` (`diff/python/emit_monster_gravity_fixtures.py`:
+ceiling, east-wall, zero-g, weak and I/O-flipped volumes, 360 ticks each;
+monster pos / health / `_sprite_up` / `g_*`, bodies). `soma_step` now runs
+the monster AI after each tick as `FioTestSession.step` does, and
+gravity_test is exact there (its `KNOWN` list is empty); the portable
+digest of gravity_test was re-blessed for the Flyer now under the chamber's
+gravity. Edits outside `fio-ai`: `fio-sim` `monsters.rs` (host: `find_entity`,
+`gravity_volumes`, the player's up), `monster_physics.rs` (gravity
+branches), `entity_table.rs` (`_sprite_up` code). Deviations: portal mouths
+do not unblock a step under gravity; Stop reverts `_sprite_up` through the
+write log. Not ported: registered actors under gravity, savegame
+`gravity_vel` reload.
 
 **Owner rule (2026-12-15): Python is the implementation guide and the
 oracle.** Sensible optimisations over a 1:1 port are welcome, but any that
@@ -111,7 +134,8 @@ steps at Python's blended poses (`EntityTable::overlay_bodies`). Bit-exact on
 `soma_step` (drop, roll, topple, barrel on its side, a stack and a pile of
 drums), `soma_api`, `rigid_step`; trace parity unchanged. Owner rule: drums
 meet bodies as cylinders (and balls as spheres), never as mesh. Known gaps:
-one ulp of SVML `arccos`/`sin` in a held spin, monsters meeting bodies.
+one ulp of SVML `arccos`/`sin` in a held spin (monsters meeting bodies:
+since ported, see above).
 
 **Brushes made prop_physics are Soma bodies in Play (2026-12-15):**
 `fio-sim::brush_bodies` (`prepare_physics_brushes`, `brush_body.prepare`,
@@ -119,8 +143,8 @@ one ulp of SVML `arccos`/`sin` in a held spin, monsters meeting bodies.
 after the models in brush order, drawn at their bodies' published poses (the
 brush table's runtime source is now the movers plus `BrushPoses`). Exact on
 `soma_step`'s `physics_test`, `soma_brushes`, `soma_brush_chamber`
-(gravity_test still waits on `monster_physics`: its Flyer meets Drum_3 and the
-brush Crate_1). The 3D view now draws every dynamic brush (movers, doors,
+(and gravity_test, whose Flyer meets Drum_3 and the brush Crate_1, since
+monster gravity landed). The 3D view now draws every dynamic brush (movers, doors,
 brush bodies) at its runtime transform (`Scene::sync_brush_poses`, driven by
 the runtime generation). Editor: Convert To > Prop Physics / Prop on Props
 (`convert_prop`, mass scaled with volume) and on brushes, with undo; masses
@@ -239,10 +263,9 @@ generated for textures without any, models' and terrain's maps.
   rolls. Exact against Python on three fixtures
   (`diff/python/emit_gravity_fixtures.py`: gui_control_test's
   Gravity_Zone, an east-wall room, zero-g); the only allowance is `-0.0 ==
-  0.0`. Not ported: monster gravity (`monster_gravity.py`; seam:
-  `AFFECTS_MONSTERS` + `tracked_gravity` with the monster's own `Tracked`),
-  Soma bodies' gravity (lookups `gravity_boxes` / `lookup_box` exist),
-  savegame `reload`, Player 2, the NumPy batched path of `gravity_boxes`
+  0.0`. Monster gravity is `fio_ai::gravity` (see "Monster gravity" above);
+  Soma bodies' pull is `fio_physics::soma::gravity`, fed the session's
+  field by `PropPhysics::step`. Not ported: savegame `reload`, Player 2, the NumPy batched path of `gravity_boxes`
   (the per-point path gives the same answers), the portal frame carry, shots
   and noise from the rolled eye (combat still aims by angle/pitch), the GUI
   zoom tween from a rolled view (starts level).

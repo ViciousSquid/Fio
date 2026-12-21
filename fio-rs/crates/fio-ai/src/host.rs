@@ -29,6 +29,9 @@ pub struct PlayerView {
     pub notarget: bool,
     /// `player_dead`: the AI does not run at all.
     pub dead: bool,
+    /// `player.gravity_frame.up` (`None`: no frame, +y), as a gravity row's
+    /// eye line and reach read it (`engine.monster_gravity`).
+    pub up: Option<[f64; 3]>,
 }
 
 impl PlayerView {
@@ -38,6 +41,7 @@ impl PlayerView {
             camera_height: 64.0,
             notarget: false,
             dead: false,
+            up: None,
         }
     }
     pub fn pos64(&self) -> [f64; 3] {
@@ -202,15 +206,20 @@ pub trait MonsterHost {
             .map(|r| t.handle(r))
     }
     /// `world_runtime.find_entity_by_name(name)` for a monster's
-    /// `target_name`: the named entity's position when it has one.
-    fn find_entity_pos(&self, world: &World, name: &str) -> Option<[f64; 3]> {
+    /// `target_name`: the named thing (`None` for none, or a brush).
+    fn find_entity(&self, world: &World, name: &str) -> Option<Handle> {
         if name.is_empty() {
             return None;
         }
         let t = &world.things;
         (0..t.len())
             .find(|&r| &*t.names[r] == name)
-            .map(|r| t.pos[r].to_array())
+            .map(|r| t.handle(r))
+    }
+    /// The session's gravity volumes (`lt.gravity_runtime`), as
+    /// `engine.monster_gravity` reads them; `None`: no volume runtime.
+    fn gravity_volumes(&self) -> Option<&fio_physics::GravityVolumes> {
+        None
     }
     /// `combat_runtime.projectile_damage_owner`: the monster whose
     /// projectile is being applied now (`MonsterAI._hurt_source`).
