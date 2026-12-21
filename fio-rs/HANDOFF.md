@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1436 tests, all passing at handoff.
+Portable maths: about 1466 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
@@ -147,12 +147,17 @@ fails under platform-libm by design.
   * The new toast "Soma: Object X has no mass (defaulting to 20KG)" fires at
     map load (`LoadReport::massless` → `Editor::load_notices`) and in Play
     (`PropPhysics::take_notices`).
-  * Not yet: toast fade, the copy and close buttons.
+  * Fade, copy and close buttons: 2026-12-21 (below).
 
 * **F5's serial stages and Stop** (THREADING.md, last section): streaming's
   start, entity index and scenery on every core, `.fiopak` indexes shared by
   the process, Stop moving records back. Warm F5 175 -> 119 ms, Stop 91 -> 47
   ms on Office_1970s.
+
+* **Debug Console finished but for absent subsystems** (STATUS.md, last
+  section): toast fade / copy / close, entity links, the filter column, 12
+  more command names, `pick`'s words. `console_tools.rs` holds the new
+  commands; `console_text.rs` the words, colours and fades.
 
 ## Next candidates
 
@@ -164,8 +169,13 @@ fails under platform-libm by design.
    task #10).
 3. **PortalSight** for monsters (seeing through portals). Brush bodies
    through portals.
-4. **Console:** toast fade, copy and close, entity links, the filter panel,
-   and the 51 console commands still missing (PARITY.md lists them).
+4. **Console, what is left:** 19 of Python's 141 command names, each waiting
+   for a part of Fio that Rust does not have: savegames (8 names), the
+   overhead camera (2), wireframe display (2), split screen, player glasses,
+   the bot and monster debug windows, kiosk mode, wet decals' reflections,
+   and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
+   list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and
+   map-changing commands in Play.
 5. **Others:** split-flap clatter, player glasses, the terrain renderer,
    plugin bots under gravity.
 
