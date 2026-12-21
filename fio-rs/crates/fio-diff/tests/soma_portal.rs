@@ -16,7 +16,9 @@
 use fio_diff::{load_world, workspace_root};
 use fio_json::Value;
 use fio_sim::input::{Keys, TickInput};
-use fio_sim::plugin_events::{PluginEvent, CROSSED_CELL_EVENT, PHYSICS_EVENTS, PORTAL_BODY_TRANSIT};
+use fio_sim::plugin_events::{
+    PluginEvent, CROSSED_CELL_EVENT, PHYSICS_EVENTS, PORTAL_BODY_TRANSIT,
+};
 use fio_sim::PlaySession;
 use fio_world::{Handle, World};
 
@@ -26,11 +28,16 @@ fn arr<const N: usize>(v: &Value) -> [f64; N] {
 }
 
 fn same<const N: usize>(a: [f64; N], b: [f64; N]) -> bool {
-    a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
+    a.iter()
+        .zip(b.iter())
+        .all(|(x, y)| x.to_bits() == y.to_bits() || (*x == 0.0 && *y == 0.0))
 }
 
 fn gap<const N: usize>(a: [f64; N], b: [f64; N]) -> f64 {
-    a.iter().zip(b.iter()).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max)
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max)
 }
 
 fn thing(world: &World, h: Handle) -> i64 {
@@ -44,11 +51,23 @@ fn event_json(world: &World, e: &PluginEvent) -> String {
     let f = |v: f64| format!("{v:?}");
     let data = match e {
         PluginEvent::Rest { entity } => format!("\"entity\":{}", t(*entity)),
-        PluginEvent::Landed { entity, speed } => format!("\"entity\":{},\"speed\":{}", t(*entity), f(*speed)),
-        PluginEvent::Toppled { entity, axis, sign } => {
-            format!("\"axis\":{axis},\"entity\":{},\"sign\":{}", t(*entity), f(*sign))
+        PluginEvent::Landed { entity, speed } => {
+            format!("\"entity\":{},\"speed\":{}", t(*entity), f(*speed))
         }
-        PluginEvent::Contact { entity, other, axis, speed, normal } => format!(
+        PluginEvent::Toppled { entity, axis, sign } => {
+            format!(
+                "\"axis\":{axis},\"entity\":{},\"sign\":{}",
+                t(*entity),
+                f(*sign)
+            )
+        }
+        PluginEvent::Contact {
+            entity,
+            other,
+            axis,
+            speed,
+            normal,
+        } => format!(
             "\"axis\":{axis},\"entity\":{},\"normal\":[{},{},{}],\"other\":{},\"speed\":{}",
             t(*entity),
             f(normal[0]),
@@ -58,13 +77,42 @@ fn event_json(world: &World, e: &PluginEvent) -> String {
             f(*speed)
         ),
         PluginEvent::CrossedCell { entities } => {
-            format!("\"entities\":[{}]", entities.iter().map(|h| t(*h)).collect::<Vec<_>>().join(","))
+            format!(
+                "\"entities\":[{}]",
+                entities.iter().map(|h| t(*h)).collect::<Vec<_>>().join(",")
+            )
         }
-        PluginEvent::PortalBodyTransit { entity, portal_from, portal_to } => format!(
+        PluginEvent::PortalBodyTransit {
+            entity,
+            portal_from,
+            portal_to,
+        } => format!(
             "\"entity\":{},\"portal_from\":{},\"portal_to\":{}",
             t(*entity),
             t(*portal_from),
             t(*portal_to)
+        ),
+        PluginEvent::PortalTransit {
+            portal_from,
+            portal_to,
+        } => {
+            format!(
+                "\"portal_from\":{},\"portal_to\":{}",
+                t(*portal_from),
+                t(*portal_to)
+            )
+        }
+        PluginEvent::PortalExitPush {
+            monster,
+            push,
+            portal,
+        } => format!(
+            "\"monster\":{},\"portal\":{},\"push\":[{},{},{}]",
+            t(*monster),
+            t(*portal),
+            f(push[0]),
+            f(push[1]),
+            f(push[2])
         ),
     };
     format!("[\"{}\",{{{data}}}]", e.name())
@@ -84,7 +132,10 @@ fn fixture_event_json(v: &Value) -> String {
             Value::Array(a) => format!("[{}]", a.iter().map(val).collect::<Vec<_>>().join(",")),
             Value::Object(m) => format!(
                 "{{{}}}",
-                m.iter().map(|(k, v)| format!("\"{k}\":{}", val(v))).collect::<Vec<_>>().join(",")
+                m.iter()
+                    .map(|(k, v)| format!("\"{k}\":{}", val(v)))
+                    .collect::<Vec<_>>()
+                    .join(",")
             ),
         }
     }
@@ -98,7 +149,10 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     let level = doc.get("level").and_then(Value::as_str).unwrap();
     let mut world = load_world(&root.join("..").join(level)).unwrap();
     let mut session = PlaySession::start_in(&mut world, &root.join("..")).unwrap();
-    for name in PHYSICS_EVENTS.iter().chain([&CROSSED_CELL_EVENT, &PORTAL_BODY_TRANSIT]) {
+    for name in PHYSICS_EVENTS
+        .iter()
+        .chain([&CROSSED_CELL_EVENT, &PORTAL_BODY_TRANSIT])
+    {
         session.plugin_events.listen(name);
     }
     let ticks = doc.get("ticks").and_then(Value::as_array).unwrap();
@@ -106,7 +160,10 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
     let events = doc.get("events").and_then(Value::as_array).unwrap();
     let keys = doc.get("keys").and_then(Value::as_array);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let last = UNTIL.iter().find(|(name, ..)| *name == stem).map_or(usize::MAX, |u| u.1);
+    let last = UNTIL
+        .iter()
+        .find(|(name, ..)| *name == stem)
+        .map_or(usize::MAX, |u| u.1);
     for (t, tick) in ticks.iter().enumerate() {
         if t > last {
             break;
@@ -114,26 +171,59 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
         if t > 0 {
             for op in ops[t - 1].as_array().unwrap() {
                 let k = op.get("thing").and_then(Value::as_f64).unwrap() as usize;
-                let row = session.props.things.iter().position(|h| world.things.row(*h) == Some(k)).unwrap();
-                let point = op.get("point").filter(|p| p.as_array().is_some()).map(arr::<3>);
-                session.props.soma.impulse(row, arr::<3>(op.get("j").unwrap()), point);
+                let row = session
+                    .props
+                    .things
+                    .iter()
+                    .position(|h| world.things.row(*h) == Some(k))
+                    .unwrap();
+                let point = op
+                    .get("point")
+                    .filter(|p| p.as_array().is_some())
+                    .map(arr::<3>);
+                session
+                    .props
+                    .soma
+                    .impulse(row, arr::<3>(op.get("j").unwrap()), point);
             }
-            let held = keys.and_then(|k| k.get(t - 1)).and_then(Value::as_str).unwrap_or("");
+            let held = keys
+                .and_then(|k| k.get(t - 1))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let input = TickInput {
-                keys: if held.contains('W') { Keys::W } else { Keys::NONE },
+                keys: if held.contains('W') {
+                    Keys::W
+                } else {
+                    Keys::NONE
+                },
                 ..TickInput::default()
             };
             session.step(&mut world, &input);
-            let got: Vec<String> = session.plugin_events.drain().map(|e| event_json(&world, &e)).collect();
-            let want: Vec<String> = events[t - 1].as_array().unwrap().iter().map(fixture_event_json).collect();
+            let got: Vec<String> = session
+                .plugin_events
+                .drain()
+                .map(|e| event_json(&world, &e))
+                .collect();
+            let want: Vec<String> = events[t - 1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(fixture_event_json)
+                .collect();
             if got != want {
-                return Some(format!("{level}: tick {t}: events {got:?}, Python {want:?}"));
+                return Some(format!(
+                    "{level}: tick {t}: events {got:?}, Python {want:?}"
+                ));
             }
         }
         let bodies = tick.as_array().unwrap();
         let soma = &session.props.soma;
         if soma.len() != bodies.len() {
-            return Some(format!("{level}: tick {t}: {} bodies, Python {}", soma.len(), bodies.len()));
+            return Some(format!(
+                "{level}: tick {t}: {} bodies, Python {}",
+                soma.len(),
+                bodies.len()
+            ));
         }
         for (i, b) in bodies.iter().enumerate() {
             let want = b.get("thing").and_then(Value::as_f64).unwrap() as i64;
@@ -147,11 +237,27 @@ fn first_divergence(path: &std::path::Path) -> Option<String> {
             let w = arr::<3>(b.get("w").unwrap());
             let awake = b.get("awake").and_then(Value::as_bool).unwrap();
             let fields = [
-                ("x", same(soma.rows.position[i], x), gap(soma.rows.position[i], x)),
-                ("q", same(soma.rows.orientation[i], q), gap(soma.rows.orientation[i], q)),
-                ("v", same(soma.rows.velocity[i], v), gap(soma.rows.velocity[i], v)),
+                (
+                    "x",
+                    same(soma.rows.position[i], x),
+                    gap(soma.rows.position[i], x),
+                ),
+                (
+                    "q",
+                    same(soma.rows.orientation[i], q),
+                    gap(soma.rows.orientation[i], q),
+                ),
+                (
+                    "v",
+                    same(soma.rows.velocity[i], v),
+                    gap(soma.rows.velocity[i], v),
+                ),
                 ("w", same(soma.rows.spin[i], w), gap(soma.rows.spin[i], w)),
-                ("awake", soma.rows.awake[i] == awake, f64::from(u8::from(soma.rows.awake[i] != awake))),
+                (
+                    "awake",
+                    soma.rows.awake[i] == awake,
+                    f64::from(u8::from(soma.rows.awake[i] != awake)),
+                ),
             ];
             if let Some((name, _, g)) = fields.iter().find(|f| !f.1) {
                 return Some(format!(
@@ -179,7 +285,11 @@ fn bodies_through_portals_and_their_events_match_python() {
         eprintln!("{name}: compared to tick {tick} ({why})");
     }
     let dir = workspace_root().join("diff/fixtures/soma_portal");
-    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     files.sort();
     assert!(!files.is_empty());
     let mut report = Vec::new();
@@ -192,5 +302,11 @@ fn bodies_through_portals_and_their_events_match_python() {
             }
         }
     }
-    assert!(report.is_empty(), "{} of {} maps diverge:\n{}", report.len(), files.len(), report.join("\n"));
+    assert!(
+        report.is_empty(),
+        "{} of {} maps diverge:\n{}",
+        report.len(),
+        files.len(),
+        report.join("\n")
+    );
 }

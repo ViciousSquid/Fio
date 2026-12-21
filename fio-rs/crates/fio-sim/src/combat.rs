@@ -54,8 +54,9 @@
 //!   outside this port.
 //! * Model collision proxies (`build_model_collision_brushes`) are not in
 //!   the Rust collision world: a shot passes through a solid model Prop.
-//! * Projectiles through portals (`transit_projectile_through_portals`),
-//!   and the dense (100+) projectile path, which the scalar one stands for.
+//! * The dense (100+) projectile path, which the scalar one stands for
+//!   (projectiles go through portals on the scalar path,
+//!   `transit_projectile_through_portals`).
 
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
@@ -272,6 +273,8 @@ pub struct Cx<'a> {
     pub pickups: &'a mut crate::pickups::Pickups,
     /// The physics world, through the blast seam.
     pub physics: &'a mut crate::props::PropPhysics,
+    /// `logic.portal_runtime`: projectiles go through open pairs.
+    pub portals: &'a mut crate::portals::Portals,
 }
 
 impl Cx<'_> {
@@ -828,6 +831,12 @@ impl Arms {
             f64::INFINITY
         };
         let delta32 = delta as f32;
+        // `has_portals`: the pairs as they stand now (an output fired this
+        // tick may have opened or closed one).
+        let has_portals = !cx.portals.rows.is_empty();
+        if has_portals {
+            cx.portals.sync(cx.parts.world);
+        }
         self.survivors.clear();
         for i in 0..count {
             let (prev, fast, owner_id, damage);
@@ -843,6 +852,15 @@ impl Arms {
                 pos[2] += vel[2] * delta32;
                 owner_id = store.owner_id[i];
                 damage = store.damage[i] as f64;
+                if has_portals {
+                    if let Some((p, v)) =
+                        cx.portals
+                            .transit_projectile(prev, store.pos[i], store.vel[i])
+                    {
+                        store.pos[i] = p;
+                        store.vel[i] = v;
+                    }
+                }
             }
             if fast {
                 self.sweep_projectile(cx, i, prev, delta, player_at, player_can_be_hit);

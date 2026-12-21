@@ -176,9 +176,9 @@ at once (`Streaming::refile_things`). Console `phys_*` (`fio-sim::phys_console`)
 `pick`'s physics side (`fio-sim::pick`); a teleport trigger's and a
 cutscene track's moved things synced into Soma (`sync_entity_position`,
 `wake=True`); the savegame overlay's physics call
-(`PlaySession::restore_saved_placements`). Not yet: a held body carried
-through a portal with the player, a plugin host draining the stream, the
-app's `pick` command, `phys_mode`.
+(`PlaySession::restore_saved_placements`); a held body carried through a
+portal with the player (Portals under Known deviations). Not yet: a plugin
+host draining the stream, the app's `pick` command, `phys_mode`.
 
 **Advanced: material maps and parallax (2026-12-16):** brush textures with
 companion maps (`_n` normal + height, `_m` ORM, `.mat.json`) are shaded with
@@ -247,20 +247,34 @@ generated for textures without any, models' and terrain's maps.
   `AFFECTS_MONSTERS` + `tracked_gravity` with the monster's own `Tracked`),
   Soma bodies' gravity (lookups `gravity_boxes` / `lookup_box` exist),
   savegame `reload`, Player 2, the NumPy batched path of `gravity_boxes`
-  (the per-point path gives the same answers), the portal frame carry, shots
+  (the per-point path gives the same answers), shots
   and noise from the rolled eye (combat still aims by angle/pitch), the GUI
-  zoom tween from a rolled view (starts level).
+  zoom tween from a rolled view (starts level). The portal frame carry is done (Portals below).
 
-* Portals (`fio-sim/src/portals.rs`): `gravity_frame.carry_view_through` is
-  ported (`fio_physics::gravity_frame`, tested) but transit does not call it
-  yet, nor `take_player` / the frame carried through; the yaw/pitch mapping is used for every pair (exact whenever
-  both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
-  records a transit where it was not). Physics bodies go through (see
-  "Soma at the portals" above); held objects and projectiles do not
-  (`transit_projectile` exists but nothing calls it), `PortalSight` is not
-  built for the monster AI, and I/O outputs / monster noise / the monsters'
-  exit push / transit sound are only queued as `PortalEvent`s (nothing
-  drains them yet; the bodies' exit push is applied).
+* Portals (`fio-sim/src/portals.rs`, 2026-12-21): the event drain, view
+  carry, projectiles and the held body are ported and exact on six
+  differential cases (`diff/python/emit_portal_cases.py` ->
+  `diff/fixtures/portals/cases/*.json`, `fio-diff/tests/portal_cases.rs`:
+  rolled pair, floor exit, gravity exit, outputs + monster push + noise,
+  projectiles, held drum; every tick's position, velocity, view, frame,
+  view-up, actives, fired outputs, plugin events, noise, projectiles,
+  monsters, bodies and held body). Transit calls
+  `gravity_frame.carry_view_through` under `_map_player_view`'s condition,
+  `take_player` at the exit and the frame-aware half for the exit push;
+  `PortalEvent`s are drained by `PlaySession::dispatch_portal_events`
+  (outputs through the I/O manager, sounds, two monster noises, bodies' and
+  monsters' exit push -- the latter queued, 32 kept, and knocked back in the
+  monster AI's update -- and the held body carried through or dropped);
+  projectiles pass in `combat::update_projectiles` with Python's float32
+  segment test; the held body is reached through the portal
+  (`pickups::hands_through_portal`) and taken through it
+  (`take_held_through`). `gravity_exit` matches to the last ulp only with
+  `platform-libm` (glibc trig in `carry_view_through`); the other five
+  cases are exact with the portable maths. Deviations: projectiles take the
+  scalar transit path only (Python's NumPy batched path for more than a few
+  projectiles gives the same answers in float32); the portal noise does not
+  emit a plugin event (no host listens). Not ported: `PortalSight` for the
+  monster AI (monsters do not see, hear or path through portals).
 * `normalize_portal_groups` runs at Play start rather than at map load
   (idempotent; a map whose pair disagrees is therefore not normalised while
   only edited).
