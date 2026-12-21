@@ -12,10 +12,14 @@
 //!   hands out the holes the open pairs cut in their walls
 //!   (`fio_physics::portal_holes`) after letting the player out of a hole
 //!   that has gone (`LogicPlayer._portal_holes`);
-//! * after triggers and the plugin tick, [`Portals::update`] opens or closes
-//!   the `auto_open` groups, advances the fades, and takes the player
-//!   through an aperture its hull's middle crossed front to back, with the
-//!   safe-exit search and the view's yaw/pitch carried through.
+//! * after triggers and the plugin tick, [`Portals::begin_update`] opens or
+//!   closes the `auto_open` groups and advances the fades, then
+//!   [`Portals::transit_player`] takes the player through an aperture its
+//!   hull's middle crossed front to back: the safe-exit search, the view
+//!   carried through (`_map_player_view`: yaw/pitch, or
+//!   `gravity_frame.carry_view_through` for a frame, a rolled view or a pair
+//!   that turns it over), the gravity volume taken at the exit
+//!   (`take_player`), the exit push, the held body and the alert.
 //!
 //! # Layout
 //!
@@ -32,17 +36,22 @@
 //!   through, once per Soma step; the session pushes the bodies in the
 //!   player's way at an exit out of it (`PortalEvent::ExitPush`).
 //!
-//! # Not ported (other lanes / deferred) -- reported through [`PortalEvent`]
+//! # Events
 //!
-//! * a held body carried through with the player (`take_held_through`,
-//!   `_carry_held_through`, `held_box`, `fits_aperture`);
+//! What other systems own leaves as [`PortalEvent`]s, drained by
+//! `PlaySession::dispatch_portal_events` at Python's points in the tick:
+//! I/O outputs (`OnEnabled`, `OnDisabled`, `OnTeleport`, `OnPlayerEnter`),
+//! the plugin `portal_transit` event, the exit push of bodies and of
+//! monsters (`monster_exit_pushes`, drained by the monster AI's update), the
+//! held body carried through (`bodies.rs`: `_carry_held_through`,
+//! `take_held_through`, `held_box`, `fits_aperture`), the two monster
+//! noises and the transit sound. Projectiles pass through in
+//! `combat::update_projectiles` ([`Portals::transit_projectile`]).
+//!
+//! # Not ported
+//!
 //! * `PortalSight` for the monster AI ([`Portals::open_pairs`] gives it the
-//!   pairs);
-//! * I/O outputs, monster noise, the exit push of monsters and the transit
-//!   sound are queued as [`PortalEvent`]s for the systems that own them;
-//! * `gravity_frame.carry_view_through` (a pair that turns the view over, a
-//!   gravity frame, gravity volumes): the yaw/pitch mapping is used for
-//!   every pair. A pair whose up axes agree -- every wall portal -- is exact.
+//!   pairs; `fio-sim::debug_tables` holds its rows for the Debug Tables).
 
 use fio_math::det;
 use std::collections::HashMap;
@@ -50,8 +59,10 @@ use std::collections::HashMap;
 use fio_geometry::placement::{self, rotation_matrix};
 use fio_json::Value;
 use fio_math::DVec3;
+use fio_physics::gravity_frame::carry_view_through;
+use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_PLAYER};
 use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
-use fio_physics::{Extras, MeshWorld, Player, Scene};
+use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
 use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
 
@@ -434,6 +445,15 @@ pub enum PortalEvent {
     /// The player went through `from` and came out of `to` (the plugin
     /// event `portal_transit`).
     Transit { from: Handle, to: Handle },
+    /// `_carry_held_through(portal_a, portal_b, delta, before, after)`:
+    /// the player went through `from` from `before` to `after`; what they
+    /// carry goes with them ([`Portals::carry_held_through`]).
+    CarryHeld {
+        from: Handle,
+        to: Handle,
+        before: P3,
+        after: P3,
+    },
     /// `_alert_monsters`: a noise at `at`, `loudness` of a monster's range.
     Noise { at: P3, loudness: f64 },
     /// `_push_from_exit`: monsters in the hull's way at the exit are pushed
@@ -521,9 +541,6 @@ pub struct Portals {
     auto_open: Vec<AutoOpen>,
     /// Queued for the owning systems; drained by [`Portals::drain_events`].
     events: Vec<PortalEvent>,
-    /// A pair that turns the view over was crossed with the yaw/pitch
-    /// mapping (`carry_view_through` is not ported).
-    pub view_roll_skipped: bool,
     /// `_body_sides` (per open portal row, what it saw of the bodies near
     /// it on the last Soma step) and `_body_step`; buffers reused by
     /// [`Portals::update_bodies`].
@@ -535,7 +552,18 @@ pub struct Portals {
     body_cands: Vec<BodyCandidate>,
     body_crossed: Vec<(usize, f64)>,
     body_moved: Vec<Handle>,
+    /// `monster_exit_pushes`: `(monster, push, exit portal)` for each
+    /// monster that stood in the player's way at an exit, for the monster
+    /// AI ([`Portals::drain_monster_exit_pushes`]). Bounded: unread, the
+    /// oldest go.
+    pub monster_exit_pushes: std::collections::VecDeque<(Handle, P3, Handle)>,
+    /// Held bodies the hands took through a pair this tick
+    /// ([`Portals::take_held_through`]), for `portal_body_transit`.
+    pub held_transits: Vec<BodyTransit>,
 }
+
+/// `deque(maxlen=32)` of `monster_exit_pushes`.
+pub const MONSTER_EXIT_PUSHES_KEPT: usize = 32;
 
 impl Portals {
     /// Play start: `rebuild_links()`, `reset_session()` and
@@ -832,48 +860,55 @@ impl Portals {
         }
     }
 
-    /// How many events are queued (a mark for [`Portals::exit_pushes_since`]).
-    pub fn events_len(&self) -> usize {
-        self.events.len()
-    }
-
-    /// `(lo, hi, exit normal)` of each exit push queued after `mark`.
-    pub fn exit_pushes_since(&self, mark: usize) -> Vec<(P3, P3, P3)> {
-        self.events
-            .get(mark..)
-            .unwrap_or(&[])
-            .iter()
-            .filter_map(|e| match e {
-                PortalEvent::ExitPush { lo, hi, normal, .. } => Some((*lo, *hi, *normal)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// `_play_transit_sound(portal_a, portal_b)` for each transit queued
-    /// after `mark`: the pair's sound from both ends, where they are now.
-    /// Only a path in `assets/sounds` or `assets/music` that is not the
-    /// water enter/exit sound plays.
-    pub fn transit_sounds_since(&self, mark: usize, out: &mut Vec<crate::sounds::SoundRequest>) {
+    /// `_play_transit_sound(portal_a, portal_b)`: the pair's sound `name`
+    /// from both ends, where they are now. Only a path in `assets/sounds`
+    /// or `assets/music` that is not the water enter/exit sound plays.
+    pub fn transit_sound(
+        &self,
+        name: &str,
+        from: Handle,
+        to: Handle,
+        out: &mut Vec<crate::sounds::SoundRequest>,
+    ) {
         use crate::sounds::{is_water_transition_sound, Play, SoundRequest, TRANSIT_SOUND_RADIUS};
-        for e in self.events.get(mark..).unwrap_or(&[]) {
-            let PortalEvent::Sound { name, from, to } = e else {
-                continue;
-            };
-            let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
-                continue;
-            };
-            if is_water_transition_sound(name) {
-                continue;
-            }
-            for h in [*from, *to] {
-                if let Some(r) = self.rows.iter().find(|r| r.handle == h) {
-                    out.push(SoundRequest::Play(
-                        Play::new(path.clone(), 1.0).at(r.pos, Some(TRANSIT_SOUND_RADIUS)),
-                    ));
-                }
+        let Some(path) = fio_format::audio_paths::speaker_sound_path(name) else {
+            eprintln!("[Portal] transit sound '{name}' is not in assets/sounds or assets/music; not played");
+            return;
+        };
+        if is_water_transition_sound(name) {
+            eprintln!("[Portal] transit sound '{name}' is the water enter/exit sound, never a portal's; not played");
+            return;
+        }
+        for h in [from, to] {
+            if let Some(r) = self.rows.iter().find(|r| r.handle == h) {
+                out.push(SoundRequest::Play(
+                    Play::new(path.clone(), 1.0).at(r.pos, Some(TRANSIT_SOUND_RADIUS)),
+                ));
             }
         }
+    }
+
+    /// `_push_from_exit`'s monsters: queue `push` for `monster` (the oldest
+    /// goes past [`MONSTER_EXIT_PUSHES_KEPT`]).
+    pub fn queue_monster_exit_push(&mut self, monster: Handle, push: P3, portal: Handle) {
+        if self.monster_exit_pushes.len() == MONSTER_EXIT_PUSHES_KEPT {
+            self.monster_exit_pushes.pop_front();
+        }
+        self.monster_exit_pushes.push_back((monster, push, portal));
+    }
+
+    /// `drain_monster_exit_pushes()`: the pushes queued since the last
+    /// call, oldest first.
+    pub fn drain_monster_exit_pushes(
+        &mut self,
+    ) -> std::collections::vec_deque::Drain<'_, (Handle, P3, Handle)> {
+        self.monster_exit_pushes.drain(..)
+    }
+
+    /// Move the events queued since the last call, oldest first, onto
+    /// `out` (the session dispatches them each tick, so nothing piles up).
+    pub fn take_events(&mut self, out: &mut Vec<PortalEvent>) {
+        out.append(&mut self.events);
     }
 
     /// The events queued since the last call, oldest first.
@@ -930,13 +965,18 @@ impl Portals {
         &self.holes
     }
 
-    /// `_player_half(player)` (no gravity frame).
-    fn player_half(player: &Player) -> P3 {
-        [
+    /// `_player_half(player)`: the hull's world half size, stood up in its
+    /// gravity frame.
+    pub fn player_half(player: &Player) -> P3 {
+        let h = [
             player.half.x as f64,
             player.half.y as f64,
             player.half.z as f64,
-        ]
+        ];
+        match &player.gravity_frame {
+            None => h,
+            Some(f) => f.to_world(h[0], h[1], h[2]).map(f64::abs),
+        }
     }
 
     /// `release_player_from_closed_holes()`: the holes open this tick, after
@@ -1008,15 +1048,20 @@ impl Portals {
         &self.holes
     }
 
-    /// `update(delta)`: auto-open, fades, then the player's transit.
-    pub fn update(
-        &mut self,
-        world: &World,
-        player: &mut Player,
-        scene: &Scene<'_>,
-        meshes: Option<&MeshWorld>,
-        delta: f64,
-    ) -> bool {
+    /// Bring the rows in step with the world (a portal input, an output
+    /// wired to one): what Python reads live from the things.
+    pub fn sync(&mut self, world: &World) {
+        if !(self.rows.is_empty() && self.epoch == Some(world.epoch)) {
+            self.refresh(world);
+        }
+    }
+
+    /// `update(delta)`'s head: the `auto_open` groups opened or closed
+    /// (their outputs queued as [`PortalEvent::Output`]) and the fades.
+    /// False when there is no portal (the rest of the update is skipped).
+    /// The session writes the groups back ([`Portals::flush`]) and fires
+    /// the outputs before [`Portals::transit_player`].
+    pub fn begin_update(&mut self, world: &World, player_pos: P3, delta: f64) -> bool {
         if self.rows.is_empty() && self.epoch == Some(world.epoch) {
             return false;
         }
@@ -1025,11 +1070,7 @@ impl Portals {
             return false;
         }
         if !self.auto_open.is_empty() {
-            self.update_auto_open([
-                player.pos.x as f64,
-                player.pos.y as f64,
-                player.pos.z as f64,
-            ]);
+            self.update_auto_open(player_pos);
         }
         // Portal.tick_fade(delta)
         let step = delta / FADE_DURATION.max(0.001);
@@ -1043,20 +1084,39 @@ impl Portals {
                 r.fade_target.max(r.fade_alpha - step)
             };
         }
+        true
+    }
 
+    /// `update(delta)`'s player transit: through the first open aperture
+    /// the hull's middle crossed front to back since last tick. What goes
+    /// with it (`portal_transit`, the exit push, the held body, the noise,
+    /// the transit sound, then `OnTeleport` / `OnPlayerEnter`) is queued as
+    /// [`PortalEvent`]s in Python's order. True when the player went
+    /// through.
+    pub fn transit_player(
+        &mut self,
+        world: &World,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+        gravity: &mut GravityVolumes,
+        delta: f64,
+    ) -> bool {
+        self.refresh(world);
         let cur = [
             player.pos.x as f64,
             player.pos.y as f64,
             player.pos.z as f64,
         ];
         let prev = self.prev_player_pos.unwrap_or(cur);
+        let mut went = false;
         for i in 0..self.rows.len() {
             let Some(b) = self.pair_open(i) else { continue };
             // Front to back across the aperture: moving into it.
             let Some(hit) = self.crossing(i, prev, cur) else {
                 continue;
             };
-            self.execute_player_transit(i, b, hit, delta, player, scene, meshes);
+            self.execute_player_transit(i, b, hit, delta, player, scene, meshes, gravity);
             let from = self.rows[i].handle;
             self.events.push(PortalEvent::Output {
                 portal: from,
@@ -1066,6 +1126,7 @@ impl Portals {
                 portal: from,
                 output: "OnPlayerEnter",
             });
+            went = true;
             break;
         }
         self.prev_player_pos = Some([
@@ -1073,7 +1134,7 @@ impl Portals {
             player.pos.y as f64,
             player.pos.z as f64,
         ]);
-        true
+        went
     }
 
     /// The end of `update(delta)`, after the bodies (`_update_bodies`,
@@ -1234,6 +1295,7 @@ impl Portals {
         player: &mut Player,
         scene: &Scene<'_>,
         meshes: Option<&MeshWorld>,
+        gravity: &mut GravityVolumes,
     ) {
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
         let p = [
@@ -1241,6 +1303,7 @@ impl Portals {
             player.pos.y as f64,
             player.pos.z as f64,
         ];
+        let before = p;
         let t = map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, p);
         let va = self.point_velocity(a, hit, delta);
         let vb = self.point_velocity(b, [-hit[0], hit[1], 0.0], delta);
@@ -1260,6 +1323,8 @@ impl Portals {
             t[1] + bn[1] * PLAYER_EXIT_EPSILON,
             t[2] + bn[2] * PLAYER_EXIT_EPSILON,
         ];
+        // The hull in the frame the player is in: the one it keeps at the
+        // exit unless it is stood up in the exit's gravity.
         let half = Self::player_half(player);
 
         self.open_holes();
@@ -1279,24 +1344,23 @@ impl Portals {
         player.pos = fio_math::Vec3::new(mapped[0] as f32, mapped[1] as f32, mapped[2] as f32);
         player.velocity = fio_math::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
 
-        // _map_player_view
-        let (pa, pb) = (&self.rows[a], &self.rows[b]);
-        if map_direction(&pa.basis, &pb.basis, [0.0, 1.0, 0.0])[1] < 0.9999 {
-            self.view_roll_skipped = true;
-        }
-        let (angle, pitch) = (player.angle, player.pitch);
-        let f = [
-            det::sin(angle) * det::cos(pitch),
-            det::sin(pitch),
-            det::cos(angle) * det::cos(pitch),
-        ];
-        let m = map_direction(&pa.basis, &pb.basis, f);
-        player.angle = det::atan2(m[0], m[2]);
-        player.pitch = det::asin((-1.0f64).max(1.0f64.min(m[1])));
+        self.map_player_view(a, b, player, scene, gravity);
 
+        // The exit's gravity at once, with no grace from the entrance's.
+        if gravity.active {
+            let grid = scene.grid.expect("Play has a grid");
+            let volume = gravity
+                .volume_at(grid, mapped[0], mapped[1], mapped[2], AFFECTS_PLAYER)
+                .map(|v| v.brush);
+            gravity.take_player(volume);
+        }
+
+        let (pa, pb) = (&self.rows[a], &self.rows[b]);
         let (from, to) = (pa.handle, pb.handle);
         self.events.push(PortalEvent::Transit { from, to });
-        // _push_from_exit (monsters), _alert_monsters, _play_transit_sound
+        // _push_from_exit: the hull as it stands now (its frame may have
+        // turned at the exit).
+        let half = Self::player_half(player);
         let lo = [
             mapped[0] - half[0],
             mapped[1] - half[1],
@@ -1319,6 +1383,14 @@ impl Portals {
             push,
             normal: bn,
         });
+        // _carry_held_through
+        self.events.push(PortalEvent::CarryHeld {
+            from,
+            to,
+            before,
+            after: mapped,
+        });
+        // _alert_monsters
         self.events.push(PortalEvent::Noise {
             at: pa.pos,
             loudness: TRANSIT_LOUDNESS,
@@ -1327,6 +1399,7 @@ impl Portals {
             at: mapped,
             loudness: TRANSIT_LOUDNESS,
         });
+        // _play_transit_sound
         if let Some(name) = pa
             .transit_sound
             .clone()
@@ -1336,30 +1409,110 @@ impl Portals {
         }
     }
 
-    /// `transit_projectile_through_portals`: where a projectile that moved
-    /// `prev -> cur` with velocity `vel` comes out, if it crossed an open
-    /// aperture.
-    pub fn transit_projectile(&self, prev: P3, cur: P3, vel: P3) -> Option<(P3, P3)> {
+    /// `_map_player_view(portal_a, portal_b)`: the view through the pair.
+    /// Where the pair turns the view over, or the player is in a gravity
+    /// frame or has a rolled view, or gravity volumes are in play, the
+    /// whole view goes through (`gravity_frame.carry_view_through`), its up
+    /// too, and the player is stood up in the gravity at the exit; else
+    /// the facing goes through as yaw and pitch.
+    fn map_player_view(
+        &self,
+        a: usize,
+        b: usize,
+        player: &mut Player,
+        scene: &Scene<'_>,
+        gravity: &GravityVolumes,
+    ) {
+        let (ba, bb) = (&self.rows[a].basis, &self.rows[b].basis);
+        let active = gravity.active;
+        if active
+            || player.gravity_frame.is_some()
+            || player.view_up.is_some()
+            || map_direction(ba, bb, [0.0, 1.0, 0.0])[1] < 0.9999
+        {
+            let state = if active {
+                let grid = scene.grid.expect("Play has a grid");
+                let p = player.pos;
+                gravity.gravity_at(grid, p.x as f64, p.y as f64, p.z as f64, AFFECTS_PLAYER)
+            } else {
+                GravityState::WORLD
+            };
+            carry_view_through(player, |d| map_direction(ba, bb, d), &state, scene);
+            return;
+        }
+        let (angle, pitch) = (player.angle, player.pitch);
+        let f = [
+            det::sin(angle) * det::cos(pitch),
+            det::sin(pitch),
+            det::cos(angle) * det::cos(pitch),
+        ];
+        let m = map_direction(ba, bb, f);
+        player.angle = det::atan2(m[0], m[2]);
+        player.pitch = det::asin((-1.0f64).max(1.0f64.min(m[1])));
+    }
+
+    /// `transit_projectile_through_portals(projectiles, index, prev_pos)`
+    /// for one row of the projectile store: where a projectile that moved
+    /// `prev -> cur` (`cur` and `vel` its float32 row) comes out, and its
+    /// new velocity, if it crossed an open aperture front to back -- the
+    /// first such pair in portal order.
+    ///
+    /// The crossing test runs as NumPy 2 runs it on the row's float32
+    /// scalars (`cur` minus a Python float is a float32: NEP 50), the
+    /// mapping on Python floats; the row stores the result as float32.
+    pub fn transit_projectile(
+        &self,
+        prev: P3,
+        cur: [f32; 3],
+        vel: [f32; 3],
+    ) -> Option<([f32; 3], [f32; 3])> {
         for i in 0..self.rows.len() {
             let Some(b) = self.pair_open(i) else { continue };
             let (pa, pb) = (&self.rows[i], &self.rows[b]);
-            if segment_crosses_aperture(pa, prev, cur).is_none() {
+            if segment_crosses_aperture_f32(pa, prev, cur).is_none() {
                 continue;
             }
-            let np = map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, cur);
-            let direction = map_direction(&pa.basis, &pb.basis, vel);
+            let c = cur.map(f64::from);
+            let np = map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, c);
+            let direction = map_direction(&pa.basis, &pb.basis, vel.map(f64::from));
             let bn = pb.basis[2];
             return Some((
                 [
-                    np[0] + bn[0] * EXIT_CLEARANCE,
-                    np[1] + bn[1] * EXIT_CLEARANCE,
-                    np[2] + bn[2] * EXIT_CLEARANCE,
+                    (np[0] + bn[0] * EXIT_CLEARANCE) as f32,
+                    (np[1] + bn[1] * EXIT_CLEARANCE) as f32,
+                    (np[2] + bn[2] * EXIT_CLEARANCE) as f32,
                 ],
-                direction,
+                direction.map(|v| v as f32),
             ));
         }
         None
     }
+}
+
+/// `_segment_crosses_aperture(portal, prev, cur)` with `prev` Python floats
+/// and `cur` a float32 row (the scalar projectile path): `s_cur`, the
+/// denominator, `t` and the crossing point are float32 arithmetic.
+fn segment_crosses_aperture_f32(r: &PortalRow, prev: P3, cur: [f32; 3]) -> Option<P3> {
+    let [nx, ny, nz] = r.basis[2];
+    let [ox, oy, oz] = r.pos;
+    let s_prev = (prev[0] - ox) * nx + (prev[1] - oy) * ny + (prev[2] - oz) * nz;
+    let f = |v: f64| v as f32;
+    let s_cur = (cur[0] - f(ox)) * f(nx) + (cur[1] - f(oy)) * f(ny) + (cur[2] - f(oz)) * f(nz);
+    if !(s_prev >= 0.0 && s_cur < 0.0) {
+        return None;
+    }
+    let denom = f(s_prev) - s_cur;
+    let t = if denom > 1e-9 { f(s_prev) / denom } else { 0.0 };
+    // min(1.0, max(0.0, t))
+    let t = if t > 0.0 { t } else { 0.0 };
+    let t = if 1.0 > t { t } else { 1.0 };
+    let hit = [
+        f(prev[0]) + (cur[0] - f(prev[0])) * t,
+        f(prev[1]) + (cur[1] - f(prev[1])) * t,
+        f(prev[2]) + (cur[2] - f(prev[2])) * t,
+    ]
+    .map(f64::from);
+    contains_point(r.pos, &r.basis, r.width, r.height, hit, 0.0).then_some(hit)
 }
 
 /// `_segment_crosses_aperture(portal, prev, cur)`: the crossing point if
@@ -1643,12 +1796,18 @@ mod tests {
             .transit_projectile([0.0, 100.0, 5.0], [0.0, 100.0, -5.0], [0.0, 0.0, -100.0])
             .unwrap();
         // Out of B (facing +x), clear of its plane, flying along its normal.
+        let f = |v: [f32; 3]| v.map(f64::from);
         assert!(
-            close(out.0, [500.0 + 5.0 + EXIT_CLEARANCE, 100.0, 0.0], 1e-9),
+            close(f(out.0), [500.0 + 5.0 + EXIT_CLEARANCE, 100.0, 0.0], 1e-4),
             "{:?}",
             out.0
         );
-        assert!(close(out.1, [100.0, 0.0, 0.0], 1e-9), "{:?}", out.1);
+        assert!(close(f(out.1), [100.0, 0.0, 0.0], 1e-4), "{:?}", out.1);
+        assert!(
+            p.transit_projectile([0.0, 100.0, -5.0], [0.0, 100.0, 5.0], [0.0, 0.0, 100.0])
+                .is_none(),
+            "out of the back of the aperture"
+        );
     }
 
     #[test]

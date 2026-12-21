@@ -255,6 +255,7 @@ pub struct PlaySession {
     soma_events: Vec<fio_physics::soma::after::Event>,
     body_transits: Vec<crate::portals::BodyTransit>,
     body_rows: Vec<usize>,
+    portal_events: Vec<crate::portals::PortalEvent>,
     portal_rows: Vec<fio_physics::soma::query::PortalCandidate>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     root: std::path::PathBuf,
@@ -466,6 +467,7 @@ impl PlaySession {
             soma_events: Vec::new(),
             body_transits: Vec::new(),
             body_rows: Vec::new(),
+            portal_events: Vec::new(),
             portal_rows: Vec::new(),
             root: root.to_path_buf(),
             meshes: fio_physics::MeshWorld::default(),
@@ -784,33 +786,46 @@ impl PlaySession {
 
     /// `portal_runtime.update(delta)`.
     fn portals_phase(&mut self, world: &mut World) {
-        let exit_pushes = self.portals.events_len();
-        let scene = Scene {
-            world,
-            grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
-            runtime: &self.gameplay.state.movers,
-            terrain: None,
-            solver: &self.solver,
-            gravity: None,
-            zero_g: false,
-        };
         if std::mem::take(&mut self.gameplay.state.portal_relink) {
             self.portals.rebuild_links(world);
         }
+        let p = self.player.pos;
         if !self
             .portals
-            .update(world, &mut self.player, &scene, Some(&self.meshes), TICK_DT)
+            .begin_update(world, [p.x as f64, p.y as f64, p.z as f64], TICK_DT)
         {
             return;
         }
-        // `_push_from_exit`: the bodies in the player's way at the exit.
-        let mut rows = std::mem::take(&mut self.body_rows);
-        for (lo, hi, normal) in self.portals.exit_pushes_since(exit_pushes) {
-            crate::body_transit::push_bodies_from_exit(&mut self.props, lo, hi, normal, &mut rows);
+        // `_update_auto_open`: the groups written back (`set_group_active`)
+        // and their outputs fired, before the transit, as Python does.
+        self.portals.flush(world, &mut self.write_log);
+        self.dispatch_portal_events(world);
+        {
+            let scene = Scene {
+                world,
+                grid: Some(&self.grid),
+                movers: &self.movers,
+                doors: &self.doors,
+                runtime: &self.gameplay.state.movers,
+                terrain: None,
+                solver: &self.solver,
+                gravity: None,
+                zero_g: false,
+            };
+            self.portals.transit_player(
+                world,
+                &mut self.player,
+                &scene,
+                Some(&self.meshes),
+                &mut self.gameplay.state.gravity,
+                TICK_DT,
+            );
         }
-        self.body_rows = rows;
+        // What went with the player, then `OnTeleport` / `OnPlayerEnter`.
+        self.dispatch_portal_events(world);
+        // The transit's outputs may have closed a pair (`OnTeleport` wired
+        // to Disable, no delay): the bodies see it closed.
+        self.portals.sync(world);
         // `_update_bodies(delta, pairs)`, then the carried portals' frames.
         let mut transits = std::mem::take(&mut self.body_transits);
         {
@@ -831,9 +846,14 @@ impl PlaySession {
             self.portal_rows = bodies.rows;
         }
         self.portals.end_update();
-        self.portals
-            .transit_sounds_since(exit_pushes, &mut self.gameplay.state.sounds);
-        for t in &transits {
+        self.emit_body_transits(&transits);
+        self.body_transits = transits;
+        // The bodies' transit sounds.
+        self.dispatch_portal_events(world);
+    }
+
+    fn emit_body_transits(&mut self, transits: &[crate::portals::BodyTransit]) {
+        for t in transits {
             self.plugin_events
                 .emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
                     entity: t.entity,
@@ -841,7 +861,169 @@ impl PlaySession {
                     portal_to: t.to,
                 });
         }
-        self.body_transits = transits;
+    }
+
+    /// Hand what the portal runtime queued to the systems that own it, in
+    /// the order Python does it: outputs through the I/O system, the
+    /// plugin events, the exit push (bodies at once, monsters queued for
+    /// the AI), the held body carried through, the noise monsters hear, the
+    /// transit sound.
+    fn dispatch_portal_events(&mut self, world: &mut World) {
+        use crate::plugin_events::PluginEvent as P;
+        use crate::portals::PortalEvent as E;
+        let mut events = std::mem::take(&mut self.portal_events);
+        events.clear();
+        self.portals.take_events(&mut events);
+        for e in &events {
+            match e {
+                E::Output { portal, output } => self.fire_thing_output(world, *portal, output),
+                E::Transit { from, to } => self.plugin_events.emit(P::PortalTransit {
+                    portal_from: *from,
+                    portal_to: *to,
+                }),
+                E::ExitPush {
+                    portal,
+                    lo,
+                    hi,
+                    push,
+                    normal,
+                } => {
+                    let mut rows = std::mem::take(&mut self.body_rows);
+                    crate::body_transit::push_bodies_from_exit(
+                        &mut self.props,
+                        *lo,
+                        *hi,
+                        *normal,
+                        &mut rows,
+                    );
+                    self.body_rows = rows;
+                    self.push_monsters_from_exit(world, *portal, *lo, *hi, *push);
+                }
+                E::CarryHeld {
+                    from,
+                    to,
+                    before,
+                    after,
+                } => self.carry_held_through(world, *from, *to, *before, *after),
+                E::Noise { at, loudness } => self
+                    .monsters
+                    .combat
+                    .noise
+                    .emit(*at, "portal", *loudness, self.clock),
+                E::Sound { name, from, to } => {
+                    self.portals
+                        .transit_sound(name, *from, *to, &mut self.gameplay.state.sounds)
+                }
+            }
+        }
+        events.clear();
+        self.portal_events = events;
+    }
+
+    /// `_push_from_exit`'s monsters: each live, shown, enabled monster whose
+    /// box meets the hull's `lo..hi` at the exit is queued for the monster
+    /// AI to be pushed by `push` (`portal_exit_push`).
+    fn push_monsters_from_exit(
+        &mut self,
+        world: &World,
+        portal: Handle,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        push: [f64; 3],
+    ) {
+        use fio_ai::props::{py_float, truthy};
+        let t = &world.things;
+        for &m in self.monsters.handles() {
+            let Some(r) = t.row(m) else { continue };
+            let mp = &t.props[r];
+            if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                continue;
+            }
+            let size = |key: &str, default: f64| match mp.get(key) {
+                None => Some(default),
+                Some(v) => py_float(v),
+            };
+            let (hw, hh) = match (size("sprite_width", 64.0), size("sprite_height", 128.0)) {
+                (Some(w), Some(h)) => (w * 0.25, h * 0.5),
+                _ => (16.0, 64.0),
+            };
+            let p = t.pos[r];
+            let (mx, my, mz) = (p.x, p.y, p.z);
+            if mx + hw > lo[0]
+                && mx - hw < hi[0]
+                && my + hh > lo[1]
+                && my - hh < hi[1]
+                && mz + hw > lo[2]
+                && mz - hw < hi[2]
+            {
+                self.portals.queue_monster_exit_push(m, push, portal);
+                self.plugin_events
+                    .emit(crate::plugin_events::PluginEvent::PortalExitPush {
+                        monster: m,
+                        push,
+                        portal,
+                    });
+            }
+        }
+    }
+
+    /// `_carry_held_through(portal_a, portal_b, delta, before, after)`.
+    fn carry_held_through(
+        &mut self,
+        world: &mut World,
+        from: Handle,
+        to: Handle,
+        before: [f64; 3],
+        after: [f64; 3],
+    ) {
+        let Some(held) = self.pickups.held else {
+            return;
+        };
+        let mut transits = Vec::new();
+        let keep = {
+            let mut bodies = crate::body_transit::SessionBodies {
+                world,
+                log: &mut self.write_log,
+                props: &mut self.props,
+                grid: &self.grid,
+                movers: &self.movers,
+                doors: &self.doors,
+                runtime: &self.gameplay.state.movers,
+                solver: &self.solver,
+                meshes: &self.meshes,
+                rows: std::mem::take(&mut self.portal_rows),
+            };
+            let keep = self.portals.carry_held_through(
+                &mut bodies,
+                held,
+                from,
+                to,
+                TICK_DT,
+                before,
+                after,
+                &mut transits,
+            );
+            self.portal_rows = bodies.rows;
+            keep
+        };
+        self.emit_body_transits(&transits);
+        // The held body's transit sound, before the player's.
+        self.dispatch_portal_events(world);
+        if !keep {
+            let mut cx = crate::pickups::Cx {
+                parts: parts!(self, world),
+                gameplay: &mut self.gameplay,
+                combat: &mut self.monsters.combat,
+                arms: &mut self.arms,
+                grid: &self.grid,
+                kill_height: self.kill_height,
+                physics: &mut self.props,
+                portals: None,
+            };
+            self.pickups.drop_held(&mut cx);
+            return;
+        }
+        self.pickups.hold_through_portal(self.player.angle);
     }
 
     /// The player's input and movement (`update_primary`); `head` also runs
@@ -1082,8 +1264,23 @@ impl PlaySession {
                 grid: &self.grid,
                 kill_height: self.kill_height,
                 physics: &mut self.props,
+                portals: Some(crate::pickups::PortalReach {
+                    portals: &mut self.portals,
+                    movers: &self.movers,
+                    doors: &self.doors,
+                    meshes: &self.meshes,
+                }),
             };
             self.pickups.tick(&mut cx, TICK_DT, use_key);
+        }
+        // A held body the hands took through a portal
+        // (`take_held_through`): its event and transit sound.
+        if !self.portals.held_transits.is_empty() {
+            let transits = std::mem::take(&mut self.portals.held_transits);
+            self.emit_body_transits(&transits);
+            self.portals.held_transits = transits;
+            self.portals.held_transits.clear();
+            self.dispatch_portal_events(world);
         }
         self.arms
             .take_switch_sounds(&mut self.gameplay.state.sounds);
@@ -1234,6 +1431,7 @@ impl PlaySession {
                 grid: &self.grid,
                 kill_height: self.kill_height,
                 physics: &mut self.props,
+                portals: None,
             };
             if self.pickups.throw(&mut pcx) {
                 shot = false;
@@ -1249,6 +1447,7 @@ impl PlaySession {
             explosions: &mut self.explosions,
             pickups: &mut self.pickups,
             physics: &mut self.props,
+            portals: &mut self.portals,
         };
         if shot {
             self.arms.handle_shooting(&mut cx);
@@ -1403,6 +1602,17 @@ impl PlaySession {
         }
         let now = self.clock;
         let was_dead = self.monsters.combat.dead;
+        // `MonsterAI.update`: the monsters that stood in the player's way
+        // at a portal's exit are knocked out of it (a dead player's AI
+        // does not run, and they wait).
+        if !was_dead && !self.portals.monster_exit_pushes.is_empty() {
+            for (monster, [vx, _vy, vz], _portal) in self.portals.drain_monster_exit_pushes() {
+                let speed = fio_physics::num::py_hypot(vx, vz);
+                if speed > 0.0 {
+                    self.monsters.ai.knock_back(monster, vx, vz, speed);
+                }
+            }
+        }
         let parts = crate::io_host::Parts {
             world,
             index: &mut self.index,

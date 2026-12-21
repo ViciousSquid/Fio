@@ -131,9 +131,21 @@ pub fn qmul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
 fn qmat(q: [f64; 4]) -> [[f64; 3]; 3] {
     let [w, x, y, z] = q;
     [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
-        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
-        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - w * z),
+            2.0 * (x * z + w * y),
+        ],
+        [
+            2.0 * (x * y + w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - w * x),
+        ],
+        [
+            2.0 * (x * z - w * y),
+            2.0 * (y * z + w * x),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
     ]
 }
 
@@ -191,7 +203,11 @@ fn crossings(
         let xr = was[1] + (lr - was[1]) * t;
         let xu = was[2] + (lu - was[2]) * t;
         let (ext_r, ext_u) = (reach(r, half), reach(u, half));
-        if ext_r <= w2 && ext_u <= h2 && xr.abs() + ext_r <= w2 + edge && xu.abs() + ext_u <= h2 + edge {
+        if ext_r <= w2
+            && ext_u <= h2
+            && xr.abs() + ext_r <= w2 + edge
+            && xu.abs() + ext_u <= h2 + edge
+        {
             crossed.push((k, reach_n));
         }
     }
@@ -201,13 +217,24 @@ fn crossings(
 impl Portals {
     /// `_bodies_near(world, portal)`: the bodies near row `i`'s aperture
     /// into `out`; its half width and height, or `None` with none there.
-    fn bodies_near(&self, w: &mut impl BodyWorld, i: usize, out: &mut Vec<BodyCandidate>) -> Option<(f64, f64)> {
+    fn bodies_near(
+        &self,
+        w: &mut impl BodyWorld,
+        i: usize,
+        out: &mut Vec<BodyCandidate>,
+    ) -> Option<(f64, f64)> {
         let p = &self.rows[i];
         let [right, up, normal] = &p.basis;
         let (w2, h2) = (p.width * 0.5, p.height * 0.5);
-        let b: P3 = std::array::from_fn(|k| right[k].abs() * w2 + up[k].abs() * h2 + normal[k].abs() * BODY_NEAR);
+        let b: P3 = std::array::from_fn(|k| {
+            right[k].abs() * w2 + up[k].abs() * h2 + normal[k].abs() * BODY_NEAR
+        });
         let [ox, oy, oz] = p.pos;
-        w.candidates([ox - b[0], oy - b[1], oz - b[2]], [ox + b[0], oy + b[1], oz + b[2]], out);
+        w.candidates(
+            [ox - b[0], oy - b[1], oz - b[2]],
+            [ox + b[0], oy + b[1], oz + b[2]],
+            out,
+        );
         (!out.is_empty()).then_some((w2, h2))
     }
 
@@ -215,7 +242,12 @@ impl Portals {
     /// crossed an open aperture front to back since the last Soma step
     /// taken through to the partner; the transits into `out` (cleared), in
     /// order. With no body, or no open pair, nothing is done.
-    pub fn update_bodies(&mut self, w: &mut impl BodyWorld, delta: f64, out: &mut Vec<BodyTransit>) {
+    pub fn update_bodies(
+        &mut self,
+        w: &mut impl BodyWorld,
+        delta: f64,
+        out: &mut Vec<BodyTransit>,
+    ) {
         out.clear();
         if !w.has_bodies() {
             self.body_sides.clear();
@@ -253,9 +285,22 @@ impl Portals {
                 continue;
             };
             let mut now = self.sides_pool.pop().unwrap_or_default();
-            let before = self.body_sides.iter().find(|s| s.0 == i as u32).map(|s| &s.1);
+            let before = self
+                .body_sides
+                .iter()
+                .find(|s| s.0 == i as u32)
+                .map(|s| &s.1);
             let p = &self.rows[i];
-            crossings(p.pos, &p.basis, w2, h2, &cands, before, &mut now, &mut crossed);
+            crossings(
+                p.pos,
+                &p.basis,
+                w2,
+                h2,
+                &cands,
+                before,
+                &mut now,
+                &mut crossed,
+            );
             for &(k, reach_n) in &crossed {
                 let entity = cands[k].entity;
                 if moved.contains(&entity) {
@@ -326,9 +371,187 @@ impl Portals {
         }
     }
 
+    /// `held_box(entity)`: the world half size of a body as it is turned.
+    pub fn held_box(body: &BodyState) -> P3 {
+        let size = body.half_extents;
+        if body.sphere {
+            return [size[0]; 3];
+        }
+        let rot = qmat(body.orientation);
+        std::array::from_fn(|i| {
+            rot[i][0].abs() * size[0] + rot[i][1].abs() * size[1] + rot[i][2].abs() * size[2]
+        })
+    }
+
+    /// `fits_aperture(portal, entity)`: a body no wider and no taller than
+    /// row `i`'s aperture (to within [`BODY_EDGE_TOLERANCE`]).
+    pub fn fits_aperture(&self, i: usize, body: &BodyState) -> bool {
+        let r = &self.rows[i];
+        let b = Self::held_box(body);
+        reach(&r.basis[0], &b) <= r.width * 0.5 + BODY_EDGE_TOLERANCE
+            && reach(&r.basis[1], &b) <= r.height * 0.5 + BODY_EDGE_TOLERANCE
+    }
+
+    /// `segment_through(start, end)`: the open aperture the segment goes
+    /// into, front to back, as `(row, partner row, t)` with `t` the
+    /// fraction of the way where it crosses; the nearest when several.
+    pub fn segment_through(&self, start: P3, end: P3) -> Option<(usize, usize, f64)> {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for i in 0..self.rows.len() {
+            let Some(b) = self.pair_open(i) else { continue };
+            let p = &self.rows[i];
+            let [nx, ny, nz] = p.basis[2];
+            let [ox, oy, oz] = p.pos;
+            let s0 = (start[0] - ox) * nx + (start[1] - oy) * ny + (start[2] - oz) * nz;
+            let s1 = (end[0] - ox) * nx + (end[1] - oy) * ny + (end[2] - oz) * nz;
+            if !(s0 >= 0.0 && s1 < 0.0) {
+                continue;
+            }
+            let t = if s0 - s1 > 1e-9 { s0 / (s0 - s1) } else { 0.0 };
+            let hit: P3 = std::array::from_fn(|k| start[k] + (end[k] - start[k]) * t);
+            let local = to_local(p.pos, &p.basis, hit);
+            if local[0].abs() > p.width * 0.5 || local[1].abs() > p.height * 0.5 {
+                continue;
+            }
+            if best.map_or(true, |(_, _, bt)| t < bt) {
+                best = Some((i, b, t));
+            }
+        }
+        best
+    }
+
+    /// `map_through(portal_a, portal_b, point)`.
+    pub fn map_through(&self, a: usize, b: usize, point: P3) -> P3 {
+        let (pa, pb) = (&self.rows[a], &self.rows[b]);
+        super::map_point(pa.pos, &pa.basis, pb.pos, &pb.basis, point)
+    }
+
+    /// `yaw_turn(portal_a, portal_b)`: how far a facing turns about the
+    /// vertical going through the pair, in radians.
+    pub fn yaw_turn(&self, a: usize, b: usize) -> f64 {
+        let (ba, bb) = (&self.rows[a].basis, &self.rows[b].basis);
+        let n = ba[2];
+        let into = [-n[0], -n[1], -n[2]];
+        let out = super::map_direction(ba, bb, into);
+        if into[0].abs() + into[2].abs() < 1e-6 || out[0].abs() + out[2].abs() < 1e-6 {
+            return 0.0;
+        }
+        fio_math::det::atan2(out[0], out[2]) - fio_math::det::atan2(into[0], into[2])
+    }
+
+    /// `take_held_through(entity, portal_a, portal_b)`: a held body taken
+    /// through the pair once its leading face has gone into row `a`'s
+    /// aperture, front to back, wholly inside it (held bodies are left out
+    /// of the portals' own crossing test: the hands ask). Whether it went;
+    /// one that went is added to [`Portals::held_transits`].
+    pub fn take_held_through(
+        &mut self,
+        w: &mut impl BodyWorld,
+        entity: Handle,
+        a: usize,
+        b: usize,
+    ) -> bool {
+        let Some(body) = w.body(entity) else {
+            return false;
+        };
+        if !(self.rows[a].active && self.rows[b].active) {
+            return false;
+        }
+        let half = Self::held_box(&body);
+        let pa = &self.rows[a];
+        let [right, up, normal] = &pa.basis;
+        let local = to_local(pa.pos, &pa.basis, body.centre);
+        let reach_n = reach(normal, &half);
+        let face = local[2] - reach_n + BODY_FACE_TOLERANCE;
+        if local[2] < 0.0 || face >= 0.0 {
+            return false; // wholly behind it, or not into it yet
+        }
+        let (w2, h2) = (pa.width * 0.5, pa.height * 0.5);
+        let (ext_r, ext_u) = (reach(right, &half), reach(up, &half));
+        if local[0].abs() + ext_r > w2 + BODY_EDGE_TOLERANCE
+            || local[1].abs() + ext_u > h2 + BODY_EDGE_TOLERANCE
+        {
+            return false;
+        }
+        if !self.transit_body(w, entity, a, b, 0.0, reach_n) {
+            return false;
+        }
+        let (from, to) = (self.rows[a].handle, self.rows[b].handle);
+        self.held_transits.push(BodyTransit { entity, from, to });
+        true
+    }
+
+    /// `_carry_held_through(portal_a, portal_b, delta, before, after)`: the
+    /// player has just gone through `from`, from `before` to `after`; the
+    /// body they hold (`held`) goes with them. One still on the entrance
+    /// side (nearer where the player was, not wholly behind the plane) is
+    /// taken through if it fits the aperture; one already through stays.
+    /// False when the hands must let go of it (too big for the aperture,
+    /// or it could not be put through). A body taken through is added to
+    /// `out` (`portal_body_transit`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn carry_held_through(
+        &mut self,
+        w: &mut impl BodyWorld,
+        held: Handle,
+        from: Handle,
+        to: Handle,
+        delta: f64,
+        before: P3,
+        after: P3,
+        out: &mut Vec<BodyTransit>,
+    ) -> bool {
+        let (Some(a), Some(b)) = (
+            self.rows.iter().position(|r| r.handle == from),
+            self.rows.iter().position(|r| r.handle == to),
+        ) else {
+            return true;
+        };
+        let Some(body) = w.body(held) else {
+            return true;
+        };
+        let centre = body.centre;
+        let pa = &self.rows[a];
+        let local = to_local(pa.pos, &pa.basis, centre);
+        let near = |p: P3| {
+            let d: P3 = std::array::from_fn(|i| centre[i] - p[i]);
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        if !(near(before) < near(after) && local[2] >= -BODY_FACE_TOLERANCE) {
+            return true;
+        }
+        if !self.fits_aperture(a, &body) {
+            eprintln!(
+                "[Portal] The carried prop is too big for '{:?}': dropped",
+                pa.handle
+            );
+            return false;
+        }
+        let reach_n = reach(&pa.basis[2], &Self::held_box(&body));
+        if !self.transit_body(w, held, a, b, delta, reach_n) {
+            return false;
+        }
+        out.push(BodyTransit {
+            entity: held,
+            from,
+            to,
+        });
+        true
+    }
+
     /// `_transit_body(world, entity, portal_a, portal_b, delta, reach_n)`.
-    fn transit_body(&mut self, w: &mut impl BodyWorld, entity: Handle, a: usize, b: usize, delta: f64, reach_n: f64) -> bool {
-        let Some(body) = w.body(entity) else { return false };
+    fn transit_body(
+        &mut self,
+        w: &mut impl BodyWorld,
+        entity: Handle,
+        a: usize,
+        b: usize,
+        delta: f64,
+        reach_n: f64,
+    ) -> bool {
+        let Some(body) = w.body(entity) else {
+            return false;
+        };
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
         let local = to_local(pa.pos, &pa.basis, body.centre);
         let hit = [local[0], local[1], 0.0];
@@ -345,7 +568,9 @@ impl Portals {
             [size[0]; 3]
         } else {
             let rot = qmat(q);
-            std::array::from_fn(|i| rot[i][0].abs() * size[0] + rot[i][1].abs() * size[1] + rot[i][2].abs() * size[2])
+            std::array::from_fn(|i| {
+                rot[i][0].abs() * size[0] + rot[i][1].abs() * size[1] + rot[i][2].abs() * size[2]
+            })
         };
         let at = {
             let w: &_ = w;
@@ -359,7 +584,11 @@ impl Portals {
             return false;
         }
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
-        if let Some(name) = pa.transit_sound.clone().or_else(|| pb.transit_sound.clone()) {
+        if let Some(name) = pa
+            .transit_sound
+            .clone()
+            .or_else(|| pb.transit_sound.clone())
+        {
             self.events.push(PortalEvent::Sound {
                 name,
                 from: pa.handle,
@@ -398,16 +627,50 @@ mod tests {
     fn a_face_crossing_inside_the_aperture_is_found_once() {
         let basis = basis_from_rotation([0.0, 0.0, 0.0]);
         let h = Handle { slot: 3, gen: 0 };
-        let cand = |z: f64| BodyCandidate { entity: h, centre: [0.0, 0.0, z], reach: [10.0, 10.0, 10.0] };
+        let cand = |z: f64| BodyCandidate {
+            entity: h,
+            centre: [0.0, 0.0, z],
+            reach: [10.0, 10.0, 10.0],
+        };
         let (mut now, mut crossed) = (Vec::new(), Vec::new());
-        crossings([0.0; 3], &basis, 50.0, 50.0, &[cand(20.0)], None, &mut now, &mut crossed);
+        crossings(
+            [0.0; 3],
+            &basis,
+            50.0,
+            50.0,
+            &[cand(20.0)],
+            None,
+            &mut now,
+            &mut crossed,
+        );
         assert!(crossed.is_empty());
         let before = now.clone();
-        crossings([0.0; 3], &basis, 50.0, 50.0, &[cand(5.0)], Some(&before), &mut now, &mut crossed);
+        crossings(
+            [0.0; 3],
+            &basis,
+            50.0,
+            50.0,
+            &[cand(5.0)],
+            Some(&before),
+            &mut now,
+            &mut crossed,
+        );
         assert_eq!(crossed, [(0, 10.0)]);
         // Too wide for the aperture: not taken.
-        let wide = BodyCandidate { reach: [60.0, 10.0, 10.0], ..cand(5.0) };
-        crossings([0.0; 3], &basis, 50.0, 50.0, &[wide], Some(&before), &mut now, &mut crossed);
+        let wide = BodyCandidate {
+            reach: [60.0, 10.0, 10.0],
+            ..cand(5.0)
+        };
+        crossings(
+            [0.0; 3],
+            &basis,
+            50.0,
+            50.0,
+            &[wide],
+            Some(&before),
+            &mut now,
+            &mut crossed,
+        );
         assert!(crossed.is_empty());
     }
 }

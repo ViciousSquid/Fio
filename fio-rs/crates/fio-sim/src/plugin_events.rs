@@ -2,8 +2,9 @@
 //! `plugins.manager.PluginEvents`) for the events Soma and the portals
 //! raise: the physics events Soma records only while somebody listens
 //! (`engine/physics/rules.py::PHYSICS_EVENTS`), the bodies that crossed a
-//! cell on a step (`CROSSED_CELL_EVENT`) and a body's portal transit
-//! (`portal_body_transit`).
+//! cell on a step (`CROSSED_CELL_EVENT`), a body's portal transit
+//! (`portal_body_transit`), the player's (`portal_transit`) and a monster
+//! pushed out of the player's way at an exit (`portal_exit_push`).
 //!
 //! A listener is a name: whoever hosts plugins in Play (the app, a test)
 //! [`listen`](PluginEvents::listen)s to the events its plugins subscribe
@@ -19,11 +20,20 @@
 use fio_world::Handle;
 
 /// `PHYSICS_EVENTS`: the events Soma records while one is listened to.
-pub const PHYSICS_EVENTS: [&str; 4] = ["physics.rest", "physics.landed", "physics.contact", "physics.toppled"];
+pub const PHYSICS_EVENTS: [&str; 4] = [
+    "physics.rest",
+    "physics.landed",
+    "physics.contact",
+    "physics.toppled",
+];
 /// `CROSSED_CELL_EVENT`.
 pub const CROSSED_CELL_EVENT: &str = "physics.crossed_cell";
 /// `_transit_body`'s event.
 pub const PORTAL_BODY_TRANSIT: &str = "portal_body_transit";
+/// `_execute_player_transit`'s event.
+pub const PORTAL_TRANSIT: &str = "portal_transit";
+/// `_push_from_exit`'s event for a monster in the player's way.
+pub const PORTAL_EXIT_PUSH: &str = "portal_exit_push";
 
 /// One emitted event and its data (an entity as its thing's handle).
 #[derive(Clone, Debug, PartialEq)]
@@ -33,15 +43,42 @@ pub enum PluginEvent {
     /// `physics.landed`: `entity` came down onto the ground at `speed`.
     Landed { entity: Handle, speed: f64 },
     /// `physics.contact`: `entity` ran into `other` (`None`: the world).
-    Contact { entity: Handle, other: Option<Handle>, axis: usize, speed: f64, normal: [f64; 3] },
+    Contact {
+        entity: Handle,
+        other: Option<Handle>,
+        axis: usize,
+        speed: f64,
+        normal: [f64; 3],
+    },
     /// `physics.toppled`: `entity` went over, leaning `sign` along `axis`.
-    Toppled { entity: Handle, axis: usize, sign: f64 },
+    Toppled {
+        entity: Handle,
+        axis: usize,
+        sign: f64,
+    },
     /// `physics.crossed_cell`: the bodies whose origin crossed a cell on
     /// the step just taken.
     CrossedCell { entities: Vec<Handle> },
     /// `portal_body_transit`: `entity`'s body went through `portal_from`
     /// and came out of `portal_to`.
-    PortalBodyTransit { entity: Handle, portal_from: Handle, portal_to: Handle },
+    PortalBodyTransit {
+        entity: Handle,
+        portal_from: Handle,
+        portal_to: Handle,
+    },
+    /// `portal_transit`: the player went through `portal_from` and came
+    /// out of `portal_to`.
+    PortalTransit {
+        portal_from: Handle,
+        portal_to: Handle,
+    },
+    /// `portal_exit_push`: `monster` stood in the player's way at the exit
+    /// `portal` and is pushed by `push`.
+    PortalExitPush {
+        monster: Handle,
+        push: [f64; 3],
+        portal: Handle,
+    },
 }
 
 impl PluginEvent {
@@ -54,6 +91,8 @@ impl PluginEvent {
             PluginEvent::Toppled { .. } => PHYSICS_EVENTS[3],
             PluginEvent::CrossedCell { .. } => CROSSED_CELL_EVENT,
             PluginEvent::PortalBodyTransit { .. } => PORTAL_BODY_TRANSIT,
+            PluginEvent::PortalTransit { .. } => PORTAL_TRANSIT,
+            PluginEvent::PortalExitPush { .. } => PORTAL_EXIT_PUSH,
         }
     }
 }
@@ -123,13 +162,21 @@ mod tests {
         ev.emit(PluginEvent::Rest { entity: h(1) });
         assert_eq!(ev.drain().count(), 0);
         ev.listen(CROSSED_CELL_EVENT);
-        assert!(!ev.physics_wanted(), "the crossed-cell event costs Soma nothing");
+        assert!(
+            !ev.physics_wanted(),
+            "the crossed-cell event costs Soma nothing"
+        );
         ev.listen("physics.landed");
         ev.listen("physics.landed");
         assert!(ev.physics_wanted());
-        ev.emit(PluginEvent::Landed { entity: h(2), speed: 3.0 });
+        ev.emit(PluginEvent::Landed {
+            entity: h(2),
+            speed: 3.0,
+        });
         ev.emit(PluginEvent::Rest { entity: h(2) });
-        ev.emit(PluginEvent::CrossedCell { entities: vec![h(2)] });
+        ev.emit(PluginEvent::CrossedCell {
+            entities: vec![h(2)],
+        });
         let names: Vec<_> = ev.drain().map(|e| e.name()).collect();
         assert_eq!(names, ["physics.landed", "physics.crossed_cell"]);
         ev.unlisten("physics.landed");

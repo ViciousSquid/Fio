@@ -43,8 +43,10 @@
 //! * `physics.set_kinematic` on collection, respawn, `_adopt` and
 //!   `_release` (only matters for a collectible that is also a simulated
 //!   model); `freeze` / `unfreeze`.
-//! * `_hands_through_portal` (carrying through a portal) and `_fall_along`
-//!   (a dropped Prop inside a gravity volume).
+//! * `_fall_along` (a dropped Prop inside a gravity volume). Carrying
+//!   through a portal (`_hands_through_portal`) is ported: the hands go on
+//!   through an open pair, and the portal runtime takes the held body
+//!   (`take_held_through`).
 //! * `Prop._carry_before_collect`: a Prop authored already collected has
 //!   `carry_enabled` forced off when it is loaded, and Python puts the
 //!   authored value back at Play start; the loaded record no longer has it,
@@ -357,6 +359,18 @@ pub struct Cx<'a> {
     pub kill_height: f64,
     /// The physics world (`physics`): the bodies of physics Props.
     pub physics: &'a mut PropPhysics,
+    /// The portals the hands reach through (`_hands_through_portal`);
+    /// `None` where nothing is carried.
+    pub portals: Option<PortalReach<'a>>,
+}
+
+/// `logic.portal_runtime` as the hands reach through it, with what a held
+/// body taken through needs to be put clear of the walls at the exit.
+pub struct PortalReach<'a> {
+    pub portals: &'a mut crate::portals::Portals,
+    pub movers: &'a [Handle],
+    pub doors: &'a [Handle],
+    pub meshes: &'a fio_physics::MeshWorld,
 }
 
 impl Cx<'_> {
@@ -1039,6 +1053,7 @@ impl Pickups {
             eye[1] + forward[1] * distance + offset[1],
             eye[2] + forward[2] * distance + offset[2],
         ];
+        let (hands, yaw_through) = self.hands_through_portal(cx, eye, hands, h, holds);
         if holds {
             // A body in the hands: steered to them, never put there, so a
             // wall stops it. Kept from them too long, it slips.
@@ -1068,7 +1083,7 @@ impl Pickups {
             .writes
             .set_thing_pos(cx.parts.world, h, DVec3::from_array(hands), false);
         self.cells.moved(h, hands[0], hands[2]);
-        self.turn_with_player(cx, h);
+        self.turn_with_player(cx, h, yaw_through);
 
         if !(use_pressed || self.take_drop_request(cx, h)) {
             cx.gameplay
@@ -1078,6 +1093,89 @@ impl Pickups {
             return;
         }
         self.put_down(cx, h);
+    }
+
+    /// `_hands_through_portal(eye, hands, prop)`: where the hands are when
+    /// the reach from `eye` to `hands` goes into an open portal -- on
+    /// through it, out of its partner, so what the player carries goes
+    /// through ahead of them (a held body is steered to the aperture and
+    /// the portal takes it). A Prop wider or taller than the aperture is
+    /// held short of it instead, and let go of when pressed up to it.
+    /// Returns `(hands, yaw turn through the portal in radians)`.
+    fn hands_through_portal(
+        &mut self,
+        cx: &mut Cx<'_>,
+        eye: [f64; 3],
+        hands: [f64; 3],
+        h: Handle,
+        holds: bool,
+    ) -> ([f64; 3], f64) {
+        use crate::portals::BodyWorld;
+        let Some(reach) = cx.portals.as_mut() else {
+            return (hands, 0.0);
+        };
+        if reach.portals.rows.is_empty() {
+            return (hands, 0.0);
+        }
+        let Some((a, b, t)) = reach.portals.segment_through(eye, hands) else {
+            return (hands, 0.0);
+        };
+        let mut bodies = crate::body_transit::SessionBodies {
+            world: &mut *cx.parts.world,
+            log: &mut *cx.parts.writes,
+            props: &mut *cx.physics,
+            grid: cx.grid,
+            movers: reach.movers,
+            doors: reach.doors,
+            runtime: &cx.gameplay.state.movers,
+            solver: cx.parts.solver,
+            meshes: reach.meshes,
+            rows: Vec::new(),
+        };
+        let body = bodies.body(h);
+        if body.map_or(true, |b| reach.portals.fits_aperture(a, &b)) {
+            let through = reach.portals.map_through(a, b, hands);
+            if holds && body.is_some() {
+                // Held bodies are left out of the portals' own crossing
+                // test: once this one is into the aperture, it is taken
+                // through. Until it is through, the hands straight ahead
+                // take it into the aperture; then the hands through.
+                reach.portals.take_held_through(&mut bodies, h, a, b);
+                if let Some(now) = bodies.body(h) {
+                    let c = now.centre;
+                    let d2 = |p: [f64; 3]| {
+                        let d = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
+                        d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+                    };
+                    if d2(hands) < d2(through) {
+                        return (hands, 0.0);
+                    }
+                }
+            }
+            return (through, reach.portals.yaw_turn(a, b));
+        }
+        let d = [hands[0] - eye[0], hands[1] - eye[1], hands[2] - eye[2]];
+        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if length <= 1e-6 {
+            return (hands, 0.0);
+        }
+        let room = t * length - self.held_extent - 1.0;
+        if room < MIN_CARRY_GAP {
+            // Pressed up against an aperture it cannot go through: the
+            // player lets go of it there, and goes on without it.
+            if let Some(p) = cx.parts.world.thing_props_mut(h) {
+                p.insert("_drop_requested", Value::Bool(true));
+            }
+        }
+        let short = (if room > 1.0 { room } else { 1.0 }) / length;
+        (
+            [
+                eye[0] + d[0] * short,
+                eye[1] + d[1] * short,
+                eye[2] + d[2] * short,
+            ],
+            0.0,
+        )
     }
 
     /// `p.pop("_drop_requested", False)`: a portal too small for what is
@@ -1173,10 +1271,11 @@ impl Pickups {
         cx.fire(h, "OnDropped");
     }
 
-    /// `_turn_with_player(prop)`.
-    fn turn_with_player(&mut self, cx: &mut Cx<'_>, h: Handle) {
+    /// `_turn_with_player(prop, extra)`: `extra` radians more (the turn of
+    /// a portal it is held through).
+    fn turn_with_player(&mut self, cx: &mut Cx<'_>, h: Handle, extra: f64) {
         let Some(turn) = &self.carry_turn else { return };
-        let delta = degrees(cx.parts.player.angle - turn.yaw0 + 0.0);
+        let delta = degrees(cx.parts.player.angle - turn.yaw0 + extra);
         let mut rotation = turn.rotation0.clone();
         while rotation.len() < 3 {
             rotation.push(Value::Float(0.0));
@@ -1188,6 +1287,15 @@ impl Pickups {
         let rotation = Value::Array(rotation);
         if cx.props(h).and_then(|p| p.get("rotation")) != Some(&rotation) {
             cx.set(h, "rotation", rotation);
+        }
+    }
+
+    /// `_carry_held_through`'s end: the held body's hold turns no further
+    /// for the view's turn through a portal (`prop._hold_yaw = player.angle`
+    /// when it is set).
+    pub fn hold_through_portal(&mut self, yaw: f64) {
+        if self.hold_yaw.is_some() {
+            self.hold_yaw = Some(yaw);
         }
     }
 

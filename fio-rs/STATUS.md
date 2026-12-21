@@ -200,9 +200,9 @@ at once (`Streaming::refile_things`). Console `phys_*` (`fio-sim::phys_console`)
 `pick`'s physics side (`fio-sim::pick`); a teleport trigger's and a
 cutscene track's moved things synced into Soma (`sync_entity_position`,
 `wake=True`); the savegame overlay's physics call
-(`PlaySession::restore_saved_placements`). Not yet: a held body carried
-through a portal with the player, a plugin host draining the stream, the
-app's `pick` command, `phys_mode`.
+(`PlaySession::restore_saved_placements`); a held body carried through a
+portal with the player (Portals under Known deviations). Not yet: a plugin
+host draining the stream, the app's `pick` command, `phys_mode`.
 
 **Advanced: material maps and parallax (2026-12-16):** brush textures with
 companion maps (`_n` normal + height, `_m` ORM, `.mat.json`) are shaded with
@@ -266,20 +266,34 @@ generated for textures without any, models' and terrain's maps.
   0.0`. Monster gravity is `fio_ai::gravity` (see "Monster gravity" above);
   Soma bodies' pull is `fio_physics::soma::gravity`, fed the session's
   field by `PropPhysics::step`. Not ported: savegame `reload`, Player 2, the NumPy batched path of `gravity_boxes`
-  (the per-point path gives the same answers), the portal frame carry, shots
+  (the per-point path gives the same answers), shots
   and noise from the rolled eye (combat still aims by angle/pitch), the GUI
-  zoom tween from a rolled view (starts level).
+  zoom tween from a rolled view (starts level). The portal frame carry is done (Portals below).
 
-* Portals (`fio-sim/src/portals.rs`): `gravity_frame.carry_view_through` is
-  ported (`fio_physics::gravity_frame`, tested) but transit does not call it
-  yet, nor `take_player` / the frame carried through; the yaw/pitch mapping is used for every pair (exact whenever
-  both portals' up axes agree, i.e. wall portals; `Portals::view_roll_skipped`
-  records a transit where it was not). Physics bodies go through (see
-  "Soma at the portals" above); held objects and projectiles do not
-  (`transit_projectile` exists but nothing calls it), `PortalSight` is not
-  built for the monster AI, and I/O outputs / monster noise / the monsters'
-  exit push / transit sound are only queued as `PortalEvent`s (nothing
-  drains them yet; the bodies' exit push is applied).
+* Portals (`fio-sim/src/portals.rs`, 2026-12-21): the event drain, view
+  carry, projectiles and the held body are ported and exact on six
+  differential cases (`diff/python/emit_portal_cases.py` ->
+  `diff/fixtures/portals/cases/*.json`, `fio-diff/tests/portal_cases.rs`:
+  rolled pair, floor exit, gravity exit, outputs + monster push + noise,
+  projectiles, held drum; every tick's position, velocity, view, frame,
+  view-up, actives, fired outputs, plugin events, noise, projectiles,
+  monsters, bodies and held body). Transit calls
+  `gravity_frame.carry_view_through` under `_map_player_view`'s condition,
+  `take_player` at the exit and the frame-aware half for the exit push;
+  `PortalEvent`s are drained by `PlaySession::dispatch_portal_events`
+  (outputs through the I/O manager, sounds, two monster noises, bodies' and
+  monsters' exit push -- the latter queued, 32 kept, and knocked back in the
+  monster AI's update -- and the held body carried through or dropped);
+  projectiles pass in `combat::update_projectiles` with Python's float32
+  segment test; the held body is reached through the portal
+  (`pickups::hands_through_portal`) and taken through it
+  (`take_held_through`). `gravity_exit` matches to the last ulp only with
+  `platform-libm` (glibc trig in `carry_view_through`); the other five
+  cases are exact with the portable maths. Deviations: projectiles take the
+  scalar transit path only (Python's NumPy batched path for more than a few
+  projectiles gives the same answers in float32); the portal noise does not
+  emit a plugin event (no host listens). Not ported: `PortalSight` for the
+  monster AI (monsters do not see, hear or path through portals).
 * `normalize_portal_groups` runs at Play start rather than at map load
   (idempotent; a map whose pair disagrees is therefore not normalised while
   only edited).
@@ -323,6 +337,47 @@ on two extra traces (`diff/fixtures/portals`, emitted by
 `Portal_1` again, and through at an angle while turning -- position and view
 angle bit-identical on every tick. Curve tessellation is compared bit for
 bit in `fio-physics/tests/curve_mesh.rs` (`diff/fixtures/curves`).
+
+### Portal views drawn (owner request, 2026-12-21)
+
+Portals were invisible in the Rust game; Play now draws the view through
+every open portal in Classic and Advanced
+(`fio-app/src/portal_views.rs`: rows, candidates, distance fade, direction,
+the 4-view budget, virtual camera, screen rectangle, straddle -- unit
+tested; `portal_gfx.rs`: the aperture quad, rim, shimmer;
+`Gfx::draw_portal_views`; `Camera::clip`: Lengyel's oblique near plane in
+0..1 depth, tested in `portal_gfx::tests`).
+
+* How: each view is drawn whole, every stage, into a target of its own
+  (slots 4..7, the 3D view's size and uniform layout) from the virtual
+  camera with the destination's plane as its near plane; each view's
+  command buffer is submitted before the next view writes the buffers the
+  views share (culling planes, the passes' per-view uniforms). At the end
+  of the 3D view's opaque stage one quad per aperture copies its view's
+  pixels (`textureLoad` at its own pixel), depth-tested with
+  `glPolygonOffset(-1, -4)`'s bias and writing depth, depth-clamped where
+  the adapter has `DEPTH_CLIP_CONTROL`; a straddled aperture covers the
+  screen. The shimmer reads the frame copy before the decals
+  (`Read::COLOUR`). Advanced: the view's HDR light, never resolved or
+  finished, graded with the 3D view's frame.
+* Checked under Xvfb (lavapipe) against Python captures
+  (`diff/python/capture_view.py --play`; Qt needed `libxcb-icccm4` and
+  friends installed): Portal_Test from its start, aperture mean abs diff
+  1.2 (Classic) / 1.4 (Advanced) against 19.9 with the portal invisible;
+  walking through Portal_2 (`--walk`, ticks 64-120) the picture is
+  continuous across the transit; Disable fades it smoothly into the wall;
+  portal_test_moving's carried portal and rims.
+* Deviations (better; pre-approved): no stencil (same picture); a fading
+  portal blends over the wall behind it and its shimmered edge meets the
+  wall at any opacity (Python faded to what was drawn before the brushes,
+  with a seam); the rim drawn over the shimmer (Python's was dashed); the
+  distance fade measured from the eye; Advanced views without their own
+  occlusion/reflections (their oblique depth); the 3D view is redrawn each
+  frame while a pulsing shimmer is in Play.
+* Missing: player glasses through portals (no player glasses in Rust
+  yet); the aperture planes' narrower culling of a view
+  (`_portal_aperture_planes`); portals inside portals (none in Python
+  either: recursion 1). Cost: each view is a full scene pass, as in Python.
 
 ## World streaming and terrain (BigWorld_streaming_test)
 
