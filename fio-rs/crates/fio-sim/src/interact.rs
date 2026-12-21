@@ -48,9 +48,10 @@ pub struct Interaction {
     pub hud_key_name: Option<String>,
     /// `level_complete_ui`: while set, the player's input is frozen.
     pub level_complete_ui: Option<LevelCompleteUi>,
-    hints_done: u8,
-    hints_before: u8,
-    hints_now: u8,
+    /// The hints that have had their showing, those shown last tick and this.
+    pub(crate) hints_done: u8,
+    pub(crate) hints_before: u8,
+    pub(crate) hints_now: u8,
     /// The LevelChanger table (`levelchanger_centres` / `_radii` /
     /// `_eligible`), float32 as NumPy packs it.
     lc_things: Vec<Handle>,

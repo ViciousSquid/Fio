@@ -16,6 +16,7 @@ pub mod patrol;
 pub mod projectile;
 pub mod props;
 pub mod rng;
+pub mod saved;
 pub mod state;
 pub mod table;
 

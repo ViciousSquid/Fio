@@ -241,6 +241,14 @@ impl EntityIndex {
         Some(LogicStateMut::new(props, data, &mut self.registry))
     }
 
+    /// `_restore_store`: a saved LogicState's values put back on the store
+    /// and into the registry the handlers read.
+    pub fn restore_logic_data(&mut self, world: &World, e: EntityRef, data: StateMap) {
+        let Some(props) = self.props(world, e) else { return };
+        let data = self.logic_data.entry(e).insert_entry(data).into_mut();
+        LogicStateMut::new(props, data, &mut self.registry).sync_to_persistent();
+    }
+
     pub fn logic_data(&self, e: EntityRef) -> Option<&StateMap> {
         self.logic_data.get(&e)
     }

@@ -1,0 +1,191 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "MonsterTest.json",
+  "base_map": {
+    "name": "MonsterTest.json",
+    "fingerprint": "9f560fc0faf7cfd1",
+    "thing_count": 19,
+    "brush_count": 81
+  },
+  "delta": {
+    "level": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            512.75634765625,
+            160.0,
+            330.8309326171875
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "Monster_1",
+            "id": "63496dec-3e88-4f90-ab3f-d25470ba38dd",
+            "monster_type": "human",
+            "health": -50,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": false,
+            "awake": true,
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "sight": 512,
+            "non_hostile": false,
+            "monster_id": 0,
+            "patrol": true,
+            "patrol_target": "PathNode_2",
+            "patrol_mode": "loop",
+            "variant": "variant1",
+            "io_enabled": true,
+            "angle": 332.76038733369535,
+            "portal_aware": false,
+            "is_shooting": false,
+            "alert_icon": 0
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      236.14157104492188,
+      114.0,
+      870.8182373046875
+    ],
+    "angle": 0.7367963267948958,
+    "pitch": 0.0,
+    "velocity": [
+      209.7718048095703,
+      0.0,
+      0.0
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": true,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": null,
+    "weapons": [],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {},
+    "mover_states": {
+      "21": {
+        "progress": 0.6920833333333349,
+        "forward": true
+      }
+    },
+    "monster_states": {
+      "63496dec-3e88-4f90-ab3f-d25470ba38dd": {
+        "shoot_timer": 1.3877787807814457e-17,
+        "anim_timer": 0.0,
+        "in_sight": true,
+        "vel_y": 0.0,
+        "home": [
+          657.8052978515625,
+          160.0,
+          294.345947265625
+        ],
+        "home_angle": 0.0,
+        "chasing": "player",
+        "awareness": 2,
+        "patrol_chain": [
+          "PathNode_2",
+          "PathNode_1",
+          "PathNode_3",
+          "PathNode_4",
+          "PathNode_5"
+        ],
+        "patrol_chain_built_from": "PathNode_2",
+        "patrol_chain_idx": 1,
+        "patrol_chain_dir": 1,
+        "patrol_at_target": false,
+        "patrol_waiting": false,
+        "patrol_wait_remaining": 0.0,
+        "patrol_finished": false,
+        "patrol_walking_to": "PathNode_1",
+        "detour_node": "",
+        "patrol_blocked_count": 0
+      }
+    },
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {
+      "5a576a18-6a9c-46ab-ac80-db58f3eeeea0": {
+        "pos": [
+          352.0,
+          49.986686840278,
+          240.0
+        ],
+        "rot": 0.0,
+        "start_on": true,
+        "index": 21
+      }
+    },
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 2.5166666666643778,
+      "lights": {}
+    },
+    "rotations": {},
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {},
+    "rust": {
+      "clock": 1026.5166666666644,
+      "ticks": 151,
+      "triggers": {
+        "poll": 0.016666666666666666,
+        "polls": [
+          [
+            "85a5eb07-c2e7-46c3-810e-73c627c06e79",
+            0.5
+          ],
+          [
+            "6b519e8f-88b9-4e43-ba47-6ff925ad4c30",
+            0.75
+          ]
+        ]
+      },
+      "chase_stuck": {
+        "63496dec-3e88-4f90-ab3f-d25470ba38dd": [
+          4,
+          0,
+          0,
+          622.1827504841323
+        ]
+      }
+    }
+  },
+  "save_mode": "delta"
+}

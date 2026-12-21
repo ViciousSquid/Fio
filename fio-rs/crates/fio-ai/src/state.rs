@@ -149,6 +149,9 @@ pub struct MonsterState {
     pub anim_timer: f64,
     pub in_sight: bool,
     pub vel_y: f64,
+    /// `gravity_vel`: a saved game's velocity in a gravity volume, taken
+    /// up as the monster comes under the volume's gravity again.
+    pub gravity_vel: Option<[f64; 3]>,
     pub home: Option<[f64; 3]>,
     pub home_angle: f64,
     // -- alerts --
@@ -189,6 +192,7 @@ impl MonsterState {
             anim_timer: 0.0,
             in_sight: false,
             vel_y: 0.0,
+            gravity_vel: None,
             home: None,
             home_angle: 0.0,
             heard_noise: None,

@@ -639,6 +639,57 @@ impl Pickups {
         }
     }
 
+    /// A saved game is about to be put back: nothing is held any more (what
+    /// was, for its body to be let go of).
+    pub(crate) fn forget_held(&mut self) -> Option<ObjectRef> {
+        let held = self.held.take();
+        self.held_stuck = 0.0;
+        self.held_measured = None;
+        self.carry_turn = None;
+        self.hold_yaw = None;
+        if let Some(ObjectRef::Thing(h)) = held {
+            self.set_fixed_yaw(h, None);
+        }
+        held
+    }
+
+    /// Each collected Prop's wait to come back, and each fade in progress
+    /// (Prop, seconds left), for a save.
+    pub fn respawns(&self) -> (&[(Handle, f64)], &[(Handle, f64)]) {
+        (&self.respawn_timers, &self.respawn_fades)
+    }
+
+    /// A saved game was put back: what is collected is what the Props say
+    /// now, with the save's waits and fades. Python keeps the session's own
+    /// sets, so an item collected before the save stays an item to collect
+    /// for them, and one that respawns never does in a fresh session
+    /// (Rust-only). Nothing falls on from a drop made before the load.
+    pub fn restored(
+        &mut self,
+        world: &World,
+        waits: Vec<(Handle, f64)>,
+        fades: Vec<(Handle, f64)>,
+    ) {
+        self.rebuild(world);
+        let t = &world.things;
+        let taken = |h: &Handle| {
+            t.row(*h)
+                .is_some_and(|r| truthy(&t.props[r], "collect_collected"))
+        };
+        self.collected = self.props.iter().copied().filter(taken).collect();
+        self.falling.clear();
+        self.respawn_timers = waits.into_iter().filter(|(h, _)| taken(h)).collect();
+        for h in std::mem::take(&mut self.respawn_fades) {
+            self.set_alpha(h.0, 1.0);
+        }
+        for (h, left) in fades {
+            if !taken(&h) && self.props.contains(&h) {
+                self.set_alpha(h, (1.0 - left / RESPAWN_FADE_DURATION).clamp(0.0, 1.0));
+                self.respawn_fades.push((h, left));
+            }
+        }
+    }
+
     /// The Prop held, if what is held is a Prop.
     pub fn held_thing(&self) -> Option<Handle> {
         match self.held {

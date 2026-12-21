@@ -34,9 +34,7 @@
 //! Python's NumPy arrays become plain loops over the rows in row order; each
 //! row's answer is its own, so the results are the same. Not ported (no Rust
 //! system owns them): open portal mouths in [`MonsterAi::gravity_blocked`]
-//! (`_portal_sight is None`), a savegame's `gravity_vel` (`_take` reads the
-//! state's `vel_y`, as Python does when the record has none), the grid-less
-//! editor fallback of `_boxes`.
+//! (`_portal_sight is None`), the grid-less editor fallback of `_boxes`.
 
 use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
@@ -454,9 +452,12 @@ impl MonsterAi {
     fn gravity_take(&mut self, rows: &[usize]) {
         for &row in rows {
             let h = self.table.monsters[row];
-            let vy = self.states.get(&h).map_or(0.0, |s| s.vel_y);
+            let st = self.states.get(&h);
+            // A saved game's own velocity, else the fall so far.
+            let saved = st.and_then(|s| s.gravity_vel);
+            let vy = st.map_or(0.0, |s| s.vel_y);
             let g = &mut self.table.g[row];
-            g.vel = [0.0, vy, 0.0];
+            g.vel = saved.unwrap_or([0.0, vy, 0.0]);
             g.floor = f64::NAN;
             g.probe_ver = -1;
         }
@@ -473,6 +474,7 @@ impl MonsterAi {
             let vy = self.table.g[row].vel[1];
             if let Some(st) = self.states.get_mut(&h) {
                 st.vel_y = py_max(MONSTER_TERMINAL_VEL, py_min(-MONSTER_TERMINAL_VEL, vy));
+                st.gravity_vel = None;
             }
             let g = &mut self.table.g[row];
             g.vel = [0.0; 3];
@@ -493,6 +495,23 @@ impl MonsterAi {
                 pop_prop(world, self.table.monsters[row], "_sprite_up");
             }
         }
+    }
+
+    /// `reset()`: a saved game was put back. Every row is placed and set
+    /// moving again, its sprite upright until its next tick says otherwise.
+    pub(crate) fn gravity_reset(&mut self, world: &mut World) {
+        self.gravity_drop_sprites(world);
+        for g in &mut self.table.g {
+            g.volume = -1;
+            g.grace = 0.0;
+            g.active = false;
+            g.vel = [0.0; 3];
+            g.floor = f64::NAN;
+            g.probe_ver = -1;
+        }
+        self.gravity.any_active = false;
+        self.gravity.fresh = true;
+        self.gravity.version = None;
     }
 
     // -- a row, as the AI's tick asks ------------------------------------------

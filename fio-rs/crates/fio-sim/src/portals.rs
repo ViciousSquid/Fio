@@ -330,7 +330,7 @@ fn auto_open_distance(props: &fio_json::Map) -> f64 {
 // editor/portal_links.py
 // ---------------------------------------------------------------------------
 
-fn portal_rows(world: &World) -> Vec<usize> {
+pub(crate) fn portal_rows(world: &World) -> Vec<usize> {
     (0..world.things.len())
         .filter(|&r| &*world.things.kind[r] == "portal")
         .collect()

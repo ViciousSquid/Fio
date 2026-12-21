@@ -386,6 +386,13 @@ impl Monsters {
         &self.handles
     }
 
+    /// A saved game was put back over the monsters, already logged: take
+    /// them as they are now.
+    pub(crate) fn resync(&mut self, world: &World) {
+        self.handles = monster_handles(world);
+        self.reshadow(world);
+    }
+
     fn reshadow(&mut self, world: &World) {
         self.thing_count = world.things.len();
         self.shadow.clear();

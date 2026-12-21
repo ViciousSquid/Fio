@@ -1,0 +1,361 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "Office_Floor.json",
+  "base_map": {
+    "name": "Office_Floor.json",
+    "fingerprint": "296fe7116eeab5f2",
+    "thing_count": 197,
+    "brush_count": 247
+  },
+  "delta": {
+    "level": {
+      "things": [],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      -298.96673583984375,
+      66.0,
+      -405.6127624511719
+    ],
+    "angle": 3.8783889803846674,
+    "pitch": 0.0,
+    "velocity": [
+      0.6538771986961365,
+      0.0,
+      0.022713199257850647
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": true,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": null,
+    "weapons": [],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {
+      "92": {
+        "progress": 0.022104853207207686,
+        "state": "opening",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 113.09733552923255,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "swing_side": -1.0
+      },
+      "93": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 113.09733552923255,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "94": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 113.09733552923255,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "95": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 113.09733552923255,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "210": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 78.53981633974483,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "246": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 78.53981633974483,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      }
+    },
+    "mover_states": {},
+    "monster_states": {},
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {
+      "3597a55e-5c09-5ece-ac64-7d85db8b0a29": {
+        "pos": [
+          -288.0824465281537,
+          86.0,
+          -433.2515571090458
+        ],
+        "rot": -1.9894367886486917,
+        "start_on": false,
+        "index": 92
+      },
+      "cc8ad1be-4466-5e30-9269-30f55d730d75": {
+        "pos": [
+          0.0,
+          86.0,
+          -432.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 93
+      },
+      "3b101695-7b3a-57ee-8faa-2b7167768aa8": {
+        "pos": [
+          292.0,
+          86.0,
+          -432.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 94
+      },
+      "12eddca1-584f-5fad-8ac1-5f97a4375175": {
+        "pos": [
+          580.0,
+          86.0,
+          -432.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 95
+      },
+      "fbe84304-ce46-52b6-9b29-3254c8ce8402": {
+        "pos": [
+          1072.0,
+          94.5,
+          152.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 210
+      },
+      "fa83e928-c924-51e1-afee-fae67fc2b931": {
+        "pos": [
+          1072.0,
+          94.5,
+          424.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 246
+      }
+    },
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 2.5166666666643778,
+      "lights": {}
+    },
+    "rotations": {
+      "019daf17-e393-5105-949d-4e22c0e3606e": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -70.0,
+        "angle": 183.83333333333223,
+        "velocity": -70.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "1407c649-675c-56b1-b5c6-e819cf49421f": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -105.0,
+        "angle": 95.75,
+        "velocity": -105.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "77e3bb96-1751-5ad8-a47e-05ef1d2abeb4": {
+        "running": true,
+        "direction": 1.0,
+        "speed": 576.3333333333334,
+        "angle": 10.438888888888927,
+        "velocity": 576.3333333333334,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "06d1ad48-8c81-52ad-87bf-db2a514ca440": {
+        "running": true,
+        "direction": 1.0,
+        "speed": 676.0833333333334,
+        "angle": 261.4763888888893,
+        "velocity": 676.0833333333334,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "a4b55432-60db-53f3-b061-45fe64bad0ce": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -71.51666666666667,
+        "angle": 180.01638888888846,
+        "velocity": -71.51666666666667,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "c5d6f12e-5998-5a1c-9e65-6aa709f1dd11": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -107.275,
+        "angle": 90.02458333333425,
+        "velocity": -107.275,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "c641b83d-a3bf-553e-b19c-b81b7e3651aa": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -79.1,
+        "angle": 160.93166666666747,
+        "velocity": -79.1,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "42a352ed-ea38-5292-a625-40cd0f10c957": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -118.64999999999999,
+        "angle": 61.397499999999255,
+        "velocity": -118.64999999999999,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "1a33a42c-234f-55d6-be77-786ac7df9b92": {
+        "running": true,
+        "direction": 1.0,
+        "speed": 542.5333333333334,
+        "angle": 285.3755555555557,
+        "velocity": 542.5333333333334,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "ff716f58-1565-57c8-a8e9-b2ad5ae38afc": {
+        "running": true,
+        "direction": 1.0,
+        "speed": 636.4333333333334,
+        "angle": 161.6905555555554,
+        "velocity": 636.4333333333334,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "a1cd03e0-6ef8-5b89-ab47-b2dcf6e265ea": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -70.0,
+        "angle": 183.83333333333223,
+        "velocity": -70.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "194f9e71-eda9-5f2c-be73-3255330ce57c": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -105.0,
+        "angle": 95.75,
+        "velocity": -105.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      }
+    },
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {},
+    "rust": {
+      "clock": 1026.5166666666644,
+      "ticks": 151,
+      "hints": [
+        2,
+        0,
+        0
+      ],
+      "triggers": {
+        "poll": 0.016666666666666666,
+        "polls": [
+          [
+            "adbc3681-8f2b-4fcd-8d52-e7c5d8a36437",
+            0.5
+          ],
+          [
+            "20f684e1-f509-56eb-9ed1-e6626f4a026f",
+            0.0
+          ]
+        ]
+      }
+    }
+  },
+  "save_mode": "delta"
+}
