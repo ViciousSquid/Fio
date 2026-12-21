@@ -46,19 +46,19 @@ impl TerrainSet {
     /// shared by all who hold it: the editor's view and Play (F5 parses
     /// nothing the view has).
     pub fn shared(world: &World) -> Option<Arc<TerrainSet>> {
-        static LAST: Mutex<(u64, Weak<TerrainSet>)> = Mutex::new((0, Weak::new()));
+        static HELD: Mutex<Vec<(u64, Weak<TerrainSet>)>> = Mutex::new(Vec::new());
         let stamp = world.terrain_stamp();
         if stamp == 0 {
             return None;
         }
-        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if last.0 == stamp {
-            if let Some(set) = last.1.upgrade() {
-                return Some(set);
-            }
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        held.retain(|(_, set)| set.strong_count() > 0);
+        let one = held.iter().find(|h| h.0 == stamp);
+        if let Some(set) = one.and_then(|h| h.1.upgrade()) {
+            return Some(set);
         }
         let set = Arc::new(TerrainSet::from_level(world)?);
-        *last = (stamp, Arc::downgrade(&set));
+        held.push((stamp, Arc::downgrade(&set)));
         Some(set)
     }
 

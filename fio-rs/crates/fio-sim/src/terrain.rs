@@ -1,4 +1,5 @@
-//! The map's procedural terrain as collision sees it: the height function.
+//! The map's procedural terrain: the height function, which collision and
+//! the drawn ground both read.
 //!
 //! Python reference: `engine/terrain.py` -- `PerlinNoise` (scalar methods),
 //! `TerrainFeatures` (scalar methods), `BiomeConfig`, `BIOMES`,
@@ -42,19 +43,30 @@
 //!   surface (`weld`); Big World's fill makes the others holes in the
 //!   first.
 //!
+//! # Drawing
+//!
+//! What a renderer is handed is made here, from the same height function:
+//! `look` (`TerrainAppearance`, the biome's colours, grass), `mesh` (a
+//! chunk's height grid, the Blocks look's columns, which edges have
+//! walls), `grass`, `paint`, `frame` (ranges, walls, the weld's looks) and
+//! `table` (which chunks exist, at what detail, and what an edit makes
+//! stale). `fio-app::terrain` runs it for the 3D view.
+//!
 //! # Not ported
 //!
 //! * The built surface (`TerrainTable.height_at`): where a renderer has
 //!   built a chunk, Python's collision reads that chunk's `float32` grid,
 //!   interpolated over its triangles at the chunk's level of detail; which
 //!   chunks are built when depends on the camera and on a per-frame time
-//!   budget. A head-less session (the trace oracle) never builds one, and
-//!   this port has no terrain renderer: every query is the height
-//!   function, as head-less Python's is.
+//!   budget. A head-less session (the trace oracle) never builds one. Here
+//!   the drawn chunks are the view's alone and every query is the height
+//!   function, as head-less Python's is: what Play collides with does not
+//!   depend on what is on screen.
 //! * A heightmap NumPy reads and this port does not (big-endian, `float16`,
 //!   Fortran order): [`TerrainSet::from_level`] returns `None` for such a
 //!   map rather than a wrong height.
-//! * Rendering, grass, paint, streaming of chunks, editing.
+//! * Editing (the Terrain Editor's brushes), and with it the re-baking of
+//!   paint stamps saved without their tiles.
 
 use fio_math::det;
 use std::collections::HashMap;

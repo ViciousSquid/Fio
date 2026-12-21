@@ -776,7 +776,10 @@ impl App {
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
         let forward = match self.session.as_ref().map(|s| s.render_eye()) {
-            Some(fio_sim::session::Eye { basis: Some([f, _]), .. }) => f,
+            Some(fio_sim::session::Eye {
+                basis: Some([f, _]),
+                ..
+            }) => f,
             Some(e) => [
                 e.angle.sin() * e.pitch.cos(),
                 e.pitch.sin(),

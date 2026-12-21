@@ -567,7 +567,8 @@ impl Scene {
     ) {
         self.terrain.hidden = self.filter_mask & (1 << crate::filters::group::TERRAIN) != 0;
         let (at, bounds) = (self.objects_version, self.bounds);
-        self.terrain.sync(world, session, &eye, at, bounds, self.textures.as_mut());
+        self.terrain
+            .sync(world, session, &eye, at, bounds, self.textures.as_mut());
     }
 
     /// Set the filter groups alone (no visgroups, no cordon); whether that

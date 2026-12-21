@@ -121,8 +121,13 @@ of its own; the AI does not see through portals yet) and the MonsterTable's
 
 ### TerrainTable (`engine/terrain_table.py`)
 
-Absent in Rust (terrain is collision only, `fio-sim::terrain`). The window's
-TERRAINTABLE tab says so.
+What the 3D view draws (`fio_sim::debug_tables::terrain_table`, from
+`TerrainView::ground`): one row per chunk, with Python's columns but
+`version`, `seq` (builds are swapped in whole, by id) and `heights` (the
+grids are left out of the copy). Every terrain of the map is in the one
+table, by the Rust-only `terrain` column; Python shows the first. Rows are
+packed, so `live` is always true. A headless export has no view and so no
+table.
 
 ## Results (2026-12-16)
 

@@ -132,6 +132,8 @@ fn play_big_map() {
     // on the owner thread after the map opens), F5 borrows it, Stop gives
     // it back; the second F5 finds it current again.
     ed.refresh_grid_prep();
+    // The editor's view holds the terrains it draws; F5 takes the same.
+    let _terrains = fio_sim::terrain::TerrainSet::shared(&ed.world);
     // `FIO_PREWARM`: the models read ahead first, as the editor does in the
     // background when a map opens (`model_cache::warm`).
     if std::env::var_os("FIO_PREWARM").is_some() {

@@ -28,8 +28,12 @@ use crate::textures::Textures;
 
 /// The ground's textures, as faces name them, in the shader's order: sand,
 /// grass, rock, snow (`TERRAIN_TEXTURE_FILES`).
-pub const LAYERS: [&str; 4] =
-    ["terrain/sand.jpg", "terrain/grass.jpg", "terrain/rock.jpg", "terrain/snow.jpg"];
+pub const LAYERS: [&str; 4] = [
+    "terrain/sand.jpg",
+    "terrain/grass.jpg",
+    "terrain/rock.jpg",
+    "terrain/snow.jpg",
+];
 /// `BigWorldSession.INFINITE_HALF_EXTENT`.
 const INFINITE: f64 = 1.0e7;
 
@@ -57,7 +61,10 @@ impl Worker {
             .name("fio-terrain".into())
             .spawn(move || run(&own, &tx))
             .expect("spawn the terrain builder");
-        Worker { queue, done: Mutex::new(done) }
+        Worker {
+            queue,
+            done: Mutex::new(done),
+        }
     }
 
     /// `jobs`, the most urgent first, before whatever still waits.
@@ -70,7 +77,12 @@ impl Worker {
     }
 
     fn clear(&self) {
-        self.queue.0.lock().unwrap_or_else(|e| e.into_inner()).jobs.clear();
+        self.queue
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .jobs
+            .clear();
     }
 }
 
@@ -158,7 +170,9 @@ impl TerrainView {
 
     /// Whether a terrain is on (`TerrainFrame.enabled`).
     pub fn enabled(&self) -> bool {
-        self.ground.source().is_some_and(|s| s.set.terrains.iter().any(|t| t.enabled))
+        self.ground
+            .source()
+            .is_some_and(|s| s.set.terrains.iter().any(|t| t.enabled))
     }
 
     /// Bring the terrains up to date: a few compares when nothing changed.
@@ -202,19 +216,25 @@ impl TerrainView {
 
     /// Whether grass that sways is near enough to be drawn.
     fn blades_near(&self, [x, _, z]: [f64; 3]) -> bool {
-        let Some(src) = self.ground.source() else { return false };
+        let Some(src) = self.ground.source() else {
+            return false;
+        };
         let far = fio_sim::terrain::grass::MAX_DISTANCE;
-        src.set.terrains.iter().zip(&self.ground.tables).any(|(t, table)| {
-            table.chunks.iter().any(|(&coord, c)| {
-                let grown = c.grass.as_ref().is_some_and(|g| !g.data.is_empty());
-                grown && {
-                    let [x0, z0] = t.chunk_origin(coord);
-                    let dx = (x0 - x).max(x - x0 - t.chunk_size).max(0.0);
-                    let dz = (z0 - z).max(z - z0 - t.chunk_size).max(0.0);
-                    dx * dx + dz * dz <= far * far
-                }
+        src.set
+            .terrains
+            .iter()
+            .zip(&self.ground.tables)
+            .any(|(t, table)| {
+                table.chunks.iter().any(|(&coord, c)| {
+                    let grown = c.grass.as_ref().is_some_and(|g| !g.data.is_empty());
+                    grown && {
+                        let [x0, z0] = t.chunk_origin(coord);
+                        let dx = (x0 - x).max(x - x0 - t.chunk_size).max(0.0);
+                        let dz = (z0 - z).max(z - z0 - t.chunk_size).max(0.0);
+                        dx * dx + dz * dz <= far * far
+                    }
+                })
             })
-        })
     }
 
     /// The editor's terrains: the map's, Big World's fill over them.
@@ -230,12 +250,18 @@ impl TerrainView {
         }
         // The set is held by `self.set` or `self.filled`'s source: asking
         // the shared one again is a compare.
-        let Some(set) = TerrainSet::shared(world) else { return (None, None) };
+        let Some(set) = TerrainSet::shared(world) else {
+            return (None, None);
+        };
         if self.config.as_ref().map(|c| c.0) != Some(scene) {
             self.config = Some((scene, Config::of(world)));
         }
         // `sync_bigworld_terrain`: only the fill shows in the editor.
-        let Some(config) = self.config.and_then(|c| c.1).filter(|c| c.enabled && c.terrain_fill) else {
+        let Some(config) = self
+            .config
+            .and_then(|c| c.1)
+            .filter(|c| c.enabled && c.terrain_fill)
+        else {
             (self.filled, self.parsed) = (None, None);
             return (Some(set), None);
         };
@@ -281,7 +307,11 @@ impl TerrainView {
             let keep = ["texture_paint", "texture_paint_resolution"];
             kept(&records(world))
                 .iter()
-                .map(|r| keep.iter().filter_map(|k| Some((k.to_string(), r.get(k)?.clone()))).collect())
+                .map(|r| {
+                    keep.iter()
+                        .filter_map(|k| Some((k.to_string(), r.get(k)?.clone())))
+                        .collect()
+                })
                 .collect()
         };
         let work = move || {
@@ -352,15 +382,22 @@ impl TerrainView {
     /// The ground's textures, once a terrain shows them; and their mean
     /// colours, which the grass on textured ground takes.
     fn textures(&mut self, textures: Option<&mut Textures>) {
-        let Some(src) = self.ground.source() else { return };
+        let Some(src) = self.ground.source() else {
+            return;
+        };
         let Some(t) = textures else { return };
-        let wants = src.set.terrains.iter().any(|t| t.enabled && t.look.textures_active());
+        let wants = src
+            .set
+            .terrains
+            .iter()
+            .any(|t| t.enabled && t.look.textures_active());
         if wants && self.layers.is_none() {
             t.preload(LAYERS);
             if self.wait {
                 t.wait();
             }
-            self.layers = Some(LAYERS.map(|n| t.lookup(n).map_or(crate::textures::MISSING, |l| l.0)));
+            self.layers =
+                Some(LAYERS.map(|n| t.lookup(n).map_or(crate::textures::MISSING, |l| l.0)));
         }
         if src.averages.is_none() && src.needs_averages() {
             let Some(ids) = self.layers else { return };
@@ -389,7 +426,9 @@ impl TerrainView {
         // Ground, then the grass on it.
         loop {
             let jobs = self.ground.advance(at, stream, planes);
-            let Some(src) = self.ground.source().filter(|_| !jobs.is_empty()) else { return };
+            let Some(src) = self.ground.source().filter(|_| !jobs.is_empty()) else {
+                return;
+            };
             let made = build_all(src, &jobs);
             self.builds += jobs.len() as u64;
             for (job, made) in jobs.iter().zip(made) {
@@ -408,7 +447,11 @@ fn radius(c: &Config, set: &TerrainSet) -> Option<f64> {
     if c.terrain_stream_radius > 0.0 {
         return Some(c.terrain_stream_radius);
     }
-    let more = if c.terrain_fill { 0.0 } else { set.first()?.chunk_size };
+    let more = if c.terrain_fill {
+        0.0
+    } else {
+        set.first()?.chunk_size
+    };
     Some(c.activation_radius + more)
 }
 

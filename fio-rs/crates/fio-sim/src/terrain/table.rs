@@ -78,6 +78,20 @@ impl Chunk {
     pub fn is_built(&self) -> bool {
         self.built_at.is_some()
     }
+
+    /// Its ground, and its grass, are to be built (again).
+    pub fn dirty(&self) -> [bool; 2] {
+        [
+            self.built_at != Some(self.edits),
+            self.grass_at != Some(self.grass_edits),
+        ]
+    }
+
+    /// When it was made, the detail it waits to change to and for how long
+    /// (`order`, `target_res`, `stable`).
+    pub fn waiting(&self) -> (u64, u32, u32) {
+        (self.order, self.target, self.held)
+    }
 }
 
 /// Chunks kept only near the camera (`Terrain.set_streaming`): the radius.

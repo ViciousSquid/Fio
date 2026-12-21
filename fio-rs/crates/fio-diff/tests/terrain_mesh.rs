@@ -91,7 +91,13 @@ fn apart(got: &[f32], want: &[f32]) -> f32 {
     }
     got.iter()
         .zip(want)
-        .map(|(g, w)| if g.is_nan() { f32::INFINITY } else { (g - w).abs() })
+        .map(|(g, w)| {
+            if g.is_nan() {
+                f32::INFINITY
+            } else {
+                (g - w).abs()
+            }
+        })
         .fold(0.0, f32::max)
 }
 
@@ -126,7 +132,12 @@ fn drawn_terrain_matches_python() {
                     bad.push(format!("{at}: {what}: rust {got:?}, python {want:?}"));
                 }
             };
-            near("range", &frame.range, &floats(row.get("range").unwrap()), 1e-3);
+            near(
+                "range",
+                &frame.range,
+                &floats(row.get("range").unwrap()),
+                1e-3,
+            );
 
             // The walls.
             let want = row.get("skirt").and_then(Value::as_array);
@@ -147,16 +158,41 @@ fn drawn_terrain_matches_python() {
                 };
                 let hole = |v: &Value| v.as_array().map(|_| floats(v)).unwrap_or_default();
                 let got_hole = |h: Option<[f64; 4]>| h.map(Vec::from).unwrap_or_default();
-                near("weld band", &[got.band, got.reach], &[
-                    want.get("band").and_then(Value::as_f64).unwrap(),
-                    want.get("reach").and_then(Value::as_f64).unwrap(),
-                ], 0.0);
-                near("weld waves", &got.waves.concat(), &waves(want.get("waves").unwrap()), 1e-12);
+                near(
+                    "weld band",
+                    &[got.band, got.reach],
+                    &[
+                        want.get("band").and_then(Value::as_f64).unwrap(),
+                        want.get("reach").and_then(Value::as_f64).unwrap(),
+                    ],
+                    0.0,
+                );
+                near(
+                    "weld waves",
+                    &got.waves.concat(),
+                    &waves(want.get("waves").unwrap()),
+                    1e-12,
+                );
                 assert_eq!(got.looks.len(), arr(want, "rects").len(), "{at}: looks");
                 for (k, look) in got.looks.iter().enumerate() {
-                    near("weld rect", &look.rect, &floats(&arr(want, "rects")[k]), 0.0);
-                    near("weld hole", &got_hole(look.hole), &hole(&arr(want, "holes")[k]), 0.0);
-                    near("own hole", &got_hole(look.own_hole), &hole(&arr(want, "own_holes")[k]), 0.0);
+                    near(
+                        "weld rect",
+                        &look.rect,
+                        &floats(&arr(want, "rects")[k]),
+                        0.0,
+                    );
+                    near(
+                        "weld hole",
+                        &got_hole(look.hole),
+                        &hole(&arr(want, "holes")[k]),
+                        0.0,
+                    );
+                    near(
+                        "own hole",
+                        &got_hole(look.own_hole),
+                        &hole(&arr(want, "own_holes")[k]),
+                        0.0,
+                    );
                     let want = waves(&arr(want, "look_waves")[k]);
                     near("look waves", &look.waves.concat(), &want, 1e-12);
                 }
@@ -267,7 +303,10 @@ fn drawn_terrain_matches_python() {
         }
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
-    assert!(grids > 80 && blocks > 10 && blades > 5000, "{grids} {blocks} {blades}");
+    assert!(
+        grids > 80 && blocks > 10 && blades > 5000,
+        "{grids} {blocks} {blades}"
+    );
 }
 
 /// The product a job stands for, without the work.
@@ -300,7 +339,9 @@ fn detail_is_asked_for_as_python_asks() {
             let got: BTreeSet<Vec<i64>> = jobs
                 .iter()
                 .map(|j| {
-                    let What::Ground { res } = j.what else { panic!("grass") };
+                    let What::Ground { res } = j.what else {
+                        panic!("grass")
+                    };
                     vec![j.terrain as i64, j.coord.0, j.coord.1, res as i64]
                 })
                 .collect();
@@ -315,7 +356,11 @@ fn detail_is_asked_for_as_python_asks() {
             for j in &jobs {
                 ground.store(j, empty(j));
             }
-            let held: Vec<f64> = ground.tables.iter().map(|t| t.chunks.len() as f64).collect();
+            let held: Vec<f64> = ground
+                .tables
+                .iter()
+                .map(|t| t.chunks.len() as f64)
+                .collect();
             assert_eq!(held, floats(&f[2]), "{name}: chunks after frame {n}");
         }
     }
@@ -389,7 +434,10 @@ fn sets() -> Vec<(&'static str, Box<dyn Fn(&str) -> TerrainSet + Sync>)> {
     let beside = r#","offset_x":1536.0"#;
     vec![
         ("plain", Box::new(|m: &str| set(&[small("a", m)]))),
-        ("welded", Box::new(move |m: &str| set(&[small("a", m), small("b", beside)]))),
+        (
+            "welded",
+            Box::new(move |m: &str| set(&[small("a", m), small("b", beside)])),
+        ),
         (
             "blocks",
             Box::new(|m: &str| {
@@ -504,9 +552,14 @@ fn build_times() {
     let maps = std::fs::read_dir(workspace_root().join("../maps")).unwrap();
     let mut maps: Vec<_> = maps.map(|m| m.unwrap().path()).collect();
     maps.sort();
-    for map in maps.iter().filter(|m| m.extension().is_some_and(|e| e == "json")) {
+    for map in maps
+        .iter()
+        .filter(|m| m.extension().is_some_and(|e| e == "json"))
+    {
         let Ok(world) = load_world(map) else { continue };
-        let Some(set) = TerrainSet::from_level(&world) else { continue };
+        let Some(set) = TerrainSet::from_level(&world) else {
+            continue;
+        };
         let paint: Vec<Paint> = kept(&records(&world))
             .iter()
             .map(|r| Paint::from_dict(r, None))

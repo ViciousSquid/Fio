@@ -284,6 +284,49 @@ fn soma_rows(world: &World, s: &PlaySession) -> Option<(Table, SomaInfo)> {
     Some((t, info))
 }
 
+/// `TerrainTable`: the chunks of every terrain on, in the order they were
+/// made. `terrain` (which of the map's) is Rust's own column; the height
+/// grids themselves are left out.
+pub fn terrain_table(ground: &crate::terrain::table::Ground) -> Option<Table> {
+    use crate::terrain::table::LOD_RESOLUTIONS;
+    let src = ground.source()?;
+    let mut rows = Vec::new();
+    for (i, (t, table)) in src.set.terrains.iter().zip(&ground.tables).enumerate() {
+        rows.extend(table.chunks.iter().map(|(&coord, c)| (i, c.waiting().0, coord, c, t)));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    rows.sort_by_key(|r| (r.0, r.1));
+    let mut t = Table { label: "TerrainTable", count: rows.len(), ..Default::default() };
+    t.ids = vec![None; rows.len()];
+    macro_rules! column {
+        ($name:literal, |$i:pat_param, $order:pat_param, $at:pat_param, $c:pat_param, $t:pat_param| $value:expr) => {
+            let of = rows.iter().map(|&($i, $order, $at, $c, $t)| $value);
+            t.push($name, Array::from_slice(&of.collect::<Vec<_>>()));
+        };
+    }
+    let coords: Vec<[i64; 2]> = rows.iter().map(|r| [r.2 .0, r.2 .1]).collect();
+    t.push("coord", Array::from_rows(&coords, &[2]));
+    column!("key", |_, _, (x, z), _, _| (x << 32) + (z & 0xFFFF_FFFF));
+    column!("live", |_, _, _, _, _| true);
+    column!("order", |_, order, _, _, _| order as i64);
+    let origins: Vec<[f64; 2]> = rows.iter().map(|r| r.4.chunk_origin(r.2)).collect();
+    t.push("world", Array::from_rows(&origins, &[2]));
+    column!("size", |_, _, _, _, t| t.chunk_size);
+    column!("dirty", |_, _, _, c, _| c.dirty()[0]);
+    column!("built", |_, _, _, c, _| c.is_built());
+    column!("lod", |_, _, _, c, _| LOD_RESOLUTIONS.iter().position(|r| *r == c.res).unwrap_or(0) as i8);
+    column!("target_res", |_, _, _, c, _| c.waiting().1 as i32);
+    column!("stable", |_, _, _, c, _| c.waiting().2 as i32);
+    column!("grid_res", |_, _, _, c, _| c.res as i32);
+    column!("min_y", |_, _, _, c, _| c.low);
+    column!("max_y", |_, _, _, c, _| c.high);
+    column!("grass_dirty", |_, _, _, c, _| c.dirty()[1]);
+    column!("terrain", |i, _, _, _, _| i as i32);
+    Some(t)
+}
+
 /// `GravityVolumes`: one row per volume.
 fn gravity_volumes(world: &World, s: &PlaySession) -> Option<(Table, GravityInfo)> {
     use fio_physics::gravity_volumes::Phase;
@@ -594,7 +637,7 @@ impl Snapshot {
         s += &self.portal_lines();
         s += &self.gravity_lines();
         s += &self.soma_lines();
-        s += "TERRAIN\n  (no TerrainTable in Rust yet -- terrain_table is None)\n\n";
+        s += &self.terrain_lines();
         if !extras.pipeline_lines.is_empty() {
             s += "RUST (GPU pools, work counters)\n";
             for l in &extras.pipeline_lines {
@@ -700,6 +743,31 @@ impl Snapshot {
         )
     }
 
+    /// `_terrain_lines`, of what the copy holds.
+    fn terrain_lines(&self) -> String {
+        let Some(t) = self.table("TerrainTable") else {
+            return "TERRAIN\n  (no terrain on this map \u{2014} terrain_table is None)\n\n".into();
+        };
+        let count = |name: &str| {
+            t.field(name).map_or(0, |a| a.data.iter().filter(|b| **b != 0).count())
+        };
+        let mut lod = String::new();
+        for (res, n) in terrain_details(t) {
+            let sep = if lod.is_empty() { "" } else { ", " };
+            lod += &format!("{sep}{res}x{res}: {}", commas(n as u64));
+        }
+        format!(
+            "TERRAIN (TerrainTable)\n  residency   resident {}   built {}   dirty {}   grass due {}\n  \
+             LOD grids   {}\n  memory      CPU table {} bytes\n\n",
+            commas(t.count as u64),
+            commas(count("built") as u64),
+            commas(count("dirty") as u64),
+            commas(count("grass_dirty") as u64),
+            if lod.is_empty() { "none built" } else { &lod },
+            commas(t.dense_bytes() as u64),
+        )
+    }
+
     fn soma_lines(&self) -> String {
         let Some(info) = &self.soma else {
             return "SOMA (physics)\n  (no physics bodies)\n\n".into();
@@ -711,6 +779,20 @@ impl Snapshot {
             commas(info.steps)
         )
     }
+}
+
+/// How many chunks are built at each detail.
+fn terrain_details(t: &Table) -> std::collections::BTreeMap<i32, usize> {
+    let mut out = std::collections::BTreeMap::new();
+    if let Some(a) = t.field("grid_res") {
+        for b in a.data.chunks_exact(4) {
+            let res = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            if res > 0 {
+                *out.entry(res).or_insert(0) += 1;
+            }
+        }
+    }
+    out
 }
 
 /// The allocated rows of a table (its columns' first dimension).
@@ -841,8 +923,20 @@ pub fn pipeline_json(snap: &Snapshot, extras: &Extras) -> Value {
         ("visible_triangles", Value::Int(extras.visible_triangles as i64)),
         ("render_dense_bytes", int(r.map_or(0, Table::dense_bytes))),
         ("entity_dense_bytes", int(e.map_or(0, Table::dense_bytes))),
-        ("terrain_table", Value::Null),
     ];
+    match snap.table("TerrainTable") {
+        Some(t) => {
+            let triangles: usize = terrain_details(t).iter().map(|(r, n)| 2 * (r * r) as usize * n).sum();
+            entries.extend([
+                ("terrain_resident", int(t.count)),
+                ("terrain_rows_allocated", int(t.count)),
+                ("terrain_capacity", int(capacity(t))),
+                ("terrain_built_triangles", int(triangles)),
+                ("terrain_dense_bytes", int(t.dense_bytes())),
+            ]);
+        }
+        None => entries.push(("terrain_table", Value::Null)),
+    }
     if let (Some(m), Some(t)) = (&snap.monster, snap.table("MonsterTable")) {
         entries.extend([
             ("monster_pass", Value::Str(m.path.clone())),

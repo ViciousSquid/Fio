@@ -104,13 +104,28 @@ fn look(t: &Land, f: &Frame) -> Look {
         range: row([lo, hi, TILING_SCALE, f64::from(u8::from(a.smooth_shading))]),
         layers: row([h0, h1, h2, a.layer_blend]),
         slope: row([a.slope_rock, a.contour_lines, a.contour_width, a.grid_lines]),
-        cell: row([a.grid_size * scale, t.offset_x, t.offset_z, a.cell_variation]),
+        cell: row([
+            a.grid_size * scale,
+            t.offset_x,
+            t.offset_z,
+            a.cell_variation,
+        ]),
         wall: rgb(a.wall_color, a.wall_amount),
         speckle: rgb(a.speckle_color, a.speckle_amount),
         blotch: rgb(a.patch_color, a.patch_amount),
         misc: row([a.wall_stripes, a.band_height * scale, f.hole_inset, 0.0]),
-        flags: [a.color_mode as u32, a.palette.len().min(MAX_PALETTE) as u32, l.textures_active().into(), g.count],
-        flags2: [a.light_steps.max(0) as u32, a.dither_levels.max(0) as u32, a.fixed_lighting.into(), l.flat_mode.into()],
+        flags: [
+            a.color_mode as u32,
+            a.palette.len().min(MAX_PALETTE) as u32,
+            l.textures_active().into(),
+            g.count,
+        ],
+        flags2: [
+            a.light_steps.max(0) as u32,
+            a.dither_levels.max(0) as u32,
+            a.fixed_lighting.into(),
+            l.flat_mode.into(),
+        ],
         // Welded, every blade carries its own colour.
         flags3: [
             t.holes().len().min(HOLES_MAX) as u32,
@@ -165,10 +180,8 @@ struct Rec {
 }
 const REC_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![8 => Float32x4, 9 => Float32x4, 10 => Uint32x4, 11 => Uint32x4];
-const BLOCK_ATTRS: [wgpu::VertexAttribute; 5] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2, 4 => Float32x3];
-const BLADE_ATTRS: [wgpu::VertexAttribute; 5] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32, 3 => Float32, 4 => Float32x3];
+const BLOCK_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2, 4 => Float32x3];
+const BLADE_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32, 3 => Float32, 4 => Float32x3];
 
 /// The height grids, end to end in one buffer: a freed place is taken by
 /// the next grid of the same detail.
@@ -180,7 +193,12 @@ struct Heights {
     held: HashMap<u64, (u32, u32)>,
 }
 
-fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size,
@@ -201,7 +219,12 @@ impl Heights {
         let need = u64::from(self.used) * 4;
         let grown = need > self.buf.size();
         if grown {
-            let new = buffer(s.device, "terrain heights", need.next_power_of_two(), wgpu::BufferUsages::STORAGE);
+            let new = buffer(
+                s.device,
+                "terrain heights",
+                need.next_power_of_two(),
+                wgpu::BufferUsages::STORAGE,
+            );
             let mut enc = s.device.create_command_encoder(&Default::default());
             enc.copy_buffer_to_buffer(&self.buf, 0, &new, 0, self.buf.size());
             s.queue.submit([enc.finish()]);
@@ -225,12 +248,18 @@ struct Paints {
 fn paint_array(device: &wgpu::Device, layers: u32) -> (wgpu::Texture, wgpu::TextureView) {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("terrain paint"),
-        size: wgpu::Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: layers },
+        size: wgpu::Extent3d {
+            width: SIDE as u32,
+            height: SIDE as u32,
+            depth_or_array_layers: layers,
+        },
         mip_level_count: MIP_LEVELS as u32 + 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let view = tex.create_view(&wgpu::TextureViewDescriptor {
@@ -246,9 +275,11 @@ impl Paints {
     fn sync(&mut self, s: &mut Sync<'_>, live: &[&Arc<Tile>]) -> bool {
         let keep: HashSet<usize> = live.iter().map(|t| Arc::as_ptr(t) as usize).collect();
         let free = &mut self.free;
-        self.held.retain(|k, (_, layer)| keep.contains(k) || {
-            free.push(*layer);
-            false
+        self.held.retain(|k, (_, layer)| {
+            keep.contains(k) || {
+                free.push(*layer);
+                false
+            }
         });
         let limit = s.device.limits().max_texture_array_layers;
         let want = (keep.len() as u32).min(limit);
@@ -260,11 +291,20 @@ impl Paints {
                 let mut enc = s.device.create_command_encoder(&Default::default());
                 for mip in 0..=MIP_LEVELS as u32 {
                     let side = SIDE as u32 >> mip;
-                    let at = |texture| wgpu::TexelCopyTextureInfo { texture, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
+                    let at = |texture| wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: mip,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    };
                     enc.copy_texture_to_texture(
                         at(&self.tex),
                         at(&tex),
-                        wgpu::Extent3d { width: side, height: side, depth_or_array_layers: self.layers },
+                        wgpu::Extent3d {
+                            width: side,
+                            height: side,
+                            depth_or_array_layers: self.layers,
+                        },
                     );
                 }
                 s.queue.submit([enc.finish()]);
@@ -287,12 +327,24 @@ impl Paints {
                     wgpu::TexelCopyTextureInfo {
                         texture: &self.tex,
                         mip_level: mip,
-                        origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer,
+                        },
                         aspect: wgpu::TextureAspect::All,
                     },
                     &tile.rgba[from..from + bytes],
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
-                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(side * 4),
+                        rows_per_image: Some(side),
+                    },
+                    wgpu::Extent3d {
+                        width: side,
+                        height: side,
+                        depth_or_array_layers: 1,
+                    },
                 );
                 from += bytes;
             }
@@ -382,14 +434,28 @@ fn bind(
         wgpu::BindingResource::Sampler(samp),
         wgpu::BindingResource::TextureView(normals),
     ];
-    let entries: Vec<wgpu::BindGroupEntry> =
-        resources.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
-    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("terrain"), layout, entries: &entries })
+    let entries: Vec<wgpu::BindGroupEntry> = resources
+        .into_iter()
+        .enumerate()
+        .map(|(i, resource)| wgpu::BindGroupEntry {
+            binding: i as u32,
+            resource,
+        })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("terrain"),
+        layout,
+        entries: &entries,
+    })
 }
 
 /// The pass's WGSL, walking its cells' lights as the prelude does.
 fn shader(prelude: &str) -> String {
-    let to = if prelude.contains("subgroupOr(") { "subgroupOr(" } else { "(" };
+    let to = if prelude.contains("subgroupOr(") {
+        "subgroupOr("
+    } else {
+        "("
+    };
     include_str!("terrain.wgsl").replace("CELLS_OF(", to)
 }
 
@@ -397,7 +463,11 @@ impl Terrain {
     pub fn new(b: &Build<'_>) -> Terrain {
         let module = b.module("terrain", &shader(b.prelude));
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let buf = |ty| wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None };
+        let buf = |ty| wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
         let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let array = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -416,9 +486,19 @@ impl Terrain {
         ]
         .into_iter()
         .enumerate()
-        .map(|(i, (visibility, ty))| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility, ty, count: None })
+        .map(|(i, (visibility, ty))| wgpu::BindGroupLayoutEntry {
+            binding: i as u32,
+            visibility,
+            ty,
+            count: None,
+        })
         .collect();
-        let layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("terrain"), entries: &entries });
+        let layout = b
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("terrain"),
+                entries: &entries,
+            });
         let pipe_layout = b.layout("terrain", &[&layout]);
         let instance = |size: usize, attributes| wgpu::VertexBufferLayout {
             array_stride: size as u64,
@@ -426,7 +506,12 @@ impl Terrain {
             attributes,
         };
         let recs = || Some(instance(std::mem::size_of::<Rec>(), &REC_ATTRS));
-        let pipe = |hd: bool, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], weld: bool, strip: bool| {
+        let pipe = |hd: bool,
+                    vs: &str,
+                    fs: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                    weld: bool,
+                    strip: bool| {
             // The pass's alpha blends; the target keeps its own.
             let blend = wgpu::BlendState {
                 color: wgpu::BlendState::ALPHA_BLENDING.color,
@@ -440,34 +525,44 @@ impl Terrain {
             if weld {
                 data.write_mask = wgpu::ColorWrites::empty();
             }
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("terrain"),
-                layout: Some(&pipe_layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(&(fs.to_owned() + if hd { "_hd" } else { "" })),
-                    compilation_options: Default::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format: if hd { b.hdr_format } else { b.scene_format },
-                            blend: weld.then_some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(data),
-                    ][..1 + usize::from(hd)],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: if strip { wgpu::PrimitiveTopology::TriangleStrip } else { wgpu::PrimitiveTopology::TriangleList },
-                    // A wall is culled seen from behind; the ground is not.
-                    cull_mode: strip.then_some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(b.depth(!weld)),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            b.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("terrain"),
+                    layout: Some(&pipe_layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some(vs),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(&(fs.to_owned() + if hd { "_hd" } else { "" })),
+                        compilation_options: Default::default(),
+                        targets: &[
+                            Some(wgpu::ColorTargetState {
+                                format: if hd { b.hdr_format } else { b.scene_format },
+                                blend: weld.then_some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            }),
+                            Some(data),
+                        ][..1 + usize::from(hd)],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: if strip {
+                            wgpu::PrimitiveTopology::TriangleStrip
+                        } else {
+                            wgpu::PrimitiveTopology::TriangleList
+                        },
+                        // A wall is culled seen from behind; the ground is not.
+                        cull_mode: strip.then_some(wgpu::Face::Back),
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(b.depth(!weld)),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
         };
         let pipes = [false, true].map(|hd| {
             let blocks = [
@@ -489,7 +584,12 @@ impl Terrain {
             }
         });
         let storage = wgpu::BufferUsages::STORAGE;
-        let looks = buffer(b.device, "terrain looks", std::mem::size_of::<Look>() as u64, storage);
+        let looks = buffer(
+            b.device,
+            "terrain looks",
+            std::mem::size_of::<Look>() as u64,
+            storage,
+        );
         let heights = buffer(b.device, "terrain heights", 16, storage);
         let frame = buffer(b.device, "terrain frame", 48, wgpu::BufferUsages::UNIFORM);
         let (tex, view) = paint_array(b.device, 1);
@@ -503,19 +603,42 @@ impl Terrain {
             ..Default::default()
         });
         let normals = paint_array(b.device, 1).1;
-        let bound = bind(b.device, &layout, [&looks, &heights, &frame], &view, &paint_samp, &normals);
+        let bound = bind(
+            b.device,
+            &layout,
+            [&looks, &heights, &frame],
+            &view,
+            &paint_samp,
+            &normals,
+        );
         Terrain {
             pipes,
             layout,
             bind: bound,
             looks,
-            heights: Heights { buf: heights, used: 0, free: HashMap::new(), held: HashMap::new() },
+            heights: Heights {
+                buf: heights,
+                used: 0,
+                free: HashMap::new(),
+                held: HashMap::new(),
+            },
             frame,
             frame_seen: [f32::NAN; 12],
-            paints: Paints { tex, view, layers: 1, free: vec![0], held: HashMap::new() },
+            paints: Paints {
+                tex,
+                view,
+                layers: 1,
+                free: vec![0],
+                held: HashMap::new(),
+            },
             paint_samp,
             normals: (normals, 0),
-            records: buffer(b.device, "terrain records", 4096, wgpu::BufferUsages::VERTEX),
+            records: buffer(
+                b.device,
+                "terrain records",
+                4096,
+                wgpu::BufferUsages::VERTEX,
+            ),
             indices: Vec::new(),
             blocks: HashMap::new(),
             grass: HashMap::new(),
@@ -529,15 +652,31 @@ impl Terrain {
 
     /// Upload what is new of the terrains' chunks, free what went, and
     /// write the records that draw them. Whether the bind group is stale.
-    fn sync_chunks(&mut self, s: &mut Sync<'_>, src: &Source, tables: &[fio_sim::terrain::table::Table]) -> bool {
+    fn sync_chunks(
+        &mut self,
+        s: &mut Sync<'_>,
+        src: &Source,
+        tables: &[fio_sim::terrain::table::Table],
+    ) -> bool {
         let mut rebind = false;
         // The looks, when the terrains are others.
         if !self.set.as_ref().is_some_and(|h| Arc::ptr_eq(h, &src.set)) {
             self.set = Some(src.set.clone());
-            let looks: Vec<Look> = src.set.terrains.iter().zip(src.frames.iter()).map(|(t, f)| look(t, f)).collect();
+            let looks: Vec<Look> = src
+                .set
+                .terrains
+                .iter()
+                .zip(src.frames.iter())
+                .map(|(t, f)| look(t, f))
+                .collect();
             let bytes: &[u8] = bytemuck::cast_slice(&looks);
             if bytes.len() as u64 > self.looks.size() {
-                self.looks = buffer(s.device, "terrain looks", bytes.len() as u64, wgpu::BufferUsages::STORAGE);
+                self.looks = buffer(
+                    s.device,
+                    "terrain looks",
+                    bytes.len() as u64,
+                    wgpu::BufferUsages::STORAGE,
+                );
                 rebind = true;
             }
             if !bytes.is_empty() {
@@ -555,19 +694,31 @@ impl Terrain {
             live.extend(c.grass.as_ref().map(|b| b.id));
         }
         let free = &mut self.heights.free;
-        self.heights.held.retain(|id, &mut (at, res)| live.contains(id) || {
-            free.entry(res).or_default().push(at);
-            false
+        self.heights.held.retain(|id, &mut (at, res)| {
+            live.contains(id) || {
+                free.entry(res).or_default().push(at);
+                false
+            }
         });
         self.blocks.retain(|id, _| live.contains(id));
         self.grass.retain(|id, _| live.contains(id));
-        fn own<T: bytemuck::Pod>(s: &mut Sync<'_>, held: &mut HashMap<u64, (wgpu::Buffer, u32)>, id: u64, data: &[T]) -> Option<(wgpu::Buffer, u32)> {
+        fn own<T: bytemuck::Pod>(
+            s: &mut Sync<'_>,
+            held: &mut HashMap<u64, (wgpu::Buffer, u32)>,
+            id: u64,
+            data: &[T],
+        ) -> Option<(wgpu::Buffer, u32)> {
             if data.is_empty() {
                 return None;
             }
             let b = held.entry(id).or_insert_with(|| {
                 let bytes: &[u8] = bytemuck::cast_slice(data);
-                let b = buffer(s.device, "terrain chunk", bytes.len() as u64, wgpu::BufferUsages::VERTEX);
+                let b = buffer(
+                    s.device,
+                    "terrain chunk",
+                    bytes.len() as u64,
+                    wgpu::BufferUsages::VERTEX,
+                );
                 s.queue.write_buffer(&b, 0, bytes);
                 s.uploaded += bytes.len();
                 (b, data.len() as u32)
@@ -576,7 +727,14 @@ impl Terrain {
         }
         let mut recs: Vec<Rec> = Vec::new();
         self.items.clear();
-        for (i, ((t, f), table)) in src.set.terrains.iter().zip(src.frames.iter()).zip(tables).enumerate() {
+        for (i, ((t, f), table)) in src
+            .set
+            .terrains
+            .iter()
+            .zip(src.frames.iter())
+            .zip(tables)
+            .enumerate()
+        {
             if !t.enabled {
                 continue;
             }
@@ -591,32 +749,63 @@ impl Terrain {
                     base = match self.heights.held.get(&g.id) {
                         Some(&(at, _)) => at,
                         None => {
-                            let (at, grown) = self.heights.place(s, g.id, c.res, g.data.heights.len() as u32);
+                            let (at, grown) =
+                                self.heights
+                                    .place(s, g.id, c.res, g.data.heights.len() as u32);
                             rebind |= grown;
                             let bytes: &[u8] = bytemuck::cast_slice(&g.data.heights);
-                            s.queue.write_buffer(&self.heights.buf, u64::from(at) * 4, bytes);
+                            s.queue
+                                .write_buffer(&self.heights.buf, u64::from(at) * 4, bytes);
                             s.uploaded += bytes.len();
                             at
                         }
                     };
                     if !self.indices.iter().any(|x| x.0 == c.res) {
                         let ids = grid_indices(c.res);
-                        let b = buffer(s.device, "terrain indices", ids.len() as u64 * 4, wgpu::BufferUsages::INDEX);
+                        let b = buffer(
+                            s.device,
+                            "terrain indices",
+                            ids.len() as u64 * 4,
+                            wgpu::BufferUsages::INDEX,
+                        );
                         s.queue.write_buffer(&b, 0, bytemuck::cast_slice(&ids));
                         s.uploaded += ids.len() * 4;
                         self.indices.push((c.res, b, ids.len() as u32));
                     }
                 }
-                let blocks = c.blocks.as_ref().and_then(|b| own(s, &mut self.blocks, b.id, &b.data));
-                let grass = c.grass.as_ref().and_then(|b| own(s, &mut self.grass, b.id, &b.data));
-                let paint = src.paint[i].tiles.get(&coord).and_then(|p| self.paints.held.get(&(Arc::as_ptr(p) as usize)));
+                let blocks = c
+                    .blocks
+                    .as_ref()
+                    .and_then(|b| own(s, &mut self.blocks, b.id, &b.data));
+                let grass = c
+                    .grass
+                    .as_ref()
+                    .and_then(|b| own(s, &mut self.grass, b.id, &b.data));
+                let paint = src.paint[i]
+                    .tiles
+                    .get(&coord)
+                    .and_then(|p| self.paints.held.get(&(Arc::as_ptr(p) as usize)));
                 // Its own range of heights, or its weld group's: a biome's
                 // colours meet along a join.
                 let range = if f.welded { f.range } else { [c.low, c.high] };
-                let span = |[lo, hi]: [f64; 2]| (lo as f32, if hi as f32 - lo as f32 > 0.0 { hi as f32 - lo as f32 } else { 1.0 });
+                let span = |[lo, hi]: [f64; 2]| {
+                    (
+                        lo as f32,
+                        if hi as f32 - lo as f32 > 0.0 {
+                            hi as f32 - lo as f32
+                        } else {
+                            1.0
+                        },
+                    )
+                };
                 let (lo, wide) = span(range);
                 let own_rec = Rec {
-                    at: [origin[0] as f32, origin[1] as f32, (size / f64::from(c.res.max(1))) as f32, lo],
+                    at: [
+                        origin[0] as f32,
+                        origin[1] as f32,
+                        (size / f64::from(c.res.max(1))) as f32,
+                        lo,
+                    ],
                     more: [wide, 0.0, 0.0, 0.0],
                     c: [c.res, base, i as u32, i as u32],
                     d: [paint.map_or(0, |p| p.1 + 1), 0, 0, 0],
@@ -656,7 +845,11 @@ impl Terrain {
                     let reach = (c.high - bottom).max(0.0) * SKIRT_LEAN;
                     wall_box = [
                         [origin[0] - reach, bottom, origin[1] - reach],
-                        [origin[0] + size + reach, c.high + 1.0, origin[1] + size + reach],
+                        [
+                            origin[0] + size + reach,
+                            c.high + 1.0,
+                            origin[1] + size + reach,
+                        ],
                     ];
                 }
                 self.items.push(Item {
@@ -676,7 +869,12 @@ impl Terrain {
         }
         let bytes: &[u8] = bytemuck::cast_slice(&recs);
         if bytes.len() as u64 > self.records.size() {
-            self.records = buffer(s.device, "terrain records", (bytes.len() as u64).next_power_of_two(), wgpu::BufferUsages::VERTEX);
+            self.records = buffer(
+                s.device,
+                "terrain records",
+                (bytes.len() as u64).next_power_of_two(),
+                wgpu::BufferUsages::VERTEX,
+            );
         }
         if !bytes.is_empty() {
             s.queue.write_buffer(&self.records, 0, bytes);
@@ -690,15 +888,24 @@ impl Terrain {
             return;
         }
         let aspect = view.size[0] as f32 / view.size[1].max(1) as f32;
-        let planes = fio_app::cull::planes_of(&view.cam.view_proj(aspect, view.far)).map(|p| p.map(f64::from));
+        let planes = fio_app::cull::planes_of(&view.cam.view_proj(aspect, view.far))
+            .map(|p| p.map(f64::from));
         let at = view.cam.pos.map(f64::from);
         let dist = |i: &Item| {
-            let dx = (i.origin[0] - at[0]).max(at[0] - i.origin[0] - i.size).max(0.0);
-            let dz = (i.origin[1] - at[2]).max(at[2] - i.origin[1] - i.size).max(0.0);
+            let dx = (i.origin[0] - at[0])
+                .max(at[0] - i.origin[0] - i.size)
+                .max(0.0);
+            let dz = (i.origin[1] - at[2])
+                .max(at[2] - i.origin[1] - i.size)
+                .max(0.0);
             dx * dx + dz * dz
         };
-        let mut seen: Vec<(f64, &Item)> =
-            self.items.iter().filter(|i| visible(i.origin, i.size, Some(i.y), &planes)).map(|i| (dist(i), i)).collect();
+        let mut seen: Vec<(f64, &Item)> = self
+            .items
+            .iter()
+            .filter(|i| visible(i.origin, i.size, Some(i.y), &planes))
+            .map(|i| (dist(i), i))
+            .collect();
         // Nearest first: what it hides is not shaded.
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         let p = &self.pipes[usize::from(view.hd)];
@@ -708,7 +915,10 @@ impl Terrain {
             pass.set_pipeline(pipe);
             for (res, buf, n) in &self.indices {
                 let mut bound = false;
-                for (_, i) in seen.iter().filter(|(_, i)| i.res == *res && (!weld || i.welds > 0)) {
+                for (_, i) in seen
+                    .iter()
+                    .filter(|(_, i)| i.res == *res && (!weld || i.welds > 0))
+                {
                     if !bound {
                         pass.set_index_buffer(buf.slice(..), wgpu::IndexFormat::Uint32);
                         bound = true;
@@ -795,7 +1005,10 @@ impl ScenePass for Terrain {
     fn sync(&mut self, s: &mut Sync<'_>) {
         let view = &s.scene.terrain;
         let hidden = view.hidden || view.ground.source().is_none();
-        let seen = Seen { version: view.ground.version, hidden };
+        let seen = Seen {
+            version: view.ground.version,
+            hidden,
+        };
         let layers = view.layers;
         let animating = view.animating;
         let mut rebind = false;
@@ -842,19 +1055,31 @@ impl ScenePass for Terrain {
             }
         }
         // The wind's clock, while blades are near.
-        f[8] = if animating { fio_app::clock::since(self.started) as f32 } else { self.frame_seen[8] };
+        f[8] = if animating {
+            fio_app::clock::since(self.started) as f32
+        } else {
+            self.frame_seen[8]
+        };
         if f[8].is_nan() {
             f[8] = 0.0;
         }
         if f.map(f32::to_bits) != self.frame_seen.map(f32::to_bits) {
             self.frame_seen = f;
-            s.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&f));
+            s.queue
+                .write_buffer(&self.frame, 0, bytemuck::cast_slice(&f));
             s.uploaded += 48;
             self.version += 1;
         }
         if rebind {
             let bufs = [&self.looks, &self.heights.buf, &self.frame];
-            self.bind = bind(s.device, &self.layout, bufs, &self.paints.view, &self.paint_samp, &self.normals.0);
+            self.bind = bind(
+                s.device,
+                &self.layout,
+                bufs,
+                &self.paints.view,
+                &self.paint_samp,
+                &self.normals.0,
+            );
         }
     }
 
@@ -886,8 +1111,13 @@ mod tests {
         for subgroups in [false, true] {
             let prelude = crate::gfx::shader_3d(subgroups);
             let src = format!("{prelude}\n{}", super::shader(&prelude));
-            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            let caps = if subgroups { naga::valid::Capabilities::all() } else { naga::valid::Capabilities::default() };
+            let module = naga::front::wgsl::parse_str(&src)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+            let caps = if subgroups {
+                naga::valid::Capabilities::all()
+            } else {
+                naga::valid::Capabilities::default()
+            };
             if let Err(e) = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
                 .subgroup_stages(naga::valid::ShaderStages::all())
                 .subgroup_operations(naga::valid::SubgroupOperationSet::all())
