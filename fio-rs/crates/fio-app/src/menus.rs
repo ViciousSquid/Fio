@@ -517,7 +517,7 @@ impl App {
 
     /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel
     /// when the map has changes, else go ahead.
-    pub(super) fn guard_unsaved(&mut self, then: Pending) {
+    pub(crate) fn guard_unsaved(&mut self, then: Pending) {
         if self.ed.is_modified() {
             self.ui.dialog = Dialog::Unsaved(then);
         } else {
@@ -525,7 +525,7 @@ impl App {
         }
     }
 
-    pub(super) fn proceed(&mut self, then: Pending) {
+    pub(crate) fn proceed(&mut self, then: Pending) {
         match then {
             Pending::New => {
                 if self.playing() {
@@ -540,7 +540,10 @@ impl App {
                     Err(e) => self.ui.status = format!("New failed: {e:?}"),
                 }
             }
-            Pending::Open(p) => self.open(&p),
+            Pending::Open(p) => {
+                self.open(&p);
+            }
+            Pending::LoadSave(map, save) => self.load_onto_map(&map, save),
             Pending::Exit => self.ui.quit = true,
         }
     }
@@ -576,6 +579,9 @@ impl App {
 pub(crate) enum Pending {
     New,
     Open(std::path::PathBuf),
+    /// Open the map a save was made on, then play the save (`load` from the
+    /// editor).
+    LoadSave(std::path::PathBuf, crate::savegame_ui::ReadSave),
     Exit,
 }
 

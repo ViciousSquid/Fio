@@ -1,0 +1,124 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "Reel_To_Reel_Test.json",
+  "base_map": {
+    "name": "Reel_To_Reel_Test.json",
+    "fingerprint": "73bcfba907bd37fb",
+    "thing_count": 9,
+    "brush_count": 10
+  },
+  "delta": {
+    "level": {
+      "things": [],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      267.9565124511719,
+      50.0,
+      -230.23941040039062
+    ],
+    "angle": 2.3075926535898232,
+    "pitch": 0.0,
+    "velocity": [
+      173.2885284423828,
+      0.0,
+      2.2902119159698486
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": true,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": null,
+    "weapons": [],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {},
+    "mover_states": {},
+    "monster_states": {},
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {},
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 2.5166666666666626,
+      "lights": {}
+    },
+    "rotations": {
+      "7aa85a0c-540a-5803-9ded-a7c88c1f7250": {
+        "running": false,
+        "direction": 1.0,
+        "speed": -150.0,
+        "angle": 0.0,
+        "velocity": 0.0,
+        "amount": 0.0,
+        "phase": 0.0,
+        "turned": 0.0
+      },
+      "f6e86e1d-e02a-5693-a15f-d4a1872fce73": {
+        "running": false,
+        "direction": 1.0,
+        "speed": -210.0,
+        "angle": 0.0,
+        "velocity": 0.0,
+        "amount": 0.0,
+        "phase": 0.0,
+        "turned": 0.0
+      },
+      "c852b518-093f-5182-b7cb-53603c825c58": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -150.0,
+        "angle": 342.5,
+        "velocity": -150.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      },
+      "d988de22-f062-542a-82ab-0d680bdb39f4": {
+        "running": true,
+        "direction": 1.0,
+        "speed": -210.0,
+        "angle": 191.5,
+        "velocity": -210.0,
+        "amount": 1.0,
+        "phase": 0.0,
+        "turned": 1.0
+      }
+    },
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {}
+  },
+  "save_mode": "delta"
+}

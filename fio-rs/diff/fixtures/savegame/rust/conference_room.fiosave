@@ -1,0 +1,790 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "conference_room.json",
+  "base_map": {
+    "name": "conference_room.json",
+    "fingerprint": "e58309cdf6db5592",
+    "thing_count": 40,
+    "brush_count": 68
+  },
+  "delta": {
+    "level": {
+      "things": [
+        {
+          "type": "logic_timer",
+          "pos": [
+            -288.0,
+            56.0,
+            -500.0
+          ],
+          "properties": {
+            "type": "logic_timer",
+            "io_enabled": true,
+            "name": "Conf_Showcase_Timer",
+            "id": "c5f909a5-a06d-5e9b-ac39-6e7abf2a0bea",
+            "interval": 60.0,
+            "timer_enabled": true,
+            "start_on": true,
+            "one_shot": false,
+            "show_on_screen": true,
+            "screen_text": "{time_of_day}"
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -330.0,
+            68.0,
+            -760.0
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Sun_Patch",
+            "id": "d3efa665-5013-5f3b-88c6-5bd35760b712",
+            "colour": [
+              255.0,
+              241.68,
+              224.49
+            ],
+            "intensity": 0.6519,
+            "state": "on",
+            "volume_size": [
+              268.0,
+              104.0,
+              400.0
+            ],
+            "source_offset": [
+              -190.0,
+              168.0,
+              -250.0
+            ],
+            "falloff": "round",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -876.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_00",
+            "id": "f66846e2-bfde-580e-b845-969ab882bdcc",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              -720.0,
+              784.0,
+              -623.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -697.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_01",
+            "id": "af48a1ab-3cf8-551c-8ed4-a6fcb59d71de",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              159.0
+            ],
+            "source_offset": [
+              -720.0,
+              784.0,
+              -802.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -518.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_02",
+            "id": "70df2432-572a-5a86-81f6-fc13776b0f9d",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              -720.0,
+              784.0,
+              -981.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -876.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_03",
+            "id": "4f503da9-0628-522f-aae2-eeff965adc25",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              -904.0,
+              784.0,
+              -623.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -697.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_04",
+            "id": "b53fa860-cd46-5f7a-8043-c7d1200e770f",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              159.0
+            ],
+            "source_offset": [
+              -904.0,
+              784.0,
+              -802.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -518.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Daylight_05",
+            "id": "cb5fd415-aff7-53eb-bd55-69825e0f18c6",
+            "colour": [
+              241.62,
+              242.3,
+              246.03
+            ],
+            "intensity": 0.9957,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              -904.0,
+              784.0,
+              -981.5
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -876.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_00",
+            "id": "9da4e2fb-d5f3-5d73-bbd3-48d1a18814af",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -697.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_01",
+            "id": "af6ce84f-e4dd-5cc1-a289-380890640e2f",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              159.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -380.0,
+            116.0,
+            -518.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_02",
+            "id": "90cb814b-c3ff-5526-a990-9a20c80945fd",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -876.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_03",
+            "id": "3c017d8c-abdd-505a-85cd-df1ebcf5400c",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -697.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_04",
+            "id": "86484939-f114-5b45-a0f5-f40c58718d75",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              159.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        },
+        {
+          "type": "light_volume",
+          "pos": [
+            -196.0,
+            116.0,
+            -518.5
+          ],
+          "properties": {
+            "type": "light_volume",
+            "name": "Rooms/Conf_Fill_05",
+            "id": "61ece870-ea97-5845-a03a-1f840e9e1758",
+            "colour": [
+              255.0,
+              235.14,
+              212.06
+            ],
+            "intensity": 0.3049,
+            "state": "on",
+            "volume_size": [
+              168.0,
+              200.0,
+              167.0
+            ],
+            "source_offset": [
+              0.0,
+              20.0,
+              0.0
+            ],
+            "falloff": "flat",
+            "casts_shadows": false,
+            "shadow_map_size": 0,
+            "io_enabled": true,
+            "shadow_softness": 1.25,
+            "shadow_bias": 1.0
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      -440.9111633300781,
+      69.0,
+      -548.9612426757813
+    ],
+    "angle": 3.8783889803846674,
+    "pitch": 0.0,
+    "velocity": [
+      2.2902119159698486,
+      0.0,
+      0.0
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": true,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": null,
+    "weapons": [],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {
+      "12": {
+        "progress": 0.0,
+        "state": "closed",
+        "open_timer": 0.0,
+        "speed": 150.0,
+        "distance": 113.09733552923255,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      }
+    },
+    "mover_states": {},
+    "monster_states": {},
+    "timer_states": {
+      "c5f909a5-a06d-5e9b-ac39-6e7abf2a0bea": {
+        "remaining": 57.483333333333476,
+        "interval": 60.0,
+        "elapsed": 2.5166666666666626,
+        "last_fire": -1.0
+      }
+    },
+    "pending_io_events": [],
+    "moving_brushes": {
+      "3597a55e-5c09-5ece-ac64-7d85db8b0a29": {
+        "pos": [
+          -288.0,
+          86.0,
+          -432.0
+        ],
+        "rot": 0.0,
+        "start_on": false,
+        "index": 12
+      }
+    },
+    "light_paths": {},
+    "sky_cycle": {
+      "clock": 2.5166666666666626,
+      "speed": 1.0,
+      "held": false,
+      "lights": {
+        "f8cbeb24-2130-5882-a622-667e1811d489": {
+          "colour": [
+            255.0,
+            255.0,
+            255.0
+          ],
+          "intensity": 1.3
+        },
+        "35fe16db-519b-5a1c-a14b-0160ae6d9c53": {
+          "colour": [
+            255.0,
+            255.0,
+            255.0
+          ],
+          "intensity": 1.3
+        },
+        "c2425d8d-a767-5ca9-ae5b-82e667ec61fa": {
+          "colour": [
+            255.0,
+            255.0,
+            255.0
+          ],
+          "intensity": 1.3
+        },
+        "4b74d0ee-15bb-5a86-9a50-a74e6c4d594b": {
+          "colour": [
+            255.0,
+            255.0,
+            255.0
+          ],
+          "intensity": 1.3
+        },
+        "0084322d-12d2-58a1-a58c-257b6274e6fd": {
+          "colour": [
+            255.0,
+            219.0,
+            168.0
+          ],
+          "intensity": 0.7
+        },
+        "478f236a-e261-5872-b2be-48de2e044510": {
+          "colour": [
+            255.0,
+            219.0,
+            168.0
+          ],
+          "intensity": 0.7
+        },
+        "7c5c34e6-fe7e-5faf-8e57-e6e056cc509e": {
+          "colour": [
+            255.0,
+            219.0,
+            168.0
+          ],
+          "intensity": 0.7
+        },
+        "d3efa665-5013-5f3b-88c6-5bd35760b712": {
+          "colour": [
+            255.0,
+            246.0,
+            234.0
+          ],
+          "intensity": 0.6
+        },
+        "f66846e2-bfde-580e-b845-969ab882bdcc": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "af48a1ab-3cf8-551c-8ed4-a6fcb59d71de": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "70df2432-572a-5a86-81f6-fc13776b0f9d": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "4f503da9-0628-522f-aae2-eeff965adc25": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "b53fa860-cd46-5f7a-8043-c7d1200e770f": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "cb5fd415-aff7-53eb-bd55-69825e0f18c6": {
+          "colour": [
+            236.0,
+            243.0,
+            255.0
+          ],
+          "intensity": 1.0
+        },
+        "9da4e2fb-d5f3-5d73-bbd3-48d1a18814af": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        },
+        "af6ce84f-e4dd-5cc1-a289-380890640e2f": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        },
+        "90cb814b-c3ff-5526-a990-9a20c80945fd": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        },
+        "3c017d8c-abdd-505a-85cd-df1ebcf5400c": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        },
+        "86484939-f114-5b45-a0f5-f40c58718d75": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        },
+        "61ece870-ea97-5845-a03a-1f840e9e1758": {
+          "colour": [
+            255.0,
+            236.0,
+            214.0
+          ],
+          "intensity": 0.3
+        }
+      }
+    },
+    "texture_lights": {
+      "clock": 2.5166666666643778,
+      "lights": {}
+    },
+    "rotations": {},
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {},
+    "rust": {
+      "clock": 1026.5166666666644,
+      "ticks": 151,
+      "triggers": {
+        "poll": 0.016666666666666666
+      }
+    }
+  },
+  "save_mode": "delta"
+}

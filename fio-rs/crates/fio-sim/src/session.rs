@@ -201,13 +201,13 @@ impl Eye {
 pub struct PlaySession {
     pub player: Player,
     pub grid: SpatialGrid,
-    solver: GeoCache,
+    pub(crate) solver: GeoCache,
     movers: Vec<Handle>,
     doors: Vec<Handle>,
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
-    index: EntityIndex,
+    pub(crate) index: EntityIndex,
     accumulator: f64,
     pub ticks: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
@@ -215,17 +215,17 @@ pub struct PlaySession {
     input: InputState,
     /// One-shot inputs consumed by a tick and awaiting the gameplay systems.
     pending_actions: VecDeque<TickInput>,
-    write_log: WriteLog,
+    pub(crate) write_log: WriteLog,
     /// Eye before and after the latest tick, for render interpolation.
-    prev_eye_pos: [f64; 3],
+    pub(crate) prev_eye_pos: [f64; 3],
     /// Movers, doors, Entity I/O, interaction and triggers (`gameplay.rs`).
     pub gameplay: crate::gameplay::Gameplay,
     /// The use key as the latest tick consumed it.
-    last_use_key: bool,
+    pub(crate) last_use_key: bool,
     /// The fire button and the weapon slot keys as the latest tick consumed
     /// them.
-    last_shot: bool,
-    last_slots: Vec<u8>,
+    pub(crate) last_shot: bool,
+    pub(crate) last_slots: Vec<u8>,
     /// Monster AI and the player's health (`crate::monsters`).
     pub monsters: crate::monsters::Monsters,
     /// Collectible and carried Props (`crate::pickups`).
@@ -258,7 +258,10 @@ pub struct PlaySession {
     portal_events: Vec<crate::portals::PortalEvent>,
     portal_rows: Vec<fio_physics::soma::query::PortalCandidate>,
     /// The project folder `assets/` and `cutscenes/` are read from.
-    root: std::path::PathBuf,
+    pub(crate) root: std::path::PathBuf,
+    /// [`Self::clock`] when the texture lights' clock read 0 (a restored
+    /// save's carries on; nothing else reads it yet).
+    pub(crate) texture_epoch: f64,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`),
     /// then the Mesh / Simplified scenery models'.
     pub(crate) meshes: fio_physics::MeshWorld,
@@ -285,8 +288,8 @@ pub struct PlaySession {
     /// sounds and the scorch marks).
     pub explosions: crate::explosions::Explosions,
     /// `LogicPlayer._player_was_in_water` / `_waterwalk_timer`.
-    was_in_water: bool,
-    waterwalk_timer: f64,
+    pub(crate) was_in_water: bool,
+    pub(crate) waterwalk_timer: f64,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -470,6 +473,7 @@ impl PlaySession {
             portal_events: Vec::new(),
             portal_rows: Vec::new(),
             root: root.to_path_buf(),
+            texture_epoch: CLOCK_START,
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
@@ -632,9 +636,22 @@ impl PlaySession {
         Some(s)
     }
 
+    /// The player lets go of a Zoom screen at once.
+    pub(crate) fn leave_screen(&mut self, world: &mut World) {
+        let mut cx = gui_cx!(self, world);
+        self.gui.drop_zoom(&mut cx);
+    }
+
+    /// `explosion_runtime.restore(saved)`.
+    pub(crate) fn restore_explosions(&mut self, world: &mut World, saved: &fio_json::Value) {
+        let now = self.clock;
+        self.explosions
+            .restore(&mut blast_cx!(self, world, now), saved);
+    }
+
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
-    fn follow_models(&mut self, world: &World) {
+    pub(crate) fn follow_models(&mut self, world: &World) {
         let groups = &mut self.gameplay.state.groups;
         if groups.models.items.is_empty() {
             return;

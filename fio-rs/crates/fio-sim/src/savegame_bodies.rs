@@ -9,9 +9,7 @@
 //! A save holds no Soma state of its own: a body is its thing's `pos` and
 //! `rotation` in the saved level, and the masses are kilograms
 //! (`fio_format::savegame::migrate_masses` brings an older save's up).
-//! Rust Fio has no savegame runtime yet (capture of the live session,
-//! `restore_snapshot` / `restore_delta`); this is the call its entity
-//! overlay makes once the things are written.
+//! `crate::savegame` makes this call once the things are written.
 
 use fio_world::{Handle, World};
 
@@ -59,6 +57,9 @@ mod tests {
         assert_eq!(s.props.soma.origin[0], [50.0, 200.0, 10.0]);
         assert_eq!(s.props.soma.rows.velocity[0], [0.0; 3]);
         assert_eq!(s.props.soma.rows.spin[0], [0.0; 3]);
-        assert!(s.props.soma.rows.awake[0], "nothing under it: it falls from there");
+        assert!(
+            s.props.soma.rows.awake[0],
+            "nothing under it: it falls from there"
+        );
     }
 }

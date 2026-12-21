@@ -922,6 +922,22 @@ impl PropPhysics {
     /// `restore_placements(entities)`: a saved game put the things back
     /// where they were saved.
     pub fn restore_placements(&mut self, world: &World, grid: &SpatialGrid, hs: &[Handle]) {
+        // A parked body is put back too: brought out of the stash, placed
+        // and stowed again (Rust-only: Python leaves it where it was parked,
+        // and it goes back there when its cell comes in).
+        let parked_from = self.things.len();
+        if !self.stowed.is_empty() {
+            let wanted: std::collections::HashSet<Handle> = hs.iter().copied().collect();
+            for at in (0..self.stowed.len()).rev() {
+                let h = self.stowed[at];
+                if let (true, Some((inactive, tier))) = (wanted.contains(&h), flags_of(world, h)) {
+                    self.soma.unstow(at, inactive, tier);
+                    self.things.push(self.stowed.remove(at));
+                    self.brushes.push(None);
+                    self.written.push((None, None));
+                }
+            }
+        }
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();
         rows.extend(hs.iter().filter_map(|h| self.row_of(*h)));
@@ -929,6 +945,39 @@ impl PropPhysics {
         self.soma
             .restore_placements(grid, &rows, |row| Self::placement(world, things[row]));
         self.rows = rows;
+        if self.things.len() > parked_from {
+            let back: Vec<usize> = (parked_from..self.things.len()).collect();
+            self.soma.stow(&back);
+            self.stowed.extend(back.iter().map(|&row| self.things[row]));
+            self.soma.follow_rows(&mut self.things);
+            self.soma.follow_rows(&mut self.brushes);
+            self.soma.follow_rows(&mut self.written);
+        }
+    }
+
+    /// The body of a brush made `prop_physics` put where a save had it,
+    /// stopped, and drawn there.
+    pub(crate) fn restore_brush_body(
+        &mut self,
+        world: &World,
+        row: usize,
+        centre: [f64; 3],
+        orientation: [f64; 4],
+    ) {
+        let mut writes = std::mem::take(&mut self.writes);
+        let still = Some([0.0; 3]);
+        self.soma.teleport_body(
+            row,
+            centre,
+            orientation,
+            still,
+            still,
+            Self::intact(world, &self.things, &self.written),
+            &mut writes,
+        );
+        writes.clear(); // a brush's record is not written
+        self.writes = writes;
+        self.take_brush_poses();
     }
 
     /// `teleport_body(entity, centre, orientation, velocity, spin)`: a

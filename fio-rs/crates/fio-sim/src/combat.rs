@@ -343,6 +343,39 @@ impl Arms {
         self.active.map(|slot| ITEM_IDS[slot])
     }
 
+    /// The weapons of a save's `runtime`; one that was being drawn is drawn.
+    pub(crate) fn restore(&mut self, runtime: &Map, last_shot: Option<f64>) {
+        let slot = |v: &Value| ITEM_IDS.iter().position(|id| Some(*id) == v.as_str());
+        if let Some(v) = runtime.get("active_weapon") {
+            self.active = slot(v);
+        }
+        if let Some(weapons) = runtime.get("weapons").and_then(Value::as_array) {
+            self.weapons = [false; 5];
+            for slot in weapons.iter().filter_map(slot) {
+                self.weapons[slot] = true;
+            }
+        } else if runtime.contains_key("active_weapon") {
+            // A v2 save: the weapon in hand and whether the shotgun had been
+            // picked up, which is what the player had.
+            self.weapons = [false; 5];
+            if let Some(slot) = self.active {
+                self.weapons[slot] = true;
+            }
+            if runtime.get("gun2_obtained").is_some_and(Value::truthy) {
+                self.weapons[1] = true;
+            }
+        }
+        if let Some(ammo) = runtime.get("player_ammo").and_then(Value::as_f64) {
+            self.ammo = ammo as i64;
+        }
+        self.last_shot = last_shot.unwrap_or(f64::NEG_INFINITY);
+        self.switch = None;
+        self.switch_sounds = 0;
+        self.hud_weapon = None;
+        self.weapon_offset = 0.0;
+        self.muzzle_flash_active = false;
+    }
+
     /// `give_weapon(item, switch)`: ammunition is granted the first time.
     pub fn give_weapon(&mut self, slot: usize, switch: bool) {
         let Some(weapon) = self.items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else {

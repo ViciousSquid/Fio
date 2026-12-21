@@ -124,6 +124,12 @@ impl Gameplay {
         host.flush();
     }
 
+    /// The timers and triggers read again from a rebuilt index.
+    pub(crate) fn relist(&mut self, world: &World, index: &EntityIndex) {
+        self.index_epoch = index.epoch.wrapping_add(1);
+        self.refresh_lists(world, index);
+    }
+
     fn refresh_lists(&mut self, world: &World, index: &EntityIndex) {
         if self.index_epoch != index.epoch {
             self.index_epoch = index.epoch;

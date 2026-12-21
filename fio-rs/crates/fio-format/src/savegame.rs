@@ -237,6 +237,409 @@ pub fn classify_base_map(data: &Map, current_level: &Value, current_map_name: &s
     if same_name || overlap >= 0.5 { BASE_RELATED } else { BASE_INCOMPATIBLE }
 }
 
+// ---------------------------------------------------------------------------
+// The document half of a save's three strategies
+// ---------------------------------------------------------------------------
+
+/// The keys play changes in a GUI's layout, and in its elements
+/// (`gui_surface.RUNTIME_LAYOUT_KEYS`, `RUNTIME_ELEMENT_KEYS`).
+pub const GUI_LAYOUT_KEYS: [&str; 4] = ["enabled", "page", "params", "background"];
+pub const GUI_ELEMENT_KEYS: [&str; 5] = ["text", "visible", "enabled", "selected", "items"];
+/// A brush record's GUI screens as play left them (`GUI_STATE_KEY`).
+pub const GUI_STATE_KEY: &str = "gui_state";
+/// `_BRUSH_OVERLAY_KEYS`: the brush keys a restore may write (sorted; the
+/// two first are not gravity's).
+pub const BRUSH_OVERLAY_KEYS: [&str; 6] =
+    ["hidden", "tint", "gravity_blend_time", "gravity_direction", "gravity_enabled", "gravity_strength"];
+
+/// `_BRUSH_GRAVITY_KEYS`.
+pub fn is_gravity_key(key: &str) -> bool {
+    key.starts_with("gravity_")
+}
+
+/// Python's `==` between two JSON values: numbers by value whatever their
+/// spelling (`1 == 1.0 == True`), objects whatever their keys' order.
+pub fn same_value(a: &Value, b: &Value) -> bool {
+    let number = |v: &Value| match v {
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(f) => Some(*f),
+        _ => None,
+    };
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same_value(a, b)),
+        (Value::Object(x), Value::Object(y)) => same_map(x, y, |_| false),
+        _ => match (number(a), number(b)) {
+            (Some(x), Some(y)) => x == y,
+            (None, None) => a == b,
+            _ => false,
+        },
+    }
+}
+
+/// Two objects equal but for the keys `skip` leaves out of the comparison.
+fn same_map(a: &Map, b: &Map, skip: impl Fn(&str) -> bool) -> bool {
+    let count = |m: &Map| m.keys().filter(|k| !skip(k)).count();
+    count(a) == count(b)
+        && a.iter().filter(|(k, _)| !skip(k)).all(|(k, x)| b.get(k).is_some_and(|y| same_value(x, y)))
+}
+
+fn text_of(v: Option<&Value>) -> String {
+    match v {
+        Some(v) if v.truthy() => pycompat::str_of(v),
+        _ => String::new(),
+    }
+}
+
+/// `gui_surface.runtime_state(faces)`: what play changed in a brush's GUIs.
+pub fn gui_runtime_state(faces: &Value) -> Option<Value> {
+    let faces = faces.as_object().filter(|m| !m.is_empty())?;
+    let mut out = Map::new();
+    for (key, layout) in faces.iter() {
+        let Some(layout) = layout.as_object() else { continue };
+        let mut entry = Map::new();
+        for name in GUI_LAYOUT_KEYS {
+            if let Some(v) = layout.get(name) {
+                entry.insert(name, v.clone());
+            }
+        }
+        let mut named = Map::new();
+        for element in layout.get("elements").and_then(Value::as_array).into_iter().flatten() {
+            let Some(element) = element.as_object() else { continue };
+            let name = text_of(element.get("name"));
+            if name.is_empty() || named.contains_key(&name) {
+                continue;
+            }
+            let mut held = Map::new();
+            for field in GUI_ELEMENT_KEYS {
+                if let Some(v) = element.get(field) {
+                    held.insert(field, v.clone());
+                }
+            }
+            named.insert(name, Value::Object(held));
+        }
+        entry.insert("elements", Value::Object(named));
+        out.insert(key.clone(), Value::Object(entry));
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// `gui_surface.restore_runtime_state(brush, state)` onto a `gui_faces`
+/// value: only faces and elements both have. Whether anything was restored.
+pub fn restore_gui_state(faces: &mut Value, state: &Value) -> bool {
+    let (Some(held), Some(state)) = (faces.as_object_mut(), state.as_object()) else { return false };
+    let mut restored = false;
+    for (key, entry) in state.iter() {
+        let (Some(layout), Some(entry)) = (held.get_mut(key).and_then(Value::as_object_mut), entry.as_object()) else {
+            continue;
+        };
+        for name in GUI_LAYOUT_KEYS {
+            if let Some(v) = entry.get(name) {
+                layout.insert(name, v.clone());
+            }
+        }
+        let saved = entry.get("elements").and_then(Value::as_object);
+        for element in layout.get_mut("elements").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(element) = element.as_object_mut() else { continue };
+            let Some(values) = saved.and_then(|s| s.get(&text_of(element.get("name")))).and_then(Value::as_object) else {
+                continue;
+            };
+            for field in GUI_ELEMENT_KEYS {
+                if let Some(v) = values.get(field) {
+                    element.insert(field, v.clone());
+                }
+            }
+        }
+        restored = true;
+    }
+    restored
+}
+
+/// `_gui_state(b_data)`: a delta record's own `gui_state`, else read from a
+/// whole record's `gui_faces`.
+pub fn gui_state_of(brush: &Map) -> Option<Value> {
+    match brush.get(GUI_STATE_KEY) {
+        Some(Value::Null) => None,
+        Some(v) => Some(v.clone()),
+        None => brush.get("gui_faces").filter(|v| v.truthy()).and_then(gui_runtime_state),
+    }
+}
+
+/// `_brush_overlay(b_data)`: the gameplay-mutable slice of a brush record.
+fn brush_overlay(brush: &Map) -> Map {
+    let mut out = Map::new();
+    for k in BRUSH_OVERLAY_KEYS {
+        if let Some(v) = brush.get(k) {
+            out.insert(k, v.clone());
+        }
+    }
+    if let Some(gui) = gui_state_of(brush) {
+        out.insert(GUI_STATE_KEY, gui);
+    }
+    out
+}
+
+/// `(t_data.get("properties") or {}).get("id")`, when it names anything.
+pub fn thing_record_id(thing: &Value) -> Option<&str> {
+    thing.get("properties")?.get("id")?.as_str().filter(|s| !s.is_empty())
+}
+
+/// `_is_store_record(t_data)`.
+pub fn is_store_record(thing: &Map) -> bool {
+    thing.get("properties").and_then(|p| p.get("type")).and_then(Value::as_str) == Some("logic_state")
+}
+
+/// `_store_values(t_data)`: a LogicState record's values (`None`: `{}`).
+pub fn store_values(thing: &Map) -> Option<&Map> {
+    match thing.get("runtime_data") {
+        Some(Value::Object(m)) => Some(m),
+        _ => thing.get("properties")?.get("initial_data")?.as_object(),
+    }
+}
+
+/// Whether two thing records' gameplay state is the same
+/// (`_thing_state(a) == _thing_state(b)`): position, public properties, a
+/// LogicState's values.
+fn same_thing_state(a: &Map, b: &Map) -> bool {
+    let (null, none) = (Value::Null, Map::new());
+    if !same_value(a.get("pos").unwrap_or(&null), b.get("pos").unwrap_or(&null)) {
+        return false;
+    }
+    let pa = a.get("properties").and_then(Value::as_object).unwrap_or(&none);
+    let pb = b.get("properties").and_then(Value::as_object).unwrap_or(&none);
+    // A flag that is off and one that is not there are the same (Rust-only:
+    // Python records the thing, as an unchanged one).
+    let flags = ["hidden", "disabled"];
+    if !same_map(pa, pb, |k| k.starts_with('_') || flags.contains(&k)) {
+        return false;
+    }
+    let on = |m: &Map, k: &str| m.get(k).is_some_and(Value::truthy);
+    if flags.iter().any(|k| on(pa, k) != on(pb, k)) {
+        return false;
+    }
+    match (is_store_record(a), is_store_record(b)) {
+        (false, false) => true,
+        (true, true) => same_map(store_values(a).unwrap_or(&none), store_values(b).unwrap_or(&none), |_| false),
+        _ => false,
+    }
+}
+
+fn records<'a>(level: &'a Value, key: &str) -> &'a [Value] {
+    level.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn brush_record_id(brush: &Value) -> Option<&str> {
+    brush.get("id")?.as_str().filter(|s| !s.is_empty())
+}
+
+/// `compute_delta_level(base_level, live_level)`: the records that changed
+/// from the base, matched by UUID; a brush's as its overlay slice.
+pub fn compute_delta_level(base: &Value, live: &Value) -> Value {
+    use std::collections::HashMap;
+    let base_things: HashMap<&str, &Map> = records(base, "things")
+        .iter()
+        .filter_map(|t| Some((thing_record_id(t)?, t.as_object()?)))
+        .collect();
+    let base_brushes: HashMap<&str, &Map> =
+        records(base, "brushes").iter().filter_map(|b| Some((brush_record_id(b)?, b.as_object()?))).collect();
+    let mut things = Vec::new();
+    for t in records(live, "things") {
+        let (Some(id), Some(rec)) = (thing_record_id(t), t.as_object()) else { continue };
+        if !base_things.get(id).is_some_and(|b| same_thing_state(b, rec)) {
+            things.push(t.clone());
+        }
+    }
+    let mut brushes = Vec::new();
+    for b in records(live, "brushes") {
+        let (Some(id), Some(rec)) = (brush_record_id(b), b.as_object()) else { continue };
+        let overlay = brush_overlay(rec);
+        let hidden = |m: &Map| m.get("hidden").is_some_and(Value::truthy);
+        if base_brushes
+            .get(id)
+            .is_some_and(|b| same_map(&brush_overlay(b), &overlay, |k| k == "hidden") && hidden(b) == hidden(rec))
+        {
+            continue;
+        }
+        let mut entry = Map::new();
+        entry.insert("id", Value::Str(id.into()));
+        for (k, v) in overlay.into_entries() {
+            entry.insert(k, v);
+        }
+        if rec.get("is_gravity_volume").is_some_and(Value::truthy) {
+            // Every gravity key it has: one it lacks is the default.
+            entry.insert("is_gravity_volume", Value::Bool(true));
+        }
+        brushes.push(Value::Object(entry));
+    }
+    let mut out = Map::new();
+    out.insert("things", Value::Array(things));
+    out.insert("brushes", Value::Array(brushes));
+    Value::Object(out)
+}
+
+/// `normalize_base_level`'s last step on a map read through the editor's own
+/// pipeline (`fio_world::load`): the base's stores hold the authored values.
+pub fn forget_runtime_data(level: &mut Value) {
+    let things = level.as_object_mut().and_then(|m| m.get_mut("things"));
+    for t in things.and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(rec) = t.as_object_mut().filter(|r| is_store_record(r)) {
+            rec.remove("runtime_data");
+        }
+    }
+}
+
+/// `build_snapshot(save_mode, base_level)` from the full snapshot of a
+/// session: `full` as it is, `delta` and `both` with only what differs from
+/// `base` (without one, a full save: a save is never lost for want of it).
+pub fn with_mode(full: Map, mode: &str, base: Option<&Value>) -> Map {
+    let base = base.filter(|b| b.truthy());
+    let (false, Some(base)) = (mode == SAVE_MODE_FULL, base) else { return full };
+    let empty = Value::Object(Map::new());
+    let level = full.get("level").unwrap_or(&empty);
+    let map_name = full.get("map").and_then(Value::as_str).unwrap_or("").to_string();
+    let mut delta = Map::new();
+    delta.insert("level", compute_delta_level(base, level));
+    let base_map = base_map_identity(base, &map_name);
+    let mut out = Map::new();
+    let mut full = full;
+    let mut take = |k: &str| full.remove(k).unwrap_or(Value::Null);
+    out.insert(MAGIC, Value::Bool(true));
+    out.insert("save_version", Value::Int(SAVE_VERSION));
+    out.insert(MASS_UNIT_KEY, Value::Str(MASS_UNIT_KG.into()));
+    out.insert("saved_at", take("saved_at"));
+    out.insert("map", Value::Str(map_name));
+    out.insert("base_map", Value::Object(base_map));
+    out.insert("delta", Value::Object(delta));
+    for k in ["player", "player2", "runtime"] {
+        out.insert(k, take(k));
+    }
+    if mode == SAVE_MODE_BOTH {
+        out.insert("save_mode", Value::Str(SAVE_MODE_BOTH.into()));
+        out.insert("level", take("level"));
+    } else {
+        out.insert("save_mode", Value::Str(SAVE_MODE_DELTA.into()));
+    }
+    out
+}
+
+/// What [`plan`] decided a save restores.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    /// The partial or whole levels to overlay, in order: a delta's base
+    /// records it does not mention, then the delta, or the full level.
+    pub levels: Vec<Value>,
+    pub player: Option<Value>,
+    pub runtime: Map,
+    /// The ids of the saved level's brushes, in its order (a save that has
+    /// one): what the index a door's or mover's state is kept by meant.
+    pub brush_ids: Option<Vec<Option<String>>>,
+    /// `restore_auto`'s report: the mode used and its warning ("" for none).
+    pub mode: &'static str,
+    pub warning: &'static str,
+}
+
+/// What a Big World save (per-cell deltas) is told: the cell delta registry
+/// is not in this build.
+pub const BIGWORLD_REFUSED: &str =
+    "this is a Big World save (its changes are kept per cell), which this version of Fio cannot load yet";
+
+/// The words in a refused delta's message that ask for the prompt
+/// (`_load_from_editor` looks for them).
+pub const DIFFERENT_BASE: &str = "different base map";
+
+/// `restore_auto` up to the point where it changes anything: which levels to
+/// overlay, or why the save is refused. `base` is the map as loaded; `force`
+/// applies a delta whatever its base (`_confirm_force_delta`: Python then
+/// passes no base level, and nothing is put back first).
+pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) -> Result<Plan, SaveError> {
+    if !data.get(MAGIC).is_some_and(Value::truthy) {
+        return Err(invalid("not a Fio save file".into()));
+    }
+    migrate_masses(&mut data);
+    if data.get("world_mode").and_then(Value::as_str) == Some(WORLD_MODE_BIGWORLD) {
+        return Err(invalid(BIGWORLD_REFUSED.into()));
+    }
+    let mode = match data.get("save_mode") {
+        None | Some(Value::Null) => SAVE_MODE_FULL.to_string(),
+        Some(Value::Str(s)) => s.clone(),
+        Some(other) => return Err(invalid(format!("unknown save_mode {}", pycompat::repr(other)))),
+    };
+    let object = |v: Option<Value>| match v {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let level_or_empty = |v: Option<Value>| v.filter(Value::truthy).unwrap_or(Value::Object(Map::new()));
+    let brush_ids: Option<Vec<Option<String>>> = data.get("level").and_then(|l| l.get("brushes")).and_then(Value::as_array).map(|list| {
+        list.iter().map(|b| brush_record_id(b).map(String::from)).collect()
+    });
+    let done = |mut data: Map, levels: Vec<Value>, mode, warning| Plan {
+        brush_ids: brush_ids.clone(),
+        levels,
+        player: data.remove("player").filter(Value::truthy),
+        runtime: object(data.remove("runtime")),
+        mode,
+        warning,
+    };
+    let full = |mut data: Map, warning| {
+        let level = level_or_empty(data.remove("level"));
+        done(data, vec![level], SAVE_MODE_FULL, warning)
+    };
+    let delta = |mut data: Map, base: Option<&Value>, warning| {
+        let level = level_or_empty(object(data.remove("delta")).remove("level"));
+        let mut levels = Vec::new();
+        levels.extend(base.map(|b| not_in(b, &level)));
+        levels.push(level);
+        done(data, levels, SAVE_MODE_DELTA, warning)
+    };
+    if mode == SAVE_MODE_FULL {
+        return Ok(full(data, ""));
+    }
+    if mode != SAVE_MODE_DELTA && mode != SAVE_MODE_BOTH {
+        return Err(invalid(format!("unknown save_mode {}", pycompat::repr(&Value::Str(mode)))));
+    }
+    if force {
+        return Ok(delta(data, None, ""));
+    }
+    let empty = Value::Object(Map::new());
+    let class = classify_base_map(&data, base.unwrap_or(&empty), map_name);
+    if mode == SAVE_MODE_DELTA {
+        if class == BASE_INCOMPATIBLE {
+            let name = data.get("base_map").and_then(|b| b.get("name")).map_or("?".into(), pycompat::str_of);
+            return Err(invalid(format!(
+                "this delta save was made on a {DIFFERENT_BASE} ('{name}'); load that map first, or use a full/both save"
+            )));
+        }
+        let warning = if class == BASE_RELATED {
+            "base map has changed since this delta was saved; applied by UUID, entities that no longer exist were skipped"
+        } else {
+            ""
+        };
+        return Ok(delta(data, base, warning));
+    }
+    match class {
+        BASE_EXACT => Ok(delta(data, base, "")),
+        BASE_RELATED => Ok(delta(data, base, "base map changed; applied delta by UUID, missing entities skipped")),
+        _ => Ok(full(data, "base map incompatible; restored from the full fallback snapshot")),
+    }
+}
+
+/// `restore_delta`'s first overlay: the base's records the delta says
+/// nothing about.
+fn not_in(base: &Value, delta: &Value) -> Value {
+    use std::collections::HashSet;
+    let things: HashSet<&str> = records(delta, "things").iter().filter_map(thing_record_id).collect();
+    let brushes: HashSet<&str> = records(delta, "brushes").iter().filter_map(brush_record_id).collect();
+    let keep = |key: &str, id: fn(&Value) -> Option<&str>, named: &HashSet<&str>| {
+        let left = records(base, key).iter().filter(|r| !id(r).is_some_and(|i| named.contains(i)));
+        Value::Array(left.cloned().collect())
+    };
+    let mut out = Map::new();
+    out.insert("things", keep("things", thing_record_id, &things));
+    out.insert("brushes", keep("brushes", brush_record_id, &brushes));
+    Value::Object(out)
+}
+
 /// SHA-1 (for the base-map fingerprint; `hashlib.sha1`).
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];

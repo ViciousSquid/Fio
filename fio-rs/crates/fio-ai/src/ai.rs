@@ -192,7 +192,7 @@ pub struct MonsterAi {
     /// This tick's monsters (`world_runtime.monster_things`).
     pub(crate) tick_monsters: Vec<Handle>,
     /// `_knockback`: monster, vx, vz (insertion order).
-    knockback: Vec<(Handle, f64, f64)>,
+    pub(crate) knockback: Vec<(Handle, f64, f64)>,
     /// `_chase_stuck` (insertion order).
     pub(crate) chase_stuck: Vec<(Handle, StuckRec)>,
     pub flyer_floor_checks: u64,

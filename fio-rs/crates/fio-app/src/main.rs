@@ -70,6 +70,9 @@ mod profiler;
 mod props_ui;
 mod qt;
 mod render_thread;
+mod savegame_ui;
+#[cfg(test)]
+mod savegame_ui_tests;
 mod settings_ui;
 mod ui;
 mod view_messages;
@@ -195,6 +198,8 @@ pub(crate) struct App {
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
+    /// Save games being written and read (`savegame_ui`).
+    pub(crate) saves: savegame_ui::Saves,
     /// Editor mouse look: latched by Z, or while the right button is held
     /// after a drag began in the 3D view.
     pub(crate) freelook: bool,
@@ -202,7 +207,7 @@ pub(crate) struct App {
     /// Raw mouse motion has arrived (else the cursor is re-centred to look).
     raw_motion: bool,
     mods: ModifiersState,
-    last: Instant,
+    pub(crate) last: Instant,
     window: Option<Arc<Window>>,
     /// The renderer, here between frames; on the render thread (`render`)
     /// while a frame is drawn. `gfx_home` takes it back.
@@ -567,7 +572,7 @@ impl App {
         } else {
             elapsed
         };
-        let run = self.pause.is_none() && self.console_pick.is_none();
+        let run = self.pause.is_none() && self.console_pick.is_none() && !self.load_pending();
         let (dx, dy) = std::mem::take(&mut self.mouse);
         if run {
             s.add_mouse(dx, dy);
@@ -645,6 +650,7 @@ impl App {
         self.play_hud.clear();
         self.slot = None;
         if let Some(mut s) = self.session.take() {
+            self.drop_load();
             // Leaving Play stops every game sound, before the session goes
             // and again after (`stop_all_sounds`, twice in Python).
             self.audio.stop_all(Some(&mut s));
@@ -697,6 +703,16 @@ impl App {
                 self.ui.console_tab = true;
             }
         }
+    }
+
+    /// Forget the input Play has not taken in yet (a load replaced the
+    /// session it was meant for).
+    pub(crate) fn clear_play_input(&mut self) {
+        self.mouse = (0.0, 0.0);
+        self.shot = false;
+        self.slot = None;
+        self.gui_play.clear();
+        self.last = Instant::now();
     }
 
     /// `_process_sound_queue`: the session's sounds (when `with_session`
@@ -919,6 +935,8 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        // A scripted run waits for its saves, to be the same every time.
+        self.poll_saves(self.opts.max_frames.is_some());
         // Play (the pause menu stops the world and banks none of its time)
         // publishes inside `play_frame`; the editor syncs here.
         if self.playing() {
@@ -955,6 +973,7 @@ impl App {
             self.sim_home();
             self.render_home();
             self.save_layout();
+            self.saves.finish();
             textures.clear();
             el.exit();
             return;
@@ -1074,6 +1093,7 @@ impl App {
             // Water moves with its clock while it is drawn.
             || !self.scene.see_through.water.is_empty()
             || self.pause_fx.fading()
+            || self.saves.busy()
             // An Effect animates (a fire, a fireball, particles).
             || self.scene.effects.animating
             || self.opts.max_frames.is_some()
@@ -1509,6 +1529,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        saves: Default::default(),
         freelook: false,
         rmb_look: false,
         raw_motion: false,
@@ -1883,6 +1904,7 @@ fn main() {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        saves: Default::default(),
         freelook: false,
         rmb_look: false,
         raw_motion: false,

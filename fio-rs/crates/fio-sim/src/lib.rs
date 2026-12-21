@@ -44,6 +44,7 @@ pub mod props;
 pub mod publish;
 pub mod ride_spin;
 pub mod runner;
+pub mod savegame;
 pub mod savegame_bodies;
 pub mod session;
 pub mod sha256;

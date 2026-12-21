@@ -44,7 +44,8 @@ impl TriggerKey {
             _ => TriggerKey::Int(index as i64),
         }
     }
-    fn from_value(v: &Value) -> TriggerKey {
+    /// The key a brush's `id`, or a save's entry, names.
+    pub fn from_value(v: &Value) -> TriggerKey {
         match v {
             Value::Int(i) => TriggerKey::Int(*i),
             Value::Bool(b) => TriggerKey::Int(*b as i64),
@@ -367,6 +368,118 @@ impl TriggerRuntime {
         self.use_generation = 0;
         self.use_seen.clear();
         self.use_prompt.clear();
+    }
+
+    /// `fired_once_triggers` from a save: these and no others, and whatever
+    /// pass was open closed with the game it was saved in.
+    pub fn restore_fired_once(&mut self, fired: impl IntoIterator<Item = TriggerKey>) {
+        self.fired_once = fired.into_iter().collect();
+        self.once_open.clear();
+    }
+
+    /// Who is in which trigger and how far each poll has got, for a save
+    /// (Rust-only: Python forgets them, so that whoever stands in a trigger
+    /// sets it off again with every load). `id` names a thing.
+    pub fn to_saved(&self, id: impl Fn(EntityRef) -> String) -> Map {
+        let pairs = |rows: &[(TriggerKey, f64)]| {
+            let row =
+                |(k, v): &(TriggerKey, f64)| Value::Array(vec![k.to_json(), Value::Float(*v)]);
+            Value::Array(rows.iter().map(row).collect())
+        };
+        let keys = |set: &BTreeSet<TriggerKey>| {
+            Value::Array(set.iter().map(TriggerKey::to_json).collect())
+        };
+        let mut contacts = Vec::new();
+        for (key, who) in &self.contacts {
+            let mut row = vec![key.to_json()];
+            // The player is null, a thing its id.
+            row.extend(who.iter().filter_map(|c| match c.entity {
+                None => Some(Value::Null),
+                Some(e) => Some(id(e)).filter(|id| !id.is_empty()).map(Value::Str),
+            }));
+            if row.len() > 1 {
+                contacts.push(Value::Array(row));
+            }
+        }
+        let used = self
+            .use_seen
+            .iter()
+            .map(|(k, g)| (k.clone(), (self.use_generation - g) as f64));
+        let used: Vec<_> = used.filter(|(_, age)| *age < 2.0).collect();
+        let mut m = Map::new();
+        for (key, v) in [
+            ("contacts", Value::Array(contacts)),
+            ("once_open", keys(&self.once_open)),
+            ("wrong_way", keys(&self.wrong_way)),
+            ("hurt", pairs(&self.hurt_timers)),
+            ("poll", Value::Float(self.poll_elapsed)),
+            ("polls", pairs(&self.poll_elapsed_by_key)),
+            ("used", pairs(&used)),
+        ] {
+            if v.truthy() {
+                m.insert(key, v);
+            }
+        }
+        m
+    }
+
+    /// [`Self::to_saved`]'s, after [`Self::restore_fired_once`]. `find`
+    /// finds a named thing and what it counts as; one that is gone is out.
+    pub fn restore_saved(&mut self, saved: &Map, find: impl Fn(&str) -> Option<Contact>) {
+        let list = |key: &str| {
+            saved
+                .get(key)
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice)
+        };
+        let key = |v: &Value| match v {
+            Value::Int(_) | Value::Str(_) => Some(TriggerKey::from_value(v)),
+            _ => None,
+        };
+        let time = |v: &Value| v.as_f64().filter(|v| v.is_finite());
+        let pairs = |name: &str| -> Vec<(TriggerKey, f64)> {
+            let row = |v: &Value| {
+                let row = v.as_array()?;
+                Some((key(row.first()?)?, time(row.get(1)?)?))
+            };
+            list(name).iter().filter_map(row).collect()
+        };
+        let player = Contact {
+            category: ActorCategory::Player,
+            entity: None,
+        };
+        self.contacts = list("contacts")
+            .iter()
+            .filter_map(|row| {
+                let (trigger, who) = row.as_array()?.split_first()?;
+                let who = who.iter().filter_map(|w| match w {
+                    Value::Null => Some(player),
+                    w => find(w.as_str()?),
+                });
+                Some((key(trigger)?, who.collect::<Vec<_>>())).filter(|(_, who)| !who.is_empty())
+            })
+            .collect();
+        self.player_in_triggers = self
+            .contacts
+            .iter()
+            .filter(|(_, c)| c.contains(&player))
+            .map(|(k, _)| k.clone())
+            .collect();
+        self.once_open = list("once_open").iter().filter_map(key).collect();
+        self.wrong_way = list("wrong_way").iter().filter_map(key).collect();
+        self.hurt_timers = pairs("hurt");
+        self.poll_elapsed = saved
+            .get("poll")
+            .and_then(time)
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        self.poll_elapsed_by_key = pairs("polls");
+        self.use_generation = self.use_generation.max(2);
+        let now = self.use_generation;
+        self.use_seen = pairs("used")
+            .into_iter()
+            .map(|(k, age)| (k, now - (age.clamp(0.0, 2.0) as u64)))
+            .collect();
     }
 
     /// `trigger_id_of(brush)`.

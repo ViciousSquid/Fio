@@ -137,28 +137,28 @@ impl World {
 
     /// The level document, keys in their loaded order.
     pub fn to_level(&self) -> Value {
+        self.level_with(self.brushes_value(), self.things_value())
+    }
+
+    /// [`World::to_level`] with the brush and thing lists given: the
+    /// document's other keys, and its order.
+    pub fn level_with(&self, brushes: Value, things: Value) -> Value {
+        let (mut brushes, mut things) = (Some(brushes), Some(things));
         let mut out = Map::with_capacity(self.level_extra.len() + 2);
-        let mut wrote = (false, false);
         for (k, v) in self.level_extra.iter() {
-            match k.as_str() {
-                BRUSHES => {
-                    out.insert(BRUSHES, self.brushes_value());
-                    wrote.0 = true;
-                }
-                THINGS => {
-                    out.insert(THINGS, self.things_value());
-                    wrote.1 = true;
-                }
-                _ => {
-                    out.insert(k.clone(), v.clone());
-                }
+            let v = match k.as_str() {
+                BRUSHES => brushes.take(),
+                THINGS => things.take(),
+                _ => Some(v.clone()),
+            };
+            if let Some(v) = v {
+                out.insert(k.clone(), v);
             }
         }
-        if !wrote.0 {
-            out.insert(BRUSHES, self.brushes_value());
-        }
-        if !wrote.1 {
-            out.insert(THINGS, self.things_value());
+        for (k, v) in [(BRUSHES, brushes), (THINGS, things)] {
+            if let Some(v) = v {
+                out.insert(k, v);
+            }
         }
         Value::Object(out)
     }

@@ -1,0 +1,191 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "Topdown_example.json",
+  "base_map": {
+    "name": "Topdown_example.json",
+    "fingerprint": "42718572c9c184f9",
+    "thing_count": 10,
+    "brush_count": 6
+  },
+  "delta": {
+    "level": {
+      "things": [
+        {
+          "type": "monster",
+          "pos": [
+            176,
+            210.9107666015625,
+            352
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "Monster_2",
+            "id": "fceb4d67-27ad-4e8a-b1c6-3870110172b7",
+            "monster_type": "human",
+            "monster_id": -3,
+            "health": -200,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": false,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 128,
+            "sprite_height": 192,
+            "sight": 512,
+            "can_hear": false,
+            "non_hostile": false,
+            "team": "",
+            "custom_idle": "assets/sprites/monsters/monster_flesh_eye.png",
+            "custom_shoot": "assets/sprites/monsters/monster_flesh_eye.png",
+            "custom_dead": "assets/sprites/monsters/flying/dead.png",
+            "sprite_2d": "assets/sprites/monsters/monster_flesh_eye.png",
+            "io_enabled": true,
+            "angle": 0.0,
+            "portal_aware": false
+          },
+          "io_connections": []
+        },
+        {
+          "type": "monster",
+          "pos": [
+            -480,
+            169.32176208496094,
+            1136
+          ],
+          "properties": {
+            "type": "monster",
+            "name": "Monster_3",
+            "id": "36a85425-01c8-48d6-96ec-4510671bd69a",
+            "monster_type": "flying",
+            "monster_id": 0,
+            "health": -50,
+            "damage": 10,
+            "triggered": false,
+            "wake_on_sight": true,
+            "awake": false,
+            "patrol": false,
+            "patrol_target": "",
+            "patrol_mode": "loop",
+            "variant": "<None>",
+            "sprite_width": 160,
+            "sprite_height": 160,
+            "sight": 512,
+            "can_hear": false,
+            "non_hostile": false,
+            "team": "",
+            "custom_idle": "assets/sprites/monsters/monster_flesh_eye.png",
+            "custom_shoot": "assets/sprites/monsters/monster_flesh_eye.png",
+            "custom_dead": "assets/sprites/monsters/flying/dead.png",
+            "io_enabled": true,
+            "angle": 0.0,
+            "portal_aware": false
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      398.9949035644531,
+      248.0,
+      -1051.314208984375
+    ],
+    "angle": 3.8783889803846674,
+    "pitch": 0.0,
+    "velocity": [
+      -148.69410705566406,
+      -120.00000762939453,
+      -139.4878387451172
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": false,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": "gun2",
+    "weapons": [
+      "gun2"
+    ],
+    "player_ammo": 6,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {},
+    "mover_states": {},
+    "monster_states": {},
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {},
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 2.5166666666643778,
+      "lights": {}
+    },
+    "rotations": {},
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {},
+    "rust": {
+      "clock": 1026.5166666666644,
+      "ticks": 151,
+      "last_shot": 1025.533333333332,
+      "triggers": {
+        "poll": 0.016666666666666666
+      },
+      "noises": [
+        {
+          "pos": [
+            752.626708984375,
+            298.0,
+            -784.6641845703125
+          ],
+          "time": 1024.383333333333,
+          "source": "gunfire",
+          "loudness": 1.0
+        },
+        {
+          "pos": [
+            549.5845336914063,
+            298.0,
+            -921.8177490234375
+          ],
+          "time": 1025.533333333332,
+          "source": "gunfire",
+          "loudness": 1.0
+        }
+      ]
+    }
+  },
+  "save_mode": "delta"
+}

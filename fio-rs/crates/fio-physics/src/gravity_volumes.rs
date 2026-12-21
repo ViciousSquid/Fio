@@ -450,6 +450,24 @@ impl GravityVolumes {
         self.affects = self.volumes.iter().fold(0, |a, v| a | v.affects);
     }
 
+    /// `reload()`: a saved game was put back. Each volume as its brush now
+    /// says (the live state is written onto the brush, so it is in the
+    /// save), blends finished, and the players' tracking started again.
+    pub fn reload(&mut self, world: &World, solver: &dyn Solver) {
+        let old = std::mem::take(&mut self.volumes);
+        for v in old {
+            if let Some(rec) = world.brushes.record(v.brush) {
+                self.volumes.push(Volume::new(v.brush, rec, volume_bounds(rec, solver)));
+            }
+        }
+        self.reindex();
+        self.player = Tracked::default();
+        self.player2 = Tracked::default();
+        self.changed = self.volumes.iter().map(|v| v.brush).collect();
+        self.version += 1;
+        self.reads += 1;
+    }
+
     /// `clear()`.
     pub fn clear(&mut self) {
         *self = GravityVolumes { version: self.version, reads: self.reads + 1, ..Default::default() };

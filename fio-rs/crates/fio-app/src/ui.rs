@@ -22,6 +22,7 @@ mod dock_ui;
 mod hierarchy_ui;
 #[path = "menus.rs"]
 mod menus;
+pub(crate) use menus::Pending;
 #[path = "toolbar.rs"]
 mod toolbar;
 
@@ -41,6 +42,9 @@ pub(crate) enum Dialog {
     Keys,
     /// Help > About.
     About,
+    /// A delta save made on another map (`_confirm_force_delta`), and what
+    /// is said of it if it is not applied.
+    ForceDelta(crate::savegame_ui::ReadSave, String),
     /// The console's `delete all <type>` (`_confirm_bulk_delete`): what
     /// would go, the type as typed, and the question.
     DeleteAll {
@@ -217,6 +221,11 @@ impl UiState {
             question,
         };
     }
+}
+
+/// Escape or Enter in a question whose default is No.
+fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
+    ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)).then_some(false)
 }
 
 /// The 2D tab bar: height, labels, and the view each tab shows (indices
@@ -611,7 +620,9 @@ impl App {
         self.edit_now(Command::Save);
     }
 
-    pub(crate) fn open(&mut self, path: &std::path::Path) {
+    /// Open the map at `path`; whether it loaded (a failure leaves the
+    /// editor as it was).
+    pub(crate) fn open(&mut self, path: &std::path::Path) -> bool {
         self.sim_home();
         if self.playing() {
             self.toggle_play();
@@ -626,8 +637,12 @@ impl App {
                 self.after_load();
                 self.note_recent(path);
                 self.ui.status = format!("Opened {}", path.display());
+                true
             }
-            Err(e) => self.ui.status = format!("Open failed: {e:?}"),
+            Err(e) => {
+                self.ui.status = format!("Open failed: {e:?}");
+                false
+            }
         }
     }
 
@@ -1640,6 +1655,36 @@ impl App {
                             }
                         });
                     });
+            }
+            Dialog::ForceDelta(save, refusal) => {
+                // `QMessageBox.question(..., "Base map mismatch", ...)`, No
+                // by default.
+                let (save, refusal) = (save.clone(), refusal.clone());
+                let mut answer = ui_no_by_default(ctx);
+                egui::Window::new("Base map mismatch")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                    .show_dialog(ctx, |ui| {
+                        ui.label(format!(
+                            "'{}' is a delta save made on a different base map.\n\nApply its changes to the \
+                             current map anyway? Entities that don't exist here will be skipped.",
+                            save.file()
+                        ));
+                        ui.horizontal(|ui| {
+                            if ui.button("Yes").clicked() {
+                                answer = Some(true);
+                            }
+                            if ui.button("No").clicked() {
+                                answer = Some(false);
+                            }
+                        });
+                    });
+                if let Some(yes) = answer {
+                    self.ui.dialog = Dialog::None;
+                    self.force_delta(save, refusal, yes);
+                    return;
+                }
             }
             Dialog::DeleteAll { question, .. } => {
                 // `QMessageBox.question(..., "Delete all", ...)`, No by default.

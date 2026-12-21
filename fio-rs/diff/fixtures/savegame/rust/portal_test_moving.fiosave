@@ -1,0 +1,154 @@
+{
+  "fio_savegame": true,
+  "save_version": 3,
+  "mass_unit": "kg",
+  "saved_at": "2026-12-21T10:00:00",
+  "map": "portal_test_moving.json",
+  "base_map": {
+    "name": "portal_test_moving.json",
+    "fingerprint": "fe714b12cbbe610f",
+    "thing_count": 8,
+    "brush_count": 12
+  },
+  "delta": {
+    "level": {
+      "things": [
+        {
+          "type": "portal",
+          "pos": [
+            0.0,
+            144.0,
+            0.0
+          ],
+          "properties": {
+            "portal_target": "Portal_Fixed",
+            "width": 192,
+            "height": 256,
+            "rotation": [
+              -129.6666666666666,
+              -0.0,
+              0.0
+            ],
+            "angle": -129.6666666666666,
+            "color": [
+              255,
+              160,
+              40
+            ],
+            "show_rim": true,
+            "parent_mover": "Turntable",
+            "name": "Portal_Moving",
+            "id": "d4f1156d-a5aa-5dfb-a614-02cb83a0f1dc",
+            "type": "portal",
+            "io_enabled": true,
+            "fade_distance": 2048.0,
+            "active": true,
+            "portal_direction": "both",
+            "glasses": false,
+            "parent_offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "parent_local_pos": null,
+            "parent_local_yaw": 0.0,
+            "shimmer": "feather",
+            "shimmer_pulse": true,
+            "transit_sound": "",
+            "auto_open": false,
+            "auto_open_distance": 512.0
+          },
+          "io_connections": []
+        }
+      ],
+      "brushes": []
+    }
+  },
+  "player": {
+    "pos": [
+      -267.83074951171875,
+      50.0,
+      -315.5555725097656
+    ],
+    "angle": -0.8340000000000006,
+    "pitch": 0.0,
+    "velocity": [
+      -173.2885284423828,
+      0.0,
+      126.40172576904297
+    ],
+    "camera_height": 40.0,
+    "physics_enabled": true,
+    "on_ground": true,
+    "in_water": false,
+    "swimming": false,
+    "ducked": false
+  },
+  "player2": null,
+  "runtime": {
+    "god_mode": false,
+    "buddha_mode": false,
+    "notarget": false,
+    "camera_mode": "First Person",
+    "overhead_height": 800.0,
+    "overhead_tilt": 0.0,
+    "overhead_orientation": "north",
+    "active_weapon": null,
+    "weapons": [],
+    "player_ammo": 0,
+    "current_hud_message": "",
+    "player_health": 100,
+    "player_max_health": 100,
+    "player_armor": 0,
+    "player_dead": false,
+    "player2_health": 100,
+    "player2_max_health": 100,
+    "player2_dead": false,
+    "collected_keys": [],
+    "fired_once_triggers": [],
+    "door_states": {},
+    "mover_states": {
+      "11": {
+        "progress": 0.0,
+        "forward": true
+      }
+    },
+    "monster_states": {},
+    "timer_states": {},
+    "pending_io_events": [],
+    "moving_brushes": {
+      "f35ecdc7-3945-5e3e-98c0-8e2aacba5022": {
+        "pos": [
+          0.0,
+          8.0,
+          0.0
+        ],
+        "rot": 50.333333333333414,
+        "start_on": true,
+        "index": 11
+      }
+    },
+    "light_paths": {},
+    "sky_cycle": {},
+    "texture_lights": {
+      "clock": 2.5166666666643778,
+      "lights": {}
+    },
+    "rotations": {},
+    "explosions": {
+      "damage": {},
+      "burning": {},
+      "exploded": {},
+      "husks": {}
+    },
+    "mover_path_states": {},
+    "rust": {
+      "clock": 1026.5166666666644,
+      "ticks": 151,
+      "triggers": {
+        "poll": 0.016666666666666666
+      }
+    }
+  },
+  "save_mode": "delta"
+}

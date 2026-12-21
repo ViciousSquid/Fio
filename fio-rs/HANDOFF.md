@@ -62,10 +62,10 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1471 tests, all passing at handoff.
+Portable maths: about 1494 tests, all passing at handoff.
 
 ```bash
-cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
+cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases --test savegame -- --include-ignored
 ```
 Python differential tests with platform libm. Do **not** include the
 `portable` digest test in this run: it holds only for portable maths, and
@@ -75,7 +75,7 @@ fails under platform-libm by design.
   `PYTHONHASHSEED=0 QT_QPA_PLATFORM=offscreen python3 fio-rs/diff/python/emit_X.py`
   from the repo root. Outputs go to `fio-rs/diff/fixtures`; tests are in
   `crates/fio-diff/tests`. A fresh container needs `pip install PyQt5
-  pygame-ce numpy`. Building fio-app or fio-audio there needs
+  pygame-ce numpy`, and PyGLM and PyOpenGL for the savegame emitter. Building fio-app or fio-audio there needs
   `apt-get install libasound2-dev`; the headless app needs `xvfb`.
 * **F5 profile:**
   ```bash
@@ -164,6 +164,15 @@ fails under platform-libm by design.
   more command names, `pick`'s words. `console_tools.rs` holds the new
   commands; `console_text.rs` the words, colours and fades.
 
+* **Savegames** (STATUS.md, last section; PARITY.md, "Savegames in detail"):
+  `PlaySession::capture_save` / `restore_save` (`fio-sim/src/savegame.rs`),
+  `fio_format::savegame::{with_mode, plan}`, and the app's side in
+  `savegame_ui.rs` (a thread for the files, the console's commands, the pause
+  menu's slots). When something new keeps state in Play, add it there: to
+  Python's keys if Python has it, else to `runtime.rust`. After a change to
+  what is written, make the fixtures again (the commands are at the top of
+  `emit_savegame_fixtures.py`).
+
 ## Next candidates
 
 1. **F5 (Play start), what is left** of about 120 ms warm: writing the
@@ -175,14 +184,17 @@ fails under platform-libm by design.
    shapes' points, all still on one core.
 3. **PortalSight** for monsters (seeing through portals). Brush bodies
    through portals.
-4. **Console, what is left:** 19 of Python's 141 command names, each waiting
-   for a part of Fio that Rust does not have: savegames (8 names), the
+4. **Console, what is left:** 11 of Python's 141 command names, each waiting
+   for a part of Fio that Rust does not have: the
    overhead camera (2), wireframe display (2), split screen, player glasses,
    the bot and monster debug windows, kiosk mode, wet decals' reflections,
    and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
    list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and
    map-changing commands in Play.
-5. **Others:** split-flap clatter, player glasses, the terrain renderer,
+5. **Savegames, what is left:** Big World per-cell saves (they need the cell
+   delta registry), and a Prop body's speed, which Python does not keep
+   either.
+6. **Others:** split-flap clatter, player glasses, the terrain renderer,
    plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.

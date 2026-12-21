@@ -44,6 +44,13 @@ pub struct LightFade {
     serial: u64,
 }
 
+impl LightFade {
+    /// A fade as a save describes it.
+    pub fn saved(entity: EntityRef, from: f64, to: f64, elapsed: f64, duration: f64, end_off: bool) -> Self {
+        LightFade { entity, from, to, elapsed, duration, end_off, serial: 0 }
+    }
+}
+
 /// `LogicTiming`'s state.
 #[derive(Clone, Debug, Default)]
 pub struct LogicTiming {
@@ -120,6 +127,38 @@ impl LogicTiming {
     pub fn remove_timer_state(&mut self, key: &str) -> Option<TimerState> {
         let i = self.timer_states.iter().position(|(k, _)| k == key)?;
         Some(self.timer_states.remove(i).1)
+    }
+    /// `new_timer_state` with a save's values.
+    pub fn saved_timer_state(&mut self, saved: &Map) -> TimerState {
+        let number = |key: &str, default: f64| {
+            saved.get(key).and_then(py_float_of).filter(|v| v.is_finite()).unwrap_or(default)
+        };
+        let interval = number("interval", 1.0);
+        TimerState {
+            remaining: number("remaining", interval),
+            interval,
+            elapsed: number("elapsed", 0.0),
+            last_fire: number("last_fire", -1.0),
+            serial: self.next_serial(),
+        }
+    }
+
+    /// The fades running, and the intensity each light fades up to, for a
+    /// save (Rust-only: Python forgets both, leaving a light part way).
+    pub fn light_fades(&self) -> impl Iterator<Item = &LightFade> {
+        self.light_fades.iter().map(|(_, f)| f)
+    }
+    pub fn fade_nominals(&self) -> &[(EntityRef, f64)] {
+        &self.fade_nominal
+    }
+    /// The fades and nominal intensities of a save, and no others.
+    pub fn restore_fades(&mut self, fades: Vec<LightFade>, nominal: Vec<(EntityRef, f64)>) {
+        self.light_fades.clear();
+        for mut fade in fades {
+            fade.serial = self.next_serial();
+            self.light_fades.push((fade.entity, fade));
+        }
+        self.fade_nominal = nominal;
     }
     pub fn clear_timers(&mut self) {
         self.timer_states.clear();

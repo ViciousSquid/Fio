@@ -232,6 +232,66 @@ impl RotateMotion {
         motion
     }
 
+    /// `snapshot()`: what a save game carries of a motion (`SAVED`).
+    pub fn snapshot(&self) -> Map {
+        let mut out = Map::new();
+        out.insert("running", Value::Bool(self.running));
+        for (key, v) in [
+            ("direction", self.direction),
+            ("speed", self.speed),
+            ("angle", self.angle),
+            ("velocity", self.velocity),
+            ("amount", self.amount),
+            ("phase", self.phase),
+            ("turned", self.turned),
+        ] {
+            out.insert(key, Value::Float(v));
+        }
+        out
+    }
+
+    /// `restore(saved)`: take up the progress [`Self::snapshot`] recorded;
+    /// an entry that is not one is left alone. Whether it was taken.
+    pub fn restore(&mut self, saved: &Map) -> bool {
+        let number = |key: &str| {
+            saved
+                .get(key)
+                .and_then(fio_geometry::py::py_float)
+                .filter(|v| v.is_finite())
+        };
+        let Some(running) = saved.get("running").map(Value::truthy) else {
+            return false;
+        };
+        let (Some(direction), Some(speed), Some(angle), Some(velocity)) = (
+            number("direction"),
+            number("speed"),
+            number("angle"),
+            number("velocity"),
+        ) else {
+            return false;
+        };
+        let (Some(amount), Some(phase), Some(turned)) =
+            (number("amount"), number("phase"), number("turned"))
+        else {
+            return false;
+        };
+        self.running = running;
+        self.direction = if direction < 0.0 { -1.0 } else { 1.0 };
+        self.speed = rotate_speed(Some(&Value::Float(speed)));
+        self.angle = if self.settings.mode == Mode::Continuous {
+            py_mod(angle, 360.0)
+        } else {
+            angle
+        };
+        self.velocity = velocity;
+        self.amount = clamp(amount, 0.0, 1.0);
+        self.phase = py_mod(phase, 2.0 * std::f64::consts::PI);
+        self.turned = clamp(turned, 0.0, 1.0);
+        self.eased_to = None;
+        self.sync();
+        true
+    }
+
     pub fn start(&mut self) -> bool {
         !std::mem::replace(&mut self.running, true)
     }
@@ -444,6 +504,11 @@ impl Rotations {
 
     pub fn items(&self) -> &[Rotation] {
         &self.items
+    }
+
+    /// The motions, for a saved game to be put back on.
+    pub(crate) fn items_mut(&mut self) -> &mut [Rotation] {
+        &mut self.items
     }
 
     pub fn is_empty(&self) -> bool {

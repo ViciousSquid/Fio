@@ -52,6 +52,33 @@ pub fn can_write(dir: &Path) -> bool {
     }
 }
 
+/// `writable_dir(root, 'saves')`: the folder save games live in, made on
+/// demand.
+pub fn saves_dir(root: &Path) -> PathBuf {
+    saves_dir_in(root, is_packaged(), &user_data_dir())
+}
+
+/// [`saves_dir`] with its inputs given: a checkout's own `saves/` while it
+/// can be written; otherwise the user folder's, which a built Fio fills the
+/// first time from the saves in its install folder (`_migrate`).
+pub fn saves_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
+    let local = root.join("saves");
+    if !packaged && std::fs::create_dir_all(&local).is_ok() && can_write(&local) {
+        return local;
+    }
+    let user = user_dir.join("saves");
+    let first = !user.exists();
+    if std::fs::create_dir_all(&user).is_ok() && packaged && first {
+        // Best effort: a file that cannot be copied stays where it was.
+        for e in std::fs::read_dir(&local).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().to_lowercase().ends_with(".fiosave") {
+                let _ = std::fs::copy(e.path(), user.join(e.file_name()));
+            }
+        }
+    }
+    user
+}
+
 /// `settings_path`: the `settings.ini` to read and save.
 pub fn settings_path(root: &Path) -> PathBuf {
     settings_path_in(root, is_packaged(), &user_data_dir())
@@ -85,6 +112,27 @@ pub fn settings_path_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_live_in_the_user_folder_when_built() {
+        let t = std::env::temp_dir().join(format!("fio-user-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (root, user) = (t.join("install"), t.join("user/Fio"));
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(saves_dir_in(&root, false, &user), root.join("saves"));
+        assert!(root.join("saves").is_dir() && !user.exists());
+        // A built Fio takes the install's saves with it, once.
+        std::fs::write(root.join("saves/slot1.fiosave"), "one").unwrap();
+        std::fs::write(root.join("saves/notes.txt"), "no").unwrap();
+        let p = saves_dir_in(&root, true, &user);
+        assert_eq!(p, user.join("saves"));
+        assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "one");
+        assert!(!p.join("notes.txt").exists());
+        std::fs::write(p.join("slot1.fiosave"), "two").unwrap();
+        assert_eq!(saves_dir_in(&root, true, &user), p);
+        assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "two");
+        let _ = std::fs::remove_dir_all(&t);
+    }
 
     #[test]
     fn settings_live_in_the_user_folder_when_built() {

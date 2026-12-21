@@ -415,6 +415,10 @@ impl MoverRuntime for MoverTable {
     }
 }
 
+fn floats(v: [f64; 3]) -> Value {
+    Value::Array(v.map(Value::Float).to_vec())
+}
+
 fn insert_sorted(list: &mut Vec<u32>, row: u32) {
     if let Err(at) = list.binary_search(&row) {
         list.insert(at, row);
@@ -952,6 +956,234 @@ impl MoverTable {
             self.store_door(r as usize, position);
         }
         found
+    }
+
+    // -- saved games ---------------------------------------------------------
+
+    /// `door_states` as a save keeps them: by the brush's index in the
+    /// level (`index`), the rows first, then the doors without one. A door
+    /// stopped for a player in its way is saved as opening, which is what it
+    /// does once the way is clear (Rust-only: Python saves `stopped`, and
+    /// nothing ever moves that door again).
+    pub fn capture_doors(&self, index: impl Fn(Handle) -> Option<usize>) -> Map {
+        let mut out = Map::new();
+        for d in self.doors.iter().filter(|d| d.has_state) {
+            let Some(i) = index(d.handle) else { continue };
+            let code = if d.waiting && d.code == STOPPED {
+                OPENING
+            } else {
+                d.code
+            };
+            let mut state = Map::new();
+            state.insert("progress", Value::Float(d.progress));
+            state.insert("state", Value::Str(door_state_name(code).into()));
+            state.insert("open_timer", Value::Float(d.open_timer));
+            state.insert("speed", Value::Float(d.speed));
+            state.insert("distance", Value::Float(d.distance));
+            if let Some(direction) = d.raw_direction {
+                state.insert("direction", floats(direction));
+            }
+            if d.swing_side != 0.0 {
+                state.insert("swing_side", Value::Float(d.swing_side));
+            }
+            out.insert(i.to_string(), Value::Object(state));
+        }
+        let mut loose: Vec<(usize, &FallbackDoor)> = self
+            .fallback_doors
+            .iter()
+            .filter_map(|(h, d)| Some((index(*h)?, d)))
+            .collect();
+        loose.sort_by_key(|(i, _)| *i);
+        for (i, d) in loose {
+            let mut state = Map::new();
+            state.insert("progress", Value::Float(d.progress));
+            state.insert("state", Value::Str(door_state_name(d.code).into()));
+            state.insert("open_timer", Value::Float(d.open_timer));
+            out.insert(i.to_string(), Value::Object(state));
+        }
+        out
+    }
+
+    /// `mover_states` as a save keeps them.
+    pub fn capture_movers(&self, index: impl Fn(Handle) -> Option<usize>) -> Map {
+        let mut out = Map::new();
+        for m in self.movers.iter().filter(|m| m.has_state) {
+            let Some(i) = index(m.handle) else { continue };
+            let mut state = Map::new();
+            state.insert("progress", Value::Float(m.progress));
+            state.insert("forward", Value::Bool(m.forward));
+            out.insert(i.to_string(), Value::Object(state));
+        }
+        out
+    }
+
+    /// `mover_path_states` as a save keeps them.
+    pub fn capture_paths(&self, index: impl Fn(Handle) -> Option<usize>) -> Map {
+        let mut rows: Vec<(usize, &PathState)> = self
+            .paths
+            .iter()
+            .filter_map(|(h, p)| Some((index(*h)?, p)))
+            .collect();
+        rows.sort_by_key(|(i, _)| *i);
+        let mut out = Map::new();
+        for (i, p) in rows {
+            let mut state = Map::new();
+            state.insert("current_node", Value::Str(p.current_node.to_string()));
+            state.insert("lerp_t", Value::Float(p.lerp_t));
+            state.insert("origin", floats(p.origin));
+            state.insert("waiting", Value::Bool(p.waiting));
+            state.insert("wait_remaining", Value::Float(p.wait_remaining));
+            if p.stop_here {
+                state.insert("stop_here", Value::Bool(true));
+            }
+            out.insert(i.to_string(), Value::Object(state));
+        }
+        out
+    }
+
+    /// `door_states = {...}` from a save: `brush` finds the brush a saved
+    /// key names, `placed` says whether the save also held where the door
+    /// is. A door the save does not know is shut (Rust-only: Python leaves
+    /// one without a state, dead for the rest of the session). Every leaf is
+    /// then published at the turn its progress gives.
+    pub fn restore_doors(
+        &mut self,
+        saved: &Map,
+        brush: impl Fn(&str) -> Option<Handle>,
+        placed: impl Fn(Handle) -> bool,
+    ) {
+        for d in &mut self.doors {
+            d.waiting = false;
+            d.progress = 0.0;
+            d.code = CLOSED;
+            d.open_timer = 0.0;
+            d.swing_side = 0.0;
+            d.swing_now = 0.0;
+        }
+        self.waiting.clear();
+        self.monster_requests.clear();
+        self.fallback_doors.clear();
+        for (key, state) in saved.iter() {
+            let (Some(h), Some(state)) = (brush(key), state.as_object()) else {
+                continue;
+            };
+            let number = |k: &str, default: f64| {
+                state
+                    .get(k)
+                    .and_then(py_float)
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(default)
+            };
+            let code = door_code(
+                state
+                    .get("state")
+                    .and_then(Value::as_str)
+                    .unwrap_or("closed"),
+            );
+            let Some(&r) = self.door_of.get(&h) else {
+                let loose = FallbackDoor {
+                    progress: number("progress", 0.0),
+                    code,
+                    open_timer: number("open_timer", 0.0),
+                };
+                self.fallback_doors.insert(h, loose);
+                continue;
+            };
+            let d = &mut self.doors[r as usize];
+            d.has_state = true;
+            d.progress = number("progress", 0.0);
+            d.code = code;
+            d.open_timer = number("open_timer", 0.0);
+            d.speed = number("speed", 128.0);
+            d.distance = number("distance", 128.0);
+            d.raw_direction = state.get("direction").and_then(Value::as_vec3);
+            // Known at once, so a door the player stands in front of gives
+            // way on the first tick (Python's moves one tick into them).
+            d.direction = unit_direction(d.raw_direction.unwrap_or([0.0, 1.0, 0.0]));
+            d.dir_valid = true;
+            d.swing_side = number("swing_side", 0.0);
+        }
+        self.live_doors.clear();
+        for row in 0..self.doors.len() {
+            self.note_door(row);
+            let progress = self.doors[row].progress;
+            if self.is_swing(row) {
+                let (centre, turn) = self.swing_pose(row, progress);
+                self.doors[row].swing_now = turn;
+                if !placed(self.doors[row].handle) {
+                    self.doors[row].pos = centre;
+                }
+            } else if !placed(self.doors[row].handle) {
+                let d = &mut self.doors[row];
+                let way = unit_direction(d.raw_direction.unwrap_or([0.0, 1.0, 0.0]));
+                d.pos = std::array::from_fn(|k| d.original[k] + (way[k] * d.distance) * progress);
+            }
+            let pos = self.doors[row].pos;
+            self.store_door(row, pos);
+        }
+    }
+
+    /// `mover_states = {...}` from a save. Without a state a mover that
+    /// moved once is done; one the save does not know at all (`known`) keeps
+    /// the state it has (Rust-only: Python takes it, and it never moves).
+    pub fn restore_movers(
+        &mut self,
+        saved: &Map,
+        brush: impl Fn(&str) -> Option<Handle>,
+        known: impl Fn(Handle) -> bool,
+    ) {
+        for m in &mut self.movers {
+            if known(m.handle) {
+                m.has_state = false;
+            }
+        }
+        for (key, state) in saved.iter() {
+            let row = brush(key).and_then(|h| self.mover_of.get(&h).copied());
+            let (Some(r), Some(state)) = (row, state.as_object()) else {
+                continue;
+            };
+            let m = &mut self.movers[r as usize];
+            m.has_state = true;
+            m.dir_valid = false;
+            m.progress = state
+                .get("progress")
+                .and_then(py_float)
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0);
+            m.forward = state.get("forward").is_none_or(Value::truthy);
+        }
+    }
+
+    /// `mover_path_states = {...}` from a save.
+    pub fn restore_paths(&mut self, saved: &Map, brush: impl Fn(&str) -> Option<Handle>) {
+        self.paths.clear();
+        for m in &mut self.movers {
+            m.on_path = false;
+        }
+        for (key, state) in saved.iter() {
+            let (Some(h), Some(state)) = (brush(key), state.as_object()) else {
+                continue;
+            };
+            let Some(origin) = state.get("origin").and_then(Value::as_vec3) else {
+                continue;
+            };
+            let node = state.get("current_node").map(py_str).unwrap_or_default();
+            let number = |k: &str| {
+                state
+                    .get(k)
+                    .and_then(py_float)
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0)
+            };
+            let stop_here = state.get("stop_here").is_some_and(Value::truthy);
+            let (lerp_t, wait_remaining) = (number("lerp_t"), number("wait_remaining"));
+            self.start_path(h, node, origin, stop_here);
+            if let Some(p) = self.paths.get_mut(&h) {
+                p.lerp_t = lerp_t;
+                p.waiting = state.get("waiting").is_some_and(Value::truthy);
+                p.wait_remaining = wait_remaining;
+            }
+        }
     }
 
     // -- monsters ------------------------------------------------------------
