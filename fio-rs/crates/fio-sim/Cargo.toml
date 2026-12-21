@@ -17,3 +17,6 @@ fio-entities = { path = "../fio-entities" }
 fio-format = { path = "../fio-format" }
 fio-physics = { path = "../fio-physics" }
 fio-ai = { path = "../fio-ai" }
+# Sculpt tiles are zlib streams (`Terrain._decode_sculpt_tile`); the same
+# inflater fio-format reads `.fiopak` members with.
+miniz_oxide = "0.8"

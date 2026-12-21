@@ -281,13 +281,13 @@ generated for textures without any, models' and terrain's maps.
   streaming, and aliasing of duplicate ids. The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
   triggers and portals. No trace distinguishes the two yet.
-* Terrain (`fio-sim/src/terrain.rs`) is the scalar height function only,
-  which is what headless Python collides with (it never builds chunks). The
-  built-chunk heightfield (`TerrainTable.height_at`), heightmap blobs,
-  sculpt tiles, terrace modes and `additional_terrains` are not ported:
-  `Terrain::from_level` returns `None` for such a map and the player gets no
-  terrain at all. The kill height does not take the terrain's height range
-  into account.
+* Terrain (`fio-sim/src/terrain.rs` and `terrain/`) is what Python's
+  collision asks in a head-less Play: the height function, scalar and
+  batch, with terraces, heightmap blobs, sculpt tiles and several terrains
+  (`TerrainSet`: first-wins, welded where they touch, Big World's fill with
+  holes). See "Terrain in Play" below. Deviation: collision is always the
+  height function; Python's GUI collides with a chunk's built grid once a
+  renderer has built it (camera-, LOD- and frame-budget-dependent).
 
 ## Portals and curve collision (Portal_Test)
 
@@ -328,6 +328,45 @@ legacy-name load / save / fixed point on the shipped map.
 with NumPy's and the height function with Python's bit for bit over 20
 terrain configurations (`diff/fixtures/terrain`, emitted by
 `diff/python/emit_terrain_fixtures.py`).
+
+## Terrain in Play (all terrain features collision sees)
+
+`fio-sim::terrain` ports, for collision: `TerrainAppearance`'s Shape fields
+and `sanitize` (`style.rs`; `terrace_heights`, `block_cell_centres`,
+`_get_height_scalar`, `_get_heights_batch`, blocks read at the block's
+centre in both queries); heightmap blobs (`heightmap.rs`:
+`_decode_heightmap_blob`, `_sample_heightmap_scalar/_batch`, `_bilinear_*`;
+a `float32` heightmap makes the scalar query `float32` from the sample to the
+cutters, as NumPy 2's weak scalars do); sculpt tiles (`sculpt.rs`:
+`_decode_sculpt_tile`, zlib via `miniz_oxide`); several terrains (`set.rs`:
+`build_terrains` with the chunk budget and id de-duplication,
+`weld_terrains`, `touching_side`, `TerrainSet.get_height(s)_at_safe`, Big
+World's `_setup_terrain` fill and holes); welds (`weld.rs`: `_weld_batch`,
+weights, jitter waves from NumPy's `SeedSequence` + `PCG64`, sculpt reach);
+and the kill height's terrain term (`_layer_height_range()[0]`, 48 x 48
+`linspace` grid, `PlaySession` adds it before Big World's fill, as the
+player's is measured).
+
+Proof: `fio-diff/tests/terrain_features.rs` against
+`diff/fixtures/terrain/features.json`
+(`diff/python/emit_terrain_feature_fixtures.py`): the six shipped terrain
+maps and 29 records using each feature, ~21000 points, scalar and batch
+heights and the kill low, bit-exact with `--features platform-libm`
+(portable maths: a few scalar heights within 4 ulps). Trace parity:
+Terrain_Test_medium, Terrain_Test_medium2 (sharp and blocks terraces) and
+Terrain_Test_small2 are now `same` for all 600 ticks (were tick 1, 7, 509).
+
+Deviations (owner-approved class: Rust deterministic where Python is not):
+collision always reads the height function, never a renderer's built chunk
+grid (Python's GUI does once a chunk is built: measured gap mean 0.02-1.1,
+max 14 units on Terrain_Test_medium2's sharp risers); a record without a
+usable or unique id gets a fixed id (Python a random uuid4, which reseeds
+its weld jitter every run); a truncated sculpt-tile stream is dropped
+(Python keeps the cells inflated so far). Not loaded at all: big-endian,
+`float16` or Fortran-order heightmaps (`TerrainSet::from_level` is `None`).
+The kill height's terrain term is measured once over the authored bounds;
+Python re-measures for falling props over Big World's filled extent once
+its collision list changes after 0.5 s.
 
 ## Differential testing
 
