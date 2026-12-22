@@ -60,6 +60,8 @@ const AMBER: ([u8; 3], [u8; 3]) = ([255, 168, 48], [34, 20, 7]);
 /// `splitflap`'s defaults and `CELL_GAP`.
 const FLAP: [u8; 3] = [26, 26, 28];
 const FLAP_INK: [u8; 3] = [238, 238, 232];
+/// The picture of a dark screen, under `assets/textures`.
+pub const DARK_SCREEN: &str = "gui_dark.png";
 const HOUSING: [u8; 3] = [10, 10, 11];
 const CELL_GAP: (f32, f32) = (0.07, 0.06);
 const DRUM: &str = fio_sim::splitflap::DRUM;
@@ -430,6 +432,16 @@ impl Baker {
         Some(film.map_or(e.first, |f| f.frames[f.at(self.now)].clone()))
     }
 
+    /// A screen that is off, or whose image is missing: [`DARK_SCREEN`]
+    /// (Rust-only, the owner's picture; Python's is one dark colour).
+    fn dark(&mut self, w: u32, h: u32) -> Picture {
+        let mut out = Picture::new(w, h, [6, 7, 9, 255]);
+        if let Some(p) = self.image(DARK_SCREEN) {
+            out.composite(&p.resized(w, h), 0, 0);
+        }
+        out
+    }
+
     fn entry(&mut self, name: &str) -> Option<Entry> {
         if name.is_empty() {
             return None;
@@ -555,11 +567,14 @@ impl Baker {
             return self.bake_terminal(layout, views, scale, w, h);
         }
         let mut pic = Picture::new(w, h, rgba(colour(layout.get("background_colour"), DEFAULT_BACKGROUND)));
-        if let Some(p) = self.image(&text_of(layout, "background")) {
-            pic.composite(&p.resized(w, h), 0, 0);
-        }
         if !layout.get("enabled").map_or(true, Value::truthy) {
-            return Picture::new(w, h, [6, 7, 9, 255]);
+            return self.dark(w, h);
+        }
+        let background = text_of(layout, "background");
+        if let Some(p) = self.image(&background) {
+            pic.composite(&p.resized(w, h), 0, 0);
+        } else if !background.is_empty() {
+            pic = self.dark(w, h);
         }
         for (i, e) in gui::elements(layout).iter().enumerate() {
             let (Some(e), Some(v)) = (e.as_object(), views.get(i)) else {
@@ -601,6 +616,11 @@ impl Baker {
                     return;
                 }
                 let Some(src) = self.image(&name) else {
+                    if !name.is_empty() {
+                        let p = self.dark((x1 - x0) as u32, (y1 - y0) as u32);
+                        pic.composite(&p, x0.round() as i32, y0.round() as i32);
+                        return;
+                    }
                     pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, [120, 120, 130, 255], 1.0);
                     return;
                 };
@@ -851,7 +871,12 @@ impl Baker {
         }
         if layout.get("enabled").map_or(true, Value::truthy) {
             let mut ink = Picture::new(w, h, [0, 0, 0, 0]);
-            if let Some(p) = self.image(&text_of(layout, "background")) {
+            let background = text_of(layout, "background");
+            let held = self.image(&background);
+            if held.is_none() && !background.is_empty() {
+                pic = self.dark(w, h);
+            }
+            if let Some(p) = held {
                 let mut p = p.resized(w, h);
                 for px in p.px.chunks_exact_mut(4) {
                     let grey = (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
@@ -877,6 +902,8 @@ impl Baker {
             pic.composite(&wide, 0, 0);
             pic.composite(&glow, 0, 0);
             pic.composite(&ink, 0, 0);
+        } else {
+            pic = self.dark(w, h);
         }
         self.bezel(&mut pic, layout, scale);
         pic
@@ -921,6 +948,9 @@ impl Baker {
                             px[k] = (grey * fill[k] as u32 / 255) as u8;
                         }
                     }
+                    pic.composite(&p, x0.round() as i32, y0.round() as i32);
+                } else if !name.is_empty() {
+                    let p = self.dark((x1 - x0) as u32, (y1 - y0) as u32);
                     pic.composite(&p, x0.round() as i32, y0.round() as i32);
                 } else {
                     pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
@@ -1148,7 +1178,10 @@ mod tests {
         // Off, the screen is dark.
         let mut off = l.clone();
         off.insert("enabled", Value::Bool(false));
-        assert_eq!(at(&b.bake(&off, &views), 100, 50), [6, 7, 9, 255]);
+        // Off, and with its background missing: the dark screen's picture.
+        let dark = b.dark(200, 100);
+        assert_ne!(at(&dark, 60, 10), at(&dark, 100, 95), "a picture");
+        assert!(b.bake(&off, &views) == dark);
         // A greyed-out button: DISABLED_MIX toward DISABLED_GREY.
         let mut grey = views.clone();
         grey[0].enabled = false;

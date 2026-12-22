@@ -46,7 +46,7 @@ const BAKE_BUDGET: Duration = Duration::from_millis(6);
 
 /// `gui_models.dark_layout()` (dumped from the Python): what a model
 /// screen with no GUI shows in Play, and a far screen's blank picture.
-const DARK_LAYOUT: &str = r#"{"size": [16, 16], "background": "", "background_colour": [22, 26, 32], "border": [90, 160, 210], "border_width": 0, "rotation": 0, "cursor": false, "enabled": false, "params": {}, "style": "modern", "phosphor": "green", "columns": 48, "bezel": true, "bezel_colour": [40, 38, 35], "pages": [], "page": "", "elements": []}"#;
+const DARK_LAYOUT: &str = r#"{"size": [564, 312], "background": "", "background_colour": [22, 26, 32], "border": [90, 160, 210], "border_width": 0, "rotation": 0, "cursor": false, "enabled": false, "params": {}, "style": "modern", "phosphor": "green", "columns": 48, "bezel": true, "bezel_colour": [40, 38, 35], "pages": [], "page": "", "elements": []}"#;
 
 /// `gui_models._terminal_picture()` (dumped from the Python): the
 /// built-in picture `screen_picture: terminal` names.
@@ -257,10 +257,34 @@ impl GuiScreens {
                 let Some(rec) = world.brushes.record(h) else {
                     return out;
                 };
-                if !gui::carries_layouts(rec) || rec.get("hidden").is_some_and(Value::truthy) {
+                if rec.get("hidden").is_some_and(Value::truthy) {
                     return out;
                 }
                 let now = runtime.and_then(|r| r.runtime(h));
+                if self.play {
+                    // A GUI face with no GUI made for it: a dark screen.
+                    for face in ["north", "south", "east", "west", "top", "down"] {
+                        if gui::layout_for(rec, face).is_some()
+                            || !gui::is_gui_texture(&gui::brush_face_texture(rec, face))
+                        {
+                            continue;
+                        }
+                        let frame = gui::brush_face_frame(rec, face, None, &self.solver, now.as_ref());
+                        if let Some(frame) = frame {
+                            out.push(Face {
+                                carrier,
+                                face: face.into(),
+                                shows: Shows::Dark,
+                                layout: None,
+                                frame,
+                                range: (0, 0),
+                            });
+                        }
+                    }
+                }
+                if !gui::carries_layouts(rec) {
+                    return out;
+                }
                 for face in gui::brush_gui_faces(rec) {
                     let layout = gui::layout_for(rec, &face);
                     let Some(frame) =

@@ -471,6 +471,14 @@ screen, border and terminal look too; a GIF starts at its first frame each
 time. Nothing on the GUI can be pressed until `HideGuiImage`. Play only: Stop
 brings the GUI back as authored.
 
+## A GUI that is off shows a dark screen's picture (Rust-only)
+
+`assets/textures/gui_dark.png` (the owner's): a GUI that is off (`GuiOff`,
+`ToggleGui`, or made so), one too far away to be drawn, an image or background
+whose file is missing (in its own rectangle), and in Play a face or model
+screen with the GUI texture and no GUI. Python fills them with one colour, or
+leaves the tool texture.
+
 ## Tool windows open beside the 3D view (Rust-only)
 
 `App::beside_3d` (`window_place.rs`): Surface Inspector, Decal, Visgroups,
