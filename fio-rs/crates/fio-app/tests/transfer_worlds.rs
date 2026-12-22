@@ -472,7 +472,7 @@ fn differ(a: &Value, b: &Value, at: &str) -> Option<String> {
         _ => {
             let (a, b) = (fio_json::dumps_compact(a), fio_json::dumps_compact(b));
             // (A flag's picture is Fio's own, wherever this one is.)
-            let place = |s: &str| s.split_once("/plugins/").map(|(_, p)| p.to_string());
+            let place = |s: &str| s.replace('\\', "/").split_once("/plugins/").map(|(_, p)| p.to_string());
             (a != b && (place(&a).is_none() || place(&a) != place(&b))).then(|| format!("{at}: {a:.160} became {b:.160}"))
         }
     }
@@ -592,7 +592,7 @@ fn see(root: &Path, l: &Library) -> Seen {
 fn missing(ed: &Editor, root: &Path, package: Option<&PackageSession>, maps: &HashSet<String>) -> Vec<String> {
     let found = fio_app::missing_scan::wants(&ed.world).look(&AssetIndex::scan(root), package, maps);
     let mut out: Vec<String> = found.into_iter().map(|(path, kind, _)| format!("{kind} {path}")).collect();
-    out.retain(|f| !f.contains("/plugins/"));
+    out.retain(|f| !f.replace('\\', "/").contains("/plugins/"));
     out.sort();
     out
 }

@@ -296,6 +296,15 @@ impl ProjectAssets {
             })
     }
 
+    /// How large `name` is, unpacked.
+    pub fn size(&self, name: &str) -> u64 {
+        match self.sources.get(name) {
+            Some(Source::File(p)) => std::fs::metadata(p).map_or(0, |m| m.len()),
+            Some(Source::Member(_, e)) => e.file_size,
+            None => 0,
+        }
+    }
+
     /// The stored bytes of `name`: a file read whole, a member still to be
     /// inflated.
     pub fn raw(&mut self, name: &str) -> Result<Raw, String> {

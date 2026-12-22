@@ -89,12 +89,12 @@ fn a_world_goes_whole_from_one_fio_to_another() {
         ("textures/alert.png", "alert"),
         ("textures/title.png", "title"),
         ("sounds/horn.wav", "a's horn"),
-        // All it holds comes from it: it plays as it did there.
-        ("sprites/stock.png", "old stock"),
     ] {
         assert_eq!(read(name).as_deref(), Some(text), "{name}");
     }
+    // What no world names stays at home.
     assert_eq!(read("textures/unused.png"), None);
+    assert_eq!(read("sprites/stock.png").as_deref(), Some("new stock"));
     assert!(matches!(assets.stamp("assets/textures/brick.png"), Some(Stamp::Member { .. })));
     assert_eq!(assets.bytes_deferred("assets/textures/brick.png").unwrap().finish().unwrap(), b"a's brick");
     for map in ["maps/start.json", "maps/wired.json", "maps/typed.json"] {

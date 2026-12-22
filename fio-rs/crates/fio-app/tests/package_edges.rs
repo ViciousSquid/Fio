@@ -196,6 +196,32 @@ fn a_failed_export_leaves_the_package_that_was_there() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// 1024 MB is the most a package holds, and nearly that goes through.
+#[test]
+fn up_to_1024_mb() {
+    let dir = project("large");
+    // (Nothing but noughts on the disk, so quick.)
+    let mut walls = Vec::new();
+    for i in 0..9 {
+        let name = format!("large{i}.png");
+        std::fs::File::create(dir.join("assets/textures").join(&name)).unwrap().set_len(120 << 20).unwrap();
+        walls.push(format!(r#"{{"id": "b{i}", "name": "w{i}", "pos": [0, 0, 0], "size": [8, 8, 8], "textures": {{"top": "{name}"}}}}"#));
+    }
+    let map = |n: usize| format!(r#"{{"version": 5, "brushes": [{}], "things": []}}"#, walls[..n].join(","));
+    std::fs::write(dir.join("maps/world.json"), map(8)).unwrap();
+    let done = pack(&dir, &Progress::default()).unwrap();
+    assert_eq!((done.assets, done.warnings), (8, vec![]));
+    let file = dir.join("world.fiopak");
+    let s = PackageSession::open(&file).unwrap();
+    asset_archive::set_package(&dir, Some(&file));
+    assert!(asset_archive::is_own(&dir, "assets/textures/large7.png"));
+    asset_archive::set_package(&dir, None);
+    assert_eq!(s.read("assets/textures/large7.png").unwrap().len(), 120 << 20);
+    std::fs::write(dir.join("maps/world.json"), map(9)).unwrap();
+    assert!(pack(&dir, &Progress::default()).unwrap_err().contains("1024 MB is the most"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A generated world's way out makes another one when it is reached: nothing
 /// for the exporter to follow, and what it is to be made of comes along.
 #[test]
@@ -220,5 +246,80 @@ fn a_generated_worlds_next_is_made_not_looked_for() {
     let s = PackageSession::open(&dir.join("world.fiopak")).unwrap();
     assert_eq!(way_out(&s.load_map(&s.start_map).unwrap().0), way_out(&m));
     assert!(s.names.contains("assets/textures/only.png"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// Every Fio has the files it ships with: a package holds none of them, but
+/// for one changed since, or one a map calls by another case.
+#[test]
+fn fios_own_files_stay_out() {
+    let dir = project("stock");
+    let stock = ["assets/textures/floor.jpg", "assets/textures/brick.jpg", "assets/textures/grass.jpg", "assets/sprites/health.png", "assets/sprites/gun1.png"];
+    let stock: Vec<&str> = stock.into_iter().chain(["assets/sounds/pickup.wav"]).filter(|n| repo().join(n).is_file()).collect();
+    let textures: Vec<&str> = fio_format::shipped::all().keys().copied().filter(|n| n.starts_with("assets/textures/") && n.matches('/').count() == 2 && n.ends_with(".jpg")).collect();
+    let mut textures: Vec<&str> = textures.into_iter().filter(|n| repo().join(n).is_file()).collect();
+    textures.sort();
+    let [plain, changed, cased] = textures[..3] else { panic!() };
+    for name in stock.iter().chain(&[plain, changed, cased]) {
+        std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+        std::fs::copy(repo().join(name), dir.join(name)).unwrap();
+    }
+    std::fs::write(dir.join(changed), b"mine now").unwrap();
+    std::fs::write(dir.join("assets/sprites/gun1.png"), b"my gun").unwrap();
+    std::fs::write(dir.join("assets/sprites/of another game.png"), b"private").unwrap();
+    let file = |n: &str| n.rsplit('/').next().unwrap().to_string();
+    let map = format!(
+        r#"{{"version": 5, "brushes": [{{"id": "b", "name": "wall", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {{"top": "only.png", "north": "{}", "south": "{}", "east": "{}"}}}}],
+            "things": [{{"type": "playerstart", "pos": [0, 40, 0], "properties": {{"name": "s", "id": "s"}}}}]}}"#,
+        file(plain),
+        file(changed),
+        file(cased).to_uppercase()
+    );
+    std::fs::write(dir.join("maps/world.json"), map).unwrap();
+    let done = pack(&dir, &Progress::default()).unwrap();
+    let s = PackageSession::open(&dir.join("world.fiopak")).unwrap();
+    let mut held: Vec<&str> = s.names.iter().map(String::as_str).filter(|n| n.starts_with("assets/")).collect();
+    held.sort();
+    let mut want = vec!["assets/sprites/gun1.png", "assets/textures/only.png", changed, cased];
+    want.sort();
+    assert_eq!(held, want, "{:?}", done.warnings);
+    assert!(done.shipped >= 2);
+    // It says which of Fio's the world names, and knows when one is not here.
+    let of_fio: Vec<&str> = s.shipped.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(of_fio, [plain]);
+    let read = |n: &str| std::fs::read(repo().join(n)).ok();
+    assert_eq!(s.unlike(read), []);
+    assert_eq!(s.unlike(|_| None), [(plain.to_string(), true)]);
+    assert_eq!(s.unlike(|_| Some(b"other".to_vec())), [(plain.to_string(), true)]);
+    let mut later = s.clone();
+    later.shipped = vec![("assets/textures/of_fio_9.jpg".into(), 7)];
+    assert_eq!(later.unlike(read), [("assets/textures/of_fio_9.jpg".to_string(), false)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every shipped map, exported from a real Fio: nothing of Fio's in it, and
+/// nothing said to be missing that was there.
+#[test]
+fn a_shipped_maps_package_is_only_its_worlds() {
+    let root = repo().canonicalize().unwrap();
+    let dir = std::env::temp_dir().join(format!("fio-stock-maps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut maps: Vec<PathBuf> = std::fs::read_dir(root.join("maps")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    maps.sort();
+    assert!(maps.len() > 30);
+    let fonts = fio_sim::decal_text::other_fonts(&root);
+    let hooks = Hooks { own_maps: &[], font_file: &|n| fio_sim::decal_text::font_file(n, &fonts) };
+    for map in maps {
+        let file = dir.join("map.fiopak");
+        export(&root, &file, &Map::new(), &map, &hooks, &Progress::default()).unwrap();
+        let s = PackageSession::open(&file).unwrap();
+        let held: Vec<&String> = s.names.iter().filter(|n| fio_format::shipped::all().contains_key(n.as_str())).collect();
+        assert!(held.is_empty(), "{map:?}: {held:?}");
+        assert_eq!(s.unlike(|n| Assets::new(&root).bytes(n)), [], "{map:?}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -20,7 +20,8 @@ pub const START_MAP_KEYS: [&str; 3] = ["map_path", "start_map", "main_map"];
 /// Sub-directories an asset may live under when only a bare filename is known.
 pub const ASSET_SUBDIRS: [&str; 6] = ["", "textures", "models", "sounds", "sprites", "materials"];
 pub const MAX_ASSET_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
-pub const MAX_TOTAL_ASSET_BYTES: u64 = 512 * 1024 * 1024;
+/// (Python's is 512 MB; twice that is the owner's.)
+pub const MAX_TOTAL_ASSET_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The resource limits; [`Limits::default`] is the Python module's constants.

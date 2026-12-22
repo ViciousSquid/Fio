@@ -7,6 +7,9 @@
 //! A map is packed as it was saved. (Python rewrites a version-5 map as
 //! version 4 for an early player, which moves some brushes by a rounding.)
 //!
+//! What every Fio ships with is left out, and only named in the manifest
+//! ([`crate::shipped`]; Rust only). One of those files changed is packed.
+//!
 //! Better than Python: members are compressed on all cores (the archive is
 //! the same whatever their number), one that deflate cannot shrink is
 //! stored, and what is written is read back as its player would before it
@@ -16,15 +19,19 @@
 use crate::fiopak::{MAX_ASSET_ENTRY_BYTES, MAX_TOTAL_ASSET_BYTES};
 use crate::package::{self, MapSource};
 use crate::package_session::PackageSession;
-use crate::asset_archive::{FIOPAK_VERSION, FORMAT_KEY};
+use crate::asset_archive::{casefold, FIOPAK_VERSION, FORMAT_KEY, SHIPPED_KEY};
 use crate::package_assets::{companion_assets, map_assets, other_files, texture_companions, ProjectAssets, Raw, COMPANION_SUFFIXES};
 use crate::pycompat::{lower, splitext};
 use crate::zip::{ZipWriter, DEFLATED, STORED};
+use crate::shipped;
 use crate::terrain_stamp;
 use fio_json::{DumpOptions, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// As much is read, packed and held at once.
+const BATCH_BYTES: u64 = 256 << 20;
 
 /// This exporter's version, Fio's own.
 pub const EXPORTER_VERSION: &str = "4.0";
@@ -52,6 +59,8 @@ pub struct Exported {
     pub maps: usize,
     pub cutscenes: usize,
     pub assets: usize,
+    /// Assets every Fio has, left out.
+    pub shipped: usize,
     /// What was left out, or wrong: the package was written all the same.
     pub warnings: Vec<String>,
 }
@@ -97,6 +106,14 @@ fn resolve_cutscene(root: &Path, name: &str, map_file: &Path, errors: &mut Vec<S
         return None;
     }
     Some(candidate)
+}
+
+fn too_big(name: &str, size: u64) -> String {
+    format!("{name} is {} MB; one file of a package can be {} MB at most", size >> 20, MAX_ASSET_ENTRY_BYTES >> 20)
+}
+
+fn too_much(total: u64) -> String {
+    format!("The package would hold {} MB; {} MB is the most it can", total >> 20, MAX_TOTAL_ASSET_BYTES >> 20)
 }
 
 /// Add `doc`'s [`other_files`] to those found so far.
@@ -194,8 +211,10 @@ pub fn export(
         maps.push(map);
     }
 
-    // The assets: the ones named, the game's own (states of monsters,
-    // weapons, water, effects) and what models and materials name in turn.
+    // The assets: the ones named, those the game itself uses that are not as
+    // shipped (states of monsters, weapons, water, effects) and what models
+    // and materials name in turn. (Python packs all of the folders named
+    // below, whatever else the user keeps there.)
     let mut sources = ProjectAssets::new(&root, &mut errors);
     // Those only looking like a file count when they are one.
     wanted.extend(others.into_iter().filter(|(n, sure)| *sure || sources.resolve(n).is_some()).map(|(n, _)| n));
@@ -209,9 +228,15 @@ pub fn export(
         prefixes.push("assets/textures/");
     }
     let mut pending: Vec<String> =
-        sources.sources.keys().filter(|n| prefixes.iter().any(|p| n.starts_with(p))).cloned().collect();
+        sources.sources.keys().filter(|n| shipped::all().contains_key(n.as_str()) && prefixes.iter().any(|p| n.starts_with(p))).cloned().collect();
+    // Those only the engine names need no mention.
+    let mut engines: BTreeSet<String> = pending.iter().cloned().collect();
+    let named = wanted.clone();
     pending.extend(wanted);
     let mut assets: BTreeSet<String> = BTreeSet::new();
+    // Found only by another case, as a Mac does: this copy goes along, for
+    // elsewhere the file Fio has would not be found by that name.
+    let mut other_case: BTreeSet<String> = BTreeSet::new();
     while let Some(reference) = pending.pop() {
         let Some(name) = sources.resolve(&reference) else {
             let slashed = reference.replace('\\', "/");
@@ -224,8 +249,17 @@ pub fn export(
             errors.push(format!("{kind}: {reference}"));
             continue;
         };
+        let asked = crate::pycompat::normpath(&reference.replace('\\', "/"));
+        if !name.ends_with(&asked) && casefold(&name).ends_with(&casefold(&asked)) {
+            other_case.insert(name.clone());
+        }
         if !assets.insert(name.clone()) {
             continue;
+        }
+        // A sprite in a folder of its own: its other poses are beside it.
+        if let Some((folder, _)) = name.rsplit_once('/').filter(|(f, _)| f.starts_with("assets/sprites/")) {
+            let beside = format!("{folder}/");
+            pending.extend(sources.sources.keys().filter(|n| n.starts_with(&beside) && !assets.contains(*n)).cloned());
         }
         pending.extend(texture_companions(&name).into_iter().filter(|c| sources.sources.contains_key(c)));
         if COMPANION_SUFFIXES.contains(&lower(splitext(&name).1).as_str()) {
@@ -240,7 +274,34 @@ pub fn export(
         }
     }
 
-    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, warnings: Vec::new() };
+    // What every Fio has stays out.
+    for name in &named {
+        engines.remove(&sources.resolve(name).unwrap_or_default());
+    }
+    let mut left_out: BTreeMap<String, u32> = BTreeMap::new();
+    for name in assets.iter().filter(|n| shipped::all().contains_key(n.as_str()) && !other_case.contains(*n)) {
+        if progress.cancel.load(Ordering::Relaxed) {
+            return Err("Export cancelled".into());
+        }
+        if let Some(sum) = sources.read(name).ok().filter(|data| shipped::is(name, data)).and(shipped::all().get(name.as_str())) {
+            left_out.insert(name.clone(), *sum);
+        }
+    }
+    assets.retain(|n| !left_out.contains_key(n));
+    // Told before the work, not after it.
+    if let Some(name) = assets.iter().find(|n| sources.size(n) > MAX_ASSET_ENTRY_BYTES) {
+        return Err(too_big(name, sources.size(name)));
+    }
+    let sum: u64 = assets.iter().map(|n| sources.size(n)).sum();
+    if sum > MAX_TOTAL_ASSET_BYTES {
+        return Err(too_much(sum));
+    }
+    let mut out = Exported { maps: maps.len(), cutscenes: cutscenes.len(), assets: 0, shipped: left_out.len(), warnings: Vec::new() };
+    left_out.retain(|n, _| !engines.contains(n));
+    if !left_out.is_empty() {
+        let list = left_out.into_iter().map(|(n, sum)| (n, Value::Int(i64::from(sum)))).collect();
+        manifest.insert(SHIPPED_KEY, Value::Object(list));
+    }
     progress.of.store(assets.len(), Ordering::Relaxed);
     let mut total = 0u64;
     let written = crate::fileio::checked_output(output, |file| {
@@ -269,7 +330,16 @@ pub fn export(
         // and written in order.
         let names: Vec<&String> = assets.iter().collect();
         let workers = std::thread::available_parallelism().map_or(2, |n| n.get());
-        for batch in names.chunks(workers * 4) {
+        let mut rest = &names[..];
+        while !rest.is_empty() {
+            // Some for every core, but not a gigabyte in memory at once.
+            let mut held = 0;
+            let fits = rest.iter().take(workers * 4).take_while(|n| {
+                held += sources.size(n);
+                held <= BATCH_BYTES
+            });
+            let (batch, after) = rest.split_at(fits.count().max(1));
+            rest = after;
             if progress.cancel.load(Ordering::Relaxed) {
                 return Err(fail(&"Export cancelled"));
             }
@@ -303,7 +373,7 @@ pub fn export(
                 match p.into_inner().ok().flatten() {
                     Some(Ok((payload, crc, size, method))) => {
                         if size > MAX_ASSET_ENTRY_BYTES {
-                            return Err(fail(&format!("{name} is {} MB; one file of a package can be {} MB at most", size >> 20, MAX_ASSET_ENTRY_BYTES >> 20)));
+                            return Err(fail(&too_big(name, size)));
                         }
                         total += size;
                         out.assets += 1;
@@ -315,7 +385,7 @@ pub fn export(
             }
         }
         if total > MAX_TOTAL_ASSET_BYTES {
-            return Err(fail(&format!("The package would hold {} MB; {} MB is the most it can", total >> 20, MAX_TOTAL_ASSET_BYTES >> 20)));
+            return Err(fail(&too_much(total)));
         }
         zf.finish().map_err(|e| fail(&e))?;
         Ok(())

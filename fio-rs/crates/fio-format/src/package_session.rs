@@ -43,6 +43,9 @@ pub struct PackageSession {
     /// Its assets, which come before this Fio's (`asset_archive::is_own`),
     /// case-folded.
     pub own: std::collections::HashSet<String>,
+    /// Assets of Fio's own its worlds use, with their checksums: it has none
+    /// of them ([`crate::shipped`]).
+    pub shipped: Vec<(String, u32)>,
     /// Plugins the package says it needs.
     pub required_plugins: Vec<String>,
 }
@@ -54,6 +57,8 @@ impl PackageSession {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let package = FioPackage::open(&path).map_err(|e| e.to_string())?;
         let start_map = package.start_map_path().map_err(|e| e.to_string())?;
+        let list = package.metadata().get(crate::asset_archive::SHIPPED_KEY).and_then(Value::as_object);
+        let shipped = list.into_iter().flat_map(|m| m.iter()).filter_map(|(n, sum)| Some((n.to_string(), u32::try_from(sum.as_i64()?).ok()?))).collect();
         let (title, required_plugins) = (package.title(), package.required_plugins());
         let mut zip = archive(&path)?;
         if zip.entries().len() > MAX_ENTRIES {
@@ -78,7 +83,7 @@ impl PackageSession {
         }
         let version = crate::asset_archive::readable(&mut zip)?;
         let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
-        Ok(PackageSession { version, own, path, title, start_map, names, required_plugins })
+        Ok(PackageSession { shipped, version, own, path, title, start_map, names, required_plugins })
     }
 
     /// Read all of it as a player would: it opens, every map in it parses
@@ -94,6 +99,14 @@ impl PackageSession {
             session.load_map(map).map_err(|err| format!("{map}: {err}"))?;
         }
         Ok(())
+    }
+
+    /// Which of Fio's own files its worlds use that are not here as they were
+    /// there, each as `(path, whether this Fio was ever shipped with it)`.
+    /// `read` gives the bytes of one of this Fio's.
+    pub fn unlike(&self, mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Vec<(String, bool)> {
+        let odd = self.shipped.iter().filter(|(n, sum)| read(n).is_none_or(|data| crate::shipped::checksum(n, &data) != *sum));
+        odd.map(|(n, sum)| (n.clone(), crate::shipped::all().get(n.as_str()) == Some(sum))).collect()
     }
 
     /// `member(relative_path)`: the member it names, if there is one.

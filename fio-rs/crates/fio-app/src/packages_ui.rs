@@ -193,10 +193,12 @@ impl App {
             Err(TryRecvError::Empty) => return ctx.request_repaint_after(std::time::Duration::from_millis(100)),
         };
         let name = file_name(&job.output);
+        let size = std::fs::metadata(&job.output).map_or(0, |m| m.len());
         self.ui.export.job = None;
         let (level, toast, said) = match result {
             Ok(done) if done.warnings.is_empty() => {
-                let what = format!("{} map(s), {} asset(s)", done.maps, done.assets);
+                let size = if size < 1 << 20 { format!("{} KB", size.div_ceil(1 << 10)) } else { format!("{:.1} MB", size as f64 / f64::from(1 << 20)) };
+                let what = format!("{} world(s), {} asset(s) of yours, {size}", done.maps, done.assets);
                 (ToastLevel::Success, format!("Package exported: {name}"), format!("Export successful!\nSaved to: {name}\n{what}"))
             }
             Ok(done) => {
@@ -288,6 +290,19 @@ impl App {
         }
         if let Some(m) = self.scene.models.as_mut() {
             m.cache.forget(theirs);
+        }
+        if let Some(p) = &self.package {
+            // Fio's own files are not in it: say when they differ here.
+            let mut assets = fio_sim::assets::Assets::new(&self.root);
+            let odd = p.unlike(|n| assets.bytes(n));
+            let list = |known: bool| odd.iter().filter(|(_, k)| *k == known).map(|(n, _)| n.as_str()).collect::<Vec<_>>();
+            for (names, why) in [(list(false), "come with another version of Fio; updating Fio may help"), (list(true), "are changed or missing in this Fio")] {
+                if !names.is_empty() {
+                    let some = names.iter().take(8).copied().collect::<Vec<_>>().join(", ");
+                    let text = format!("The world may look different here: {} of the files it uses {why}: {some}", names.len());
+                    self.ui.console.log("Warning", text);
+                }
+            }
         }
         let own = |n: &str| [&old, &self.package].into_iter().flatten().any(|p| p.own.contains(&asset_archive::casefold(n)));
         self.audio.view.library.forget_level(own);

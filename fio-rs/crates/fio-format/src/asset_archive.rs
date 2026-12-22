@@ -28,9 +28,9 @@ const DATA_SUFFIXES: [&str; 20] = [
     ".webp", ".tga", ".tif", ".tiff", ".dds", ".ktx", ".ktx2", ".ttf", ".otf", ".obj", ".mtl", ".glb", ".gltf", ".bin", ".json", ".txt",
     ".md", ".wav", ".ogg", ".mp3",
 ];
-/// `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES`, `MAX_ENTRIES`.
+/// `MAX_ENTRY_BYTES`, `MAX_TOTAL_BYTES` (Python's is 512 MB), `MAX_ENTRIES`.
 pub const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
-pub const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 10000;
 
 /// `str.casefold()` for what asset names use, accents composed: a Mac may
@@ -121,6 +121,9 @@ pub const MARK: &str = "fiopak 4";
 /// The key of a `metadata.json` in the archive that says it as well: a world
 /// package has both, a pack zipped by hand may have only this.
 pub const FORMAT_KEY: &str = "fiopak_version";
+/// The key naming the assets a world uses of those Fio ships
+/// ([`crate::shipped`]), which are not in its package: `{path: checksum}`.
+pub const SHIPPED_KEY: &str = "fio_assets";
 
 /// The archive's version, if this Fio reads it: 4 or later (owner). One from
 /// before is refused, and the error says so (Rust only).

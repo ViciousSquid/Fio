@@ -106,7 +106,7 @@ pub fn hold(before: &Map, rec: &mut Map, sizes: &Sizes) {
             .unwrap_or(DEFAULT_TEXTURE_SIZE);
         let was = get_transform(before, &key, Some(size));
         let turn = |scale: (f64, f64), angle: f64| {
-            let (s, c) = angle.to_radians().sin_cos();
+            let (s, c) = fio_math::det::sin_cos(angle.to_radians());
             [[scale.0 * c, -scale.0 * s], [scale.1 * s, scale.1 * c]]
         };
         let m = turn(was.scale, was.angle);
@@ -135,7 +135,7 @@ pub fn hold(before: &Map, rec: &mut Map, sizes: &Sizes) {
             su = su.copysign(was.scale.0);
             let (c, s) = (want[0][0] / su, -want[0][1] / su);
             sv = sv.copysign(want[1][0] * s + want[1][1] * c);
-            ((tidy(su), tidy(sv)), tidy(s.atan2(c).to_degrees()), false)
+            ((tidy(su), tidy(sv)), tidy(fio_math::det::atan2(s, c).to_degrees()), false)
         };
         // The point in the middle of the new face is drawn as it was.
         let b = [

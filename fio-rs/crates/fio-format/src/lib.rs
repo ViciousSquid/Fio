@@ -32,6 +32,7 @@ pub mod package_export;
 pub mod package_session;
 pub mod pycompat;
 pub mod savegame;
+pub mod shipped;
 pub mod terrain_set;
 pub mod terrain_stamp;
 pub mod user_files;

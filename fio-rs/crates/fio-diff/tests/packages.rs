@@ -59,6 +59,10 @@ fn an_export_packs_what_pythons_does() {
 
     let mut ours: Vec<_> = unpacked(std::fs::read(&out).unwrap()).into_iter().map(|(n, b)| (n, String::from_utf8(b).unwrap())).collect();
     let mut theirs: Vec<_> = texts(&doc, "members").into_iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    // Python packs every sprite there is; here one that nothing names is left.
+    let all = theirs.len();
+    theirs.retain(|(n, _)| n != "assets/sprites/implicit.png");
+    assert_eq!(theirs.len(), all - 1);
     theirs.sort();
     // A version-5 map goes in as it was saved; Python makes it version 4.
     for (name, text) in ours.iter_mut().filter(|(n, _)| n.starts_with("maps/") && n.ends_with(".json")) {
