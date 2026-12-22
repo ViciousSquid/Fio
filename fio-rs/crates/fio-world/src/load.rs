@@ -215,6 +215,25 @@ mod tests {
         .unwrap()
     }
 
+    /// A brush's connections are read and written back as Python does; one
+    /// that cannot be read stays as it is.
+    #[test]
+    fn brush_connections_are_normalised() {
+        let doc = fio_json::parse(
+            r#"{"brushes": [{"id": "b", "pos": [0,0,0], "size": [64,64,64], "io_connections": [
+                {"output": "OnTrigger", "target": "x", "input": "Open", "delay": 1, "odd": 2},
+                {"output": "OnTrigger", "target": "x", "input": "Open", "delay": "soon"}]}],
+              "things": []}"#,
+        )
+        .unwrap();
+        let (w, _) = load(&doc);
+        let conns = w.brushes.records[0].get("io_connections").unwrap();
+        assert_eq!(
+            fio_json::dumps_compact(conns),
+            r#"[{"output":"OnTrigger","target":"x","input":"Open","parameter":"","delay":1.0,"fire_once":false},{"output":"OnTrigger","target":"x","input":"Open","delay":"soon"}]"#
+        );
+    }
+
     /// Every shipped map loads through the full pipeline; the canonical
     /// document is a fixed point (load → save → load → save is identical);
     /// and no brush or typed entity is lost.

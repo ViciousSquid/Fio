@@ -293,7 +293,7 @@ impl World {
                 .records
                 .iter()
                 .cloned()
-                .map(|r| Value::Object(saved_brush(r)))
+                .map(Value::Object)
                 .collect(),
         )
     }

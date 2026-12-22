@@ -330,6 +330,15 @@ impl Editor {
                 });
             }
         }
+        if let Some(Value::Array(brushes)) =
+            level.as_object_mut().and_then(|l| l.get_mut("brushes"))
+        {
+            for b in brushes.iter_mut().filter_map(Value::as_object_mut) {
+                if b.contains_key("io_connections") {
+                    *b = fio_world::saved_brush(std::mem::take(b));
+                }
+            }
+        }
         // A visgroup is saved with the members there are; the group itself
         // keeps the ids of deleted ones, for an undo.
         if self.world.level_value("visgroups").is_some() {
