@@ -3033,3 +3033,28 @@ and the `human` monsters. `--film FILE` and `--turn N` (`main.rs`) are how the
 video of it was made.
 
 Tests: the cameras 1537 passed, 0 failed.
+
+## Portals for monsters and physics brushes, cutscene fights (2026-12-22)
+
+* **Monsters through portals** (`fio-ai::{portal_sight, portals}`): they see,
+  aim, shoot (both legs of the shot tested), chase, are knocked and patrol
+  through open pairs as `engine/monster_ai.py` does. `Portals::update_sight`
+  gives the AI its table when a pair changes; a map with no open pair does
+  nothing. Counted by monster x open pair, as Python.
+* **Physics brushes through portals**: a body is an `ObjectRef` everywhere the
+  portals and the physics plugin events name one. Until now `physics.rest`,
+  `landed`, `contact` and `toppled` named no entity for a brush, and
+  `crossed_cell` left brushes out.
+* **A held body was left behind a portal** when the player walked through: the
+  body leads the hands by up to a step, and Python's test (its centre still in
+  front of the plane) had already failed. It is taken until it is wholly
+  behind. The same rule in Python has not been changed.
+* **Cutscenes**: `fight` events and actors spawned from their definition.
+* **Crossfire, flyers, knockback**: traced, no difference found.
+
+Fixtures: `monster_play` (12 maps, `emit_monster_play_fixtures.py`, cutscene
+files in `diff/cutscenes/`) and the scene `soma_portal_brushes`. Not looked at
+in the app: simulation only.
+
+Tests: fio-ai, fio-sim, fio-world, fio-math, fio-diff and fio-app 721 passed,
+0 failed, 24 ignored; the platform-libm run 28 passed, 0 failed.
