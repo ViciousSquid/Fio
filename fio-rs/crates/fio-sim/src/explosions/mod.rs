@@ -31,8 +31,6 @@
 //!
 //! ## Not ported
 //!
-//! * `runtime.damage_source` (the HUD's hurt direction): Rust's player
-//!   health keeps none.
 //! * The order of side effects in two places: a barrel a monster's shot
 //!   sets burning catches fire (its fire Effect, sound and `OnBurn`) after
 //!   the AI step instead of inside it, and one a player's shot sets burning,

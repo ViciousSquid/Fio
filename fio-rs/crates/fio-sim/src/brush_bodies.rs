@@ -24,7 +24,7 @@
 //! beside the movers'. Stop therefore has nothing to undo.
 //!
 //! Python's `session_runtime.physics_enabled` switch (physics off: a
-//! physics brush stays scenery) has no Rust counterpart yet: physics is on.
+//! physics brush stays scenery) has no Rust counterpart: Play always runs the physics.
 
 use fio_geometry::brush::{brush_has_geometry, get_convex, Solver};
 use fio_geometry::kinds;

@@ -32,9 +32,6 @@
 //!
 //! # Not ported (documented deviations)
 //!
-//! * `image` events' on-screen list (GUI only) — duration is counted, the
-//!   assets rule (`filter_image_events`) is not applied, so an image event
-//!   Python would have refused at load still lengthens the cutscene here;
 //! * a played package's cutscenes (`logic.package`).
 
 use fio_math::det;
@@ -47,6 +44,7 @@ use fio_math::DVec3;
 use fio_world::journal::{STATE, VISIBILITY};
 use fio_world::{Handle, ObjectRef, World};
 
+use crate::cutscene_images::{filter_image_events, ImageEvent};
 use crate::index::EntityIndex;
 use crate::writes::WriteLog;
 
@@ -408,6 +406,8 @@ pub struct JsonCutscene {
     /// `active_fights`: the fights going on, in the order they began, as
     /// `(index in fights, what each attacker was)`.
     fighting: Vec<(usize, Vec<(Handle, fights::Before)>)>,
+    /// `image_events`, by time.
+    pub images: Vec<ImageEvent>,
 }
 
 /// A legacy PathNode camera run (`camera_start` without a cutscene file).
@@ -607,6 +607,31 @@ impl CutsceneRuntime {
         std::mem::take(&mut self.messages)
     }
 
+    /// `visible_images`: `(event, opacity)` of the images that show now, for
+    /// the Play view. (It asks for an image's file as the cutscene starts,
+    /// and leaves out one it cannot read.)
+    pub fn visible_images(&self) -> impl Iterator<Item = (&ImageEvent, f64)> {
+        let running = self.state.as_ref().and_then(|s| match &s.track {
+            Track::Json(j) => Some((j, s.elapsed)),
+            Track::Path(_) => None,
+        });
+        running.into_iter().flat_map(|(j, elapsed)| {
+            j.images
+                .iter()
+                .map(move |e| (e, fio_geometry::py::py_round(e.opacity(elapsed), 4)))
+                .filter(|(_, alpha)| *alpha > 0.0)
+        })
+    }
+
+    /// Which run of a cutscene is on, and the images it will show.
+    pub fn images(&self) -> Option<(u64, &[ImageEvent])> {
+        let s = self.state.as_ref()?;
+        match &s.track {
+            Track::Json(j) => Some((s.serial, &j.images)),
+            Track::Path(_) => None,
+        }
+    }
+
     fn is_current(&self, serial: u64) -> bool {
         self.state.as_ref().is_some_and(|s| s.serial == serial)
     }
@@ -717,9 +742,27 @@ impl CutsceneRuntime {
         };
         let file = text(props, "cutscene_file").trim().to_string();
         if !file.is_empty() {
-            let Some(data) = load_cutscene_file(cx.root, &file) else {
+            let Some(mut data) = load_cutscene_file(cx.root, &file) else {
                 return;
             };
+            // Images only from the project's assets/ folder: the rest are
+            // dropped here, at load.
+            if let Some(Value::Array(events)) = data.get("events") {
+                let is_image = |e: &Value| e.get("type").and_then(Value::as_str) == Some("image");
+                if events.iter().any(is_image) {
+                    let rows: Vec<Map> = events
+                        .iter()
+                        .filter_map(Value::as_object)
+                        .cloned()
+                        .collect();
+                    let mut assets = crate::assets::Assets::new(cx.root);
+                    let warn = &mut |m: String| io.log("Cutscene", &format!("WARNING: {m}"));
+                    let kept =
+                        filter_image_events(&rows, cx.root, &mut |p| assets.exists(p), &file, warn);
+                    let kept = kept.into_iter().map(Value::Object).collect();
+                    data.insert("events", Value::Array(kept));
+                }
+            }
             self.start_json(cx, io, entity, &file, &data);
         } else {
             let target = props
@@ -981,6 +1024,11 @@ impl CutsceneRuntime {
                     .collect(),
                 next_message: 0,
                 spawned,
+                images: events
+                    .iter()
+                    .filter(|e| kind(e) == "image")
+                    .map(|e| ImageEvent::of(e))
+                    .collect(),
                 fights: events
                     .iter()
                     .filter(|e| kind(e) == "fight")

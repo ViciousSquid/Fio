@@ -311,6 +311,18 @@ impl AssetIndex {
         self.is_loose_file(rel) || self.find(rel).is_some()
     }
 
+    /// Whether the game finds the sound `rel` (`assets/sounds/...`,
+    /// `assets/music/...`): that folder's own archive, when there is one, is
+    /// the only place looked in.
+    pub fn has_sound(&self, rel: &str) -> bool {
+        let folder = rel.split('/').nth(1).unwrap_or("");
+        let name = format!("{folder}.fiopak");
+        if !self.root.join("assets").join(&name).is_file() {
+            return self.exists(rel);
+        }
+        self.archives.iter().any(|a| a.file_name == name && a.members.contains_key(rel))
+    }
+
     /// `asset_bytes`: the loose file, else the archive member.
     pub fn bytes(&self, rel: &str) -> Option<Vec<u8>> {
         let full = self.full(rel);

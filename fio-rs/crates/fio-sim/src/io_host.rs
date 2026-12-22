@@ -24,7 +24,7 @@
 //! and run by the session as soon as the phase that delivered it ends.
 //! Every input a class registers is handled: one that is not would be
 //! counted in [`GameState::unported_inputs`]
-//! (`tests::every_registered_input_does_something`).
+//! (`fio-diff/tests/play_inputs.rs` goes through them all).
 
 use fio_math::det;
 use std::collections::BTreeSet;

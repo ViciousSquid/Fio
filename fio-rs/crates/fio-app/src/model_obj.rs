@@ -136,6 +136,12 @@ pub fn join_confined(parts: &[&str]) -> Option<String> {
     (!out.is_empty()).then(|| out.join("/"))
 }
 
+/// `confined_path('assets', *names)`: a path under `assets/` that does not
+/// climb out of it.
+pub fn under_assets(names: &[&str]) -> Option<String> {
+    join_confined(names).map(|p| format!("assets/{p}"))
+}
+
 /// The folders an authored project path may start with
 /// (`PROJECT_ASSET_FOLDERS`).
 const PROJECT_FOLDERS: [&str; 2] = ["assets", "plugins"];
@@ -304,7 +310,7 @@ impl Default for MtlMaterial {
 }
 
 /// `_parse_texture_map(parts)`: the file name after any map options.
-fn parse_texture_map(parts: &[&str]) -> Option<String> {
+pub fn parse_texture_map(parts: &[&str]) -> Option<String> {
     let mut i = 0;
     while i < parts.len() {
         let token = parts[i];

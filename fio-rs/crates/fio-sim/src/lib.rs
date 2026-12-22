@@ -10,6 +10,7 @@ pub mod body_transit;
 pub mod brush_bodies;
 pub mod brush_table;
 pub mod cutscene;
+pub mod cutscene_images;
 pub mod debug_tables;
 pub mod decal_text;
 pub mod dolly_zoom;
