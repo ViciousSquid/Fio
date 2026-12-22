@@ -9,6 +9,7 @@
 use fio_ai::rng::PyRandom;
 use fio_geometry::py;
 use fio_json::{Map, Value};
+use fio_math::det;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -206,7 +207,8 @@ pub enum Rules {
     Python,
     /// Steps and raised floors take the random textures the rest of the map
     /// has, and what would be made inside a staircase (the exit, a monster,
-    /// a pickup) stands on it instead.
+    /// a pickup) stands on it instead. The player starts facing the longest
+    /// open view, never a wall (Python's always faces the same way).
     Fixed,
 }
 
@@ -397,6 +399,56 @@ impl Grid {
                 made += 1;
             }
         }
+    }
+}
+
+/// Which way `angle` (a PlayerStart's, degrees) looks, on the ground.
+fn heading(angle: f64) -> (f64, f64) {
+    let a = angle.to_radians();
+    (-det::cos(a), -det::sin(a))
+}
+
+impl Grid {
+    /// How far a view from `from` towards `(dx, dz)` goes before a wall, or a
+    /// room of `raised` (its steps and platform stand like walls).
+    fn clear(&self, from: (f64, f64), (dx, dz): (f64, f64), raised: &[usize]) -> f64 {
+        const STEP: f64 = 8.0;
+        let blocked = |c: Cell| {
+            !self.is_open(c)
+                || raised.iter().any(|&i| {
+                    let r = &self.rooms[i];
+                    (0..r.cells.0).contains(&(c.0 - r.cell.0)) && (0..r.cells.1).contains(&(c.1 - r.cell.1))
+                })
+        };
+        let mut far = 0.0;
+        loop {
+            let at = |p: f64, d: f64| ((p + d * (far + STEP)) / CELL as f64).floor() as i64;
+            if blocked((at(from.0, dx), at(from.1, dz))) {
+                return far;
+            }
+            far += STEP;
+        }
+    }
+
+    /// The angle of a PlayerStart at `from` with the longest open view: the
+    /// player never starts facing a wall. The view is as wide as 20 degrees,
+    /// so that it is not the slit past a corner.
+    fn clearest_angle(&self, from: (f64, f64), raised: &[usize]) -> f64 {
+        let view = |a: f64| {
+            [-10.0, 0.0, 10.0]
+                .map(|off| self.clear(from, heading(a + off), raised))
+                .into_iter()
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut best = (0.0, view(0.0));
+        for i in 1..72 {
+            let a = f64::from(i) * 5.0;
+            let far = view(a);
+            if far > best.1 {
+                best = (a, far);
+            }
+        }
+        best.0
     }
 }
 
@@ -740,6 +792,10 @@ pub fn create_map(
     let rooms = &grid.rooms;
     let (px, pz) = rooms[0].centre();
     let start = [px.into(), PLAYER_Y.into(), pz.into()];
+    let angle = match rules {
+        Rules::Python => 0.0,
+        Rules::Fixed => grid.clearest_angle((px, pz), &raised),
+    };
     let (gun, gun_name) = if rng.random() < 0.60 {
         ("gun1", "Prop_Gun1")
     } else {
@@ -758,7 +814,7 @@ pub fn create_map(
             object([
                 ("type", "playerstart".into()),
                 ("name", "PlayerStart_1".into()),
-                ("angle", 0.0.into()),
+                ("angle", angle.into()),
                 ("primary", true.into()),
                 ("creation_index", 0.into()),
                 ("id", "player_start".into()),

@@ -59,16 +59,26 @@ fn creation_key(row_pos: usize, props: &fio_json::Map) -> (u8, i64, usize) {
 /// `pick_start(starts)` without a name: the earliest-created primary, else
 /// the earliest-created start.
 pub fn pick_start(world: &World) -> Option<Start> {
+    pick_start_named(world, None)
+}
+
+/// `pick_start(starts, name)`: with a name, the earliest-created start of
+/// that name, never another in its place.
+pub fn pick_start_named(world: &World, name: Option<&str>) -> Option<Start> {
     let t = &world.things;
-    let starts: Vec<usize> = (0..t.len())
+    let mut starts: Vec<usize> = (0..t.len())
         .filter(|&r| &*t.kind[r] == "playerstart")
         .collect();
+    let name = name.filter(|n| !n.is_empty());
+    if let Some(name) = name {
+        starts.retain(|&r| t.props[r].get("name").and_then(Value::as_str) == Some(name));
+    }
     let primaries: Vec<usize> = starts
         .iter()
         .copied()
         .filter(|&r| matches!(t.props[r].get("primary"), Some(Value::Bool(true))))
         .collect();
-    let pool = if primaries.is_empty() {
+    let pool = if primaries.is_empty() || name.is_some() {
         &starts
     } else {
         &primaries
@@ -263,9 +273,10 @@ pub struct PlaySession {
     portal_rows: Vec<fio_physics::soma::query::PortalCandidate>,
     /// The project folder `assets/` and `cutscenes/` are read from.
     pub(crate) root: std::path::PathBuf,
-    /// [`Self::clock`] when the texture lights' clock read 0 (a restored
-    /// save's carries on; nothing else reads it yet).
-    pub(crate) texture_epoch: f64,
+    /// The lights that follow a picture's colour, and the clock Play's
+    /// animated textures show their frames by
+    /// (`logic.texture_light_runtime`).
+    pub texture_lights: crate::texture_light::TextureLights,
     /// Solid curves' collision meshes (`build_curve_collision_brushes`),
     /// then the Mesh / Simplified scenery models'.
     pub(crate) meshes: fio_physics::MeshWorld,
@@ -384,12 +395,23 @@ impl PlaySession {
         root: &std::path::Path,
         prep: &mut fio_physics::grid_prep::BrushPrep,
     ) -> Option<PlaySession> {
+        Self::start_prepared_at(world, root, prep, None)
+    }
+
+    /// [`PlaySession::start_prepared`] at the PlayerStart named `spawn` (a
+    /// LevelChanger's `destination_spawn`; None: the map's primary).
+    pub fn start_prepared_at(
+        world: &mut World,
+        root: &std::path::Path,
+        prep: &mut fio_physics::grid_prep::BrushPrep,
+        spawn: Option<&str>,
+    ) -> Option<PlaySession> {
         // A World may have at most one active session. This also prevents a
         // second session from replacing the first session's runtime state.
         if world.mode != Mode::Edit {
             return None;
         }
-        let start = pick_start(world)?;
+        let start = pick_start_named(world, spawn)?;
         fio_prof::scope!("play start");
         let stage = fio_prof::Scope::new("groups attach");
         let solver = GeoCache::new();
@@ -436,7 +458,9 @@ impl PlaySession {
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
+        let texture_lights = crate::texture_light::TextureLights::start(world, root);
         let mut sky_cycle = crate::sky_cycle::SkyCycleRuntime::default();
+        sky_cycle.tinting = texture_lights.things().collect();
         sky_cycle.start(world, &mut write_log, Some(start.row));
         // `logic_session`: collection is reset, the weapons, then the monsters.
         let pickups = crate::pickups::Pickups::start(world, &mut write_log);
@@ -481,7 +505,7 @@ impl PlaySession {
             portal_events: Vec::new(),
             portal_rows: Vec::new(),
             root: root.to_path_buf(),
-            texture_epoch: CLOCK_START,
+            texture_lights,
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             portals: crate::portals::Portals::default(),
@@ -1374,6 +1398,13 @@ impl PlaySession {
         // The time of day: after the light fades, so the lights it drives
         // are its own this tick (`sky_cycle_runtime.update(delta)`).
         self.sky_cycle.update(world, &mut self.write_log, TICK_DT);
+        // The animation clock and the lights that follow a picture: after
+        // the sky cycle, which tints them.
+        for (thing, colour) in self.sky_cycle.tints.drain(..) {
+            self.texture_lights.set_tint(thing, colour);
+        }
+        self.texture_lights
+            .update(world, &mut self.write_log, TICK_DT);
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
         {

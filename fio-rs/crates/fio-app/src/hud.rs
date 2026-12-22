@@ -1851,31 +1851,14 @@ impl crate::App {
         self.play_hud.level_button = None;
     }
 
-    /// `_confirm_level_complete`: the LevelChanger's map opens and Play
-    /// starts in it. A generated level (`generate_level`) is not ported.
+    /// `_confirm_level_complete`: Play goes on in the LevelChanger's map, or
+    /// in a level made for it.
     pub(crate) fn confirm_level_complete(&mut self) {
         let Some(ui) = self.play_hud.state.level_complete.clone() else {
             return;
         };
         self.cancel_level_complete();
-        if ui.change.generate {
-            self.ui.status = "Level generation is not available in this build".into();
-            return;
-        }
-        let Some(map) = ui.change.target_map.filter(|m| !m.is_empty()) else {
-            return;
-        };
-        let path = self.root.join(&map);
-        self.open(&path);
-        if !self.playing() && self.ed.world.things.len() > 0 {
-            self.toggle_play();
-        }
-        if !ui.change.destination_spawn.is_empty() {
-            self.ui.status = format!(
-                "{} (destination spawn '{}' not ported: started at the primary start)",
-                self.ui.status, ui.change.destination_spawn
-            );
-        }
+        self.follow_level_change(ui.change);
     }
 
     /// A left click in Play over the level-complete button (the taken

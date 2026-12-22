@@ -1297,7 +1297,7 @@ pub const GLASS: &[Field] = &[Field::Group {
     title: "Glass Properties",
     colour: [0x00, 0xBF, 0xFF],
     fields: &[
-        Field::Colour { key: "glass_color", label: "Tint Color", default: [0.9, 0.95, 1.0] },
+        Field::Colour { key: "glass_color", label: "Tint Colour", default: [0.9, 0.95, 1.0] },
         slider("glass_opacity", "Opacity", 0.3, ""),
         Field::Group {
             title: "Distortion Effects",
@@ -1365,7 +1365,7 @@ pub const GLOW: &[Field] = &[Field::Group {
     colour: [0xFF, 0xD7, 0x00],
     fields: &[
         Field::BrushColour {
-            label: "Glow Color",
+            label: "Glow Colour",
             reset: false,
             tip: "The brush's colour -- the same setting as Appearance >\nBrush Colour and the Asset Browser's Tint button: what it\nglows in, and lights its surroundings with when Emissive.",
         },
@@ -1436,7 +1436,7 @@ pub const FOG: &[Field] = &[Field::Group {
     title: "Fog Properties",
     colour: [0xB0, 0xC4, 0xDE],
     fields: &[
-        Field::Colour { key: "fog_color", label: "Fog Color", default: [0.5, 0.6, 0.7] },
+        Field::Colour { key: "fog_color", label: "Fog Colour", default: [0.5, 0.6, 0.7] },
         Field::Number { key: "fog_density", label: "Density", default: 2.0 },
         // Rust Fio's own, both: Python keeps the keys and draws its haze.
         // Quake 3's fog distance, in world units; 0: from Density.

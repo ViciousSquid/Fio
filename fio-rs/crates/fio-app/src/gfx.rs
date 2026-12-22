@@ -129,6 +129,13 @@ fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
     let lod = log2(max(px / texel, 1.0)) + 3.0 * clamp(dist / max(lights.l[6 * k + 1].w, 1.0), 0.0, 1.0);
     return textureSampleLevel(cookie_maps, env_samp, uv, i32(floor(code)) - 1, lod).rgb;
 }
+// fioSourceFade: a light whose source has a size (a tube, a screen) fades in
+// over it, `to` the fragment's offset to the light.
+fn source_fade(k: i32, to: vec3<f32>) -> f32 {
+    let size = lights.l[6 * k + 5].w;
+    if (size <= 0.0) { return 1.0; }
+    return smoothstep(0.0, size, length(to));
+}
 // fioCookieShadow: a cookie light's own shadow leaves `floor` of it lit.
 fn cookie_lit(k: i32, lit: f32) -> f32 {
     let code = lights.l[6 * k + 2].w;
@@ -314,7 +321,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         var to = a.xyz - i.wp;
-        var colour = b.rgb * cookie_tint(k, i.wp, cookie_px);
+        var colour = b.rgb * cookie_tint(k, i.wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
             // A light volume (fioToLight, fioVolumeFalloff): lit from its
             // source with no fall-off, as bright as the fragment's place
@@ -613,7 +620,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
             }
             let sd = length(to);
             l = select(vec3<f32>(0.0, 1.0, 0.0), to / sd, sd > 0.0);
-            radiance = lin.rgb * fade;
+            radiance = lin.rgb * fade * pow(source_fade(k, to), 2.2);
         } else {
             let d2 = dot(to, to);
             if (d2 >= fit.w) { continue; }
@@ -623,7 +630,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
             att = att * att;
             // A lamp's level is a display quantity in classic Fio: decoded
             // like a colour.
-            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
+            radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
         // The shadow lookup's slope bias goes by the face, not the
@@ -692,7 +699,9 @@ pub(crate) fn shader_3d(subgroups: bool) -> String {
 /// the radius squared (as the shader would round them); Advanced's decoded
 /// colour times POINT_LIGHT_GAIN, and for a volume also its constant level
 /// `(intensity * (1 - 0.001 / radius)^2)^2.2` (it is lit from 0.001 away).
-pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
+///
+/// `size`: how big its source is (0: a point).
+pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
     let mut o = [0.0; 24];
     o[..16].copy_from_slice(r);
     for a in 0..3 {
@@ -707,6 +716,7 @@ pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
     for a in 0..3 {
         o[20 + a] = r[4 + a].max(0.0).powf(2.2) * gain;
     }
+    o[23] = size;
     o
 }
 
@@ -2290,7 +2300,13 @@ impl Gfx {
         // The lights, packed only when one changed: the first MAX_LIGHTS
         // enabled ones in slot order (the editor's whole light list).
         let rockets = &scene.sprites.rocket_lights;
-        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version, scene.sprites.rocket_lights_version, rockets.len());
+        let aux = &scene.aux_lights;
+        let fx_seen = (
+            scene.effects.lights_version,
+            (scene.effects.lamps_version, aux.lamps_version),
+            (scene.sprites.rocket_lights_version, aux.version),
+            rockets.len(),
+        );
         if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
             // A rocket's light is a lamp while it flies (Python's session
             // Light thing is a row of `light_slots`).
@@ -2314,6 +2330,10 @@ impl Gfx {
             rows.extend(fx.map(|(_, r)| r));
             // The armed projectiles' lights: session things, after the map's.
             rows.extend(rockets.iter());
+            // Then the emissive brushes' and screens' (aux_lights.rs), the
+            // only ones whose source has a size.
+            let first_aux = rows.len();
+            rows.extend(aux.rows.iter());
             let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
             if lamps_moved {
@@ -2324,7 +2344,7 @@ impl Gfx {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
-                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().map(|r| {
+                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().chain(&aux.rows).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 }));
@@ -2367,7 +2387,11 @@ impl Gfx {
             if !packed.is_empty() {
                 let rows: Vec<f32> = packed
                     .chunks_exact(16)
-                    .flat_map(|r| gpu_light_row(r.try_into().expect("16 floats")))
+                    .enumerate()
+                    .flat_map(|(i, r)| {
+                        let size = i.checked_sub(first_aux).map_or(0.0, |i| aux.sizes[i]);
+                        gpu_light_row(r.try_into().expect("16 floats"), size)
+                    })
                     .collect();
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;

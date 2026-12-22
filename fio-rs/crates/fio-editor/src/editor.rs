@@ -356,6 +356,18 @@ impl Editor {
         self.level_dirty || self.history.top_serial() != self.saved_serial
     }
 
+    /// Hold the map as changed: one that was made, not read from a file
+    /// (`unsaved_changes = file_path is None`).
+    pub fn mark_unsaved(&mut self) {
+        self.level_dirty = true;
+    }
+
+    /// The newest undo step's serial (`_undo_top`): any edit or undo
+    /// changes it.
+    pub fn undo_serial(&self) -> u64 {
+        self.history.top_serial()
+    }
+
     /// Set (or remove) a top-level map value that is not an undo step
     /// (`visgroups`, `cordon`); a change leaves the map modified.
     pub fn set_level_value(&mut self, key: &str, value: Option<fio_json::Value>) -> bool {

@@ -159,7 +159,7 @@ impl App {
             T::Select => self.ui.tool == Tool::Select,
             T::Brush => self.ui.tool == Tool::Brush,
             T::Visgroups => self.ui.visgroups.open,
-            T::Procedural => self.ui.terrain.open,
+            T::Procedural => self.ui.terrain.open || self.ui.procedural.open,
             T::Cutscenes => self.ui.cutscene.open,
             _ => false,
         }
@@ -176,7 +176,6 @@ impl App {
             T::Brush => self.ui.tool = Tool::Brush,
             T::Clone => self.clone_sel(),
             T::Visgroups => self.toggle_visgroups(),
-            T::Procedural => self.toggle_terrain_editor(),
             T::Cutscenes => self.open_cutscene_wizard(),
             _ => {}
         }
@@ -254,6 +253,7 @@ impl App {
         // Right-click: move the strip to an edge at once (the 2D views'
         // menu look, its orange strip along the top).
         gresp.context_menu(|ui| {
+            crate::qt::menu(ui);
             for (label, place) in [("Top", ToolbarPlace::Top), ("Right", ToolbarPlace::Right)] {
                 let here = self.ui.docks.toolbar == place;
                 if ui.add(egui::Button::new(label).selected(here)).clicked() {
@@ -317,7 +317,18 @@ impl App {
                     }
                     let tip = if works { tip.to_string() } else { format!("{tip}\n\n{NOT_YET_TOOL}") };
                     let resp = resp.on_hover_text(tip);
-                    if resp.clicked() {
+                    if t == T::Procedural {
+                        // Two tools behind one button, as Python's.
+                        egui::Popup::menu(&resp).show(|ui| {
+                            qt::menu(ui);
+                            if ui.button("Terrain Editor").clicked() {
+                                self.toggle_terrain_editor();
+                            }
+                            if ui.button("Procedural Map Generator").clicked() {
+                                self.toggle_procedural();
+                            }
+                        });
+                    } else if resp.clicked() {
                         self.tool_click(t);
                     }
                 }

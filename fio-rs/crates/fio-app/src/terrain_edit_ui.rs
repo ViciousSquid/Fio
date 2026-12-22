@@ -41,7 +41,7 @@ pub(crate) const LOCKED: &str = "The terrain is locked. Unlock it to edit it.";
 
 /// The terrain shown, read from its record once per change of it. The
 /// strokes' data (megabytes) stays in the record.
-struct Shown {
+pub(crate) struct Shown {
     /// The World's `terrain_stamp` and the terrain it is of.
     of: (u64, usize),
     rec: Map,
@@ -50,7 +50,7 @@ struct Shown {
     biome_key: Option<&'static str>,
     layers: [f64; 3],
     /// Every terrain's name, id and lock.
-    names: Vec<(String, String, bool)>,
+    pub(crate) names: Vec<(String, String, bool)>,
     heightmap: Option<[usize; 2]>,
 }
 
@@ -72,7 +72,7 @@ pub(crate) struct TerrainUi {
     pub active: usize,
     /// It is the selection (`terrain_selected`).
     pub selected: bool,
-    shown: Option<Shown>,
+    pub(crate) shown: Option<Shown>,
     /// Counts presses of the pointer: edits of one control within one are
     /// one gesture.
     presses: u64,
@@ -677,7 +677,7 @@ impl App {
     }
 
     /// Read what the window shows, when the map's terrains have changed.
-    fn refresh_terrain_shown(&mut self) -> bool {
+    pub(crate) fn refresh_terrain_shown(&mut self) -> bool {
         let Some(i) = self.active_terrain() else {
             self.ui.terrain.shown = None;
             return false;
@@ -849,7 +849,7 @@ impl App {
                 "",
                 "Wireframe: draw the terrain as lines\n\nNot in the native editor yet: its renderers have no pipeline that draws lines of the ground",
             ),
-            ("Flat", "flat_mode", "Disable height and colors (Greyscale Flat)"),
+            ("Flat", "flat_mode", "Disable height and colours (Greyscale Flat)"),
             ("Solid", "solid", "Enable collision - player can walk on terrain"),
             (
                 "Sky",
@@ -1294,69 +1294,9 @@ impl App {
         }
     }
 
-    /// The Scene Hierarchy's terrain rows, above its objects, and their
-    /// menu (`_terrain_menu`).
-    pub(crate) fn terrain_rows(&mut self, ui: &mut Ui) {
-        if self.playing() || self.active_terrain().is_none() {
-            return;
-        }
-        if !self.refresh_terrain_shown() {
-            return;
-        }
-        let names: Vec<(String, bool)> = (self.ui.terrain.shown.iter())
-            .flat_map(|s| &s.names)
-            .map(|n| (n.0.clone(), n.2))
-            .collect();
-        // Something else selected lets the terrain go.
-        if !self.ed.selection.is_empty() {
-            self.ui.terrain.selected = false;
-        }
-        let h = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
-        for (i, (name, locked)) in names.into_iter().enumerate() {
-            let sel = self.ui.terrain.selected && self.ui.terrain.active == i;
-            let (icon, icon_resp) = ui
-                .horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let icon = ui.allocate_exact_size(vec2(44.0, h), Sense::click());
-                    let w = ui.available_width();
-                    let b = egui::Button::selectable(sel, name.as_str()).truncate();
-                    let text = ui.add_sized(vec2(w, h), b);
-                    (icon.0, icon.1.union(text))
-                })
-                .inner;
-            if sel {
-                ui.painter().rect_filled(icon, 0.0, qt::p().select);
-            }
-            // Hills; or the padlock.
-            let c = icon.center();
-            if locked {
-                super::ui::paint_outline_status(ui.painter(), icon, false, true, None);
-            } else {
-                let line = vec![
-                    c + vec2(-9.0, 5.0),
-                    c + vec2(-3.0, -4.0),
-                    c + vec2(1.0, 1.0),
-                    c + vec2(4.0, -2.0),
-                    c + vec2(9.0, 5.0),
-                    c + vec2(-9.0, 5.0),
-                ];
-                let green = Color32::from_rgb(110, 190, 110);
-                ui.painter()
-                    .add(egui::Shape::line(line, Stroke::new(1.6, green)));
-            }
-            if icon_resp.clicked() || icon_resp.secondary_clicked() {
-                self.select_terrain(i);
-            }
-            if icon_resp.double_clicked() {
-                self.open_terrain_editor();
-            }
-            icon_resp.context_menu(|ui| self.terrain_menu(ui, i, locked));
-        }
-        ui.separator();
-    }
-
-    fn terrain_menu(&mut self, ui: &mut Ui, i: usize, locked: bool) {
-        qt::menu_strip(ui, qt::MENU_STRIP);
+    /// A terrain row's menu in the Scene Hierarchy (`_terrain_menu`).
+    pub(crate) fn terrain_menu(&mut self, ui: &mut Ui, i: usize, locked: bool) {
+        qt::menu(ui);
         let item = |ui: &mut Ui, on: bool, text: &str| {
             let hit = ui.add_enabled(on, egui::Button::new(text)).clicked();
             if hit {
@@ -1395,6 +1335,7 @@ impl App {
             self.ask_terrain(Ask::Rename);
         }
         ui.menu_button("Add Terrain Beside", |ui| {
+            crate::qt::menu(ui);
             for (k, text) in ["-X side", "+X side", "-Z side", "+Z side"]
                 .iter()
                 .enumerate()
@@ -1403,11 +1344,13 @@ impl App {
                     self.add_terrain_beside(i, k);
                 }
             }
+            qt::menu_strip(ui, qt::SUBMENU_STRIP);
         });
         ui.separator();
         if item(ui, !locked, "Delete Terrain") {
             self.remove_terrain(i);
         }
+        qt::menu_strip(ui, qt::MENU_STRIP);
     }
 }
 
