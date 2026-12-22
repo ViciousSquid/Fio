@@ -36,6 +36,9 @@ pub(super) enum A {
     /// Tools > GUI Editor.
     GuiEditor,
     Terrain,
+    LogicGraph,
+    LogicWizard,
+    Cutscenes,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -242,10 +245,10 @@ const TOOLS: &[Item] = &[
     ),
     Item::Sep,
     act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
-    todo("Cutscenes...", "Ctrl+Shift+C"),
+    act("Cutscenes...", "Ctrl+Shift+C", A::Cutscenes, "Author a camera-and-actor cutscene from the 3D view"),
     todo("Custom Items…", ""),
-    todo("Logic Graph Editor…", "Ctrl+L"),
-    todo("Logic Wizard…", "Ctrl+Shift+W"),
+    act("Logic Graph Editor…", "Ctrl+L", A::LogicGraph, "Open the visual I/O node graph editor"),
+    act("Logic Wizard…", "Ctrl+Shift+W", A::LogicWizard, "Guided setup for common I/O scenarios"),
     todo("HD Readiness Report...", ""),
     Item::Sep,
     act("Terrain Generator…", "", A::Terrain, "Open the terrain editor (low‑poly terrain generator)"),
@@ -448,6 +451,7 @@ impl App {
         if !self.enabled(a) {
             return;
         }
+        self.stop_cutscene_preview();
         match a {
             A::NewMap => self.guard_unsaved(Pending::New),
             A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
@@ -488,6 +492,9 @@ impl App {
             A::Visgroups => self.toggle_visgroups(),
             A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Terrain => self.open_terrain_editor(),
+            A::LogicGraph => self.open_logic_graph(),
+            A::LogicWizard => self.open_logic_wizard(),
+            A::Cutscenes => self.open_cutscene_wizard(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {

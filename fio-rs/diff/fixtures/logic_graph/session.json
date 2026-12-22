@@ -1,0 +1,9051 @@
+{
+ "level": {
+  "version": 5,
+  "brushes": [
+   {
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "id": "b-pad",
+    "name": "pad",
+    "is_trigger": true,
+    "io_connections": [
+     {
+      "output": "OnTrigger",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "gone",
+      "input": "Open",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "nobody"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "door1",
+      "input": "Explode",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     },
+     {
+      "output": "OnStartTouch",
+      "target": "old_name",
+      "input": "TurnOn",
+      "parameter": "red",
+      "delay": 0.5,
+      "fire_once": true,
+      "target_id": "t-lamp"
+     }
+    ]
+   },
+   {
+    "pos": [
+     200,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "id": "b-door",
+    "name": "door1",
+    "is_door": true,
+    "io_connections": [
+     {
+      "output": "OnFullyOpen",
+      "target": "relay",
+      "input": "Enable",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ]
+   },
+   {
+    "pos": [
+     400,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "id": "b-plain",
+    "name": "",
+    "io_connections": [
+     {
+      "output": "OnTrigger",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ]
+   },
+   {
+    "pos": [
+     600,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "id": "b-wall",
+    "name": "wall"
+   },
+   {
+    "pos": [
+     800,
+     0,
+     0
+    ],
+    "size": [
+     64,
+     64,
+     64
+    ],
+    "id": "b-panel",
+    "name": "panel",
+    "textures": {
+     "north": "tools/gui.png",
+     "south": "wall.png"
+    },
+    "gui_faces": {
+     "north": {
+      "elements": [
+       {
+        "type": "button",
+        "name": "Floor1"
+       },
+       {
+        "type": "button",
+        "name": "Enter",
+        "action": "enter"
+       },
+       {
+        "type": "list",
+        "name": "Floors",
+        "items": [
+         "Lobby",
+         "Roof"
+        ],
+        "row_outputs": true
+       }
+      ]
+     },
+     "south": {
+      "elements": [
+       {
+        "type": "button",
+        "name": "NotShown"
+       }
+      ]
+     }
+    },
+    "io_connections": [
+     {
+      "output": "OnFloor1",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     },
+     {
+      "output": "OnFloorsLobby",
+      "target": "panel",
+      "input": "SetGuiParam",
+      "parameter": "lit=1",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "b-panel"
+     },
+     {
+      "output": "OnFloor9",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     }
+    ]
+   }
+  ],
+  "things": [
+   {
+    "type": "logic_relay",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-relay",
+     "name": "relay"
+    },
+    "io_connections": [
+     {
+      "output": "OnTrigger",
+      "target": "door1",
+      "input": "Open",
+      "parameter": "",
+      "delay": 1.25,
+      "fire_once": false,
+      "target_id": "b-door"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "timer_with_quite_a_long_name",
+      "input": "Start",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-timer"
+     }
+    ]
+   },
+   {
+    "type": "logic_timer",
+    "pos": [
+     100,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-timer",
+     "name": "timer_with_quite_a_long_name"
+    },
+    "io_connections": [
+     {
+      "output": "OnTimer",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     }
+    ]
+   },
+   {
+    "type": "light",
+    "pos": [
+     200,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-lamp",
+     "name": "Lamp"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "light",
+    "pos": [
+     300,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-lamp2",
+     "name": "twin"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "light",
+    "pos": [
+     400,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-lamp3",
+     "name": "twin"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "speaker",
+    "pos": [
+     500,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-horn",
+     "name": "horn"
+    },
+    "io_connections": [
+     {
+      "output": "OnNothing",
+      "target": "twin",
+      "input": "TurnOn",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ]
+   },
+   {
+    "type": "logic_state",
+    "pos": [
+     600,
+     64,
+     0
+    ],
+    "properties": {
+     "id": "t-state",
+     "name": "state"
+    },
+    "io_connections": []
+   }
+  ],
+  "logic_graph": {
+   "node_positions": {
+    "t-state": {
+     "x": 1234.0,
+     "y": -56.5
+    }
+   }
+  }
+ },
+ "metrics": {
+  "pin_r": 7,
+  "nw": 264,
+  "nh_hdr": 38,
+  "nh_pin": 32,
+  "nh_pad": 10
+ },
+ "widths": {
+  "Name": {
+   "Lamp": 46,
+   "door1": 46,
+   "horn": 39,
+   "pad": 31,
+   "panel": 46,
+   "relay": 41,
+   "state": 42,
+   "timer_with_quite_a_long_name": 255,
+   "twin": 36,
+   "wall": 33
+  },
+  "Pin": {
+   "Add": 29,
+   "AddListItem": 84,
+   "CancelPending": 107,
+   "Clamp": 45,
+   "ClearAll": 55,
+   "ClearKey": 64,
+   "ClearList": 63,
+   "ClearObjectState": 121,
+   "ClearTint": 64,
+   "Close": 40,
+   "Compare": 65,
+   "CopyFrom": 73,
+   "CopyValue": 76,
+   "Decrement": 78,
+   "Disable": 52,
+   "DisableElement": 109,
+   "DisableShadows": 117,
+   "Divide": 44,
+   "Enable": 48,
+   "EnableElement": 105,
+   "EnableShadows": 113,
+   "Exists": 41,
+   "FadeIn": 48,
+   "FadeOut": 60,
+   "FireTimer": 66,
+   "GetObjectValue": 110,
+   "GetValue": 64,
+   "GlowOff": 58,
+   "GlowOn": 56,
+   "GuiOff": 46,
+   "GuiOn": 44,
+   "Hide": 33,
+   "HideElement": 90,
+   "HideOnScreen": 103,
+   "Increment": 71,
+   "Kill": 21,
+   "Lock": 34,
+   "Max": 30,
+   "Min": 26,
+   "Missing": 55,
+   "Multiply": 56,
+   "OnClose": 61,
+   "OnCodeCorrect": 112,
+   "OnCodeWrong": 104,
+   "OnCompareFalse": 122,
+   "OnCompareTrue": 116,
+   "OnEndTouch": 91,
+   "OnEnter": 57,
+   "OnFalse": 58,
+   "OnFinished": 80,
+   "OnFloor1": 63,
+   "OnFloorsLobby": 108,
+   "OnFloorsRoof": 97,
+   "OnFloorsSelect": 108,
+   "OnFullyClosed": 103,
+   "OnFullyOpen": 92,
+   "OnGuiBlur": 72,
+   "OnGuiFocus": 87,
+   "OnGuiPage": 80,
+   "OnGuiPress": 84,
+   "OnKeyCleared": 102,
+   "OnKeyNotFound": 116,
+   "OnLockedUse": 100,
+   "OnOpen": 59,
+   "OnPathEnd": 79,
+   "OnPathNodeReached": 152,
+   "OnShadowsDisabled": 147,
+   "OnShadowsEnabled": 142,
+   "OnSoundFinished": 125,
+   "OnSoundStarted": 117,
+   "OnStartTouch": 97,
+   "OnStoreFull": 82,
+   "OnTeleport": 78,
+   "OnTimer": 60,
+   "OnTrigger": 70,
+   "OnTrue": 51,
+   "OnTurnedOff": 91,
+   "OnTurnedOn": 90,
+   "OnValueChanged": 123,
+   "OnValueCleared": 114,
+   "OnValueRead": 95,
+   "OnValueSet": 82,
+   "Open": 38,
+   "PlaySound": 75,
+   "PressElement": 97,
+   "Reset": 40,
+   "ResetTimer": 80,
+   "Reverse": 57,
+   "SelectListItem": 100,
+   "SetBrightness": 99,
+   "SetColor": 61,
+   "SetGuiBackground": 132,
+   "SetGuiPage": 83,
+   "SetGuiParam": 92,
+   "SetGuiText": 77,
+   "SetListItems": 87,
+   "SetObjectValue": 109,
+   "SetScreenText": 102,
+   "SetSpeed": 69,
+   "SetTargetNode": 106,
+   "SetTime": 58,
+   "SetTint": 50,
+   "SetValue": 62,
+   "SetVolume": 76,
+   "Show": 39,
+   "ShowElement": 96,
+   "ShowOnScreen": 110,
+   "Start": 34,
+   "StartPath": 66,
+   "Stop": 33,
+   "StopPath": 64,
+   "StopSound": 78,
+   "Subtract": 60,
+   "Teleport": 59,
+   "TestValue": 69,
+   "Toggle": 48,
+   "ToggleElement": 105,
+   "ToggleGlow": 84,
+   "ToggleGui": 72,
+   "ToggleOnScreen": 118,
+   "TogglePath": 80,
+   "ToggleShadows": 113,
+   "ToggleVisibility": 107,
+   "TouchTest": 73,
+   "Trigger": 51,
+   "TurnOff": 54,
+   "TurnOn": 52,
+   "Unlock": 49
+  },
+  "Small": {
+   "brush": 38,
+   "door": 31,
+   "light": 28,
+   "logic_relay": 71,
+   "logic_state": 71,
+   "logic_timer": 72,
+   "speaker": 53,
+   "trigger": 44
+  }
+ },
+ "steps": [
+  {
+   "do": "build",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "node": "t-relay",
+   "do": "expand",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 240,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 280.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 432.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        334.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        334.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        486.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "on": true,
+   "do": "all",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 240,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 280.0,
+      "w": 370.0,
+      "h": 432,
+      "rows_out": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 752.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 600.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 1200.0,
+      "w": 310.0,
+      "h": 272,
+      "rows_out": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "rows_in": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 784,
+      "rows_out": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "rows_in": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 432,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 472.0,
+      "w": 280.0,
+      "h": 560,
+      "rows_out": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "rows_in": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 1072.0,
+      "w": 270.0,
+      "h": 432,
+      "rows_out": [],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 976,
+      "rows_out": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        526.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        462.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        334.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        806.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        590.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        182.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        278.0
+       ],
+       [
+        1290.0,
+        662.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "on": false,
+   "do": "all",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "node": "b-pad",
+   "on": true,
+   "do": "reveal",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 240,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 432,
+      "rows_out": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 560,
+      "rows_out": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "rows_in": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 272,
+      "rows_out": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "rows_in": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 784,
+      "rows_out": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "rows_in": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 560,
+      "rows_out": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "rows_in": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 432,
+      "rows_out": [],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 976,
+      "rows_out": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "rows_in": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "hidden": [
+       0,
+       0
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        366.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        302.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        182.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        278.0
+       ],
+       [
+        1290.0,
+        662.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "node": "b-pad",
+   "on": false,
+   "do": "reveal",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "src": "b-pad",
+   "output": "OnTrigger",
+   "dst": "t-lamp3",
+   "input": "TurnOff",
+   "do": "connect",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "src": "b-pad",
+   "output": "OnTrigger",
+   "dst": "t-lamp3",
+   "input": "TurnOff",
+   "do": "connect",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       7,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 112,
+      "rows_out": [
+       "OnFullyOpen"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       4
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "src": "b-door",
+   "output": "OnFullyClosed",
+   "dst": "t-horn",
+   "input": "PlaySound",
+   "do": "connect",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "PlaySound"
+      ],
+      "hidden": [
+       6,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnFullyOpen",
+       "OnFullyClosed"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       3
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyClosed"
+      ],
+      "to": [
+       "horn",
+       "PlaySound"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyClosed  →  horn.PlaySound",
+      "ends": [
+       [
+        1140.0,
+        270.0
+       ],
+       [
+        430.0,
+        358.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "wire": 9,
+   "parameter": "loud",
+   "delay": 2.5,
+   "once": true,
+   "do": "edit",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 336.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 430.0,
+      "y": 304.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "PlaySound"
+      ],
+      "hidden": [
+       6,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 1234.0,
+      "y": -56.5,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 184.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnFullyOpen",
+       "OnFullyClosed"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       3
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 860.0,
+      "y": 336.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 1290.0,
+      "y": 0.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        270.0,
+        54.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        370.0,
+        238.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        86.0
+       ],
+       [
+        0.0,
+        390.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1140.0,
+        238.0
+       ],
+       [
+        0.0,
+        86.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        1610.0,
+        54.0
+       ],
+       [
+        0.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        1610.0,
+        86.0
+       ],
+       [
+        1290.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        1140.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyClosed"
+      ],
+      "to": [
+       "horn",
+       "PlaySound"
+      ],
+      "label": "loud  ·  2.5s  ·  once",
+      "tip": "door1.OnFullyClosed  →  horn.PlaySound\nloud  ·  2.5s  ·  once",
+      "ends": [
+       [
+        1140.0,
+        270.0
+       ],
+       [
+        430.0,
+        358.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "do": "arrange",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 860.0,
+      "y": 152.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 1260.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [
+       "OnTimer"
+      ],
+      "rows_in": [
+       "Start"
+      ],
+      "hidden": [
+       11,
+       1
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 520.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "PlaySound"
+      ],
+      "hidden": [
+       6,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 0.0,
+      "y": 368.0,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 1260.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnFullyOpen",
+       "OnFullyClosed"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       3
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 0.0,
+      "y": 672.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        1130.0,
+        206.0
+       ],
+       [
+        1260.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "timer_with_quite_a_long_name",
+       "Start"
+      ],
+      "label": "",
+      "tip": "relay.OnTrigger  →  timer_with_quite_a_long_name.Start",
+      "ends": [
+       [
+        1130.0,
+        206.0
+       ],
+       [
+        1260.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "timer_with_quite_a_long_name",
+       "OnTimer"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "timer_with_quite_a_long_name.OnTimer  →  relay.Trigger",
+      "ends": [
+       [
+        1630.0,
+        238.0
+       ],
+       [
+        860.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        280.0,
+        54.0
+       ],
+       [
+        860.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        280.0,
+        86.0
+       ],
+       [
+        430.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1540.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        320.0,
+        238.0
+       ],
+       [
+        860.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        320.0,
+        270.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        280.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyClosed"
+      ],
+      "to": [
+       "horn",
+       "PlaySound"
+      ],
+      "label": "loud  ·  2.5s  ·  once",
+      "tip": "door1.OnFullyClosed  →  horn.PlaySound\nloud  ·  2.5s  ·  once",
+      "ends": [
+       [
+        1540.0,
+        86.0
+       ],
+       [
+        860.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "node": "t-timer",
+   "do": "clear",
+   "view": {
+    "nodes": [
+     {
+      "id": "t-relay",
+      "name": "relay",
+      "kind": "logic_relay",
+      "outputs": [
+       "OnTrigger"
+      ],
+      "inputs": [
+       "Trigger",
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Reset",
+       "CancelPending"
+      ],
+      "x": 860.0,
+      "y": 152.0,
+      "w": 270.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger"
+      ],
+      "rows_in": [
+       "Trigger",
+       "Enable"
+      ],
+      "hidden": [
+       4,
+       0
+      ]
+     },
+     {
+      "id": "t-timer",
+      "name": "timer_with_quite_a_long_name",
+      "kind": "logic_timer",
+      "outputs": [
+       "OnTimer",
+       "OnFinished"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "FireTimer",
+       "Start",
+       "Stop",
+       "SetTime",
+       "ResetTimer",
+       "SetScreenText",
+       "ShowOnScreen",
+       "HideOnScreen",
+       "ToggleOnScreen"
+      ],
+      "x": 1260.0,
+      "y": 184.0,
+      "w": 370.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "t-lamp",
+      "name": "Lamp",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 0.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOn"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp2",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 0.0,
+      "y": 520.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       16,
+       6
+      ]
+     },
+     {
+      "id": "t-lamp3",
+      "name": "twin",
+      "kind": "light",
+      "outputs": [
+       "OnPathNodeReached",
+       "OnPathEnd",
+       "OnTurnedOn",
+       "OnTurnedOff",
+       "OnShadowsEnabled",
+       "OnShadowsDisabled"
+      ],
+      "inputs": [
+       "TurnOn",
+       "TurnOff",
+       "Toggle",
+       "SetBrightness",
+       "SetColor",
+       "EnableShadows",
+       "DisableShadows",
+       "ToggleShadows",
+       "FadeIn",
+       "FadeOut",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "StartPath",
+       "StopPath",
+       "TogglePath"
+      ],
+      "x": 430.0,
+      "y": 152.0,
+      "w": 340.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "TurnOff"
+      ],
+      "hidden": [
+       15,
+       6
+      ]
+     },
+     {
+      "id": "t-horn",
+      "name": "horn",
+      "kind": "speaker",
+      "outputs": [
+       "OnSoundStarted",
+       "OnSoundFinished"
+      ],
+      "inputs": [
+       "PlaySound",
+       "StopSound",
+       "Toggle",
+       "SetVolume",
+       "Hide",
+       "Show",
+       "ToggleVisibility"
+      ],
+      "x": 860.0,
+      "y": 0.0,
+      "w": 310.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [
+       "PlaySound"
+      ],
+      "hidden": [
+       6,
+       2
+      ]
+     },
+     {
+      "id": "t-state",
+      "name": "state",
+      "kind": "logic_state",
+      "outputs": [
+       "OnValueSet",
+       "OnValueChanged",
+       "OnValueRead",
+       "OnValueCleared",
+       "OnKeyCleared",
+       "OnStoreFull",
+       "OnKeyNotFound",
+       "OnTrue",
+       "OnFalse",
+       "OnCompareTrue",
+       "OnCompareFalse"
+      ],
+      "inputs": [
+       "SetValue",
+       "GetValue",
+       "ClearKey",
+       "ClearAll",
+       "CopyFrom",
+       "CopyValue",
+       "Increment",
+       "Decrement",
+       "Add",
+       "Subtract",
+       "Multiply",
+       "Divide",
+       "Min",
+       "Max",
+       "Clamp",
+       "Toggle",
+       "Compare",
+       "Exists",
+       "Missing",
+       "TestValue",
+       "SetObjectValue",
+       "GetObjectValue",
+       "ClearObjectState"
+      ],
+      "x": 0.0,
+      "y": 368.0,
+      "w": 320.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       23,
+       11
+      ]
+     },
+     {
+      "id": "b-pad",
+      "name": "pad",
+      "kind": "trigger",
+      "outputs": [
+       "OnTrigger",
+       "OnStartTouch",
+       "OnEndTouch",
+       "OnTeleport"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "TouchTest",
+       "Reset",
+       "Teleport",
+       "SetTargetNode",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint"
+      ],
+      "x": 0.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnTrigger",
+       "OnStartTouch"
+      ],
+      "rows_in": [],
+      "hidden": [
+       12,
+       2
+      ]
+     },
+     {
+      "id": "b-door",
+      "name": "door1",
+      "kind": "door",
+      "outputs": [
+       "OnOpen",
+       "OnClose",
+       "OnFullyOpen",
+       "OnFullyClosed",
+       "OnLockedUse"
+      ],
+      "inputs": [
+       "Open",
+       "Close",
+       "Toggle",
+       "Stop",
+       "Reverse",
+       "Lock",
+       "Unlock",
+       "SetSpeed",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 1260.0,
+      "y": 0.0,
+      "w": 280.0,
+      "h": 144,
+      "rows_out": [
+       "OnFullyOpen",
+       "OnFullyClosed"
+      ],
+      "rows_in": [
+       "Open"
+      ],
+      "hidden": [
+       15,
+       3
+      ]
+     },
+     {
+      "id": "b-wall",
+      "name": "wall",
+      "kind": "brush",
+      "outputs": [],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow"
+      ],
+      "x": 0.0,
+      "y": 672.0,
+      "w": 270.0,
+      "h": 112,
+      "rows_out": [],
+      "rows_in": [],
+      "hidden": [
+       12,
+       0
+      ]
+     },
+     {
+      "id": "b-panel",
+      "name": "panel",
+      "kind": "brush",
+      "outputs": [
+       "OnGuiFocus",
+       "OnGuiBlur",
+       "OnGuiPage",
+       "OnGuiPress",
+       "OnFloor1",
+       "OnEnter",
+       "OnFloorsSelect",
+       "OnFloorsLobby",
+       "OnFloorsRoof",
+       "OnCodeCorrect",
+       "OnCodeWrong"
+      ],
+      "inputs": [
+       "Enable",
+       "Disable",
+       "Toggle",
+       "Kill",
+       "Hide",
+       "Show",
+       "ToggleVisibility",
+       "SetTint",
+       "ClearTint",
+       "GlowOn",
+       "GlowOff",
+       "ToggleGlow",
+       "SetGuiText",
+       "ShowElement",
+       "HideElement",
+       "EnableElement",
+       "DisableElement",
+       "SetGuiBackground",
+       "SelectListItem",
+       "SetGuiParam",
+       "SetGuiPage",
+       "GuiOn",
+       "GuiOff",
+       "ToggleGui",
+       "ToggleElement",
+       "PressElement",
+       "SetListItems",
+       "AddListItem",
+       "ClearList"
+      ],
+      "x": 0.0,
+      "y": 184.0,
+      "w": 320.0,
+      "h": 144,
+      "rows_out": [
+       "OnFloor1",
+       "OnFloorsLobby"
+      ],
+      "rows_in": [
+       "SetGuiParam"
+      ],
+      "hidden": [
+       28,
+       9
+      ]
+     }
+    ],
+    "wires": [
+     {
+      "from": [
+       "relay",
+       "OnTrigger"
+      ],
+      "to": [
+       "door1",
+       "Open"
+      ],
+      "label": "1.25s",
+      "tip": "relay.OnTrigger  →  door1.Open\n1.25s",
+      "ends": [
+       [
+        1130.0,
+        206.0
+       ],
+       [
+        1260.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  relay.Trigger",
+      "ends": [
+       [
+        280.0,
+        54.0
+       ],
+       [
+        860.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnStartTouch"
+      ],
+      "to": [
+       "Lamp",
+       "TurnOn"
+      ],
+      "label": "red  ·  0.5s  ·  once",
+      "tip": "pad.OnStartTouch  →  Lamp.TurnOn\nred  ·  0.5s  ·  once",
+      "ends": [
+       [
+        280.0,
+        86.0
+       ],
+       [
+        430.0,
+        54.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyOpen"
+      ],
+      "to": [
+       "relay",
+       "Enable"
+      ],
+      "label": "",
+      "tip": "door1.OnFullyOpen  →  relay.Enable\naddressed by name (a rename will break this wire)",
+      "ends": [
+       [
+        1540.0,
+        54.0
+       ],
+       [
+        860.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloor1"
+      ],
+      "to": [
+       "relay",
+       "Trigger"
+      ],
+      "label": "",
+      "tip": "panel.OnFloor1  →  relay.Trigger",
+      "ends": [
+       [
+        320.0,
+        238.0
+       ],
+       [
+        860.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "panel",
+       "OnFloorsLobby"
+      ],
+      "to": [
+       "panel",
+       "SetGuiParam"
+      ],
+      "label": "lit=1",
+      "tip": "panel.OnFloorsLobby  →  panel.SetGuiParam\nlit=1",
+      "ends": [
+       [
+        320.0,
+        270.0
+       ],
+       [
+        0.0,
+        238.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "pad",
+       "OnTrigger"
+      ],
+      "to": [
+       "twin",
+       "TurnOff"
+      ],
+      "label": "",
+      "tip": "pad.OnTrigger  →  twin.TurnOff",
+      "ends": [
+       [
+        280.0,
+        54.0
+       ],
+       [
+        430.0,
+        206.0
+       ]
+      ]
+     },
+     {
+      "from": [
+       "door1",
+       "OnFullyClosed"
+      ],
+      "to": [
+       "horn",
+       "PlaySound"
+      ],
+      "label": "loud  ·  2.5s  ·  once",
+      "tip": "door1.OnFullyClosed  →  horn.PlaySound\nloud  ·  2.5s  ·  once",
+      "ends": [
+       [
+        1540.0,
+        86.0
+       ],
+       [
+        860.0,
+        54.0
+       ]
+      ]
+     }
+    ],
+    "undrawable": [
+     "<unnamed>.OnTrigger → relay.Trigger",
+     "horn.OnNothing → twin.TurnOn",
+     "pad.OnTrigger → door1.Explode",
+     "pad.OnTrigger → gone.Open",
+     "panel.OnFloor9 → relay.Trigger"
+    ]
+   }
+  },
+  {
+   "do": "find",
+   "text": " LAMP",
+   "found": [
+    "Lamp"
+   ]
+  },
+  {
+   "do": "find",
+   "text": "light",
+   "found": [
+    "Lamp",
+    "twin",
+    "twin"
+   ]
+  },
+  {
+   "do": "apply",
+   "count": 8,
+   "saved": {
+    "b-pad": [
+     {
+      "output": "OnTrigger",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     },
+     {
+      "output": "OnStartTouch",
+      "target": "old_name",
+      "input": "TurnOn",
+      "parameter": "red",
+      "delay": 0.5,
+      "fire_once": true,
+      "target_id": "t-lamp"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "twin",
+      "input": "TurnOff",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-lamp3"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "gone",
+      "input": "Open",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "nobody"
+     },
+     {
+      "output": "OnTrigger",
+      "target": "door1",
+      "input": "Explode",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ],
+    "b-door": [
+     {
+      "output": "OnFullyOpen",
+      "target": "relay",
+      "input": "Enable",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     },
+     {
+      "output": "OnFullyClosed",
+      "target": "horn",
+      "input": "PlaySound",
+      "parameter": "loud",
+      "delay": 2.5,
+      "fire_once": true,
+      "target_id": "t-horn"
+     }
+    ],
+    "b-plain": [
+     {
+      "output": "OnTrigger",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ],
+    "b-wall": [],
+    "b-panel": [
+     {
+      "output": "OnFloor1",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     },
+     {
+      "output": "OnFloorsLobby",
+      "target": "panel",
+      "input": "SetGuiParam",
+      "parameter": "lit=1",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "b-panel"
+     },
+     {
+      "output": "OnFloor9",
+      "target": "relay",
+      "input": "Trigger",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false,
+      "target_id": "t-relay"
+     }
+    ],
+    "t-relay": [
+     {
+      "output": "OnTrigger",
+      "target": "door1",
+      "input": "Open",
+      "parameter": "",
+      "delay": 1.25,
+      "fire_once": false,
+      "target_id": "b-door"
+     }
+    ],
+    "t-timer": [],
+    "t-lamp": [],
+    "t-lamp2": [],
+    "t-lamp3": [],
+    "t-horn": [
+     {
+      "output": "OnNothing",
+      "target": "twin",
+      "input": "TurnOn",
+      "parameter": "",
+      "delay": 0.0,
+      "fire_once": false
+     }
+    ],
+    "t-state": []
+   },
+   "positions": {
+    "node_positions": {
+     "t-relay": {
+      "x": 860.0,
+      "y": 152.0
+     },
+     "t-timer": {
+      "x": 1260.0,
+      "y": 184.0
+     },
+     "t-lamp": {
+      "x": 430.0,
+      "y": 0.0
+     },
+     "t-lamp2": {
+      "x": 0.0,
+      "y": 520.0
+     },
+     "t-lamp3": {
+      "x": 430.0,
+      "y": 152.0
+     },
+     "t-horn": {
+      "x": 860.0,
+      "y": 0.0
+     },
+     "t-state": {
+      "x": 0.0,
+      "y": 368.0
+     },
+     "b-pad": {
+      "x": 0.0,
+      "y": 0.0
+     },
+     "b-door": {
+      "x": 1260.0,
+      "y": 0.0
+     },
+     "b-wall": {
+      "x": 0.0,
+      "y": 672.0
+     },
+     "b-panel": {
+      "x": 0.0,
+      "y": 184.0
+     }
+    }
+   }
+  }
+ ]
+}

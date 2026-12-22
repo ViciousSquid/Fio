@@ -125,6 +125,12 @@ pub(crate) struct UiState {
     pub(crate) gui_editor: crate::gui_editor_ui::GuiEditors,
     /// Tools > Terrain Generator (`crate::terrain_edit_ui`).
     pub terrain: crate::terrain_edit_ui::TerrainUi,
+    /// Tools > Logic Graph Editor….
+    pub logic_graph: crate::logic_graph_ui::LogicGraphWin,
+    /// Tools > Logic Wizard….
+    pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
+    /// Tools > Cutscenes....
+    pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -199,6 +205,9 @@ impl UiState {
             decal: Default::default(),
             gui_editor: Default::default(),
             terrain: Default::default(),
+            logic_graph: Default::default(),
+            logic_wizard: Default::default(),
+            cutscene: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -497,12 +506,16 @@ impl App {
         self.decal_window(ui.ctx());
         self.gui_editor_windows(ui.ctx());
         self.terrain_window(ui.ctx());
+        self.logic_graph_window(ui.ctx());
+        self.logic_wizard_window(ui.ctx());
+        self.cutscene_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
         if self.gui_editor_keys(ui) {
             return;
         }
+        self.logic_graph_keys(ui.ctx());
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -743,6 +756,8 @@ impl App {
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
+        self.logic_graph_map_changed();
+        self.cutscene_map_changed();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
         fio_sim::model_cache::warm(

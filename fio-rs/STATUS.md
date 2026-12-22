@@ -3142,3 +3142,33 @@ smooth, flatten and lower, Advanced.
 
 Tests (`fio-sim`, `fio-editor`, `fio-app`, `fio-diff`, `fio-math`): 736 passed,
 0 failed, 24 ignored.
+
+## Logic Graph, Logic Wizard and Cutscene Wizard (2026-12-22)
+
+Tools > Logic Graph… (Ctrl+L) and Logic Wizard… (Ctrl+Shift+W), and the
+graph's own Wizard… button. What differs from Python: PARITY.md, "Logic graph,
+logic wizard" and "Cutscene wizard".
+
+The graph's model (`logic_graph.rs`) has no window in it and is compared with
+Python's scene step by step. A node is its entity's UUID; a connection it
+cannot draw is kept and written back by Apply untouched, as is the record of
+one it draws and nobody edits. Apply is one undo step.
+
+The wizard holds what it makes until its last page (`Command::AddRecords`),
+so Cancel leaves the map alone and one undo takes all of it back.
+
+The interface font falls back to the console's for arrows and marks it has
+not got.
+
+Tools > Cutscenes... (Ctrl+Shift+C, and the strip's camera button) opens the
+Cutscene Wizard. Its actors are ordinary entities marked
+`_cutscene_temporary`: `Editor::level_data` leaves them out, and
+`Editor::remove_temporary` takes them out of the map and rewrites the undo and
+redo steps as if they had never been. The preview writes poses with
+`Editor::show_thing`, which logs nothing, and `App::stop_cutscene_preview`
+puts the records and the camera back; it runs before any menu command, so a
+save never catches a pose.
+
+Play spawns a cutscene's own actors and runs its fights (see "Portals for
+monsters and physics brushes, cutscene fights"). Still to do in Play:
+on-screen images.

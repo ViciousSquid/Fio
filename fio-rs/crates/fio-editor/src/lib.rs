@@ -29,6 +29,7 @@ pub mod pick;
 pub mod placement;
 pub mod pynum;
 pub mod rotate;
+pub mod temporary;
 
 pub use command::{Command, NewEntity, Outcome};
 pub use editor::{

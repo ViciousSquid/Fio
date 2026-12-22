@@ -221,10 +221,16 @@ impl CutsceneIo for CutsceneBridge<'_> {
         }
     }
     fn remove_actors(&mut self, cx: &mut cutscene::Cx<'_>, actors: &[Handle]) {
+        // What was written to them goes in before they go.
+        cx.log.flush(cx.world);
         for &h in actors {
-            cx.world.remove_thing(h);
+            // (One that streaming put away goes at Stop.)
+            let things = &cx.world.things;
+            if things.row(h).is_some_and(|r| !things.is_away(r)) {
+                cx.world.remove_thing(h);
+                self.state.session_things.retain(|t| *t != h);
+            }
         }
-        self.state.session_things.retain(|h| !actors.contains(h));
         self.state.things_touched = true;
         cx.index.rebuild(cx.world);
     }

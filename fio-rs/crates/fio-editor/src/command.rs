@@ -187,6 +187,13 @@ pub enum Command {
         entities: Vec<NewEntity>,
         select: bool,
     },
+    /// The Logic and Cutscene Wizards: these finished records (a brush's,
+    /// an entity's) go at the end of the map, as one step named `label`.
+    AddRecords {
+        label: String,
+        brushes: Vec<fio_json::Map>,
+        things: Vec<fio_json::Map>,
+    },
     /// The 2D views' Convert To > Prop Physics / Prop: the Props among
     /// `things` made prop_physics (`physics`) or plain Props, as one step
     /// (`View2D.set_prop_physics`).
@@ -470,6 +477,11 @@ impl Editor {
             C::RemoveObjects { label, objects } => {
                 Outcome::Count(self.remove_objects(label, objects))
             }
+            C::AddRecords {
+                label,
+                brushes,
+                things,
+            } => Outcome::Made(self.add_records(label, brushes, things)),
             C::AddEntities {
                 label,
                 entities,

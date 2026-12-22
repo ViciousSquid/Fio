@@ -133,11 +133,11 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
-    saved_serial: u64,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
     pub(crate) gui_burst: Option<(u64, u64)>,
+    pub(crate) saved_serial: u64,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
@@ -247,8 +247,11 @@ impl Editor {
             eprintln!("map warning: {w}");
         }
         let mut ed = Editor::new(world, registry, cx);
-        ed.load_notices =
-            report.massless.iter().map(|n| fio_entities::prop::no_mass_notice(n)).collect();
+        ed.load_notices = report
+            .massless
+            .iter()
+            .map(|n| fio_entities::prop::no_mass_notice(n))
+            .collect();
         Ok(ed)
     }
 
@@ -296,8 +299,25 @@ impl Editor {
     // ------------------------------------------------------------------
 
     /// `EditorState.get_level_data()`.
+    /// The Cutscene Wizard's actors are no part of the map.
     pub fn level_data(&self) -> Value {
-        self.world.to_level()
+        let mut level = self.world.to_level();
+        let marked = |p: &Map| {
+            p.get(crate::temporary::TEMPORARY)
+                .is_some_and(Value::truthy)
+        };
+        if self.world.things.props.iter().any(marked) {
+            if let Some(Value::Array(things)) =
+                level.as_object_mut().and_then(|l| l.get_mut("things"))
+            {
+                things.retain(|t| {
+                    !t.get("properties")
+                        .and_then(Value::as_object)
+                        .is_some_and(marked)
+                });
+            }
+        }
+        level
     }
 
     /// The map text as `MainWindow._map_texts` writes it (indent 4, or
@@ -767,6 +787,12 @@ impl Editor {
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);
         true
+    }
+
+    /// End whatever operation is open (a drag's, a nudge's).
+    pub(crate) fn end_operation(&mut self) {
+        self.drag = None;
+        self.commit_all();
     }
 
     fn commit_all(&mut self) {
@@ -1829,6 +1855,35 @@ impl Editor {
         }
         self.commit();
         Ok(made)
+    }
+
+    /// A new entity's record, as `class(pos=pos)` makes it: the class's
+    /// defaults, a name and an id. Nothing is added to the map.
+    pub fn new_thing_record(&mut self, class: &str, pos: &Value) -> Result<Map, EditorError> {
+        let thing = self
+            .registry
+            .construct(class, Some(pos), None, &mut self.cx)
+            .map_err(|e| EditorError::Entity(format!("{class}: {e}")))?;
+        match thing.to_dict() {
+            Value::Object(rec) => Ok(rec),
+            _ => Err(EditorError::Entity("to_dict".into())),
+        }
+    }
+
+    /// Append these finished records, brushes and entities, as one step.
+    pub fn add_records(&mut self, label: &str, brushes: &[Map], things: &[Map]) -> Vec<ObjectRef> {
+        self.begin(label);
+        let mut made = Vec::with_capacity(brushes.len() + things.len());
+        for rec in brushes {
+            let row = self.world.brushes.len();
+            made.push(ObjectRef::Brush(self.insert_brush(row, rec.clone())));
+        }
+        for rec in things {
+            let row = self.world.things.len();
+            made.push(ObjectRef::Thing(self.insert_thing(row, rec.clone())));
+        }
+        self.commit();
+        made
     }
 
     /// Set one brush field (the inspector), as one step.

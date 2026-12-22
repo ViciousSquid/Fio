@@ -295,29 +295,7 @@ fn group_inputs(w: &World, members: &[ObjectRef]) -> Vec<String> {
     registry().group_input_names(types.iter().map(String::as_str))
 }
 
-/// `_gui_entity_io(entity)`: the inputs and outputs a GUI on one of its
-/// faces gives an object, beyond its type's. A Prop's layouts are taken as
-/// they are held (the model's screens are not read here).
-fn gui_io(w: &World, o: ObjectRef) -> (Vec<String>, Vec<String>) {
-    use fio_sim::gui;
-    let Some(rec) = props_of(w, o) else {
-        return Default::default();
-    };
-    let faces: Vec<&Map> = match o {
-        ObjectRef::Brush(_) => gui::brush_gui_faces(rec)
-            .iter()
-            .filter_map(|f| gui::layout_for(rec, f))
-            .collect(),
-        ObjectRef::Thing(_) => gui::layouts(rec)
-            .map(|l| l.values().filter_map(Value::as_object).collect())
-            .unwrap_or_default(),
-    };
-    if faces.is_empty() {
-        return Default::default();
-    }
-    let inputs = gui::GUI_INPUTS.iter().map(|i| i.0.to_string()).collect();
-    (inputs, gui::outputs_of(&faces))
-}
+use fio_app::logic_graph::{gui_io, input_names, output_names};
 
 /// The connections of `o`, as stored (`get_connections`).
 pub(crate) fn connections(w: &World, o: ObjectRef) -> Vec<Value> {
@@ -346,32 +324,6 @@ fn defs(names: Vec<String>) -> Vec<fio_logic::registry::IoDef> {
         .iter()
         .map(|n| fio_logic::registry::IoDef::new(n, "", ""))
         .collect()
-}
-
-/// The type's names, then the object's own that are not among them.
-fn with_own(mut names: Vec<String>, own: Vec<String>) -> Vec<String> {
-    let seen: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    names.extend(
-        own.into_iter()
-            .filter(|n| !seen.contains(&n.to_lowercase())),
-    );
-    names
-}
-
-/// `entity_input_names(entity)`.
-fn input_names(w: &World, o: ObjectRef) -> Vec<String> {
-    with_own(
-        registry().get_input_names(&io_type_of(w, o)),
-        gui_io(w, o).0,
-    )
-}
-
-/// `entity_output_names(entity)`.
-fn output_names(w: &World, o: ObjectRef) -> Vec<String> {
-    with_own(
-        registry().get_output_names(&io_type_of(w, o)),
-        gui_io(w, o).1,
-    )
 }
 
 // ---------------------------------------------------------------------------

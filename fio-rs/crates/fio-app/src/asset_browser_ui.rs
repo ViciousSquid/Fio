@@ -258,6 +258,14 @@ impl Browser {
         self.index()
     }
 
+    /// The project's assets as they are now, for a check outside the browser.
+    pub(crate) fn fresh_index(&self, root: &std::path::Path) -> Arc<AssetIndex> {
+        match &self.index {
+            Some(i) if i.root() == root && !i.stale() => i.clone(),
+            _ => Arc::new(AssetIndex::scan(root)),
+        }
+    }
+
     fn index(&self) -> Arc<AssetIndex> {
         self.index.clone().expect("the browser's index")
     }

@@ -69,6 +69,15 @@ mod io_ui;
 mod key_hud;
 mod mirror_gfx;
 mod mirror_ui;
+mod cutscene_wizard_ui;
+#[cfg(test)]
+mod cutscene_wizard_tests;
+#[cfg(test)]
+mod logic_graph_tests;
+mod logic_graph_ui;
+#[cfg(test)]
+mod logic_wizard_tests;
+mod logic_wizard_ui;
 mod owner;
 mod passes;
 mod play_ui;

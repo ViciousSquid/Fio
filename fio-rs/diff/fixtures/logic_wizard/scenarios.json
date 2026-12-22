@@ -1,0 +1,4092 @@
+[
+ {
+  "made": {
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "door_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "monster": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000002",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   }
+  },
+  "ids": {
+   "door": "00000000-0000-4000-8000-000000000001",
+   "monster": "00000000-0000-4000-8000-000000000002"
+  },
+  "wires": [
+   [
+    "door",
+    {
+     "output": "OnOpen",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000002"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "locked_room",
+   "title": "Locked Room",
+   "icon": "🚪",
+   "short": "Monster sleeps until a door opens",
+   "desc": "A monster starts dormant (triggered=True) and only wakes when a door is opened via another trigger or by the player. Great for ambushes behind unlocked doors.",
+   "wiring": [
+    [
+     "door",
+     "OnOpen",
+     "monster",
+     "Wake"
+    ]
+   ],
+   "roles": [
+    [
+     "door",
+     "door",
+     "The door that unlocks the monster"
+    ],
+    [
+     "monster",
+     "monster",
+     "The monster to wake"
+    ]
+   ],
+   "positions": {
+    "door": [
+     0,
+     0,
+     0
+    ],
+    "monster": [
+     0,
+     0,
+     -256
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "monster": {
+    "type": "monster",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000003",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     128.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000004",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   }
+  },
+  "ids": {
+   "monster": "00000000-0000-4000-8000-000000000003",
+   "speaker": "00000000-0000-4000-8000-000000000004"
+  },
+  "wires": [
+   [
+    "monster",
+    {
+     "output": "OnSeePlayer",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000004"
+    }
+   ],
+   [
+    "monster",
+    {
+     "output": "OnLostPlayer",
+     "target": "Speaker_1",
+     "input": "StopSound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000004"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "alarm_system",
+   "title": "Alarm System",
+   "icon": "🔔",
+   "short": "Monster spotting the player triggers an alarm sound",
+   "desc": "When the monster first sees the player it fires OnSeePlayer, which starts a speaker (alarm, music, etc.). A second connection stops the alarm when the monster loses sight.",
+   "wiring": [
+    [
+     "monster",
+     "OnSeePlayer",
+     "speaker",
+     "PlaySound"
+    ],
+    [
+     "monster",
+     "OnLostPlayer",
+     "speaker",
+     "StopSound"
+    ]
+   ],
+   "roles": [
+    [
+     "monster",
+     "monster",
+     "The monster watching for the player"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "The speaker / alarm to activate"
+    ]
+   ],
+   "positions": {},
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "monster_a": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000005",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "monster_b": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_2",
+     "id": "00000000-0000-4000-8000-000000000006",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   }
+  },
+  "ids": {
+   "monster_a": "00000000-0000-4000-8000-000000000005",
+   "monster_b": "00000000-0000-4000-8000-000000000006"
+  },
+  "wires": [
+   [
+    "monster_a",
+    {
+     "output": "OnDeath",
+     "target": "Monster_2",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000006"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "chain_reaction",
+   "title": "Chain Reaction",
+   "icon": "💥",
+   "short": "Killing one monster wakes another",
+   "desc": "When the first monster dies (OnDeath) it sends a Wake signal to a second dormant monster.  Chain as many as you like by applying the wizard repeatedly.",
+   "wiring": [
+    [
+     "monster_a",
+     "OnDeath",
+     "monster_b",
+     "Wake"
+    ]
+   ],
+   "roles": [
+    [
+     "monster_a",
+     "monster",
+     "The monster that triggers on death"
+    ],
+    [
+     "monster_b",
+     "monster",
+     "The monster to wake"
+    ]
+   ],
+   "positions": {
+    "monster_a": [
+     0,
+     0,
+     0
+    ],
+    "monster_b": [
+     0,
+     0,
+     -256
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "monster": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000007",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "name": "door_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "monster": "00000000-0000-4000-8000-000000000007",
+   "door": "00000000-0000-4000-8000-000000000008"
+  },
+  "wires": [
+   [
+    "monster",
+    {
+     "output": "OnDeath",
+     "target": "door_1",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000008"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "death_trap",
+   "title": "Death Trap",
+   "icon": "⚙",
+   "short": "Monster death opens a door or activates a mover",
+   "desc": "Killing a monster opens a door (or fires any connected mover). Use this for 'kill the guard to open the vault' moments.",
+   "wiring": [
+    [
+     "monster",
+     "OnDeath",
+     "door",
+     "Open"
+    ]
+   ],
+   "roles": [
+    [
+     "monster",
+     "monster",
+     "The monster that must be killed"
+    ],
+    [
+     "door",
+     "door",
+     "The door/mover to activate"
+    ]
+   ],
+   "positions": {
+    "monster": [
+     0,
+     0,
+     -128
+    ],
+    "door": [
+     0,
+     0,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "monster": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000009",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "light": {
+    "type": "light",
+    "pos": [
+     0,
+     128,
+     0
+    ],
+    "properties": {
+     "type": "light",
+     "io_enabled": true,
+     "name": "Light_1",
+     "id": "00000000-0000-4000-8000-000000000010",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    }
+   }
+  },
+  "ids": {
+   "monster": "00000000-0000-4000-8000-000000000009",
+   "light": "00000000-0000-4000-8000-000000000010"
+  },
+  "wires": [
+   [
+    "monster",
+    {
+     "output": "OnSeePlayer",
+     "target": "Light_1",
+     "input": "TurnOff",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000010"
+    }
+   ],
+   [
+    "monster",
+    {
+     "output": "OnLostPlayer",
+     "target": "Light_1",
+     "input": "TurnOn",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000010"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "kill_lights",
+   "title": "Kill the Lights",
+   "icon": "💡",
+   "short": "Monster spotting player turns off a light",
+   "desc": "The moment a monster first sees the player it fires OnSeePlayer, triggering a light to turn off.  Pair with an ambient speaker for a jump-scare atmosphere.",
+   "wiring": [
+    [
+     "monster",
+     "OnSeePlayer",
+     "light",
+     "TurnOff"
+    ],
+    [
+     "monster",
+     "OnLostPlayer",
+     "light",
+     "TurnOn"
+    ]
+   ],
+   "roles": [
+    [
+     "monster",
+     "monster",
+     "The monster watching the area"
+    ],
+    [
+     "light",
+     "light",
+     "The light to extinguish"
+    ]
+   ],
+   "positions": {
+    "monster": [
+     0,
+     0,
+     0
+    ],
+    "light": [
+     0,
+     128,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "timer": {
+    "type": "logic_timer",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "logic_timer",
+     "io_enabled": true,
+     "name": "LogicTimer_1",
+     "id": "00000000-0000-4000-8000-000000000011",
+     "interval": 1.0,
+     "timer_enabled": false,
+     "start_on": false,
+     "one_shot": false,
+     "show_on_screen": false,
+     "screen_text": ""
+    }
+   },
+   "monster": {
+    "type": "monster",
+    "pos": [
+     128.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000012",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   }
+  },
+  "ids": {
+   "timer": "00000000-0000-4000-8000-000000000011",
+   "monster": "00000000-0000-4000-8000-000000000012"
+  },
+  "wires": [
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000012"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "timed_patrol",
+   "title": "Timed Patrol",
+   "icon": "⏱",
+   "short": "A timer wakes a dormant monster after N seconds",
+   "desc": "A LogicTimer fires repeatedly (or once) and sends Wake to a monster.  Set the timer interval in Properties to control the delay. Use fire_once on the connection to wake only once.",
+   "wiring": [
+    [
+     "timer",
+     "OnTimer",
+     "monster",
+     "Wake"
+    ]
+   ],
+   "roles": [
+    [
+     "timer",
+     "logic_timer",
+     "The timer that controls the delay"
+    ],
+    [
+     "monster",
+     "monster",
+     "The monster to patrol"
+    ]
+   ],
+   "positions": {},
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "Wake only once",
+     "type": "bool",
+     "default": true,
+     "help": "If checked the connection fires once; otherwise re-wakes every interval."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000013",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "monster_a": {
+    "type": "monster",
+    "pos": [
+     -128,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000014",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "monster_b": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_2",
+     "id": "00000000-0000-4000-8000-000000000015",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "monster_c": {
+    "type": "monster",
+    "pos": [
+     128,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_3",
+     "id": "00000000-0000-4000-8000-000000000016",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000013",
+   "monster_a": "00000000-0000-4000-8000-000000000014",
+   "monster_b": "00000000-0000-4000-8000-000000000015",
+   "monster_c": "00000000-0000-4000-8000-000000000016"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000014"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_2",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000015"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_3",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000016"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "3 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "ambush_swarm",
+   "title": "Ambush Swarm",
+   "icon": "👹",
+   "short": "A trigger wakes three monsters at once",
+   "desc": "A single trigger fires OnTrigger and fan-outs to Wake on three dormant monsters simultaneously.  All three rush the player at once.  Remove roles you don't need, or run the wizard again to add more.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "monster_a",
+     "Wake"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "monster_b",
+     "Wake"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "monster_c",
+     "Wake"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The ambush trigger"
+    ],
+    [
+     "monster_a",
+     "monster",
+     "First monster"
+    ],
+    [
+     "monster_b",
+     "monster",
+     "Second monster"
+    ],
+    [
+     "monster_c",
+     "monster",
+     "Third monster"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "monster_a": [
+     -128,
+     0,
+     -256
+    ],
+    "monster_b": [
+     0,
+     0,
+     -256
+    ],
+    "monster_c": [
+     128,
+     0,
+     -256
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot ambush",
+     "type": "bool",
+     "default": true,
+     "help": "Ambush fires only once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000017",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000018",
+    "name": "door_2",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000017",
+   "door": "00000000-0000-4000-8000-000000000018"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnStartTouch",
+     "target": "door_2",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000018"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnEndTouch",
+     "target": "door_2",
+     "input": "Close",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000018"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "button_door",
+   "title": "Button Door",
+   "icon": "🔘",
+   "short": "Stepping on a trigger opens a door",
+   "desc": "The simplest classic setup: a floor trigger opens a door when the player walks over it.  Optionally the door closes again when the player leaves the trigger.",
+   "wiring": [
+    [
+     "trigger",
+     "OnStartTouch",
+     "door",
+     "Open"
+    ],
+    [
+     "trigger",
+     "OnEndTouch",
+     "door",
+     "Close"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The floor trigger / button"
+    ],
+    [
+     "door",
+     "door",
+     "The door to open"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "door": [
+     0,
+     0,
+     -128
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000019",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000020",
+    "name": "door_2",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "timer": {
+    "type": "logic_timer",
+    "pos": [
+     192,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_timer",
+     "io_enabled": true,
+     "name": "LogicTimer_1",
+     "id": "00000000-0000-4000-8000-000000000021",
+     "interval": 1.0,
+     "timer_enabled": false,
+     "start_on": false,
+     "one_shot": false,
+     "show_on_screen": false,
+     "screen_text": ""
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000019",
+   "door": "00000000-0000-4000-8000-000000000020",
+   "timer": "00000000-0000-4000-8000-000000000021"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "door_2",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000020"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "LogicTimer_1",
+     "input": "Enable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000021"
+    }
+   ],
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "door_2",
+     "input": "Close",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000020"
+    }
+   ],
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "LogicTimer_1",
+     "input": "Disable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000021"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "4 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "timed_door",
+   "title": "Timed Door",
+   "icon": "⏳",
+   "short": "Door opens, then auto-closes after a delay",
+   "desc": "A trigger opens a door, then a logic_timer closes it after a configurable number of seconds.  Good for 'get through before it shuts' pressure moments.  Set the timer interval in Properties to control how long the door stays open.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "door",
+     "Open"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "timer",
+     "Enable"
+    ],
+    [
+     "timer",
+     "OnTimer",
+     "door",
+     "Close"
+    ],
+    [
+     "timer",
+     "OnTimer",
+     "timer",
+     "Disable"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The trigger that starts it all"
+    ],
+    [
+     "door",
+     "door",
+     "The door that opens and later closes"
+    ],
+    [
+     "timer",
+     "logic_timer",
+     "Timer that controls the close delay"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "door": [
+     0,
+     0,
+     -128
+    ],
+    "timer": [
+     192,
+     0,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000022",
+    "name": "door_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     64,
+     64,
+     0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000023",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   }
+  },
+  "ids": {
+   "door": "00000000-0000-4000-8000-000000000022",
+   "speaker": "00000000-0000-4000-8000-000000000023"
+  },
+  "wires": [
+   [
+    "door",
+    {
+     "output": "OnLockedUse",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000023"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "locked_door_hint",
+   "title": "Locked Door Hint",
+   "icon": "🔒",
+   "short": "Trying a locked door plays a sound hint",
+   "desc": "When the player uses a locked door, instead of silence a speaker plays a hint sound (rattle, voice line, buzzer). Pair with a key prop elsewhere to unlock it.",
+   "wiring": [
+    [
+     "door",
+     "OnLockedUse",
+     "speaker",
+     "PlaySound"
+    ]
+   ],
+   "roles": [
+    [
+     "door",
+     "door",
+     "The locked door"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Speaker that plays the hint"
+    ]
+   ],
+   "positions": {
+    "door": [
+     0,
+     0,
+     0
+    ],
+    "speaker": [
+     64,
+     64,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "prop": {
+    "type": "prop",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Prop_1",
+     "id": "00000000-0000-4000-8000-000000000024",
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "model_path": "",
+     "render_mode": "billboard",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   },
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000025",
+    "name": "door_1",
+    "pos": [
+     0,
+     0,
+     -384
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     64,
+     64,
+     -384
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000026",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   }
+  },
+  "ids": {
+   "prop": "00000000-0000-4000-8000-000000000024",
+   "door": "00000000-0000-4000-8000-000000000025",
+   "speaker": "00000000-0000-4000-8000-000000000026"
+  },
+  "wires": [
+   [
+    "prop",
+    {
+     "output": "OnCollected",
+     "target": "door_1",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000025"
+    }
+   ],
+   [
+    "prop",
+    {
+     "output": "OnCollected",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000026"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "prop_unlocks_path",
+   "title": "Prop Unlocks Path",
+   "icon": "🔑",
+   "short": "Collecting a prop opens a door or moves a blocker",
+   "desc": "When the player collects an item (key, collectible, etc.) a door opens or a mover activates, revealing a new path.  A speaker can optionally play a 'path opened' chime.",
+   "wiring": [
+    [
+     "prop",
+     "OnCollected",
+     "door",
+     "Open"
+    ],
+    [
+     "prop",
+     "OnCollected",
+     "speaker",
+     "PlaySound"
+    ]
+   ],
+   "roles": [
+    [
+     "prop",
+     "prop",
+     "The prop item to collect"
+    ],
+    [
+     "door",
+     "door",
+     "The door or mover to activate"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Optional chime or voice line"
+    ]
+   ],
+   "positions": {
+    "prop": [
+     0,
+     0,
+     0
+    ],
+    "door": [
+     0,
+     0,
+     -384
+    ],
+    "speaker": [
+     64,
+     64,
+     -384
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot",
+     "type": "bool",
+     "default": true,
+     "help": "Connection fires only once (prop can only be collected once anyway)."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger_bottom": {
+    "id": "00000000-0000-4000-8000-000000000027",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "trigger_top": {
+    "id": "00000000-0000-4000-8000-000000000028",
+    "name": "trigger_2",
+    "pos": [
+     0,
+     256,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "mover": {
+    "id": "00000000-0000-4000-8000-000000000029",
+    "name": "mover_3",
+    "pos": [
+     0,
+     64,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_mover": true
+   }
+  },
+  "ids": {
+   "trigger_bottom": "00000000-0000-4000-8000-000000000027",
+   "trigger_top": "00000000-0000-4000-8000-000000000028",
+   "mover": "00000000-0000-4000-8000-000000000029"
+  },
+  "wires": [
+   [
+    "trigger_bottom",
+    {
+     "output": "OnTrigger",
+     "target": "mover_3",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000029"
+    }
+   ],
+   [
+    "trigger_top",
+    {
+     "output": "OnTrigger",
+     "target": "mover_3",
+     "input": "Close",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000029"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "elevator",
+   "title": "Elevator",
+   "icon": "🛗",
+   "short": "Two triggers move a platform up and down",
+   "desc": "A trigger at the bottom sends the mover to its end position (up), and a trigger at the top sends it back to the start (down).  Use for lifts, platforms, or any two-button mover.",
+   "wiring": [
+    [
+     "trigger_bottom",
+     "OnTrigger",
+     "mover",
+     "Open"
+    ],
+    [
+     "trigger_top",
+     "OnTrigger",
+     "mover",
+     "Close"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger_bottom",
+     "trigger",
+     "Trigger at the bottom (call up)"
+    ],
+    [
+     "trigger_top",
+     "trigger",
+     "Trigger at the top (send down)"
+    ],
+    [
+     "mover",
+     "mover",
+     "The moving platform"
+    ]
+   ],
+   "positions": {
+    "trigger_bottom": [
+     0,
+     0,
+     0
+    ],
+    "mover": [
+     0,
+     64,
+     0
+    ],
+    "trigger_top": [
+     0,
+     256,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000030",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "light": {
+    "type": "light",
+    "pos": [
+     0,
+     128,
+     -64
+    ],
+    "properties": {
+     "type": "light",
+     "io_enabled": true,
+     "name": "Light_1",
+     "id": "00000000-0000-4000-8000-000000000031",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000030",
+   "light": "00000000-0000-4000-8000-000000000031"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Light_1",
+     "input": "Toggle",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000031"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "light_switch",
+   "title": "Light Switch",
+   "icon": "🔦",
+   "short": "Trigger toggles a light on and off each activation",
+   "desc": "Each time the player activates the trigger it sends Toggle to a light, flipping it between on and off.  Simple and reusable — wire multiple lights to the same trigger for a room-wide switch.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "light",
+     "Toggle"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The switch / trigger"
+    ],
+    [
+     "light",
+     "light",
+     "The light to toggle"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "light": [
+     0,
+     128,
+     -64
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "prop": {
+    "type": "prop",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "prop",
+     "io_enabled": true,
+     "name": "Prop_1",
+     "id": "00000000-0000-4000-8000-000000000032",
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "model_path": "",
+     "render_mode": "billboard",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   },
+   "timer": {
+    "type": "logic_timer",
+    "pos": [
+     192,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_timer",
+     "io_enabled": true,
+     "name": "LogicTimer_1",
+     "id": "00000000-0000-4000-8000-000000000033",
+     "interval": 1.0,
+     "timer_enabled": false,
+     "start_on": false,
+     "one_shot": false,
+     "show_on_screen": false,
+     "screen_text": ""
+    }
+   }
+  },
+  "ids": {
+   "prop": "00000000-0000-4000-8000-000000000032",
+   "timer": "00000000-0000-4000-8000-000000000033"
+  },
+  "wires": [
+   [
+    "prop",
+    {
+     "output": "OnCollected",
+     "target": "LogicTimer_1",
+     "input": "Enable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000033"
+    }
+   ],
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "Prop_1",
+     "input": "Respawn",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000032"
+    }
+   ],
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "LogicTimer_1",
+     "input": "Disable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000033"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "3 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "respawning_prop",
+   "title": "Respawning Prop",
+   "icon": "♻",
+   "short": "Prop respawns after a timer delay",
+   "desc": "When the player collects the prop it starts a timer.  When the timer fires it respawns the prop and stops itself.  Set the timer's interval in Properties to control the respawn delay (e.g. 10 seconds for health, 30 for ammo).",
+   "wiring": [
+    [
+     "prop",
+     "OnCollected",
+     "timer",
+     "Enable"
+    ],
+    [
+     "timer",
+     "OnTimer",
+     "prop",
+     "Respawn"
+    ],
+    [
+     "timer",
+     "OnTimer",
+     "timer",
+     "Disable"
+    ]
+   ],
+   "roles": [
+    [
+     "prop",
+     "prop",
+     "The prop item to respawn"
+    ],
+    [
+     "timer",
+     "logic_timer",
+     "Timer controlling the respawn delay"
+    ]
+   ],
+   "positions": {
+    "prop": [
+     0,
+     0,
+     0
+    ],
+    "timer": [
+     192,
+     0,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "timer": {
+    "type": "logic_timer",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "logic_timer",
+     "io_enabled": true,
+     "name": "LogicTimer_1",
+     "id": "00000000-0000-4000-8000-000000000034",
+     "interval": 1.0,
+     "timer_enabled": false,
+     "start_on": false,
+     "one_shot": false,
+     "show_on_screen": false,
+     "screen_text": ""
+    }
+   },
+   "light": {
+    "type": "light",
+    "pos": [
+     128.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "light",
+     "io_enabled": true,
+     "name": "Light_1",
+     "id": "00000000-0000-4000-8000-000000000035",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    }
+   }
+  },
+  "ids": {
+   "timer": "00000000-0000-4000-8000-000000000034",
+   "light": "00000000-0000-4000-8000-000000000035"
+  },
+  "wires": [
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "Light_1",
+     "input": "Toggle",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000035"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "flickering_light",
+   "title": "Flickering Light",
+   "icon": "✨",
+   "short": "A timer toggles a light on and off repeatedly",
+   "desc": "A LogicTimer repeatedly toggles a light, creating a flickering or strobing effect.  Set the timer interval in Properties to control the flicker speed (e.g. 0.3s for fast flicker, 2s for slow pulse).",
+   "wiring": [
+    [
+     "timer",
+     "OnTimer",
+     "light",
+     "Toggle"
+    ]
+   ],
+   "roles": [
+    [
+     "timer",
+     "logic_timer",
+     "Timer controlling the flicker rate"
+    ],
+    [
+     "light",
+     "light",
+     "The light to flicker"
+    ]
+   ],
+   "positions": {},
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "spawn": {
+    "type": "playerstart",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "playerstart",
+     "io_enabled": true,
+     "name": "PlayerStart_1",
+     "id": "00000000-0000-4000-8000-000000000036",
+     "angle": 0.0,
+     "primary": false
+    }
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     128.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000037",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   }
+  },
+  "ids": {
+   "spawn": "00000000-0000-4000-8000-000000000036",
+   "speaker": "00000000-0000-4000-8000-000000000037"
+  },
+  "wires": [
+   [
+    "spawn",
+    {
+     "output": "OnPlayerSpawn",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000037"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "ambient_soundscape",
+   "title": "Ambient Soundscape",
+   "icon": "🎵",
+   "short": "Player spawn starts background music/ambience",
+   "desc": "When the player spawns, one or more speakers start playing ambient audio.  The speaker's own properties control looping and volume.",
+   "wiring": [
+    [
+     "spawn",
+     "OnPlayerSpawn",
+     "speaker",
+     "PlaySound"
+    ]
+   ],
+   "roles": [
+    [
+     "spawn",
+     "playerstart",
+     "The player start point"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Speaker playing ambient audio"
+    ]
+   ],
+   "positions": {},
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000038",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "floor": {
+    "id": "00000000-0000-4000-8000-000000000039",
+    "name": "brush_2",
+    "pos": [
+     0,
+     -64,
+     0
+    ],
+    "size": [
+     64.0,
+     64.0,
+     64.0
+    ]
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     128,
+     64,
+     0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000040",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000038",
+   "floor": "00000000-0000-4000-8000-000000000039",
+   "speaker": "00000000-0000-4000-8000-000000000040"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "brush_2",
+     "input": "Kill",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000039"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000040"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "trap_corridor",
+   "title": "Trap Corridor",
+   "icon": "🕳",
+   "short": "Trigger removes floor brush and plays a sound",
+   "desc": "When the player steps on a trigger the floor beneath them is killed (removed), they fall, and a trap sound plays. The brush must be named so the I/O system can target it.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "floor",
+     "Kill"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "speaker",
+     "PlaySound"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The trap trigger"
+    ],
+    [
+     "floor",
+     "brush",
+     "The floor brush to remove"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Sound effect for the trap"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "floor": [
+     0,
+     -64,
+     0
+    ],
+    "speaker": [
+     128,
+     64,
+     0
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot trap",
+     "type": "bool",
+     "default": true,
+     "help": "If checked the trap can only fire once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000041",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "wall": {
+    "id": "00000000-0000-4000-8000-000000000042",
+    "name": "brush_2",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "size": [
+     64.0,
+     64.0,
+     64.0
+    ]
+   },
+   "light": {
+    "type": "light",
+    "pos": [
+     0,
+     64,
+     -192
+    ],
+    "properties": {
+     "type": "light",
+     "io_enabled": true,
+     "name": "Light_1",
+     "id": "00000000-0000-4000-8000-000000000043",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000041",
+   "wall": "00000000-0000-4000-8000-000000000042",
+   "light": "00000000-0000-4000-8000-000000000043"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "brush_2",
+     "input": "Disable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000042"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Light_1",
+     "input": "FadeIn",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000043"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "scripted_reveal",
+   "title": "Scripted Reveal",
+   "icon": "🎭",
+   "short": "Trigger removes a wall and fades in a light",
+   "desc": "A trigger disables a brush (making a wall disappear) and fades in a light to reveal a hidden area, secret room, or dramatic vista.  Set the light's FadeIn parameter to control how many seconds the fade takes (e.g. '2.0').",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "wall",
+     "Disable"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "light",
+     "FadeIn"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The reveal trigger"
+    ],
+    [
+     "wall",
+     "brush",
+     "The wall brush to remove"
+    ],
+    [
+     "light",
+     "light",
+     "Light that reveals the hidden area"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "wall": [
+     0,
+     0,
+     -128
+    ],
+    "light": [
+     0,
+     64,
+     -192
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot reveal",
+     "type": "bool",
+     "default": true,
+     "help": "Reveal happens only once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "timer": {
+    "type": "logic_timer",
+    "pos": [
+     192,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_timer",
+     "io_enabled": true,
+     "name": "LogicTimer_1",
+     "id": "00000000-0000-4000-8000-000000000044",
+     "interval": 1.0,
+     "timer_enabled": false,
+     "start_on": false,
+     "one_shot": false,
+     "show_on_screen": false,
+     "screen_text": ""
+    }
+   },
+   "mover": {
+    "id": "00000000-0000-4000-8000-000000000045",
+    "name": "mover_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_mover": true
+   }
+  },
+  "ids": {
+   "timer": "00000000-0000-4000-8000-000000000044",
+   "mover": "00000000-0000-4000-8000-000000000045"
+  },
+  "wires": [
+   [
+    "timer",
+    {
+     "output": "OnTimer",
+     "target": "mover_1",
+     "input": "Toggle",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000045"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "timed_hazard",
+   "title": "Timed Hazard",
+   "icon": "⚠",
+   "short": "Timer toggles a mover back and forth in a loop",
+   "desc": "A LogicTimer repeatedly toggles a mover, creating a looping hazard — crushing ceiling, swinging gate, retracting bridge.  Set the timer interval in Properties to control the cycle speed.",
+   "wiring": [
+    [
+     "timer",
+     "OnTimer",
+     "mover",
+     "Toggle"
+    ]
+   ],
+   "roles": [
+    [
+     "timer",
+     "logic_timer",
+     "Timer controlling the cycle"
+    ],
+    [
+     "mover",
+     "mover",
+     "The hazard mover"
+    ]
+   ],
+   "positions": {
+    "timer": [
+     192,
+     0,
+     0
+    ],
+    "mover": [
+     0,
+     0,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000046",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "entrance": {
+    "id": "00000000-0000-4000-8000-000000000047",
+    "name": "door_2",
+    "pos": [
+     0,
+     0,
+     64
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "monster_a": {
+    "type": "monster",
+    "pos": [
+     -128,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000048",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "monster_b": {
+    "type": "monster",
+    "pos": [
+     128,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_2",
+     "id": "00000000-0000-4000-8000-000000000049",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "gate": {
+    "type": "logic_gate",
+    "pos": [
+     256,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "logic_gate",
+     "io_enabled": true,
+     "name": "LogicGate_1",
+     "id": "00000000-0000-4000-8000-000000000050",
+     "logic_type": "AND",
+     "initial_state": "off"
+    }
+   },
+   "exit": {
+    "id": "00000000-0000-4000-8000-000000000051",
+    "name": "door_3",
+    "pos": [
+     0,
+     0,
+     -512
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000046",
+   "entrance": "00000000-0000-4000-8000-000000000047",
+   "monster_a": "00000000-0000-4000-8000-000000000048",
+   "monster_b": "00000000-0000-4000-8000-000000000049",
+   "gate": "00000000-0000-4000-8000-000000000050",
+   "exit": "00000000-0000-4000-8000-000000000051"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "door_2",
+     "input": "Lock",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000047"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000048"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_2",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000049"
+    }
+   ],
+   [
+    "monster_a",
+    {
+     "output": "OnDeath",
+     "target": "LogicGate_1",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000050"
+    }
+   ],
+   [
+    "monster_b",
+    {
+     "output": "OnDeath",
+     "target": "LogicGate_1",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000050"
+    }
+   ],
+   [
+    "gate",
+    {
+     "output": "OnTrigger",
+     "target": "door_3",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000051"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "6 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "arena_battle",
+   "title": "Arena Battle",
+   "icon": "⚔",
+   "short": "Trigger locks doors, wakes monsters; last kill opens exit",
+   "desc": "COMPLEX — 5 connections, 5 roles.\n\nWalking into the arena trigger locks the entrance and wakes two monsters.  Each monster's OnDeath sends Trigger to a logic_gate (set to AND-2).  When both are dead the gate fires and opens the exit door.\n\nSet the logic_gate's 'required_inputs' property to 2.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "entrance",
+     "Lock"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "monster_a",
+     "Wake"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "monster_b",
+     "Wake"
+    ],
+    [
+     "monster_a",
+     "OnDeath",
+     "gate",
+     "Trigger"
+    ],
+    [
+     "monster_b",
+     "OnDeath",
+     "gate",
+     "Trigger"
+    ],
+    [
+     "gate",
+     "OnTrigger",
+     "exit",
+     "Open"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "Floor trigger at the arena entrance"
+    ],
+    [
+     "entrance",
+     "door",
+     "The entrance door (locks behind you)"
+    ],
+    [
+     "monster_a",
+     "monster",
+     "First arena monster"
+    ],
+    [
+     "monster_b",
+     "monster",
+     "Second arena monster"
+    ],
+    [
+     "gate",
+     "logic_gate",
+     "AND gate (set required_inputs=2)"
+    ],
+    [
+     "exit",
+     "door",
+     "The exit door that opens when all are dead"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "entrance": [
+     0,
+     0,
+     64
+    ],
+    "monster_a": [
+     -128,
+     0,
+     -256
+    ],
+    "monster_b": [
+     128,
+     0,
+     -256
+    ],
+    "gate": [
+     256,
+     0,
+     -256
+    ],
+    "exit": [
+     0,
+     0,
+     -512
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot",
+     "type": "bool",
+     "default": true,
+     "help": "Arena encounter fires only once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000052",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "light": {
+    "type": "light",
+    "pos": [
+     0,
+     128,
+     -128
+    ],
+    "properties": {
+     "type": "light",
+     "io_enabled": true,
+     "name": "Light_1",
+     "id": "00000000-0000-4000-8000-000000000053",
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    }
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     64,
+     64,
+     0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000054",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   },
+   "guard": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -256
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000055",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "exit": {
+    "id": "00000000-0000-4000-8000-000000000056",
+    "name": "door_2",
+    "pos": [
+     0,
+     0,
+     -384
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000052",
+   "light": "00000000-0000-4000-8000-000000000053",
+   "speaker": "00000000-0000-4000-8000-000000000054",
+   "guard": "00000000-0000-4000-8000-000000000055",
+   "exit": "00000000-0000-4000-8000-000000000056"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Light_1",
+     "input": "TurnOff",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000053"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000054"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000055"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "door_2",
+     "input": "Lock",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000056"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "4 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "security_system",
+   "title": "Security System",
+   "icon": "🚨",
+   "short": "Trigger kills lights, wakes guard, sounds alarm, locks exit",
+   "desc": "COMPLEX — 4 connections, 5 roles.\n\nA security trigger (laser tripwire, pressure plate) sets off a full lockdown: lights go out, an alarm speaker starts, a guard monster wakes, and the exit door locks.  Great for stealth-failure punishment.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "light",
+     "TurnOff"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "speaker",
+     "PlaySound"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "guard",
+     "Wake"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "exit",
+     "Lock"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The security tripwire / trigger"
+    ],
+    [
+     "light",
+     "light",
+     "Room light to kill"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Alarm speaker"
+    ],
+    [
+     "guard",
+     "monster",
+     "Guard monster to wake"
+    ],
+    [
+     "exit",
+     "door",
+     "Exit door to lock"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "light": [
+     0,
+     128,
+     -128
+    ],
+    "speaker": [
+     64,
+     64,
+     0
+    ],
+    "guard": [
+     0,
+     0,
+     -256
+    ],
+    "exit": [
+     0,
+     0,
+     -384
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot alarm",
+     "type": "bool",
+     "default": true,
+     "help": "Security system fires only once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger_a": {
+    "id": "00000000-0000-4000-8000-000000000057",
+    "name": "trigger_1",
+    "pos": [
+     -128,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "trigger_b": {
+    "id": "00000000-0000-4000-8000-000000000058",
+    "name": "trigger_2",
+    "pos": [
+     128,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "gate": {
+    "type": "logic_gate",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "properties": {
+     "type": "logic_gate",
+     "io_enabled": true,
+     "name": "LogicGate_1",
+     "id": "00000000-0000-4000-8000-000000000059",
+     "logic_type": "AND",
+     "initial_state": "off"
+    }
+   },
+   "door": {
+    "id": "00000000-0000-4000-8000-000000000060",
+    "name": "door_3",
+    "pos": [
+     0,
+     0,
+     -256
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "trigger_a": "00000000-0000-4000-8000-000000000057",
+   "trigger_b": "00000000-0000-4000-8000-000000000058",
+   "gate": "00000000-0000-4000-8000-000000000059",
+   "door": "00000000-0000-4000-8000-000000000060"
+  },
+  "wires": [
+   [
+    "trigger_a",
+    {
+     "output": "OnTrigger",
+     "target": "LogicGate_1",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000059"
+    }
+   ],
+   [
+    "trigger_b",
+    {
+     "output": "OnTrigger",
+     "target": "LogicGate_1",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000059"
+    }
+   ],
+   [
+    "gate",
+    {
+     "output": "OnTrigger",
+     "target": "door_3",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000060"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "3 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "puzzle_door_multi_switch",
+   "title": "Puzzle Door (Multi-Switch)",
+   "icon": "🧩",
+   "short": "Two triggers must both be activated to open a door",
+   "desc": "COMPLEX — 3 connections, 4 roles.\n\nTwo separate triggers each send Trigger to a logic_gate configured as AND-2.  The door only opens when both triggers have been activated.\n\nSet the logic_gate's 'required_inputs' property to 2.  To make it a 3-switch puzzle, run the wizard again adding a third trigger to the same gate and set required_inputs=3.",
+   "wiring": [
+    [
+     "trigger_a",
+     "OnTrigger",
+     "gate",
+     "Trigger"
+    ],
+    [
+     "trigger_b",
+     "OnTrigger",
+     "gate",
+     "Trigger"
+    ],
+    [
+     "gate",
+     "OnTrigger",
+     "door",
+     "Open"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger_a",
+     "trigger",
+     "First switch / trigger"
+    ],
+    [
+     "trigger_b",
+     "trigger",
+     "Second switch / trigger"
+    ],
+    [
+     "gate",
+     "logic_gate",
+     "AND gate (set required_inputs=2)"
+    ],
+    [
+     "door",
+     "door",
+     "The door that opens"
+    ]
+   ],
+   "positions": {
+    "trigger_a": [
+     -128,
+     0,
+     0
+    ],
+    "trigger_b": [
+     128,
+     0,
+     0
+    ],
+    "gate": [
+     0,
+     0,
+     -128
+    ],
+    "door": [
+     0,
+     0,
+     -256
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "relay": {
+    "type": "logic_relay",
+    "pos": [
+     192,
+     0,
+     128
+    ],
+    "properties": {
+     "type": "logic_relay",
+     "io_enabled": true,
+     "name": "LogicRelay_1",
+     "id": "00000000-0000-4000-8000-000000000061",
+     "disabled": false,
+     "fire_once": false
+    }
+   },
+   "door_a": {
+    "id": "00000000-0000-4000-8000-000000000062",
+    "name": "door_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   },
+   "monster": {
+    "type": "monster",
+    "pos": [
+     0,
+     0,
+     -192
+    ],
+    "properties": {
+     "type": "monster",
+     "io_enabled": true,
+     "name": "Monster_1",
+     "id": "00000000-0000-4000-8000-000000000063",
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    }
+   },
+   "door_b": {
+    "id": "00000000-0000-4000-8000-000000000064",
+    "name": "door_2",
+    "pos": [
+     0,
+     0,
+     -384
+    ],
+    "size": [
+     96.0,
+     192.0,
+     16.0
+    ],
+    "is_door": true,
+    "door_direction": "up",
+    "door_distance": 128.0,
+    "door_speed": 64.0,
+    "door_lip": 0.0
+   }
+  },
+  "ids": {
+   "relay": "00000000-0000-4000-8000-000000000061",
+   "door_a": "00000000-0000-4000-8000-000000000062",
+   "monster": "00000000-0000-4000-8000-000000000063",
+   "door_b": "00000000-0000-4000-8000-000000000064"
+  },
+  "wires": [
+   [
+    "relay",
+    {
+     "output": "OnTrigger",
+     "target": "door_1",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000062"
+    }
+   ],
+   [
+    "relay",
+    {
+     "output": "OnTrigger",
+     "target": "Monster_1",
+     "input": "Wake",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000063"
+    }
+   ],
+   [
+    "monster",
+    {
+     "output": "OnDeath",
+     "target": "door_2",
+     "input": "Open",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000064"
+    }
+   ],
+   [
+    "monster",
+    {
+     "output": "OnDeath",
+     "target": "door_1",
+     "input": "Close",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": true,
+     "target_id": "00000000-0000-4000-8000-000000000062"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "4 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "gauntlet_sequence",
+   "title": "Gauntlet Sequence",
+   "icon": "🏃",
+   "short": "Sequential rooms: open door → wake monster → kill → next door",
+   "desc": "COMPLEX — 4 connections, 4 roles.\n\nA relay starts the sequence by opening door A and waking a monster.  When the monster dies, door B opens.  Chain this wizard multiple times to build a full gauntlet of sequential encounters.\n\nTo start the sequence from a trigger, wire the trigger's OnTrigger → relay's Trigger input manually or with the Button Door scenario first.",
+   "wiring": [
+    [
+     "relay",
+     "OnTrigger",
+     "door_a",
+     "Open"
+    ],
+    [
+     "relay",
+     "OnTrigger",
+     "monster",
+     "Wake"
+    ],
+    [
+     "monster",
+     "OnDeath",
+     "door_b",
+     "Open"
+    ],
+    [
+     "monster",
+     "OnDeath",
+     "door_a",
+     "Close"
+    ]
+   ],
+   "roles": [
+    [
+     "relay",
+     "logic_relay",
+     "Relay that kicks off this room"
+    ],
+    [
+     "door_a",
+     "door",
+     "Entrance door (opens then closes)"
+    ],
+    [
+     "monster",
+     "monster",
+     "The monster guarding this room"
+    ],
+    [
+     "door_b",
+     "door",
+     "Exit door (opens on kill)"
+    ]
+   ],
+   "positions": {
+    "relay": [
+     192,
+     0,
+     128
+    ],
+    "door_a": [
+     0,
+     0,
+     0
+    ],
+    "monster": [
+     0,
+     0,
+     -192
+    ],
+    "door_b": [
+     0,
+     0,
+     -384
+    ]
+   },
+   "params": [
+    {
+     "key": "fire_once",
+     "label": "One-shot",
+     "type": "bool",
+     "default": true,
+     "help": "Each room in the gauntlet fires only once."
+    }
+   ]
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000065",
+    "name": "trigger_1",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   },
+   "speaker": {
+    "type": "speaker",
+    "pos": [
+     64,
+     64,
+     0
+    ],
+    "properties": {
+     "type": "speaker",
+     "io_enabled": true,
+     "name": "Speaker_1",
+     "id": "00000000-0000-4000-8000-000000000066",
+     "sound_file": "",
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    }
+   },
+   "levelchanger": {
+    "type": "levelchanger",
+    "pos": [
+     0,
+     0,
+     -128
+    ],
+    "properties": {
+     "type": "levelchanger",
+     "io_enabled": true,
+     "name": "LevelChanger_1",
+     "id": "00000000-0000-4000-8000-000000000067",
+     "target_map": "maps/Simple_Map_Test.json",
+     "delay": 0.0,
+     "fade_time": 0.5,
+     "show_radius": false,
+     "radius": 128.0,
+     "usable": false,
+     "destination_spawn": "",
+     "generate_level": false
+    }
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000065",
+   "speaker": "00000000-0000-4000-8000-000000000066",
+   "levelchanger": "00000000-0000-4000-8000-000000000067"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "Speaker_1",
+     "input": "PlaySound",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000066"
+    }
+   ],
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "LevelChanger_1",
+     "input": "ChangeLevel",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000067"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "level_exit_sequence",
+   "title": "Level Exit Sequence",
+   "icon": "🏁",
+   "short": "Trigger plays a sound then changes level after a delay",
+   "desc": "COMPLEX — 2 connections, 3 roles.\n\nWhen the player hits an exit trigger, a speaker plays a transition sound (fanfare, door slam) and after a short delay the level changer fires.  Set the delay on the Options page to control the pause between sound and load (e.g. 1.5 seconds for a fanfare to play out).",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "speaker",
+     "PlaySound"
+    ],
+    [
+     "trigger",
+     "OnTrigger",
+     "levelchanger",
+     "ChangeLevel"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The exit trigger"
+    ],
+    [
+     "speaker",
+     "speaker",
+     "Transition sound effect"
+    ],
+    [
+     "levelchanger",
+     "levelchanger",
+     "The level changer entity"
+    ]
+   ],
+   "positions": {
+    "trigger": [
+     0,
+     0,
+     0
+    ],
+    "speaker": [
+     64,
+     64,
+     0
+    ],
+    "levelchanger": [
+     0,
+     0,
+     -128
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "relay_a": {
+    "type": "logic_relay",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_relay",
+     "io_enabled": true,
+     "name": "LogicRelay_1",
+     "id": "00000000-0000-4000-8000-000000000068",
+     "disabled": false,
+     "fire_once": false
+    }
+   },
+   "relay_b": {
+    "type": "logic_relay",
+    "pos": [
+     192,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_relay",
+     "io_enabled": true,
+     "name": "LogicRelay_2",
+     "id": "00000000-0000-4000-8000-000000000069",
+     "disabled": false,
+     "fire_once": false
+    }
+   },
+   "relay_c": {
+    "type": "logic_relay",
+    "pos": [
+     384,
+     0,
+     0
+    ],
+    "properties": {
+     "type": "logic_relay",
+     "io_enabled": true,
+     "name": "LogicRelay_3",
+     "id": "00000000-0000-4000-8000-000000000070",
+     "disabled": false,
+     "fire_once": false
+    }
+   }
+  },
+  "ids": {
+   "relay_a": "00000000-0000-4000-8000-000000000068",
+   "relay_b": "00000000-0000-4000-8000-000000000069",
+   "relay_c": "00000000-0000-4000-8000-000000000070"
+  },
+  "wires": [
+   [
+    "relay_a",
+    {
+     "output": "OnTrigger",
+     "target": "LogicRelay_2",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000069"
+    }
+   ],
+   [
+    "relay_b",
+    {
+     "output": "OnTrigger",
+     "target": "LogicRelay_3",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000070"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "2 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "relay_chain",
+   "title": "Relay Chain",
+   "icon": "🔗",
+   "short": "Relays fire in sequence with delays for scripted events",
+   "desc": "COMPLEX — 2 connections, 3 roles.\n\nRelay A fires and triggers Relay B, which fires and triggers Relay C.  Set delays on each connection to create timed sequences (e.g. lights turning on one by one, doors opening in order, sounds playing in sequence).\n\nWire each relay's OnTrigger to whatever effect you want at that step — this wizard just builds the chain itself.",
+   "wiring": [
+    [
+     "relay_a",
+     "OnTrigger",
+     "relay_b",
+     "Trigger"
+    ],
+    [
+     "relay_b",
+     "OnTrigger",
+     "relay_c",
+     "Trigger"
+    ]
+   ],
+   "roles": [
+    [
+     "relay_a",
+     "logic_relay",
+     "First relay (start of chain)"
+    ],
+    [
+     "relay_b",
+     "logic_relay",
+     "Second relay"
+    ],
+    [
+     "relay_c",
+     "logic_relay",
+     "Third relay (end of chain)"
+    ]
+   ],
+   "positions": {
+    "relay_a": [
+     0,
+     0,
+     0
+    ],
+    "relay_b": [
+     192,
+     0,
+     0
+    ],
+    "relay_c": [
+     384,
+     0,
+     0
+    ]
+   },
+   "params": []
+  }
+ },
+ {
+  "made": {
+   "trigger": {
+    "id": "00000000-0000-4000-8000-000000000071",
+    "name": "trigger_1",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     128.0,
+     16.0,
+     128.0
+    ],
+    "is_trigger": true
+   }
+  },
+  "ids": {
+   "trigger": "00000000-0000-4000-8000-000000000071"
+  },
+  "wires": [
+   [
+    "trigger",
+    {
+     "output": "OnTrigger",
+     "target": "trigger_1",
+     "input": "Disable",
+     "parameter": "",
+     "delay": 1.5,
+     "fire_once": false,
+     "target_id": "00000000-0000-4000-8000-000000000071"
+    }
+   ]
+  ],
+  "said": [
+   [
+    "Wizard complete",
+    "1 connection(s) saved directly to entities.\n\nOpen the Logic Graph to review them visually."
+   ]
+  ],
+  "scenario": {
+   "id": "disable_on_trigger",
+   "title": "Disable on Trigger",
+   "icon": "🚫",
+   "short": "Trigger fires once then disables its own collision",
+   "desc": "A trigger fires its OnTrigger output and simultaneously sends Disable to itself, making it non-solid so the player can never re-trigger it.  Stronger than fire_once because the trigger volume itself disappears.\n\nWire the OnTrigger to whatever you want to happen — this wizard just adds the self-disable.",
+   "wiring": [
+    [
+     "trigger",
+     "OnTrigger",
+     "trigger",
+     "Disable"
+    ]
+   ],
+   "roles": [
+    [
+     "trigger",
+     "trigger",
+     "The self-disabling trigger"
+    ]
+   ],
+   "positions": {},
+   "params": []
+  }
+ }
+]

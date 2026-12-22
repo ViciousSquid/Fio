@@ -1522,8 +1522,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
         let gap = blood_gap(world + reflected * travel);
         if (gap.x < 0.0) { break; }
         if (gap.y <= 0.0) { before = travel; continue; }
-        // Behind something nearer than the ray came from: not a hit.
-        if (gap.y > (travel - before) * 1.5 + 2.0) { before = travel; continue; }
+        let far = travel;
         for (var k = 0; k < 6; k++) {
             let mid = (before + travel) * 0.5;
             if (blood_gap(world + reflected * mid).y > 0.0) { travel = mid; } else { before = mid; }
@@ -1532,7 +1531,8 @@ fn blood_specular(i: DecO) -> vec3<f32> {
         let clip = u.vp * vec4<f32>(hit, 1.0);
         let sample_uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
         let end = blood_gap(hit);
-        if (end.x < 0.0 || abs(end.y) > max(2.0, travel * 0.05)) { break; }
+        // Gone behind something nearer, not into it.
+        if (end.x < 0.0 || abs(end.y) > max(2.0, travel * 0.05)) { before = far; continue; }
         let blur = roughness * 0.010;
         reflected_colour = (
             textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(blur, 0.0), 0.0).rgb +
@@ -1549,6 +1549,11 @@ fn blood_specular(i: DecO) -> vec3<f32> {
             let there = mark.a * i.params.y;
             reflected_colour *= mark.rgb * (there * 0.95) + vec3<f32>(1.0 - there);
         }
+        // Fading toward the view's edges, past which there is nothing to
+        // mirror, and with the way there.
+        let rim = smoothstep(vec2<f32>(0.0), vec2<f32>(0.25), sample_uv)
+                * smoothstep(vec2<f32>(0.0), vec2<f32>(0.25), vec2<f32>(1.0) - sample_uv);
+        reflected_colour *= rim.x * rim.y * (1.0 - smoothstep(40.0, 200.0, travel));
         found = true;
         break;
     }
