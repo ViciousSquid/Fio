@@ -15,19 +15,10 @@
 //! struct, so placement allocates nothing after the first call, and a
 //! sleeping body costs nothing.
 //!
-//! # Not ported yet
-//!
-//! * `step` / `_fixed_step`: the simulation itself (`rigid.step`), the
-//!   player's push and clearance, holding, events. [`Soma::step`] keeps the
-//!   fixed-step clock (accumulator, catch-up bound, `physics_steps`) but
-//!   moves nothing; a session whose bodies are awake diverges from Python
-//!   from its first fixed step.
-//! * `_recover` (parting bodies placed inside each other), gravity
-//!   volumes, simulation tiers' stowing, brushes made `prop_physics`.
-//!
-//! (The list above predates `soma::{fixed, after, gravity, stow}`; Mesh
+//! The step itself is `soma::fixed` and `soma::after`; gravity volumes
+//! are `soma::gravity`, the simulation tiers' stowing `soma::stow`. Mesh
 //! bodies are [`Soma::meshed`], met as their models through
-//! [`Soma::stand_meshes`].)
+//! [`Soma::stand_meshes`].
 
 use crate::grid::SpatialGrid;
 use crate::rigid::{self, Quat, BOX, CYLINDER, SPHERE};

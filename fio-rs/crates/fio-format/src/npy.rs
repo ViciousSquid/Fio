@@ -6,8 +6,9 @@
 //! of its elements: exactly `ndarray.tobytes()`. Writing reproduces
 //! `np.save`'s bytes (the header dict, padded with spaces to a multiple of
 //! 64 bytes and ended by a newline). Reading accepts what `np.save` writes
-//! for the plain numeric dtypes; object, string, structured and
-//! Fortran-ordered arrays are refused.
+//! for the plain numeric dtypes, turning big-endian and Fortran-ordered
+//! arrays into this form and `float16` into `float32`; object, string,
+//! structured, complex and `long double` arrays are refused.
 
 use std::fmt;
 
@@ -323,10 +324,15 @@ impl Array {
             .strip_prefix('\'')
             .and_then(|d| d.split('\'').next())
             .ok_or("npy: bad descr")?;
-        let dtype = Dtype::parse(descr).ok_or_else(|| format!("npy: dtype {descr} not supported"))?;
-        if field("fortran_order")?.starts_with("True") {
-            return Err("npy: Fortran order not supported".into());
-        }
+        let (big, native) = match descr.strip_prefix('>') {
+            Some(code) => (true, format!("<{code}")),
+            None => (false, descr.to_string()),
+        };
+        let half = matches!(native.as_str(), "<f2" | "=f2");
+        let dtype = if half { Some(Dtype::F32) } else { Dtype::parse(&native) };
+        let dtype = dtype.ok_or_else(|| format!("npy: dtype {descr} not supported"))?;
+        let size = if half { 2 } else { dtype.size() };
+        let fortran = field("fortran_order")?.starts_with("True");
         let shape = field("shape")?;
         let shape = shape
             .strip_prefix('(')
@@ -338,18 +344,87 @@ impl Array {
             .filter(|s| !s.is_empty())
             .map(|s| s.trim_end_matches('L').parse().map_err(|_| format!("npy: bad dimension {s}")))
             .collect::<Result<_, _>>()?;
-        let n: usize = shape.iter().product();
-        let data = bytes
-            .get(start + len..start + len + n * dtype.size())
+        let end = (shape.iter().try_fold(size, |n, d| n.checked_mul(*d)))
+            .and_then(|n| n.checked_add(start + len));
+        let mut data = end
+            .and_then(|end| bytes.get(start + len..end))
             .ok_or("npy: truncated data")?
             .to_vec();
+        if big {
+            data.chunks_exact_mut(size).for_each(<[u8]>::reverse);
+        }
+        if fortran && shape.len() > 1 {
+            data = from_fortran(&data, &shape, size);
+        }
+        if half {
+            let wide = |b: &[u8]| f16_to_f32(u16::from_le_bytes([b[0], b[1]])).to_le_bytes();
+            data = data.chunks_exact(2).flat_map(wide).collect();
+        }
         Ok(Array { dtype, shape, data })
+    }
+}
+
+/// Elements of `size` bytes whose first index runs fastest, in C order.
+fn from_fortran(data: &[u8], shape: &[usize], size: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut at = vec![0; shape.len()];
+    for _ in 0..data.len() / size {
+        let i = (at.iter().zip(shape).rev()).fold(0, |i, (a, d)| i * d + a);
+        out.extend_from_slice(&data[i * size..(i + 1) * size]);
+        for (a, d) in at.iter_mut().zip(shape).rev() {
+            *a += 1;
+            if *a < *d {
+                break;
+            }
+            *a = 0;
+        }
+    }
+    out
+}
+
+/// A `float16`'s value (every one is a `float32`).
+fn f16_to_f32(v: u16) -> f32 {
+    let sign = if v & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let (exp, frac) = ((v >> 10 & 31) as i32, (v & 0x3ff) as f32);
+    match exp {
+        0 => sign * frac / 16_777_216.0,
+        31 if frac == 0.0 => sign * f32::INFINITY,
+        31 => f32::NAN,
+        _ => sign * (1.0 + frac / 1024.0) * f32::from_bits(((exp - 15 + 127) as u32) << 23),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `np.save` of `np.array([[1, 2, 3], [4, 5, -0.5]])` as `descr`.
+    fn saved(descr: &str, fortran: bool, data: &[u8]) -> Array {
+        let order = if fortran { "True" } else { "False" };
+        let head = format!("{{'descr': '{descr}', 'fortran_order': {order}, 'shape': (2, 3), }}\n");
+        let mut out = b"\x93NUMPY\x01\x00".to_vec();
+        out.extend((head.len() as u16).to_le_bytes());
+        out.extend(head.as_bytes());
+        out.extend(data);
+        Array::from_npy(&out).unwrap()
+    }
+
+    #[test]
+    fn other_byte_orders_and_layouts_are_turned_to_ours() {
+        let want = [1.0f32, 2.0, 3.0, 4.0, 5.0, -0.5];
+        let turned = [1.0f32, 4.0, 2.0, 5.0, 3.0, -0.5];
+        let mut ours = Array::from_slice(&want);
+        ours.shape = vec![2, 3];
+        let be: Vec<u8> = want.iter().flat_map(|v| v.to_be_bytes()).collect();
+        assert_eq!(saved(">f4", false, &be), ours);
+        let le: Vec<u8> = turned.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(saved("<f4", true, &le), ours);
+        let half = [0x3c00u16, 0x4000, 0x4200, 0x4400, 0x4500, 0xb800];
+        let half: Vec<u8> = half.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(saved("<f2", false, &half), ours);
+        assert_eq!(f16_to_f32(1), 5.960_464_5e-8);
+        assert_eq!(f16_to_f32(0x7bff), 65504.0);
+    }
 
     #[test]
     fn header_is_numpy_s() {

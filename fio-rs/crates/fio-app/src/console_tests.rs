@@ -404,9 +404,13 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     assert!(!a.session.as_ref().unwrap().player.physics_enabled);
     // Map-changing commands wait for the editor.
     assert_eq!(
-        run(&mut a, "spawn light"),
-        ["[Warning] 'spawn' changes the map: stop Play first (in Play it is not in this version of Fio yet)"]
+        run(&mut a, "delete lamp"),
+        ["[Warning] 'delete' changes the map: stop Play first"]
     );
+    // What is spawned in Play is the session's.
+    let things = a.ed.world.things.len();
+    assert_eq!(run(&mut a, "spawn light")[0], "[Info] Spawned light at [0, 100, 0] named 'Light_1'");
+    assert_eq!(a.ed.world.things.len(), things + 1);
     assert_eq!(run(&mut a, "spawn playerstart"), ["[Error] A PlayerStart is placed in the editor: stop Play first"]);
     // Property writes in Play go to the running World and come back at Stop.
     assert_eq!(run(&mut a, "tint lamp 1 2 3"), ["[Info] Set tint on 'lamp' to (1, 2, 3)"]);
@@ -648,7 +652,7 @@ fn a_picked_objects_words_happen_when_the_console_closes() {
     a.console_pick.as_mut().unwrap().selected = Some(door);
     assert_eq!(a.pick_kind(door), "door");
     assert_eq!(run(&mut a, "freeze"), ["[Error] pick: a door takes open, close, not 'freeze'"]);
-    assert_eq!(run(&mut a, "clone"), ["[Warning] pick: 'clone' is not in this version of Fio: Play cannot copy an object while it runs."]);
+    assert_eq!(run(&mut a, "clone"), ["[Error] pick: a door takes open, close, not 'clone'"]);
     assert_eq!(run(&mut a, "open"), ["[Info] pick: 'open' door1 when the console closes"]);
     a.close_console_overlay();
     assert_eq!(a.ui.console.entries().back().unwrap().plain(), "[Info] pick: open 'door1'");
@@ -670,6 +674,18 @@ fn a_picked_objects_words_happen_when_the_console_closes() {
     run(&mut a, "unkill");
     a.close_console_overlay();
     assert!(!dead(&a));
+    // A copy beside it, for this Play; and where it stands kept in the map.
+    run(&mut a, "pick");
+    a.ui.console_overlay = true;
+    a.console_pick.as_mut().unwrap().selected = Some(monster);
+    run(&mut a, "clone");
+    a.close_console_overlay();
+    let said = a.ui.console.entries().back().unwrap().plain();
+    assert!(said.starts_with("[Info] pick: cloned 'imp' as 'imp (copy)' (UUID "), "{said}");
+    let ObjectRef::Thing(copy) = thing(&a, "imp (copy)") else { panic!() };
+    let at = |a: &App, h| a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()];
+    assert_eq!(at(&a, copy).x, at(&a, imp).x + 32.0);
+    assert_eq!(a.ed.world.things.len(), things + 1);
     // Stop drops a pick and what it holds.
     run(&mut a, "pick");
     a.console_pick.as_mut().unwrap().selected = Some(monster);

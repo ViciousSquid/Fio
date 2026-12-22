@@ -1307,3 +1307,32 @@ fn how_long_a_save_holds_the_world() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Lights on paths, lights and decals on movers and turning models
+/// (`diff/fixtures/play_inputs`) carry on from a save as if never
+/// interrupted.
+#[test]
+fn journeys_and_what_movers_carry_go_on_after_a_load() {
+    for name in ["light_paths", "parented", "rotates"] {
+        let path = format!("../fio-rs/diff/fixtures/play_inputs/maps/{name}");
+        for save_at in [40, 150] {
+            let mut a = Play::start(&path);
+            a.play(1, save_at);
+            let save = through_text(&a.full());
+            if name == "light_paths" {
+                assert!(runtime(&save, "light_paths").truthy(), "nothing saved");
+            }
+            let mut b = Play::start(&path);
+            assert_eq!(b.load(save), (doc::SAVE_MODE_FULL, ""));
+            for t in save_at..=save_at + 60 {
+                if t > save_at {
+                    a.play(t, t);
+                    b.play(t, t);
+                }
+                assert_same(&format!("{name}@{save_at} tick {t}"), &a.full(), &b.full());
+                let at = |p: &Play| p.world.things.pos.to_vec();
+                assert_eq!(at(&a), at(&b), "{name}@{save_at} tick {t}");
+            }
+        }
+    }
+}

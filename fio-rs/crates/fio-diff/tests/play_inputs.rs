@@ -301,3 +301,85 @@ fn play_input_fixtures_replay() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Every input a class registers is run by something: none ends in the
+/// host's `unported_inputs`, none finds no handler.
+#[test]
+fn every_registered_input_is_ported() {
+    let object = |kind: &str| -> (&'static str, String) {
+        let brush = |flags: &str| {
+            (
+                "brushes",
+                format!(
+                    r#"{{"name":"it","pos":[300,64,0],"size":[64,64,64],"io_enabled":true{flags}}}"#
+                ),
+            )
+        };
+        match kind {
+            "brush" => brush(""),
+            "door" => brush(r#","is_door":true"#),
+            "mover" => brush(r#","is_mover":true"#),
+            "trigger" => brush(r#","is_trigger":true"#),
+            "gravity" => brush(r#","is_gravity_volume":true,"gravity_direction":"up""#),
+            kind => {
+                let more = match kind {
+                    "monster" => r#","health":50"#,
+                    "portal" => r#","width":64,"height":96"#,
+                    _ => "",
+                };
+                let text = format!(
+                    r#"{{"type":"{kind}","pos":[300,40,0],"properties":{{"name":"it","io_enabled":true,"model_path":"Oil_Drum.obj"{more}}}}}"#
+                );
+                ("things", text)
+            }
+        }
+    };
+    let mut keys: Vec<(String, String)> = {
+        let mut world = level(&object("brush"));
+        let s = PlaySession::start(&mut world).expect("play");
+        let audit = s.gameplay.io.audit_io_coverage();
+        assert!(
+            audit.unimplemented_inputs.is_empty(),
+            "{:?}",
+            audit.unimplemented_inputs
+        );
+        let keys = s.gameplay.io.handler_keys();
+        keys.map(|(t, i)| (t.to_string(), i.to_string())).collect()
+    };
+    keys.sort();
+    assert!(keys.len() > 150, "{}", keys.len());
+    for (kind, input) in &keys {
+        for parameter in ["", "1", "smoke"] {
+            let mut world = level(&object(kind));
+            let mut s = PlaySession::start(&mut world).expect("play");
+            s.gameplay.state.log = Some(Vec::new());
+            s.fire_input(&mut world, "it", input, parameter);
+            let said = s.gameplay.state.log.clone().unwrap_or_default();
+            let lost =
+                |m: &&(String, String)| m.1.contains("not found!") || m.1.contains("No handler");
+            assert_eq!(said.iter().find(lost), None, "{kind}.{input}");
+            s.step(&mut world, &Default::default());
+            assert_eq!(
+                s.gameplay.state.unported_inputs, 0,
+                "{kind}.{input}({parameter:?})"
+            );
+        }
+    }
+}
+
+fn level(object: &(&str, String)) -> World {
+    let of = |list: &str| {
+        if object.0 == list {
+            format!(",{}", object.1)
+        } else {
+            String::new()
+        }
+    };
+    let text = format!(
+        r#"{{"version":5,"brushes":[{{"name":"floor","pos":[0,-8,0],"size":[2048,16,2048]}}{}],
+            "things":[{{"type":"playerstart","pos":[0,40,0],"properties":{{"name":"spawn","primary":true}}}}{}]}}"#,
+        of("brushes"),
+        of("things")
+    );
+    World::from_level(&fio_json::parse(&text).unwrap()).unwrap()
+}

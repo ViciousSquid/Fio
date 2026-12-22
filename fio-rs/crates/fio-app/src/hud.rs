@@ -747,6 +747,7 @@ pub(crate) struct PlayHud {
     timer: TimerFade,
     pictures: Pictures,
     pub(crate) messages: Messages,
+    pub(crate) images: crate::cutscene_images_ui::CutsceneImages,
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
     /// Frame intervals (ms) and when the last frame was drawn.
@@ -776,6 +777,7 @@ impl Default for PlayHud {
             timer: TimerFade::default(),
             pictures: Pictures::default(),
             messages: Messages::default(),
+            images: Default::default(),
             pick_label: None,
             fps_ms: Default::default(),
             fps_at: None,
@@ -902,7 +904,8 @@ impl PlayHud {
 
     /// The overlays over the Play view `rect`, in `qt_game_view`'s order:
     /// FPS, the HUD (with the key prompts of `key_hud`), damage
-    /// indicators, the death screen, the level-complete screen, messages.
+    /// indicators, the death screen, the level-complete screen, a cutscene's
+    /// images, messages.
     pub(crate) fn draw(
         &mut self,
         painter: &Painter,
@@ -951,6 +954,7 @@ impl PlayHud {
         if let Some(ui) = self.state.level_complete.clone() {
             self.level_button = Some(draw_level_complete(painter, rect, ui.title, ui.button_text));
         }
+        self.images.draw(painter, rect);
         self.messages.draw(painter, rect, now);
         if self.flash_frames > 0 {
             self.flash_frames -= 1;

@@ -725,12 +725,9 @@ impl App {
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
     }
 
-    /// `cmd_sky_cycle`: `skycycle [speed <x> | stage <n> | seek <seconds> |
-    /// hold | go | restart]`, the map's sky cycle for previewing it; with no
-    /// argument, where it is. Play only.
     /// `cmd_render_wireframe`: the Display box to Wireframe, and back to
     /// what it showed before; no argument turns it over.
-    fn cmd_wireframe(&mut self, a: &str) {
+    pub(crate) fn cmd_wireframe(&mut self, a: &str) {
         use fio_app::brush_shapes::Display::Wireframe;
         let on = self.ui.display == Wireframe;
         let wanted = match a.split_whitespace().next().map(str::to_lowercase).as_deref() {
@@ -749,6 +746,9 @@ impl App {
         self.log("Info", format!("Display: {shown}"));
     }
 
+    /// `cmd_sky_cycle`: `skycycle [speed <x> | stage <n> | seek <seconds> |
+    /// hold | go | restart]`, the map's sky cycle for previewing it; with no
+    /// argument, where it is. Play only.
     fn cmd_sky_cycle(&mut self, a: &str) {
         if !self.require_play("skycycle") {
             return;

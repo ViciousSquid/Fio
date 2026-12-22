@@ -81,7 +81,7 @@ pub fn is_tool_texture(rel: &str) -> bool {
 
 /// `material_maps.is_companion`: a normal, material, height or emission
 /// map, or a sidecar.
-fn is_companion(rel: &str) -> bool {
+pub fn is_companion(rel: &str) -> bool {
     let rel = norm_rel(rel);
     let name = rel.rsplit('/').next().unwrap_or("");
     if name.to_lowercase().ends_with(SIDECAR_SUFFIX) {
