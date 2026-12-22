@@ -67,6 +67,7 @@ mod hud;
 mod hud_text;
 mod io_ui;
 mod key_hud;
+mod lens_gfx;
 mod mirror_gfx;
 mod mirror_ui;
 mod cutscene_wizard_ui;
@@ -203,6 +204,8 @@ pub(crate) struct App {
     /// breathes by (`ViewHud._fill_underwater_rect`).
     pub(crate) underwater: Option<[f64; 3]>,
     pub(crate) underwater_clock: Instant,
+    /// The water on Play's lens.
+    lens: fio_app::lens_water::LensWater,
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
     play_view: hud::View,
@@ -594,6 +597,7 @@ impl App {
             self.play_cam = None;
             self.hud = None;
             self.underwater = None;
+            self.lens.clear();
             return;
         };
         let held = self.held();
@@ -673,7 +677,9 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
-        self.underwater = s.player.eye_underwater.then(|| {
+        let player = !s.cutscene.active();
+        let under = player && s.player.eye_underwater;
+        self.underwater = under.then(|| {
             let t = &s.player.water_tint;
             if t.len() >= 3 {
                 [t[0], t[1], t[2]]
@@ -681,6 +687,10 @@ impl App {
                 [0.0, 0.4, 0.6]
             }
         });
+        // The lens it leaves wet; it stands still while the game does.
+        let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
+        let look = s.render_eye();
+        self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
@@ -1105,6 +1115,8 @@ impl App {
         // Advanced's material maps still arriving: keep drawing.
         let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
+            g.lens_drops.clear();
+            g.lens_drops.extend(self.lens.rows());
             // ... or its exposure easing toward the view's openness.
             materials_loading = g.materials_loading() || g.animating();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
@@ -1608,6 +1620,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),
@@ -2010,6 +2023,7 @@ fn main() {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),

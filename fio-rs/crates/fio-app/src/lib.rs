@@ -33,6 +33,7 @@ pub mod material_gen;
 pub mod hd_noise;
 pub mod hierarchy_menu;
 pub mod key_bindings;
+pub mod lens_water;
 pub mod lightgrid;
 pub mod local_time;
 pub mod cutscene_wizard;

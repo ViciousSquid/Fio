@@ -1333,6 +1333,9 @@ pub struct Gfx {
     /// picture, what shows; `None`: all.
     view_part: Option<[u32; 4]>,
     mirrors_seen: Option<u64>,
+    /// Play's drops on the lens (`fio_app::lens_water`), and their pass.
+    pub lens_drops: Vec<[f32; 8]>,
+    lens: Option<crate::lens_gfx::Lens>,
     mirror_slots: [usize; MAX_MIRRORS],
     depth_clamp: bool,
     /// egui texture updates not yet applied (kept across a lost frame).
@@ -2370,6 +2373,8 @@ impl Gfx {
             mirror_nodes: Vec::new(),
             view_part: None,
             mirrors_seen: None,
+            lens_drops: Vec::new(),
+            lens: None,
             mirror_slots: [0; MAX_MIRRORS],
             depth_clamp,
             pending: Default::default(),
@@ -2911,6 +2916,7 @@ impl Gfx {
                         }
                     }
                     self.mirrors_seen.hash(&mut h);
+                    hash_f32(&mut h, self.lens_drops.as_flattened());
                     let (u, clear) = self.view_uniform(cam, size);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
                     (u, clear)
@@ -2969,6 +2975,11 @@ impl Gfx {
             let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
             if let ViewJob::D3(cam) = job {
                 self.draw_3d(enc, slot, cam, clear, hd);
+                if !self.lens_drops.is_empty() {
+                    let t = self.targets[slot].as_ref().expect("target");
+                    let lens = self.lens.get_or_insert_with(|| crate::lens_gfx::Lens::new(&self.device, t.view.texture().format()));
+                    lens.draw(&self.device, &self.queue, enc, &t.view, &self.lens_drops);
+                }
                 continue;
             }
             let ViewJob::D2 { pool, u, .. } = job else { continue };
