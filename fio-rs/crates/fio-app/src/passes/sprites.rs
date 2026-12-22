@@ -278,7 +278,7 @@ const SHADER: &str = r#"
 // The sprite pass (`sprite.vert` / `sprite.frag`, instanced): a quad about
 // the row's centre, sized by its `sprite_size`, facing the camera or
 // turned to its fixed yaw (or stood along another up: a monster in a
-// gravity volume, -20001 - k). Python flips images for GL (v up); these
+// gravity volume, -20001 - k; or laid on the ground, -40000 - 1000 * turn). Python flips images for GL (v up); these
 // are stored top row first, so v runs down. Texels under 0.1 alpha are
 // discarded; the rest are fogged and blended at the row's opacity.
 struct SO {
@@ -308,7 +308,13 @@ struct SO {
         right = vec3<f32>(cos(yaw), 0.0, -sin(yaw));
         up = vec3<f32>(0.0, 1.0, 0.0);
     }
-    if (yaw < -20000.5) {
+    if (yaw < -39999.5) {
+        // Lying on the ground, its top the way it faces (the Overhead
+        // camera's player, `overhead_sprite.py`).
+        let turn = (-40000.0 - yaw) / 1000.0;
+        right = vec3<f32>(cos(turn), 0.0, -sin(turn));
+        up = vec3<f32>(sin(turn), 0.0, cos(turn));
+    } else if (yaw < -20000.5) {
         let k = -20001.0 - yaw;
         var local_up = vec3<f32>(-1.0, 0.0, 0.0);
         if (k < 0.5) { local_up = vec3<f32>(0.0, 1.0, 0.0); }

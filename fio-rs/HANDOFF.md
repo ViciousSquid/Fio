@@ -202,9 +202,8 @@ fails under platform-libm by design.
    shapes' points, all still on one core.
 3. **PortalSight** for monsters (seeing through portals). Brush bodies
    through portals.
-4. **Console, what is left:** 11 of Python's 141 command names, each waiting
-   for a part of Fio that Rust does not have: the
-   overhead camera (2), wireframe display (2), split screen, player glasses,
+4. **Console, what is left:** 9 of Python's 141 command names, each waiting
+   for a part of Fio that Rust does not have: wireframe display (2), split screen, player glasses,
    the bot and monster debug windows, kiosk mode, wet decals' reflections,
    and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
    list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and

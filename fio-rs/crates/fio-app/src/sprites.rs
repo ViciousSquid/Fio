@@ -43,6 +43,7 @@
 
 use fio_sim::entity_rows::{render_kind, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
+use fio_sim::play_camera::{Body, Pose};
 
 /// One billboard: what `sprite.vert` reads per instance, and the pickup
 /// pass's columns (`PICKUP_INSTANCE_FLOATS`).
@@ -51,7 +52,9 @@ use fio_sim::entity_table::EntityTable;
 pub struct SpriteInstance {
     pub pos: [f32; 3],
     pub size: [f32; 2],
-    /// `sprite_fixed_yaw`: radians, or below -9999 to face the camera.
+    /// `sprite_fixed_yaw`: radians, or below -9999 to face the camera;
+    /// -20001 - k: upright along another up; -40000 - 1000 * turn: lying
+    /// on the ground.
     pub fixed_yaw: f32,
     pub alpha: f32,
     /// The texture (bucket and layer, as a brush face's).
@@ -309,8 +312,162 @@ pub fn view_rotation(pos: [f64; 3], angle: f64, eye: [f64; 3]) -> usize {
     ((relative + 22.5) / 45.0).floor().rem_euclid(8.0) as usize
 }
 
+/// (table version, play, eye, look, clock, lights, picked slot, player,
+/// walking).
+type BuiltFor = (
+    u64,
+    bool,
+    [u64; 3],
+    PickupLook,
+    u64,
+    u64,
+    Option<u32>,
+    Option<SpriteInstance>,
+    u64,
+);
+
+/// The marine Third Person shows the player as.
+const MARINE: &str = "assets/sprites/monsters/human";
+const TOPDOWN: &str = "assets/sprites/topdown";
+
+/// How far a soldier goes in one walk cycle (two steps, four pictures).
+const WALK_CYCLE: f64 = 104.0;
+/// Still for this long (seconds), it stands.
+const WALK_HOLD: f64 = 0.1;
+/// Further than this at once is not a step (a portal, a respawn).
+const WALK_JUMP: f64 = 48.0;
+/// The player among the walkers, whose others go by table slot.
+const PLAYER_SLOT: u32 = u32::MAX;
+
+/// The four walk pictures beside a soldier's `idle_<view>.png` (Rust-only;
+/// `tools/make_walk_frames.py`): `walk_<1..4>_<view>.png`.
+pub fn walk_images(idle: &str) -> Option<[String; 4]> {
+    let (folder, name) = idle.rsplit_once('/')?;
+    let view = name.strip_prefix("idle_")?.strip_suffix(".png")?;
+    matches!(view, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8")
+        .then(|| std::array::from_fn(|n| format!("{folder}/walk_{}_{view}.png", n + 1)))
+}
+
+/// A sprite recipe's walk pictures. They load after every other picture and
+/// are worn once all four can be drawn: until then the soldier slides, as it
+/// did before it had them.
+#[derive(Clone, Debug)]
+enum Walk {
+    None,
+    Named([String; 4]),
+    Loading([u32; 4]),
+    Ready([u32; 4]),
+}
+
+/// One soldier's steps.
+#[derive(Clone, Copy, Debug)]
+struct Gait {
+    at: [f64; 2],
+    walked: f64,
+    /// When it last moved (`None`: standing).
+    moved: Option<f64>,
+}
+
+impl Gait {
+    /// Now at `at`: which walk picture it wears, if it is walking.
+    fn step(&mut self, at: [f64; 2], stepping: bool, now: f64) -> Option<u8> {
+        let far = (at[0] - self.at[0]).hypot(at[1] - self.at[1]);
+        self.at = at;
+        if far > 1e-3 && far <= WALK_JUMP {
+            if self.moved.is_none() {
+                self.walked = 0.0;
+            }
+            // In the air the legs keep still.
+            self.walked += if stepping { far } else { 0.0 };
+            self.moved = Some(now);
+        } else if self
+            .moved
+            .is_some_and(|t| !(0.0..WALK_HOLD).contains(&(now - t)))
+        {
+            self.moved = None;
+        }
+        self.moved
+            .map(|_| (self.walked / WALK_CYCLE * 4.0) as u64 as u8 % 4)
+    }
+}
+
+/// The pictures one kind of player's body may need, to load together.
+fn body_images(pose: Pose) -> Vec<String> {
+    match pose {
+        Pose::Marine { .. } => (1..=8)
+            .flat_map(|v| {
+                let idle = format!("{MARINE}/idle_{v}.png");
+                let walk = walk_images(&idle).unwrap();
+                [idle, format!("{MARINE}/shoot_{v}.png")]
+                    .into_iter()
+                    .chain(walk)
+            })
+            .chain([format!("{MARINE}/dead.png")])
+            .collect(),
+        Pose::Ground { .. } => [
+            "player1",
+            "player2",
+            "player3",
+            "player1_g",
+            "player2_g",
+            "player3_g",
+            "player_shoot_g",
+        ]
+        .map(|n| format!("{TOPDOWN}/{n}.png"))
+        .into(),
+    }
+}
+
+/// The picture of the player's body seen from `eye`, on its `walk`th step
+/// picture if walking.
+fn body_image(b: &Body, eye: [f64; 3], walk: Option<u8>) -> String {
+    match b.pose {
+        Pose::Marine { dead: true, .. } => format!("{MARINE}/dead.png"),
+        Pose::Marine { firing, .. } => {
+            let view = view_rotation(b.pos, b.angle.to_degrees(), eye) + 1;
+            match walk {
+                _ if firing => format!("{MARINE}/shoot_{view}.png"),
+                Some(n) => format!("{MARINE}/walk_{}_{view}.png", n + 1),
+                None => format!("{MARINE}/idle_{view}.png"),
+            }
+        }
+        Pose::Ground { frame } => format!("{TOPDOWN}/{frame}.png"),
+    }
+}
+
+/// How the player's body stands: [`SpriteInstance::fixed_yaw`].
+fn body_yaw(b: &Body) -> f32 {
+    if let Pose::Ground { .. } = b.pose {
+        let turn = b.angle.rem_euclid(std::f64::consts::TAU);
+        return (-40000.0 - 1000.0 * turn) as f32;
+    }
+    let [x, y, z] = b.up;
+    let k = if y > 0.7 {
+        return -10000.0;
+    } else if y < -0.7 {
+        1
+    } else if z.abs() > x.abs() {
+        2 + i32::from(z < 0.0)
+    } else {
+        4 + i32::from(x < 0.0)
+    };
+    -20001.0 - k as f32
+}
+
 #[derive(Default)]
 pub struct Sprites {
+    /// The player, where the play camera shows them (`play_camera`): drawn
+    /// among the sprites.
+    player: Option<SpriteInstance>,
+    /// Which bodies' pictures are loaded (marine, ground).
+    bodies: [bool; 2],
+    /// The soldiers' steps by slot, the walk picture each wears now, and a
+    /// version that moves with those.
+    gaits: std::collections::HashMap<u32, Gait>,
+    walking: std::collections::HashMap<u32, u8>,
+    walking_version: u64,
+    /// The walk pictures of each sprite recipe.
+    walk_by_recipe: Vec<Walk>,
     /// The `[Appearance]` pickup look the rows are drawn under.
     pub look: PickupLook,
     /// Each sprite row's pickup columns, by slot (None: not a pickup), made
@@ -351,15 +508,125 @@ pub struct Sprites {
     /// The picture of each new recipe that drew nothing: what the console's
     /// Missing list asks about (the app drains it).
     pub missed: Vec<String>,
-    /// (table version, play, eye, look, clock, lights, picked slot) the
-    /// instances were built for.
-    built_for: Option<(u64, bool, [u64; 3], PickupLook, u64, u64, Option<u32>)>,
+    /// What the instances were built for.
+    built_for: Option<BuiltFor>,
     pub instances: Vec<SpriteInstance>,
     /// Bumped when `instances` change (the GPU copy follows it).
     pub version: u64,
 }
 
 impl Sprites {
+    /// Show the player as `body`, or not at all.
+    pub fn set_player(
+        &mut self,
+        body: Option<&Body>,
+        eye: [f64; 3],
+        now: f64,
+        textures: Option<&mut crate::textures::Textures>,
+    ) {
+        let mut walk = None;
+        if let Some(b) = body {
+            let grounded = matches!(b.pose, Pose::Marine { grounded: true, .. });
+            let at = [b.pos[0], b.pos[2]];
+            let new = Gait {
+                at,
+                walked: 0.0,
+                moved: None,
+            };
+            let gait = self.gaits.entry(PLAYER_SLOT).or_insert(new);
+            walk = gait.step(at, grounded, now);
+        } else {
+            self.gaits.remove(&PLAYER_SLOT);
+        }
+        self.player = body.zip(textures).and_then(|(b, t)| {
+            let kind = usize::from(matches!(b.pose, Pose::Ground { .. }));
+            if !std::mem::replace(&mut self.bodies[kind], true) {
+                t.preload_paths(body_images(b.pose).iter().map(String::as_str));
+            }
+            let mut tex = t.resolve_path(&body_image(b, eye, walk))?;
+            if walk.is_some() && !t.is_shown(tex) {
+                tex = t.resolve_path(&body_image(b, eye, None))?;
+            }
+            Some(SpriteInstance {
+                fixed_yaw: body_yaw(b),
+                alpha: b.alpha as f32,
+                ..SpriteInstance::billboard(b.pos.map(|v| v as f32), b.size.map(|v| v as f32), tex)
+            })
+        });
+    }
+
+    /// Start loading the walk pictures of recipes resolved since the last
+    /// call, and take those that have arrived.
+    pub fn load_walks(&mut self, textures: &mut crate::textures::Textures) {
+        let mut named = Vec::new();
+        for walk in &mut self.walk_by_recipe {
+            match walk {
+                Walk::Named(paths) if paths.iter().all(|p| textures.has(p)) => {
+                    named.extend(paths.iter().cloned());
+                }
+                // Not every monster walks.
+                Walk::Named(_) => *walk = Walk::None,
+                Walk::Loading(ids) if ids.iter().all(|&id| textures.is_shown(id)) => {
+                    *walk = Walk::Ready(*ids);
+                    self.walking_version += 1;
+                }
+                _ => {}
+            }
+        }
+        if named.is_empty() {
+            return;
+        }
+        textures.preload_paths(named.iter().map(String::as_str));
+        for walk in &mut self.walk_by_recipe {
+            if let Walk::Named(paths) = walk {
+                let ids = paths.each_ref().map(|p| textures.lookup_path(p));
+                *walk = match ids {
+                    [Some(a), Some(b), Some(c), Some(d)] => Walk::Loading([a, b, c, d]),
+                    _ => Walk::None,
+                };
+            }
+        }
+    }
+
+    /// The soldiers' steps, from how far each has come since the last frame.
+    /// `now`: Play's clock; `None` while editing.
+    pub fn step_walkers(&mut self, table: &EntityTable, now: Option<f64>) {
+        let Some(now) = now else {
+            if !self.gaits.is_empty() {
+                self.gaits.clear();
+                self.walking.clear();
+                self.walking_version += 1;
+            }
+            return;
+        };
+        let mut changed = false;
+        for &slot in &self.sprite_rows {
+            if table.sprite_directions(slot as usize).is_none() {
+                continue;
+            }
+            let p = table.pos(slot as usize);
+            let at = [p[0], p[2]];
+            let gait = self.gaits.entry(slot).or_insert(Gait {
+                at,
+                walked: 0.0,
+                moved: None,
+            });
+            if gait.at == at && gait.moved.is_none() {
+                continue;
+            }
+            let was = self.walking.get(&slot).copied();
+            let is = gait.step(at, true, now);
+            if was != is {
+                match is {
+                    Some(n) => self.walking.insert(slot, n),
+                    None => self.walking.remove(&slot),
+                };
+                changed = true;
+            }
+        }
+        self.walking_version += u64::from(changed);
+    }
+
     /// Bring the instances up to date for `table` seen from `eye`; true
     /// when they changed. `load` maps a project-relative image path to its
     /// texture, or None when it does not load.
@@ -422,6 +689,8 @@ impl Sprites {
             clock,
             lights_key,
             picked_slot,
+            self.player,
+            self.walking_version,
         );
         if self.built_for == Some(key) {
             return false;
@@ -433,10 +702,15 @@ impl Sprites {
             let recipe = &recipes[self.tex_by_recipe.len()];
             let tex = recipe.iter().find_map(|(key, name, folder, _)| {
                 let keyed = KEYED.iter().find(|(k, _)| k == key).map(|(_, f)| *f);
-                keyed
-                    .and_then(|f| load(&format!("assets/sprites/{f}")))
-                    .or_else(|| sprite_path(name, folder).and_then(|p| load(&p)))
+                if let Some(t) = keyed.and_then(|f| load(&format!("assets/sprites/{f}"))) {
+                    return Some((t, None));
+                }
+                let path = sprite_path(name, folder)?;
+                Some((load(&path)?, walk_images(&path)))
             });
+            let (tex, walk) = tex.map_or((None, None), |(t, w)| (Some(t), w));
+            self.walk_by_recipe
+                .push(walk.map_or(Walk::None, Walk::Named));
             // No picture at all: the first it names, for the Missing list.
             if tex.is_none() {
                 self.missed.extend(first_image(recipe));
@@ -457,6 +731,14 @@ impl Sprites {
                 .and_then(|k| self.tex_by_recipe.get(k))
                 .copied()
                 .flatten();
+            if let Some(&n) = self.walking.get(&(slot as u32)) {
+                let walk = usize::try_from(key)
+                    .ok()
+                    .and_then(|k| self.walk_by_recipe.get(k));
+                if let Some(Walk::Ready(ids)) = walk {
+                    tex = Some(ids[usize::from(n)]);
+                }
+            }
             let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
             if let Some(p) = pickup {
                 if let Some(icon) = p.icon {
@@ -510,6 +792,10 @@ impl Sprites {
                     },
                 },
             ));
+        }
+        if let Some(p) = self.player {
+            let d = (f64::from(p.pos[0]) - eye[0]).powi(2) + (f64::from(p.pos[2]) - eye[2]).powi(2);
+            rows.push((-d, p));
         }
         // Back to front by XZ distance; a stable sort keeps table order
         // among equals, as Python's.
@@ -1018,5 +1304,53 @@ mod tests {
         s.update(&t, false, [0.0; 3], |_| None);
         assert!(s.instances.is_empty());
         assert_eq!(s.sprite_rows.len(), 1);
+    }
+
+    #[test]
+    fn a_soldier_steps_by_how_far_it_goes() {
+        let mut g = Gait {
+            at: [0.0; 2],
+            walked: 0.0,
+            moved: None,
+        };
+        assert_eq!(g.step([0.0; 2], true, 0.0), None);
+        let mut seen = Vec::new();
+        for i in 1..=60 {
+            let n = g.step([f64::from(i) * 2.0, 0.0], true, f64::from(i) / 60.0);
+            if seen.last() != Some(&n.unwrap()) {
+                seen.push(n.unwrap());
+            }
+        }
+        // 120 units: once round and a little.
+        assert_eq!(seen, [0, 1, 2, 3, 0]);
+        // Standing, it keeps the step a moment, then stands.
+        assert_eq!(g.step([120.0, 0.0], true, 1.05), Some(0));
+        assert_eq!(g.step([120.0, 0.0], true, 1.2), None);
+        // Put somewhere else is not walking.
+        assert_eq!(g.step([500.0, 0.0], true, 1.3), None);
+        // In the air the picture stays.
+        let first = g.step([510.0, 0.0], false, 1.31);
+        assert_eq!(g.step([550.0, 0.0], false, 1.32), first);
+    }
+
+    #[test]
+    fn walk_pictures_lie_beside_the_idle_ones() {
+        let w = walk_images("assets/sprites/monsters/human/variant1/idle_5.png").unwrap();
+        assert_eq!(w[2], "assets/sprites/monsters/human/variant1/walk_3_5.png");
+        assert_eq!(walk_images("assets/sprites/monsters/human/idle.png"), None);
+        assert_eq!(
+            walk_images("assets/sprites/monsters/human/shoot_1.png"),
+            None
+        );
+        // Every soldier has all of them.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for folder in ["human", "human/variant1"] {
+            for v in 1..=8 {
+                let idle = format!("assets/sprites/monsters/{folder}/idle_{v}.png");
+                for p in walk_images(&idle).unwrap() {
+                    assert!(root.join(&p).is_file(), "{p}");
+                }
+            }
+        }
     }
 }

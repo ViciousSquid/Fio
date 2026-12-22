@@ -50,7 +50,7 @@
 //! * Blood decals are placed by the native simulation and rendered with
 //!   authored albedo, normal and roughness maps; actor wounds remain a
 //!   separate sprite attribute. Sounds, the `player_shoot` / `noise` plugin
-//!   events, the overhead camera's planar aim and gravity-frame aim remain
+//!   events and gravity-frame aim remain
 //!   outside this port.
 //! * Model collision proxies (`build_model_collision_brushes`) are not in
 //!   the Rust collision world: a shot passes through a solid model Prop.
@@ -1285,7 +1285,9 @@ fn mesh_bounds64(bounds: ([f64; 3], [f64; 3])) -> ([f64; 3], [f64; 3]) {
 
 /// `_aim()`: the ray a shot leaves along, from the eye, along the view.
 pub fn aim(player: &fio_physics::Player) -> (Vec3, Vec3) {
-    let (yaw, pitch) = (player.angle, player.pitch);
+    // `is_overhead()`: top-down aiming is planar.
+    let pitch = if player.aim_level { 0.0 } else { player.pitch };
+    let yaw = player.angle;
     let dir = v3(
         det::sin(yaw) * det::cos(pitch),
         det::sin(pitch),

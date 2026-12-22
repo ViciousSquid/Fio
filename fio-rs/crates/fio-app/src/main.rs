@@ -28,7 +28,9 @@
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
 //! the player's place and look), `--blood-demo` (script three shotgun hits
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
-//! (the editor's 3D camera only).
+//! (the editor's 3D camera only), `--film FILE` (every second frame of the
+//! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`), `--turn N`
+//! (mouse travel per frame in Play).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -83,6 +85,7 @@ use fio_app::scene::Scene;
 use fio_editor::Editor;
 use fio_entities::{EntityContext, RandomIds};
 use fio_sim::input::TickInput;
+use fio_sim::play_camera::CameraMode;
 use fio_sim::session::{Eye, Held, PlaySession, TICK_DT};
 use gfx::{Camera, Gfx, ViewJob};
 use std::collections::HashSet;
@@ -110,6 +113,11 @@ pub(crate) struct Opts {
     /// `--view-shot FILE.ppm`: with --frames, the 3D view's target as
     /// drawn last (no UI), for before / after comparisons.
     view_shot: Option<PathBuf>,
+    /// `--film FILE`: every second frame of the 3D view, PPM pictures
+    /// one after another (a pipe to `ffmpeg -f image2pipe` will do).
+    film: Option<std::cell::RefCell<std::fs::File>>,
+    /// `--turn N`: mouse travel per frame in Play (right is positive).
+    turn: f64,
     walk: bool,
     /// `--bench N [--bench-size WxH]`: render the 3D view N times along
     /// a camera path, report the frame times and exit.
@@ -178,6 +186,8 @@ pub(crate) struct App {
     pub(crate) underwater: Option<[f64; 3]>,
     pub(crate) underwater_clock: Instant,
     play_cam: Option<Camera>,
+    /// What the HUD needs to know of it.
+    play_view: hud::View,
     /// Play's GUI screens: right mouse (use), Tab, and the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
     /// Play's key indicators (`key_hud`).
@@ -572,7 +582,8 @@ impl App {
             elapsed
         };
         let run = self.pause.is_none() && self.console_pick.is_none() && !self.load_pending();
-        let (dx, dy) = std::mem::take(&mut self.mouse);
+        let (mut dx, dy) = std::mem::take(&mut self.mouse);
+        dx += self.opts.turn;
         if run {
             s.add_mouse(dx, dy);
             // A click goes in only when the tick can do something with it
@@ -589,12 +600,22 @@ impl App {
         if run && !away {
             s.advance(&mut self.ed.world, dt, held);
         }
+        // Where this frame is seen from.
+        s.place_camera(&self.ed.world);
         self.session = Some(s);
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
         let s = self.session.as_ref().unwrap();
         // A zoomed GUI screen takes the camera.
-        let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.render_eye()));
+        let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.view().eye));
+        let mode = s.play_camera.mode();
+        if mode == CameraMode::Overhead && !s.play_camera.changing() && !s.cutscene.active() {
+            // Nothing is near a camera so high: a further near plane tells
+            // surfaces at the ground apart (Python's `_near`).
+            cam.near = (fio_sim::play_camera::OVERHEAD_HEIGHT * 0.1) as f32;
+        }
+        let ears = camera_from_eye(&s.render_eye());
+        self.ui.camera_mode = mode;
         // A Shake wobbles the view and nothing else (`ShakeRuntime.apply`).
         let now = s.render_clock();
         if let Some(w) = self.session.as_mut().unwrap().explosions.shake.wobble(now) {
@@ -602,6 +623,11 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.play_cam = Some(cam);
+        self.play_view = hud::View {
+            mode,
+            aim: s.view().aim.map(|p| p.map(|v| v as f32)),
+            player: s.render_eye().pos,
+        };
         self.gui_play.read(s);
         let interaction = &s.gameplay.state.interaction;
         self.key_hud.read(
@@ -631,8 +657,10 @@ impl App {
                 [0.0, 0.4, 0.6]
             }
         });
-        // The ticks' sounds, heard from this frame's camera.
-        self.audio_frame(cam, true);
+        // The ticks' sounds, heard where the player is (in First Person,
+        // from this frame's camera).
+        let first = mode == CameraMode::FirstPerson;
+        self.audio_frame(if first { cam } else { ears }, true);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -676,6 +704,9 @@ impl App {
             self.session =
                 PlaySession::start_prepared(&mut self.ed.world, &self.root, &mut self.ed.grid_prep);
             self.stream_play();
+            if let Some(s) = self.session.as_mut() {
+                s.set_camera_mode(self.ui.camera_mode);
+            }
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),
@@ -791,7 +822,7 @@ impl App {
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
-        let forward = match self.session.as_ref().map(|s| s.render_eye()) {
+        let forward = match self.session.as_ref().map(|s| s.view().eye) {
             Some(fio_sim::session::Eye {
                 basis: Some([f, _]),
                 ..
@@ -804,7 +835,7 @@ impl App {
             None => self.cam.forward().map(f64::from),
         };
         let at = match self.session.as_ref() {
-            Some(s) => s.render_eye().pos,
+            Some(s) => s.view().eye.pos,
             None => self.cam.pos.map(f64::from),
         };
         self.scene.sync_terrain(
@@ -822,7 +853,7 @@ impl App {
         // animations), then the sprite instances for this eye; with nothing
         // changed and the eye still, a few compares.
         let eye = match self.session.as_ref() {
-            Some(s) => s.render_eye().pos,
+            Some(s) => s.view().eye.pos,
             None => self.cam.pos.map(f64::from),
         };
         self.scene
@@ -844,7 +875,7 @@ impl App {
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
         let gui_eye = match self.session.as_ref() {
-            Some(s) => s.gui_camera().unwrap_or_else(|| s.render_eye()).pos,
+            Some(s) => s.gui_camera().unwrap_or_else(|| s.view().eye).pos,
             None => eye,
         };
         let near = fio_app::gui_screens::GUI_DRAW_DISTANCE;
@@ -1007,6 +1038,15 @@ impl App {
         };
         // Big World's horizon follows the session.
         self.sync_view_limit();
+        if let (Some(g), Some(f), 0) = (&self.gfx, &self.opts.film, self.frames % 2) {
+            use std::io::Write;
+            // The view as drawn by the frame before.
+            if let (Some(c), true) = (g.read_target(0), self.frames > 0) {
+                if let Err(e) = f.borrow_mut().write_all(&c.ppm()) {
+                    eprintln!("fio-app: --film: {e}");
+                }
+            }
+        }
         self.frames += 1;
         let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
         let mut views = std::mem::take(&mut self.ui.jobs);
@@ -1520,6 +1560,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         underwater: None,
         underwater_clock: Instant::now(),
         play_cam: None,
+        play_view: Default::default(),
         gui_play: Default::default(),
         key_hud: Default::default(),
         play_hud: Default::default(),
@@ -1531,6 +1572,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             max_frames: None,
             screenshot: None,
             view_shot: None,
+            film: None,
+            turn: 0.0,
             walk: false,
             bench: None,
             renderer: None,
@@ -1579,6 +1622,8 @@ fn main() {
     let mut blood_demo = false;
     let mut screenshot = None;
     let mut view_shot = None;
+    let mut film = None;
+    let mut turn = 0.0;
     let mut select_brush: Option<usize> = None;
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
@@ -1623,6 +1668,20 @@ fn main() {
                 view_shot = Some(PathBuf::from(
                     args.next().expect("--view-shot needs a path"),
                 ))
+            }
+            "--film" => {
+                let path = args.next().expect("--film needs a path");
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .open(&path)
+                    .unwrap_or_else(|e| panic!("--film {path}: {e}"));
+                film = Some(std::cell::RefCell::new(file));
+            }
+            "--turn" => {
+                let v = args.next().expect("--turn needs a number");
+                turn = v.parse().expect("--turn needs a number");
             }
             "--bench" => bench = Some(num(args.next(), "--bench") as u32),
             "--bench-size" => {
@@ -1895,6 +1954,7 @@ fn main() {
         underwater: None,
         underwater_clock: Instant::now(),
         play_cam: None,
+        play_view: Default::default(),
         gui_play: Default::default(),
         key_hud: Default::default(),
         play_hud: Default::default(),
@@ -1906,6 +1966,8 @@ fn main() {
             max_frames,
             screenshot,
             view_shot,
+            film,
+            turn,
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             renderer,

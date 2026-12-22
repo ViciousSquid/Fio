@@ -971,12 +971,15 @@ impl Capture {
     }
     /// Binary PPM (P6), viewable and convertible everywhere.
     pub fn write_ppm(&self, path: &std::path::Path) -> std::io::Result<()> {
+        std::fs::write(path, self.ppm())
+    }
+    pub fn ppm(&self) -> Vec<u8> {
         let mut out = format!("P6\n{} {}\n255\n", self.width, self.height).into_bytes();
         out.reserve(self.rgba.len() / 4 * 3);
         for px in self.rgba.chunks_exact(4) {
             out.extend_from_slice(&px[..3]);
         }
-        std::fs::write(path, out)
+        out
     }
 }
 

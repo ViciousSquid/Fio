@@ -1108,6 +1108,18 @@ impl Scene {
                 .as_ref()
                 .map(|f| f as &dyn Fn([f64; 3], [f64; 3]) -> bool),
         };
+        let body = session.and_then(|s| s.view().body);
+        if let Some(t) = textures.as_mut() {
+            self.sprites.load_walks(t);
+        }
+        self.sprites
+            .step_walkers(&self.entities, session.map(|s| s.render_clock()));
+        self.sprites.set_player(
+            body.as_ref(),
+            eye,
+            session.map_or(0.0, |s| s.render_clock()),
+            textures.as_mut(),
+        );
         let sprites = self.sprites.update_with_pick(
             &self.entities,
             play,

@@ -143,6 +143,8 @@ pub(crate) struct UiState {
     /// `r_viewdistance`, `r_fog*`, `ambient`); the renderer is given a copy
     /// when it changes.
     pub view_distance: fio_app::view_distance::ViewDistance,
+    /// The bottom bar's Cam box: Play's camera, now or when it starts.
+    pub camera_mode: fio_sim::play_camera::CameraMode,
     /// The Asset Browser dock (`asset_browser_ui`).
     pub(crate) assets: asset_browser_ui::Browser,
 }
@@ -198,6 +200,7 @@ impl UiState {
             console_tab: true,
             console_overlay: false,
             view_distance: Default::default(),
+            camera_mode: Default::default(),
             assets: {
                 let mut b = asset_browser_ui::Browser::default();
                 b.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
@@ -251,6 +254,10 @@ Updates live. Console: r_viewdistance / cullfogdist / \
 cullfogdistance / r_fogdistance / r_fogdensity / r_fogcolor.";
 
 /// The Renderer box's tooltip (`editor/ui.py`).
+const CAMERA_TIP: &str = "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
+and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
+console's cam command switches it (cam 1, cam 2, cam 3).";
+
 const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
 original renderer; Advanced is physically based (sun, sky, HDR);\n\
 any other renderer added to Fio is listed here too.\n\
@@ -680,6 +687,8 @@ impl App {
     }
 
     fn after_load(&mut self) {
+        // `reset_camera_mode`: a map that wants another switches to it.
+        self.ui.camera_mode = Default::default();
         self.load_view_filters();
         // The texture table (and the GPU layers it journals) outlives a map.
         let textures = self.scene.textures.take();
@@ -760,7 +769,24 @@ impl App {
                 ui.add_space(8.0);
             };
             combo(ui, "Display:", "bar-display", "Textured");
-            combo(ui, "Cam:", "bar-cam", "First Person");
+            // Play's camera (`set_camera_mode`): at once in Play, else what
+            // Play starts with. It follows the `cam` command and loads.
+            ui.label("Cam:");
+            let now = self.ui.camera_mode;
+            let mut pick = now;
+            egui::ComboBox::from_id_salt("bar-cam")
+                .selected_text(now.name())
+                .show_ui(ui, |ui| {
+                    for m in fio_sim::play_camera::CameraMode::ALL {
+                        ui.selectable_value(&mut pick, m, m.name());
+                    }
+                })
+                .response
+                .on_hover_text(CAMERA_TIP);
+            if pick != now {
+                self.set_camera_mode(pick);
+            }
+            ui.add_space(8.0);
             // The renderer (`set_renderer_from_bar`): saved as `[Renderer]
             // renderer` and switched at once.
             ui.label("Renderer:");
@@ -785,6 +811,15 @@ impl App {
                 ui.add(egui::Label::new(&self.ui.status).truncate());
             });
         });
+    }
+
+    /// Play is seen in `mode` from now on.
+    pub(crate) fn set_camera_mode(&mut self, mode: fio_sim::play_camera::CameraMode) {
+        self.sim_home();
+        self.ui.camera_mode = mode;
+        if let Some(s) = self.session.as_mut() {
+            s.set_camera_mode(mode);
+        }
     }
 
     /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
@@ -1004,10 +1039,8 @@ impl App {
             // Fullscreen` and plain messages of `key_hud` in it; damage
             // indicators, the death and level-complete screens, messages.
             if let Some(cam) = self.play_cam {
-                let p = cam.pos;
-                let player = [p[0] as f64, p[1] as f64, p[2] as f64];
                 self.play_hud
-                    .draw(&painter, rect, &self.root, &cam, player, &mut self.key_hud);
+                    .draw(&painter, rect, &self.root, &cam, self.play_view, &mut self.key_hud);
                 if self.play_hud.animating() {
                     ui.ctx().request_repaint();
                 }

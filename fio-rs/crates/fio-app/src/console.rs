@@ -405,7 +405,7 @@ pub const ACCEPTED: &[&str] = &[
     "portal_list", "portal_create", "portal_link", "portal_color", "portal_enable", "portal_disable",
     "portal_delete",
     // Play, saves, view distance and fog (`console_view.rs`).
-    "noclip", "physics", "saves", "listsaves",
+    "noclip", "physics", "saves", "listsaves", "cam", "camera",
     // Save games (`savegame_ui.rs`).
     "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
     // Soma's controls (`fio_sim::phys_console`).
@@ -429,7 +429,6 @@ pub const ACCEPTED: &[&str] = &[
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
     (&["phys_mode"], "Play always runs Soma"),
-    (&["cam", "camera"], "there is no overhead camera"),
     (&["ss"], "there is no split screen"),
     (&["showglasses"], "there is no second player to show glasses on"),
     (&["botdebug"], "there is no bot debug window"),
@@ -593,7 +592,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["phys_reset"], "- Restore physics defaults"),
         (&["phys_mode"], "[off|soma] - The Physics setting (saved): Off or Soma, from the next Play"),
         (&["setpos", "teleport"], "x y z"),
-        (&["cam", "camera"], "[overhead|fp] [seconds] - Tween between overhead & first person (e.g. 'cam 2')"),
+        (&["cam", "camera"], "[1|2|3] [seconds] - Play's camera: 1 first person, 2 third person, 3 overhead; alone, the next one"),
     ]),
     (Some("Portals"), None, &[
         (&["portal_list"], "- List all portals and their links"),

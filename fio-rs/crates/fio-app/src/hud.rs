@@ -23,11 +23,13 @@
 //! ([`PlayHud::read`], `fio_sim::hud::Hud`); pictures are decoded and
 //! scaled once per size and kept; a frame draws from what is kept.
 //!
-//! Python's overhead camera does not exist in Rust Play: the HUD is always
-//! the first-person one (the gun is drawn, the crosshair shown, the item
-//! icon only flashes on a slot key).
+//! Only First Person draws the gun. Third Person's crosshair is where the
+//! player's aim meets the world ([`View::aim`]); Overhead has none, and
+//! keeps the held item's icon in the corner, as Python's does.
 
 use std::collections::HashMap;
+
+use fio_sim::play_camera::CameraMode;
 use std::time::Instant;
 
 use egui::{
@@ -696,6 +698,36 @@ pub(crate) struct ConsolePickLabel {
     pub(crate) uuid: String,
 }
 
+/// What the HUD needs to know of where Play is seen from.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct View {
+    pub(crate) mode: CameraMode,
+    /// Where the player's aim lands, when that is not mid-view.
+    pub(crate) aim: Option<[f32; 3]>,
+    /// The player's eye.
+    pub(crate) player: [f64; 3],
+}
+
+impl View {
+    /// The crosshair's place in a view of `w` by `h` seen by `camera`.
+    fn crosshair(&self, camera: &crate::gfx::Camera, w: f32, h: f32) -> Option<(f32, f32)> {
+        let Some(p) = self.aim else {
+            return (self.mode == CameraMode::FirstPerson).then_some((w / 2.0, h / 2.0));
+        };
+        let (f, s, u) = camera.basis();
+        let v = [0, 1, 2].map(|k| p[k] - camera.pos[k]);
+        let along = |a: [f32; 3]| v[0] * a[0] + v[1] * a[1] + v[2] * a[2];
+        let depth = along(f);
+        let half = h / 2.0 / (camera.fov_y.to_radians() / 2.0).tan();
+        (depth > 0.1).then(|| {
+            (
+                w / 2.0 + along(s) / depth * half,
+                h / 2.0 - along(u) / depth * half,
+            )
+        })
+    }
+}
+
 /// Play's HUD state between frames.
 pub(crate) struct PlayHud {
     pub(crate) look: Look,
@@ -877,7 +909,7 @@ impl PlayHud {
         rect: Rect,
         root: &std::path::Path,
         camera: &crate::gfx::Camera,
-        player: [f64; 3],
+        view: View,
         key_hud: &mut crate::key_hud::KeyHud,
     ) {
         let now = self.now();
@@ -889,7 +921,17 @@ impl PlayHud {
         let hud_alpha = self.cinematic.update(self.state.cinematic, now);
         let health_alpha = self.health.update(self.state.health, now);
         if self.look.visible() {
-            self.draw_hud(painter, rect, root, now, hud_alpha, health_alpha, key_hud);
+            let cross = view.crosshair(camera, rect.width().floor(), rect.height().floor());
+            self.draw_hud(
+                painter,
+                rect,
+                root,
+                now,
+                hud_alpha,
+                health_alpha,
+                (view.mode, cross),
+                key_hud,
+            );
         }
         if let Some(label) = &self.pick_label {
             self.draw_console_pick_label(painter, rect, label);
@@ -900,7 +942,7 @@ impl PlayHud {
             && self.look.damage_indicators
             && !self.state.cinematic
         {
-            self.draw_damage(painter, rect, camera, player, now);
+            self.draw_damage(painter, rect, camera, view.player, now);
         }
         if self.state.dead {
             draw_death_screen(painter, rect);
@@ -1006,6 +1048,7 @@ impl PlayHud {
         now: f64,
         hud_alpha: f64,
         health_alpha: f64,
+        (mode, cross): (CameraMode, Option<(f32, f32)>),
         key_hud: &mut crate::key_hud::KeyHud,
     ) {
         if self.state.cinematic {
@@ -1039,7 +1082,7 @@ impl PlayHud {
 
         // The weapon, under the counts.
         if let (Some(_), Some(_), Some(item)) = (active, shown_slot, shown.as_ref()) {
-            if drop < 1.0 {
+            if drop < 1.0 && mode == CameraMode::FirstPerson {
                 if let Some([pw, ph]) = self.pictures.size(root, &item.hud_sprite) {
                     let target_h = (item.hud_height * h as f64 / 600.0) as i64;
                     let target_w = if ph > 0 {
@@ -1135,8 +1178,8 @@ impl PlayHud {
 
         // The crosshair (a 4 px black cross under a 2 px green one, square
         // caps, as QPen draws them).
-        if active.is_some() {
-            let (cx, cy) = ((w / 2.0).floor(), (h / 2.0).floor());
+        if let (Some(_), Some((cx, cy))) = (active, cross) {
+            let (cx, cy) = (cx.floor(), cy.floor());
             for (half, len, colour) in [
                 (2.0, 12.0, Color32::BLACK),
                 (1.0, 11.0, Color32::from_rgb(0, 255, 0)),
@@ -1170,7 +1213,9 @@ impl PlayHud {
         // The corner: the item's flash and the keys.
         let mut item_alpha = 0.0;
         if held.is_some() {
-            if let Some(at) = self.switch_at {
+            if mode == CameraMode::Overhead {
+                item_alpha = 1.0;
+            } else if let Some(at) = self.switch_at {
                 item_alpha = weapon_switch_alpha(now - at);
                 if item_alpha <= 0.0 {
                     self.switch_at = None;

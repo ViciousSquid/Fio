@@ -15,7 +15,7 @@
 //!
 //! The document is Python's, key for key: Python loads a Rust save and
 //! Rust a Python one. State only one of them has is either written with
-//! Python's default (`player2`, the overhead camera, light paths, texture
+//! Python's default (`player2`, light paths, texture
 //! lights) or kept under `runtime.rust` ([`RUST_KEY`]), which Python
 //! ignores and a restore can do without. The deviations and what neither
 //! keeps are listed in PARITY.md ("Savegames").
@@ -434,9 +434,16 @@ impl PlaySession {
         out.insert("god_mode", Value::Bool(combat.god_mode));
         out.insert("buddha_mode", Value::Bool(combat.buddha_mode));
         out.insert("notarget", Value::Bool(combat.notarget));
-        // Views Rust has not: Python's own defaults.
-        out.insert("camera_mode", Value::Str("First Person".into()));
-        out.insert("overhead_height", Value::Float(800.0));
+        // Python takes "Third Person" (Rust-only) for First Person.
+        out.insert(
+            "camera_mode",
+            Value::Str(self.play_camera.mode().name().into()),
+        );
+        out.insert(
+            "overhead_height",
+            Value::Float(crate::play_camera::OVERHEAD_HEIGHT),
+        );
+        // Python has settings for these that nothing changes.
         out.insert("overhead_tilt", Value::Float(0.0));
         out.insert("overhead_orientation", Value::Str("north".into()));
         let held = self
@@ -995,6 +1002,9 @@ impl PlaySession {
                 .io
                 .triggers
                 .restore_fired_once(keys.map(TriggerKey::from_value));
+        }
+        if let Some(name) = runtime.get("camera_mode").and_then(Value::as_str) {
+            self.set_camera_mode(crate::play_camera::CameraMode::parse(name).unwrap_or_default());
         }
         if let Some(text) = runtime.get("current_hud_message").and_then(Value::as_str) {
             self.gameplay.state.interaction.set_message(text);

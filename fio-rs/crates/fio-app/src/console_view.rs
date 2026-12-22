@@ -258,6 +258,44 @@ impl App {
         self.log("Info", format!("Shadows: {}", if on { "ON" } else { "OFF" }));
     }
 
+    /// `cam [camera] [seconds]`: 1 First Person, 2 Third Person, 3 Overhead
+    /// (or a name, as Python's); alone, the next of the three. By the
+    /// owner's word: Python's `cam 2` is a two-second toggle between its
+    /// two cameras. A number after the camera, or a first one that is not
+    /// a camera's (`cam 0`, `cam 0.5`), is how long the blend takes.
+    pub(crate) fn cmd_cam(&mut self, a: &str) {
+        use fio_sim::play_camera::CameraMode;
+        if !self.require_play("cam") {
+            return;
+        }
+        let (mut target, mut timed) = (None, None);
+        for word in a.split_whitespace() {
+            let numbered = ["1", "2", "3"].iter().position(|n| *n == word);
+            if let (None, None, Some(k)) = (target, timed, numbered) {
+                target = Some(CameraMode::ALL[k]);
+            } else if let Some(n) = word.parse::<f64>().ok().filter(|n| n.is_finite()) {
+                timed = Some(n.max(0.0));
+            } else if let Some(mode) = CameraMode::parse(word) {
+                target = Some(mode);
+            } else {
+                self.log("Warning", format!("cam: ignoring unknown argument '{word}'"));
+            }
+        }
+        let seconds = timed.unwrap_or(1.0);
+        let s = self.session.as_mut().unwrap();
+        let mode = target.unwrap_or_else(|| s.play_camera.mode().next());
+        s.change_camera(mode, seconds);
+        self.ui.camera_mode = mode;
+        let name = mode.name();
+        if seconds > 0.0 {
+            self.ui.status = format!("Camera: {name} ({seconds}s)");
+            self.log("Info", format!("Camera tweening to {name} over {seconds}s"));
+        } else {
+            self.ui.status = format!("Camera: {name}");
+            self.log("Info", format!("Camera switched to {name}"));
+        }
+    }
+
     /// `cmd_noclip`: Play's player flies through everything (its physics
     /// off). Python says the state of the physics, not of noclip.
     pub(crate) fn cmd_noclip(&mut self) {

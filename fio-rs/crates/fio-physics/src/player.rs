@@ -249,6 +249,9 @@ pub struct Player {
     /// The up its view shows while it rolls round to a new one (`None`:
     /// the frame's own).
     pub view_up: Option<[f64; 3]>,
+    /// Shots and the use key go level whatever the pitch (the Overhead
+    /// camera, `LogicCombat._aim`).
+    pub aim_level: bool,
     /// That roll: where it started and how far it has come (0..1).
     pub gravity_roll: Option<([f64; 3], f64)>,
     /// Turned copies of what the player collides with, per frame.
@@ -312,6 +315,7 @@ impl Player {
             push_velocity: Vec3::ZERO,
             gravity_frame: None,
             view_up: None,
+            aim_level: false,
             gravity_roll: None,
             frame_cache: FrameCache::default(),
         }

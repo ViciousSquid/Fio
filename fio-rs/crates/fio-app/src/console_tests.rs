@@ -364,6 +364,32 @@ fn saves_lists_the_save_files_with_their_map() {
 }
 
 #[test]
+fn cam_picks_a_camera_or_steps_to_the_next() {
+    use fio_sim::play_camera::CameraMode::*;
+    let mut a = app("cam");
+    assert_eq!(run(&mut a, "cam 2"), ["[Error] Command 'cam' can only be used in Play Mode."]);
+    // The Cam box's choice while editing is what Play starts with.
+    a.set_camera_mode(ThirdPerson);
+    a.toggle_play();
+    let mode = |a: &App| a.session.as_ref().unwrap().play_camera.mode();
+    assert_eq!(mode(&a), ThirdPerson);
+    assert_eq!(run(&mut a, "cam 1"), ["[Info] Camera tweening to First Person over 1s"]);
+    for (line, want, said) in [
+        ("cam 2 0", ThirdPerson, "switched to Third Person"),
+        ("cam 3 0.5", Overhead, "tweening to Overhead over 0.5s"),
+        ("cam 1", FirstPerson, "tweening to First Person over 1s"),
+        ("cam", ThirdPerson, "tweening to Third Person over 1s"),
+        ("cam 0", Overhead, "switched to Overhead"),
+        ("camera", FirstPerson, "tweening to First Person over 1s"),
+        ("cam topdown 2", Overhead, "tweening to Overhead over 2s"),
+    ] {
+        assert_eq!(run(&mut a, line), [format!("[Info] Camera {said}")], "{line}");
+        assert_eq!((mode(&a), a.ui.camera_mode), (want, want), "{line}");
+    }
+    assert_eq!(run(&mut a, "cam sideways 0")[0], "[Warning] cam: ignoring unknown argument 'sideways'");
+}
+
+#[test]
 fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     let mut a = app("play");
     assert_eq!(run(&mut a, "noclip"), ["[Error] Command 'noclip' can only be used in Play Mode."]);

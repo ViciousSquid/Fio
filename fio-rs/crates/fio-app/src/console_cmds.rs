@@ -29,7 +29,7 @@ fn leaves_objects_alone(cmd: &str) -> bool {
                 | "toggle" | "trigger" | "save" | "savegame" | "quicksave" | "qs" | "load" | "loadgame"
                 | "quickload" | "ql" | "saves" | "listsaves" | "viewdistance" | "culldistance" | "cullfogdist"
                 | "cullfogdistance" | "farplane" | "distancefog" | "fogdistance" | "fogdist" | "fogstart" | "fogend"
-                | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "phys" | "god"
+                | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "cam" | "camera" | "phys" | "god"
                 | "buddha" | "notarget" | "setpos" | "teleport" | "image_lodbias" | "tip" | "pick" | "hudstyle"
                 | "hudtext" | "hudopacity" | "hudfade" | "fps" | "message" | "message2" | "message3" | "bind"
                 | "pos" | "vsync" | "waterquality" | "reflections" | "debugsounds"
@@ -138,6 +138,7 @@ impl App {
             "portal_disable" => self.cmd_portal_active(a, false),
             "portal_delete" => self.cmd_portal_delete(a),
             "showcollision" | "collisionvis" | "collision" | "collisions" => self.cmd_show_collision(a),
+            "cam" | "camera" => self.cmd_cam(a),
             "noclip" => self.cmd_noclip(),
             "physics" => self.cmd_physics(a),
             "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"

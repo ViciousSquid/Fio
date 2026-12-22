@@ -3012,3 +3012,24 @@ The figures against Python under "Terrain drawn in both renderers" are from
 before this; maps in biome colours differ more now, on purpose.
 
 Tests: 1529 passed, 0 failed.
+
+## Third Person and Overhead cameras (2026-12-22)
+
+By the owner's word: a Third Person camera beside the existing two. Rust had
+only First Person (the Cam box was a dead label), so Overhead was ported with it.
+What each does and how it differs: PARITY.md, "Play's cameras".
+
+The view is worked out once a frame (`PlaySession::place_camera`), with the
+World home and before the scene is brought up to date; drawing, sprites' views,
+terrain detail and GUI screens go by it (`PlaySession::view`). The simulation
+reads one thing from it: Overhead's level aim (`Player::aim_level`).
+
+Seen in the app: Third Person in Classic (Terrain_Test_small2, Office_1970s) and
+Advanced (Topdown_example), Overhead in Classic (Topdown_example's own `cam
+topdown`). Not checked against captures of Python's Overhead.
+
+The soldiers walk (PARITY.md, "Walking soldiers"): the player in Third Person
+and the `human` monsters. `--film FILE` and `--turn N` (`main.rs`) are how the
+video of it was made.
+
+Tests: the cameras 1537 passed, 0 failed.

@@ -237,6 +237,8 @@ pub struct PlaySession {
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
     /// the tick returns before the player and gameplay.
     pub cutscene: crate::cutscene::CutsceneRuntime,
+    /// First Person, Third Person or Overhead (`logic.camera`).
+    pub play_camera: crate::play_camera::PlayCamera,
     /// The physics world and its things (`session_runtime.physics_world`).
     pub props: crate::props::PropPhysics,
     /// Where bodies and monsters meet after each Soma step
@@ -463,6 +465,7 @@ impl PlaySession {
             arms,
             rotations: crate::model_rotate::Rotations::start(world),
             cutscene: Default::default(),
+            play_camera: Default::default(),
             props: Default::default(),
             meet: Default::default(),
             meet_monsters: Vec::new(),
@@ -1999,7 +2002,7 @@ impl PlaySession {
     /// The camera while a Zoom screen holds the player, or `None`.
     pub fn gui_camera(&self) -> Option<Eye> {
         let t = (self.accumulator / TICK_DT).clamp(0.0, 1.0);
-        self.gui.camera(self.render_eye(), t)
+        self.gui.camera(self.view().eye, t)
     }
 
     /// `published_focus()`: the focused screen's cursor, hover and press.

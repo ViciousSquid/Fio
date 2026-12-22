@@ -38,6 +38,7 @@ pub mod movers;
 pub mod obj_bounds;
 pub mod phys_console;
 pub mod pick;
+pub mod play_camera;
 pub mod plugin_events;
 pub mod portals;
 pub mod props;

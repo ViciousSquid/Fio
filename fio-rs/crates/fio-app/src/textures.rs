@@ -266,6 +266,12 @@ impl Textures {
         }
     }
 
+    /// Whether there is an image at `path` (asked without it counting as
+    /// missing when there is none).
+    pub fn has(&mut self, path: &str) -> bool {
+        self.by_path.contains_key(path) || self.assets.exists(path)
+    }
+
     /// [`Textures::resolve_path`] for many images at once (a map's sprites):
     /// each gets its id now and draws nothing until its pixels arrive.
     pub fn preload_paths<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
@@ -494,6 +500,13 @@ impl Textures {
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
         id
+    }
+
+    /// Whether texture `id`'s own pixels are what is drawn for it.
+    pub fn is_shown(&self, id: u32) -> bool {
+        !matches!(id, MISSING | CLEAR)
+            && self.map[id as usize] != self.map[MISSING as usize]
+            && self.map[id as usize] != self.map[CLEAR as usize]
     }
 
     /// The renderer uploaded `layer` for texture `id`: draw it from now on.
