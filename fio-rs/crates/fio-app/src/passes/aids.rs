@@ -179,8 +179,8 @@ struct AO {
     var o: AO;
     o.c = c;
     o.dash = d4.xy;
-    var pa = u.vp * vec4<f32>(a.xyz, 1.0);
-    var pb = u.vp * vec4<f32>(b.xyz, 1.0);
+    var pa = clip_of(a.xyz);
+    var pb = clip_of(b.xyz);
     let half_px = aid.size_px * 0.5;
     let near = 1e-4;
     let ends = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
@@ -245,7 +245,7 @@ struct GO { @builtin(position) pos: vec4<f32>, @location(0) p: vec2<f32> };
     let c = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
     var o: GO;
     o.p = c[vi] * aid.world;
-    o.pos = u.vp * vec4<f32>(o.p.x, 0.0, o.p.y, 1.0);
+    o.pos = clip_of(vec3<f32>(o.p.x, 0.0, o.p.y));
     // A hair nearer: on a floor laid at its height, not in and out of it.
     o.pos.z -= 3e-7 * o.pos.w;
     return o;

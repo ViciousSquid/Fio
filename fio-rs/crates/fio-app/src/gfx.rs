@@ -36,6 +36,7 @@ const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// rasterise nothing and the mesh never changes; `FACE_UNLIT` (the entity
 /// markers) is the colour as it is.
 const SHADER: &str = r#"
+// vp: of places from the eye (`clip_of`).
 struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32>,
            grid0: vec4<f32>, grid1: vec4<f32>,
            // Advanced: x base exposure, y 1 / it, z what a reflection finds
@@ -392,9 +393,13 @@ fn half(h: u32) -> f32 {
     let v = select(ldexp(1.0 + m / 1024.0, e - 15), ldexp(m, -24), e == 0);
     return select(v, -v, (h & 0x8000u) != 0u);
 }
+// Where the world's `p` lands. Worked out from the eye: far from the
+// origin, `vp * p` would round z and w apart by more than what separates
+// two surfaces there (Python's `projection * view * p` keeps them together).
+fn clip_of(p: vec3<f32>) -> vec4<f32> { return u.vp * vec4<f32>(p - u.cam.xyz, 1.0); }
 fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>, layer: f32) -> VO {
     var o: VO;
-    o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
+    o.pos = clip_of(p); o.n = n; o.c = c; o.uv = uv; o.wp = p;
     o.tex_id = tex_map[u32(layer + 0.5)];
     // 2: neon (FACE_NEON), lit by no lamp.
     o.unlit = select(select(0u, 1u, bits > 1.5 && bits < 3.5), 2u, bits > 4.5);
@@ -1103,6 +1108,13 @@ impl Camera {
             }
         }
         out
+    }
+    /// [`Camera::view_proj`] of places from the eye (`clip_of`): the last
+    /// column is the projection's own.
+    fn eye_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
+        let mut vp = self.view_proj(aspect, far);
+        vp[12..].copy_from_slice(&self.projection(aspect, far)[12..]);
+        vp
     }
     fn projection(&self, aspect: f32, far: f32) -> [f32; 16] {
         let (near, t) = (self.near, (self.fov_y.to_radians() / 2.0).tan());
@@ -3100,7 +3112,7 @@ impl Gfx {
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 if self.tris.len > 0 {
-                    let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+                    let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
                     let [x, y, z] = cam.pos;
                     self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
                 }
@@ -3216,7 +3228,7 @@ impl Gfx {
         let (u, _) = self.view_uniform(cam, size);
         self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
         if self.tris.len > 0 {
-            let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+            let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
             let [x, y, z] = cam.pos;
             self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
         }
@@ -3363,7 +3375,7 @@ impl Gfx {
     fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
         let aspect = size[0] as f32 / size[1] as f32;
         let fu = self.fog;
-        let mut u = cam.view_proj(aspect, fu.far).to_vec();
+        let mut u = cam.eye_proj(aspect, fu.far).to_vec();
         let [r, g, b] = fu.color;
         u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
         u.extend(fu.fog);
@@ -3959,5 +3971,24 @@ mod tests {
             }
         }
         assert_eq!(Camera { clip: None, ..cam }.cut_depth(aspect, far), [0.0; 4]);
+    }
+
+    /// Far from the origin a GUI screen, a hair in front of its face, is
+    /// still nearer, wherever the eye is (Office_1970s' hall: they vanished).
+    #[test]
+    fn depth_keeps_its_order_far_from_the_origin() {
+        let depth = |cam: &Camera, z: f32| {
+            let vp = cam.eye_proj(1.5, 8000.0);
+            let p = [40.0 - cam.pos[0], 300.0 - cam.pos[1], z - cam.pos[2]];
+            let row = |k: usize| vp[k] * p[0] + vp[4 + k] * p[1] + vp[8 + k] * p[2] + vp[12 + k];
+            row(2) / row(3)
+        };
+        for step in 0..600 {
+            let pos = [0.0, 140.0, 5280.0 + step as f32];
+            let cam = Camera { pos, yaw: std::f32::consts::FRAC_PI_2, pitch: -0.08, fov_y: 90.0, near: 0.1, view: None, clip: None };
+            // `LIFT` and the bias of four steps of the depth's last place.
+            let (screen, face) = (depth(&cam, 5889.95) - 4.0 * f32::EPSILON / 2.0, depth(&cam, 5890.0));
+            assert!(screen <= face, "{}: {screen} {face}", pos[2]);
+        }
     }
 }

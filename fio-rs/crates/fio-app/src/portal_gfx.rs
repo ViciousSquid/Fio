@@ -69,7 +69,7 @@ fn portal_corner_of(vi: u32) -> u32 {
     let i = portal_corner_of(vi);
     let p = pu.corner[i].xyz;
     var o: PO;
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     o.q = vec2<f32>(select(-1.0, 1.0, i == 1u || i == 2u), select(-1.0, 1.0, i >= 2u));
     o.world = p;
     return o;
@@ -134,7 +134,7 @@ fn shimmer_noise(p: vec2<f32>) -> f32 {
         glow = pu.shimmer.rgb * g * g * 0.35;
     }
     if (a <= 0.0 && max(rim.r, max(rim.g, rim.b)) <= 0.0) { discard; }
-    let c = u.vp * vec4<f32>(i.world + out_dir * reach, 1.0);
+    let c = clip_of(i.world + out_dir * reach);
     let ndc = c.xy / max(c.w, 1e-4);
     let uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
     let around = textureSampleLevel(frame_colour, frame_samp, uv, 0.0).rgb;

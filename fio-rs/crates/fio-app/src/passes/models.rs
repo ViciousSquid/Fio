@@ -468,7 +468,7 @@ struct MO {
                     @location(12) pick: vec4<f32>) -> MO {
     var o: MO;
     let wp = (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0)).xyz;
-    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.pos = clip_of(wp);
     o.wp = wp;
     o.n = normalize(mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * n);
     // OBJ's v is up and Python flips its images for GL; the texture

@@ -145,7 +145,7 @@ fn gradient_colour(l: u32, h: f32) -> vec3<f32> {
     o.pc = vec2<f32>(f32(i), f32(k)) / f32(max(res, 1));
     o.wp = p;
     o.id = vec4<u32>(r.c.z, l, r.d.x, r.d.y);
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     return o;
 }
 @vertex fn blocks_vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec3<f32>,
@@ -158,7 +158,7 @@ fn gradient_colour(l: u32, h: f32) -> vec3<f32> {
     o.pc = uv;
     o.sn = sn;
     o.id = vec4<u32>(r.c.z, r.c.w, r.d.x, r.d.y);
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     return o;
 }
 
@@ -655,7 +655,7 @@ struct SV {
     o.pc = (vec2<f32>(g) + inward / r.at.z) / f32(max(res, 1));
     o.wp = vec3<f32>(rim.x + inward.x, h, rim.z + inward.y);
     o.id = vec2<u32>(l, r.d.x);
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     return o;
 }
 fn hash11(p0: f32) -> f32 {
@@ -1074,7 +1074,7 @@ fn centre_offset(b: Bend, h: f32) -> vec2<f32> {
     o.wp = p;
     o.h = level;
     o.look = look;
-    o.pos = u.vp * vec4<f32>(p, 1.0);
+    o.pos = clip_of(p);
     return o;
 }
 fn grass_colour(i: GV) -> vec3<f32> {
