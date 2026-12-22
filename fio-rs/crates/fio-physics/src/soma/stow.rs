@@ -150,6 +150,7 @@ impl Soma {
             picked: _,
             // -- the player (soma::player) --
             proxy,
+            faces,
             player_axes: _,
             player_crushed: _,
             crush_check: _,
@@ -260,6 +261,7 @@ impl Soma {
         retain(was_tipped, keep);
         retain(audited, keep);
         retain(proxy, keep);
+        retain(faces, keep);
         retain(gravity_known, keep);
         retain(gravity_grace, keep);
         retain(gravity_lo, keep);
@@ -370,6 +372,7 @@ impl Soma {
             picked: _,
             // -- the player (soma::player) --
             proxy,
+            faces,
             player_axes: _,
             player_crushed: _,
             crush_check: _,
@@ -481,6 +484,7 @@ impl Soma {
         audited.push(src.audited[i]);
         let row = position.len() - 1;
         proxy.push(src.proxy[i].clone());
+        faces.push(src.faces[i].clone());
         gravity_known.push(src.gravity_known[i]);
         gravity_grace.push(src.gravity_grace[i]);
         gravity_lo.push(src.gravity_lo[i]);

@@ -2,7 +2,13 @@
 
 ## In Fio 4.0
 
-*Not in 4.0 yet.* Its entities are known, with their inputs and outputs, so maps that use them open and save unharmed, but nothing runs them in Play. Carrying `prop_physics` objects works; it is part of Fio itself ([Prop](https://github.com/ViciousSquid/Fio/wiki/Prop)).
+Tidy is built in. It works as below, with these differences:
+
+- **Plugins > Tidy > Enabled** switches it on, and the choice is remembered. A map that uses it switches it on by itself, as in 3.6.
+- A goal's category matches whatever its capitals; in 3.6 a category with a capital letter was never counted.
+- What has been put away stays put away in a saved game.
+- A slot's spacing and offset are three numbers each, not typed text.
+- There is no plugin code to look at: it is `fio-rs/crates/fio-sim/src/tidy.rs`.
 
 ---
 

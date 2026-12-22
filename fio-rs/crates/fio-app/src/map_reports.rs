@@ -283,8 +283,8 @@ pub fn validate(w: &World) -> Validation {
 /// `missing`), in the report's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
-    /// Nothing beside it. Python makes maps from its picture at the load;
-    /// Rust's Advanced draws it flat (`hd_material::Found::Made`).
+    /// Nothing beside it: maps are made from its picture at the load
+    /// (`hd_material::Found::Made`).
     Runtime,
     Missing,
     Generated,

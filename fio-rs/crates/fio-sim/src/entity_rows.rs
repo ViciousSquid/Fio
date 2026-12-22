@@ -341,7 +341,9 @@ pub fn class_bits(class: &ClassFacts, props: &Map) -> u16 {
             None => bits |= ENT_MODE_MODEL,
             Some(v) => match py_str(v).to_lowercase().as_str() {
                 "model" => bits |= ENT_MODE_MODEL,
-                "billboard" => bits |= ENT_MODE_BILLBOARD,
+                // Big World's switch is a marker for the editor: Python
+                // hangs its globe in the played map too.
+                "billboard" if &*class.name != "BigWorld" => bits |= ENT_MODE_BILLBOARD,
                 _ => {}
             },
         }

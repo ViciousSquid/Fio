@@ -11,6 +11,7 @@
 //! the same gestures here and compares the saved map.
 
 pub mod area;
+pub mod bot_links;
 pub mod bounds;
 pub mod clip;
 pub mod collision_edit;

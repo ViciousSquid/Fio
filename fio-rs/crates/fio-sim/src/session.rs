@@ -984,6 +984,7 @@ impl PlaySession {
         // debris with the session's things.
         self.explosions.stop();
         self.gameplay.stop(world);
+        self.pickups.stop_tidy(world, &mut self.write_log);
         self.write_log.restore(world, policy);
         let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
@@ -998,6 +999,16 @@ impl PlaySession {
         self.grid.detach(world);
         self.props.detach(world);
         (self.grid.take_prep(), kept)
+    }
+
+    /// Tidy on or off (`plugins/tidy`, `set_enabled`): on at Play start for
+    /// a map that uses it.
+    pub fn set_tidy(&mut self, world: &mut World, on: bool) {
+        if on && !self.pickups.tidy.running() {
+            self.pickups.tidy.start(world);
+        } else if !on {
+            self.pickups.stop_tidy(world, &mut self.write_log);
+        }
     }
 
     /// The write log used by systems before mutating authored world records.
@@ -1827,7 +1838,14 @@ impl PlaySession {
                 );
             }
         }
-        // The streaming tick (`plugins.tick`: after triggers, before the portals).
+        // `plugins.tick`, after the triggers and before the portals: Tidy's
+        // prompt, then the streaming.
+        for p in self.players.iter_mut() {
+            let claimed = !p.hud.hud_message.is_empty();
+            if let Some(line) = self.pickups.tidy_line(world, p, claimed) {
+                p.hud.set_message(&line);
+            }
+        }
         if let Some(streaming) = self.streaming.as_mut() {
             let (at, n) = self.players.positions();
             let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
@@ -2203,11 +2221,17 @@ impl PlaySession {
         made.get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(root)))
     }
 
-    /// A thing the console adds to the map for as long as this session goes
-    /// on, with a body if it is a physics model.
+    /// A thing the console adds to the map (`spawn`).
     fn add_map_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
-        let h = self.add_session_record(world, rec);
+        let h = self.add_session_body(world, rec);
         self.map_edits.made.push(h);
+        h
+    }
+
+    /// A thing for this session alone (Python's `add_session_thing`), with a
+    /// body if it is a physics model.
+    fn add_session_body(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
+        let h = self.add_session_record(world, rec);
         if !world.physics_off {
             let mut parts = parts!(self, world);
             crate::explosions::BlastPush::sync_bodies(&mut self.props, &mut parts, &self.grid, &[h], &[], &[]);
@@ -2259,7 +2283,7 @@ impl PlaySession {
             props.insert("name", Value::Str(name.clone()));
         }
         let rec = world.thing_record_with(row, pos, props);
-        self.add_map_record(world, &rec);
+        self.add_session_body(world, &rec);
         Some((name, id))
     }
 
@@ -2413,8 +2437,13 @@ impl PlaySession {
             solver: &self.solver,
         };
         self.gui_views.refresh(world, &faces, &lookup);
-        self.gui.show_boards(world, &mut self.gui_views, self.clock);
         &self.gui_views
+    }
+
+    /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),
+    /// by [`render_clock`](Self::render_clock).
+    pub fn gui_board(&self, carrier: ObjectRef, face: &str, index: usize) -> Option<&crate::splitflap::BoardMotion> {
+        self.gui.board(carrier, face, index)
     }
 
     /// Feet height (bottom of the hull).

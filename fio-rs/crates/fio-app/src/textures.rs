@@ -226,6 +226,26 @@ impl Textures {
         id
     }
 
+    /// A model row's own `texture` (`_manual_model_texture_id`): one that is
+    /// in no folder of the assets but is a project path (a plugin's
+    /// `plugins/tidy/assets/covers/cover_01.png`) is that file; any other
+    /// is a face's texture of that name.
+    pub fn resolve_manual(&mut self, name: &str) -> u32 {
+        let name = name.trim().trim_matches('"');
+        let in_assets = ["textures", "models"]
+            .iter()
+            .filter_map(|folder| crate::model_obj::join_confined(&["assets", folder, name]))
+            .any(|p| self.has(&p));
+        if !in_assets {
+            let path = crate::model_obj::project_path(name).filter(|p| !p.starts_with("assets") && self.has(p));
+            if let Some((id, p)) = path.and_then(|p| Some((self.resolve_path(&p)?, p))) {
+                self.note_model(id, &p, None);
+                return id;
+            }
+        }
+        self.resolve(name).0
+    }
+
     /// A model is drawn in texture `id`, the image at `path` or, inside the
     /// model, `file`: Advanced looks for its material maps.
     pub fn note_model(&mut self, id: u32, path: &str, file: Option<&std::sync::Arc<[u8]>>) {

@@ -24,9 +24,8 @@
 //! A texture is resolved once ([`Materials::sync`] walks the texture
 //! table's append-only list of named textures); its maps are decoded on the
 //! background pool and uploaded once. Textures without maps shade as
-//! before. Python generates maps at load for a texture that has none
-//! (`material_maps.generate`); that generator is not ported yet: such a
-//! texture is flat here ([`Found::Made`]).
+//! before. One that has none has them made from its picture
+//! ([`crate::material_gen`], `material_maps.generate`; [`Found::Made`]).
 
 use crate::textures::{bucket_of, mip_chain, BUCKETS};
 

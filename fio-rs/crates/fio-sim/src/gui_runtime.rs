@@ -36,7 +36,7 @@
 //! The beep as the cursor comes onto a button (`_beep_on_new_button`)
 //! queues on the session's sounds. Split-flap boards (`_tick_boards`) turn
 //! and clatter by the session clock (`splitflap`), and
-//! [`GuiRuntime::show_boards`] has the screens show the cells as they turn.
+//! the view draws their flaps from [`GuiRuntime::board`].
 //!
 //! Deviation (Rust better): Python's collision rows do not exist in a map
 //! of fewer than 16 collision brushes (`DENSE_WALK_MIN_BRUSHES`), and its
@@ -584,41 +584,10 @@ impl GuiRuntime {
         }
     }
 
-    /// The boards as they are at `now`: `views`' text of each is the cells
-    /// it shows while it turns (what it is going to, once there).
-    pub fn show_boards(&self, world: &World, views: &mut GuiViews, now: f64) {
-        for ((carrier, face, index), board) in &self.boards {
-            let Some(e) = Self::layout(world, *carrier, face)
-                .and_then(|l| gui::elements(l).get(*index))
-                .filter(|e| is_board(e))
-                .and_then(Value::as_object)
-            else {
-                continue;
-            };
-            let Some(held) = views.faces.get_mut(&(*carrier, face.clone())) else {
-                continue;
-            };
-            let Some(done) = held.resolved.get(*index).map(|v| &v.text) else {
-                continue;
-            };
-            let (rows, cols, align, _) = splitflap::board_shape(e);
-            let shown = board.motion.shown(now);
-            if shown.len() != rows * cols {
-                continue;
-            }
-            let text = if splitflap::board_cells(done, rows, cols, &align) == shown {
-                done.clone()
-            } else {
-                splitflap::cells_text(&shown, cols)
-            };
-            if held.views[*index].text == text {
-                continue;
-            }
-            let mut turned = (*held.views).clone();
-            turned[*index].text = text;
-            held.views = Arc::new(turned);
-            views.version += 1;
-        }
+    /// The motion of the split-flap board that is element `index` of
+    /// `carrier`'s `face` (`None` before its first tick).
+    pub fn board(&self, carrier: ObjectRef, face: &str, index: usize) -> Option<&splitflap::BoardMotion> {
+        self.boards.get(&(carrier, face.to_string(), index)).map(|b| &b.motion)
     }
 
     /// `brushes()`: the world's GUI carriers, found again when the world's
@@ -1429,9 +1398,6 @@ pub struct FaceView {
     /// Whether its text or conditions read stores or entities (then it is
     /// resolved again every refresh).
     dynamic: bool,
-    /// The layout's values as resolved; `views` are these, with each
-    /// split-flap board's text as it turns ([`GuiRuntime::show_boards`]).
-    resolved: Arc<Vec<ElementView>>,
     pub views: Arc<Vec<ElementView>>,
 }
 
@@ -1490,23 +1456,20 @@ impl GuiViews {
             }
             let views = gui::resolve(layout, lookup);
             match self.faces.get_mut(key) {
-                Some(f) if !stale && *f.resolved == views => {}
+                Some(f) if !stale && *f.views == views => {}
                 Some(f) => {
                     f.revision = revision;
                     f.dynamic = reads_values(layout);
-                    f.resolved = Arc::new(views);
-                    f.views = f.resolved.clone();
+                    f.views = Arc::new(views);
                     changed = true;
                 }
                 None => {
-                    let views = Arc::new(views);
                     self.faces.insert(
                         key.clone(),
                         FaceView {
                             revision,
                             dynamic: reads_values(layout),
-                            resolved: views.clone(),
-                            views,
+                            views: Arc::new(views),
                         },
                     );
                     changed = true;
@@ -2271,10 +2234,10 @@ mod play_tests {
             w.brushes
                 .handle(w.brushes.ids.iter().position(|i| &**i == "board").unwrap()),
         );
-        let shows = |s: &mut PlaySession, w: &World| {
-            s.refresh_gui_views(w).faces[&(c, "north".to_string())].views[0]
-                .text
-                .clone()
+        let shows = |s: &mut PlaySession, _: &World| {
+            let b = s.gui_board(c, "north", 0).unwrap();
+            let cells: Vec<u8> = b.cells(s.clock).map(|c| c.0).collect();
+            splitflap::cells_text(&cells, 8).trim_end().to_string()
         };
         assert_eq!(shows(&mut s, &w), "AB");
         let mut layout = GuiRuntime::layout(&w, c, "north").unwrap().clone();

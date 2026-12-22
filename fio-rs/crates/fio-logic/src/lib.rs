@@ -31,7 +31,7 @@ pub mod triggers;
 pub mod values;
 
 pub use connection::{bump_io_revision, io_revision, AuthoredFields, ConnectionError, OutputConnection, VALUE_TOKEN};
-pub use handlers::{register_all_input_handlers, report_state_write};
+pub use handlers::{register_all_input_handlers, register_plugin_input_handlers, report_state_write};
 pub use manager::{
     authored_flag, entity_type_for_io, io_enabled, manager_entity_type, set_authored_flag, EntityKind, EntityRef,
     ForeignOutput, Handler, HostEvent, HostInput, IoHost, IoManager, PendingEvent, MAX_CHAIN_DEPTH,

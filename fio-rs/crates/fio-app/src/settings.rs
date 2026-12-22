@@ -74,6 +74,9 @@ pub struct Settings {
     pub lod_bias: f32,
     /// What the editor and Play read as they go.
     pub prefs: crate::prefs::Prefs,
+    /// The plugins switched on (`[Plugins] disabled`), and those the open
+    /// map needs.
+    pub plugins: crate::plugins::Switches,
     /// Edit > Colours... (`[GridColours]`, `[WindowColours]`).
     pub colours: crate::colours::Colours,
 }
@@ -280,6 +283,7 @@ impl Settings {
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
+            plugins: crate::plugins::Switches::load(&text),
             colours: crate::colours::Colours::from_ini(&text),
         }
     }

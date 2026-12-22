@@ -22,22 +22,30 @@ use fio_app::gui_screens::{GuiScreens, GuiVertex, PictureKey, ScreenUniform};
 pub const GUI_WGSL: &str = r#"
 // ---- GUI screens (gui_surface_gl._VERT / _FRAG) ----
 struct G { hover: vec4<f32>, cut: vec4<f32>, cursor: vec4<f32>, canvas: vec4<f32>,
-           term: vec4<f32>, glass: vec4<f32> };
+           term: vec4<f32>, glass: vec4<f32>, quad: vec4<f32>, motion: vec4<f32> };
 @group(3) @binding(0) var<uniform> g: G;
 @group(3) @binding(1) var gui_tex: texture_2d<f32>;
 @group(3) @binding(2) var gui_samp: sampler;
-struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) wp: vec3<f32> };
-@vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> GO {
+struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) wp: vec3<f32>,
+            @location(2) shade: f32 };
+@vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) shade: f32) -> GO {
     var o: GO;
     o.pos = u.vp * vec4<f32>(p, 1.0);
     o.uv = uv;
     o.wp = p;
+    o.shade = shade;
     return o;
 }
 fn gui_colour(i: GO) -> vec4<f32> {
-    var c = textureSample(gui_tex, gui_samp, i.uv);
+    // An animated element's scroll and fade (`offset`, `alpha`).
+    var c = textureSample(gui_tex, gui_samp, i.uv + g.motion.xy);
     if (beyond(i.wp)) { discard; }
-    let f = i.uv;
+    c.a = c.a * g.motion.z;
+    // Only the cursor, over what moves.
+    if (g.motion.w > 0.5) { c = vec4<f32>(0.0); }
+    // `_FLAP_FRAG`: a flap's light, and a glint as it turns up into it.
+    c = vec4<f32>(c.rgb * i.shade + max(i.shade - 1.0, 0.0) * 0.10, c.a);
+    let f = g.quad.xy + i.uv * g.quad.zw;
     var lit = g.hover.x >= 0.0 && f.x >= g.hover.x && f.x <= g.hover.z
            && f.y >= g.hover.y && f.y <= g.hover.w;
     if (lit && g.cut.x > 0.5) {
@@ -84,7 +92,14 @@ fn gui_colour(i: GO) -> vec4<f32> {
 }
 // Advanced: the screen's display colour as scene light.
 @fragment fn gui_fs_hd(i: GO) -> @location(0) vec4<f32> {
-    let c = gui_colour(i);
+    var c = gui_colour(i);
+    if (g.motion.w < -0.5) {
+        // An element over its screen, blended here in scene light: its
+        // soft edges as they come out where it is baked into the picture.
+        let a = clamp(c.a, 0.0, 1.0);
+        let bright = dot(c.rgb, vec3<f32>(0.299, 0.587, 0.114));
+        c.a = mix(1.0 - pow(1.0 - a, 2.2), pow(a, 2.2), clamp(bright, 0.0, 1.0));
+    }
     return vec4<f32>(display_to_scene(c.rgb), c.a);
 }
 "#;
@@ -103,11 +118,15 @@ pub struct GuiPass {
     pipe_hd: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The animated elements': they wrap round.
+    sampler_wrap: wgpu::Sampler,
     align: u64,
     ubuf: wgpu::Buffer,
     vbuf: wgpu::Buffer,
+    flaps: wgpu::Buffer,
+    flaps_seen: Option<u64>,
     pictures: HashMap<PictureKey, Held>,
-    draws: Vec<(PictureKey, u32, u32, u32)>,
+    draws: Vec<(PictureKey, u32, u32, u32, bool)>,
     verts_seen: Option<u64>,
     seen: Option<u64>,
     /// Moves when what the pass draws changed (for the view's redraw key).
@@ -191,7 +210,7 @@ impl GuiPass {
             bind_group_layouts: &[Some(groups[0]), Some(groups[1]), Some(groups[2]), Some(&layout)],
             immediate_size: 0,
         });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
         let pipe_for = |entry: &str, format: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("gui screens"),
@@ -234,26 +253,32 @@ impl GuiPass {
         };
         let pipe = pipe_for("gui_fs", scene_format);
         let pipe_hd = pipe_for("gui_fs_hd", hdr_format);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler_for = |wrap: wgpu::AddressMode| device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("gui screens"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_u: wrap,
+            address_mode_v: wrap,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let sampler = sampler_for(wgpu::AddressMode::ClampToEdge);
+        let sampler_wrap = sampler_for(wgpu::AddressMode::Repeat);
         let align = (device.limits().min_uniform_buffer_offset_alignment as u64).max(UNIFORM_SIZE);
         let ubuf = Self::uniform_buffer(device, align * 4);
         let vbuf = Self::vertex_buffer(device, 64);
+        let flaps = Self::vertex_buffer(device, 64);
         GuiPass {
             pipe,
             pipe_hd,
             layout,
             sampler,
+            sampler_wrap,
             align,
             ubuf,
             vbuf,
+            flaps,
+            flaps_seen: None,
             pictures: HashMap::new(),
             draws: Vec::new(),
             verts_seen: None,
@@ -280,7 +305,8 @@ impl GuiPass {
         })
     }
 
-    fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn bind(&self, device: &wgpu::Device, key: &PictureKey, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        let sampler = if matches!(key, PictureKey::Element(..)) { &self.sampler_wrap } else { &self.sampler };
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("gui screen"),
             layout: &self.layout,
@@ -294,7 +320,7 @@ impl GuiPass {
                     }),
                 },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         })
     }
@@ -320,7 +346,7 @@ impl GuiPass {
         });
         Self::write(queue, &texture, &levels);
         let view = texture.create_view(&Default::default());
-        let bind = self.bind(device, &view);
+        let bind = self.bind(device, &key, &view);
         self.pictures.insert(key, Held { bind, view });
     }
 
@@ -359,6 +385,16 @@ impl GuiPass {
                 queue.write_buffer(&self.vbuf, 0, data);
             }
         }
+        if self.flaps_seen != Some(screens.flaps_version) {
+            self.flaps_seen = Some(screens.flaps_version);
+            let data: &[u8] = bytemuck::cast_slice(&screens.flap_verts);
+            if data.len() as u64 > self.flaps.size() {
+                self.flaps = Self::vertex_buffer(device, (data.len() as u64).next_power_of_two());
+            }
+            if !data.is_empty() {
+                queue.write_buffer(&self.flaps, 0, data);
+            }
+        }
         if self.seen == Some(screens.version) {
             return;
         }
@@ -371,7 +407,7 @@ impl GuiPass {
             let views: Vec<(PictureKey, wgpu::TextureView)> =
                 self.pictures.iter().map(|(k, h)| (k.clone(), h.view.clone())).collect();
             for (k, view) in views {
-                let bind = self.bind(device, &view);
+                let bind = self.bind(device, &k, &view);
                 if let Some(h) = self.pictures.get_mut(&k) {
                     h.bind = bind;
                 }
@@ -382,7 +418,7 @@ impl GuiPass {
         for (i, d) in screens.draws.iter().enumerate() {
             let at = i * self.align as usize;
             data[at..at + UNIFORM_SIZE as usize].copy_from_slice(bytemuck::bytes_of(&d.uniform));
-            self.draws.push((d.picture.clone(), d.first, d.count, at as u32));
+            self.draws.push((d.picture.clone(), d.first, d.count, at as u32, d.flaps));
         }
         if !data.is_empty() {
             queue.write_buffer(&self.ubuf, 0, &data);
@@ -398,8 +434,13 @@ impl GuiPass {
         pass.set_bind_group(1, tex, &[]);
         pass.set_bind_group(2, lights, &[]);
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
-        for (key, first, count, offset) in &self.draws {
+        let mut held = false;
+        for (key, first, count, offset, flaps) in &self.draws {
             let Some(h) = self.pictures.get(key) else { continue };
+            if *flaps != held {
+                held = *flaps;
+                pass.set_vertex_buffer(0, if held { &self.flaps } else { &self.vbuf }.slice(..));
+            }
             pass.set_bind_group(3, &h.bind, &[*offset]);
             pass.draw(*first..*first + *count, 0..1);
         }

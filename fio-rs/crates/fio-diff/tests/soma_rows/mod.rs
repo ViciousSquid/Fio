@@ -95,6 +95,7 @@ fn desc() -> BodyDesc {
         inactive: false,
         tier: TIER_NEAR,
         mesh: None,
+        faces: None,
     }
 }
 

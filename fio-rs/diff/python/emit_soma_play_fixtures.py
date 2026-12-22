@@ -15,7 +15,8 @@ drum jumped on and ridden as it is knocked) and ``soma_play_throw`` (unarmed, a
 drum taken off a shelf with the use key, carried, thrown by the fire button; a
 heavier one taken, put down, taken again and thrown) and the bodies touching
 each other of ``contact_case`` (``soma_play_contact``, and ``_reversed``: the
-same bodies in the other row order). A tick's keys may carry ``E`` (the use key,
+same bodies in the other row order), and ``soma_play_faces`` (clipped brushes
+made prop_physics with Collision Shape Mesh, met as their faces). A tick's keys may carry ``E`` (the use key,
 ``set_use_key_pressed``) and ``F`` (the fire button as the tick takes it,
 ``queue_shot``: Python's view would queue no click here, unarmed; Rust's
 ``PlaySession::click`` does, to throw the held body -- a deviation). The
@@ -73,7 +74,7 @@ def climb_case():
             return ''
         if t < 170:
             return 'S'
-        if t < 175:
+        if t < 140:
             return ''
         return 'W' if t < 320 else ''
     return lvl, 360, keys, None
@@ -216,6 +217,48 @@ def contact_case(reverse=False):
 RUST_THROW_SPEED, RUST_THROW_MASS, RUST_THROW_SPEED_MAX = 450.0, 8.0, 700.0
 
 
+def faces_case():
+    """Clipped brushes made prop_physics with Collision Shape Mesh, met as
+    their faces: a heavy ramp landed on, stood on and walked up and off,
+    with a drum dropped on its slope; then a light wedge walked into and
+    shoved, and one that falls, turning, off the edge of a step."""
+    from engine import brush_geometry
+    from engine.physics import brush_body
+
+    def clipped(name, pos, size, n, d, **over):
+        b = brush(name, pos, size, is_physics=True)
+        brush_body.make(b)
+        b.update(over)
+        brush_geometry.clip_brush(b, n, d)
+        return {k: v for k, v in b.items() if not k.startswith('_')}     # caches
+
+    s, c = math.sin(math.radians(12.0)), math.cos(math.radians(12.0))
+    lvl = level([
+        # The slope rises along +z from the ramp's near foot.
+        clipped("ramp", (0, 50, 0), (160, 100, 200), (0.0, c, -s), c * 4.0 + s * 100.0,
+                physics_density=40.0, physics_collision="mesh"),
+        clipped("wedge", (300, 32, -160), (64, 64, 64), (0.6, 0.8, 0.0), 0.6 * 300 + 0.8 * 36,
+                physics_density=0.05, physics_collision="mesh"),
+        brush("step", (-300, 40, 0), (80, 80, 80)),
+        clipped("off", (-345, 130, 0), (60, 40, 60), (-0.6, 0.8, 0.0), 0.6 * 345 + 0.8 * 126,
+                physics_topples=True, physics_collision="mesh"),
+    ], [
+        prop("Drum", (40, 160, 40), DRUM, mass=10.0),
+    ], start=(-30.0, 200.0, 0.0))
+
+    def keys(t):
+        if t < 60:
+            return ''
+        if t < 80:
+            return 'W'
+        if t < 100:
+            return ''
+        if t < 140:
+            return 'S'
+        return 'A' if t < 330 else ''
+    return lvl, 360, keys, None
+
+
 def rust_throw_speed(mass):
     from engine.physics.rules import MIN_MASS, STANDARD_MASS
     try:
@@ -253,6 +296,7 @@ CASES.update({
     'soma_play_jump': jump_case,
     'soma_play_throw': throw_case,
     'soma_play_contact': contact_case,
+    'soma_play_faces': faces_case,
     'soma_play_contact_reversed': lambda: contact_case(reverse=True),
 })
 

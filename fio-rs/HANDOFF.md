@@ -254,11 +254,62 @@ Agreed 2026-12-22; nothing of it is built except where said.
   table with icons, a reference to an entity picked in the view (UUID), a
   branching tree with conditions and actions (dialogue), rows that hold rows
   (quests), a row's choices filtered by another's.
+* **Monster AI gets Deathmatch's bot brain and pathfinding, natively** (owner):
+  A* over linked nodes with walk tests against live doors, movers and lifts
+  (`navigation.py`, `moving_navigation.py`), goals by desire (`fuzzy.py`),
+  skill, vision and hearing, getting unstuck. On Monster and PathNode as
+  properties, off by default: a monster without them stays bit-identical to
+  Python. One monster table, batched, results independent of core count.
+  **Every ability of the bots goes in** (owner: "even if they don't
+  necessarily need to use every ability", for later games to build on), each
+  switched on by itself on any Monster, readable and settable by I/O:
+  - *Moving:* the player's body (steps, jumps, crouch, swim, gravity frames);
+    routes over linked nodes, straight lines when clear, live doors; lifts and
+    platforms (approach, wait, board, ride, leave); sidestep, jump and replan
+    when stuck; exploring without nodes.
+  - *Senses:* vision range, field of view, line of sight, keeping a target
+    unless another is much nearer, memory of the last place seen; hearing
+    shots, explosions, splashes and footsteps with walls in the way; making
+    footsteps of its own.
+  - *Fighting:* strafing, preferred range, backing off, firing on the move,
+    reaction time and aim error by skill, choosing a weapon by distance,
+    ammunition, every weapon the player has.
+  - *Supplies:* health, armour, ammo, weapons and keys wanted by need, fetched
+    and picked up, given up when out of reach.
+  - *Deciding:* retreat, resupply, objective, chase, fight, investigate, roam,
+    by desire; aggression; roles (attack, defend, carry, escort) and an
+    objective any wire can give.
+  - *Life:* respawn, spawn protection, hurt zones, falling out of the world,
+    names, teams, scores as values the wiring can read.
+  Monster Debug shows the goal, the desires and the route.
+  Bots move with the player's own body and controls.
+  **Licence** (owner): Deathmatch's code may be reused under Fio's MIT, except
+  what came from Quake 3 (GPL), which is reimplemented. The code does not say
+  which lines those are, so the seven files marked GPL-2.0-or-later (`teams`,
+  `fuzzy`, `supplies`, `spawning`, `lan`, `lobby`, `network_game`) are all
+  treated so: one agent writes down what they do, without code; another, that
+  has not read them or Quake's source, writes the Rust from that. The rest
+  (`navigation`, `moving_navigation`, `runtime`, ...) may be ported.
+  To check before a release: the player's movement (`fio-physics::player`,
+  "Quake 2's pmove rules"), curves and fog brushes for the same question.
+  **From MiniWind (MIT), general behaviours** (owner: "the monster additions
+  above are good"), one version where a bot has the same: allegiances (who is
+  hostile, neutral or friendly to whom, and who hunts the player:
+  `engine/hostility.py`); fleeing and calling for help; daily routines over
+  PathNodes and Fio's time of day; following, waiting and escorting, across
+  levels; witnesses (`OnWitnessed` from sight and hearing). Next to those:
+  ranged fighters keeping their distance, weapon switching, stamina, memory of
+  the player, small talk, ownership, off-screen travel in Big World. Dice,
+  spells, bounties, rumours, the storyteller and the like stay MiniWind's.
+  **Ask the owner first** (their words): show the design of the Monster's new
+  settings, and of each of the features below, before building any of it.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
-* **First proof:** Levitate rebuilt by wiring alone;
-  then Deathmatch for multiplayer; then one town and one quest of MiniWind.
+* **First game package: Deathmatch** (owner), the showcase of how Fio is
+  extended: maps, templates (flag, spawn, supplies), rules wired from general
+  entities, HUD and scoreboard as GUIs, bots that are Fio's monsters. Then
+  Levitate by wiring alone; then one town and one quest of MiniWind.
 
 ## Next candidates
 

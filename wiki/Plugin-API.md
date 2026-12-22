@@ -2,10 +2,10 @@
 
 ## In Fio 4.0
 
-*Not in 4.0 yet.* 4.0 does not load Python plugins, and there is no plugin folder. The **Plugins** menu only says what 3.6's plugins are.
+*Not in 4.0 yet.* 4.0 does not load Python plugins or add-ons of any other kind.
 
-- Big World's streaming is part of 4.0 itself ([BigWorld](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)).
-- Deathmatch's and Tidy's entities are known, with their inputs and outputs, so maps that use them open, can be wired and save unharmed. Nothing runs them in Play.
+- [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) and [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin) are built in and work. The **Plugins** menu switches them on and off.
+- [Deathmatch](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin)'s entities can be placed, edited and wired, but its matches do not run.
 - `fio-rs/crates/fio-plugin` holds the beginnings of an API for plugins written in Rust and compiled into Fio.
 
 ---

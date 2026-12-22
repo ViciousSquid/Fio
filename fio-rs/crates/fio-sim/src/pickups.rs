@@ -376,7 +376,7 @@ const WORLD_DOWN: [f64; 3] = [0.0, -1.0, 0.0];
 
 /// Where the player sees from and which way (`tick`'s `eye`, `_forward`):
 /// in their gravity frame when they have one.
-fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
+pub(crate) fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
     use fio_physics::gravity_frame as frame;
     if frame::has_view_basis(player) {
         let (eye, _, _) = frame::view_basis(player);
@@ -440,7 +440,7 @@ pub struct PortalReach<'a> {
 }
 
 impl Cx<'_> {
-    fn props(&self, h: Handle) -> Option<&Map> {
+    pub(crate) fn props(&self, h: Handle) -> Option<&Map> {
         let r = self.parts.world.things.row(h)?;
         Some(&self.parts.world.things.props[r])
     }
@@ -487,7 +487,16 @@ impl Cx<'_> {
     }
 
     /// `io_manager.fire_output(prop, output)`.
-    fn fire(&mut self, h: Handle, output: &str) {
+    pub(crate) fn fire(&mut self, h: Handle, output: &str) {
+        self.fire_output(h, output, None);
+    }
+
+    /// `io_manager.fire_output(thing, output, value=value)`.
+    pub(crate) fn fire_value(&mut self, h: Handle, output: &str, value: &str) {
+        self.fire_output(h, output, Some(value));
+    }
+
+    fn fire_output(&mut self, h: Handle, output: &str, value: Option<&str>) {
         let parts = Parts {
             world: &mut *self.parts.world,
             index: &mut *self.parts.index,
@@ -497,11 +506,11 @@ impl Cx<'_> {
             cutscene: &mut *self.parts.cutscene,
             root: self.parts.root,
         };
-        self.gameplay.fire_thing_output(parts, h, output);
+        self.gameplay.fire_thing_output_value(parts, h, output, value);
     }
 
     /// `prop.properties[key] = value`, logged and journalled.
-    fn set(&mut self, h: Handle, key: &str, value: Value) {
+    pub(crate) fn set(&mut self, h: Handle, key: &str, value: Value) {
         set_property(self.parts.world, self.parts.writes, h, key, value);
     }
 }
@@ -580,6 +589,8 @@ pub struct Pickups {
     max_reach: f64,
     /// `frozen`: the Props the console's `pick` holds where they are.
     pub frozen: crate::pick::Frozen,
+    /// Tidy's receptacles and goals, while it is on (`crate::tidy`).
+    pub tidy: crate::tidy::Tidy,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
@@ -1147,7 +1158,7 @@ impl Pickups {
     }
 
     /// `physics.set_kinematic(prop, value)` (nothing without a body).
-    fn set_kinematic(cx: &mut Cx<'_>, h: Handle, value: bool) {
+    pub(crate) fn set_kinematic(cx: &mut Cx<'_>, h: Handle, value: bool) {
         cx.physics
             .set_kinematic(cx.parts.world, cx.parts.writes, h, value);
     }
@@ -1321,7 +1332,9 @@ impl Pickups {
                     .hint(Hint::Drop, "[RMB] Drop", None);
                 return;
             }
-            self.let_go(cx, o, None);
+            if !matches!(o, ObjectRef::Thing(h) if self.stow(cx, h, eye, forward)) {
+                self.let_go(cx, o, None);
+            }
             return;
         }
         let ObjectRef::Thing(h) = o else {
@@ -1342,7 +1355,22 @@ impl Pickups {
                 .hint(Hint::Drop, "[RMB] Drop", None);
             return;
         }
-        self.put_down(cx, h);
+        if !self.stow(cx, h, eye, forward) {
+            self.put_down(cx, h);
+        }
+    }
+
+    /// The acting player's hands let go of Prop `h` where it is, without a drop.
+    pub(crate) fn free_hands(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        self.forget_held(&mut cx.parts.players.hands);
+        if let Some(row) = cx.physics.row_of(h) {
+            cx.physics.soma.let_go(row, Some([0.0; 3]));
+        }
+    }
+
+    /// `moved(prop)`: something else moved Prop `h`.
+    pub(crate) fn file_moved(&mut self, h: Handle, at: DVec3) {
+        self.cells.moved(h, at.x, at.z);
     }
 
     /// `_hands_through_portal(eye, hands, prop)`: where the hands are when

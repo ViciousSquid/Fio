@@ -206,6 +206,7 @@ fn body_parts(
         // `_pack` reads it afresh for a new row.
         tier: tier_of(props),
         mesh: None,
+        faces: None,
     };
     Some((desc, mesh))
 }
@@ -354,7 +355,7 @@ impl PropPhysics {
             let h = store.handle(r);
             if grid.is_physics_body(h) {
                 let desc =
-                    crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h));
+                    crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h).then(|| grid.baked_columns(h)));
                 let row = p.soma.register(&desc);
                 p.soma.mark_brush(row);
                 p.things.push(NO_THING);

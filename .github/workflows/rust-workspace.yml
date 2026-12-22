@@ -18,6 +18,11 @@ on:
       - "cutscenes/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
+    inputs:
+      own_mac:
+        description: Use the owner's Mac (self-hosted) for the macOS job, not GitHub's
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -117,14 +122,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # The owner's Mac only for a run started by hand: this repository is
+    # public, and a pull request's code must not run on it.
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'workflow_dispatch' && inputs.own_mac && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 45
     steps:
       # Maps and fixtures exactly as committed (no CRLF on Windows).
       - run: git config --global core.autocrlf false
+        if: ${{ runner.os == 'Windows' }}
 
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           sparse-checkout: |
             fio-rs
             maps
@@ -133,9 +142,18 @@ jobs:
             cutscenes
           sparse-checkout-cone-mode: true
 
+      # The owner's Mac: Rust in a folder of the runner's own, so neither its
+      # Rust nor its settings are touched.
+      - name: Rust's folder (own Mac)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          echo "CARGO_HOME=$RUNNER_WORKSPACE/rust/cargo" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUNNER_WORKSPACE/rust/rustup" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo artifacts
+        if: ${{ runner.environment == 'github-hosted' }}
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: fio-rs -> target
@@ -143,3 +161,7 @@ jobs:
       - name: Run the portable-maths tests and simulation digests
         working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
+
+      - name: Leave no build files (own Mac)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target"

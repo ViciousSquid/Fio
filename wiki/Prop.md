@@ -125,7 +125,7 @@ A model Prop (either kind) can rotate about one of its own axes, set on the **An
 | `OnBurn` | An explosive prop catches fire |
 | `OnExplode` | An explosive prop explodes |
 | `OnRotateStarted` / `OnRotateStopped` | A model starts rotating / comes to rest (a Turn model: at either end) |
-| `OnTidied` | Listed for the [Tidy plugin](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin), which does not run in 4.0: never fired |
+| `OnTidied` | The Prop was put away in a Tidy Receptacle ([Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin)) |
 
 ## In the map file
 

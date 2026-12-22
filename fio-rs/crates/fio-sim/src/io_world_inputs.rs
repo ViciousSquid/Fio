@@ -480,6 +480,7 @@ impl Host<'_> {
                     });
                 }
             }
+            "reset" => self.ask_explosions(io, Asked::TidyReset(h)),
             "wake" => self.state.bodies_woken.push(h),
             "drop" => self.state.drop_requested.push(h),
             "startrotate" | "stoprotate" | "togglerotate" | "reverserotate" | "setrotatespeed" => {

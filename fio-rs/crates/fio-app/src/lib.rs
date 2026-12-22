@@ -68,6 +68,8 @@ pub mod placed_decals;
 pub mod platform;
 pub mod play;
 pub mod mirror_views;
+pub mod inspect;
+pub mod plugins;
 pub mod portal_views;
 pub mod prefs;
 pub mod present_stats;

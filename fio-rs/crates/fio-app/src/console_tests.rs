@@ -407,6 +407,15 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     a.toggle_play();
     assert_eq!(level(&a), before, "Stop brings back what was deleted in Play");
     a.toggle_play();
+    // What is taken from the map, or wired anew, is so for this Play.
+    let (things, wires) = (a.ed.world.things.len(), level(&a));
+    assert_eq!(run(&mut a, "connect lamp OnTurnedOn A Disable 1.5")[0], "[Info] Connected lamp.OnTurnedOn → A.Disable (delay=1.5)");
+    assert_ne!(level(&a), wires);
+    assert_eq!(run(&mut a, "disconnect lamp OnTurnedOn")[0], "[Info] Removed 1 connection(s) from 'lamp'");
+    assert_eq!(run(&mut a, "portal_create P Q 10 20 30")[0], "[Info] Created portal pair: 'P' ↔ 'Q' at (10, 20, 30)");
+    assert_eq!(run(&mut a, "portal_delete P and_pair")[0], "[Info] Deleted portal(s): P, Q");
+    assert_eq!(run(&mut a, "connect lamp OnTurnedOn A Disable")[0], "[Info] Connected lamp.OnTurnedOn → A.Disable");
+    assert_eq!(a.ed.world.things.len(), things);
     // What is spawned in Play is the session's.
     let things = a.ed.world.things.len();
     assert_eq!(run(&mut a, "spawn light")[0], "[Info] Spawned light at [0, 100, 0] named 'Light_1'");
@@ -417,6 +426,8 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     assert_eq!(run(&mut a, "set lamp intensity 7"), ["[Info] Set lamp.intensity = 7"]);
     assert_eq!(run(&mut a, "portal_disable A"), ["[Info] Portal 'A' disabled"]);
     assert_eq!(props(&a, "B").get("active"), Some(&Value::Bool(false)));
+    assert_eq!(run(&mut a, "delete lamp"), ["[Info] Deleted entity: lamp"]);
+    assert_eq!(run(&mut a, "delete lamp"), ["[Error] Entity 'lamp' not found"]);
     a.toggle_play();
     assert_eq!(level(&a), before, "Stop restores what the console wrote in Play");
     assert!(a.ed.history.undo_label().is_none(), "nothing written in Play is an undo step");
@@ -637,6 +648,54 @@ fn debug_drawing_is_play_only_and_ends_with_it() {
     a.sync_scene();
     assert!(a.scene.debug.is_empty());
     assert!(!a.tools.grid && !a.tools.hitboxes && a.tools.sounds);
+}
+
+/// With "Restore the world when leaving Play" off, what the console made of
+/// the map in Play is the map's, and can be undone.
+#[test]
+fn what_the_console_deletes_and_spawns_in_a_kept_play_can_be_undone() {
+    let mut a = app_with("keptplay", IMP);
+    a.ui.settings.prefs.restore_world = false;
+    let (before, things) = (level(&a), a.ed.world.things.len());
+    a.toggle_play();
+    run(&mut a, "spawn light");
+    run(&mut a, "spawn light");
+    run(&mut a, "delete imp");
+    let id = a.uuid_of(thing(&a, "Light_2"));
+    a.toggle_play();
+    assert_eq!(a.ed.world.things.len(), things + 1);
+    assert_eq!(a.uuid_of(thing(&a, "Light_2")), id);
+    assert!(fio_app::console::find_by_name(&a.ed.world, "imp").is_none());
+    a.edit_now(fio_editor::Command::Undo);
+    a.edit_now(fio_editor::Command::Undo);
+    assert_eq!(level(&a), before);
+}
+
+/// `pick` takes the object in the middle of the view, says what it is and
+/// finds its wires.
+#[test]
+fn a_click_in_the_frozen_view_picks_what_is_under_it() {
+    let mut a = app_with("pickclick", IMP);
+    a.toggle_play();
+    run(&mut a, "pick");
+    let imp = thing(&a, "imp");
+    let at = a.session.as_ref().unwrap().position_now(&a.ed.world, imp).unwrap();
+    let mut cam = a.cam;
+    cam.pos = [at[0] as f32, at[1] as f32, at[2] as f32 + 200.0];
+    (cam.yaw, cam.pitch) = (-std::f32::consts::FRAC_PI_2, 0.0);
+    a.play_cam = Some(cam);
+    let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 300.0));
+    a.console_pick_at(rect.center(), rect);
+    assert_eq!(a.console_pick.as_ref().unwrap().selected, Some(imp));
+    assert!(a.ui.console_overlay);
+    let said = a.ui.console.entries().back().unwrap().plain();
+    assert!(said.starts_with("[Info] pick: selected monster 'imp' (UUID "), "{said}");
+    // Up into the sky with the console shut: the pick ends.
+    a.ui.console_overlay = false;
+    cam.pitch = 1.5;
+    a.play_cam = Some(cam);
+    a.console_pick_at(rect.center(), rect);
+    assert!(a.console_pick.is_none());
 }
 
 /// `pick`'s words wait for the console to close, then happen in order.

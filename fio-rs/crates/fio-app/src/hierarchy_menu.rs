@@ -143,7 +143,7 @@ pub enum Act {
     Hide(bool),
     /// Tag > None or a colour.
     Tag(Option<&'static str>),
-    /// "Inspect".
+    /// "Inspect": the entity's window (`crate::inspect`).
     Inspect,
     /// "Properties": select the object, show the Properties panel.
     Properties,

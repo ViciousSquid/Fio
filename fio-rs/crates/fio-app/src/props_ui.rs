@@ -180,6 +180,12 @@ impl App {
                         crate::forms_ui::draw(ui, "before", before, p, &mut self.page.form);
                     }
                 }
+                let prop = matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                if tab == "General" && prop && self.ui.settings.plugins.on(fio_app::plugins::TIDY) {
+                    if let Some(p) = self.page.brush.as_mut() {
+                        crate::forms_ui::draw(ui, "tidy", fio_app::plugins::TIDY_PROP, p, &mut self.page.form);
+                    }
+                }
                 let mut rows = std::mem::take(&mut self.page.rows);
                 if let Some((_, r)) = rows.iter_mut().find(|(t, _)| *t == tab) {
                     // A row a dedicated widget draws splits the form there.

@@ -86,8 +86,6 @@ pub(super) enum A {
     Readiness,
     Overview,
     Validate,
-    /// Plugins > one > About (`windows_ui::PLUGINS` index).
-    AboutPlugin(u8),
     ExportPackage,
     PlayPackage,
     /// Not in the native editor yet.
@@ -102,6 +100,8 @@ pub(super) enum Item {
     Recent,
     /// View: a check per dock.
     Docks,
+    /// Plugins: a submenu each (`windows_ui`).
+    Plugins,
 }
 
 const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
@@ -306,15 +306,6 @@ const DEBUG: &[Item] = &[
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
-/// The plugins the Python editor ships (`plugins/*`). There is no plugin
-/// host here (the owner's decision): what this editor has of them is built
-/// in, so there is no Enabled to switch, only About.
-const PLUGINS: &[Item] = &[
-    Item::Sub("Big World", &[act("About…", "", A::AboutPlugin(0), "")]),
-    Item::Sub("Deathmatch", &[act("About…", "", A::AboutPlugin(1), "")]),
-    Item::Sub("Tidy", &[act("About…", "", A::AboutPlugin(2), "")]),
-];
-
 const HELP: &[Item] = &[
     act("Keys...", "", A::Keys, "List every keyboard shortcut, including your own bindings"),
     act("About", "", A::About, ""),
@@ -330,7 +321,7 @@ pub(super) const MENUS: &[(&str, &[Item])] = &[
     ("Curve", CURVE),
     ("Tools", TOOLS),
     ("Debug", DEBUG),
-    ("Plugins", PLUGINS),
+    ("Plugins", &[Item::Plugins]),
     ("Help", HELP),
 ];
 
@@ -414,6 +405,7 @@ impl App {
                     ui.menu_button(*title, |ui| self.menu_items(ui, sub));
                 }
                 Item::Docks => self.dock_toggles(ui),
+                Item::Plugins => self.plugins_menu(ui),
                 Item::Recent => {
                     ui.menu_button("Recent", |ui| self.recent_menu(ui));
                 }
@@ -472,7 +464,7 @@ impl App {
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
             A::AssetBrowser | A::Thumb(_) | A::Position => true,
-            A::Colours | A::Readiness | A::Overview | A::Validate | A::AboutPlugin(_) => true,
+            A::Colours | A::Readiness | A::Overview | A::Validate => true,
             _ => !playing,
         }
     }
@@ -615,7 +607,6 @@ impl App {
             A::Readiness => self.open_readiness(),
             A::Overview => self.open_overview(),
             A::Validate => self.open_validation(),
-            A::AboutPlugin(i) => self.about_plugin(i as usize),
             A::Todo => {}
         }
     }

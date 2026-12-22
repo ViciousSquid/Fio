@@ -603,6 +603,8 @@ impl App {
     pub(crate) fn sync_debug_draw(&mut self) {
         let mut over = Vec::new();
         self.sync_ai_debug(&mut over);
+        self.sync_inspectors();
+        self.sync_big_world();
         self.count_for_sysmon();
         let t = &mut self.tools;
         let watching = self.ai_debug.watching();

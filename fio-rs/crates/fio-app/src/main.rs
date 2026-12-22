@@ -44,6 +44,7 @@ mod sysmon_ui;
 mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
+mod bigworld_ui;
 mod collision_ui;
 mod console_cmds;
 mod console_io;
@@ -102,6 +103,7 @@ mod cutscene_wizard_tests;
 #[cfg(test)]
 mod logic_graph_tests;
 mod loading;
+mod inspect_ui;
 mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
@@ -110,6 +112,7 @@ mod owner;
 mod packages_ui;
 mod page_wants;
 mod passes;
+mod pick_ui;
 mod play_ui;
 mod preview_ui;
 mod portal_gfx;
@@ -193,17 +196,6 @@ pub(crate) struct Opts {
     debug_tables: Option<PathBuf>,
 }
 
-pub(crate) struct ConsolePick {
-    /// The currently selected Play object; `None` means a click is still armed.
-    pub(crate) selected: Option<fio_world::ObjectRef>,
-    /// What was typed to do to it, for when the console closes.
-    pub(crate) queue: Vec<&'static str>,
-    /// Its prompt in the view was closed; the pick goes on.
-    pub(crate) tip_closed: bool,
-    /// Where the mouse last was, and the name of what is under it there.
-    pub(crate) under: Option<(egui::Pos2, String)>,
-}
-
 pub(crate) struct App {
     pub(crate) ed: Editor,
     pub(crate) root: PathBuf,
@@ -218,7 +210,7 @@ pub(crate) struct App {
     /// thread (with the World) while the UI and GPU frame are built.
     pub(crate) session: Option<PlaySession>,
     /// A console `pick`: pauses Play while a world object is selected.
-    pub(crate) console_pick: Option<ConsolePick>,
+    pub(crate) console_pick: Option<pick_ui::ConsolePick>,
     /// The World's owner thread: Play's ticks, and the editor's commands
     /// after each frame's UI (`owner.rs`).
     owner: owner::OwnerThread,
@@ -288,6 +280,10 @@ pub(crate) struct App {
     pub(crate) kiosk: kiosk::Kiosk,
     /// Monster Debug and Bot Debug (`ai_debug_ui.rs`).
     pub(crate) ai_debug: ai_debug_ui::AiDebug,
+    /// The Inspect windows (`inspect_ui.rs`).
+    pub(crate) inspectors: inspect_ui::Inspectors,
+    /// Big World's debug overlay (`bigworld_ui.rs`).
+    big_world: Option<bigworld_ui::BigWorldView>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
     /// The System Monitor (F3, `sysmon_ui.rs`).
@@ -422,157 +418,6 @@ impl App {
         if let Some(w) = &self.window {
             w.request_redraw();
         }
-    }
-
-    /// Clear the console pick and its viewport label.
-    pub(crate) fn clear_console_pick(&mut self) {
-        self.console_pick = None;
-        self.play_hud.set_console_pick_label(None);
-    }
-
-    /// What Play's camera sees at a point of its view.
-    fn pick_ray_at(&mut self, point: egui::Pos2, rect: egui::Rect) -> Option<fio_world::ObjectRef> {
-        let cam = self.play_cam?;
-        let ndc = [
-            (point.x - rect.min.x) / rect.width() * 2.0 - 1.0,
-            1.0 - (point.y - rect.min.y) / rect.height() * 2.0,
-        ];
-        let d = cam.ray(ndc, rect.width() / rect.height());
-        let o = cam.pos;
-        let origin = fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64);
-        let direction = fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64);
-        self.whole_world();
-        fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o)
-    }
-
-    /// The armed pick's prompt (`_draw_actor_pick_hint`), which names what
-    /// is under the mouse. True: this click closed it.
-    pub(crate) fn pick_tip(&mut self, painter: &egui::Painter, rect: egui::Rect, ptr: Option<egui::Pos2>, clicked: bool) -> bool {
-        if !self.console_pick.as_ref().is_some_and(|p| p.selected.is_none() && !p.tip_closed) {
-            return false;
-        }
-        let ptr = ptr.filter(|p| rect.contains(*p));
-        // The world stands still: looked up again only when the mouse moves.
-        let known = self.console_pick.as_ref().and_then(|p| p.under.as_ref()).map(|u| u.0);
-        if known != ptr {
-            let name = ptr.and_then(|p| self.pick_ray_at(p, rect)).and_then(|t| self.console_pick_label(t)).map_or(String::new(), |l| l.name);
-            if let Some(pick) = self.console_pick.as_mut() {
-                pick.under = ptr.map(|p| (p, name));
-            }
-        }
-        let Some(pick) = self.console_pick.as_mut() else { return false };
-        let text = match &pick.under {
-            Some((_, name)) if !name.is_empty() => format!("{name} - click to select"),
-            _ => "Paused: click a monster, door, mover or prop".to_string(),
-        };
-        let tip = view_tip::Tip { title: "PICK", text: &text, hint: "Esc: cancel", top: 24.0, centred: true };
-        let close = view_tip::paint(painter, rect, ptr, &tip) && clicked;
-        pick.tip_closed = close;
-        close
-    }
-
-    /// A click in the 3D viewport while the console's `pick` command is armed.
-    pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
-        if self.console_pick.is_none()
-            || self.ui.console_overlay
-            || rect.width() <= 0.0
-            || rect.height() <= 0.0
-        {
-            return;
-        }
-        let Some(target) = self.pick_ray_at(point, rect) else {
-            self.log(
-                "Info",
-                "pick: nothing there; click a monster, door, mover or physics Prop",
-            );
-            self.request_redraw();
-            return;
-        };
-        let Some(label) = self.console_pick_label(target) else {
-            self.log("Info", "pick: that object cannot be selected; click a monster, door, mover or physics Prop");
-            self.request_redraw();
-            return;
-        };
-        if let Some(pick) = self.console_pick.as_mut() {
-            pick.selected = Some(target);
-        }
-        self.play_hud.set_console_pick_label(Some(label.clone()));
-        self.ui.status = format!(
-            "Picked {} (UUID {})",
-            label.name,
-            if label.uuid.is_empty() {
-                "(none)"
-            } else {
-                &label.uuid
-            }
-        );
-        self.log(
-            "Info",
-            format!(
-                "pick: selected {} '{}' (UUID {}): type {}; it happens when the console closes",
-                self.pick_kind(target),
-                label.name,
-                if label.uuid.is_empty() {
-                    "none"
-                } else {
-                    &label.uuid
-                },
-                self.pick_words(target)
-            ),
-        );
-        // Return keyboard focus to the console so the name and UUID can be
-        // inspected while the same paused frame remains on screen.
-        self.open_console_overlay();
-        self.request_redraw();
-    }
-
-    /// The subset of Play objects supported by the console pick label:
-    /// monsters, doors, movers and active physics Props.
-    pub(crate) fn console_pick_label(
-        &self,
-        target: fio_world::ObjectRef,
-    ) -> Option<hud::ConsolePickLabel> {
-        use fio_world::ObjectRef;
-        let (name, uuid) = match target {
-            ObjectRef::Brush(h) => {
-                let row = self.ed.world.brushes.row(h)?;
-                let rec = &self.ed.world.brushes.records[row];
-                let door = rec.get("is_door").is_some_and(fio_json::Value::truthy);
-                let mover = rec.get("is_mover").is_some_and(fio_json::Value::truthy);
-                if !door && !mover {
-                    return None;
-                }
-                let fallback = if door { "door" } else { "mover" };
-                let name = rec
-                    .get("name")
-                    .and_then(fio_json::Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(fallback)
-                    .to_string();
-                (name, self.ed.world.brushes.ids[row].to_string())
-            }
-            ObjectRef::Thing(h) => {
-                let row = self.ed.world.things.row(h)?;
-                let token = fio_app::props::token(&self.ed.world.things.kind[row]);
-                match token.as_str() {
-                    "monster" | "deathmatchbot" => {}
-                    "propphysics"
-                        if self
-                            .session
-                            .as_ref()
-                            .is_some_and(|s| s.props.row_of(h).is_some()) => {}
-                    _ => return None,
-                }
-                let fallback = self.ed.world.things.kind[row].to_string();
-                let name = if self.ed.world.things.names[row].is_empty() {
-                    fallback
-                } else {
-                    self.ed.world.things.names[row].to_string()
-                };
-                (name, self.ed.world.things.ids[row].to_string())
-            }
-        };
-        Some(hud::ConsolePickLabel { name, uuid })
     }
 
     /// Editor mouse look is on (Z's latch or a held right button).
@@ -877,6 +722,7 @@ impl App {
             self.session =
                 PlaySession::start_prepared_at(&mut self.ed.world, &self.root, &mut self.ed.grid_prep, self.next_spawn.take().as_deref());
             self.stream_play();
+            self.plugins_to_play();
             if let Some(s) = self.session.as_mut() {
                 s.set_camera_mode(self.ui.camera_mode);
                 s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
@@ -1754,9 +1600,7 @@ impl App {
         }
         if self.playing() {
             if k == KeyCode::Escape && self.console_pick.is_some() {
-                self.clear_console_pick();
-                self.want_grab = true;
-                self.request_redraw();
+                self.cancel_console_pick();
                 return true;
             }
             return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
@@ -1961,7 +1805,7 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
 #[cfg(test)]
 pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let scene = Scene::new();
-    let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
+    let mut settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
     let cam = Camera {
         pos: [0.0, 150.0, 400.0],
         yaw: -std::f32::consts::FRAC_PI_2,
@@ -1974,6 +1818,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let tools = console_tools::Tools::new(&settings);
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let audio = fio_app::sound::GameAudio::new(&root, false);
+    settings.plugins.map_opened(&ed.world);
     App {
         ed,
         root,
@@ -2035,6 +1880,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         pause_fx: Default::default(),
         kiosk: Default::default(),
         ai_debug: Default::default(),
+        inspectors: Default::default(),
+        big_world: None,
         splash: None,
         sysmon: Default::default(),
         saves: Default::default(),
@@ -2378,7 +2225,7 @@ fn main() {
         };
         std::process::exit(code);
     }
-    let settings =
+    let mut settings =
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
     let (mut cam, fly_speed) = start_camera(&ed, &scene, settings.prefs.camera_at_start);
     if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
@@ -2425,6 +2272,7 @@ fn main() {
         settings.audio_volume("sound_volume"),
         settings.audio_volume("music_volume"),
     );
+    settings.plugins.map_opened(&ed.world);
     let mut app = App {
         ed,
         root,
@@ -2485,6 +2333,8 @@ fn main() {
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),
+        inspectors: Default::default(),
+        big_world: None,
         splash,
         sysmon,
         kiosk: Default::default(),

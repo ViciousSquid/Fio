@@ -14,6 +14,13 @@
 //! and the aimed-at screen's hover and cursor. `version` moves only when
 //! any of that changed, so a still view is not drawn again.
 //!
+//! An animated element (`animation_offset`) is a picture of its own over the
+//! screen's, moved by its uniform; a split-flap board in Play is quads from
+//! an atlas ([`gui_flap::board_quads`]), worked out again only while a flap
+//! falls. Neither bakes anything per frame, and a screen without them has
+//! one draw. (Python moves nothing on a GUI with nothing to use or bound on
+//! it, a sign or a terminal's mail with its blinking cursor: here it moves.)
+//!
 //! What moves in Play: a brush's faces are placed where its mover has it
 //! now, a model's screens where its model is drawn ([`GuiScreens::pose`]:
 //! the Rotate animation's turn, a physics Prop's blended pose).
@@ -24,15 +31,18 @@ use std::time::{Duration, Instant};
 
 use fio_json::{Map, Value};
 use fio_sim::gui::{self, ElementView, FaceFrame};
+use fio_sim::gui_edit;
 use fio_sim::gui_models::{self, ModelScreens};
 use fio_sim::gui_runtime::{GuiViews, Published};
+use fio_sim::splitflap::BoardMotion;
 use fio_sim::PlaySession;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{ObjectRef, World};
 
 use crate::aux_lights::{self, GuiEmitter};
 use crate::gui_bake::{self, Baker, Picture};
-use crate::gui_film::Films;
+use crate::gui_film::{Films, Shown as Pictures};
+use crate::gui_flap;
 
 /// `play_passes.GUI_DRAW_DISTANCE`: a screen further than this from the eye
 /// shows the blank picture every such screen shares.
@@ -69,6 +79,8 @@ fn parse_layout(text: &str) -> Arc<Map> {
 pub struct GuiVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
+    /// A flap's light (1: as drawn).
+    pub shade: f32,
 }
 
 /// `_FRAG`'s uniforms for one screen (`_draw_face`, `_layout_uniforms`).
@@ -88,6 +100,11 @@ pub struct ScreenUniform {
     pub term: [f32; 4],
     /// `glass`: (u0, v0, u1, v1).
     pub glass: [f32; 4],
+    /// `quad`: where what is drawn lies on the face (u, v, w, h).
+    pub quad: [f32; 4],
+    /// `offset`, `alpha`: an animated element's scroll and fade; then
+    /// 1: only the cursor is drawn, -1: an element over its screen.
+    pub motion: [f32; 4],
 }
 
 /// Which picture a screen shows.
@@ -99,15 +116,21 @@ pub enum PictureKey {
     Dark,
     /// `screen_picture: terminal`.
     Terminal,
+    /// An animated element of a GUI, by its index.
+    Element(ObjectRef, String, u32),
+    /// The characters of a split-flap board: its flaps' colour and its ink.
+    Flaps([u8; 3], [u8; 3]),
 }
 
-/// One screen to draw: its picture, its triangles in [`GuiScreens::verts`]
-/// and its uniforms.
+/// One screen to draw, or something on one: its picture, its triangles in
+/// [`GuiScreens::verts`] (`flaps`: [`GuiScreens::flap_verts`]) and its
+/// uniforms.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub picture: PictureKey,
     pub first: u32,
     pub count: u32,
+    pub flaps: bool,
     pub uniform: ScreenUniform,
 }
 
@@ -129,6 +152,54 @@ struct Face {
     light: Option<(f64, f64)>,
     /// Its triangles in `verts`: first vertex, count.
     range: (u32, u32),
+    over: Over,
+}
+
+/// What is drawn over a face's own picture.
+#[derive(Clone, Debug, Default)]
+struct Over {
+    /// Its animated elements, and their quads in `verts`.
+    moving: Vec<(u32, (u32, u32))>,
+    /// Its split-flap boards (in Play).
+    boards: Vec<u32>,
+    /// The face again, in front of those: for the cursor.
+    front: (u32, u32),
+}
+
+impl Over {
+    fn of(layout: Option<&Arc<Map>>, play: bool) -> Over {
+        let Some(layout) = layout.filter(|l| l.get("enabled").is_none_or(Value::truthy)) else {
+            return Over::default();
+        };
+        let board = |(i, e): (usize, &Value)| {
+            (gui::kind_of(e.as_object()?) == "flapboard").then_some(i as u32)
+        };
+        let elements = gui::elements(layout).iter().enumerate();
+        Over {
+            moving: gui_bake::moving_elements(layout)
+                .into_iter()
+                .map(|i| (i, (0, 0)))
+                .collect(),
+            boards: elements.filter(|_| play).filter_map(board).collect(),
+            front: (0, 0),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.moving.is_empty() && self.boards.is_empty()
+    }
+}
+
+/// What a board's quads were worked out from.
+#[derive(Clone, Debug, PartialEq)]
+struct BoardState {
+    carrier: ObjectRef,
+    face: String,
+    index: u32,
+    place: [[f64; 3]; 3],
+    since: f64,
+    /// The clock and the eye, while a flap falls.
+    turning: Option<(f64, [f64; 3])>,
 }
 
 /// A carrier's key in the journals: store and slot.
@@ -162,6 +233,14 @@ pub struct GuiScreens {
     /// Every screen's triangles; `verts_version` moves when they change.
     pub verts: Vec<GuiVertex>,
     pub verts_version: u64,
+    /// The boards' flaps in view, and what they were worked out from.
+    pub flap_verts: Vec<GuiVertex>,
+    pub flaps_version: u64,
+    boards: Vec<(BoardState, (u32, u32))>,
+    /// The boards' characters: whether each colour's atlas is made yet.
+    atlases: HashMap<PictureKey, bool>,
+    /// The elements with a picture of their own, by their screen's picture.
+    elements: HashMap<PictureKey, Vec<u32>>,
     /// The editor's values (authored stores); Play's come from the session.
     editor_views: GuiViews,
     baker: Baker,
@@ -214,6 +293,11 @@ impl GuiScreens {
             order: Vec::new(),
             verts: Vec::new(),
             verts_version: 0,
+            flap_verts: Vec::new(),
+            flaps_version: 0,
+            boards: Vec::new(),
+            atlases: HashMap::new(),
+            elements: HashMap::new(),
             editor_views: GuiViews::default(),
             baker,
             dark: parse_layout(DARK_LAYOUT),
@@ -301,6 +385,7 @@ impl GuiScreens {
                                 frame,
                                 light: None,
                                 range: (0, 0),
+                                over: Over::default(),
                             });
                         }
                     }
@@ -321,6 +406,7 @@ impl GuiScreens {
                         carrier,
                         face,
                         shows: Shows::Own,
+                        over: Over::of(layout.as_ref(), self.play),
                         layout,
                         frame,
                         light,
@@ -373,6 +459,7 @@ impl GuiScreens {
                         carrier,
                         face: s.material.clone(),
                         shows,
+                        over: Over::of(layout.as_ref(), self.play),
                         layout,
                         frame,
                         light: aux_lights::prop_emits(props, s.emissive).then(|| aux_lights::screen_settings(props)),
@@ -524,8 +611,22 @@ impl GuiScreens {
         for slot in &self.order {
             for f in self.carriers.get_mut(slot).into_iter().flatten() {
                 let first = self.verts.len() as u32;
-                push_fan(&mut self.verts, &f.frame);
-                f.range = (first, self.verts.len() as u32 - first);
+                push_fan(&mut self.verts, &f.frame, LIFT);
+                let count = self.verts.len() as u32 - first;
+                f.range = (first, count);
+                if f.over.is_empty() {
+                    continue;
+                }
+                let layout = f.layout.as_deref();
+                for (i, range) in &mut f.over.moving {
+                    let e = layout.and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
+                    if let Some((l, e)) = e {
+                        *range = (self.verts.len() as u32, 6);
+                        push_quad(&mut self.verts, &f.frame, element_uv(l, e));
+                    }
+                }
+                f.over.front = (self.verts.len() as u32, count);
+                push_fan(&mut self.verts, &f.frame, LIFT * 4.0);
             }
         }
         self.verts_version += 1;
@@ -565,7 +666,7 @@ impl GuiScreens {
     /// Bring the screens up to date for a frame seen from `eye`: in Play
     /// with `session` (its values and its aim), else as the editor shows
     /// them. `near`: [`GUI_DRAW_DISTANCE`] (0 or less: every screen shows
-    /// its GUI). `now`: the clock GIFs play by.
+    /// its GUI). `now`: the clock GIFs and animations play by.
     pub fn sync(
         &mut self,
         world: &mut World,
@@ -586,11 +687,25 @@ impl GuiScreens {
             )
         };
         let world: &World = world;
+        let clock = now;
+        let board_eye = eye;
         let own: Vec<(ObjectRef, String)> = self
             .faces()
             .filter(|f| f.shows == Shows::Own)
             .map(|f| (f.carrier, f.face.clone()))
             .collect();
+        // The split-flap boards' motions (`draw_boards` wants them while the
+        // session's values are borrowed).
+        let mut motions: HashMap<(ObjectRef, String, u32), BoardMotion> = HashMap::new();
+        if let Some(s) = session.as_deref() {
+            for f in self.faces() {
+                for &i in &f.over.boards {
+                    if let Some(b) = s.gui_board(f.carrier, &f.face, i as usize) {
+                        motions.insert((f.carrier, f.face.clone(), i), b.clone());
+                    }
+                }
+            }
+        }
         let (views, focus): (&GuiViews, Option<Published>) = match session {
             Some(s) => {
                 let focus = s.gui_focus();
@@ -659,6 +774,8 @@ impl GuiScreens {
             facing: bool,
             focused: bool,
             distance2: f64,
+            /// Its frame and what is drawn over it.
+            over: Option<(FaceFrame, Over)>,
         }
         let mut list: Vec<Shown> = Vec::new();
         for f in self.faces() {
@@ -697,7 +814,10 @@ impl GuiScreens {
                 && focus
                     .as_ref()
                     .is_some_and(|p| p.carrier == f.carrier && p.face == f.face);
+            let over = (matches!(key, PictureKey::Face(..)) && !f.over.is_empty())
+                .then(|| (f.frame.clone(), f.over.clone()));
             list.push(Shown {
+                over,
                 key,
                 layout,
                 views,
@@ -714,7 +834,11 @@ impl GuiScreens {
         order.sort_by(|&a, &b| list[a].distance2.total_cmp(&list[b].distance2));
         let started = Instant::now();
         let mut baked_any = false;
-        self.films.collect();
+        for (key, atlas) in self.films.collect() {
+            self.atlases.insert(key.clone(), true);
+            self.uploads.push((key, atlas));
+            baked_any = true;
+        }
         self.animating = false;
         for i in order {
             let w = &list[i];
@@ -738,15 +862,23 @@ impl GuiScreens {
                 }
             };
             self.baker.now = now;
-            let fresh = self
-                .baked
-                .get(&w.key)
-                .is_some_and(|(l, v)| Arc::ptr_eq(l, &w.layout) && Arc::ptr_eq(v, &w.views));
+            let same = |(l, v): &(Arc<Map>, Arc<Vec<ElementView>>)| {
+                Arc::ptr_eq(l, &w.layout) && Arc::ptr_eq(v, &w.views)
+            };
+            let mut fresh = self.baked.get(&w.key).is_some_and(same);
+            if !fresh && !self.films.plays(&w.key) {
+                // Only a board's text changed: its flaps are drawn over it.
+                let boards = w.over.as_ref().is_some_and(|(_, o)| !o.boards.is_empty());
+                let held = self.baked.get_mut(&w.key).filter(|_| boards);
+                if let Some(held) = held.filter(|(l, v)| but_for_boards(l, v, &w.layout, &w.views)) {
+                    *held = (w.layout.clone(), w.views.clone());
+                    fresh = true;
+                }
+            }
             if fresh {
                 self.animating |= self.films.plays(&w.key);
                 if let Some(p) = self.films.turn(&w.key, now) {
-                    self.uploads.retain(|(k, _)| *k != w.key);
-                    self.uploads.push((w.key.clone(), p));
+                    put(&mut self.uploads, &w.key, p);
                     baked_any = true;
                 }
                 continue;
@@ -754,9 +886,19 @@ impl GuiScreens {
             if baked_any && started.elapsed() >= BAKE_BUDGET {
                 break;
             }
-            let picture = self.baker.bake(&w.layout, &w.views);
-            self.uploads.retain(|(k, _)| *k != w.key);
-            self.uploads.push((w.key.clone(), Arc::new(picture)));
+            let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
+            let made: Vec<u32> = pictures.elements.iter().map(|(i, _)| *i).collect();
+            let before = if made.is_empty() {
+                self.elements.remove(&w.key)
+            } else {
+                self.elements.insert(w.key.clone(), made.clone())
+            };
+            let gone = before.into_iter().flatten().filter(|i| !made.contains(i));
+            for k in gone.filter_map(|i| element_key(&w.key, i)) {
+                self.uploads.retain(|(u, _)| *u != k);
+                self.forget.push(k);
+            }
+            put(&mut self.uploads, &w.key, pictures);
             let films = self.baker.films(&w.layout, &w.views);
             self.films.baked(&w.key, (w.layout.clone(), w.views.clone()), films, now);
             self.animating |= self.films.plays(&w.key);
@@ -765,6 +907,7 @@ impl GuiScreens {
             baked_any = true;
         }
         let mut draws: Vec<Draw> = Vec::new();
+        let mut boards: Vec<BoardState> = Vec::new();
         let mut shown: std::collections::HashSet<PictureKey> = std::collections::HashSet::new();
         for w in &list {
             // Kept while in range, facing or not (`collect`'s `culled`).
@@ -772,17 +915,93 @@ impl GuiScreens {
             if !w.facing || !self.baked.contains_key(&w.key) {
                 continue;
             }
-            let uniform = screen_uniform(
+            let mut uniform = screen_uniform(
                 &w.layout,
                 &w.views,
                 if w.focused { focus.as_ref() } else { None },
             );
-            draws.push(Draw {
-                picture: w.key.clone(),
-                first: w.range.0,
-                count: w.range.1,
-                uniform,
-            });
+            let draw = |picture, (first, count), flaps, uniform| Draw { picture, first, count, flaps, uniform };
+            let Some((frame, over)) = &w.over else {
+                draws.push(draw(w.key.clone(), w.range, false, uniform));
+                continue;
+            };
+            // The cursor over everything, what moves included.
+            let cursor = std::mem::replace(&mut uniform.cursor, [0.0; 4]);
+            draws.push(draw(w.key.clone(), w.range, false, uniform));
+            uniform.hover = [-1.0; 4];
+            let own = self.elements.get(&w.key);
+            for &(i, range) in &over.moving {
+                let e = gui::elements(&w.layout).get(i as usize).and_then(Value::as_object);
+                let (Some(e), true) = (e, own.is_some_and(|o| o.contains(&i))) else {
+                    continue;
+                };
+                self.animating |= moves(e);
+                let (du, dv, alpha) = gui_edit::animation_offset(e, clock);
+                if let (Some(k), true) = (element_key(&w.key, i), alpha > 0.0) {
+                    let [u0, v0, u1, v1] = element_uv(&w.layout, e).map(|v| v as f32);
+                    let mut u = uniform;
+                    u.quad = [u0, v0, u1 - u0, v1 - v0];
+                    u.motion = [du as f32, dv as f32, alpha as f32, -1.0];
+                    draws.push(draw(k, range, false, u));
+                }
+            }
+            for &i in &over.boards {
+                let PictureKey::Face(carrier, face) = &w.key else { continue };
+                let e = gui::elements(&w.layout).get(i as usize).and_then(Value::as_object);
+                let shown = w.views.get(i as usize).is_some_and(|v| v.shown);
+                let motion = motions.get(&(*carrier, face.clone(), i));
+                let (Some(e), Some(motion), true) = (e, motion, shown) else { continue };
+                let (flap, ink) = gui_bake::flap_colours(e);
+                let atlas = PictureKey::Flaps(flap, ink);
+                match self.atlases.get(&atlas) {
+                    Some(true) => {}
+                    // On its way: the text at rest shows until then.
+                    Some(false) => {
+                        self.animating = true;
+                        continue;
+                    }
+                    None => {
+                        self.films.ask_atlas(flap, ink);
+                        self.atlases.insert(atlas, false);
+                        self.animating = true;
+                        continue;
+                    }
+                }
+                let turning = motion.turning(clock).then_some((clock, board_eye));
+                self.animating |= turning.is_some();
+                let state = BoardState {
+                    carrier: *carrier,
+                    face: face.clone(),
+                    index: i,
+                    place: [frame.origin, frame.right, frame.down],
+                    since: motion.since(),
+                    turning,
+                };
+                let n = boards.len();
+                if self.boards.get(n).is_none_or(|(b, _)| *b != state) {
+                    // (Those after it are worked out again too.)
+                    let first = self.boards[..n].last().map_or(0, |(_, (f, c))| f + c);
+                    self.boards.truncate(n);
+                    self.flap_verts.truncate(first as usize);
+                    gui_flap::board_quads(&mut self.flap_verts, frame, &w.layout, e, motion, clock, board_eye);
+                    let count = self.flap_verts.len() as u32 - first;
+                    self.boards.push((state.clone(), (first, count)));
+                    self.flaps_version += 1;
+                    baked_any = true;
+                }
+                draws.push(draw(atlas, self.boards[n].1, true, still_uniform(uniform)));
+                boards.push(state);
+            }
+            if cursor[2] > 0.5 {
+                uniform.cursor = cursor;
+                uniform.motion[3] = 1.0;
+                draws.push(draw(w.key.clone(), over.front, false, uniform));
+            }
+        }
+        if boards.len() < self.boards.len() {
+            self.boards.truncate(boards.len());
+            let end = self.boards.last().map_or(0, |(_, (f, c))| f + c);
+            self.flap_verts.truncate(end as usize);
         }
         // Pictures nothing in range shows any more.
         let gone: Vec<PictureKey> = self
@@ -795,6 +1014,12 @@ impl GuiScreens {
             self.baked.remove(&k);
             self.films.forget(&k);
             self.began.remove(&k);
+            for i in self.elements.remove(&k).into_iter().flatten() {
+                if let Some(e) = element_key(&k, i) {
+                    self.uploads.retain(|(u, _)| *u != e);
+                    self.forget.push(e);
+                }
+            }
             self.uploads.retain(|(u, _)| *u != k);
             self.forget.push(k);
         }
@@ -803,6 +1028,68 @@ impl GuiScreens {
             self.version += 1;
         }
     }
+}
+
+/// The picture of element `i` of the screen `key`.
+fn element_key(key: &PictureKey, i: u32) -> Option<PictureKey> {
+    match key {
+        PictureKey::Face(c, f) => Some(PictureKey::Element(*c, f.clone(), i)),
+        _ => None,
+    }
+}
+
+/// `pictures` of the screen `key` for the renderer, in place of older ones.
+fn put(uploads: &mut Vec<(PictureKey, Arc<Picture>)>, key: &PictureKey, pictures: Arc<Pictures>) {
+    let elements = pictures.elements.iter();
+    let elements = elements.filter_map(|(i, p)| Some((element_key(key, *i)?, p.clone())));
+    for (k, p) in elements.chain([(key.clone(), pictures.screen.clone())]) {
+        uploads.retain(|(u, _)| *u != k);
+        uploads.push((k, p));
+    }
+}
+
+/// Whether an animated element's animation goes anywhere.
+fn moves(e: &Map) -> bool {
+    gui::number(e.get("anim_speed"), 60.0, Some(0.0), Some(10000.0)) > 0.0
+}
+
+/// A flap is drawn as it is: no scanlines, no hover.
+fn still_uniform(mut u: ScreenUniform) -> ScreenUniform {
+    u.term = [0.0; 4];
+    u
+}
+
+/// Where on its face an element is (u0, v0, u1, v1).
+fn element_uv(layout: &Map, e: &Map) -> [f64; 4] {
+    let (cw, ch) = gui::canvas_size(layout);
+    let (cw, ch) = (cw as f64, ch as f64);
+    let (x, y, w, h) = gui::element_rect(e);
+    [x / cw, y / ch, (x + w) / cw, (y + h) / ch]
+}
+
+/// Whether two states of a screen are the same but for its boards' texts.
+fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> bool {
+    let board = |e: &Value| e.as_object().is_some_and(|e| gui::kind_of(e) == "flapboard");
+    let (ae, be) = (gui::elements(a), gui::elements(b));
+    let without = |m: &Map| {
+        let mut m = m.clone();
+        m.remove("elements");
+        m
+    };
+    let bare = |e: &Value| {
+        let mut e = e.clone();
+        if let Some(m) = e.as_object_mut() {
+            m.remove("text");
+        }
+        e
+    };
+    ae.len() == be.len()
+        && av.len() == bv.len()
+        && ae.iter().zip(be).all(|(x, y)| x == y || (board(x) && board(y) && bare(x) == bare(y)))
+        && ae.iter().zip(av.iter().zip(bv)).all(|(e, (x, y))| {
+            x == y || (board(e) && x.shown == y.shown)
+        })
+        && without(a) == without(b)
 }
 
 /// The values a face with [`shown_layout`]'s `layout` shows: `own` unless an
@@ -848,16 +1135,32 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// `_polygon(frame)` as triangles: the face's fan, lifted off it.
-fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame) {
+/// `_polygon(frame, uv_rect)`: a rectangle of the face, its own uv 0..1.
+fn push_quad(out: &mut Vec<GuiVertex>, frame: &FaceFrame, [u0, v0, u1, v1]: [f64; 4]) {
+    let corner = |u: f64, v: f64, uv: [f32; 2]| {
+        let p = frame.point(u, v);
+        let at = |k: usize| (p[k] + frame.normal[k] * LIFT * 1.5) as f32;
+        GuiVertex { pos: [at(0), at(1), at(2)], uv, shade: 1.0 }
+    };
+    let c = [
+        corner(u0, v0, [0.0, 0.0]),
+        corner(u1, v0, [1.0, 0.0]),
+        corner(u1, v1, [1.0, 1.0]),
+        corner(u0, v1, [0.0, 1.0]),
+    ];
+    out.extend([c[0], c[1], c[2], c[0], c[2], c[3]]);
+}
+
+/// `_polygon(frame)` as triangles: the face's fan, `by` off it.
+fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame, by: f64) {
     let n = frame.polygon.len();
     if n < 3 || frame.uv.len() != n {
         return;
     }
     let lift = [
-        frame.normal[0] * LIFT,
-        frame.normal[1] * LIFT,
-        frame.normal[2] * LIFT,
+        frame.normal[0] * by,
+        frame.normal[1] * by,
+        frame.normal[2] * by,
     ];
     let v = |i: usize| {
         let p = frame.polygon[i];
@@ -868,6 +1171,7 @@ fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame) {
                 (p[2] + lift[2]) as f32,
             ],
             uv: [frame.uv[i][0] as f32, frame.uv[i][1] as f32],
+            shade: 1.0,
         }
     };
     for i in 1..n - 1 {
@@ -921,6 +1225,8 @@ pub fn screen_uniform(
         canvas: [cw as f32, ch as f32, 0.0, 0.0],
         term: [0.0; 4],
         glass: [0.0; 4],
+        quad: [0.0, 0.0, 1.0, 1.0],
+        motion: [0.0, 0.0, 1.0, 0.0],
     };
     if gui::is_terminal(layout) {
         let (ink, _) = Baker::phosphor(layout);
