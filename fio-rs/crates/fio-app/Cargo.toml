@@ -43,7 +43,7 @@ png = "0.18"
 # Brush and model textures (assets/textures, .fiopak; a model's own map_Kd): PNG,
 # JPEG, WebP, GIF and PNM (the oil drums' .ppm), decoded in Rust. BMP and TGA:
 # the Asset Browser lists them (`TEXTURE_EXTENSIONS`, as Qt reads them).
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "pnm", "gif", "bmp", "tga"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "pnm", "gif", "bmp", "tga", "ico"] }
 fio-editor = { path = "../fio-editor" }
 # Editor UI: immediate-mode panels, menus and text fields drawn with wgpu.
 # egui-wgpu 0.38 is built against wgpu 30 (hence wgpu 30 above).
@@ -60,10 +60,21 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
+# The start-up splash, drawn before there is a GPU device (splash.rs).
+[dependencies.softbuffer]
+version = "0.4"
+default-features = false
+features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"]
+
 # The local time a save slot shows (local_time.rs), macOS's thread times
 # (bench_suite.rs).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Player 2's gamepad (gamepad.rs; Linux reads the kernel's devices itself,
+# where gilrs needs libudev's headers).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+gilrs = "0.11"
 
 [dev-dependencies]
 fio-diff = { path = "../fio-diff" }

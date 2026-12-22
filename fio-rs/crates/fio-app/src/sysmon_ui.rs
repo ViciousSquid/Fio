@@ -1,194 +1,216 @@
-//! The System Monitor over the 3D view (F3, Debug > Sysmon;
-//! `engine/sysmon.py`): the frame-time graph under its title bar, and
-//! opened out, what is in the map and how much of it is on the GPU. Closed,
-//! it costs nothing.
+//! The System Monitor over the 3D view (F3 in the editor and in Play, Debug
+//! > Sysmon, `[Display] always_show_sysmon`): `engine/sysmon.py`'s panel,
+//! moved by its title bar, opened and closed by its arrow. Hidden it costs
+//! nothing; shown it asks for no frame of its own.
 
-use super::App;
-use crate::qt;
-use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui};
-use fio_app::sysmon::{rate, FrameTimes};
-use std::time::Instant;
+use crate::hud_text::{self, Face, Font};
+use crate::App;
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind};
+use fio_app::sysmon::{Counts, Frames, COLLAPSED, EXPANDED, GAP, GRAPH, HEADER, LINE, MARGIN, WIDTH};
+use std::time::{Duration, Instant};
 
-const WIDTH: f32 = 360.0;
-const HEADER: f32 = 23.0;
-const GRAPH: egui::Vec2 = vec2(351.0, 45.0);
-const GAP: f32 = 4.0;
-const LINE: f32 = 18.0;
-const MARGIN: f32 = 9.0;
-/// How often the counts are read again, seconds.
-const COUNT_EVERY: f64 = 1.0;
-
+#[derive(Default)]
 pub(crate) struct SysMon {
-    pub on: bool,
-    wide: bool,
-    /// From the 3D view's corner.
-    at: egui::Vec2,
-    grab: Option<egui::Vec2>,
-    times: FrameTimes,
-    epoch: Instant,
-    counts: Vec<(String, Color32)>,
-    counted: Option<f64>,
-    /// Play's ticks when last looked at, and how many a second since.
-    ticks: Option<(f64, u64)>,
-    tps: f64,
+    pub(crate) on: bool,
+    expanded: bool,
+    /// Its place in the view, once it was moved.
+    at: Option<[f32; 2]>,
+    frames: Frames,
+    counts: Counts,
+    /// The terrains' triangles, and those in view.
+    ground: [usize; 2],
+    counted: Option<Instant>,
+    /// The simulation's tick when it was last counted.
+    tick: Option<(Instant, u64)>,
 }
 
-impl Default for SysMon {
-    fn default() -> Self {
-        SysMon {
-            on: false,
-            wide: false,
-            at: vec2(20.0, 20.0),
-            grab: None,
-            times: FrameTimes::default(),
-            epoch: Instant::now(),
-            counts: Vec::new(),
-            counted: None,
-            ticks: None,
-            tps: 0.0,
-        }
+/// `CACHE_INTERVAL_SEC`.
+const COUNT: Duration = Duration::from_secs(1);
+
+impl SysMon {
+    /// At launch: `[Display] always_show_sysmon` shows it opened.
+    pub(crate) fn from_ini(ini: &str) -> SysMon {
+        let on = crate::hud::ini_bool(ini, "Display", "always_show_sysmon", false);
+        SysMon { on, expanded: on, ..Default::default() }
+    }
+
+    fn stale(&self) -> bool {
+        self.on && self.expanded && self.counted.is_none_or(|t| t.elapsed() >= COUNT)
     }
 }
 
 impl App {
+    /// F3 (`toggle_system_monitor`). In Play the mouse stays the game's
+    /// (Python frees the cursor over a panel that takes no clicks there).
     pub(crate) fn toggle_sysmon(&mut self) {
-        let m = &mut self.ui.sysmon;
-        m.on = !m.on;
-        (m.times, m.counted, m.ticks) = Default::default();
+        self.sysmon.on = !self.sysmon.on;
+        self.request_redraw();
     }
 
-    fn sysmon_counts(&mut self, now: f64) {
-        let ticks = self.hud.map(|(_, n)| (now, n));
-        let mb = self.scene.pools.stats().iter().map(|p| p.2).sum::<usize>() as f64 / 1048576.0;
-        let tris = self.scene.triangles().len();
-        let views = self.ui.views_drawn;
-        let w = (!self.owner.away()).then_some(&self.ed.world);
-        let m = &mut self.ui.sysmon;
-        m.tps = match (m.ticks, ticks) {
-            (Some(a), Some(b)) => rate(a, b).unwrap_or(0.0),
+    /// What the opened panel lists of the World, where it is home.
+    pub(crate) fn count_for_sysmon(&mut self) {
+        if !self.sysmon.stale() {
+            return;
+        }
+        let now = Instant::now();
+        let tick = self.session.as_ref().map(|s| s.ticks);
+        let seconds = self.sysmon.tick.map_or(0.0, |(t, _)| (now - t).as_secs_f64());
+        let tps = match (self.sysmon.tick, tick) {
+            (Some((_, before)), Some(n)) if seconds > 0.0 => n.saturating_sub(before) as f64 / seconds,
             _ => 0.0,
         };
-        (m.ticks, m.counted) = (ticks, Some(now));
-        let q = qt::p();
-        // The World is away while Play ticks: its counts stay as last read.
-        let (things, brushes) = match w {
-            Some(w) => (format!("Things:   {}", w.things.len()), format!("Brushes:  {}", w.brushes.len())),
-            None => match &m.counts[..] {
-                [_, a, b, ..] => (a.0.clone(), b.0.clone()),
-                _ => ("Things:   ...".into(), "Brushes:  ...".into()),
-            },
-        };
-        m.counts = vec![
-            (format!("Scene:    {mb:.1} MB on the GPU"), Color32::from_rgb(255, 200, 100)),
-            (things, q.text),
-            (brushes, q.text),
-            (format!("Tris:     {tris}"), q.text),
-            (format!("Views:    {views} drawn last frame"), q.text),
-            (format!("TPS:      {:.1}", m.tps), q.text),
-        ];
+        let cam = self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam);
+        let aspect = self.ui.view3d.map_or(1.0, |r| r.width() / r.height());
+        let far = self.ui.view_distance.far_plane() as f32;
+        let planes = fio_app::cull::planes_of(&cam.view_proj(aspect, far));
+        let eye = [cam.pos[0], cam.pos[1], cam.pos[2], far];
+        let brushes = &self.ed.world.brushes;
+        let seen = (0..brushes.len()).filter(|&r| {
+            self.ed.bounds.bounds(brushes.handle(r)).is_some_and(|(lo, hi)| {
+                let [a, b] = [lo, hi].map(|v| v.map(|x| x as f32));
+                let row = [a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 0.0];
+                fio_app::cull::visible(&row, &planes, eye)
+            })
+        });
+        let seen = seen.count();
+        let ground = &self.scene.terrain.ground;
+        let (mut all, mut shown) = (0, 0);
+        for (i, t) in ground.tables.iter().enumerate() {
+            let tris = |c: &fio_sim::terrain::table::Chunk| {
+                let sheet = c.grid.as_ref().map_or(0, |_| 2 * (c.res * c.res) as usize);
+                sheet + c.blocks.as_ref().map_or(0, |b| b.data.len() / 3)
+            };
+            all += t.chunks.values().map(tris).sum::<usize>();
+            shown += self.terrain_stats(&cam, i).2;
+        }
+        let m = &mut self.sysmon;
+        m.ground = [all, shown];
+        m.counts.brushes = [brushes.len(), seen];
+        m.counts.things = self.ed.world.things.len();
+        m.counts.tps = tps;
+        m.tick = tick.map(|n| (now, n));
+        m.counted = Some(now);
     }
 
-    /// Over the 3D view `view`.
-    pub(crate) fn sysmon_overlay(&mut self, ui: &mut Ui, view: Rect) {
-        if !self.ui.sysmon.on {
+    /// The panel over the view's `rect`; in the editor it takes the mouse.
+    pub(crate) fn draw_sysmon(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        if !self.sysmon.on {
             return;
         }
-        let now = self.ui.sysmon.epoch.elapsed().as_secs_f64();
-        self.ui.sysmon.times.frame(now);
-        if self.ui.sysmon.wide && self.ui.sysmon.counted.is_none_or(|t| now - t >= COUNT_EVERY) {
-            self.sysmon_counts(now);
-        }
-        let header = self.ui.settings.colours.header;
         let playing = self.playing();
-        let m = &mut self.ui.sysmon;
-        let q = qt::p();
-        let small = HEADER + GAP + GRAPH.y + GAP + 1.0;
-        let h = if m.wide { small + LINE * 7.0 + MARGIN } else { small };
-        // Always wholly in the view, however it was made smaller.
-        let room = (view.size() - vec2(WIDTH, h) - vec2(5.0, 5.0)).max(vec2(5.0, 5.0));
-        m.at = m.at.clamp(vec2(5.0, 5.0), room);
-        let r = Rect::from_min_size(view.min + m.at, vec2(WIDTH, h));
-        let id = ui.scope_id().with("sysmon");
-        let p = ui.painter_at(view);
-        p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(20, 20, 25, 235));
-        let bar = Rect::from_min_size(r.min, vec2(WIDTH, HEADER));
-        p.rect_filled(bar, 0.0, Color32::from_rgb(header[0], header[1], header[2]));
-        let f = qt::font(ui);
-        p.text(bar.left_center() + vec2(MARGIN, 0.0), Align2::LEFT_CENTER, "SysMon [F3]", f.clone(), Color32::WHITE);
-        let cell = |k: f32| Rect::from_min_size(pos2(r.max.x - HEADER * k, r.min.y), vec2(HEADER, HEADER));
-        let (fold, close) = (cell(2.0).center(), cell(1.0).center());
-        let s = Stroke::new(1.5, Color32::WHITE);
-        for d in [vec2(4.0, 4.0), vec2(4.0, -4.0)] {
-            p.line_segment([close - d, close + d], s);
-        }
-        let points: [Pos2; 3] = if m.wide {
-            [fold + vec2(-5.0, -3.0), fold + vec2(5.0, -3.0), fold + vec2(0.0, 4.0)]
-        } else {
-            [fold + vec2(-3.0, -5.0), fold + vec2(4.0, 0.0), fold + vec2(-3.0, 5.0)]
+        let [r, g, b] = self.ui.settings.colours.header;
+        let header = Color32::from_rgb(r, g, b);
+        let m = &mut self.sysmon;
+        m.frames.frame(ui.input(|i| i.time));
+        let high = if m.expanded { EXPANDED } else { COLLAPSED };
+        // Within the view, which may have shrunk since.
+        let clamp = |[x, y]: [f32; 2]| {
+            [
+                x.min(rect.width() - WIDTH - 5.0).max(5.0),
+                y.min(rect.height() - 120.0).max(5.0),
+            ]
         };
-        p.add(egui::Shape::convex_polygon(points.to_vec(), Color32::WHITE, Stroke::NONE));
-
-        let g = Rect::from_min_size(pos2(r.center().x - GRAPH.x / 2.0, bar.max.y + GAP), GRAPH);
-        p.rect_filled(g, 0.0, Color32::from_rgba_unmultiplied(10, 10, 15, 200));
-        let heights = m.times.graph();
-        if heights.len() > 1 {
-            let step = g.width() / (heights.len() - 1) as f32;
-            let line: Vec<Pos2> =
-                heights.iter().enumerate().map(|(i, h)| pos2(g.min.x + i as f32 * step, g.max.y - h * g.height())).collect();
-            let mut under = egui::Mesh::default();
-            let green = Color32::from_rgba_unmultiplied(100, 200, 100, 40);
-            for (i, at) in line.iter().enumerate() {
-                under.colored_vertex(*at, green);
-                under.colored_vertex(pos2(at.x, g.max.y), green);
-                if i > 0 {
-                    let k = 2 * i as u32;
-                    under.add_triangle(k - 2, k - 1, k);
-                    under.add_triangle(k - 1, k, k + 1);
-                }
-            }
-            p.add(egui::Shape::mesh(under));
-            p.add(egui::Shape::line(line, Stroke::new(1.0, Color32::from_rgb(100, 255, 100))));
-        }
-        let (ms, fps) = m.times.shown();
-        if m.wide {
-            let mut y = g.max.y + 5.0;
-            let mut say = |text: &str, c: Color32| {
-                p.text(pos2(r.min.x + MARGIN, y), Align2::LEFT_TOP, text, f.clone(), c);
-                y += LINE;
+        let [x, y] = clamp(m.at.unwrap_or([20.0, 20.0]));
+        let panel = Rect::from_min_size(rect.min + vec2(x, y), vec2(WIDTH, high));
+        if !playing {
+            let id = ui.scope_id().with("sysmon");
+            // Clicks land on the panel, not on the view under it.
+            ui.interact(panel, id, Sense::click_and_drag());
+            let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
+            let button = |k: f32| {
+                Rect::from_min_size(pos2(panel.max.x - k * HEADER, panel.min.y), vec2(HEADER, HEADER))
             };
-            say(&format!("Frame: {ms:.1}ms  FPS: {fps:.0}"), Color32::WHITE);
-            for (text, c) in &m.counts {
-                say(text, *c);
+            let drag = ui.interact(head, id.with("title"), Sense::drag());
+            if drag.dragged() {
+                let d = drag.drag_delta();
+                m.at = Some(clamp([x + d.x, y + d.y]));
             }
-        } else {
-            let at = g.left_bottom() + vec2(6.0, -3.0);
-            let text = format!("Frame time: {ms:.1} ms");
-            p.text(at + vec2(1.0, 1.0), Align2::LEFT_BOTTOM, &text, f.clone(), Color32::from_black_alpha(200));
-            p.text(at, Align2::LEFT_BOTTOM, text, f, Color32::WHITE);
+            let arrow = ui.interact(button(2.0), id.with("arrow"), Sense::click());
+            if arrow.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                m.expanded = !m.expanded;
+                m.counted = None;
+            }
+            let close = ui.interact(button(1.0), id.with("close"), Sense::click());
+            if close.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                m.on = false;
+                return;
+            }
         }
-        p.rect_stroke(r, 0.0, Stroke::new(1.0, q.border), egui::StrokeKind::Inside);
-        // In Play the mouse is the game's.
-        if playing {
-            m.grab = None;
+        m.paint(&ui.painter_at(rect), panel, header);
+    }
+}
+
+impl SysMon {
+    fn paint(&self, p: &Painter, panel: Rect, header: Color32) {
+        let rgb = Color32::from_rgb;
+        let edge = Stroke::new(1.0, rgb(80, 80, 90));
+        let font = Font::pt(Face::Ui, 9.0);
+        let text = |x: f32, y: f32, s: &str, c: Color32| hud_text::text_at(p, x, y, s, font, c);
+        p.rect_filled(panel, 0.0, Color32::from_rgba_unmultiplied(20, 20, 25, 235));
+        let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
+        p.rect_filled(head, 0.0, header);
+        p.hline(panel.x_range(), head.max.y, edge);
+        p.rect_stroke(panel, 0.0, edge, StrokeKind::Inside);
+        let mid = |x: f32, a: Align2, s: &str| {
+            p.text(pos2(x, head.center().y), a, s, font.id(), Color32::WHITE);
+        };
+        mid(panel.min.x + MARGIN, Align2::LEFT_CENTER, "SysMon [F3]");
+        // (A shape: the font has no such letters.)
+        let arrow = pos2(panel.max.x - 1.5 * HEADER, head.center().y);
+        let points = [[-3.0f32, -5.0f32], [5.0, 0.0], [-3.0, 5.0]]
+            .map(|[a, b]| arrow + if self.expanded { vec2(-b, a) } else { vec2(a, b) });
+        p.add(egui::Shape::convex_polygon(points.to_vec(), Color32::WHITE, Stroke::NONE));
+        mid(panel.max.x - 0.5 * HEADER, Align2::CENTER_CENTER, "[X]");
+
+        let at = pos2(panel.min.x + ((WIDTH - GRAPH[0]) / 2.0).floor(), head.max.y + GAP);
+        let graph = Rect::from_min_size(at, GRAPH.into());
+        p.rect_filled(graph, 0.0, Color32::from_rgba_unmultiplied(10, 10, 15, 200));
+        p.rect_stroke(graph, 0.0, edge, StrokeKind::Inside);
+        let line: Vec<_> = self.frames.graph().iter().map(|v| at + vec2(v[0], v[1])).collect();
+        let fill = Color32::from_rgba_unmultiplied(100, 200, 100, 40);
+        for w in line.windows(2) {
+            let foot = |q: egui::Pos2| pos2(q.x, graph.max.y);
+            let quad = vec![w[0], w[1], foot(w[1]), foot(w[0])];
+            p.add(egui::Shape::convex_polygon(quad, fill, Stroke::NONE));
+        }
+        p.add(egui::Shape::line(line, Stroke::new(1.0, rgb(100, 255, 100))));
+
+        let [ms, fps] = self.frames.shown;
+        if !self.expanded {
+            let s = format!("Frame time: {ms:.1} ms");
+            let y = graph.max.y - 4.0 - 3.0;
+            hud_text::shadowed(p, pos2(at.x + 6.0, y), 1.0, &s, font, Color32::from_black_alpha(200), Color32::WHITE);
             return;
         }
-        ui.interact(r, id.with("panel"), Sense::click_and_drag());
-        let title = ui.interact(bar, id.with("title"), Sense::click_and_drag());
-        if title.drag_started() {
-            m.grab = title.interact_pointer_pos().map(|at| at - r.min);
+        let c = &self.counts;
+        let x = panel.min.x + MARGIN;
+        let y = |line: f32| graph.max.y + 22.0 + line * LINE;
+        let grey = rgb(220, 220, 220);
+        text(x, y(0.0), &format!("Frame: {ms:.1}ms  FPS: {}", fps as i64), Color32::WHITE);
+        text(x, y(1.0), &c.vram(), rgb(255, 200, 100));
+        text(x, y(2.0), &format!("Things:   {}", c.things), grey);
+        text(x, y(3.0), &format!("Passes:   {}", c.passes), grey);
+        for (k, name, [all, seen]) in [(4.0, "Brushes:  ", c.brushes), (5.0, "Tris:     ", c.tris)] {
+            let s = format!("{name}{all} ");
+            text(x, y(k), &s, grey);
+            let w = hud_text::advance(p, font, &s);
+            text(x + w, y(k), &format!("(Visible: {seen})"), rgb(50, 200, 50));
         }
-        if let Some((grab, at)) = m.grab.zip(title.interact_pointer_pos()) {
-            m.at = at - grab - view.min;
-        }
-        if title.drag_stopped() {
-            m.grab = None;
-        }
-        if ui.interact(cell(2.0), id.with("fold"), Sense::click()).clicked() {
-            m.wide = !m.wide;
-            m.counted = None;
-        }
-        if ui.interact(cell(1.0), id.with("close"), Sense::click()).clicked() {
-            m.on = false;
+        let foot = panel.max.y - MARGIN;
+        text(x, foot, &c.culled(), rgb(180, 180, 180));
+        let tps = format!("TPS: {:.1}", c.tps);
+        let w = hud_text::advance(p, font, &tps);
+        text(panel.max.x - w - MARGIN, foot, &tps, rgb(180, 180, 180));
+    }
+
+    /// What the renderer knows, taken when it is home with the counts.
+    pub(crate) fn ask_renderer(&mut self, g: &crate::gfx::Gfx, cam: &crate::gfx::Camera) {
+        let just = self.counted.is_some_and(|t| t.elapsed() < Duration::from_millis(500));
+        if self.on && self.expanded && just {
+            let (tris, memory) = g.sysmon_figures(cam);
+            self.counts.tris = [0, 1].map(|k| tris[k] + self.ground[k]);
+            self.counts.memory = memory;
+            self.counts.passes = g.view_work.passes;
         }
     }
 }

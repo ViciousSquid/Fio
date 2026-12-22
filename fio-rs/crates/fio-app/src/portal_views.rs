@@ -10,6 +10,7 @@
 
 use fio_json::Value;
 use fio_physics::portal_holes::Basis;
+use fio_sim::play_camera::Body;
 use fio_sim::portals as sim;
 use fio_world::World;
 
@@ -59,6 +60,9 @@ pub struct PortalRow {
     /// `portal_shimmer`: 0 off, [`SHIMMER_FEATHER`], [`SHIMMER_RIM`].
     pub shimmer: u8,
     pub shimmer_pulse: bool,
+    /// `portal_glasses`: looked straight into, it shows the player as a
+    /// mirror does.
+    pub glasses: bool,
 }
 
 impl PortalRow {
@@ -181,6 +185,7 @@ pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) 
             show_rim: bool_property(p.get("show_rim"), true),
             shimmer: shimmer_of(p.get("shimmer")),
             shimmer_pulse: bool_property(p.get("shimmer_pulse"), true),
+            glasses: bool_property(p.get("glasses"), false),
         });
     }
 }
@@ -257,6 +262,41 @@ pub fn virtual_eye(
     let f = norm(sim::map_direction(&ra.basis, &rb.basis, forward));
     let u = norm(sim::map_direction(&ra.basis, &rb.basis, up));
     (pos, f, u)
+}
+
+/// The views of [`view_pairs`] that may be drawn, by eye alone: what each
+/// would see is worked out before it is known which are on the screen.
+pub fn eyes(rows: &[PortalRow], eye: P3) -> Vec<((usize, usize), P3)> {
+    view_pairs(rows, &candidates(rows, eye))
+        .into_iter()
+        .filter(|&(a, _)| rows[a].fade * distance_fade(&rows[a], eye) > 0.001)
+        .take(2 * MAX_PORTALS)
+        .map(|(a, b)| {
+            let (ra, rb) = (&rows[a], &rows[b]);
+            let from = sim::map_point(ra.pos, &ra.basis, rb.pos, &rb.basis, eye);
+            ((a, b), from)
+        })
+        .collect()
+}
+
+/// `_portal_mirror_point` for a whole body: the player reflected in
+/// aperture `a` and carried out of `b`, facing back at who looks in.
+pub fn reflected(rows: &[PortalRow], (a, b): (usize, usize), body: &Body) -> Body {
+    let (ra, rb) = (&rows[a], &rows[b]);
+    let ahead = [body.angle.sin(), 0.0, body.angle.cos()];
+    let n = ra.basis[2];
+    let turn = |v: P3| {
+        let k = 2.0 * (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]);
+        let v = [v[0] - k * n[0], v[1] - k * n[1], v[2] - k * n[2]];
+        sim::map_direction(&ra.basis, &rb.basis, v)
+    };
+    let f = turn(ahead);
+    Body {
+        pos: sim::mirror_point(ra.pos, &ra.basis, rb.pos, &rb.basis, body.pos),
+        angle: f[0].atan2(f[2]),
+        up: turn(body.up),
+        ..*body
+    }
 }
 
 /// The world plane `(n, d)` (inside where `n . p + d >= 0`) a view out of
@@ -446,6 +486,7 @@ mod tests {
             show_rim: false,
             shimmer: SHIMMER_FEATHER,
             shimmer_pulse: true,
+            glasses: false,
         }
     }
 

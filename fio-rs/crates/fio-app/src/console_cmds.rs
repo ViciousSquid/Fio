@@ -198,6 +198,14 @@ impl App {
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
+            "monsterdebug" => self.cmd_monster_debug(a),
+            "botdebug" => self.cmd_bot_debug(a),
+            "showglasses" => self.cmd_show_glasses(a),
+            "ss" => {
+                if self.require_play("ss") {
+                    self.toggle_split_screen();
+                }
+            }
             "debugsounds" => self.cmd_debug_sounds(a),
             _ => unreachable!("every accepted command is dispatched"),
         }

@@ -32,6 +32,8 @@ pub(super) enum A {
     ResetLayout,
     Play,
     DebugTables,
+    MonsterDebug,
+    BotDebug,
     Profiler,
     Visgroups,
     /// Tools > GUI Editor.
@@ -292,12 +294,14 @@ const TOOLS: &[Item] = &[
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
-    check("Sysmon (F3)", "", A::SysMon, "Frame times, and what is in the map, over the 3D view"),
+    check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
     todo("Position (Ctrl+P)", "Ctrl+P"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
     Item::Sep,
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
+    check("Monster Debug", "", A::MonsterDebug, "What every monster sees, hears and does, with sight lines in Play (F7 while playing)"),
+    check("Bot Debug", "", A::BotDebug, "Each monster's decisions, and its last changes of mind"),
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
@@ -462,7 +466,7 @@ impl App {
             A::SysMon | A::ConnectionLinks => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
-            A::Play | A::DebugTables | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
+            A::Play | A::DebugTables | A::MonsterDebug | A::BotDebug | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
@@ -476,11 +480,13 @@ impl App {
         match a {
             A::ObjectMode | A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
-            A::SysMon => self.ui.sysmon.on,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
+            A::SysMon => self.sysmon.on,
+            A::MonsterDebug => self.ai_debug.monsters,
+            A::BotDebug => self.ai_debug.bots,
             A::DecalTool => self.ui.decal.active,
             A::OpaqueTriggers => self.ui.opaque_triggers,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
@@ -555,6 +561,9 @@ impl App {
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
             A::Play => self.toggle_play(),
             A::DebugTables => self.ui.show_tables = true,
+            A::MonsterDebug if self.ai_debug.monsters => self.hide_monster_debug(),
+            A::MonsterDebug => self.show_monster_debug(None),
+            A::BotDebug => self.cmd_bot_debug(if self.ai_debug.bots { "off" } else { "on" }),
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
             A::GuiEditor => self.open_gui_editor_from_tools(),

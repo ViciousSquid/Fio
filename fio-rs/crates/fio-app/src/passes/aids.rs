@@ -139,7 +139,7 @@ impl ScenePass for Aids {
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let [hidden, over] = self.counts;
-        if view.mirror.is_some() || (self.grid_at[0] == 0.0 && hidden + over == 0) {
+        if view.seen_from.is_some() || (self.grid_at[0] == 0.0 && hidden + over == 0) {
             return;
         }
         let hd = usize::from(view.hd);

@@ -86,6 +86,13 @@ pub struct GameState {
     /// Damage dealt to the player by triggers, awaiting the system that
     /// owns the player's health (`_apply_player_damage`).
     pub pending_player_damage: Vec<i64>,
+    /// Split screen's Player 2 (`crate::player2`), how many there were, and
+    /// the damage triggers dealt it.
+    pub player2: Option<Box<crate::player2::Player2>>,
+    pub(crate) player2_serial: u64,
+    pub(crate) pending_player2_damage: i64,
+    /// Player 2 acts: it stands in Player 1's place (`act_as_player2`).
+    pub(crate) second_acts: bool,
     /// `game_state.queue_console_command`.
     pub console_commands: Vec<String>,
     /// How many inputs no system took: always 0.
@@ -1141,6 +1148,21 @@ impl<'a> TriggerHost for Host<'a> {
             flat_forward: None,
         })
     }
+    /// The two bodies change places, so that whatever a trigger does to
+    /// "the player" is done to the one who touched it.
+    fn act_as_player2(&mut self, on: bool) -> bool {
+        let state = &mut *self.state;
+        let Some(two) = state.player2.as_deref_mut().filter(|p| !p.dead) else {
+            return false;
+        };
+        std::mem::swap(self.player, &mut two.body);
+        state.second_acts = on;
+        std::mem::swap(&mut state.player_teleported, &mut two.teleported);
+        if !on && std::mem::take(&mut two.teleported) {
+            two.put_there();
+        }
+        true
+    }
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
         self.actors("propphysics")
     }
@@ -1232,6 +1254,11 @@ impl<'a> TriggerHost for Host<'a> {
         }
     }
     fn apply_player_damage(&mut self, damage: i64) {
+        if self.state.second_acts {
+            let sum = self.state.pending_player2_damage.saturating_add(damage);
+            self.state.pending_player2_damage = sum;
+            return;
+        }
         self.state.pending_player_damage.push(damage);
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
@@ -1332,25 +1359,34 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
         p.z += d[2] as f32;
     }
     fn player_boxes(&self, out: &mut Vec<([f64; 3], [f64; 3], Option<Handle>)>) {
-        let p = &*self.host.player;
-        if !p.physics_enabled {
-            return;
+        let one = (&*self.host.player, self.ground());
+        let two = self.host.state.player2.as_deref().map(|p| {
+            let ground = match p.body.ground_object {
+                Some(Ground::Brush(h)) => Some(h),
+                _ => None,
+            };
+            (&p.body, ground)
+        });
+        for (p, ground) in std::iter::once(one).chain(two) {
+            if !p.physics_enabled {
+                continue;
+            }
+            let (pos, half) = (p.pos, p.half);
+            // `float(pos.x - half.x)`: f32 arithmetic.
+            out.push((
+                [
+                    (pos.x - half.x) as f64,
+                    (pos.y - half.y) as f64,
+                    (pos.z - half.z) as f64,
+                ],
+                [
+                    (pos.x + half.x) as f64,
+                    (pos.y + half.y) as f64,
+                    (pos.z + half.z) as f64,
+                ],
+                ground,
+            ));
         }
-        let (pos, half) = (p.pos, p.half);
-        // `float(pos.x - half.x)`: f32 arithmetic.
-        out.push((
-            [
-                (pos.x - half.x) as f64,
-                (pos.y - half.y) as f64,
-                (pos.z - half.z) as f64,
-            ],
-            [
-                (pos.x + half.x) as f64,
-                (pos.y + half.y) as f64,
-                (pos.z + half.z) as f64,
-            ],
-            self.ground(),
-        ));
     }
     fn player_pos(&self) -> Option<[f64; 3]> {
         let p = self.host.player.pos;
