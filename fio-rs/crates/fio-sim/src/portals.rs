@@ -558,6 +558,8 @@ pub struct Portals {
     /// Held bodies the hands took through a pair this tick
     /// ([`Portals::take_held_through`]), for `portal_body_transit`.
     pub held_transits: Vec<BodyTransit>,
+    /// The body the player holds this tick ([`Portals::jammed`]).
+    pub held_body: Option<BodyState>,
     /// `_sight_signature`: the open entrances the AI's sight table was made
     /// of (`None`: it is to be made again).
     sight_signature: Option<Vec<Handle>>,
@@ -978,7 +980,7 @@ impl Portals {
         self.holes.clear();
         self.planes.clear();
         for i in 0..self.rows.len() {
-            if self.pair_open(i).is_none() {
+            if self.pair_open(i).is_none() || self.jammed(i) {
                 continue;
             }
             let r = &mut self.rows[i];
@@ -994,6 +996,69 @@ impl Portals {
             if let Some(h) = &r.hole {
                 self.holes.push(h.clone());
                 self.planes.push(r.plane);
+            }
+        }
+    }
+
+    /// Whether row `i` is shut to the player by what they hold: too big for
+    /// its aperture, it sticks on the frame. Deviation: Python drops it there
+    /// and lets the player go on.
+    fn jammed(&self, i: usize) -> bool {
+        self.held_body
+            .as_ref()
+            .is_some_and(|b| !self.fits_aperture(i, b))
+    }
+
+    /// The player, moved this tick from `before`, kept in front of every open
+    /// portal that what they hold does not fit: `reach` and `extent` are
+    /// [`crate::pickups::Pickups::reach`]'s.
+    pub fn hold_player_back(&self, player: &mut Player, before: P3, reach_to: P3, extent: f64) {
+        if self.held_body.is_none() {
+            return;
+        }
+        let half = Self::player_half(player);
+        for i in 0..self.rows.len() {
+            if self.pair_open(i).is_none() || !self.jammed(i) {
+                continue;
+            }
+            let r = &self.rows[i];
+            let [right, up, n] = &r.basis;
+            let at = |p: P3| to_local(r.pos, &r.basis, p);
+            let p = player.pos;
+            let (was, now) = (at(before), at([p.x as f64, p.y as f64, p.z as f64]));
+            if was[2] < 0.0
+                || now[2] >= was[2]
+                || now[0].abs() > r.width * 0.5 + reach(right, &half)
+                || now[1].abs() > r.height * 0.5 + reach(up, &half)
+            {
+                continue;
+            }
+            let mut stop = reach(n, &half);
+            // What is held ahead of them needs its room before a portal in a
+            // wall; one in the floor is stood on.
+            let length = reach_to.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if n[1].abs() < 0.7 && length > 1e-6 {
+                let into = -(reach_to[0] * n[0] + reach_to[1] * n[1] + reach_to[2] * n[2]) / length;
+                stop = stop.max((extent + crate::pickups::MIN_CARRY_GAP + 1.0) * into);
+            }
+            let push = stop.min(was[2]) - now[2];
+            if push <= 0.0 {
+                continue;
+            }
+            let v = player.velocity;
+            let into = v.x as f64 * n[0] + v.y as f64 * n[1] + v.z as f64 * n[2];
+            let back = (-into).max(0.0);
+            let add = |v: fio_math::Vec3, by: f64| {
+                fio_math::Vec3::new(
+                    (v.x as f64 + n[0] * by) as f32,
+                    (v.y as f64 + n[1] * by) as f32,
+                    (v.z as f64 + n[2] * by) as f32,
+                )
+            };
+            player.pos = add(p, push);
+            player.velocity = add(v, back);
+            if n[1] > 0.7 {
+                player.on_ground = true;
             }
         }
     }
@@ -1151,6 +1216,9 @@ impl Portals {
         let mut went = false;
         for i in 0..self.rows.len() {
             let Some(b) = self.pair_open(i) else { continue };
+            if self.jammed(i) {
+                continue;
+            }
             // Front to back across the aperture: moving into it.
             let Some(hit) = self.crossing(i, prev, cur) else {
                 continue;
