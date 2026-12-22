@@ -317,6 +317,30 @@ impl Editor {
                 });
             }
         }
+        // A visgroup is saved with the members there are; the group itself
+        // keeps the ids of deleted ones, for an undo.
+        if self.world.level_value("visgroups").is_some() {
+            let live: HashSet<String> = level
+                .get("brushes")
+                .into_iter()
+                .chain(level.get("things"))
+                .filter_map(Value::as_array)
+                .flatten()
+                .filter_map(|o| o.get("properties").unwrap_or(o).get("id"))
+                .filter(|v| v.truthy())
+                .map(fio_entities::pyval::py_str)
+                .collect();
+            if let Some(Value::Array(groups)) = level
+                .as_object_mut()
+                .and_then(|l| l.get_mut("visgroups"))
+            {
+                for g in groups.iter_mut().filter_map(Value::as_object_mut) {
+                    if let Some(Value::Array(ids)) = g.get_mut("ids") {
+                        ids.retain(|i| matches!(i, Value::Str(s) if live.contains(s.as_str())));
+                    }
+                }
+            }
+        }
         level
     }
 

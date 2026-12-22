@@ -260,7 +260,7 @@ impl PlaySession {
         let brushes = fio_par::map_range(brushes.len(), PARALLEL_MIN, |i| {
             let mut rec = world.brushes.records[brushes[i]].clone();
             unparked(&mut rec);
-            Value::Object(rec)
+            Value::Object(fio_world::saved_brush(rec))
         });
         let index = &self.index;
         let things = fio_par::map_range(things.len(), PARALLEL_MIN, |i| {
