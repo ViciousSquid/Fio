@@ -348,7 +348,7 @@ impl Explosions {
                 self.shake.start(intensity, duration, cx.now)
             }
             Asked::StopShake => self.shake.stop(),
-            Asked::CollectProp(h) | Asked::RespawnProp(h) => {
+            Asked::CollectProp(h) | Asked::RespawnProp(h) | Asked::TidyReset(h) | Asked::TidyEmpty(h) => {
                 let mut pcx = crate::pickups::Cx {
                     parts: cx.parts.reborrow(),
                     gameplay: &mut *cx.gameplay,
@@ -359,10 +359,15 @@ impl Explosions {
                     physics: &mut *cx.physics,
                     portals: None,
                 };
-                if matches!(what, Asked::CollectProp(_)) {
-                    cx.pickups.collect_prop(&mut pcx, h);
-                } else {
-                    cx.pickups.respawn_prop(&mut pcx, h);
+                match what {
+                    Asked::CollectProp(_) => {
+                        cx.pickups.collect_prop(&mut pcx, h);
+                    }
+                    Asked::RespawnProp(_) => {
+                        cx.pickups.respawn_prop(&mut pcx, h);
+                    }
+                    Asked::TidyReset(_) => cx.pickups.tidy_reset(&mut pcx, h),
+                    _ => cx.pickups.tidy_empty(&mut pcx, h),
                 }
             }
             Asked::DamageProp(h, amount) => {

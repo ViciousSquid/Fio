@@ -1318,6 +1318,9 @@ impl PlaySession {
                 .collect();
         }
         self.pickups.restored(world, waits, fades);
+        if self.pickups.tidy.running() {
+            self.pickups.tidy.start(world);
+        }
 
         // Without the block every connection could fire again, as Python.
         if !rust.is_empty() {

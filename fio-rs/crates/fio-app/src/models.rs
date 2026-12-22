@@ -730,10 +730,9 @@ impl Models {
             let base = self.materials.len() as u32;
             let white = [1.0f32; 3];
             if let Some(manual) = &recipe.texture {
-                // `_manual_model_texture_id`: `load_texture(name, 'textures')`.
                 let tex = textures
                     .as_deref_mut()
-                    .map_or(crate::textures::MISSING, |t| t.resolve(manual).0);
+                    .map_or(crate::textures::MISSING, |t| t.resolve_manual(manual));
                 self.materials.push(GpuMaterial {
                     colour: [
                         tint.unwrap_or(white)[0],

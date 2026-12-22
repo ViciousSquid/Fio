@@ -288,6 +288,16 @@ impl Delta {
     }
 }
 
+/// What is live: `(active, all)` of each kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub player_cell: Option<Cell>,
+    pub loaded_cells: usize,
+    pub brushes: (usize, usize),
+    pub entities: (usize, usize),
+    pub lights: (usize, usize),
+}
+
 /// The cell index and the active set (`BigWorldManager`).
 #[derive(Clone, Debug)]
 pub struct Cells {
@@ -477,6 +487,24 @@ impl Cells {
 
     pub fn thing_handle(&self, slot: u32) -> Option<Handle> {
         self.thing_handles.get(slot as usize).copied().flatten()
+    }
+
+    /// `BigWorldManager.stats()`, for the debug overlay.
+    pub fn stats(&self) -> Stats {
+        let live = |refs: &[u32]| refs.iter().filter(|&&c| c > 0).count();
+        let filed = |f: Filing| self.filing.iter().filter(|x| **x == f).count();
+        Stats {
+            player_cell: self.last_player_cell,
+            loaded_cells: self.coords.len(),
+            brushes: (live(&self.brush_ref), self.brush_handles.iter().flatten().count()),
+            entities: (live(&self.thing_ref), filed(Filing::Point)),
+            lights: (live(&self.light_ref), filed(Filing::Light)),
+        }
+    }
+
+    /// Whether anything is filed in cell `c`.
+    pub fn has_cell(&self, c: Cell) -> bool {
+        self.ids.contains_key(&c)
     }
 
     pub fn active_cells(&self) -> &HashSet<Cell> {
@@ -1018,7 +1046,7 @@ impl Streaming {
         player: [f64; 3],
     ) -> Option<Streaming> {
         let config = Config::of(world)?;
-        if !config.enabled {
+        if !config.enabled || world.streaming_off {
             return None;
         }
         let authored = if config.activation_radius > 0.0 {

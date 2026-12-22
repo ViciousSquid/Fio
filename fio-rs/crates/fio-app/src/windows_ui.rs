@@ -1,12 +1,13 @@
 //! Small tool windows, each a page of rows beside the 3D view: Debug >
 //! Project Overview... and Validate All Connections..., Tools > HD Readiness
 //! Report... (the reports are `fio_app::map_reports`), Edit > Colours...,
-//! and the Plugins menu's About.
+//! and the Plugins menu's items.
 
 use super::App;
 use crate::qt::{self, ShowDialog};
 use egui::{vec2, Align2, Color32, Id, Rect, Sense, Ui};
 use fio_app::colours::{Colours, Rgb};
+use fio_app::plugins::{self, Plugin, PLUGINS};
 use fio_app::map_reports::{self as mr, Overview, Status, TextureRow, Validation};
 use fio_editor::Command;
 use fio_world::ObjectRef;
@@ -49,37 +50,6 @@ struct ColoursWin {
     tab: usize,
 }
 
-/// A plugin of the Python editor's (`plugins/*/plugin.py`). They are part of
-/// this editor: there is nothing to switch off.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Plugin {
-    pub name: &'static str,
-    version: &'static str,
-    what: &'static str,
-    here: &'static str,
-}
-
-pub(crate) const PLUGINS: [Plugin; 3] = [
-    Plugin {
-        name: "Big World",
-        version: "1.0.0",
-        what: "Cell streaming: keep only the area around the player active in huge maps.",
-        here: "Built into this editor. A map with a BigWorldSettings entity uses it.",
-    },
-    Plugin {
-        name: "Deathmatch",
-        version: "2.0.0",
-        what: "Free-for-all arena combat with tactical bot opponents.",
-        here: "Its entities open, edit and save here. The match itself runs in the Python version only.",
-    },
-    Plugin {
-        name: "Tidy",
-        version: "2.0.0",
-        what: "Put core Props away into categorized receptacles and goals.",
-        here: "Its entities open, edit and save here. The game itself runs in the Python version only.",
-    },
-];
-
 fn show_plugin(ctx: &egui::Context, p: &Plugin) -> bool {
     let mut open = true;
     let mut ok = false;
@@ -93,6 +63,9 @@ fn show_plugin(ctx: &egui::Context, p: &Plugin) -> bool {
             ui.label(p.what);
             ui.add_space(6.0);
             note(ui, p.here);
+            ui.add_space(6.0);
+            ui.label(format!("Version: {}\nCategory: {}", p.version, p.category));
+            note(ui, &format!("Place its entities from here or the 2D view's right-click menu under {}.", plugins::menu_path(p)));
             ui.add_space(8.0);
             ok = button(ui, "OK", true).clicked();
         });
@@ -167,8 +140,82 @@ impl App {
         }
     }
 
-    pub(crate) fn about_plugin(&mut self, i: usize) {
-        self.ui.windows.plugin = PLUGINS.get(i);
+    /// The Plugins menu (`_build_plugins_menu`).
+    pub(crate) fn plugins_menu(&mut self, ui: &mut Ui) {
+        for (i, p) in PLUGINS.iter().enumerate() {
+            ui.menu_button(p.name, |ui| {
+                qt::menu(ui);
+                let on = self.ui.settings.plugins.on(i);
+                if on && !p.demos.is_empty() {
+                    for d in p.demos {
+                        if ui.button(d.label).on_hover_text(d.tip).clicked() {
+                            self.open_demo(p, d);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                }
+                let mut ticked = on;
+                if crate::ui::menu_check(ui, &mut ticked, "Enabled", "").clicked() {
+                    self.switch_plugin(i, !on);
+                    ui.close();
+                }
+                ui.separator();
+                ui.add_enabled(false, egui::Button::new("Add entity (at origin):"));
+                for (label, class) in p.entities {
+                    let b = ui.add_enabled(on && !self.playing(), egui::Button::new(format!("   {label}")));
+                    let why = if on { "Stop Play first" } else { "Tick Enabled first" };
+                    if b.on_disabled_hover_text(why).clicked() {
+                        self.edit(Command::PlaceEntity { class: (*class).into(), view: fio_editor::ViewKind::Top, at: [0.0; 2] });
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button("About…").clicked() {
+                    self.ui.windows.plugin = Some(p);
+                    ui.close();
+                }
+            });
+        }
+    }
+
+    /// A plugin's bundled map, after the unsaved-changes question.
+    fn open_demo(&mut self, p: &Plugin, d: &plugins::Demo) {
+        let path = self.root.join("plugins").join(p.key).join(d.file);
+        if path.is_file() {
+            self.guard_unsaved(crate::ui::Pending::Open(crate::loading::Source::File(path)));
+        } else {
+            let said = format!("{} is missing from the {} plugin.", d.file, p.name);
+            self.ui.console.toast(fio_app::console::ToastLevel::Error, said, None);
+        }
+    }
+
+    /// A map has been opened: its plugins on, the last one's off.
+    pub(crate) fn plugins_for_map(&mut self) {
+        self.ui.settings.plugins.map_opened(&self.ed.world);
+        self.plugins_to_play();
+    }
+
+    /// What Play goes by of the switches: the one that runs, or the next.
+    pub(crate) fn plugins_to_play(&mut self) {
+        self.sim_home();
+        let on = self.ui.settings.plugins;
+        self.ed.world.streaming_off = !on.on(plugins::BIG_WORLD);
+        if let Some(s) = self.session.as_mut() {
+            s.set_tidy(&mut self.ed.world, on.on(plugins::TIDY));
+        }
+    }
+
+    /// `_toggle_plugin`.
+    pub(crate) fn switch_plugin(&mut self, i: usize, on: bool) {
+        self.ui.settings.plugins.set(i, on);
+        self.plugins_to_play();
+        let text = self.ui.settings.plugins.save(&self.ui.settings.read_text());
+        if let Err(e) = self.ui.settings.write_text(&text) {
+            self.ui.status = format!("Settings not saved: {e}");
+        }
+        let said = format!("Plugin '{}' {}", PLUGINS[i].name, if on { "enabled" } else { "disabled" });
+        self.ui.console.toast(fio_app::console::ToastLevel::Info, said, None);
     }
 
     pub(crate) fn tool_windows(&mut self, ctx: &egui::Context) {

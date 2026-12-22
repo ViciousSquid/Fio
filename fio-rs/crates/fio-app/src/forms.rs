@@ -3367,6 +3367,10 @@ pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> 
 }
 
 pub fn thing_before(kind: &str) -> &'static [Field] {
+    let plugin = crate::plugins::rows(kind);
+    if !plugin.is_empty() {
+        return plugin;
+    }
     use crate::props::{class_of, token, Class};
     match class_of(kind) {
         Class::Monster => &[Field::MonsterType],
@@ -3448,7 +3452,7 @@ mod tests {
             .filter(|t| !t.contains("unresolved"))
             .filter(|t| thing_groups(t).is_empty() && thing_before(t).is_empty() && primary_properties(t).is_empty())
             .collect();
-        assert_eq!(bare, ["deathmatchsettings", "deathmatchspawn", "deathmatchnode", "tidyreceptacle", "tidygoal"]);
+        assert_eq!(bare, [""; 0]);
     }
 
     fn map(pairs: &[(&str, Value)]) -> Map {

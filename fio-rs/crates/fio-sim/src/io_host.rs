@@ -860,6 +860,17 @@ impl<'a> IoHost for Host<'a> {
                 self.prop_input(io, target, input, call.parameter);
                 Ok(())
             }
+            // `plugins/tidy` `register_runtime`.
+            ("tidyreceptacle" | "tidygoal", input @ ("enable" | "disable")) => {
+                fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
+                Ok(())
+            }
+            ("tidyreceptacle", "reset") => {
+                if let Some(h) = self.index.thing_handle(target) {
+                    self.ask_explosions(io, crate::explosions::Asked::TidyEmpty(h));
+                }
+                Ok(())
+            }
             ("shake", input) => {
                 self.shake_input(io, target, input, call.parameter);
                 Ok(())

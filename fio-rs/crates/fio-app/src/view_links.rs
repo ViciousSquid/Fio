@@ -270,38 +270,13 @@ impl Links {
     /// Match every link's target up.
     fn resolve(&mut self, world: &World) {
         let groups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
-        let at = |table: &'_ [Option<Entry>], h: Handle| table.get(h.slot as usize).and_then(Option::as_ref).map(|_| h);
-        let (brushes, things) = (&self.brushes, &self.things);
-        let mut f = Finder {
-            objects: Vec::with_capacity(world.brushes.len() + world.things.len()),
-            names: HashMap::new(),
-            ids: HashMap::new(),
-            visgroups: &groups,
-            groups: HashMap::new(),
-        };
-        for h in (0..world.brushes.len()).filter_map(|r| at(brushes, world.brushes.handle(r))) {
-            f.objects.push((ObjectRef::Brush(h), brushes[h.slot as usize].as_ref().expect("held")));
-        }
-        for h in (0..world.things.len()).filter_map(|r| at(things, world.things.handle(r))) {
-            f.objects.push((ObjectRef::Thing(h), things[h.slot as usize].as_ref().expect("held")));
-        }
-        // The last holder of a name or an id wins, things over brushes, as
-        // the runtime's caches are filled.
+        let f = self.finder(world, &groups);
         let (mut nodes, mut navs, mut portals) = (HashMap::new(), HashMap::new(), HashMap::new());
-        for &(o, e) in &f.objects {
-            if !e.name.is_empty() {
-                f.names.insert(&e.name, o);
-                for (is, of) in [(e.node, &mut nodes), (e.nav, &mut navs), (e.portal, &mut portals)] {
-                    if is {
-                        of.insert(&*e.name, o);
-                    }
+        for &(o, e) in f.objects.iter().filter(|(_, e)| !e.name.is_empty()) {
+            for (is, of) in [(e.node, &mut nodes), (e.nav, &mut navs), (e.portal, &mut portals)] {
+                if is {
+                    of.insert(&*e.name, o);
                 }
-            }
-            if !e.id.is_empty() {
-                f.ids.insert(&e.id, o);
-            }
-            if !e.group.is_empty() {
-                f.groups.entry(&e.group).or_default().push(o);
             }
         }
         let mut links = Vec::new();
@@ -332,6 +307,35 @@ impl Links {
         self.links = links;
     }
 
+    fn finder<'a>(&'a self, world: &World, visgroups: &'a [Visgroup]) -> Finder<'a> {
+        let at = |table: &'a [Option<Entry>], h: Handle| table.get(h.slot as usize).and_then(Option::as_ref);
+        let mut f = Finder {
+            objects: Vec::with_capacity(world.brushes.len() + world.things.len()),
+            names: HashMap::new(),
+            ids: HashMap::new(),
+            visgroups,
+            groups: HashMap::new(),
+        };
+        let brushes = (0..world.brushes.len()).map(|r| world.brushes.handle(r));
+        f.objects.extend(brushes.filter_map(|h| Some((ObjectRef::Brush(h), at(&self.brushes, h)?))));
+        let things = (0..world.things.len()).map(|r| world.things.handle(r));
+        f.objects.extend(things.filter_map(|h| Some((ObjectRef::Thing(h), at(&self.things, h)?))));
+        // The last holder of a name or an id wins, things over brushes, as
+        // the runtime's caches are filled.
+        for &(o, e) in &f.objects {
+            if !e.name.is_empty() {
+                f.names.insert(&e.name, o);
+            }
+            if !e.id.is_empty() {
+                f.ids.insert(&e.id, o);
+            }
+            if !e.group.is_empty() {
+                f.groups.entry(&e.group).or_default().push(o);
+            }
+        }
+        f
+    }
+
     /// The slots of the portals.
     pub fn portals(&self) -> impl Iterator<Item = u32> + '_ {
         self.things.iter().enumerate().filter(|(_, e)| e.as_ref().is_some_and(|e| e.portal)).map(|(s, _)| s as u32)
@@ -342,6 +346,80 @@ impl Links {
         !target.is_empty()
             && self.things.iter().enumerate().any(|(s, e)| s as u32 != but && e.as_ref().is_some_and(|e| e.portal && &*e.name == target))
     }
+}
+
+/// One I/O wire into or out of an object.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wire {
+    pub from: ObjectRef,
+    pub to: ObjectRef,
+    /// `OnTrigger → Open`.
+    pub text: String,
+}
+
+/// The connections `o` carries, as its record has them.
+fn connections(world: &World, o: ObjectRef) -> &[Value] {
+    match o {
+        ObjectRef::Brush(h) => {
+            let rec = world.brushes.row(h).map(|r| &world.brushes.records[r]);
+            rec.and_then(|r| r.get("io_connections")).and_then(Value::as_array).map_or(&[], |v| v)
+        }
+        ObjectRef::Thing(h) => world.things.row(h).map_or(&[], |r| &world.things.io[r]),
+    }
+}
+
+/// `resolve_entity_links`: every I/O wire out of `target` (found as the
+/// wire firing now would find it; a group is one to each member), then
+/// every one into it, by its UUID and by its name. A wire to itself, or to
+/// nothing, is left out.
+pub fn wires_of(world: &World, target: ObjectRef) -> Vec<Wire> {
+    let mut links = Links::default();
+    let w = world;
+    let read = fio_par::map_range(w.brushes.len(), 512, |r| {
+        let h = w.brushes.handle(r);
+        (h.slot, brush_entry(&w.brushes.records[r], h.gen, &w.brushes.ids[r]))
+    });
+    file(&mut links.brushes, read);
+    let read = fio_par::map_range(w.things.len(), 512, |r| {
+        let h = w.things.handle(r);
+        (h.slot, thing_entry(&w.things.kind[r], &w.things.props[r], &w.things.io[r], h.gen))
+    });
+    file(&mut links.things, read);
+    let groups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
+    let f = links.finder(world, &groups);
+    let Some((_, me)) = f.objects.iter().find(|(o, _)| *o == target) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut add = |from: ObjectRef, to: ObjectRef, c: &OutputConnection| {
+        let output = if c.output_name.is_empty() { "?" } else { &c.output_name };
+        let text = if c.input_name.is_empty() { output.to_string() } else { format!("{output} → {}", c.input_name) };
+        out.push(Wire { from, to, text });
+    };
+    let read = |o: ObjectRef| connections(world, o).iter().filter_map(|v| OutputConnection::from_value(v).ok());
+    for c in read(target) {
+        for to in f.targets(&c.target_id, &c.target_name) {
+            if to != target {
+                add(target, to, &c);
+            }
+        }
+    }
+    for &(o, _) in f.objects.iter().filter(|(o, e)| *o != target && !e.wants.is_empty()) {
+        for c in read(o) {
+            let by_id = !me.id.is_empty() && *c.target_id == *me.id;
+            if by_id || (!me.name.is_empty() && *c.target_name == *me.name) {
+                add(o, target, &c);
+            }
+        }
+    }
+    // The `target` of a map from before connections.
+    for (r, rec) in world.brushes.records.iter().enumerate() {
+        let from = ObjectRef::Brush(world.brushes.handle(r));
+        let old = rec.get("target").and_then(Value::as_str).unwrap_or("");
+        let this = !old.is_empty() && (*old == *me.name || *old == *me.id);
+        if this && from != target && (flag(rec, "is_trigger") || flag(rec, "is_mover")) {
+            out.push(Wire { from, to: target, text: "target".into() });
+        }
+    }
+    out
 }
 
 fn file(table: &mut Vec<Option<Entry>>, read: Vec<(u32, Entry)>) {

@@ -147,8 +147,6 @@ pub(crate) struct UiState {
     pub(crate) press3: Option<crate::view3d_tools::Press3>,
     /// The wires of what `pick` selected in Play.
     pub(crate) pick_wires: Option<crate::view3d_tools::PickWires>,
-    /// The open entity inspectors (`focus_ui`).
-    pub(crate) inspectors: Vec<crate::focus_ui::Inspector>,
     /// The 2D views' smaller sides, as last shown.
     pub(crate) view2d_least: [f32; 3],
     /// The right click under way is not for the menu.
@@ -268,7 +266,6 @@ impl UiState {
             link: None,
             press3: None,
             pick_wires: None,
-            inspectors: Vec::new(),
             view2d_least: [0.0; 3],
             menu_skip: false,
             terrain_pull: None,
@@ -462,12 +459,12 @@ impl App {
         self.dialogs(ui.ctx());
         self.export_window(ui.ctx());
         self.pos_window(ui.ctx());
-        self.inspector_windows(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
         self.ai_debug_windows(ui.ctx());
+        self.inspect_windows(ui.ctx());
         self.procedural_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());
         self.decal_window(ui.ctx());
@@ -729,6 +726,7 @@ impl App {
         self.ui.windows = Default::default();
         self.ui.csg = Default::default();
         self.autosave.map_changed();
+        self.plugins_for_map();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -1031,6 +1029,10 @@ impl App {
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
             // Fullscreen` and plain messages of `key_hud` in it; damage
             // indicators, the death and level-complete screens, messages.
+            let point = resp.interact_pointer_pos().or(resp.hover_pos()).filter(|p| one.contains(*p));
+            let mut clicked = resp.clicked();
+            self.draw_big_world(&painter, one);
+            self.console_pick_frame(&painter, one, point);
             if let Some(cam) = self.play_cam {
                 self.play_hud
                     .draw(&painter, rect, one, &self.root, &cam, self.play_view, &mut self.key_hud);
@@ -1041,16 +1043,15 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
-            let closed = !self.ui.console_overlay && {
-                let ptr = ui.input(|i| i.pointer.latest_pos());
-                self.pick_tip(&painter, one, ptr, resp.clicked())
-            };
-            if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() && !closed {
+            // A right click gives up a pick that awaits its click.
+            if resp.secondary_clicked() && self.console_pick.as_ref().is_some_and(|p| p.selected.is_none()) {
+                self.cancel_console_pick();
+            }
+            clicked &= !self.console_pick_tip(&painter, one, point, clicked);
+            if self.pause.is_none() && clicked {
                 if self.console_pick.is_some() {
-                    if let Some(point) = resp.interact_pointer_pos().filter(|p| one.contains(*p)) {
-                        self.console_pick_at(point, one);
-                    }
-                } else {
+                    self.console_pick_click(point, one);
+                } else if !self.ui.console_overlay {
                     // The mouse was freed (focus went elsewhere): take it back.
                     self.want_grab = true;
                 }
@@ -1526,6 +1527,31 @@ impl App {
                         crate::qt::menu(ui);
                         for (label, class) in rows.iter().copied() {
                             item(ui, label, class, &mut place);
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                }
+                // The plugins that are on: one that makes a kind of map of
+                // its own (Deathmatch) in this menu, the rest under Plugins.
+                use fio_app::plugins::{Plugin, PLUGINS};
+                let on: Vec<&Plugin> = (0..PLUGINS.len()).filter(|&i| self.ui.settings.plugins.on(i)).map(|i| &PLUGINS[i]).collect();
+                let mut offer = |ui: &mut egui::Ui, p: &Plugin| {
+                    ui.menu_button(p.name, |ui| {
+                        crate::qt::menu(ui);
+                        for (label, class) in p.entities {
+                            item(ui, label, Some(class), &mut place);
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                };
+                for p in on.iter().filter(|p| p.top_level) {
+                    offer(ui, p);
+                }
+                if on.iter().any(|p| !p.top_level) {
+                    ui.menu_button("Plugins", |ui| {
+                        crate::qt::menu(ui);
+                        for p in on.iter().filter(|p| !p.top_level) {
+                            offer(ui, p);
                         }
                         crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                     });

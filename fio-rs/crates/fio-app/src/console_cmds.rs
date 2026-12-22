@@ -264,7 +264,7 @@ impl App {
             self.ui.status = "Pick ended; Play resumed".into();
             self.log("Info", "pick: selection ended; Play resumed");
         } else {
-            self.console_pick = Some(crate::ConsolePick { selected: None, queue: Vec::new(), tip_closed: false, under: None });
+            self.console_pick = Some(Default::default());
             self.keys.clear();
             self.grab(false);
             self.want_grab = false;

@@ -151,6 +151,9 @@ pub enum Asked {
     /// here because it too fires outputs inside the chain that asked.
     CollectProp(Handle),
     RespawnProp(Handle),
+    /// Tidy's `Reset` of a Prop, and of a receptacle (`crate::tidy`).
+    TidyReset(Handle),
+    TidyEmpty(Handle),
 }
 
 /// What explosions touch, for one call.
