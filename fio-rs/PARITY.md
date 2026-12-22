@@ -14,7 +14,7 @@ proves it. Line counts are the Python source (tests and tools excluded).
 * **Out of scope:** the standalone player, Python plugins, and multiplayer
   (2026-12-15). Their rows stay below, marked out of scope. Packages and
   export were too, until the owner asked for every remaining feature.
-* **Version:** Rust Fio says its own (`fio-rs/version.txt`, 4.0.0.0), not
+* **Version:** Rust Fio says its own (`fio-rs/version.txt`, 4.0.0.2212), not
   `editor/version.txt`, which is the Python Fio's.
 * **Priorities:** the asset browser, weapons and the HUD, audio, and
   finishing the renderers (both of them).
