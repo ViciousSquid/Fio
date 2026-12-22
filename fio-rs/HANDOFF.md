@@ -395,7 +395,8 @@ Agreed 2026-12-22; nothing of it is built except where said.
 - **The original dark-haired player does not become a character** (owner, 2026-12-22: scrapped).
 - **The main toolbar stays** (owner, 2026-12-22): useful all the time, as in GtkRadiant and Hammer. A strip at
   the top of the 3D view for the tool in use is liked as an addition, never a replacement. Still being talked
-  over; nothing approved to build.
+  over; nothing approved to build. It is to be see-through, not a solid bar (owner), the 3D label and FPS
+  moving below it while it shows.
 - **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
   tick box, once part of the brainstorm below, were approved and are built.)
   - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node
