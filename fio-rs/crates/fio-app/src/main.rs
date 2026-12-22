@@ -1662,7 +1662,8 @@ impl ApplicationHandler for App {
                             // Tab (leave a zoomed screen); right mouse handles use.
                         }
                         if play_look && !event.repeat && self.play_setting_key(k) {
-                            self.toggle_play();
+                            // (One of `[Shortcuts]`: done.)
+                            window.request_redraw();
                         } else if play_look && self.player2_key(k) {
                             self.keys.insert(k);
                         } else if play_look && !event.repeat && self.play_binding(k) {
