@@ -35,8 +35,8 @@ In the map file the first terrain is `terrain_data`, as it always was, and the o
 | **Make the first terrain, or open the editor** | **Tools > Terrain Generator…**, or the **Procedural Tools** toolbar button > **Terrain Generator…**. With no terrain, one is made with seed 42. The editor opens as an overlay in the Properties dock; the button at its top left pops it out into a window of its own and back |
 | **Make a terrain from a brush** | Right-click a brush in a 2D view > **Convert To > Terrain**. The new terrain covers the brush's XZ footprint in whole chunks, centred on the brush, with its lowest point on the brush's floor; the brush is removed. One undo step. Not offered for a locked brush |
 | **Add a terrain beside another** | Scene Hierarchy, right-click a terrain > **Add Terrain Beside** > **West (-X)**, **East (+X)**, **North (-Z)** or **South (+Z)**. The new terrain has the same size and look (not its sculpt, paint, cuts, heightmap or name) and is welded to the first. One undo step |
-| **Select a terrain** | Click its row in the Scene Hierarchy; **Shift+click** it in the 3D view (when it is what the ray meets first). (**Shift+click** in the Top view is *not in 4.0 yet*.) |
-| **Resize it** | The Terrain Editor's **Size** and **Scale** tabs. The eight handles in the 2D views are *not in 4.0 yet* |
+| **Select a terrain** | Click its row in the Scene Hierarchy; **Shift+click** it in the 3D view (when it is what the ray meets first) or in the Top view |
+| **Resize it** | The eight handles in the 2D views, or the Terrain Editor's **Size** and **Scale** tabs |
 | **Sculpt or stamp it** | Scene Hierarchy, right-click a terrain > **Sculpt/Stamp**. See [Sculpting and stamping](#sculpting-and-stamping) |
 | **Edit its settings** | Double-click its row, or right-click > **Edit Terrain...**. The **Terrain Object:** strip at the top of the editor switches between the map's terrains |
 | **Lock it** | Right-click > **Lock** / **Unlock**. A locked terrain is not picked in the 3D view, shows no resize handles, cannot be sculpted, and its editor does not open, as with a locked brush. Saved as `lock` |
@@ -49,7 +49,7 @@ The Scene Hierarchy has a **Terrain** section with one row per terrain. In the 2
 
 ### Resizing
 
-The handles described here are *not in 4.0 yet*. A map whose terrain 3.6 resized with them (`height_rect`, `height_gain`, `height_bias`) loads and looks the same.
+Drag these in the 2D views. A map whose terrain 3.6 resized with them (`height_rect`, `height_gain`, `height_bias`) loads and looks the same.
 
 | Handle | Effect | Method |
 |---|---|---|
@@ -305,7 +305,7 @@ The panel edits the active terrain. A line at the foot shows `Visible: N chunks 
 | Control | Writes |
 |---|---|
 | **Tex** | `Terrain.set_use_textures` (textured ground) |
-| **W/F** | Dimmed: *not in 4.0 yet* |
+| **W/F** | Draws the terrain as lines in the 3D view (the view's alone: not saved in the map) |
 | **Flat** | `terrain.flat_mode` |
 | **Solid** | `terrain.solid` |
 | **Sky** | `appearance.fixed_lighting`. On: the terrain's own sun, fill and sky light, whatever lights the map has. Off (the default): lit as brushes are, by the map's ambient and its lights |

@@ -30,10 +30,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NOT IN 4.0 YET
 
-- Vertex, edge and face editing, the Clip tool, and resizing a brush by its edges
 - Python plugins, Deathmatch and Tidy
 - Exporting and playing game packages, and the Android player
-- Split-screen
 
 # Fio 3.6.0.0
 > _December 2026_

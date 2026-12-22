@@ -2,7 +2,7 @@
 
 # Portal
 
-A **Portal** (`type: "portal"`) is a window onto another place that the player can walk through. Two portals are linked through `portal_target`. Place one with 2D view right-click on empty space → **Portal → Portal (single)**. **Portal Pair (linked)** is not in 4.0 yet: add two and choose each other as **Portal Target**, or use the console's `portal_create`. Example: `maps/Portal_Test.json`. Rendering: [Portal Rendering ‐ Technical Overview](https://github.com/ViciousSquid/Fio/wiki/Portal-Rendering-%E2%80%90-Technical-Overview).
+A **Portal** (`type: "portal"`) is a window onto another place that the player can walk through. Two portals are linked through `portal_target`. Place one with 2D view right-click on empty space → **Portal → Portal (single)**, or **Portal Pair (linked)** for two that lead to each other. The console's `portal_create` makes them too. Example: `maps/Portal_Test.json`. Rendering: [Portal Rendering ‐ Technical Overview](https://github.com/ViciousSquid/Fio/wiki/Portal-Rendering-%E2%80%90-Technical-Overview).
 
 <img src="https://github.com/ViciousSquid/Fio/blob/2.2.0.2408/assets/__portal.gif" width="300">
 
@@ -20,7 +20,7 @@ In the editor a portal shows its aperture as a wireframe, not a sprite.
 | `portal_direction` | string | `both` | Which way the view renders: `forward` (this portal sees out of its target), `reverse` (the target sees out of this one), or `both`. |
 | `color` | [r, g, b] 0-255 | white | Rim colour (and the **Rim** shimmer's colour). |
 | `show_rim` | bool | `true` | Draw the outline. |
-| `glasses` | bool | `false` | Looking into this portal shows your own glasses reflected back, like a mirror. *Not in 4.0 yet.* |
+| `glasses` | bool | `false` | Looking into this portal shows your own glasses reflected back, like a mirror. |
 | `fade_distance` | float | `2048` | How far away the view through it is drawn. It fades out over the last quarter of this distance, showing what is behind the portal, and is not rendered beyond it. |
 | `transit_sound` | string | `""` | A sound played at both ends of the pair each time something goes through (from `assets/sounds` or `assets/music`, as a Speaker's). Set on either portal; the entrance's wins. The water enter/exit sounds are never played as one. |
 | `auto_open` | bool | `false` | Open the portal's group while the player is within `auto_open_distance` of any of its portals, and close it beyond, firing `OnEnabled` / `OnDisabled`. While on, it decides the group's state. |

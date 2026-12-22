@@ -31,7 +31,7 @@ Right-click an empty spot in a 2D view:
 * **Nodes** submenu — *_Camera* (a LogicCamera) and *PathNode*.
 * **Spawner** and **Shaker** are in the top level of the menu.
 
-Wire them from the Property editor's **I/O** tab, the [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor) (`Ctrl+L`) or the Logic Wizard (`Ctrl+Shift+W`). (`Ctrl+K` linking is not in 4.0 yet.) A connection has an output, a target (name and UUID), an input, a parameter, a delay and a fire-once flag — see [Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System).
+Wire them from the Property editor's **I/O** tab, the [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor) (`Ctrl+L`), the Logic Wizard (`Ctrl+Shift+W`), or by dragging from one to the other with `Ctrl+K`. A connection has an output, a target (name and UUID), an input, a parameter, a delay and a fire-once flag — see [Triggers & The I/O Logic System](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System).
 
 All Things share these keys: `name`, `id` (UUID), `type`, `io_enabled` (default `true`; when `false` the entity sends and receives nothing). Logic entities also honour the generic inputs `Hide`, `Show`, `ToggleVisibility`, `Kill`, `SetTint` and `ClearTint`, which only set flags on them.
 

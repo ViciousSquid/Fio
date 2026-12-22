@@ -79,11 +79,11 @@ An entry that is dimmed and says "Not in the native editor yet" when you point a
 | Entry | Key |
 |---|---|
 | **Object Mode** | `Shift+O` |
-| **Vertex Mode** | `Shift+V`. *Not in 4.0 yet.* |
-| **Edge Mode** | `Shift+E`. *Not in 4.0 yet.* |
-| **Face Mode (geometry)** | `Shift+F`. *Not in 4.0 yet.* |
+| **Vertex Mode** | `Shift+V` |
+| **Edge Mode** | `Shift+E` |
+| **Face Mode (geometry)** | `Shift+F` |
 | **Surface Inspector…** | `T` or `Shift+S`; see [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing) |
-| **Cycle Tool / Component Mode** | `Q`. *Not in 4.0 yet.* |
+| **Cycle Tool / Component Mode** | `Q` |
 | **Select Touching** | `Ctrl+T` (Thicken when only curves are selected) |
 | **Select Inside** | `Ctrl+I` (Invert when only curves are selected) |
 | **Select Partial Tall** | `Ctrl+Shift+T` |
@@ -147,7 +147,7 @@ See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves).
 |---|---|
 | **PLAY** (reads **STOP** while playing) | `F5` |
 | **Sysmon (F3)** | `F3`; ticked while [SysMon](https://github.com/ViciousSquid/Fio/wiki/System-Monitor-(SysMon)) shows |
-| **Position (Ctrl+P)** | the live camera-position window. *Not in 4.0 yet.* The console's `pos` opens it |
+| **Position (Ctrl+P)** | the live camera-position window; the console's `pos` opens it too |
 | **Project Overview…** | what the map contains, and when it was made and saved |
 | **Validate All Connections…** | checks every connection for a missing target, input or output |
 | **Debug Tables** | see [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables) |

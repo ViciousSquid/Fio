@@ -9,7 +9,7 @@ A volume is not solid and is not drawn in Play. It is never also a trigger, move
 ## Making a volume
 
 * **Property editor.** Tick **Gravity** ("Changes gravity inside it in play") among the brush's behaviour checkboxes; untick it to turn the volume back into a brush.
-* The 2D right-click menu's **Convert To:** > **Gravity Volume** is not in 4.0 yet.
+* The 2D right-click menu's **Convert To:** > **Gravity Volume** turns the selected brushes into gravity volumes.
 
 Conversion is refused, with nothing changed, if any brush is locked ("Cannot convert a locked brush") or is a trigger, mover, door, prop_physics, water or fog brush. Making a volume clears the brush's shader, colour and tint and gives its faces the `tools/gravity.jpg` tool texture. The old textures are kept and come back when it is converted back to a brush. A new volume gets the defaults in the table below.
 

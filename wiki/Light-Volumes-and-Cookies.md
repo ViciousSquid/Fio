@@ -18,7 +18,7 @@ Both work in the Classic renderer and in [Advanced](https://github.com/ViciousSq
 
 A Light Volume is made from a brush. **Convert To → Light Volume** replaces the brush with a Light Volume filling its world box (an angled or turned brush included), its light source at the centre. The brush was only the sizing guide and is removed; one undo puts it back. A locked brush is refused.
 
-It has no icon. In the 2D views and the 3D view it is its box, with a marker for its light source; click the box's outline or the marker to select it. Move it like any entity, and set its size and the place of the source under **Volume Size** and **Light Source**. (3.6's handles, for dragging the sides and the source in a 2D view, are *not in 4.0 yet*.)
+It has no icon. In the 2D views and the 3D view it is its box, with a marker for its light source; click the box's outline or the marker to select it. Move it like any entity, and set its size and the place of the source under **Volume Size** and **Light Source**. In a 2D view, drag its handles to move its sides, and the marker to move the source.
 
 ### How it lights
 

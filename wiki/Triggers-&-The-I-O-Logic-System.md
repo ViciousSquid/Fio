@@ -25,7 +25,7 @@ All of these edit the same connections.
    * **Complex Logic** — Arena Battle, Security System, Puzzle Door (Multi-Switch), Gauntlet Sequence, Level Exit Sequence, Relay Chain, Disable on Trigger
 
    With the Logic Graph open, the wizard's wires go there and reach the map when you press **Apply**. Otherwise they are written to the map with the entities it makes, as one undo step (*new in 4.0*), and the graph opens to show them.
-4. **Entity linking** (`Ctrl+K` in 3.6: drag from one entity to another in a view) is not in 4.0 yet.
+4. **Entity linking** (`Ctrl+K`): drag from one entity to another in a 2D or 3D view.
 
 The links between entities are drawn in the 2D and 3D views; `F12` or **View > Connection Links** turns them on and off.
 
