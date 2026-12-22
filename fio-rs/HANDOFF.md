@@ -303,6 +303,36 @@ Agreed 2026-12-22; nothing of it is built except where said.
   spells, bounties, rumours, the storyteller and the like stay MiniWind's.
   **Ask the owner first** (their words): show the design of the Monster's new
   settings, and of each of the features below, before building any of it.
+* **Smarter wire targets** (approved): in a wire's target list, beside names,
+  groups and UUIDs: `!activator` (who began the chain; each delivery already
+  carries it), `!self` (whose output it is), `!caller` (who sent the last
+  wire), `!player` (the nearest), `#tag` (all with a text tag; not the
+  hierarchy's coloured tags). Resolved on delivery, delayed wires too; in the
+  Logic Graph as targets of their own; checked by Validate All Connections.
+  Ordinary wires keep their UUIDs and behave bit for bit as now.
+* **LogicState for games** (approved), all optional; a store that uses none of
+  it behaves as Python's:
+  1. `{store.key}` in any wire's parameter (today only a GUI's text has it);
+  2. `Compare` one value with another;
+  3. how long a store lasts: this Play, this game, for ever (kept in a file).
+     Unset: as now, until Fio closes, past Stop too;
+  4. whose it is: the world's, each player's, each team's, each template
+     copy's;
+  5. chance: a random number, one picked from a list (seeded, saved, the same
+     on every machine);
+  6. lists: add, remove, count, contains, next;
+  7. tables: rows and columns, sorted, shown by a GUI;
+  8. `OnReached`: a value meets a limit;
+  9. values that count down, refill or fade with time;
+  10. one-line formulas.
+  No loops and no functions: it is not to become a scripting language.
+  Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
+* **Suggested, not yet approved:** items as data with an inventory,
+  conversations, actions and keys per game, a game clock, damage types,
+  vehicles and seats, sound fades and music by state, text input and sliders
+  on GUIs, objectives, checkpoints and lasting progress, subtitles and
+  translation, more cameras, animated models. Build what one of the three
+  games needs first.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
