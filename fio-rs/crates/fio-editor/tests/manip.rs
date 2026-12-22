@@ -210,6 +210,32 @@ fn components_drag_in_the_3d_view_and_a_command_settles_the_drag() {
 }
 
 #[test]
+fn a_dragged_corner_stays_the_selected_one() {
+    let mut ed = boxes(&[[0.0, 0.0, 0.0]]);
+    ed.apply(&Command::SetComponentMode(ComponentMode::Vertex));
+    let press = |ed: &mut Editor, at| ed.apply(&Command::Press2d { view: ViewKind::Top, tool: Tool::Select, at, mods: Mods::default(), zoom: 1.0 });
+    press(&mut ed, [64.0, -64.0]);
+    let was = ed.manip.components.clone();
+    assert_eq!(was.len(), 1);
+    // Its brush's corners are numbered anew on every move.
+    let selected_is_at = |ed: &Editor, x: f64, z: f64| {
+        let c = &ed.manip.components[0];
+        let h = ed.world.brushes.handle(0);
+        let all = fio_editor::component::components(h, &ed.world.brushes.records[0], ComponentMode::Vertex);
+        assert!((c.position.x - x).abs() < 1e-6 && (c.position.z - z).abs() < 1e-6, "{c:?}");
+        assert!(all.iter().any(|v| v == c), "{c:?} is a corner of the brush");
+    };
+    for (x, z) in [(96.0, -96.0), (128.0, -160.0), (80.0, -80.0)] {
+        ed.apply(&Command::Move2d { at: [x, z] });
+        selected_is_at(&ed, x, z);
+    }
+    ed.apply(&Command::CancelHeld);
+    assert_eq!(ed.manip.components, was, "Esc");
+    drag2(&mut ed, [64.0, -64.0], [96.0, -96.0]);
+    selected_is_at(&ed, 96.0, -96.0);
+}
+
+#[test]
 fn the_wheel_over_a_light_is_one_step_a_run() {
     let mut ed = editor(r#"{"brushes":[],"things":[]}"#);
     ed.place_entity("Light", ViewKind::Top, [0.0, 0.0]).unwrap();
