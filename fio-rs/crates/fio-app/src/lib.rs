@@ -35,6 +35,7 @@ pub mod hierarchy_tree;
 pub mod key_bindings;
 pub mod lightgrid;
 pub mod local_time;
+pub mod curve_mesh;
 pub mod cutscene_wizard;
 pub mod autosave;
 pub mod colours;

@@ -13,6 +13,8 @@
 use crate::bounds::BoundsIndex;
 use crate::grid::ViewKind;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
+use fio_geometry::patch::FACE_KEY;
+use fio_geometry::patch_mesh::{wire_grid, world_hit};
 use fio_geometry::convex::ray_convex_face;
 use fio_geometry::placement::{ray_box_entry, world_bounds, world_box};
 use fio_json::Value;
@@ -32,15 +34,19 @@ fn hidden_thing(world: &World, r: usize) -> bool {
 }
 
 /// `_brush_ray_entry`: entry distance, or `None` (missed, or started inside).
+/// A curve is a surface, met where it is drawn and from either side: never
+/// "inside", and a click through an arch's opening does not take the arch.
 pub fn brush_ray_entry(rec: &fio_json::Map, o: DVec3, d: DVec3) -> Option<f64> {
-    if brush_has_geometry(rec) && !is_curve(rec) {
+    if is_curve(rec) {
+        return world_hit(rec, o, d, false).map(|h| h.0);
+    }
+    if brush_has_geometry(rec) {
         let c = get_convex(rec, &Solve)?;
         if !c.is_valid() {
             return None;
         }
         return ray_convex_face(&c, o, d, 1e-6, true).map(|(t, _)| t);
     }
-    // A box (or a curve, by its bounds).
     ray_box_entry(&world_box(rec, &Solve, None), o, d, 1e-6)
 }
 
@@ -106,20 +112,22 @@ pub fn box_face(o: DVec3, d: DVec3, t: f64, b: &[f64; 6]) -> &'static str {
 
 /// `get_brush_face_at_coords`: `(brush, face key)` of the surface a ray
 /// first enters (a brush the ray starts inside is looked through), the
-/// nearest hit, a tie going to the earlier brush. Hidden brushes and those
-/// `skip` names (the view filters) are passed over. Curves are not picked
-/// (their one face is not ported).
+/// nearest hit, a tie going to the earlier brush. A curve's one face is its
+/// surface. Hidden brushes and those `skip` names (the view filters) are
+/// passed over.
 pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<(fio_world::Handle, String)> {
     let mut best: Option<(f64, fio_world::Handle, String)> = None;
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if rec.get("hidden").is_some_and(Value::truthy) || is_curve(rec) {
+        if rec.get("hidden").is_some_and(Value::truthy) {
             continue;
         }
         let h = world.brushes.handle(r);
         if skip(ObjectRef::Brush(h)) {
             continue;
         }
-        let hit = if brush_has_geometry(rec) {
+        let hit = if is_curve(rec) {
+            world_hit(rec, o, d, false).map(|h| (h.0, FACE_KEY.to_string()))
+        } else if brush_has_geometry(rec) {
             let Some(c) = get_convex(rec, &Solve) else { continue };
             if !c.is_valid() {
                 continue;
@@ -140,7 +148,17 @@ pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> 
 
 /// The corners of a brush's face `key` in the world (Face Mode's outline):
 /// a convex face's ring, a box side's four corners. Empty when it has none.
+/// A curve's is the edge of its surface.
 pub fn face_outline(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
+    if is_curve(rec) {
+        let Some((rows, cols, p)) = wire_grid(rec) else { return Vec::new() };
+        let (last_row, last_col) = ((rows - 1) * cols, cols - 1);
+        let edge = (0..last_col)
+            .chain((0..rows - 1).map(|r| r * cols + last_col))
+            .chain((1..cols).rev().map(|c| last_row + c))
+            .chain((1..rows).rev().map(|r| r * cols));
+        return edge.map(|i| p[i]).collect();
+    }
     if brush_has_geometry(rec) {
         let Some(c) = get_convex(rec, &Solve) else { return Vec::new() };
         if !c.is_valid() {

@@ -133,6 +133,10 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
+    /// The bend in progress (`curve_bend.rs`).
+    pub(crate) bend: Option<crate::curve_bend::Bend>,
+    /// The control points chosen in the views (`curves.rs`).
+    pub points: crate::curves::CurvePoints,
     /// The run that made the newest step, and its serial ([`Editor::burst`]).
     burst_step: Option<(u64, u64)>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
@@ -187,6 +191,8 @@ impl Editor {
             gesture: None,
             rotate: None,
             rotate_mode: false,
+            bend: None,
+            points: Default::default(),
             saved_serial: 0,
             burst_step: None,
             gui_burst: None,

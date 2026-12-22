@@ -370,6 +370,17 @@ it (the Fit values above). The same as FIT in the Asset Browser.";
 const ROTATE_TIP: &str = "Rotation of the texture on the target, in degrees.\n\
 Applies to this face or every face of the brush, as the Apply to setting says.";
 
+/// `_texture_size`: a texture's pixels.
+pub(crate) fn texture_size(textures: Option<&mut fio_app::textures::Textures>, name: Option<&str>) -> (f64, f64) {
+    if let (Some(n), Some(t)) = (name.filter(|n| !n.is_empty()), textures) {
+        let (id, (w, h)) = t.resolve(n);
+        if id != fio_app::textures::MISSING {
+            return (w as f64, h as f64);
+        }
+    }
+    ft::DEFAULT_TEXTURE_SIZE
+}
+
 impl App {
     fn brush_target(&self, brush: Handle, face: &str) -> Option<Target> {
         let r = self.ed.world.brushes.row(brush)?;
@@ -507,17 +518,7 @@ impl App {
 
     /// `_texture_size`: a texture's pixels.
     fn face_texture_size(&mut self, name: Option<&str>) -> (f64, f64) {
-        match (name.filter(|n| !n.is_empty()), self.scene.textures.as_mut()) {
-            (Some(n), Some(t)) => {
-                let (id, (w, h)) = t.resolve(n);
-                if id == fio_app::textures::MISSING {
-                    ft::DEFAULT_TEXTURE_SIZE
-                } else {
-                    (w as f64, h as f64)
-                }
-            }
-            _ => ft::DEFAULT_TEXTURE_SIZE,
-        }
+        texture_size(self.scene.textures.as_mut(), name)
     }
 
     /// Change faces, as part of undo step `run`: `f` is handed the record,

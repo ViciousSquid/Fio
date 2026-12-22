@@ -7,13 +7,16 @@
 
 use crate::App;
 use egui::{pos2, Color32, Stroke};
-use fio_app::collision::{Action, Rows, VisMode, Wire};
+use fio_app::collision::{Action, Lines, Record, Rows, VisMode, Wire};
 use fio_app::model_collision::ModelCollision;
 use fio_editor::collision_edit::{self, Note};
 use fio_editor::{Command, ViewKind};
 use fio_json::{Map, Value};
 use fio_world::{Handle, ObjectRef};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+/// Each solid curve's lines, by its revision.
+type CurveWires = HashMap<Handle, (u32, Option<Lines>)>;
 
 /// What the app keeps for collision.
 #[derive(Default)]
@@ -28,6 +31,8 @@ pub(crate) struct CollisionState {
     edited: Option<(u64, HashSet<String>)>,
     /// What the overlay was last built from.
     overlay_key: Option<u64>,
+    /// The curves' lines in the console's overlay.
+    curves: CurveWires,
     /// Bumped when a collision file was written: what was read is stale.
     files: u64,
 }
@@ -157,6 +162,12 @@ impl App {
             for r in 0..w.things.len() {
                 (w.things.revision[r], w.things.handle(r).slot).hash(&mut h);
             }
+            // And every curve, which Play hides, shows and moves.
+            for (r, rec) in w.brushes.records.iter().enumerate() {
+                if fio_geometry::patch::is_curve(rec) {
+                    (w.brushes.revision[r], w.brushes.handle(r).slot).hash(&mut h);
+                }
+            }
         }
         let key = h.finish();
         if self.collision.overlay_key == Some(key) {
@@ -193,7 +204,11 @@ impl App {
         let show_wire = models.wire(selected.iter().map(|&r| item(r)), &edited, VisMode::All);
         let vis_wire = if mode != VisMode::Off {
             // Its own records, so the two never evict each other's.
-            models.wire_all((0..w.things.len()).map(item), &edited, mode)
+            let mut wire = models.wire_all((0..w.things.len()).map(item), &edited, mode);
+            if mode.draws_kind(false) {
+                curve_wires(w, &mut self.collision.curves, &mut wire);
+            }
+            wire
         } else {
             Wire::default()
         };
@@ -344,4 +359,29 @@ impl App {
         });
         out
     }
+}
+
+/// `build_curve_collision_brushes()`'s proxies as the overlay draws them: the
+/// rough mesh of each solid curve, kept until the curve changes.
+fn curve_wires(w: &fio_world::World, kept: &mut CurveWires, wire: &mut Wire) {
+    use fio_geometry::patch;
+    let mut now = CurveWires::with_capacity(kept.len());
+    for (r, rec) in w.brushes.records.iter().enumerate() {
+        let is = |k: &str| rec.get(k).is_some_and(fio_json::Value::truthy);
+        let cut = rec.get("operation").and_then(fio_json::Value::as_str) == Some("subtract");
+        if !patch::is_curve(rec) || !patch::collides(rec) || is("hidden") || is("authored_hidden") || cut {
+            continue;
+        }
+        let (h, revision) = (w.brushes.handle(r), w.brushes.revision[r]);
+        let lines = kept.remove(&h).filter(|(v, _)| *v == revision).map(|(_, l)| l).unwrap_or_else(|| {
+            let tris: Vec<[[f32; 3]; 3]> =
+                patch::collision_triangles(rec).iter().map(|(t, _)| t.map(|p| p.to_array().map(|v| v as f32))).collect();
+            fio_app::collision::record_lines(&Record::Mesh { corners: tris, simple: false }, |_| Vec::new())
+        });
+        if let Some(l) = &lines {
+            wire.push(l);
+        }
+        now.insert(h, (revision, lines));
+    }
+    *kept = now;
 }
