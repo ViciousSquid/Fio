@@ -319,6 +319,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   with a picture, ending in one village, one shop, one quest and one dungeon;
   its finished project ships as a sample. A step that needs code or is
   awkward is a fault in Fio, to fix before the tutorial is called done.
+* **A game's items, conversations and quests are JSON files in its project**
+  (owner's idea): `data/items.json`, `data/conversations/*.json`,
+  `data/quests/*.json`; written by an editor window or by hand, checked on
+  load with the file and line of a mistake, read again without a restart,
+  packed in the `.fiopak`. A quest file says what (stages, goals, words,
+  rewards); wires say when, into and out of it. Entities are meant by UUID
+  or by tag, never by name alone. Data only: no expressions beyond
+  LogicState's own.
 * **Smarter wire targets** (approved): in a wire's target list, beside names,
   groups and UUIDs: `!activator` (who began the chain; each delivery already
   carries it), `!self` (whose output it is), `!caller` (who sent the last
