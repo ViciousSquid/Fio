@@ -224,7 +224,8 @@ impl Win {
     }
 
     fn set_preview(&mut self, on: bool) {
-        self.trial = on.then(|| gui_edit::shown_on(&self.design.layout, self.design.view.as_deref()));
+        self.trial =
+            on.then(|| gui_edit::shown_on(&self.design.layout, self.design.view.as_deref()));
         self.hover = None;
         self.pressed = None;
         self.drag = None;
@@ -237,7 +238,11 @@ impl Win {
         let Some(trial) = &mut self.trial else { return };
         let solver = fio_geometry::brush::GeoCache::default();
         let lookup = lookup(world, &solver);
-        let name = gui::elements(trial).get(hit.0).and_then(Value::as_object).map(gui::name_of).unwrap_or_default();
+        let name = gui::elements(trial)
+            .get(hit.0)
+            .and_then(Value::as_object)
+            .map(gui::name_of)
+            .unwrap_or_default();
         let greyed = !self.views.get(hit.0).is_some_and(|v| v.enabled);
         let said = if greyed {
             format!("'{name}' is greyed out: pressing it fires nothing.")
@@ -270,7 +275,8 @@ impl Win {
             return s.clone();
         }
         if self.trial.is_some() {
-            return "Preview: hover and press as the player will. Buttons show what they fire.".into();
+            return "Preview: hover and press as the player will. Buttons show what they fire."
+                .into();
         }
         if !self.live {
             return NO_GUI.into();
@@ -338,10 +344,20 @@ impl Win {
 }
 
 fn lookup<'a>(world: &'a World, solver: &'a fio_geometry::brush::GeoCache) -> WorldLookup<'a> {
-    WorldLookup { world, stores: None, names: None, live: &Authored, solver }
+    WorldLookup {
+        world,
+        stores: None,
+        names: None,
+        live: &Authored,
+        solver,
+    }
 }
 
-pub(crate) fn picture(ctx: &egui::Context, name: String, p: &fio_app::gui_bake::Picture) -> egui::TextureHandle {
+pub(crate) fn picture(
+    ctx: &egui::Context,
+    name: String,
+    p: &fio_app::gui_bake::Picture,
+) -> egui::TextureHandle {
     let image = egui::ColorImage::from_rgba_unmultiplied([p.w as usize, p.h as usize], &p.px);
     ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
 }
@@ -352,7 +368,12 @@ pub(crate) fn picture(ctx: &egui::Context, name: String, p: &fio_app::gui_bake::
 
 impl App {
     /// The size of `face` of `o` in the world, and whether it is there.
-    fn gui_face_size(&mut self, o: ObjectRef, face: &str, layout: Option<&Map>) -> Option<(f64, f64)> {
+    fn gui_face_size(
+        &mut self,
+        o: ObjectRef,
+        face: &str,
+        layout: Option<&Map>,
+    ) -> Option<(f64, f64)> {
         let rec = record(&self.ed.world, o)?;
         match o {
             ObjectRef::Brush(_) => {
@@ -371,9 +392,14 @@ impl App {
         if self.playing() {
             return;
         }
-        let Some(rec) = record(&self.ed.world, o) else { return };
+        let Some(rec) = record(&self.ed.world, o) else {
+            return;
+        };
         let held = gui::layout_for(rec, face).cloned();
-        let name = rec.get("name").filter(|v| v.truthy()).map(fio_geometry::py::py_str);
+        let name = rec
+            .get("name")
+            .filter(|v| v.truthy())
+            .map(fio_geometry::py::py_str);
         let model = matches!(o, ObjectRef::Thing(_));
         let name = name.unwrap_or_else(|| if model { "prop" } else { "brush" }.into());
         let ident = ident(&self.ed.world, o).unwrap_or_default();
@@ -456,7 +482,10 @@ impl App {
             self.raise_gui_editor(id);
             return;
         }
-        let pointed = [self.ui.assets.hover_face.clone(), self.ui.assets.texture_pick.clone()];
+        let pointed = [
+            self.ui.assets.hover_face.clone(),
+            self.ui.assets.texture_pick.clone(),
+        ];
         let mut target = None;
         let mut not_gui = false;
         for (h, face) in pointed.into_iter().flatten() {
@@ -474,13 +503,22 @@ impl App {
             }
             match o {
                 ObjectRef::Brush(h) => {
-                    let Some(rec) = self.ed.world.brushes.record(h) else { continue };
-                    target = fio_app::gui_props::painted_faces(rec).into_iter().next().map(|f| (o, f));
+                    let Some(rec) = self.ed.world.brushes.record(h) else {
+                        continue;
+                    };
+                    target = fio_app::gui_props::painted_faces(rec)
+                        .into_iter()
+                        .next()
+                        .map(|f| (o, f));
                     not_gui |= target.is_none();
                 }
                 ObjectRef::Thing(h) => {
-                    let Some(r) = self.ed.world.things.row(h) else { continue };
-                    let names = self.gui_screens.model_screen_names(&self.ed.world.things.props[r]);
+                    let Some(r) = self.ed.world.things.row(h) else {
+                        continue;
+                    };
+                    let names = self
+                        .gui_screens
+                        .model_screen_names(&self.ed.world.things.props[r]);
                     target = names.into_iter().next().map(|f| (o, f));
                 }
             }
@@ -541,9 +579,17 @@ impl App {
     /// level's own shortcuts do not act on them.
     pub(crate) fn gui_editor_keys(&mut self, ui: &mut egui::Ui) -> bool {
         let ctx = ui.ctx().clone();
-        if let Some(p) = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+        if let Some(p) = ctx.input(|i| {
+            i.pointer
+                .any_pressed()
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        }) {
             // A press on a menu or a dialog of the window's leaves it active.
-            if let Some(l) = ctx.layer_id_at(p).filter(|l| l.order <= egui::Order::Middle) {
+            if let Some(l) = ctx
+                .layer_id_at(p)
+                .filter(|l| l.order <= egui::Order::Middle)
+            {
                 let e = &mut self.ui.gui_editor;
                 e.front = e.wins.iter().map(|w| w.id).find(|&id| l == layer(id));
             }
@@ -552,7 +598,13 @@ impl App {
             return false;
         }
         let front = self.ui.gui_editor.front;
-        let Some(at) = self.ui.gui_editor.wins.iter().position(|w| Some(w.id) == front) else {
+        let Some(at) = self
+            .ui
+            .gui_editor
+            .wins
+            .iter()
+            .position(|w| Some(w.id) == front)
+        else {
             return false;
         };
         let k = |m: Modifiers, key: Key| ctx.input_mut(|i| i.consume_key(m, key));
@@ -616,7 +668,9 @@ impl App {
             match act {
                 Act::Edit(label, run) => {
                     let now = Instant::now();
-                    let held = w.burst.filter(|(_, t)| w.drag.is_some() || now.duration_since(*t) < UNDO_IDLE);
+                    let held = w
+                        .burst
+                        .filter(|(_, t)| w.drag.is_some() || now.duration_since(*t) < UNDO_IDLE);
                     let burst = match held {
                         Some((id, _)) => id,
                         None => {
@@ -680,12 +734,28 @@ fn order(w: &mut Win, step: i64, acts: &mut Vec<Act>) {
 // ---------------------------------------------------------------------------
 
 /// A toolbar button at the left of `at`; moves `at` past it.
-fn tool(ui: &mut egui::Ui, at: &mut Pos2, id: Id, text: &str, on: bool, enabled: bool, tip: &str) -> egui::Response {
+fn tool(
+    ui: &mut egui::Ui,
+    at: &mut Pos2,
+    id: Id,
+    text: &str,
+    on: bool,
+    enabled: bool,
+    tip: &str,
+) -> egui::Response {
     let q = qt::p();
     let w = qt::text_width(ui, text, &qt::font(ui)) + 16.0;
     let r = Rect::from_min_size(*at, vec2(w, BAR_H - 4.0));
     at.x = r.max.x + 3.0;
-    let resp = ui.interact(r, id.with(("tool", text)), if enabled { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(
+        r,
+        id.with(("tool", text)),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
     let fill = match (on, enabled && resp.hovered()) {
         (true, _) => q.accent,
         (_, true) => q.field_hover,
@@ -697,7 +767,13 @@ fn tool(ui: &mut egui::Ui, at: &mut Pos2, id: Id, text: &str, on: bool, enabled:
         (_, true) => q.text,
         _ => q.dim.gamma_multiply(0.6),
     };
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, text, qt::font(ui), ink);
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        qt::font(ui),
+        ink,
+    );
     if enabled {
         resp.on_hover_text(tip)
     } else {
@@ -730,12 +806,30 @@ fn check_item(ui: &mut egui::Ui, on: bool, text: &str) -> bool {
 }
 
 /// The square buttons under the panel: text, its fill, hovered, border.
-fn square(ui: &mut egui::Ui, r: Rect, id: Id, text: &str, fill: [Color32; 3], ink: Color32) -> egui::Response {
+fn square(
+    ui: &mut egui::Ui,
+    r: Rect,
+    id: Id,
+    text: &str,
+    fill: [Color32; 3],
+    ink: Color32,
+) -> egui::Response {
     let resp = ui.interact(r, id, Sense::click());
     let c = if resp.hovered() { fill[1] } else { fill[0] };
     ui.painter().rect_filled(r, 0.0, c);
-    ui.painter().rect_stroke(r, 0.0, egui::Stroke::new(1.0, fill[2]), egui::StrokeKind::Inside);
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, text, qt::bold(ui), ink);
+    ui.painter().rect_stroke(
+        r,
+        0.0,
+        egui::Stroke::new(1.0, fill[2]),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        qt::bold(ui),
+        ink,
+    );
     resp
 }
 
@@ -757,7 +851,9 @@ impl App {
     }
 
     fn gui_message(&mut self, ctx: &egui::Context) {
-        let Some((title, text)) = &self.ui.gui_editor.message else { return };
+        let Some((title, text)) = &self.ui.gui_editor.message else {
+            return;
+        };
         let mut done = false;
         egui::Window::new(title.as_str())
             .id(sid("gui_editor_message"))
@@ -769,7 +865,8 @@ impl App {
                 ui.set_width(400.0);
                 ui.label(text);
                 ui.add_space(6.0);
-                done = ui.button("OK").clicked() || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape));
+                done = ui.button("OK").clicked()
+                    || ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Escape));
             });
         if done {
             self.ui.gui_editor.message = None;
@@ -796,7 +893,9 @@ impl App {
         } else {
             world.lookup_id(&w.ident).unwrap_or(o)
         };
-        let held = record(world, o).and_then(|r| gui::layout_for(r, &face)).cloned();
+        let held = record(world, o)
+            .and_then(|r| gui::layout_for(r, &face))
+            .cloned();
         let frame = self.gui_face_size(o, &face, held.as_ref());
         let world = &self.ed.world;
         let w = &mut self.ui.gui_editor.wins[at];
@@ -820,7 +919,10 @@ impl App {
         let layout = w.shown();
         w.views = gui::resolve(&layout, &lookup(world, &solver));
         if w.live {
-            w.baker.show(Scene { layout, views: w.views.clone() });
+            w.baker.show(Scene {
+                layout,
+                views: w.views.clone(),
+            });
         }
         w.revision = (!ahead).then_some(revision);
     }
@@ -857,7 +959,9 @@ impl App {
         }
         self.gui_ask(ctx, w, &mut acts);
         if let Some(tab) = &mut w.io {
-            if let Some(crate::io_ui::IoEdit::Apply(c)) = crate::io_ui::dialog(ctx, tab, &self.ed.world) {
+            if let Some(crate::io_ui::IoEdit::Apply(c)) =
+                crate::io_ui::dialog(ctx, tab, &self.ed.world)
+            {
                 acts.push(Act::Run(c));
             }
             if !tab.dialog_open() {
@@ -871,14 +975,26 @@ impl App {
         self.gui_editor_acts(at, acts);
     }
 
-    fn gui_editor_body(&mut self, ui: &mut egui::Ui, full: Rect, w: &mut Win, id: Id, acts: &mut Vec<Act>) {
+    fn gui_editor_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        full: Rect,
+        w: &mut Win,
+        id: Id,
+        acts: &mut Vec<Act>,
+    ) {
         let bar = Rect::from_min_size(full.min, vec2(full.width(), BAR_H));
         let foot = Rect::from_min_max(pos2(full.min.x, full.max.y - FOOT_H), full.max);
-        let mid = Rect::from_min_max(pos2(full.min.x, bar.max.y + 4.0), pos2(full.max.x, foot.min.y - 2.0));
+        let mid = Rect::from_min_max(
+            pos2(full.min.x, bar.max.y + 4.0),
+            pos2(full.max.x, foot.min.y - 2.0),
+        );
         self.gui_toolbar(ui, bar, w, id, acts);
         let mut canvas = mid;
         if w.panel {
-            w.panel_w = w.panel_w.clamp(200.0, (mid.width() - CANVAS_MIN).max(200.0));
+            w.panel_w = w
+                .panel_w
+                .clamp(200.0, (mid.width() - CANVAS_MIN).max(200.0));
             let x = mid.max.x - w.panel_w;
             canvas.max.x = x - 6.0;
             // The splitter.
@@ -886,7 +1002,8 @@ impl App {
             let resp = ui.interact(grip, id.with("split"), Sense::drag());
             if resp.hovered() || resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                ui.painter().rect_filled(grip.shrink2(vec2(2.0, 0.0)), 0.0, qt::p().accent);
+                ui.painter()
+                    .rect_filled(grip.shrink2(vec2(2.0, 0.0)), 0.0, qt::p().accent);
             }
             if resp.dragged() {
                 w.panel_w -= resp.drag_delta().x;
@@ -904,20 +1021,65 @@ impl App {
         );
     }
 
-    fn gui_toolbar(&mut self, ui: &mut egui::Ui, bar: Rect, w: &mut Win, id: Id, acts: &mut Vec<Act>) {
+    fn gui_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        bar: Rect,
+        w: &mut Win,
+        id: Id,
+        acts: &mut Vec<Act>,
+    ) {
         let mut at = bar.min + vec2(0.0, 2.0);
         let edits = w.live && w.trial.is_none();
         let chosen = edits && w.design.element().is_some();
-        if tool(ui, &mut at, id, "Dup", false, chosen, "Duplicate the element (Ctrl+D)").clicked() {
+        if tool(
+            ui,
+            &mut at,
+            id,
+            "Dup",
+            false,
+            chosen,
+            "Duplicate the element (Ctrl+D)",
+        )
+        .clicked()
+        {
             duplicate(w, acts);
         }
-        if tool(ui, &mut at, id, "Up", false, chosen, "Draw it later (over the others)").clicked() {
+        if tool(
+            ui,
+            &mut at,
+            id,
+            "Up",
+            false,
+            chosen,
+            "Draw it later (over the others)",
+        )
+        .clicked()
+        {
             order(w, 1, acts);
         }
-        if tool(ui, &mut at, id, "Down", false, chosen, "Draw it sooner (under the others)").clicked() {
+        if tool(
+            ui,
+            &mut at,
+            id,
+            "Down",
+            false,
+            chosen,
+            "Draw it sooner (under the others)",
+        )
+        .clicked()
+        {
             order(w, -1, acts);
         }
-        let align = tool(ui, &mut at, id, "Align", false, chosen, "Move the element to an edge or the middle of the screen");
+        let align = tool(
+            ui,
+            &mut at,
+            id,
+            "Align",
+            false,
+            chosen,
+            "Move the element to an edge or the middle of the screen",
+        );
         menu(&align, |ui| {
             for (name, to) in [
                 ("Left", AlignTo::Left),
@@ -938,7 +1100,15 @@ impl App {
             }
         });
         at.x += 6.0;
-        let grid = tool(ui, &mut at, id, "Grid", false, true, "Snapping and the grid");
+        let grid = tool(
+            ui,
+            &mut at,
+            id,
+            "Grid",
+            false,
+            true,
+            "Snapping and the grid",
+        );
         menu(&grid, |ui| {
             if check_item(ui, w.design.snap, "Snap to grid") {
                 w.design.snap = !w.design.snap;
@@ -961,7 +1131,13 @@ impl App {
         if pages.is_empty() {
             ui.painter().rect_filled(r, 0.0, qt::p().field);
             let ink = qt::p().dim.gamma_multiply(0.7);
-            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, "(one page)", qt::font(ui), ink);
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                "(one page)",
+                qt::font(ui),
+                ink,
+            );
         } else {
             let page = w.page();
             let mut i = pages.iter().position(|p| *p == page).unwrap_or(0);
@@ -975,8 +1151,17 @@ impl App {
                 w.touch();
             }
         }
-        ui.interact(r, id.with("pages_tip"), Sense::hover()).on_hover_text("The page you are looking at");
-        let page = tool(ui, &mut at, id, "Page", false, edits, "Pages: screens of this GUI to move between");
+        ui.interact(r, id.with("pages_tip"), Sense::hover())
+            .on_hover_text("The page you are looking at");
+        let page = tool(
+            ui,
+            &mut at,
+            id,
+            "Page",
+            false,
+            edits,
+            "Pages: screens of this GUI to move between",
+        );
         menu(&page, |ui| {
             if item(ui, edits, "Add page...") {
                 w.ask = Some(Ask::AddPage(gui_edit::next_page_name(&w.design.layout)));
@@ -990,7 +1175,17 @@ impl App {
         });
         at.x += 6.0;
         let on = w.trial.is_some();
-        if tool(ui, &mut at, id, "Preview", on, w.live, "Hover and press as the player will").clicked() {
+        if tool(
+            ui,
+            &mut at,
+            id,
+            "Preview",
+            on,
+            w.live,
+            "Hover and press as the player will",
+        )
+        .clicked()
+        {
             w.set_preview(!on);
         }
         let tip = "Start a new blank GUI, copy this GUI to another face, or save it as a .fiogui file to reuse";
@@ -998,7 +1193,10 @@ impl App {
         let there = record(&self.ed.world, w.object).is_some();
         menu(&files, |ui| {
             if item(ui, there, "New GUI") {
-                let blank = gui_edit::blank_layout(self.gui_face_size(w.object, &w.face, None), w.is_model());
+                let blank = gui_edit::blank_layout(
+                    self.gui_face_size(w.object, &w.face, None),
+                    w.is_model(),
+                );
                 put_gui(w, blank, "New GUI", acts);
                 w.said = Some("New blank GUI. Undo brings the old one back.".into());
             }
@@ -1015,9 +1213,19 @@ impl App {
             }
             ui.separator();
             if item(ui, w.live, "Save GUI As...") {
-                let named = record(&self.ed.world, w.object).and_then(|r| r.get("name")).filter(|v| v.truthy());
-                let file = gui_edit::gui_file_name(&named.map(fio_geometry::py::py_str).unwrap_or_default());
-                w.ask = Some(Ask::SaveAs(self.root.join(gui_edit::GUI_FOLDER).join(file).to_string_lossy().into()));
+                let named = record(&self.ed.world, w.object)
+                    .and_then(|r| r.get("name"))
+                    .filter(|v| v.truthy());
+                let file = gui_edit::gui_file_name(
+                    &named.map(fio_geometry::py::py_str).unwrap_or_default(),
+                );
+                w.ask = Some(Ask::SaveAs(
+                    self.root
+                        .join(gui_edit::GUI_FOLDER)
+                        .join(file)
+                        .to_string_lossy()
+                        .into(),
+                ));
             }
             if item(ui, there, "Load GUI...") {
                 let index = self.ui.assets.shared_index(&self.root, ui.ctx());
@@ -1037,8 +1245,21 @@ impl App {
                 }));
             }
         });
-        let mut right = pos2(bar.max.x - qt::text_width(ui, "Panel", &qt::font(ui)) - 16.0, at.y);
-        if tool(ui, &mut right, id, "Panel", w.panel, true, "Show or hide the Properties and Elements panel").clicked() {
+        let mut right = pos2(
+            bar.max.x - qt::text_width(ui, "Panel", &qt::font(ui)) - 16.0,
+            at.y,
+        );
+        if tool(
+            ui,
+            &mut right,
+            id,
+            "Panel",
+            w.panel,
+            true,
+            "Show or hide the Properties and Elements panel",
+        )
+        .clicked()
+        {
             w.panel = !w.panel;
         }
     }
@@ -1046,7 +1267,10 @@ impl App {
     fn gui_panel(&mut self, ui: &mut egui::Ui, r: Rect, w: &mut Win, id: Id, acts: &mut Vec<Act>) {
         let h = qt::tab_bar(ui, r.min, id.with("tabs"), &TABS, &mut w.tab);
         let foot = Rect::from_min_max(pos2(r.min.x, r.max.y - 34.0), r.max);
-        let body = Rect::from_min_max(pos2(r.min.x, r.min.y + h + 4.0), pos2(r.max.x, foot.min.y - 2.0));
+        let body = Rect::from_min_max(
+            pos2(r.min.x, r.min.y + h + 4.0),
+            pos2(r.max.x, foot.min.y - 2.0),
+        );
         ui.painter().rect_filled(body, 0.0, qt::p().card);
         let mut inner = ui.new_child(
             egui::UiBuilder::new()
@@ -1065,8 +1289,13 @@ impl App {
         let edits = w.live && w.trial.is_none();
         let add = Rect::from_min_size(foot.min + vec2(4.0, 4.0), vec2(30.0, 26.0));
         let c = Color32::from_rgb;
-        let green = [c(0x2E, 0x7D, 0x32), c(0x38, 0x8E, 0x3C), c(0x4C, 0xAF, 0x50)];
-        let resp = square(ui, add, id.with("add"), "+", green, Color32::WHITE).on_hover_text("Add an element");
+        let green = [
+            c(0x2E, 0x7D, 0x32),
+            c(0x38, 0x8E, 0x3C),
+            c(0x4C, 0xAF, 0x50),
+        ];
+        let resp = square(ui, add, id.with("add"), "+", green, Color32::WHITE)
+            .on_hover_text("Add an element");
         menu(&resp, |ui| {
             for (label, kind) in [
                 ("Text", "text"),
@@ -1081,17 +1310,35 @@ impl App {
                 }
             }
         });
-        let red = [c(0xC6, 0x28, 0x28), c(0xD3, 0x2F, 0x2F), c(0xB7, 0x1C, 0x1C)];
+        let red = [
+            c(0xC6, 0x28, 0x28),
+            c(0xD3, 0x2F, 0x2F),
+            c(0xB7, 0x1C, 0x1C),
+        ];
         let less = add.translate(vec2(33.0, 0.0));
         let tip = "Delete the element (Delete)";
-        if square(ui, less, id.with("less"), "-", red, Color32::WHITE).on_hover_text(tip).clicked() {
+        if square(ui, less, id.with("less"), "-", red, Color32::WHITE)
+            .on_hover_text(tip)
+            .clicked()
+        {
             delete(w, acts);
         }
-        let orange = [c(0xF0, 0x80, 0x00), c(0xFF, 0x9A, 0x30), c(0xFF, 0xA0, 0x40)];
-        let apply = Rect::from_min_max(pos2(foot.max.x - 84.0, add.min.y), pos2(foot.max.x - 4.0, add.max.y));
-        let tip = "Finish: offers to reshape the brush to the GUI's proportions, then closes the editor \
+        let orange = [
+            c(0xF0, 0x80, 0x00),
+            c(0xFF, 0x9A, 0x30),
+            c(0xFF, 0xA0, 0x40),
+        ];
+        let apply = Rect::from_min_max(
+            pos2(foot.max.x - 84.0, add.min.y),
+            pos2(foot.max.x - 4.0, add.max.y),
+        );
+        let tip =
+            "Finish: offers to reshape the brush to the GUI's proportions, then closes the editor \
                    (every edit is already on the brush)";
-        if square(ui, apply, id.with("apply"), "Apply", orange, Color32::BLACK).on_hover_text(tip).clicked() {
+        if square(ui, apply, id.with("apply"), "Apply", orange, Color32::BLACK)
+            .on_hover_text(tip)
+            .clicked()
+        {
             match w.shape_question(&self.ed.world) {
                 Some(q) => w.ask = Some(q),
                 None => w.closed = true,
@@ -1122,11 +1369,23 @@ impl App {
             !std::mem::replace(seen, true)
         });
         egui::Modal::new(aid).show_child_dialog(ctx, |ui| {
-            ui.set_width(if matches!(ask, Ask::Load(_)) { 560.0 } else { 420.0 });
-            ui.label(egui::RichText::new(title).strong().size(qt::font(ui).size + 2.0));
+            ui.set_width(if matches!(ask, Ask::Load(_)) {
+                560.0
+            } else {
+                420.0
+            });
+            ui.label(
+                egui::RichText::new(title)
+                    .strong()
+                    .size(qt::font(ui).size + 2.0),
+            );
             ui.add_space(8.0);
             let typed = |ui: &mut egui::Ui, text: &mut String| {
-                let resp = ui.add(egui::TextEdit::singleline(text).id(aid.with("text")).desired_width(f32::INFINITY));
+                let resp = ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id(aid.with("text"))
+                        .desired_width(f32::INFINITY),
+                );
                 if opened {
                     select_all(ui.ctx(), &resp, text);
                 }
@@ -1140,7 +1399,9 @@ impl App {
                 Ask::DeletePage => {
                     let page = w.design.page();
                     let n = gui_edit::only_on(&w.design.layout, &page);
-                    ui.label(format!("Delete page '{page}' and the {n} element(s) only on it?"));
+                    ui.label(format!(
+                        "Delete page '{page}' and the {n} element(s) only on it?"
+                    ));
                     ("Yes", Some("No"))
                 }
                 Ask::SaveAs(t) => {
@@ -1149,11 +1410,19 @@ impl App {
                     ("Save", Some("Cancel"))
                 }
                 Ask::Replace(p) => {
-                    ui.label(format!("{} already exists.\nDo you want to replace it?", file_name(p)));
+                    ui.label(format!(
+                        "{} already exists.\nDo you want to replace it?",
+                        file_name(p)
+                    ));
                     ("Yes", Some("No"))
                 }
                 Ask::Load(l) => {
-                    if load_list(ui, l, &self.ui.assets.shared_index(&self.root, ui.ctx()), aid) {
+                    if load_list(
+                        ui,
+                        l,
+                        &self.ui.assets.shared_index(&self.root, ui.ctx()),
+                        aid,
+                    ) {
                         answer = Some(true);
                     }
                     ("Load", Some("Cancel"))
@@ -1169,20 +1438,24 @@ impl App {
             };
             ui.add_space(10.0);
             let size = vec2(ui.available_width(), 28.0);
-            ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let b = |ui: &mut egui::Ui, text: &str, default: bool| {
-                    let (r, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
-                    qt::button(ui, r, aid.with(text), text, default).clicked()
-                };
-                if let Some(no) = no {
-                    if b(ui, no, false) || ui.input(|i| i.key_pressed(Key::Escape)) {
-                        answer = Some(false);
+            ui.allocate_ui_with_layout(
+                size,
+                egui::Layout::right_to_left(egui::Align::Center),
+                |ui| {
+                    let b = |ui: &mut egui::Ui, text: &str, default: bool| {
+                        let (r, _) = ui.allocate_exact_size(vec2(84.0, 28.0), Sense::hover());
+                        qt::button(ui, r, aid.with(text), text, default).clicked()
+                    };
+                    if let Some(no) = no {
+                        if b(ui, no, false) || ui.input(|i| i.key_pressed(Key::Escape)) {
+                            answer = Some(false);
+                        }
                     }
-                }
-                if b(ui, yes, true) || (!opened && ui.input(|i| i.key_pressed(Key::Enter))) {
-                    answer = Some(true);
-                }
-            });
+                    if b(ui, yes, true) || (!opened && ui.input(|i| i.key_pressed(Key::Enter))) {
+                        answer = Some(true);
+                    }
+                },
+            );
         });
         let Some(yes) = answer else { return };
         ctx.data_mut(|d| d.remove::<bool>(aid));
@@ -1190,8 +1463,13 @@ impl App {
         match (ask, yes) {
             (Ask::Fit(_, pos, size), true) => {
                 if let ObjectRef::Brush(brush) = w.object {
-                    let three = |v: [f64; 3]| Value::Array(v.iter().map(|&x| Value::Float(x)).collect());
-                    let set = |key: &str, v| Command::SetBrushField { brush, key: key.into(), value: three(v) };
+                    let three =
+                        |v: [f64; 3]| Value::Array(v.iter().map(|&x| Value::Float(x)).collect());
+                    let set = |key: &str, v| Command::SetBrushField {
+                        brush,
+                        key: key.into(),
+                        value: three(v),
+                    };
                     acts.push(Act::Run(Command::Together {
                         label: "Fit Brush to GUI".into(),
                         commands: vec![set("pos", pos), set("size", size)],
@@ -1240,7 +1518,10 @@ impl App {
                 match read(&index, &l.path) {
                     Ok(layout) => {
                         put_gui(w, layout, "Load GUI", acts);
-                        w.said = Some(format!("Loaded {}.", file_name(std::path::Path::new(&l.path))));
+                        w.said = Some(format!(
+                            "Loaded {}.",
+                            file_name(std::path::Path::new(&l.path))
+                        ));
                     }
                     Err(e) => w.said = Some(e),
                 }
@@ -1261,12 +1542,17 @@ fn put_gui(w: &mut Win, mut layout: Map, label: &'static str, acts: &mut Vec<Act
 }
 
 fn file_name(p: &std::path::Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into()).unwrap_or_default()
+    p.file_name()
+        .map(|n| n.to_string_lossy().into())
+        .unwrap_or_default()
 }
 
 fn save(w: &mut Win, p: &std::path::Path) {
     w.said = Some(match gui_edit::save_gui_file(&w.design.layout, p) {
-        Ok(()) => format!("GUI saved as {}: Load GUI on any face to use it there.", file_name(p)),
+        Ok(()) => format!(
+            "GUI saved as {}: Load GUI on any face to use it there.",
+            file_name(p)
+        ),
         Err(e) => format!("Could not save the GUI: {e}"),
     });
 }
@@ -1274,7 +1560,12 @@ fn save(w: &mut Win, p: &std::path::Path) {
 /// A `.fiogui` file: one of the project's (loose or in an archive), or any
 /// path.
 fn read(index: &fio_app::asset_index::AssetIndex, path: &str) -> Result<Map, String> {
-    let failed = |e: String| format!("Could not load {}: {e}", file_name(std::path::Path::new(path)));
+    let failed = |e: String| {
+        format!(
+            "Could not load {}: {e}",
+            file_name(std::path::Path::new(path))
+        )
+    };
     let data = match index.bytes(path) {
         Some(b) => b,
         None => std::fs::read(index.root().join(path)).map_err(|e| failed(e.to_string()))?,
@@ -1284,7 +1575,12 @@ fn read(index: &fio_app::asset_index::AssetIndex, path: &str) -> Result<Map, Str
 
 /// Load GUI...: the files at the left, a picture of the chosen one, a path
 /// to type. True for a double click.
-fn load_list(ui: &mut egui::Ui, l: &mut Load, index: &fio_app::asset_index::AssetIndex, id: Id) -> bool {
+fn load_list(
+    ui: &mut egui::Ui,
+    l: &mut Load,
+    index: &fio_app::asset_index::AssetIndex,
+    id: Id,
+) -> bool {
     let mut go = false;
     if l.of != l.path {
         l.of = l.path.clone();
@@ -1309,22 +1605,30 @@ fn load_list(ui: &mut egui::Ui, l: &mut Load, index: &fio_app::asset_index::Asse
     let [left, right] = qt::halves(r);
     ui.painter().rect_filled(left, 0.0, qt::p().card);
     let mut list = ui.new_child(egui::UiBuilder::new().max_rect(left.shrink(3.0)));
-    egui::ScrollArea::vertical().id_salt("gui_files").auto_shrink([false, false]).show(&mut list, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        if l.files.is_empty() {
-            ui.label("No GUIs in assets/gui yet.");
-        }
-        for f in &l.files {
-            let name = f.rsplit('/').next().unwrap_or(f).trim_end_matches(gui_edit::GUI_FILE_EXTENSION);
-            let resp = row(ui, name, *f == l.path);
-            if resp.clicked() {
-                l.path = f.clone();
+    egui::ScrollArea::vertical()
+        .id_salt("gui_files")
+        .auto_shrink([false, false])
+        .show(&mut list, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if l.files.is_empty() {
+                ui.label("No GUIs in assets/gui yet.");
             }
-            go |= resp.double_clicked();
-        }
-    });
+            for f in &l.files {
+                let name = f
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(f)
+                    .trim_end_matches(gui_edit::GUI_FILE_EXTENSION);
+                let resp = row(ui, name, *f == l.path);
+                if resp.clicked() {
+                    l.path = f.clone();
+                }
+                go |= resp.double_clicked();
+            }
+        });
     let right = right.shrink(3.0);
-    ui.painter().rect_filled(right, 0.0, Color32::from_rgb(38, 40, 44));
+    ui.painter()
+        .rect_filled(right, 0.0, Color32::from_rgb(38, 40, 44));
     if let Some(t) = &l.picture {
         let s = t.resolution_vec2();
         let k = (right.width() / s.x).min(right.height() / s.y).min(1.0) * 0.94;
@@ -1332,7 +1636,11 @@ fn load_list(ui: &mut egui::Ui, l: &mut Load, index: &fio_app::asset_index::Asse
         egui::Image::from_texture(t).paint_at(ui, at);
     }
     ui.add_space(6.0);
-    ui.add(egui::TextEdit::singleline(&mut l.path).id(id.with("text")).desired_width(f32::INFINITY));
+    ui.add(
+        egui::TextEdit::singleline(&mut l.path)
+            .id(id.with("text"))
+            .desired_width(f32::INFINITY),
+    );
     if !l.said.is_empty() {
         ui.colored_label(qt::p().accent, l.said.as_str());
     }
@@ -1349,13 +1657,15 @@ pub(crate) fn row(ui: &mut egui::Ui, text: &str, chosen: bool) -> egui::Response
         ui.painter().rect_filled(r, 0.0, q.field_hover);
     }
     let ink = if chosen { Color32::WHITE } else { q.text };
-    ui.painter().with_clip_rect(r.intersect(ui.clip_rect())).text(
-        pos2(r.min.x + 6.0, r.center().y),
-        egui::Align2::LEFT_CENTER,
-        text,
-        qt::font(ui),
-        ink,
-    );
+    ui.painter()
+        .with_clip_rect(r.intersect(ui.clip_rect()))
+        .text(
+            pos2(r.min.x + 6.0, r.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            qt::font(ui),
+            ink,
+        );
     resp
 }
 
@@ -1364,29 +1674,36 @@ pub(crate) fn select_all(ctx: &egui::Context, resp: &egui::Response, text: &str)
     resp.request_focus();
     let mut st = egui::TextEdit::load_state(ctx, resp.id).unwrap_or_default();
     let end = egui::text::CCursor::new(text.chars().count());
-    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+    st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+        egui::text::CCursor::new(0),
+        end,
+    )));
     st.store(ctx, resp.id);
 }
 
 /// The Elements tab.
 fn element_list(ui: &mut egui::Ui, w: &mut Win, id: Id) {
     ui.add(egui::Label::new(
-        egui::RichText::new("Top of the list: drawn last. Double-click: its properties.").color(qt::p().dim),
+        egui::RichText::new("Top of the list: drawn last. Double-click: its properties.")
+            .color(qt::p().dim),
     ));
     let mut pick = None;
-    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, e) in gui::elements(&w.design.layout).iter().enumerate().rev() {
-            let Some(e) = e.as_object() else { continue };
-            let resp = row(ui, &list_text(e), w.design.selected == Some(i));
-            if resp.clicked() {
-                pick = Some(i);
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (i, e) in gui::elements(&w.design.layout).iter().enumerate().rev() {
+                let Some(e) = e.as_object() else { continue };
+                let resp = row(ui, &list_text(e), w.design.selected == Some(i));
+                if resp.clicked() {
+                    pick = Some(i);
+                }
+                if resp.double_clicked() {
+                    w.tab = 0;
+                }
             }
-            if resp.double_clicked() {
-                w.tab = 0;
-            }
-        }
-    });
+        });
     if let Some(i) = pick {
         if w.design.selected != Some(i) {
             w.design.select(Some(i));
@@ -1423,13 +1740,20 @@ mod tests {
     #[test]
     fn the_list_says_what_an_element_is_and_fires() {
         let e = |t: &str| fio_json::parse(t).unwrap().as_object().unwrap().clone();
-        assert_eq!(list_text(&e(r#"{"type": "text", "name": "Title"}"#)), "Title   [text]");
         assert_eq!(
-            list_text(&e(r#"{"type": "button", "name": "Go", "page": "Main", "animation": "blink"}"#)),
+            list_text(&e(r#"{"type": "text", "name": "Title"}"#)),
+            "Title   [text]"
+        );
+        assert_eq!(
+            list_text(&e(
+                r#"{"type": "button", "name": "Go", "page": "Main", "animation": "blink"}"#
+            )),
             format!("Go   [button]  @Main  -> {}  ~", gui::button_output("Go"))
         );
         assert_eq!(
-            list_text(&e(r#"{"type": "list", "name": "L", "items": ["a", "b"], "row_outputs": true}"#)),
+            list_text(&e(
+                r#"{"type": "list", "name": "L", "items": ["a", "b"], "row_outputs": true}"#
+            )),
             format!("L   [list]  -> {} (+2 row outputs)", gui::list_output("L"))
         );
     }

@@ -9,14 +9,21 @@
 //! Python's number types: a layout made here saves as the same text.
 
 use crate::gui::{self, canvas_size, element_rect, elements, elements_mut, kind_of, py_round};
-use fio_geometry::py::py_str;
 use fio_geometry::brush::Solver;
+use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
 
 /// `ELEMENT_TYPES`.
 pub const ELEMENT_TYPES: [&str; 5] = ["text", "button", "image", "list", "flapboard"];
 /// `ANIMATIONS`.
-pub const ANIMATIONS: [&str; 6] = ["none", "scroll_up", "scroll_down", "scroll_left", "scroll_right", "blink"];
+pub const ANIMATIONS: [&str; 6] = [
+    "none",
+    "scroll_up",
+    "scroll_down",
+    "scroll_left",
+    "scroll_right",
+    "blink",
+];
 /// `SYMBOLS`.
 pub const SYMBOLS: [&str; 8] = [
     "@arrow_up",
@@ -38,7 +45,9 @@ pub const SHAPE_TOLERANCE: f64 = 0.02;
 pub const GUI_FOLDER: &str = "assets/gui";
 pub const GUI_FILE_EXTENSION: &str = ".fiogui";
 /// `splitflap.DRUM` as the Board text field's tooltip lists it.
-pub const DRUM: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-:/'!?+&";
+pub fn drum() -> &'static str {
+    crate::splitflap::DRUM.trim()
+}
 
 fn s(v: &str) -> Value {
     Value::Str(v.into())
@@ -97,7 +106,11 @@ pub fn new_layout(size: Option<[i64; 2]>) -> Map {
 
 /// `new_element(kind, name, rect)`.
 pub fn new_element(kind: &str, name: &str, rect: [f64; 4]) -> Map {
-    let kind = if ELEMENT_TYPES.contains(&kind) { kind } else { "text" };
+    let kind = if ELEMENT_TYPES.contains(&kind) {
+        kind
+    } else {
+        "text"
+    };
     let (text, fill, border) = ([235, 240, 245], [52, 86, 120], [150, 200, 240]);
     let mut m = Map::new();
     let mut put = |fields: Vec<(&str, Value)>| {
@@ -110,7 +123,10 @@ pub fn new_element(kind: &str, name: &str, rect: [f64; 4]) -> Map {
         ("type", s(kind)),
         ("name", s(name)),
         ("visible", yes.clone()),
-        ("rect", Value::Array(rect.iter().map(|&v| Value::Float(v)).collect())),
+        (
+            "rect",
+            Value::Array(rect.iter().map(|&v| Value::Float(v)).collect()),
+        ),
         ("visible_if", s("")),
         ("animation", s("none")),
         ("anim_speed", Value::Float(60.0)),
@@ -139,9 +155,16 @@ pub fn new_element(kind: &str, name: &str, rect: [f64; 4]) -> Map {
             ("goto", s("")),
             ("align", s("center")),
         ],
-        "image" => vec![("image", s("")), ("tint", rgb([255; 3])), ("count", Value::Int(1))],
+        "image" => vec![
+            ("image", s("")),
+            ("tint", rgb([255; 3])),
+            ("count", Value::Int(1)),
+        ],
         "list" => vec![
-            ("items", Value::Array(vec![s("Item 1"), s("Item 2"), s("Item 3")])),
+            (
+                "items",
+                Value::Array(vec![s("Item 1"), s("Item 2"), s("Item 3")]),
+            ),
             ("selected", Value::Int(-1)),
             ("font", s("Fio UI")),
             ("size", Value::Int(22)),
@@ -176,7 +199,10 @@ pub fn unique_name(layout: &Map, base: &str) -> String {
         .filter_map(Value::as_object)
         .map(|e| e.get("name").map(py_str).unwrap_or_default().to_lowercase())
         .collect();
-    let mut base: String = base.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let mut base: String = base
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     if base.is_empty() {
         base = "Element".into();
     }
@@ -221,7 +247,12 @@ pub fn shape_mismatch(width: f64, height: f64, layout: &Map) -> bool {
 
 /// `fitted_box(brush, key, layout)`: the `(pos, size)` that give a box
 /// brush's face its GUI's proportions, and the size axis that changed.
-pub fn fitted_box(brush: &Map, face: &str, layout: &Map, solver: &dyn Solver) -> Option<([f64; 3], [f64; 3], usize)> {
+pub fn fitted_box(
+    brush: &Map,
+    face: &str,
+    layout: &Map,
+    solver: &dyn Solver,
+) -> Option<([f64; 3], [f64; 3], usize)> {
     if brush.get("geometry").is_some_and(Value::truthy) {
         return None;
     }
@@ -253,7 +284,11 @@ pub fn fitted_box(brush: &Map, face: &str, layout: &Map, solver: &dyn Solver) ->
 /// `animation_of(element)`.
 pub fn animation_of(element: &Map) -> &'static str {
     let v = text_of(element, "animation").to_lowercase();
-    ANIMATIONS.iter().find(|a| **a == v).copied().unwrap_or("none")
+    ANIMATIONS
+        .iter()
+        .find(|a| **a == v)
+        .copied()
+        .unwrap_or("none")
 }
 
 pub fn is_animated(element: &Map) -> bool {
@@ -290,7 +325,12 @@ pub fn view_page(layout: &Map, view: Option<&str>) -> String {
         return String::new();
     }
     view.filter(|v| !v.is_empty())
-        .and_then(|v| pages.iter().find(|p| p.to_lowercase() == v.to_lowercase()).cloned())
+        .and_then(|v| {
+            pages
+                .iter()
+                .find(|p| p.to_lowercase() == v.to_lowercase())
+                .cloned()
+        })
         .unwrap_or_else(|| gui::current_page(layout))
 }
 
@@ -335,7 +375,12 @@ pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
         _ => (cw * 0.9, ch * 0.6, "Board"),
     };
     let name = unique_name(layout, &format!("{base}1"));
-    let rect = [py_round((cw - w) / 2.0), py_round((ch - h) / 2.0), py_round(w), py_round(h)];
+    let rect = [
+        py_round((cw - w) / 2.0),
+        py_round((ch - h) / 2.0),
+        py_round(w),
+        py_round(h),
+    ];
     let mut e = new_element(kind, &name, rect);
     e.insert("page", s(page));
     if kind == "image" {
@@ -348,11 +393,22 @@ pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
 pub fn duplicate_element(layout: &mut Map, index: usize, grid: i64) -> Option<usize> {
     let e = elements(layout).get(index)?.as_object()?.clone();
     let mut copy = e.clone();
-    let name = e.get("name").map(py_str).unwrap_or_else(|| "Element".into());
+    let name = e
+        .get("name")
+        .map(py_str)
+        .unwrap_or_else(|| "Element".into());
     copy.insert("name", Value::Str(unique_name(layout, &name)));
     let (x, y, w, h) = element_rect(&e);
     let off = (grid * 2) as f64;
-    copy.insert("rect", Value::Array([x + off, y + off, w, h].iter().map(|&v| Value::Float(v)).collect()));
+    copy.insert(
+        "rect",
+        Value::Array(
+            [x + off, y + off, w, h]
+                .iter()
+                .map(|&v| Value::Float(v))
+                .collect(),
+        ),
+    );
     Some(push_element(layout, copy))
 }
 
@@ -383,7 +439,10 @@ pub fn move_element(layout: &mut Map, index: usize, step: i64) -> Option<usize> 
 pub fn set_field(layout: &mut Map, index: Option<usize>, field: &str, value: Value) -> bool {
     let target = match index {
         None => layout,
-        Some(i) => match elements_mut(layout).and_then(|v| v.get_mut(i)).and_then(Value::as_object_mut) {
+        Some(i) => match elements_mut(layout)
+            .and_then(|v| v.get_mut(i))
+            .and_then(Value::as_object_mut)
+        {
             Some(e) => e,
             None => return false,
         },
@@ -400,7 +459,12 @@ pub fn set_field(layout: &mut Map, index: Option<usize>, field: &str, value: Val
 
 /// `set_rect(rect)`.
 pub fn set_rect(layout: &mut Map, index: usize, r: [f64; 4]) -> bool {
-    set_field(layout, Some(index), "rect", Value::Array(r.iter().map(|&v| Value::Float(v)).collect()))
+    set_field(
+        layout,
+        Some(index),
+        "rect",
+        Value::Array(r.iter().map(|&v| Value::Float(v)).collect()),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -422,7 +486,13 @@ pub fn snap(value: f64, grid: i64, on: bool) -> f64 {
 
 /// `mouseMoveEvent`: the rectangle `start` dragged by `d` canvas pixels
 /// holding `handle` (`"move"`, or `"nw"`, `"n"` ... for a handle).
-pub fn dragged(handle: &str, start: (f64, f64, f64, f64), d: (f64, f64), grid: i64, on: bool) -> [f64; 4] {
+pub fn dragged(
+    handle: &str,
+    start: (f64, f64, f64, f64),
+    d: (f64, f64),
+    grid: i64,
+    on: bool,
+) -> [f64; 4] {
     let (x, y, w, h) = start;
     let (dx, dy) = d;
     let sn = |v: f64| snap(v, grid, on);
@@ -500,7 +570,11 @@ pub fn next_page_name(layout: &Map) -> String {
 /// `add_page()` once named; false for a name already there.
 pub fn add_page(layout: &mut Map, name: &str) -> bool {
     let mut pages = gui::pages_of(layout);
-    if name.is_empty() || pages.iter().any(|p| p.to_lowercase() == name.to_lowercase()) {
+    if name.is_empty()
+        || pages
+            .iter()
+            .any(|p| p.to_lowercase() == name.to_lowercase())
+    {
         return false;
     }
     if pages.is_empty() {
@@ -518,13 +592,19 @@ pub fn rename_page(layout: &mut Map, old: &str, name: &str) -> bool {
         return false;
     }
     let low = old.to_lowercase();
-    let pages: Vec<String> =
-        gui::pages_of(layout).into_iter().map(|p| if p == old { name.to_string() } else { p }).collect();
+    let pages: Vec<String> = gui::pages_of(layout)
+        .into_iter()
+        .map(|p| if p == old { name.to_string() } else { p })
+        .collect();
     layout.insert("pages", strs(&pages));
     if text_of(layout, "page").to_lowercase() == low {
         layout.insert("page", s(name));
     }
-    for e in elements_mut(layout).into_iter().flatten().filter_map(Value::as_object_mut) {
+    for e in elements_mut(layout)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
         for k in ["page", "goto"] {
             if text_of(e, k).to_lowercase() == low {
                 e.insert(k, s(name));
@@ -565,17 +645,30 @@ pub fn only_on(layout: &Map, page: &str) -> usize {
 /// `delete_page()` once confirmed.
 pub fn delete_page(layout: &mut Map, page: &str) {
     let low = page.to_lowercase();
-    let pages: Vec<String> = gui::pages_of(layout).into_iter().filter(|p| p != page).collect();
+    let pages: Vec<String> = gui::pages_of(layout)
+        .into_iter()
+        .filter(|p| p != page)
+        .collect();
     let many = pages.len() > 1;
     if let Some(v) = elements_mut(layout) {
-        v.retain(|e| e.as_object().map_or(true, |e| text_of(e, "page").to_lowercase() != low));
+        v.retain(|e| {
+            e.as_object()
+                .map_or(true, |e| text_of(e, "page").to_lowercase() != low)
+        });
         if !many {
             for e in v.iter_mut().filter_map(Value::as_object_mut) {
                 e.insert("page", s(""));
             }
         }
     }
-    layout.insert("pages", if many { strs(&pages) } else { Value::Array(Vec::new()) });
+    layout.insert(
+        "pages",
+        if many {
+            strs(&pages)
+        } else {
+            Value::Array(Vec::new())
+        },
+    );
     layout.insert("page", s(if many { &pages[0] } else { "" }));
 }
 
@@ -586,7 +679,12 @@ pub fn delete_page(layout: &mut Map, page: &str) {
 /// The Parameters box's text: one `name=value` a line.
 pub fn params_text(layout: &Map) -> String {
     gui::params_of(layout)
-        .map(|p| p.iter().map(|(k, v)| format!("{}={}", k.as_str(), py_str(v))).collect::<Vec<_>>().join("\n"))
+        .map(|p| {
+            p.iter()
+                .map(|(k, v)| format!("{}={}", k.as_str(), py_str(v)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
         .unwrap_or_default()
 }
 
@@ -613,7 +711,11 @@ pub fn gui_file_text(layout: &Map) -> Result<String, String> {
     m.insert("format", s("fiogui"));
     m.insert("version", Value::Int(1));
     m.insert("layout", Value::Object(layout.clone()));
-    let opts = fio_json::DumpOptions { indent: Some(2), allow_nan: false, ..Default::default() };
+    let opts = fio_json::DumpOptions {
+        indent: Some(2),
+        allow_nan: false,
+        ..Default::default()
+    };
     fio_json::try_dumps(&Value::Object(m), &opts).map(|t| t + "\n")
 }
 
@@ -623,7 +725,11 @@ pub fn layout_from_gui_file(data: &[u8]) -> Result<Map, String> {
     let doc = fio_json::parse_bytes(data).map_err(|e| format!("not a GUI file: {e:?}"))?;
     let mut held = Some(&doc);
     if doc.get("format").and_then(Value::as_str) == Some("fiogui") {
-        let version = doc.get("version").filter(|v| v.truthy()).and_then(gui::float_of).unwrap_or(1.0);
+        let version = doc
+            .get("version")
+            .filter(|v| v.truthy())
+            .and_then(gui::float_of)
+            .unwrap_or(1.0);
         if version as i64 > 1 {
             return Err("made by a newer Fio".into());
         }
@@ -631,7 +737,8 @@ pub fn layout_from_gui_file(data: &[u8]) -> Result<Map, String> {
     }
     match held.and_then(Value::as_object) {
         Some(m)
-            if m.contains_key("size") && m.get("elements").map_or(true, |e| e.as_array().is_some()) =>
+            if m.contains_key("size")
+                && m.get("elements").map_or(true, |e| e.as_array().is_some()) =>
         {
             Ok(m.clone())
         }
@@ -656,9 +763,21 @@ pub fn save_gui_file(layout: &Map, path: &std::path::Path) -> Result<(), String>
 /// The file name Save GUI As... offers: the carrier's name, made safe.
 pub fn gui_file_name(carrier: &str) -> String {
     let carrier = if carrier.is_empty() { "gui" } else { carrier };
-    let t: String = carrier.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let t: String = carrier
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let t = t.trim_matches('_');
-    format!("{}{GUI_FILE_EXTENSION}", if t.is_empty() { "gui" } else { t })
+    format!(
+        "{}{GUI_FILE_EXTENSION}",
+        if t.is_empty() { "gui" } else { t }
+    )
 }
 
 /// `for_carrier`'s blank layout: a canvas of the face's shape.
@@ -689,7 +808,13 @@ pub struct Design {
 
 impl Design {
     pub fn new(layout: Map) -> Design {
-        Design { layout, selected: None, view: None, grid: 8, snap: true }
+        Design {
+            layout,
+            selected: None,
+            view: None,
+            grid: 8,
+            snap: true,
+        }
     }
 
     pub fn element(&self) -> Option<&Map> {
@@ -732,7 +857,10 @@ impl Design {
     }
 
     pub fn duplicate(&mut self) -> bool {
-        let Some(i) = self.selected.and_then(|i| duplicate_element(&mut self.layout, i, self.grid)) else {
+        let Some(i) = self
+            .selected
+            .and_then(|i| duplicate_element(&mut self.layout, i, self.grid))
+        else {
             return false;
         };
         self.select(Some(i));
@@ -740,7 +868,9 @@ impl Design {
     }
 
     pub fn delete(&mut self) -> bool {
-        let gone = self.selected.is_some_and(|i| delete_element(&mut self.layout, i));
+        let gone = self
+            .selected
+            .is_some_and(|i| delete_element(&mut self.layout, i));
         if gone {
             self.select(None);
         }
@@ -748,7 +878,10 @@ impl Design {
     }
 
     pub fn order(&mut self, step: i64) -> bool {
-        let Some(i) = self.selected.and_then(|i| move_element(&mut self.layout, i, step)) else {
+        let Some(i) = self
+            .selected
+            .and_then(|i| move_element(&mut self.layout, i, step))
+        else {
             return false;
         };
         self.select(Some(i));
@@ -766,7 +899,8 @@ impl Design {
     }
 
     pub fn set_rect(&mut self, r: [f64; 4]) -> bool {
-        self.selected.is_some_and(|i| set_rect(&mut self.layout, i, r))
+        self.selected
+            .is_some_and(|i| set_rect(&mut self.layout, i, r))
     }
 
     /// Drag the selected element from the rectangle `start` by `d`.
@@ -816,16 +950,23 @@ impl Design {
     pub fn match_face(&mut self, w: f64, h: f64) -> bool {
         let (cw, ch) = canvas_size(&self.layout);
         let size = canvas_for(w, h, cw.max(ch));
-        self.set_screen("size", Value::Array(size.iter().map(|&v| Value::Int(v)).collect()))
+        self.set_screen(
+            "size",
+            Value::Array(size.iter().map(|&v| Value::Int(v)).collect()),
+        )
     }
 
     /// `_element_under(point)`: the topmost element of the page looked at.
     pub fn under(&self, x: f64, y: f64) -> Option<usize> {
         let page = self.page();
-        elements(&self.layout).iter().enumerate().rev().find_map(|(i, e)| {
-            let e = e.as_object()?;
-            let (ex, ey, w, h) = element_rect(e);
-            (on_page(e, &page) && ex <= x && x <= ex + w && ey <= y && y <= ey + h).then_some(i)
-        })
+        elements(&self.layout)
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, e)| {
+                let e = e.as_object()?;
+                let (ex, ey, w, h) = element_rect(e);
+                (on_page(e, &page) && ex <= x && x <= ex + w && ey <= y && y <= ey + h).then_some(i)
+            })
     }
 }

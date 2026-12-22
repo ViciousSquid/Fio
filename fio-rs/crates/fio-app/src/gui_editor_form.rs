@@ -41,7 +41,10 @@ fn s(v: impl Into<String>) -> Value {
 }
 
 fn text_of(m: &Map, key: &str) -> String {
-    m.get(key).filter(|v| !v.is_null()).map(py_str).unwrap_or_default()
+    m.get(key)
+        .filter(|v| !v.is_null())
+        .map(py_str)
+        .unwrap_or_default()
 }
 
 fn on(m: &Map, key: &str, default: bool) -> bool {
@@ -55,19 +58,29 @@ fn num(m: &Map, key: &str, default: f64) -> f64 {
 impl Form<'_> {
     /// A row: its label, and the rectangle for its field.
     fn row(&mut self, label: &str, h: f32) -> Rect {
-        let (r, _) = self.ui.allocate_exact_size(vec2(self.ui.available_width(), h), Sense::hover());
+        let (r, _) = self
+            .ui
+            .allocate_exact_size(vec2(self.ui.available_width(), h), Sense::hover());
         let l = Rect::from_min_size(r.min, vec2(LABEL, ROW.min(h)));
         qt::label(self.ui, l, label, Color32::from_gray(0xdd));
         Rect::from_min_max(pos2(r.min.x + LABEL, r.min.y), r.max)
     }
 
     fn note(&mut self, text: &str) {
-        self.ui.add(egui::Label::new(egui::RichText::new(text).color(qt::p().dim)).wrap());
+        self.ui
+            .add(egui::Label::new(egui::RichText::new(text).color(qt::p().dim)).wrap());
     }
 
     /// A text field: what was typed, when it changed. While it has the
     /// keys it holds the text as typed (the map may hold it trimmed).
-    fn text(&mut self, r: Rect, key: &str, held: &str, hint: &str, lines: bool) -> (egui::Response, Option<String>) {
+    fn text(
+        &mut self,
+        r: Rect,
+        key: &str,
+        held: &str,
+        hint: &str,
+        lines: bool,
+    ) -> (egui::Response, Option<String>) {
         let id = self.id.with(key);
         let buf = id.with("typed");
         let typing = self.ui.memory(|m| m.has_focus(id));
@@ -76,12 +89,26 @@ impl Form<'_> {
             .data(|d| d.get_temp::<String>(buf))
             .filter(|_| typing)
             .unwrap_or_else(|| held.to_string());
-        let edit = if lines { egui::TextEdit::multiline(&mut t) } else { egui::TextEdit::singleline(&mut t) };
-        let edit = edit.id(id).hint_text(hint).margin(vec2(6.0, 4.0)).desired_width(r.width());
+        let edit = if lines {
+            egui::TextEdit::multiline(&mut t)
+        } else {
+            egui::TextEdit::singleline(&mut t)
+        };
+        let edit = edit
+            .id(id)
+            .hint_text(hint)
+            .margin(vec2(6.0, 4.0))
+            .desired_width(r.width());
         let resp = if lines {
-            let mut inner = self.ui.new_child(egui::UiBuilder::new().id_salt(buf).max_rect(r));
+            let mut inner = self
+                .ui
+                .new_child(egui::UiBuilder::new().id_salt(buf).max_rect(r));
             let rows = edit.desired_rows((r.height() / 18.0).floor().max(2.0) as usize);
-            egui::ScrollArea::vertical().id_salt(buf).max_height(r.height()).show(&mut inner, |ui| ui.add(rows)).inner
+            egui::ScrollArea::vertical()
+                .id_salt(buf)
+                .max_height(r.height())
+                .show(&mut inner, |ui| ui.add(rows))
+                .inner
         } else {
             self.ui.put(r, edit)
         };
@@ -95,20 +122,47 @@ impl Form<'_> {
     }
 
     /// A `QDoubleSpinBox`: takes what is typed while it is in range.
-    fn number(&mut self, r: Rect, key: &str, v: f64, range: (f64, f64), decimals: usize, step: f64, arrows: bool) -> Option<f64> {
-        let field = Rect::from_min_max(r.min, pos2(r.max.x - if arrows { 18.0 } else { 0.0 }, r.max.y));
+    fn number(
+        &mut self,
+        r: Rect,
+        key: &str,
+        v: f64,
+        range: (f64, f64),
+        decimals: usize,
+        step: f64,
+        arrows: bool,
+    ) -> Option<f64> {
+        let field = Rect::from_min_max(
+            r.min,
+            pos2(r.max.x - if arrows { 18.0 } else { 0.0 }, r.max.y),
+        );
         let (_, typed) = self.text(field, key, &format!("{v:.decimals$}"), "", false);
         let fits = |v: &f64| (range.0..=range.1).contains(v);
         let whole = |v: f64| fio_geometry::py::py_round(v, decimals);
-        let mut out = typed.and_then(|t| t.trim().parse::<f64>().ok()).filter(fits).map(whole);
+        let mut out = typed
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .filter(fits)
+            .map(whole);
         if arrows {
             let x = field.max.x + 1.0;
             for up in [true, false] {
-                let (y0, y1) = if up { (r.min.y, r.center().y) } else { (r.center().y, r.max.y) };
+                let (y0, y1) = if up {
+                    (r.min.y, r.center().y)
+                } else {
+                    (r.center().y, r.max.y)
+                };
                 let b = Rect::from_min_max(pos2(x, y0), pos2(r.max.x, y1));
                 let resp = self.ui.interact(b, self.id.with((key, up)), Sense::click());
                 let q = qt::p();
-                self.ui.painter().rect_filled(b, 0.0, if resp.hovered() { q.sub_button_hover } else { q.sub_button });
+                self.ui.painter().rect_filled(
+                    b,
+                    0.0,
+                    if resp.hovered() {
+                        q.sub_button_hover
+                    } else {
+                        q.sub_button
+                    },
+                );
                 qt::chevron(self.ui, b.center(), 9.0, up, q.dim);
                 if resp.clicked() {
                     out = Some(whole(v + if up { step } else { -step }).clamp(range.0, range.1));
@@ -121,7 +175,8 @@ impl Form<'_> {
     fn combo(&mut self, label: &str, options: &[&str], held: &str) -> Option<String> {
         let r = self.row(label, ROW);
         let mut i = options.iter().position(|o| *o == held).unwrap_or(0);
-        qt::combo(self.ui, r, self.id.with(("combo", label)), &mut i, options).then(|| options[i].to_string())
+        qt::combo(self.ui, r, self.id.with(("combo", label)), &mut i, options)
+            .then(|| options[i].to_string())
     }
 
     /// A combo that takes any text.
@@ -130,9 +185,15 @@ impl Form<'_> {
         let id = self.id.with(("open_combo", label));
         let buf = id.with("typed");
         let typing = self.ui.memory(|m| m.has_focus(id.with("edit")));
-        let mut t = self.ui.data(|d| d.get_temp::<String>(buf)).filter(|_| typing).unwrap_or_else(|| held.into());
+        let mut t = self
+            .ui
+            .data(|d| d.get_temp::<String>(buf))
+            .filter(|_| typing)
+            .unwrap_or_else(|| held.into());
         let before = t.clone();
-        let mut inner = self.ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(r));
+        let mut inner = self
+            .ui
+            .new_child(egui::UiBuilder::new().id_salt(id).max_rect(r));
         crate::io_ui::editable_combo(&mut inner, id, &mut t, options, r.width(), false);
         self.ui.data_mut(|d| d.insert_temp(buf, t.clone()));
         (t != before).then_some(t)
@@ -154,10 +215,15 @@ impl Form<'_> {
     fn colour(&mut self, label: &str, held: Option<&Value>, default: [u8; 3]) -> Option<Value> {
         let r = self.row(label, ROW);
         let mut c = gui::colour(held, default);
-        let mut inner = self.ui.new_child(egui::UiBuilder::new().id_salt((label, "colour")).max_rect(r));
+        let mut inner = self.ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt((label, "colour"))
+                .max_rect(r),
+        );
         inner.spacing_mut().interact_size = vec2(64.0, 22.0);
         let tip = format!("{} {} {}", c[0], c[1], c[2]);
-        let resp = egui::color_picker::color_edit_button_srgb(&mut inner, &mut c).on_hover_text(tip);
+        let resp =
+            egui::color_picker::color_edit_button_srgb(&mut inner, &mut c).on_hover_text(tip);
         resp.changed().then(|| gui_edit::rgb(c))
     }
 
@@ -166,7 +232,8 @@ impl Form<'_> {
     fn e_text(&mut self, label: &str, key: &'static str, e: &Map, hint: &str, trim: bool) {
         let r = self.row(label, ROW);
         if let Some(t) = self.text(r, key, &text_of(e, key), hint, false).1 {
-            self.out.push(Set::Element(key, s(if trim { t.trim() } else { &t })));
+            self.out
+                .push(Set::Element(key, s(if trim { t.trim() } else { &t })));
         }
     }
 
@@ -239,12 +306,25 @@ fn group(ui: &mut egui::Ui, id: Id, title: &str, out: &mut Vec<Set>, body: impl 
 /// `_texture_choices()`: the brush's own textures but tools/gui.
 fn textures(w: &Win, world: &World) -> Vec<String> {
     let mut out = vec![String::new()];
-    let ObjectRef::Brush(h) = w.object else { return out };
-    let Some(rec) = world.brushes.record(h) else { return out };
-    let planes = rec.get("geometry").and_then(|g| g.get("planes")).and_then(Value::as_array);
+    let ObjectRef::Brush(h) = w.object else {
+        return out;
+    };
+    let Some(rec) = world.brushes.record(h) else {
+        return out;
+    };
+    let planes = rec
+        .get("geometry")
+        .and_then(|g| g.get("planes"))
+        .and_then(Value::as_array);
     let names: Vec<String> = match (planes, rec.get("textures").and_then(Value::as_object)) {
-        (Some(p), _) => p.iter().filter_map(|p| p.get("texture")?.as_str().map(str::to_string)).collect(),
-        (None, Some(t)) => t.values().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        (Some(p), _) => p
+            .iter()
+            .filter_map(|p| p.get("texture")?.as_str().map(str::to_string))
+            .collect(),
+        (None, Some(t)) => t
+            .values()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
         _ => Vec::new(),
     };
     for n in names {
@@ -260,29 +340,36 @@ pub(crate) fn draw(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, acts: 
     let element = w.design.element().cloned();
     // Another element's fields are other fields.
     let id = id.with(w.design.selected);
-    egui::ScrollArea::vertical().id_salt(("gui_props", w.design.selected)).auto_shrink([false, false]).show(ui, |ui| {
-        // Room for the scroll bar.
-        ui.set_max_width(ui.available_width() - 10.0);
-        ui.add_enabled_ui(w.trial.is_none(), |ui| match &element {
-            None => screen(ui, w, id, world, &mut out),
-            Some(e) => {
-                element_fields(ui, w, id, world, e, &mut out);
-                rules(ui, id, e, &mut out);
-                if matches!(gui::kind_of(e), "button" | "list") {
-                    actions(ui, w, world, e, acts);
+    egui::ScrollArea::vertical()
+        .id_salt(("gui_props", w.design.selected))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            // Room for the scroll bar.
+            ui.set_max_width(ui.available_width() - 10.0);
+            ui.add_enabled_ui(w.trial.is_none(), |ui| match &element {
+                None => screen(ui, w, id, world, &mut out),
+                Some(e) => {
+                    element_fields(ui, w, id, world, e, &mut out);
+                    rules(ui, id, e, &mut out);
+                    if matches!(gui::kind_of(e), "button" | "list") {
+                        actions(ui, w, world, e, acts);
+                    }
                 }
-            }
+            });
+            ui.add_space(8.0);
         });
-        ui.add_space(8.0);
-    });
     for set in out {
         let changed = match set {
             Set::Element(key, v) => w.design.set(key, v),
             // Zoom off is no key at all, as every map without it.
-            Set::Screen(gui::ZOOM_KEY, Value::Null) => w.design.layout.remove(gui::ZOOM_KEY).is_some(),
+            Set::Screen(gui::ZOOM_KEY, Value::Null) => {
+                w.design.layout.remove(gui::ZOOM_KEY).is_some()
+            }
             Set::Screen(key, v) => w.design.set_screen(key, v),
             Set::Rect(i, v) => {
-                let Some(e) = w.design.element() else { continue };
+                let Some(e) = w.design.element() else {
+                    continue;
+                };
                 let (x, y, ew, eh) = gui::element_rect(e);
                 let mut r = [x, y, ew, eh];
                 r[i] = v;
@@ -308,7 +395,10 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
             if let Some(v) = f.number(r, label, v as f64, (16.0, 4096.0), 0, 1.0, true) {
                 let mut size = [cw, ch];
                 size[i] = v as i64;
-                f.out.push(Set::Screen("size", Value::Array(size.iter().map(|&v| Value::Int(v)).collect())));
+                f.out.push(Set::Screen(
+                    "size",
+                    Value::Array(size.iter().map(|&v| Value::Int(v)).collect()),
+                ));
             }
         }
         let r = f.row("", ROW);
@@ -317,17 +407,29 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
         }
         f.s_combo("Style", "style", &gui::STYLES, gui::style_of(l));
         let image = |f: &mut Form| {
-            if let Some(t) = f.open_combo("Background image", &textures, &text_of(l, "background")) {
+            if let Some(t) = f.open_combo("Background image", &textures, &text_of(l, "background"))
+            {
                 f.out.push(Set::Screen("background", s(t.trim())));
             }
         };
         if terminal {
             let held = text_of(l, "phosphor").to_lowercase();
             f.s_combo("Phosphor", "phosphor", &gui_edit::PHOSPHORS, &held);
-            f.s_int("Columns", "columns", num(l, "columns", gui::DEFAULT_COLUMNS), (8.0, 200.0));
-            let font = Some(text_of(l, "terminal_font")).filter(|t| !t.is_empty()).unwrap_or_else(|| "VT323".into());
+            f.s_int(
+                "Columns",
+                "columns",
+                num(l, "columns", gui::DEFAULT_COLUMNS),
+                (8.0, 200.0),
+            );
+            let font = Some(text_of(l, "terminal_font"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "VT323".into());
             f.s_combo("Font", "terminal_font", &font_names(), &font);
-            f.s_check("Vintage bezel round the glass", "bezel", on(l, "bezel", true));
+            f.s_check(
+                "Vintage bezel round the glass",
+                "bezel",
+                on(l, "bezel", true),
+            );
             f.s_colour("Bezel colour", "bezel_colour", l, [40, 38, 35]);
         }
         if !pages.is_empty() {
@@ -345,24 +447,42 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
         f.s_colour("Background", "background_colour", l, [22, 26, 32]);
         image(f);
         f.s_colour("Border", "border", l, [90, 160, 210]);
-        f.s_int("Border width", "border_width", num(l, "border_width", 0.0), (0.0, 64.0));
+        f.s_int(
+            "Border width",
+            "border_width",
+            num(l, "border_width", 0.0),
+            (0.0, 64.0),
+        );
         let turned = (num(l, "rotation", 0.0) as i64).to_string();
         if let Some(v) = f.combo("Rotation", &["0", "90", "180", "270"], &turned) {
-            f.out.push(Set::Screen("rotation", Value::Int(v.parse().unwrap_or(0))));
+            f.out
+                .push(Set::Screen("rotation", Value::Int(v.parse().unwrap_or(0))));
         }
     });
     group(ui, id, "Use", out, |f| {
-        f.s_check("Show a cursor while aimed at", "cursor", on(l, "cursor", true));
+        f.s_check(
+            "Show a cursor while aimed at",
+            "cursor",
+            on(l, "cursor", true),
+        );
         // This port's own (see fio_app::gui_props).
         let zoom = gui::zoom_of(l);
-        let resp = f.check("Zoom", zoom).on_hover_text(fio_app::gui_props::ZOOM_TIP);
+        let resp = f
+            .check("Zoom", zoom)
+            .on_hover_text(fio_app::gui_props::ZOOM_TIP);
         if resp.clicked() {
-            f.out.push(Set::Screen(gui::ZOOM_KEY, if zoom { Value::Null } else { Value::Bool(true) }));
+            f.out.push(Set::Screen(
+                gui::ZOOM_KEY,
+                if zoom { Value::Null } else { Value::Bool(true) },
+            ));
         }
     });
     group(ui, id, "Parameters: {param.name} in any text", out, |f| {
-        f.note("One per line, name=value. Copy this GUI to other faces and give each its own values.");
-        let (r, _) = f.ui.allocate_exact_size(vec2(f.ui.available_width(), 90.0), Sense::hover());
+        f.note(
+            "One per line, name=value. Copy this GUI to other faces and give each its own values.",
+        );
+        let (r, _) =
+            f.ui.allocate_exact_size(vec2(f.ui.available_width(), 90.0), Sense::hover());
         if let Some(t) = f.text(r, "params", &gui_edit::params_text(l), "", true).1 {
             f.out.push(Set::Screen("params", gui_edit::params_from(&t)));
         }
@@ -380,7 +500,10 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
                 if shows {
                     faces.push(l);
                 }
-            } else if let Some(v) = v.as_object().filter(|_| w.is_model() || rec.is_some_and(|r| painted(r, k))) {
+            } else if let Some(v) = v
+                .as_object()
+                .filter(|_| w.is_model() || rec.is_some_and(|r| painted(r, k)))
+            {
                 faces.push(v);
             }
         }
@@ -396,7 +519,14 @@ fn screen(ui: &mut egui::Ui, w: &Win, id: Id, world: &World, out: &mut Vec<Set>)
     });
 }
 
-fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map, out: &mut Vec<Set>) {
+fn element_fields(
+    ui: &mut egui::Ui,
+    w: &mut Win,
+    id: Id,
+    world: &World,
+    e: &Map,
+    out: &mut Vec<Set>,
+) {
     let kind = gui::kind_of(e);
     let mut title: Vec<char> = kind.chars().collect();
     if let Some(c) = title.first_mut() {
@@ -424,9 +554,12 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
         }
         if !pages.is_empty() {
             let every = "(every page)";
-            let names: Vec<&str> = std::iter::once(every).chain(pages.iter().map(String::as_str)).collect();
+            let names: Vec<&str> = std::iter::once(every)
+                .chain(pages.iter().map(String::as_str))
+                .collect();
             if let Some(v) = f.combo("Page", &names, &text_of(e, "page")) {
-                f.out.push(Set::Element("page", s(if v == every { "" } else { &v })));
+                f.out
+                    .push(Set::Element("page", s(if v == every { "" } else { &v })));
             }
         }
         if matches!(kind, "text" | "button") {
@@ -447,9 +580,17 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
                 _ => String::new(),
             };
             if let Some(t) = f.text(r, "items", &items, "", true).1 {
-                f.out.push(Set::Element("items", Value::Array(t.lines().map(s).collect())));
+                f.out.push(Set::Element(
+                    "items",
+                    Value::Array(t.lines().map(s).collect()),
+                ));
             }
-            f.e_int("Selected row", "selected", num(e, "selected", -1.0), (-1.0, 999.0));
+            f.e_int(
+                "Selected row",
+                "selected",
+                num(e, "selected", -1.0),
+                (-1.0, 999.0),
+            );
             let held = on(e, "row_outputs", false);
             let tip = format!(
                 "Each row also fires an output of its own, as well as {}, so each row can be wired to do \
@@ -462,19 +603,29 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
         }
         if kind == "flapboard" {
             let r = f.row("Board text", 110.0);
-            let (resp, typed) = f.text(r, "board", &text_of(e, "text").replace('|', "\n"), "", true);
+            let (resp, typed) =
+                f.text(r, "board", &text_of(e, "text").replace('|', "\n"), "", true);
             resp.on_hover_text(format!(
                 "One line a row. In play, SetGuiText \"<name>,<text>\" changes it (rows split by |): every cell \
                  turns round its drum to its new letter. Shows: {}",
-                gui_edit::DRUM
+                gui_edit::drum()
             ));
             if let Some(t) = typed {
-                f.out.push(Set::Element("text", s(t.lines().collect::<Vec<_>>().join("|"))));
+                f.out.push(Set::Element(
+                    "text",
+                    s(t.lines().collect::<Vec<_>>().join("|")),
+                ));
             }
             f.e_int("Rows", "rows", num(e, "rows", 6.0), (1.0, 32.0));
             f.e_int("Columns", "cols", num(e, "cols", 24.0), (1.0, 96.0));
             f.e_combo("Align", "align", &ALIGNS, &or(e, "align", "left"));
-            f.e_float("Flaps a second", "flip_rate", num(e, "flip_rate", 10.0), (2.0, 60.0), 0.5);
+            f.e_float(
+                "Flaps a second",
+                "flip_rate",
+                num(e, "flip_rate", 10.0),
+                (2.0, 60.0),
+                0.5,
+            );
             f.e_colour("Flaps", "flap_colour", e, [26, 26, 28]);
             f.e_colour("Letters", "ink", e, [238, 238, 232]);
             f.e_colour("Case", "housing", e, [10, 10, 11]);
@@ -483,13 +634,22 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
         if terminal && matches!(kind, "text" | "button" | "list") {
             f.e_colour("Brightness", "colour", e, [235, 240, 245]);
             if kind != "list" {
-                f.e_combo("Align", "align", &ALIGNS, &or(e, "align", if kind == "text" { "left" } else { "center" }));
+                f.e_combo(
+                    "Align",
+                    "align",
+                    &ALIGNS,
+                    &or(e, "align", if kind == "text" { "left" } else { "center" }),
+                );
             }
             if kind != "button" {
                 f.e_check("Line box round it", "frame", on(e, "frame", false));
             }
             if kind == "text" {
-                f.e_check("Inverse video (a lit bar)", "inverse", on(e, "inverse", false));
+                f.e_check(
+                    "Inverse video (a lit bar)",
+                    "inverse",
+                    on(e, "inverse", false),
+                );
                 f.e_check("Double size", "large", on(e, "large", false));
             }
         }
@@ -498,18 +658,24 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
             // (the screen's parameter `code`).
             let plain = "(output only)";
             let action = text_of(e, "action").to_lowercase();
-            let names: Vec<&str> = std::iter::once(plain).chain(gui_edit::BUTTON_ACTIONS).collect();
+            let names: Vec<&str> = std::iter::once(plain)
+                .chain(gui_edit::BUTTON_ACTIONS)
+                .collect();
             if let Some(v) = f.combo("Action", &names, &action) {
-                f.out.push(Set::Element("action", s(if v == plain { "" } else { &v })));
+                f.out
+                    .push(Set::Element("action", s(if v == plain { "" } else { &v })));
             }
             if action == "type" {
                 f.e_text("Value", "value", e, "", false);
             }
             if !pages.is_empty() {
                 let none = "(stay)";
-                let names: Vec<&str> = std::iter::once(none).chain(pages.iter().map(String::as_str)).collect();
+                let names: Vec<&str> = std::iter::once(none)
+                    .chain(pages.iter().map(String::as_str))
+                    .collect();
                 if let Some(v) = f.combo("Go to page", &names, &text_of(e, "goto")) {
-                    f.out.push(Set::Element("goto", s(if v == none { "" } else { &v })));
+                    f.out
+                        .push(Set::Element("goto", s(if v == none { "" } else { &v })));
                 }
             }
         }
@@ -527,16 +693,31 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
         if kind == "text" {
             f.e_combo("Align", "align", &ALIGNS, &or(e, "align", "center"));
             // A strip behind the text (a banner): its colour, or none.
-            let strip = e.get("fill").and_then(Value::as_array).is_some_and(|v| v.len() >= 3);
+            let strip = e
+                .get("fill")
+                .and_then(Value::as_array)
+                .is_some_and(|v| v.len() >= 3);
             if f.check("Strip behind it", strip).clicked() {
-                f.out.push(Set::Element("fill", if strip { Value::Null } else { gui_edit::rgb([0; 3]) }));
+                f.out.push(Set::Element(
+                    "fill",
+                    if strip {
+                        Value::Null
+                    } else {
+                        gui_edit::rgb([0; 3])
+                    },
+                ));
             }
             if strip {
                 f.e_colour("Strip", "fill", e, [0; 3]);
             }
         }
         if kind == "button" {
-            f.e_combo("Cut corner", "cut_corner", &gui::CUT_CORNERS, &or(e, "cut_corner", "none"));
+            f.e_combo(
+                "Cut corner",
+                "cut_corner",
+                &gui::CUT_CORNERS,
+                &or(e, "cut_corner", "none"),
+            );
         }
         if matches!(kind, "button" | "list") {
             f.e_colour("Fill", "fill", e, [52, 86, 120]);
@@ -546,20 +727,28 @@ fn element_fields(ui: &mut egui::Ui, w: &mut Win, id: Id, world: &World, e: &Map
             f.e_colour("Selected fill", "highlight", e, [70, 130, 190]);
         }
         if kind == "image" {
-            let mut choices: Vec<String> = gui_edit::SYMBOLS.iter().map(|s| s.to_string()).collect();
+            let mut choices: Vec<String> =
+                gui_edit::SYMBOLS.iter().map(|s| s.to_string()).collect();
             choices.extend(textures[1..].iter().cloned());
             if let Some(t) = f.open_combo("Image", &choices, &text_of(e, "image")) {
                 f.out.push(Set::Element("image", s(t.trim())));
             }
             f.e_colour("Colour", "tint", e, [255; 3]);
-            f.e_int("Repeat (symbols)", "count", num(e, "count", 1.0), (1.0, 32.0));
+            f.e_int(
+                "Repeat (symbols)",
+                "count",
+                num(e, "count", 1.0),
+                (1.0, 32.0),
+            );
         }
     });
 }
 
 /// `element.get(key, default)`, the default for an empty text too.
 fn or(e: &Map, key: &str, default: &str) -> String {
-    Some(text_of(e, key)).filter(|t| !t.is_empty()).unwrap_or_else(|| default.into())
+    Some(text_of(e, key))
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| default.into())
 }
 
 /// `_element_rules`: When, and Animation.
@@ -567,10 +756,22 @@ fn rules(ui: &mut egui::Ui, id: Id, e: &Map, out: &mut Vec<Set>) {
     let used = matches!(gui::kind_of(e), "button" | "list");
     group(ui, id, "When", out, |f| {
         f.e_check("Visible", "visible", on(e, "visible", true));
-        f.e_text("Visible if", "visible_if", e, "e.g. lift.busy == true", true);
+        f.e_text(
+            "Visible if",
+            "visible_if",
+            e,
+            "e.g. lift.busy == true",
+            true,
+        );
         if used {
             f.e_check("Enabled", "enabled", on(e, "enabled", true));
-            f.e_text("Enabled if", "enabled_if", e, "e.g. lift.busy == false", true);
+            f.e_text(
+                "Enabled if",
+                "enabled_if",
+                e,
+                "e.g. lift.busy == false",
+                true,
+            );
         }
         f.note(
             "Conditions read LogicState: store.key, !store.key, or store.key == value (also != > < >= <=). \
@@ -578,8 +779,19 @@ fn rules(ui: &mut egui::Ui, id: Id, e: &Map, out: &mut Vec<Set>) {
         );
     });
     group(ui, id, "Animation", out, |f| {
-        f.e_combo("Animation", "animation", &gui_edit::ANIMATIONS, gui_edit::animation_of(e));
-        f.e_float("Speed", "anim_speed", num(e, "anim_speed", 60.0), (0.0, 5000.0), 1.0);
+        f.e_combo(
+            "Animation",
+            "animation",
+            &gui_edit::ANIMATIONS,
+            gui_edit::animation_of(e),
+        );
+        f.e_float(
+            "Speed",
+            "anim_speed",
+            num(e, "anim_speed", 60.0),
+            (0.0, 5000.0),
+            1.0,
+        );
         f.note("Scroll: GUI pixels a second. Blink: times a second.");
     });
 }
@@ -601,15 +813,26 @@ fn actions(ui: &mut egui::Ui, w: &mut Win, world: &World, e: &Map, acts: &mut Ve
         };
         ui.add(egui::Label::new(said).wrap());
         // With an output per row, choose which output's connections to show.
-        let choices: Vec<&str> = std::iter::once(output.as_str()).chain(rows.iter().map(|r| r.1.as_str())).collect();
+        let choices: Vec<&str> = std::iter::once(output.as_str())
+            .chain(rows.iter().map(|r| r.1.as_str()))
+            .collect();
         let mut at = choices.iter().position(|c| *c == w.output).unwrap_or(0);
         if !rows.is_empty() {
             let labels: Vec<String> = std::iter::once(format!("{output}  (any row)"))
-                .chain(rows.iter().map(|(_, name, text)| format!("{name}  (row \"{text}\")")))
+                .chain(
+                    rows.iter()
+                        .map(|(_, name, text)| format!("{name}  (row \"{text}\")")),
+                )
                 .collect();
             let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-            qt::combo(ui, r, ui.make_persistent_id("gui_actions_output"), &mut at, &labels);
+            qt::combo(
+                ui,
+                r,
+                ui.make_persistent_id("gui_actions_output"),
+                &mut at,
+                &labels,
+            );
         }
         if w.output != choices[at] {
             w.output = choices[at].to_string();
@@ -625,19 +848,33 @@ fn actions(ui: &mut egui::Ui, w: &mut Win, world: &World, e: &Map, acts: &mut Ve
             .collect();
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 90.0), Sense::hover());
         ui.painter().rect_filled(r, 0.0, qt::p().field);
-        let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("gui_actions").max_rect(r.shrink(2.0)));
-        egui::ScrollArea::vertical().id_salt("gui_actions").auto_shrink([false, false]).show(&mut inner, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (n, (_, c)) in shown.iter().enumerate() {
-                if row(ui, &connection_text(c), w.connection == Some(n)).clicked() {
-                    w.connection = Some(n);
+        let mut inner = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt("gui_actions")
+                .max_rect(r.shrink(2.0)),
+        );
+        egui::ScrollArea::vertical()
+            .id_salt("gui_actions")
+            .auto_shrink([false, false])
+            .show(&mut inner, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (n, (_, c)) in shown.iter().enumerate() {
+                    if row(ui, &connection_text(c), w.connection == Some(n)).clicked() {
+                        w.connection = Some(n);
+                    }
                 }
-            }
-        });
+            });
         ui.horizontal(|ui| {
             let button = |ui: &mut egui::Ui, text: &str| {
                 let (r, _) = ui.allocate_exact_size(vec2(84.0, ROW), Sense::hover());
-                qt::button(ui, r, ui.make_persistent_id(("gui_actions", text)), text, false).clicked()
+                qt::button(
+                    ui,
+                    r,
+                    ui.make_persistent_id(("gui_actions", text)),
+                    text,
+                    false,
+                )
+                .clicked()
             };
             if button(ui, "Add...") {
                 acts.push(Act::AddConnection(w.output.clone()));
@@ -657,7 +894,11 @@ fn actions(ui: &mut egui::Ui, w: &mut Win, world: &World, e: &Map, acts: &mut Ve
         });
         if !w.is_model() {
             if let ObjectRef::Brush(h) = w.object {
-                if world.brushes.record(h).is_some_and(|r| !painted(r, &w.face)) {
+                if world
+                    .brushes
+                    .record(h)
+                    .is_some_and(|r| !painted(r, &w.face))
+                {
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new("Paint this face with tools/gui to show the GUI and use its outputs.")

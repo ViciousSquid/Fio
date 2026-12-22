@@ -33,7 +33,14 @@ fn every_edit_leaves_pythons_layout() {
             (f.width, f.height)
         };
         let mut d = Design::new(ed::blank_layout(Some(size(None)), false));
-        for (n, st) in sc.get("steps").unwrap().as_array().unwrap().iter().enumerate() {
+        for (n, st) in sc
+            .get("steps")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
             let op = st.get("op").unwrap().as_array().unwrap();
             let arg = |i: usize| &op[i];
             let text = |i: usize| arg(i).as_str().unwrap();
@@ -49,7 +56,11 @@ fn every_edit_leaves_pythons_layout() {
                 "snap" => d.snap = arg(1).truthy(),
                 "drag" => {
                     let start = gui::element_rect(d.element().unwrap());
-                    d.drag(text(1), start, (arg(2).as_f64().unwrap(), arg(3).as_f64().unwrap()));
+                    d.drag(
+                        text(1),
+                        start,
+                        (arg(2).as_f64().unwrap(), arg(3).as_f64().unwrap()),
+                    );
                 }
                 "set" => drop(d.set(text(1), arg(2).clone())),
                 "screen" => drop(d.set_screen(text(1), arg(2).clone())),
@@ -66,8 +77,16 @@ fn every_edit_leaves_pythons_layout() {
             }
             let want = parse(st.get("layout").unwrap().as_str().unwrap()).unwrap();
             let got = Value::Object(d.layout.clone());
-            assert_eq!(dumps_compact(&got), dumps_compact(&want), "{name}, step {n}: {op:?}");
-            assert_eq!(d.selected, st.get("selected").and_then(index), "{name}, step {n}: {op:?}");
+            assert_eq!(
+                dumps_compact(&got),
+                dumps_compact(&want),
+                "{name}, step {n}: {op:?}"
+            );
+            assert_eq!(
+                d.selected,
+                st.get("selected").and_then(index),
+                "{name}, step {n}: {op:?}"
+            );
             if let Some(p) = st.get("page") {
                 assert_eq!(d.page(), p.as_str().unwrap(), "{name}, step {n}: {op:?}");
             }

@@ -37,7 +37,9 @@ pub fn bake(baker: &mut Baker, scene: Scene) -> Baked {
     let mut stills = views.clone();
     let mut moving = Vec::new();
     for (i, e) in gui::elements(layout).iter().enumerate() {
-        let (Some(e), Some(v)) = (e.as_object(), views.get(i)) else { continue };
+        let (Some(e), Some(v)) = (e.as_object(), views.get(i)) else {
+            continue;
+        };
         if !v.shown || !gui_edit::is_animated(e) {
             continue;
         }
@@ -57,7 +59,12 @@ pub fn bake(baker: &mut Baker, scene: Scene) -> Baked {
         }
         p
     });
-    Baked { scene, still, moving, inverse }
+    Baked {
+        scene,
+        still,
+        moving,
+        inverse,
+    }
 }
 
 /// The baking thread of one canvas; it ends with this.
@@ -87,12 +94,22 @@ impl CanvasBaker {
                 }
             })
             .expect("a thread for the GUI Editor's canvas");
-        CanvasBaker { ask, made, busy: None, next: None, held: None }
+        CanvasBaker {
+            ask,
+            made,
+            busy: None,
+            next: None,
+            held: None,
+        }
     }
 
     /// Show `scene`: nothing to do when it is what was last asked for.
     pub fn show(&mut self, scene: Scene) {
-        let last = self.next.as_ref().or(self.busy.as_ref()).or(self.held.as_ref());
+        let last = self
+            .next
+            .as_ref()
+            .or(self.busy.as_ref())
+            .or(self.held.as_ref());
         if last == Some(&scene) {
             return;
         }
@@ -147,10 +164,17 @@ mod tests {
         let b = bake(&mut baker, scene("modern", 10));
         assert_eq!((b.still.w, b.still.h), (200, 100));
         assert_eq!(b.moving.len(), 1);
-        assert_eq!((b.moving[0].0, b.moving[0].1.w, b.moving[0].1.h), (2, 40, 60));
+        assert_eq!(
+            (b.moving[0].0, b.moving[0].1.w, b.moving[0].1.h),
+            (2, 40, 60)
+        );
         let at = |p: &Picture, x: u32, y: u32| p.px[((y * p.w + x) * 4) as usize..][..4].to_vec();
         assert_eq!(at(&b.still, 30, 30)[0], 255, "the still dot");
-        assert_eq!(at(&b.still, 140, 40), [22, 26, 32, 255], "nothing where the moving one goes");
+        assert_eq!(
+            at(&b.still, 140, 40),
+            [22, 26, 32, 255],
+            "nothing where the moving one goes"
+        );
         assert_eq!(at(&b.moving[0].1, 20, 30), [255; 4]);
         assert_eq!(at(&b.moving[0].1, 1, 1)[3], 0, "on transparency");
         assert!(b.inverse.is_none());
