@@ -151,6 +151,16 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
+      # A Homebrew Rust on the owner's Mac comes first in PATH and cannot
+      # build for Intel: put the one just installed before it.
+      - name: The installed Rust first (own Mac)
+        if: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          bin="$(dirname "$(rustup which --toolchain stable rustc)")"
+          "$bin/rustc" --version
+          ls "$bin/../lib/rustlib/x86_64-apple-darwin/lib" > /dev/null
+          echo "$bin" >> "$GITHUB_PATH"
+
       - uses: Swatinem/rust-cache@v2
         if: ${{ runner.environment == 'github-hosted' }}
         with:
