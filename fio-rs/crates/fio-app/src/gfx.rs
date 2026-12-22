@@ -396,7 +396,8 @@ fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>,
     var o: VO;
     o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
     o.tex_id = tex_map[u32(layer + 0.5)];
-    o.unlit = select(0u, 1u, bits > 1.5 && bits < 3.5);
+    // 2: neon (FACE_NEON), lit by no lamp.
+    o.unlit = select(select(0u, 1u, bits > 1.5 && bits < 3.5), 2u, bits > 4.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
     if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
@@ -434,19 +435,19 @@ fn wire_colour(wp: vec3<f32>) -> vec3<f32> {
 fn shade_classic(i: VO) -> vec4<f32> {
     // The texture id: its size class (bucket) and layer. Gradients are
     // taken here, in uniform control flow, for the per-bucket samples.
-    let dx = dpdx(i.uv);
-    let dy = dpdy(i.uv);
+    let dx = fit_grad(i.tex_id, dpdx(i.uv));
+    let dy = fit_grad(i.tex_id, dpdy(i.uv));
     // The lights to walk, taken here too, while every lane is running:
     // with subgroups the cells of the lanes that run together, merged
     // (CELLS_OF), so each light is read once for all of them and the walk
     // never diverges. A light outside a fragment's own cell adds exactly
     // nothing to it (lightgrid.rs), and the order stays lowest first, so
     // the sum is the same either way.
-    let cell = CELLS_OF(cell_bits(i.wp));
+    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
     let cookie_px = light_pixel(i.wp, false);
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
-    switch (i.tex_id >> 16u) {
+    switch ((i.tex_id >> 16u) & 0xffu) {
         case 0u: { t = textureSampleGrad(tex64, samp, i.uv, l, dx, dy); }
         case 1u: { t = textureSampleGrad(tex128, samp, i.uv, l, dx, dy); }
         case 2u: { t = textureSampleGrad(tex256, samp, i.uv, l, dx, dy); }
@@ -670,10 +671,18 @@ fn fog_at(d: f32) -> f32 {
     }
     return f;
 }
-fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+// The gradients of a texture's place, in its picture's own texels: the
+// side its square layer stretches counts for less (`textures::stretch_bits`).
+fn fit_grad(id: u32, g: vec2<f32>) -> vec2<f32> {
+    let n = f32(i32(id) >> 24u) / 16.0;
+    return g * vec2<f32>(exp2(min(n, 0.0)), exp2(min(-n, 0.0)));
+}
+fn texel(uv: vec2<f32>, tex_id: u32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    let dx = fit_grad(tex_id, ddx);
+    let dy = fit_grad(tex_id, ddy);
     let l = i32(tex_id & 0xffffu);
     var t: vec4<f32>;
-    switch (tex_id >> 16u) {
+    switch ((tex_id >> 16u) & 0xffu) {
         case 0u: { t = textureSampleGrad(tex64, samp, uv, l, dx, dy); }
         case 1u: { t = textureSampleGrad(tex128, samp, uv, l, dx, dy); }
         case 2u: { t = textureSampleGrad(tex256, samp, uv, l, dx, dy); }
@@ -710,7 +719,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // the diffuse and its maps alike.
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
-    let cell = CELLS_OF(cell_bits(i.wp));
+    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
     let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
@@ -1332,7 +1341,8 @@ pub struct Gfx {
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
-    last_cam: [f64; 3],
+    /// The 3D view's eye when last drawn (at first: where it will be).
+    pub last_cam: [f64; 3],
     /// The finish of the 3D view (`scene.look`) and the `look_version`
     /// it was copied at.
     look: fio_app::hd::Look,
@@ -2701,7 +2711,7 @@ impl Gfx {
             self.env_scene_seen = Some(key);
             self.caster_boxes = scene.shadow_casters().map(|(_, c)| (c.lo.map(f64::from), c.hi.map(f64::from))).collect();
         }
-        if (fresh || self.hd_env.pending)
+        if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
             && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene.standing_shadow_casters(), self.last_cam, self.clock)
         {
             self.rebind_lights();
@@ -2733,9 +2743,9 @@ impl Gfx {
     }
 
     /// Whether Advanced's frame is still changing on its own (the exposure
-    /// easing toward the view's openness).
+    /// easing toward the view's openness, the sky light following the view).
     pub fn animating(&self) -> bool {
-        self.renderer == fio_app::renderers::Renderer::Advanced && self.hd_env.easing()
+        self.renderer == fio_app::renderers::Renderer::Advanced && (self.hd_env.easing() || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`

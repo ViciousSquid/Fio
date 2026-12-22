@@ -968,6 +968,9 @@ impl App {
             Some(s) => s.view().eye.pos,
             None => self.cam.pos.map(f64::from),
         };
+        if let Some(g) = self.gfx.as_mut() {
+            g.last_cam = eye;
+        }
         // The mirrors it may see, then the entities, as they are seen in them.
         self.scene
             .sync_mirrors(eye, self.ui.view_distance.far_plane());

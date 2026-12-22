@@ -41,6 +41,8 @@ pub struct Shadows {
     scene_seen: Option<u64>,
     entities_seen: Option<u64>,
     lights_seen: Option<u64>,
+    /// The thing slots of the Effects' lights when `lights` was made.
+    fx_seen: Vec<usize>,
     /// The lit lights that cast shadows, in the light list's order.
     lights: Vec<ShadowLight>,
     /// The view key's part: moves when what the maps hold may have.
@@ -247,6 +249,7 @@ impl Shadows {
             scene_seen: None,
             entities_seen: None,
             lights_seen: None,
+            fx_seen: Vec::new(),
             lights: Vec::new(),
             version: 0,
             owners: SlotOwners::default(),
@@ -391,13 +394,18 @@ impl ScenePass for Shadows {
     /// while shadows are on and some light casts them.
     fn sync(&mut self, s: &mut Sync<'_>) {
         let scene = &*s.scene;
-        if self.lights_seen != Some(scene.lights_version) {
+        // The Effects' lights are packed among the entities' by thing slot
+        // (`Gfx::sync_scene`): which there are moves the places after them.
+        let fx = &scene.effects.lights;
+        let fx_same = fx.len() == self.fx_seen.len() && fx.iter().zip(&self.fx_seen).all(|((s, _), seen)| *s as usize == *seen);
+        if self.lights_seen != Some(scene.lights_version) || !fx_same {
             self.lights_seen = Some(scene.lights_version);
+            self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
             let mut packed = 0;
             self.lights.clear();
             for (slot, row) in scene.lights.iter().enumerate() {
                 let Some(row) = row else { continue };
-                let k = packed;
+                let k = sm::packed_place(packed, &self.fx_seen, slot);
                 packed += 1;
                 let Some(filter) = scene.light_shadows.get(slot).copied().flatten() else { continue };
                 self.lights.push(ShadowLight {

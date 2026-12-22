@@ -37,6 +37,17 @@ pub fn texture_id(bucket: usize, layer: u32) -> u32 {
     ((bucket as u32) << 16) | layer
 }
 
+/// How far a `w` x `h` picture is stretched to fill its square layer, as
+/// [`texture_id`]'s top byte: sixteenths of a doubling, down (the picture
+/// is wide) or, negative, across (it is tall); 0 for a square one. The
+/// shaders pick the detail level by the picture's own texels with it
+/// (`fit_grad` in gfx.rs), where the stretched side alone would blur the
+/// other.
+pub fn stretch_bits(w: u32, h: u32) -> u32 {
+    let n = ((f64::from(w.max(1)) / f64::from(h.max(1))).log2() * 16.0).round().clamp(-127.0, 127.0);
+    (n as i8 as u8 as u32) << 24
+}
+
 /// Mip levels of a `side` x `side` layer (down to 1 x 1).
 pub fn mips_of(side: u32) -> u32 {
     32 - side.leading_zeros()
@@ -100,6 +111,10 @@ pub struct Textures {
 /// load white (its 1 x 1 fallback), and an untextured brush is its colour
 /// on white.
 pub const MISSING: u32 = 0;
+
+/// What a new brush's faces are given: plain white, whatever the file of
+/// that name shows (`resources.py::load_texture`).
+const PLAIN: &str = "default.png";
 
 /// Texture id 1: a transparent layer, what a sprite whose image is still
 /// decoding draws (its alpha discards every fragment: nothing, as Python
@@ -175,6 +190,7 @@ impl Textures {
         };
         let id = t.add_decoded(clear);
         debug_assert_eq!(id, CLEAR);
+        t.by_name.insert(PLAIN.to_string(), MISSING);
         t
     }
 
@@ -247,7 +263,7 @@ impl Textures {
     /// `missing clear`: every name and path that was not there is looked for
     /// again when next asked for.
     pub fn forget_missing(&mut self) {
-        self.by_name.retain(|_, id| *id != MISSING);
+        self.by_name.retain(|n, id| *id != MISSING || n == PLAIN);
         self.by_path.retain(|_, id| id.is_some());
         self.missed.clear();
         self.absent.clear();
@@ -569,7 +585,8 @@ impl Textures {
     /// The renderer uploaded `layer` for texture `id`: draw it from now on.
     pub fn uploaded(&mut self, layer: usize, id: u32) {
         let l = &self.layers[layer];
-        self.map[id as usize] = texture_id(l.bucket, l.index);
+        let (w, h) = self.sizes[id as usize];
+        self.map[id as usize] = texture_id(l.bucket, l.index) | stretch_bits(w, h);
         self.map_version += 1;
     }
 }
@@ -603,7 +620,8 @@ fn decode(bytes: &[u8]) -> Option<Decoded> {
     } else {
         image::imageops::resize(&img, side, side, image::imageops::FilterType::Triangle)
     };
-    let mips = mip_chain(img.into_raw(), side);
+    let mut mips = mip_chain(img.into_raw(), side);
+    unstretch(&mut mips, side, size);
     Some(Decoded {
         bucket,
         mean: mean_of(&mips),
@@ -673,9 +691,73 @@ pub fn mip_chain(level0: Vec<u8>, side: u32) -> Vec<Vec<u8>> {
     out
 }
 
+/// Give the smaller levels of a stretched picture's chain what the
+/// picture's own would hold: along its stretched side a level's texel
+/// covers `ratio` times less of the picture than a mip's should, so each is
+/// averaged over that many (the texture repeats).
+pub fn unstretch(mips: &mut [Vec<u8>], side: u32, size: (u32, u32)) {
+    let (w, h) = (size.0.max(1), size.1.max(1));
+    if w == h {
+        return;
+    }
+    let ratio = f64::from(w.max(h)) / f64::from(w.min(h));
+    for (k, level) in mips.iter_mut().enumerate().skip(1) {
+        let n = (side >> k).max(1) as usize;
+        // Half the reach past the texel's own middle.
+        let reach = ((ratio.min(n as f64) - 1.0) * 0.5) as f32;
+        let whole = reach.floor() as usize;
+        let part = reach - whole as f32;
+        if reach <= 0.0 {
+            continue;
+        }
+        let (step, line) = if w > h { (n * 4, 4) } else { (4, n * 4) };
+        let mut own = vec![0f32; n];
+        for l in 0..n {
+            for c in 0..4 {
+                let at = |i: usize| l * line + i * step + c;
+                for (i, o) in own.iter_mut().enumerate() {
+                    *o = f32::from(level[at(i)]);
+                }
+                let near = |i: isize| own[i.rem_euclid(n as isize) as usize];
+                let r = whole as isize;
+                let mut sum: f32 = (-r..=r).map(near).sum();
+                for i in 0..n as isize {
+                    let v = (sum + part * (near(i - r - 1) + near(i + r + 1))) / (2.0 * reach + 1.0);
+                    level[at(i as usize)] = (v + 0.5) as u8;
+                    sum += near(i + r + 1) - near(i - r);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A strip's smaller levels are averaged along its stretched side and
+    /// keep what varies along the other.
+    #[test]
+    fn a_strips_mips_are_its_own() {
+        assert_eq!((stretch_bits(640, 88) >> 24) as i8, 46);
+        assert_eq!((stretch_bits(88, 640) >> 24) as i8, -46);
+        assert_eq!(stretch_bits(300, 300), 0);
+        // 64 x 64 from 64 x 8: columns black and white by eights, rows by ones.
+        let px = |f: &dyn Fn(usize, usize) -> bool| -> Vec<u8> {
+            (0..64 * 64).flat_map(|i| [if f(i % 64, i / 64) { 200 } else { 0 }, 0, 0, 255]).collect()
+        };
+        let mut m = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
+        let whole = m.clone();
+        unstretch(&mut m, 64, (64, 8));
+        assert_eq!(m, whole, "nothing varies along the stretched side");
+        let mut m = mip_chain(px(&|_, y| y / 8 % 2 == 0), 64);
+        unstretch(&mut m, 64, (64, 8));
+        assert_eq!(m[0][0], 200, "the largest level stands");
+        assert!(m[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0]) && p[3] == 255));
+        let mut t = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
+        unstretch(&mut t, 64, (8, 64));
+        assert!(t[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0])));
+    }
 
     #[test]
     fn asset_paths() {
@@ -748,6 +830,8 @@ mod tests {
             a.resolve("no/such.png"),
             (MISSING, crate::mapview::UNLOADED_SIZE)
         );
+        a.forget_missing();
+        assert_eq!(a.resolve("default.png").0, MISSING, "white");
         assert_eq!(a.resolve("Dev/256.jpg").1, (256, 256));
         assert_eq!(a.layers.len(), b.layers.len());
     }

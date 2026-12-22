@@ -245,6 +245,13 @@ impl ShadowLight {
     }
 }
 
+/// Where the light of thing `slot` stands in the packed list: after the
+/// `before` entity lights of lower slots and the Effects' (`effects`, their
+/// slots in order).
+pub fn packed_place(before: usize, effects: &[usize], slot: usize) -> usize {
+    before + effects.partition_point(|s| *s < slot)
+}
+
 /// The lights that get a map: all of them up to the budget, else the
 /// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
 pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
@@ -687,6 +694,14 @@ mod tests {
             Value::Object(m) => m,
             _ => panic!(),
         }
+    }
+
+    /// An Effect placed before a lamp once gave the lamp's shadow away.
+    #[test]
+    fn effects_lights_move_the_lamps_after_them() {
+        assert_eq!(packed_place(1, &[], 5), 1);
+        assert_eq!(packed_place(1, &[0, 3, 9], 5), 3);
+        assert_eq!(packed_place(0, &[7], 5), 0);
     }
 
     #[test]

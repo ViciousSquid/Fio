@@ -111,8 +111,12 @@ pub struct HdEnv {
     grid: Option<Grid>,
     vol_key: Option<(Grid, Vec<usize>)>,
     vol_built: f64,
-    /// A rebuild waits for the interval.
+    /// The casters' bounds the grid was laid over (`grid_for`).
+    vol_box: Option<([f64; 3], [f64; 3])>,
+    /// A rebuild waits for the interval, or is being worked out.
     pub pending: bool,
+    /// The next volume, worked out on a thread, and what it is made from.
+    making: Option<(std::sync::mpsc::Receiver<Vec<[f32; 2]>>, Grid, Vec<usize>)>,
     /// `_env_ambient` (sky, horizon, ground), `_env_ground`.
     ambient: [[f64; 3]; 3],
     ground: [f64; 3],
@@ -212,7 +216,9 @@ impl HdEnv {
             grid: None,
             vol_key: None,
             vol_built: f64::NEG_INFINITY,
+            vol_box: None,
             pending: false,
+            making: None,
             ambient: [[0.0; 3]; 3],
             ground: [0.0; 3],
             indoor: 0.0,
@@ -448,18 +454,49 @@ impl HdEnv {
         let grid = skylight::grid_for(low.map(f64::floor), high.map(f64::ceil), Some(camera));
         let ids: Vec<usize> = casters.iter().map(|c| Arc::as_ptr(c) as usize).collect();
         if self.vol_key.as_ref().is_some_and(|(g, k)| *g == grid && *k == ids) {
+            self.pending = false;
+            self.making = None;
             return false;
         }
-        if self.grid.is_some() && now - self.vol_built < SKY_LIGHT_INTERVAL {
-            // Just rebuilt: the one there serves until the interval is up.
-            self.pending = true;
-            return false;
-        }
-        self.pending = false;
-        let solids: Vec<skylight::Solid> = casters.iter().filter_map(|c| skylight::solid_of(c)).collect();
-        let solid = skylight::voxelise(&solids, &grid);
-        let light = skylight::spread(&solid, &grid, skylight::SPREAD);
-        let texels = skylight::texels(&light, &solid);
+        self.vol_box = Some((low, high));
+        let own: Vec<Arc<Caster>> = casters.into_iter().cloned().collect();
+        let work = move || {
+            let solids: Vec<skylight::Solid> = own.iter().filter_map(|c| skylight::solid_of(c)).collect();
+            let solid = skylight::voxelise(&solids, &grid);
+            let light = skylight::spread(&solid, &grid, skylight::SPREAD);
+            skylight::texels(&light, &solid)
+        };
+        // The one there serves while the view is in it and the next is
+        // worked out on a thread (tens of milliseconds, Python's frame
+        // waits); none, or a view that left it, waits here.
+        let serves = self.grid.is_some_and(|g| g.follows == grid.follows && (!g.follows || inside(&g, camera)));
+        let (grid, ids, texels) = if serves {
+            let done = self.making.as_ref().and_then(|(rx, _, _)| rx.try_recv().ok());
+            match (done, self.making.take()) {
+                (Some(t), Some((_, g, k))) => (g, k, t),
+                (_, Some(m)) => {
+                    self.making = Some(m);
+                    self.pending = true;
+                    return false;
+                }
+                (_, None) => {
+                    self.pending = true;
+                    if now - self.vol_built >= SKY_LIGHT_INTERVAL {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(work());
+                        });
+                        self.making = Some((rx, grid, ids));
+                    }
+                    return false;
+                }
+            }
+        } else {
+            self.making = None;
+            (grid, ids, work())
+        };
+        // Looked at once more: what it was made from may have changed since.
+        self.pending = serves;
         let size = grid.shape.map(|v| v as u32);
         let tex = texture3d(device, size);
         write_volume(queue, &tex, size, &texels);
@@ -470,6 +507,15 @@ impl HdEnv {
         self.bind_version += 1;
         self.version += 1;
         true
+    }
+
+    /// Whether the volume, a window on a large map, should follow the view
+    /// to `camera`.
+    pub fn window_moved(&self, camera: [f64; 3]) -> bool {
+        match (self.grid, self.vol_box) {
+            (Some(g), Some((lo, hi))) if g.follows => skylight::grid_for(lo.map(f64::floor), hi.map(f64::ceil), Some(camera)) != g,
+            _ => false,
+        }
     }
 
     /// The view's openness (`_env_view_openness`), eased; `boxes`: every
@@ -611,6 +657,15 @@ fn write_level(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: 
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
+}
+
+/// Whether `p` is in the grid's middle, clear of its eased rim.
+fn inside(g: &Grid, p: [f64; 3]) -> bool {
+    let e = g.extent();
+    [0, 2].into_iter().all(|a| {
+        let q = (p[a] - g.origin[a]) / e[a];
+        (0.1..=0.9).contains(&q)
+    })
 }
 
 fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {

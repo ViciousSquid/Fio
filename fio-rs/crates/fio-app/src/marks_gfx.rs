@@ -367,9 +367,17 @@ struct O {
     o.pos = clip(pa + way * fract(v.m.z + f32(vi / 3u) * 0.25) + d * q.x + vec2<f32>(-d.y, d.x) * q.y);
     return o;
 }
-fn texel(uv: vec2<f32>, id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+// The gradients of a texture's place, in its picture's own texels: the
+// side its square layer stretches counts for less (`textures::stretch_bits`).
+fn fit_grad(id: u32, g: vec2<f32>) -> vec2<f32> {
+    let n = f32(i32(id) >> 24u) / 16.0;
+    return g * vec2<f32>(exp2(min(n, 0.0)), exp2(min(-n, 0.0)));
+}
+fn texel(uv: vec2<f32>, id: u32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    let dx = fit_grad(id, ddx);
+    let dy = fit_grad(id, ddy);
     let l = i32(id & 0xffffu);
-    switch (id >> 16u) {
+    switch ((id >> 16u) & 0xffu) {
         case 0u: { return textureSampleGrad(tex64, samp, uv, l, dx, dy); }
         case 1u: { return textureSampleGrad(tex128, samp, uv, l, dx, dy); }
         case 2u: { return textureSampleGrad(tex256, samp, uv, l, dx, dy); }
