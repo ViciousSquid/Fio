@@ -55,6 +55,8 @@ pub(crate) struct Page {
     kinds: Vec<BrushTab>,
     form: crate::forms_ui::FormState,
     curve: bool,
+    /// "Light volume" was ticked: the brush is to be replaced by one.
+    to_light_volume: bool,
     /// The type token of an entity.
     kind: String,
     tabs: Vec<&'static str>,
@@ -71,6 +73,12 @@ pub(crate) struct Page {
     thing_tabs: Vec<(&'static str, &'static [fio_app::forms::Field])>,
     /// The tab to show when the page is next built (a kind just made).
     next_tab: Option<&'static str>,
+}
+
+impl Page {
+    pub(crate) fn form_mut(&mut self) -> &mut crate::forms_ui::FormState {
+        &mut self.form
+    }
 }
 
 /// What the page's controls asked for this frame.
@@ -102,9 +110,13 @@ impl App {
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_page(focus_free);
         let Some((o, _)) = self.page.target else {
+            if self.selected_terrain().is_some() {
+                return self.terrain_page(ui);
+            }
             ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
             return;
         };
+        self.read_around(o);
         let mut edits = Vec::new();
         self.page_header(ui, &mut edits);
         // A clip / nodraw brush or a collision piece: its section above the
@@ -130,6 +142,9 @@ impl App {
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
+                if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.to_light_volume), o) {
+                    return self.light_volume_from_brush(h);
+                }
                 self.mirror_rows(ui, o);
                 self.gui_rows(ui, o);
             }
@@ -214,6 +229,7 @@ impl App {
         if std::mem::take(&mut self.page.form.refresh) {
             self.page.target = None;
         }
+        self.page_wants(o);
         // The Primary box: its own step (`_make_primary_start`).
         if std::mem::take(&mut self.page.form.make_primary) {
             if let ObjectRef::Thing(h) = o {
@@ -237,8 +253,11 @@ impl App {
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
+                    // Several keys of an entity at once (an Effect's Type sets
+                    // its size too) go to the rest of the selection key by key.
+                    let several = matches!(changes(base, w), Edit::Record(..));
                     let prop = matches!(o, ObjectRef::Thing(_))
-                        && matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                        && (several || matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics));
                     let e = if prop {
                         let changed: Vec<String> =
                             w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.to_string()).collect();
@@ -371,6 +390,7 @@ impl App {
                 page.form.root = self.root.clone();
                 if keep_tab {
                     page.form.revealed = std::mem::take(&mut self.page.form.revealed);
+                    page.form.customise = self.page.form.customise.take();
                 }
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
@@ -387,7 +407,7 @@ impl App {
                 }
                 page.base = Some(p.clone());
                 page.brush = Some(p.clone());
-                let ported = !fio_app::forms::thing_groups(&kind).is_empty() && !props::has_unported_groups(class);
+                let ported = !(fio_app::forms::thing_groups(&kind).is_empty() && before.is_empty()) && !props::has_unported_groups(class);
                 if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
@@ -571,7 +591,10 @@ impl App {
                 for (i, (key, label, tip)) in props::BEHAVIOURS.iter().enumerate() {
                     let on = props::behaviour_on(&b, key);
                     let enabled = props::behaviour_enabled(&b, key);
-                    if check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled {
+                    let hit = check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled;
+                    if hit && *key == "is_light_volume" {
+                        self.page.to_light_volume = true;
+                    } else if hit {
                         match props::set_behaviour(&b, key, !on) {
                             Ok(rec) => {
                                 let to = match (*key, !on) {
@@ -619,6 +642,9 @@ impl App {
                         });
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
+                    if !cmds.is_empty() {
+                        cmds.extend(self.goes_with(o, &key, &value));
+                    }
                     // One step, as Python's one save_state for the panel edit.
                     match cmds.len() {
                         0 => {}
@@ -677,6 +703,9 @@ impl App {
                             cmds.push(Command::SetThingProperty { thing, key: key.clone(), value });
                         }
                         _ => cmds.push(Command::SetThingProps { thing, label: label.clone(), props: record }),
+                    }
+                    if let Some(key) = changed.iter().find(|k| k.starts_with("hd_")) {
+                        cmds.extend(self.goes_with(o, key, &Value::Null));
                     }
                     // The rest of the selection, each by its own rules.
                     let w = &self.ed.world;

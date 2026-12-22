@@ -616,7 +616,8 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
         ("is_physics", false) => fio_physics::brush_body::unmake(&mut b),
         ("is_gravity_volume", true) => kinds::make_gravity_volume(&mut b),
         ("is_gravity_volume", false) => kinds::unmake_gravity_volume(&mut b),
-        _ => return Err("Converting a brush to a light volume is not in this version of Fio yet".into()),
+        // The brush is replaced by an entity: `App::light_volume_from_brush`.
+        _ => return Err("A light volume is not a brush".into()),
     }
     Ok(b)
 }

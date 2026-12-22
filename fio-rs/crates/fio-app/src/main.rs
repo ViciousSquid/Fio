@@ -42,6 +42,8 @@ mod console_cmds;
 mod console_io;
 #[cfg(test)]
 mod console_tests;
+#[cfg(test)]
+mod page_tests;
 mod console_tools;
 mod console_ui;
 #[cfg(test)]
@@ -49,6 +51,7 @@ mod console_ui_tests;
 mod console_view;
 mod cookies;
 mod debug_tables_ui;
+mod forms_extra_ui;
 mod forms_ui;
 mod gfx;
 mod gui_editor_canvas;
@@ -79,9 +82,11 @@ mod logic_graph_ui;
 mod logic_wizard_tests;
 mod logic_wizard_ui;
 mod owner;
+mod page_wants;
 mod passes;
 mod play_ui;
 mod portal_gfx;
+mod previews;
 mod profiler;
 mod props_ui;
 mod qt;
@@ -257,6 +262,8 @@ pub(crate) struct App {
     tab_before_play: Option<bool>,
     /// The property editor's page, and its "Targeted by" index.
     page: props_ui::Page,
+    /// What the page's preview buttons started.
+    previews: previews::Previews,
     targets: fio_app::props::Targets,
     /// Editor commands applied so far (what the targets index keys on).
     edits_applied: u64,
@@ -700,7 +707,12 @@ impl App {
             // Leaving Play stops every game sound, before the session goes
             // and again after (`stop_all_sounds`, twice in Python).
             self.audio.stop_all(Some(&mut s));
-            if let Some(prep) = s.stop(&mut self.ed.world) {
+            let restore = self.ui.settings.prefs.restore_world;
+            let policy = match restore {
+                true => fio_sim::writes::StopPolicy::RestoreAuthored,
+                false => fio_sim::writes::StopPolicy::KeepPlayChanges,
+            };
+            if let Some(prep) = s.stop_with_policy(&mut self.ed.world, policy) {
                 self.ed.grid_prep = prep;
             }
             self.audio.stop_all(None);
@@ -712,19 +724,25 @@ impl App {
             }
             self.grab(false);
             self.edit(fio_editor::Command::PruneSelection);
-            self.ui.status = "Play stopped: the world is back as authored".into();
+            self.ui.status = match restore {
+                true => "Play stopped: the world is back as authored".into(),
+                false => "Play stopped: the world is as Play left it".into(),
+            };
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
+            self.stop_preview();
             self.freelook = false;
             self.rmb_look = false;
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
+            self.ed.world.physics_off = !self.ui.settings.prefs.physics;
             self.session =
                 PlaySession::start_prepared(&mut self.ed.world, &self.root, &mut self.ed.grid_prep);
             self.stream_play();
             if let Some(s) = self.session.as_mut() {
                 s.set_camera_mode(self.ui.camera_mode);
+                s.arms.set_gore_level(self.ui.settings.prefs.gore);
             }
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
@@ -813,6 +831,8 @@ impl App {
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
         self.scene.set_filters(filters);
+        let prefs = &self.ui.settings.prefs;
+        self.scene.set_prefs(prefs.sync_selection, self.playing() || prefs.hide_hidden_lights);
         // Nodraw faces are drawn while editing and dropped in Play, as
         // Python's renderer does, or by Filter > Nodraw: a uniform, so the
         // mesh is not rewritten either way.
@@ -831,13 +851,16 @@ impl App {
             }
         }
         self.scene.sync(&mut self.ed.world, &selection);
-        // Play's movers, doors and brush bodies drawn where they are now.
+        // Play's movers, doors and brush bodies drawn where they are now (or
+        // the one a preview moves while editing).
         let runtime = self.session.as_ref().map(|s| s.brush_runtime());
+        let preview = (!self.previews.table.entries.is_empty()).then_some(&self.previews.table);
         self.scene.sync_brush_poses(
             &self.ed.world,
             runtime
                 .as_ref()
-                .map(|r| r as &dyn fio_physics::MoverRuntime),
+                .map(|r| r as &dyn fio_physics::MoverRuntime)
+                .or(preview.map(|t| t as &dyn fio_physics::MoverRuntime)),
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
@@ -900,7 +923,7 @@ impl App {
             Some(s) => s.gui_camera().unwrap_or_else(|| s.view().eye).pos,
             None => eye,
         };
-        let near = fio_app::gui_screens::GUI_DRAW_DISTANCE;
+        let near = self.ui.settings.prefs.gui_draw_distance;
         let now = match self.session.as_ref() {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
@@ -1006,9 +1029,11 @@ impl App {
         if self.playing() {
             self.play_frame(elapsed);
         } else {
+            self.step_previews();
             self.sync_scene();
             self.drain_load_notices();
             self.drain_missing();
+            self.pruning_said();
             // Python processes the sound queue in Edit too: tracked loops
             // and the preview.
             self.audio_frame(self.cam, false);
@@ -1016,6 +1041,11 @@ impl App {
         self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
         let ctx = self.egui_ctx.clone();
+        // Settings > UI scale and High DPI scaling, from this frame on.
+        let zoom = self.ui.settings.prefs.zoom(window.scale_factor() as f32);
+        if ctx.zoom_factor() != zoom {
+            ctx.set_zoom_factor(zoom);
+        }
         let input = self
             .egui_state
             .as_mut()
@@ -1060,7 +1090,7 @@ impl App {
         self.sync_scene();
         let cam = match self.play_cam.filter(|_| self.playing()) {
             Some(c) => c,
-            None => self.cam,
+            None => self.preview_camera(self.cam),
         };
         // Big World's horizon follows the session.
         self.sync_view_limit();
@@ -1167,6 +1197,7 @@ impl App {
         }
         let again = self.playing()
             || self.looking()
+            || self.previews.running()
             || self.scene.textures.as_ref().is_some_and(|t| t.loading())
             || self.scene.models.as_ref().is_some_and(|m| m.cache.loading())
             || materials_loading
@@ -1424,7 +1455,7 @@ impl ApplicationHandler for App {
                         if play_look && !event.repeat && self.gui_play.key(k) {
                             // Tab (leave a zoomed screen); right mouse handles use.
                         }
-                        if play_look && k == KeyCode::F5 && !event.repeat {
+                        if play_look && !event.repeat && self.play_setting_key(k) {
                             self.toggle_play();
                         } else if play_look && !event.repeat && self.play_binding(k) {
                             // One of the user's own keys (`bind`).
@@ -1490,13 +1521,24 @@ fn report(s: &PlaySession, label: &str) {
 
 /// The editor's 3D camera at open: at the primary PlayerStart's eye, facing
 /// its angle (what Play will show first); else framing the whole world.
-pub(crate) fn start_camera(ed: &Editor, scene: &Scene) -> (Camera, f32) {
+/// Settings' "Place camera at PlayerStart" off (`at_start`): above and
+/// behind the start instead, looking down at it.
+pub(crate) fn start_camera(ed: &Editor, scene: &Scene, at_start: bool) -> (Camera, f32) {
     // As Python's open_level (place_camera_at_player_start, on by
     // default): exactly at the start, facing the way the player spawns
     // (yaw = angle - 180), level; with no start, (0, 150, 400) facing -Z,
     // 20 degrees down.
     let (_, speed) = frame_camera(scene);
     let cam = match fio_sim::session::pick_start(&ed.world) {
+        Some(st) if !at_start => Camera {
+            pos: [st.pos[0] as f32, st.pos[1] as f32 + 80.0, st.pos[2] as f32 + 200.0],
+            yaw: (-90.0f32).to_radians(),
+            pitch: (-20.0f32).to_radians(),
+            fov_y: FLY_FOV,
+            near: FLY_NEAR,
+            view: None,
+            clip: None,
+        },
         Some(st) => Camera {
             pos: [st.pos[0] as f32, st.pos[1] as f32, st.pos[2] as f32],
             yaw: (std::f64::consts::FRAC_PI_2 - fio_sim::session::game_angle(st.angle)) as f32,
@@ -1635,6 +1677,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         console_focus: false,
         tab_before_play: None,
         page: Default::default(),
+        previews: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
         collision: Default::default(),
@@ -1922,7 +1965,9 @@ fn main() {
         };
         std::process::exit(code);
     }
-    let (mut cam, fly_speed) = start_camera(&ed, &scene);
+    let settings =
+        fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
+    let (mut cam, fly_speed) = start_camera(&ed, &scene, settings.prefs.camera_at_start);
     if let Some(n) = camera.as_deref().or(cam_at.as_ref().map(|a| &a[..])) {
         cam.pos = [n[0], n[1], n[2]];
         cam.yaw = n[3].to_radians();
@@ -1933,8 +1978,6 @@ fn main() {
     egui_ctx.set_theme(egui::ThemePreference::Dark);
     let el = EventLoop::new().expect("event loop");
     el.set_control_flow(ControlFlow::Wait);
-    let settings =
-        fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
     // The editor's one look (the same on every platform).
@@ -2036,6 +2079,7 @@ fn main() {
         console_focus: false,
         tab_before_play: None,
         page: Default::default(),
+        previews: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
         collision: Default::default(),

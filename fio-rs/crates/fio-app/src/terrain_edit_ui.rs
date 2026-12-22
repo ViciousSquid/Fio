@@ -1355,6 +1355,25 @@ impl App {
         ui.separator();
     }
 
+    /// `set_terrain_locked`: terrain `i` locked or not, as an undo step.
+    pub(crate) fn lock_terrain(&mut self, i: usize, lock: bool) {
+        if lock {
+            self.set_sculpting(false);
+        }
+        let label = if lock { "Lock Terrain" } else { "Unlock Terrain" };
+        self.edit_terrain(i, label, 0, move |r| edit::set_locked(r, lock));
+    }
+
+    /// The terrain that is the selection: its place, name and lock.
+    pub(crate) fn selected_terrain(&mut self) -> Option<(usize, String, bool)> {
+        if !self.ui.terrain.selected || !self.ed.selection.is_empty() || !self.refresh_terrain_shown() {
+            return None;
+        }
+        let i = self.active_terrain()?;
+        let (name, _, locked) = self.ui.terrain.shown.as_ref()?.names.get(i)?;
+        Some((i, name.clone(), *locked))
+    }
+
     fn terrain_menu(&mut self, ui: &mut Ui, i: usize, locked: bool) {
         qt::menu_strip(ui, qt::MENU_STRIP);
         let item = |ui: &mut Ui, on: bool, text: &str| {
@@ -1380,15 +1399,7 @@ impl App {
         }
         ui.separator();
         if item(ui, true, if locked { "Unlock" } else { "Lock" }) {
-            if !locked {
-                self.set_sculpting(false);
-            }
-            let label = if locked {
-                "Unlock Terrain"
-            } else {
-                "Lock Terrain"
-            };
-            self.edit_terrain(i, label, 0, move |r| edit::set_locked(r, !locked));
+            self.lock_terrain(i, !locked);
         }
         if item(ui, true, "Rename...") {
             self.ui.terrain.active = i;

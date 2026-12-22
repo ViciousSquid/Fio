@@ -43,6 +43,8 @@ pub enum Cond {
     NotWreck(&'static str),
     /// Burn time above 0 (the Fuse's `burn_spin.value() > 0.0`).
     Burns,
+    /// `(emitter or NONE)` is not NONE.
+    Emits,
 }
 
 impl Cond {
@@ -62,6 +64,7 @@ impl Cond {
             Cond::Wreck(w) => fio_entities::prop::wreck_of(b) == w,
             Cond::NotWreck(w) => fio_entities::prop::wreck_of(b) != w,
             Cond::Burns => number(b, "burn_time", 4.0).clamp(0.0, 60.0) > 0.0,
+            Cond::Emits => text_of(b, "emitter", "NONE").to_uppercase() != "NONE",
         }
     }
 }
@@ -113,6 +116,8 @@ pub enum Field {
     },
     /// X, Y, Z (`_vec3_row`).
     Vec3 { key: &'static str, label: &'static str, default: [f64; 3] },
+    /// [`Field::Vec3`] with a tooltip.
+    Vec3Tip { key: &'static str, label: &'static str, default: [f64; 3], tip: &'static str },
     /// A colour button, stored as three 0..1 floats.
     Colour { key: &'static str, label: &'static str, default: [f64; 3] },
     /// The brush's one colour (`colour`, or a console `tint`), with Reset
@@ -258,6 +263,38 @@ pub enum Field {
     /// Collision Size, X Y Z (`_on_collision_size_changed`): all zero
     /// takes the key off.
     CollisionSize,
+    /// A slider in hundredths from `lo` to `hi` (`add_scaled_slider`), its
+    /// value shown with `suffix`.
+    Range {
+        key: &'static str,
+        label: &'static str,
+        lo: f64,
+        hi: f64,
+        default: f64,
+        decimals: usize,
+        suffix: &'static str,
+        tip: &'static str,
+    },
+    /// A radius, and the eye that shows it in the 2D views.
+    EyeSpin { spin: &'static Field, eye: Eye, tip: &'static str },
+    /// A button that plays something in the 3D view, the map unchanged.
+    Preview(Preview),
+    /// "Leaves flames behind", its Select button and Fires choice
+    /// (`_leaves_flames_rows`); what explodes.
+    Flames(&'static str),
+    /// An Effect's "Burns again after exploding" / "Back to ORB after
+    /// exploding".
+    BurnsAgain,
+    /// A LevelChanger's Destination Spawn: the target map's PlayerStarts
+    /// (`_build_destination_spawn`).
+    DestinationSpawn,
+    /// A key door's "Linked to: ..." line and "Select Key Prop"
+    /// (`_update_door_key_link`).
+    DoorKey,
+    /// The primary PlayerStart's HD Sky section (`hd_sky_panel`).
+    HdSky,
+    /// A monster's "Customise Sprites..." (`MonsterCustomiseDialog`).
+    CustomiseSprites,
     /// `QGroupBox(title)` in `colour`.
     Group { title: &'static str, colour: [u8; 3], fields: &'static [Field] },
     /// Rows of another list, in place.
@@ -266,6 +303,67 @@ pub enum Field {
     When { cond: Cond, fields: &'static [Field] },
     /// Rows greyed out unless `cond` holds.
     Enabled { cond: Cond, fields: &'static [Field] },
+}
+
+/// Which radius an eye button shows in the 2D views.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Eye {
+    /// An explosion's (`_explosion_preview_thing`).
+    Blast,
+    /// How far a monster hears (`_sight_preview_thing`).
+    Hearing,
+}
+
+/// The entity each eye button shows the radius of, if any: the editor's
+/// own, never saved or an undo step. The 2D views draw them (blast
+/// `#B34700`, hearing `#F08000`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Eyes {
+    pub blast: Option<fio_world::Handle>,
+    pub hearing: Option<fio_world::Handle>,
+}
+
+impl Eyes {
+    pub fn slot(&mut self, eye: Eye) -> &mut Option<fio_world::Handle> {
+        match eye {
+            Eye::Blast => &mut self.blast,
+            Eye::Hearing => &mut self.hearing,
+        }
+    }
+}
+
+/// What a preview button plays (`crate::previews` in the binary).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preview {
+    Mover,
+    Door,
+    Rotate,
+    Shake,
+    Explosion,
+}
+
+impl Preview {
+    /// The button's text, not running and running.
+    pub fn text(self, on: bool) -> &'static str {
+        match self {
+            _ if on => "■ Stop Preview",
+            Preview::Mover => "▶ Preview Movement",
+            Preview::Door => "▶ Preview Door",
+            Preview::Rotate => "▶ Preview Rotate",
+            Preview::Shake => "▶ Test shake",
+            Preview::Explosion => "▶ Play explosion",
+        }
+    }
+
+    pub fn tip(self) -> &'static str {
+        match self {
+            Preview::Mover => "Move it in the 3D view as Play would. The map does not change.",
+            Preview::Door => "Open and close it in the 3D view as Play would. The map does not change.",
+            Preview::Rotate => "Turn the model in the 3D view as Play would, following the settings below as they change. The map does not change.",
+            Preview::Shake => "Shake the 3D view once, as it would in Play. Only the view moves.",
+            Preview::Explosion => "Play this Effect's explosion in the 3D view, with its light, sound and particles. In the editor it is a preview (nothing changes, no outputs fire); in Play it sends Explode.",
+        }
+    }
 }
 
 /// A prop_physics's Interaction and Collection controls
@@ -510,7 +608,8 @@ fn set_hurt(b: &mut Map, on: bool) {
 /// besides.
 pub fn set_thing(p: &mut Map, key: &str, value: Value) {
     use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE};
-    let ty = p.get("type").and_then(Value::as_str).unwrap_or("");
+    let ty = p.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+    let ty = ty.as_str();
     let physics = ty == PROP_PHYSICS_TYPE;
     // update_object_prop: whether a Prop has physics is what it is, not a
     // setting, and a plain Prop is scenery (a preset bringing physics, the
@@ -551,6 +650,47 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
             if !monster && p.get(SPAWNED).and_then(Value::as_object).is_some_and(|m| ["monster_type", "variant", "random"].iter().any(|k| m.contains_key(k))) {
                 set_spawned(p, |sp| remove(sp, &["monster_type", "variant", "random"]));
             }
+        }
+        // effect_type_changed.
+        "effect_type" if ty == "effect" => {
+            let to = value.as_str().unwrap_or("").to_uppercase();
+            p.insert(key, Value::Str(to.clone()));
+            let quiet = !Cond::Emits.holds(p);
+            match to.as_str() {
+                "ORB" => {
+                    p.insert("width", Value::Float(32.0));
+                    p.insert("height", Value::Float(32.0));
+                }
+                // The emitter alone: width and height become its extent, it
+                // has no light of its own, and it emits something.
+                "PARTICLES" => {
+                    p.insert("width", Value::Float(32.0));
+                    p.insert("height", Value::Float(8.0));
+                    p.insert("light_enabled", Value::Bool(false));
+                    if quiet {
+                        p.insert("emitter", Value::Str("SMOKE".into()));
+                    }
+                }
+                "EXPLOSION" => {
+                    if number(p, "lifetime", 0.5) < 0.05 {
+                        p.insert("lifetime", Value::Float(0.5));
+                    }
+                    if quiet {
+                        p.insert("emitter", Value::Str("SPARKS".into()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // An Effect's `silent` is kept in step for anything that reads it.
+        "explosion_volume" if ty == "effect" => {
+            let silent = value.as_f64() == Some(0.0);
+            p.insert(key, value);
+            p.insert("silent", Value::Bool(silent));
+        }
+        // Clear: the default projectile, the key gone.
+        "projectile_sprite" if !value.truthy() => {
+            p.remove(key);
         }
         // _on_patrol: no patrol, no target.
         "patrol" => {
@@ -721,7 +861,7 @@ pub fn region_value(values: [f64; 4]) -> Value {
     }
 }
 
-/// The pictures under `root/dir` with one of `exts`, as paths relative to
+/// The files under `root/dir` (or several, `;` between) with one of `exts`, as paths relative to
 /// `root` with `/` (what `_normalise_project_asset_path` stores), sorted.
 pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<String> {
     fn walk(root: &std::path::Path, at: &std::path::Path, exts: &[&str], out: &mut Vec<String>) {
@@ -741,7 +881,9 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
         }
     }
     let mut out = Vec::new();
-    walk(root, &root.join(dir), exts, &mut out);
+    for dir in dir.split(';') {
+        walk(root, &root.join(dir), exts, &mut out);
+    }
     out.sort_by_key(|s| s.to_lowercase());
     out
 }
@@ -990,6 +1132,7 @@ pub const TRIGGER: &[Field] = &[
 
 /// `_create_mover_tab`.
 pub const MOVER: &[Field] = &[
+    Field::Preview(Preview::Mover),
     Field::Enabled {
         cond: Cond::Off("rotate", false),
         fields: &[
@@ -1034,6 +1177,7 @@ pub const KEYS: &[(&str, &str)] =
 
 /// `_create_door_tab`.
 pub const DOOR: &[Field] = &[
+    Field::Preview(Preview::Door),
     Field::Choice {
         key: "door_mode",
         label: "Mode",
@@ -1108,7 +1252,10 @@ pub const DOOR: &[Field] = &[
             Field::Check { key: "door_needs_key", label: "Requires key to open", default: false, invert: false, tip: "" },
             Field::When {
                 cond: Cond::On("door_needs_key", false),
-                fields: &[Field::Choice { key: "door_key_name", label: "Key Name", items: KEYS, default: "blue_key", tip: "" }],
+                fields: &[
+                    Field::Choice { key: "door_key_name", label: "Key Name", items: KEYS, default: "blue_key", tip: "" },
+                    Field::DoorKey,
+                ],
             },
         ],
     },
@@ -1466,17 +1613,21 @@ pub const MONSTER: &[Field] = &[
         title: "AI",
         colour: ORANGE,
         fields: &[
-            Field::Spin {
-                key: "sight",
-                label: "Hearing range",
-                min: 0.0,
-                max: 9999.0,
-                step: 1.0,
-                decimals: 0,
-                suffix: " u",
-                default: 512.0,
-                store: Store::Int,
-                tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units.",
+            Field::EyeSpin {
+                spin: &Field::Spin {
+                    key: "sight",
+                    label: "Hearing range",
+                    min: 0.0,
+                    max: 9999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: " u",
+                    default: 512.0,
+                    store: Store::Int,
+                    tip: "Hearing range: how far away this monster hears gunfire and other\nnoise (further while it is alerted). Sight is a fixed 1024 units.",
+                },
+                eye: Eye::Hearing,
+                tip: "Show the hearing range in the 2D views",
             },
             Field::Check { key: "can_hear", label: "Can hear gunfire", default: false, invert: false, tip: "" },
             Field::Pick {
@@ -1487,11 +1638,15 @@ pub const MONSTER: &[Field] = &[
             },
             Field::When {
                 cond: Cond::Is("monster_type", "flying", "human"),
-                fields: &[Field::Line {
+                fields: &[Field::Asset {
                     key: "projectile_sprite",
                     label: "Projectile Sprite",
+                    dir: "assets/sprites/monsters",
+                    fallback: "assets/sprites",
+                    exts: &["png", "jpg", "jpeg", "bmp", "tga"],
+                    strip: "",
                     placeholder: "Default: assets/sprites/projectile.png",
-                    tip: "",
+                    tip: "The picture this monster's projectiles are drawn with",
                 }],
             },
             Field::Check {
@@ -1545,6 +1700,7 @@ pub const MONSTER: &[Field] = &[
             },
         ],
     },
+    Field::CustomiseSprites,
 ];
 
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
@@ -1678,6 +1834,7 @@ pub const SHAKE: &[Field] = &[Field::Group {
             store: Store::Float,
             tip: "How long it lasts, dying away to nothing.",
         },
+        Field::Preview(Preview::Shake),
     ],
 }];
 
@@ -1776,11 +1933,19 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::Spin { key, .. }
             | Field::Slider { key, .. }
             | Field::Vec3 { key, .. }
+            | Field::Vec3Tip { key, .. }
             | Field::Colour { key, .. }
             | Field::Actors { key, .. }
             | Field::PathNode { key, .. }
             | Field::Percent { key, .. }
+            | Field::Range { key, .. }
             | Field::Pick { key, .. } => out.push(key),
+            Field::EyeSpin { spin, .. } => keys_of(std::slice::from_ref(spin), out),
+            Field::Preview(_) | Field::Flames(_) | Field::DoorKey => {}
+            Field::BurnsAgain => out.push("return_after_explosion"),
+            Field::DestinationSpawn => out.push("destination_spawn"),
+            Field::HdSky => out.extend(fio_sim::hd_sky::FIELDS.iter().map(|f| f.key)),
+            Field::CustomiseSprites => out.extend(["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"]),
             Field::MonsterType => out.extend(["monster_type", "variant"]),
             Field::PatrolNode => out.push("patrol_target"),
             Field::NextNode => out.push("next_node"),
@@ -2137,7 +2302,7 @@ pub const PLAYER_START: &[Field] = &[
         tip: "The weapon the player is given, with its ammunition, on spawning at this PlayerStart.",
     },
     // Only on the primary start (settled: the one with `primary` set).
-    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle] },
+    Field::When { cond: Cond::On("primary", false), fields: &[Field::SkyImage, Field::SkyCycle, Field::HdSky] },
 ];
 
 /// The Sky image presets: (shown, stored).
@@ -2806,6 +2971,8 @@ const fn whole(key: &'static str, label: &'static str, max: f64, suffix: &'stati
     Field::Spin { key, label, min: 0.0, max, step: 1.0, decimals: 0, suffix, default, store, tip }
 }
 
+const BLAST_EYE: &str = "Show the blast radius in the 2D views";
+
 /// `_build_explosive_ui`: Explodes, and while it is ticked the Explosive
 /// section: Health, the blast (`_blast_rows`), Volume, Shake, Heat haze and
 /// what it does around its explosion (`_barrel_wreck_rows`).
@@ -2836,7 +3003,11 @@ pub const EXPLOSIVE: &[Field] = &[
                 Store::Int,
                 "Damage dealt to everything within the radius that the blast can see (walls stop it): the player, monsters, explosive props. 0: none.",
             ),
-            whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the prop's centre."),
+            Field::EyeSpin {
+                spin: &whole("explosion_radius", "Radius", 4096.0, " u", 192.0, Store::Float, "How far the blast reaches, from the prop's centre."),
+                eye: Eye::Blast,
+                tip: BLAST_EYE,
+            },
             whole(
                 "explosion_force",
                 "Push",
@@ -2863,6 +3034,7 @@ pub const EXPLOSIVE: &[Field] = &[
                 invert: false,
                 tip: "The air over and around the fireball shimmers, bending what is seen through it, and settles as the fireball burns out.",
             },
+            Field::Flames("this prop"),
             Field::Wreck,
             Field::Enabled {
                 cond: Cond::Wreck("launched"),
@@ -3046,6 +3218,7 @@ pub const ANIMATION: &[Field] = &[Field::Section {
         Field::Enabled {
             cond: Cond::On("rotate_enabled", false),
             fields: &[
+                Field::When { cond: Cond::Off("physics_enabled", false), fields: &[Field::Preview(Preview::Rotate)] },
                 Field::Choice {
                     key: "rotate_mode",
                     label: "Mode",
@@ -3131,6 +3304,7 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
         Class::LightVolume => TEXTURE_ROWS,
         Class::Portal => PORTAL,
         Class::Other if token(kind) == "decal" => &[Field::AttachMover],
+        Class::Other if token(kind) == "effect" => crate::effect_form::EFFECT,
         _ => &[],
     }
 }
@@ -3142,6 +3316,9 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
         (Class::Light, "cookie_texture") => Some(COOKIE),
         (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
+        (Class::Light | Class::LightVolume, key) => crate::effect_form::light_row(class_of(kind), key),
+        (Class::Other, "logic_type") if token(kind) == "logicgate" => Some(crate::effect_form::LOGIC_TYPE),
+        (Class::Other, "sound_file") if token(kind) == "speaker" => Some(crate::effect_form::SOUND_FILE),
         _ => None,
     }
 }
@@ -3157,6 +3334,7 @@ pub fn thing_groups(kind: &str) -> &'static [Field] {
         Class::LogicSpawner => SPAWNER,
         Class::LogicState => LOGIC_STATE,
         Class::Other if crate::props::token(kind) == "playerstart" => PLAYER_START,
+        Class::Other if crate::props::token(kind) == "levelchanger" => &[Field::DestinationSpawn],
         _ => &[],
     }
 }
@@ -3185,6 +3363,21 @@ pub fn tab_fields(tab: crate::props::BrushTab, brush: &Map) -> Option<&'static [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No class Python has a panel for shows its bare keys: it has its own
+    /// fields here, or the rows its class lists. The rest are plugins'
+    /// classes, whose keys Python lists bare too.
+    #[test]
+    fn no_class_with_a_panel_shows_bare_keys() {
+        use crate::props::{primary_properties, token};
+        let bare: Vec<String> = (fio_editor::default_registry(None).classes().skip(1))
+            .map(|c| token(&c.token))
+            // What a map's unknown type is held as: its keys are all there is.
+            .filter(|t| !t.contains("unresolved"))
+            .filter(|t| thing_groups(t).is_empty() && thing_before(t).is_empty() && primary_properties(t).is_empty())
+            .collect();
+        assert_eq!(bare, ["deathmatchsettings", "deathmatchspawn", "deathmatchnode", "tidyreceptacle", "tidygoal"]);
+    }
 
     fn map(pairs: &[(&str, Value)]) -> Map {
         let mut m = Map::new();
@@ -3272,7 +3465,10 @@ mod tests {
             assert!(!keys.is_empty(), "{kind}");
             let class = crate::props::class_of(kind);
             for k in keys {
-                if matches!(k, "cutscene_file" | "projectile_sprite") {
+                // A monster's rows are the ones its class lists, and its own
+                // pictures (Customise Sprites) are not among them.
+                let own = ["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"].contains(&k);
+                if own && !crate::props::primary_properties(kind).contains(&k) || matches!(k, "cutscene_file" | "projectile_sprite") {
                     continue;
                 }
                 assert!(crate::props::skipped(class, k), "{kind}: {k}");

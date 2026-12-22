@@ -338,6 +338,8 @@ pub(super) enum Do {
     Face(String),
     Copy,
     Paste,
+    /// The GUI Editor on the face.
+    Gui,
 }
 
 /// The Shift+arrow turns, and which way a plain arrow nudges.
@@ -352,8 +354,9 @@ const PICK_TIP: &str = "Toggle Face Selection Mode (as the Asset Browser's FACE)
 Click a face in the 3D view to texture it\n\
 Shift+arrows (or Page Up / Page Down) rotate the selected face's texture;\n\
 arrows nudge it; Shift+5 fits it";
-const GUI_TIP: &str = "The GUI Editor for this face, the interactive screen on a\n\
-tools/gui face, is not in the native editor yet";
+const GUI_TIP: &str = "Open the GUI Editor for this face: the interactive screen on a\n\
+tools/gui face -- text, buttons, images and lists, wired to I/O\n\
+and LogicState";
 const FACE_TIP: &str = "The face these controls edit.\nEach face keeps its own projection, so one side can be Natural \
 while another is Fit.";
 const NATURAL_TIP: &str = "One texel per world unit — the texture at its own size, neither\n\
@@ -697,6 +700,12 @@ impl App {
         match what {
             Do::Pick(on) => return self.toggle_face_mode(on),
             Do::Fit => return self.fit_textures(),
+            Do::Gui => {
+                if let Some(t) = self.ui.surface.target.clone() {
+                    self.open_gui_editor(fio_world::ObjectRef::Brush(t.brush), &t.face);
+                }
+                return;
+            }
             Do::Face(key) => {
                 if let Some(t) = self.ui.surface.target.as_mut() {
                     t.face = key;
@@ -775,7 +784,7 @@ impl App {
                     ft::set_transform(rec, key, &s);
                 });
             }
-            Do::Pick(_) | Do::Fit | Do::Face(_) | Do::Copy => {}
+            Do::Pick(_) | Do::Fit | Do::Face(_) | Do::Copy | Do::Gui => {}
         }
     }
 
@@ -1007,8 +1016,11 @@ fn panel(
     if pick.clone().on_hover_text(PICK_TIP).clicked() {
         asked = Some(Do::Pick(!face_mode));
     }
-    enabled(ui, false, |ui| {
-        push(ui, c[3], id.with("gui"), "GUI", None, false).on_disabled_hover_text(GUI_TIP);
+    enabled(ui, live, |ui| {
+        let b = push(ui, c[3], id.with("gui"), "GUI", None, false);
+        if b.on_hover_text(GUI_TIP).on_disabled_hover_text(GUI_TIP).clicked() {
+            asked = Some(Do::Gui);
+        }
     });
     let c = qt::columns(
         rows.row(ROW),

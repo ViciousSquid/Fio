@@ -66,6 +66,14 @@ pub(crate) struct FormState {
     /// What the Collision rows show (`_refresh_collision_status`), set by
     /// the page each frame.
     pub collision: fio_app::collision::Rows,
+    /// What the rows know of the world around the object, and what they
+    /// asked for (`crate::forms_extra_ui`).
+    pub around: crate::forms_extra_ui::Around,
+    /// The edits applied when `around` was last read.
+    pub around_at: Option<u64>,
+    pub wants: crate::forms_extra_ui::Wants,
+    /// The Customise Sprites window, while it is open.
+    pub customise: Option<crate::forms_extra_ui::Customise>,
     /// What a Collision row asked for (Show, Edit, Save, Discard).
     pub collision_action: Option<fio_app::collision::Action>,
 }
@@ -76,7 +84,7 @@ enum Item<'a> {
     Group(&'a Field, bool),
     Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
-    Wide(bool),
+    Wide(&'a Field, bool),
     /// A heading across the form (`_section`).
     Heading(&'static str),
 }
@@ -93,7 +101,7 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Rows(fields) => flatten(fields, b, enabled, out),
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
-            Field::KeyValue => out.push(Item::Wide(enabled)),
+            Field::KeyValue | Field::HdSky => out.push(Item::Wide(f, enabled)),
             Field::Heading(text) => out.push(Item::Heading(text)),
             _ => out.push(Item::Row(f, enabled)),
         }
@@ -153,7 +161,11 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                     });
                 }
             }
-            Item::Wide(enabled) => {
+            Item::Wide(Field::HdSky, enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                crate::forms_extra_ui::hd_sky(ui, enabled, b, st);
+            }
+            Item::Wide(_, enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
             }
@@ -168,7 +180,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
     refused
 }
 
-fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
+pub(crate) fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
     if text.is_empty() {
         ui.label("");
     } else {
@@ -176,7 +188,7 @@ fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
     }
 }
 
-fn tip(r: egui::Response, tip: &str) -> egui::Response {
+pub(crate) fn tip(r: egui::Response, tip: &str) -> egui::Response {
     if tip.is_empty() {
         r
     } else {
@@ -188,14 +200,14 @@ fn combo(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f
     combo_tip(ui, id, width, idx, labels, enabled, "")
 }
 
-fn combo_tip(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f32, idx: &mut usize, labels: &[&str], enabled: bool, t: &str) -> bool {
+pub(crate) fn combo_tip(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f32, idx: &mut usize, labels: &[&str], enabled: bool, t: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
     tip(resp, t);
     let id = ui.make_persistent_id(id);
     ui.add_enabled_ui(enabled, |ui| crate::qt::combo(ui, r, id, idx, labels)).inner
 }
 
-fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>) {
+pub(crate) fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>) {
     if thing {
         forms::set_thing(b, key, v);
     } else if let Err(why) = forms::set(b, key, v) {
@@ -302,7 +314,16 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             let mut v = forms::number(b, key, default).clamp(min, max);
             let r = ui.add_enabled(
                 enabled,
-                egui::DragValue::new(&mut v).range(min..=max).speed(step * 0.25).fixed_decimals(decimals).suffix(suffix),
+                egui::DragValue::new(&mut v)
+                    .range(min..=max)
+                    .speed(step * 0.25)
+                    .fixed_decimals(decimals)
+                    .suffix(suffix)
+                    // `setSpecialValueText`: 0 is the renderer's own size.
+                    .custom_formatter(|v, _| match key {
+                        "shadow_map_size" if v < 0.5 => "Default (settings)".into(),
+                        _ => format!("{v:.decimals$}"),
+                    }),
             );
             if tip(r, t).changed() {
                 let value = match store {
@@ -328,7 +349,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 ui.label(format!("{:.*}", decimals, forms::number(b, key, default)));
             });
         }
-        Field::Vec3 { key, label, default } => {
+        Field::Vec3 { key, label, default } | Field::Vec3Tip { key, label, default, .. } => {
+            let t = if let Field::Vec3Tip { tip, .. } = *f { tip } else { "" };
             label_cell(ui, label, enabled);
             let v = forms::vec3(b, key, default);
             let mut done = false;
@@ -336,7 +358,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 for (i, axis) in ["X:", "Y:", "Z:"].iter().enumerate() {
                     ui.add_enabled(enabled, egui::Label::new(*axis));
                     let initial = || py_str(&Value::Float(v[i]));
-                    done |= text_field(ui, st, format!("{key}#{i}"), initial, 52.0, "", enabled, "").is_some();
+                    done |= text_field(ui, st, format!("{key}#{i}"), initial, 52.0, "", enabled, t).is_some();
                 }
             });
             if done {
@@ -688,14 +710,14 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 tip(ui.add_enabled(enabled, line), t);
                 let browse = ui.add_enabled(enabled, egui::Button::new("Browse...").min_size(vec2(80.0, 0.0)));
                 if browse.clicked() || !st.assets.contains_key(key) {
-                    let start = if st.root.join(dir).is_dir() { dir } else { fallback };
+                    let start = if dir.split(';').any(|d| st.root.join(d).is_dir()) { dir } else { fallback };
                     st.assets.insert(key, forms::asset_files(&st.root, start, exts));
                 }
                 let files = &st.assets[key];
                 let mut chosen = None;
                 egui::Popup::menu(&browse).id(ui.make_persistent_id(("asset", key))).show(|ui| {
                     if files.is_empty() {
-                        ui.label(format!("No pictures under {dir}"));
+                        ui.label(format!("No files under {}", dir.replace(';', " or ")));
                     }
                     egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                         for f in files {
@@ -1279,7 +1301,17 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
             }
         }
-        Field::Heading(_) => {}
+        Field::Range { .. }
+        | Field::EyeSpin { .. }
+        | Field::Preview(_)
+        | Field::BurnsAgain
+        | Field::Flames(_)
+        | Field::DoorKey
+        | Field::DestinationSpawn
+        | Field::CustomiseSprites => {
+            crate::forms_extra_ui::row(ui, f, enabled, b, st, refused);
+        }
+        Field::Heading(_) | Field::HdSky => {}
         Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
     }
 }

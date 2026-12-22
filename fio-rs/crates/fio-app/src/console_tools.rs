@@ -253,17 +253,42 @@ impl App {
         }
     }
 
+    /// `[Shortcuts]`' keys in Play with the mouse taken: Play / Stop, the
+    /// next renderer, and the console where it was moved from the key below
+    /// Escape (which still opens it).
+    pub(crate) fn play_setting_key(&mut self, k: KeyCode) -> bool {
+        let names = self.press_names(k);
+        let keys = &self.ui.settings.prefs.keys;
+        let is = |key: &String| names.contains(key);
+        if is(&keys.play_mode) {
+            self.toggle_play();
+        } else if is(&keys.cycle_renderer) {
+            self.cycle_renderer();
+        } else if is(&keys.console) {
+            self.toggle_console();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// What a press of `k` with the modifiers held is called.
+    fn press_names(&self, k: KeyCode) -> Vec<String> {
+        let Some(key) = code_name(k) else { return Vec::new() };
+        let m = self.mods;
+        let has = |f: ModifiersState| m.contains(f);
+        let mods = Mods { meta: has(ModifiersState::SUPER), ctrl: has(ModifiersState::CONTROL), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
+        key_bindings::pressed(mods, &key)
+    }
+
     /// The user's keys in Play with the mouse taken (Fio's own Play keys
     /// come first). True when `k` ran something.
     pub(crate) fn play_binding(&mut self, k: KeyCode) -> bool {
         if self.tools.binds.is_empty() {
             return false;
         }
-        let Some(key) = code_name(k) else { return false };
-        let m = self.mods;
-        let has = |f: ModifiersState| m.contains(f);
-        let mods = Mods { meta: has(ModifiersState::SUPER), ctrl: has(ModifiersState::CONTROL), alt: has(ModifiersState::ALT), shift: has(ModifiersState::SHIFT) };
-        self.run_binding(&key_bindings::pressed(mods, &key))
+        let names = self.press_names(k);
+        self.run_binding(&names)
     }
 
     /// `_open_bind_dialog`: the key is the next one pressed.

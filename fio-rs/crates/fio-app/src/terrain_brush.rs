@@ -191,6 +191,30 @@ impl App {
         Some((at, set.terrains.get(at)?))
     }
 
+    /// The unlocked terrain a ray meets first, and how far along it (world
+    /// units): what a click in the 3D view picks (`terrain_pick_distance`).
+    pub(crate) fn terrain_under(&self, o: [f64; 3], d: [f64; 3]) -> Option<(usize, f64)> {
+        self.active_terrain()?;
+        let set = &self.scene.terrain.ground.source()?.set;
+        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let unit = d.map(|v| v / length.max(1e-9));
+        let mut best: Option<(usize, f64)> = None;
+        for (i, rec) in records(&self.ed.world).iter().enumerate() {
+            if fio_sim::terrain::edit::is_locked(rec) {
+                continue;
+            }
+            let id = rec.get("id").and_then(Value::as_str);
+            let at = id.map_or(Some(i), |id| set.terrains.iter().position(|t| t.id == id));
+            let Some(t) = at.and_then(|k| set.terrains.get(k)) else { continue };
+            let Some(p) = raycast(t, o, unit) else { continue };
+            let s = (0..3).map(|k| (p[k] - o[k]) * unit[k]).sum::<f64>();
+            if best.is_none_or(|(_, b)| s < b) {
+                best = Some((i, s));
+            }
+        }
+        best
+    }
+
     /// Take the brush out, or put it away (`set_sculpt_active`).
     pub(crate) fn set_sculpting(&mut self, on: bool) {
         if on == self.ui.terrain.brush.on {

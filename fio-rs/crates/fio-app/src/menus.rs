@@ -458,7 +458,7 @@ impl App {
             A::Save => self.save(),
             A::SaveAs => {
                 let p = self.ed.path.clone().unwrap_or_else(|| self.root.join("maps/untitled.json"));
-                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into() };
+                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into(), minified: self.ed.minified };
             }
             A::Settings => self.open_settings(),
             A::Exit => self.guard_unsaved(Pending::Exit),
@@ -613,7 +613,8 @@ pub(crate) enum Pending {
 
 /// Help > Keys: the shortcuts the native editor answers to.
 pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
-    ("F5", "Play / Stop"),
+    ("Shift+click in the 3D view", "Select (Settings can let a plain click select too)"),
+    ("Shift+Alt+click", "Select the next object behind it"),
     ("P", "Show or hide Properties"),
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),

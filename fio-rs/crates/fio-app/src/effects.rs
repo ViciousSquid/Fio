@@ -402,6 +402,8 @@ pub struct Effects {
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
     scorch_seen: Option<(usize, u64, bool, bool)>,
+    /// Explosions played from the property editor (Edit only).
+    pub previews: Option<fio_sim::explosions::EffectStore>,
     /// When the editor's clock started (its Effects animate from it).
     editor_start: Option<std::time::Instant>,
 }
@@ -413,6 +415,14 @@ impl Effects {
         match slots {
             Some(s) => self.changes.extend_from_slice(s),
             None => self.full = true,
+        }
+    }
+
+    /// No explosion plays in the editor any more: every Effect as authored
+    /// (the table made again, on the same clock).
+    pub fn end_previews(&mut self) {
+        if self.previews.take().is_some() {
+            self.play = None;
         }
     }
 
@@ -467,7 +477,10 @@ impl Effects {
             self.play = Some(play);
             self.full = true;
         }
-        let store = session.map(|s| &s.explosions.effects);
+        let store = match session {
+            Some(s) => Some(&s.explosions.effects),
+            None => self.previews.as_ref(),
+        };
         let changes = std::mem::take(&mut self.changes);
         let changed = if std::mem::take(&mut self.full) {
             None
