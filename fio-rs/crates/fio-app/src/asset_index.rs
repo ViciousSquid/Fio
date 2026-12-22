@@ -15,90 +15,16 @@
 //! of threads read it at once (thumbnail decoding); a read locks only the
 //! one archive's file handle, and inflating happens outside the lock.
 //!
-//! Simplified: a built-in archive Python refuses whole (a member outside
-//! its category, a symlink, over the size limits) is indexed here.
+//! What an archive may hold is `fio_format::asset_archive`'s to say; the
+//! game package being played is searched last.
 
 use fio_format::zip::{ZipArchive, ZipEntry};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// `ASSET_CATEGORIES`, in search order.
-pub const CATEGORIES: [&str; 7] = ["editor", "sprites", "textures", "models", "fonts", "music", "sounds"];
-/// `USER_CATEGORIES`: what a user pack may hold.
-pub const USER_CATEGORIES: [&str; 5] = ["textures", "models", "sounds", "music", "sprites"];
-const ROOT_IMAGES: [&str; 11] = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".icns", ".ppm", ".pbm", ".pgm", ".pnm"];
-const DATA_SUFFIXES: [&str; 20] = [
-    ".webp", ".tga", ".tif", ".tiff", ".dds", ".ktx", ".ktx2", ".ttf", ".otf", ".obj", ".mtl", ".glb", ".gltf", ".bin", ".json", ".txt",
-    ".md", ".wav", ".ogg", ".mp3",
-];
-/// `MAX_ENTRY_BYTES`.
-pub const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
-
-/// `Path(member).suffix.lower()`.
-pub fn suffix(name: &str) -> String {
-    let base = name.rsplit('/').next().unwrap_or(name);
-    match base.rfind('.') {
-        Some(i) if i > 0 && i + 1 < base.len() => base[i..].to_lowercase(),
-        _ => String::new(),
-    }
-}
-
-/// `junk_member`.
-pub fn junk_member(member: &str) -> bool {
-    let norm = member.replace('\\', "/");
-    let first = norm.split('/').next().unwrap_or("");
-    let name = norm.rsplit('/').next().unwrap_or("");
-    first == "__MACOSX" || matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini") || name.starts_with("._")
-}
-
-fn data_suffix(s: &str) -> bool {
-    ROOT_IMAGES.contains(&s) || DATA_SUFFIXES.contains(&s)
-}
-
-/// `category_member(member, category)`.
-pub fn category_member(member: &str, category: &str) -> bool {
-    let parts: Vec<&str> = member.split('/').collect();
-    if member.contains('\\') || parts.iter().any(|p| matches!(*p, "" | "." | "..") || p.contains(':')) {
-        return false;
-    }
-    if parts.first() != Some(&"assets") {
-        return false;
-    }
-    let s = suffix(member);
-    if category == "textures" && member == "assets/noise_3d.bin" {
-        return true;
-    }
-    if category == "editor" {
-        if parts.len() >= 3 && parts[1] == "editor" {
-            return data_suffix(&s);
-        }
-        return parts.len() == 2 && ROOT_IMAGES.contains(&s.as_str());
-    }
-    CATEGORIES.contains(&category) && parts.len() >= 3 && parts[1] == category && (data_suffix(&s) || s.is_empty())
-}
-
-/// `user_member_name(member)`: the asset path a user pack's member stands
-/// for, or None.
-pub fn user_member_name(member: &str) -> Option<String> {
-    if junk_member(member) {
-        return None;
-    }
-    let norm = member.replace('\\', "/");
-    let mut parts: Vec<&str> = norm.split('/').collect();
-    if parts.iter().any(|p| matches!(*p, "" | "." | "..") || p.contains(':')) {
-        return None;
-    }
-    let root = |p: &str| p == "assets" || USER_CATEGORIES.contains(&p);
-    if !root(parts[0]) && parts.len() >= 3 && root(parts[1]) {
-        parts.remove(0);
-    }
-    if parts[0] != "assets" {
-        parts.insert(0, "assets");
-    }
-    let name = parts.join("/");
-    USER_CATEGORIES.iter().any(|c| category_member(&name, c)).then_some(name)
-}
+pub use fio_format::asset_archive::{category_member, junk_member, suffix, user_member_name, CATEGORIES, USER_CATEGORIES};
+use fio_format::asset_archive::{self, Kind};
 
 /// What changes when an asset does, without reading it (`asset_stamp`):
 /// a loose file's modification time and size; an archived one's archive
@@ -153,6 +79,18 @@ fn signature(meta: &std::fs::Metadata) -> (u128, u64) {
 pub struct AssetIndex {
     root: PathBuf,
     archives: Vec<Archive>,
+    /// The archives there were, one refused included, as they were.
+    on_disk: Vec<(PathBuf, Option<(u128, u64)>)>,
+}
+
+fn look(root: &Path) -> Vec<(PathBuf, Option<(u128, u64)>)> {
+    asset_archive::mounted(root)
+        .into_iter()
+        .map(|(_, p)| {
+            let sign = std::fs::metadata(&p).map(|m| signature(&m)).ok();
+            (p, sign)
+        })
+        .collect()
 }
 
 impl std::fmt::Debug for AssetIndex {
@@ -161,52 +99,18 @@ impl std::fmt::Debug for AssetIndex {
     }
 }
 
-/// `user_pack_paths(assets_dir)`: the `.fiopak` files that are not
-/// built-in category archives, by case-folded name.
-fn user_pack_paths(assets: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(assets) else { return Vec::new() };
-    let mut out: Vec<(String, PathBuf)> = rd
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file())
-        .filter_map(|p| {
-            let name = p.file_name()?.to_str()?.to_string();
-            let lower = name.to_lowercase();
-            let builtin = CATEGORIES.iter().any(|c| lower == format!("{c}.fiopak"));
-            (lower.ends_with(".fiopak") && !builtin).then(|| (crate::asset_browser::casefold(&name), p))
-        })
-        .collect();
-    out.sort();
-    out.into_iter().map(|(_, p)| p).collect()
-}
-
-fn index_archive(path: &Path, pack: bool) -> Option<Archive> {
+fn index_archive(path: &Path, kind: Kind) -> Option<Archive> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let refuse = |why: &dyn std::fmt::Display| eprintln!("[Assets] Cannot read {name}: {why}");
     let meta = std::fs::metadata(path).ok()?;
-    let file = std::fs::File::open(path).ok()?;
-    let zip = ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+    let file = std::fs::File::open(path).map_err(|e| refuse(&e)).ok()?;
+    let zip = ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| refuse(&e)).ok()?;
+    let admitted = asset_archive::admit(zip.entries(), kind).map_err(|e| refuse(&e)).ok()?;
     let mut members = HashMap::new();
     let mut folded = HashMap::new();
-    for e in zip.entries() {
-        if e.name.ends_with('/') || junk_member(&e.name) {
-            continue;
-        }
-        let asset = if pack {
-            // user_pack_entries: the first of two that name the same asset
-            // wins; symlinks and oversized members are skipped.
-            let symlink = (e.external_attr >> 16) & 0o170000 == 0o120000;
-            match user_member_name(&e.name) {
-                Some(n) if !symlink && e.file_size <= MAX_ENTRY_BYTES => n,
-                _ => continue,
-            }
-        } else {
-            e.name.clone()
-        };
-        let key = crate::asset_browser::casefold(&asset);
-        if folded.contains_key(&key) {
-            continue;
-        }
-        folded.insert(key, asset.clone());
-        members.insert(asset, Member { entry: e.clone() });
+    for (asset, i) in admitted.members {
+        folded.insert(crate::asset_browser::casefold(&asset), asset.clone());
+        members.insert(asset, Member { entry: zip.entries()[i].clone() });
     }
     let mut sorted: Vec<String> = members.keys().cloned().collect();
     sorted.sort();
@@ -218,8 +122,9 @@ fn index_archive(path: &Path, pack: bool) -> Option<Archive> {
         }
     }
     let folded_dirs = dirs.iter().map(|d| crate::asset_browser::casefold(d)).collect();
-    if pack {
-        eprintln!("[Assets] User pack {}: {} assets", path.file_name().unwrap_or_default().to_string_lossy(), members.len());
+    if kind == Kind::Pack {
+        let others = if admitted.skipped > 0 { format!(" ({} other entries ignored)", admitted.skipped) } else { String::new() };
+        eprintln!("[Assets] User pack {name}: {} assets{others}", members.len());
     }
     Some(Archive {
         file_name: path.file_name()?.to_string_lossy().into_owned(),
@@ -237,23 +142,14 @@ fn index_archive(path: &Path, pack: bool) -> Option<Archive> {
 impl AssetIndex {
     /// Index `root`'s `assets/*.fiopak` (`prepare_asset_archives`).
     pub fn scan(root: &Path) -> AssetIndex {
-        let assets = root.join("assets");
-        let mut archives = Vec::new();
-        for c in CATEGORIES {
-            let p = assets.join(format!("{c}.fiopak"));
-            if p.is_file() {
-                archives.extend(index_archive(&p, false));
-            }
-        }
-        for p in user_pack_paths(&assets) {
-            archives.extend(index_archive(&p, true));
-        }
-        AssetIndex { root: root.to_path_buf(), archives }
+        let on_disk = look(root);
+        let archives = asset_archive::mounted(root).into_iter().filter_map(|(kind, p)| index_archive(&p, kind)).collect();
+        AssetIndex { root: root.to_path_buf(), archives, on_disk }
     }
 
     /// An index of loose files only (tests, a project with no archives).
     pub fn loose(root: &Path) -> AssetIndex {
-        AssetIndex { root: root.to_path_buf(), archives: Vec::new() }
+        AssetIndex { root: root.to_path_buf(), archives: Vec::new(), on_disk: Vec::new() }
     }
 
     pub fn root(&self) -> &Path {
@@ -263,13 +159,7 @@ impl AssetIndex {
     /// Whether the set of archives on disk differs from the index (one
     /// added, removed or rewritten): `refresh_asset_archives`' test.
     pub fn stale(&self) -> bool {
-        let assets = self.root.join("assets");
-        let mut on_disk: Vec<PathBuf> = CATEGORIES.iter().map(|c| assets.join(format!("{c}.fiopak"))).filter(|p| p.is_file()).collect();
-        on_disk.extend(user_pack_paths(&assets));
-        if on_disk.len() != self.archives.len() {
-            return true;
-        }
-        on_disk.iter().zip(&self.archives).any(|(p, a)| *p != a.path || std::fs::metadata(p).map(|m| signature(&m)).ok() != Some(a.signature))
+        self.on_disk != look(&self.root)
     }
 
     fn full(&self, rel: &str) -> PathBuf {

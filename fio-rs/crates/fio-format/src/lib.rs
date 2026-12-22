@@ -6,7 +6,10 @@
 //! | [`validation`] | `engine/level_validation.py` (messages identical) |
 //! | [`fiopak`] | `engine/fiopak.py` |
 //! | [`gltf`] | `engine/glb_loader.py` (`GLBLoader`, `flat_normals`) |
-//! | [`package`] | `editor/package_exporter.py` (layout + document discovery) |
+//! | [`asset_archive`] | `engine/asset_archives.py`: what an asset archive may hold, and the played package |
+//! | [`package`], [`package_export`] | `editor/package_exporter.py` |
+//! | [`package_assets`] | `engine/package_assets.py` |
+//! | [`package_session`] | `editor/package_session.py` |
 //! | [`savegame`] | `engine/savegame.py` (format: read / validate / migrate / write) |
 //! | [`fileio`] | `engine/fileio.py`, the map writer's strict JSON |
 //! | [`terrain_set`], [`terrain_stamp`] | document halves of the terrain modules |
@@ -14,6 +17,7 @@
 //! | [`ids`] | `uuid.uuid4()` behind a trait (deterministic in tests) |
 //! | [`pycompat`] | `repr`, `int()`, `float()`, `posixpath` details the messages depend on |
 
+pub mod asset_archive;
 pub mod audio_paths;
 pub mod crc32;
 pub mod fileio;
@@ -23,6 +27,9 @@ pub mod ids;
 pub mod level;
 pub mod npy;
 pub mod package;
+pub mod package_assets;
+pub mod package_export;
+pub mod package_session;
 pub mod pycompat;
 pub mod savegame;
 pub mod terrain_set;

@@ -17,7 +17,6 @@
 
 use std::path::{Path, PathBuf};
 
-use fio_format::zip::ZipArchive;
 use fio_json::Value;
 
 /// `MAX_GLB_FILE_BYTES`-style guard: nothing larger is read.
@@ -49,24 +48,7 @@ fn asset_bytes(root: &Path, rel: &str) -> Option<Vec<u8>> {
     if !rel.starts_with("assets/") {
         return None;
     }
-    let mut packs: Vec<PathBuf> = std::fs::read_dir(root.join("assets"))
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "fiopak"))
-        .collect();
-    packs.sort();
-    for pack in packs {
-        let Ok(file) = std::fs::File::open(&pack) else {
-            continue;
-        };
-        let Ok(mut archive) = ZipArchive::new(std::io::BufReader::new(file)) else {
-            continue;
-        };
-        if archive.entry(rel).is_some() {
-            return archive.read(rel).ok();
-        }
-    }
-    None
+    crate::assets::Assets::new(root).bytes(rel)
 }
 
 /// `compute_model_bounds(model_path)`: `(min, max)` over every vertex of

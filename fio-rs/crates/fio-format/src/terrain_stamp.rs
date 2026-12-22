@@ -72,6 +72,14 @@ fn dict_of(v: &Value) -> Result<Value, StampError> {
     }
 }
 
+/// `paint_path(map_path)`: the paint file beside a map, if there is one.
+pub fn paint_path(map: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::iter::once(STAMP_EXTENSION)
+        .chain(LEGACY_EXTENSIONS)
+        .map(|e| map.with_extension(&e[1..]))
+        .find(|p| p.exists())
+}
+
 /// `paint_file(terrain_dict)`: a paint file's contents for a terrain record.
 pub fn paint_file(terrain: &Map) -> Result<Map, StampError> {
     let mut stamps = Vec::new();
