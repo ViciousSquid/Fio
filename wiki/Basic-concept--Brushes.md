@@ -18,7 +18,7 @@ A **brush** is a convex solid: the building block of walls, floors, doors and vo
 - **Clip** (X): cut a brush with a plane; Enter keeps one side, Shift+Enter both.
 - **Component modes** (3, 4, 5 or Shift+V, Shift+E, Shift+F, or Q to step): move vertices, edges and faces. The result stays convex.
 - **Subtract**: cuts the selected brush out of the brushes it overlaps (CSG). A brush with `operation: "subtract"` carves the others.
-- **Room** turns the selected brush into six walls of the thickness you choose and hangs lights from the ceiling; **Hollow** makes the same shell without lights.
+- **Room** turns the selected brush into six walls of the thickness you choose and hangs lights from the ceiling; **Hollow** (also on the brush's right-click menu) makes the same shell without lights.
 - **Textures** per face from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser), adjusted in the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). `tools/nodraw.jpg` hides a face in Play ([Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)).
 - Hide (H), lock and tag brushes from the [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy), and attach them to one another with [Brush Groups](https://github.com/ViciousSquid/Fio/wiki/Brush-Groups).
 - Right-click a selected brush in a 2D view to make it a curve (**Cylinder**, **Bevel**, **Mesh** and more) or **Convert To:** a **Light Volume** (a light that lights exactly its box, which replaces the brush; see [Light Volumes and Cookies](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies)), a **Terrain** covering its footprint, or a **Prop Physics** brush. (**Gravity Volume** is dimmed there: tick **Gravity** in the Property editor.)
@@ -28,7 +28,7 @@ A **brush** is a convex solid: the building block of walls, floors, doors and vo
 | Key | Meaning |
 | --- | --- |
 | `shader` | `<None>`, `Glass`, `Glow`, `Water` or `Fog`, chosen in the Property editor's General tab. Water and Fog brushes are not solid; water is swimmable and has [a page of its own](https://github.com/ViciousSquid/Fio/wiki/Water), as has [fog](https://github.com/ViciousSquid/Fio/wiki/Fog). Each shader has its own settings on the Shader tab |
-| `colour` | The brush's colour (Appearance tab). The console's `tint` command writes the legacy `tint` override |
+| `colour` | The brush's colour (Appearance tab). It tints the brush's textures; the default grey, which **Reset** gives, leaves them as they are. The console's `tint` command writes the legacy `tint` override |
 | `is_water`, `is_fog` | Legacy flags from older maps, still read: a brush is water if it has `is_water`, the Water shader, or a water texture on a face, and fog if it has `is_fog` or the Fog shader |
 
 ## Brush entities

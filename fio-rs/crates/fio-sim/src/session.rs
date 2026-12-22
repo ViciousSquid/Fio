@@ -814,7 +814,7 @@ impl PlaySession {
     fn stays(&mut self, world: &mut World, name: &str) {
         let found = self
             .index
-            .find_by_id(name)
+            .find_by_id(world, name)
             .or_else(|| self.index.find_by_name(name));
         let object = found.and_then(|e| self.index.object(e));
         let paging = self.streaming.as_mut().and_then(|s| s.paging.as_mut());
@@ -2207,8 +2207,10 @@ impl PlaySession {
         world: &mut World,
         class: &str,
         pos: [f64; 3],
-        props: fio_json::Map,
+        mut props: fio_json::Map,
     ) -> Result<Handle, String> {
+        // (It is given a UUID of its own.)
+        props.remove("id");
         match self.spawn_factory().build(class, pos, props)? {
             Some(rec) => Ok(self.add_map_record(world, &rec)),
             None => Err(format!("unknown type '{class}'")),
@@ -2244,7 +2246,7 @@ impl PlaySession {
         let h = world.add_thing_record(rec);
         self.gameplay.state.session_things.push(h);
         self.gameplay.state.things_touched = true;
-        self.index.rebuild(world);
+        self.index.added(world, h);
         h
     }
 

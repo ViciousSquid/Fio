@@ -20,7 +20,7 @@
 //! on every core (a texture's pixel size is all its brushes' UVs need), and
 //! each gets its texture id at once. Its pixels are decoded, scaled and
 //! mip-mapped on the worker pool in the background; until the renderer has
-//! uploaded them the id draws the white layer (`map`), so the map opens and
+//! uploaded them the id draws a question mark (`map`), so the map opens and
 //! edits at once and its textures appear as they arrive. Scripted runs wait
 //! for them ([`Textures::wait`]) so every run draws the same frame. Later
 //! textures (an edit naming a new one) load on first use, at once.
@@ -76,7 +76,7 @@ pub struct Textures {
     /// Texture id -> its pixels' mean colour, 0..1, once decoded.
     means: Vec<Option<[f64; 3]>>,
     /// Texture id -> the layer drawn for it (`texture_id(bucket, layer)`):
-    /// the white layer until its pixels are on the GPU. Meshes and sprites
+    /// the question mark until its pixels are on the GPU. Meshes and sprites
     /// carry texture ids, so a texture arriving later changes one entry
     /// here, never a mesh.
     pub map: Vec<u32>,
@@ -123,10 +123,13 @@ pub const MISSING: u32 = 0;
 /// that name shows (`resources.py::load_texture`).
 const PLAIN: &str = "default.png";
 
-/// Texture id 1: a transparent layer, what a sprite whose image is still
-/// decoding draws (its alpha discards every fragment: nothing, as Python
-/// draws a sprite that has not loaded).
-pub const CLEAR: u32 = 1;
+/// Texture id 1: the question mark ([`QUESTION`]) drawn for a picture that
+/// is still loading (owner). Python draws a sprite nowhere until then.
+pub const LOADING: u32 = 1;
+
+/// The icon of [`LOADING`]: `ui/controls/question.svg`, whose 64 pixel file
+/// lacks the dot. (Nothing is drawn should it be missing.)
+const QUESTION: &str = "assets/sprites/pickup.png";
 
 /// A decoded texture before it has a layer.
 struct Decoded {
@@ -192,17 +195,18 @@ impl Textures {
         };
         let id = t.add_decoded(white, MISSING);
         debug_assert_eq!(id, MISSING);
-        let clear = Decoded {
+        let icon = t.assets.bytes(QUESTION).and_then(|b| decode(&b)).filter(|d| d.bucket == 0);
+        let icon = icon.unwrap_or_else(|| Decoded {
             bucket: 0,
             mips: mip_chain(vec![0; (side * side * 4) as usize], side),
             mean: [0.0; 3],
             size: crate::mapview::UNLOADED_SIZE,
-        };
-        let id = t.add_decoded(clear, MISSING);
-        debug_assert_eq!(id, CLEAR);
+        });
+        let id = t.add_decoded(icon, MISSING);
+        debug_assert_eq!(id, LOADING);
         // Its own layer at once: what is asked for before the renderer's
         // first upload waits as this, and was white boxes until it had come.
-        t.map[CLEAR as usize] = texture_id(0, CLEAR);
+        t.map[LOADING as usize] = texture_id(0, LOADING);
         t.by_name.insert(PLAIN.to_string(), MISSING);
         t
     }
@@ -220,7 +224,7 @@ impl Textures {
                 }
                 let decoded = bytes.as_ref().and_then(|b| decode(b));
                 let id = match decoded {
-                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d, MISSING),
+                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d, LOADING),
                     _ => MISSING,
                 };
                 if let (true, Some(b)) = (id != MISSING, bytes) {
@@ -248,7 +252,7 @@ impl Textures {
             self.absent.insert(path.to_string());
         }
         let id = match bytes.and_then(|b| decode(&b)) {
-            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d, CLEAR)),
+            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d, LOADING)),
             _ => None,
         };
         self.by_path.insert(path.to_string(), id);
@@ -278,7 +282,7 @@ impl Textures {
     /// A model is drawn in texture `id`, the image at `path` or, inside the
     /// model, `file`: Advanced looks for its material maps.
     pub fn note_model(&mut self, id: u32, path: &str, file: Option<&std::sync::Arc<[u8]>>) {
-        if id <= CLEAR || !self.of_models.insert(id) {
+        if id <= LOADING || !self.of_models.insert(id) {
             return;
         }
         match file {
@@ -321,7 +325,7 @@ impl Textures {
     /// for their pixels. The files are read in turn and their headers
     /// parsed on every core, so each name has its texture id and pixel
     /// size (all the brushes' UVs need) when this returns; the pixels are
-    /// decoded on the background pool and drawn white until they arrive
+    /// decoded on the background pool and drawn as a question mark until they arrive
     /// ([`Textures::poll`]).
     pub fn preload<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
         let todo: Vec<&str> = names
@@ -340,7 +344,7 @@ impl Textures {
                 self.missed.push((name.to_string(), p.clone()));
             }
         }
-        let ids = self.start_raw(raw, MISSING);
+        let ids = self.start_raw(raw, LOADING);
         for ((name, id), path) in todo.into_iter().zip(ids).zip(paths) {
             self.by_name.insert(name.to_string(), id.unwrap_or(MISSING));
             if let (Some(id), Some(p)) = (id, path) {
@@ -380,7 +384,7 @@ impl Textures {
                 self.absent.insert(path.to_string());
             }
         }
-        let ids = self.start_raw(raw, CLEAR);
+        let ids = self.start_raw(raw, LOADING);
         for (path, id) in todo.into_iter().zip(ids) {
             self.by_path.insert(path.to_string(), id);
         }
@@ -428,7 +432,7 @@ impl Textures {
             .into_iter()
             .map(|(k, b)| (k, Some(fio_sim::assets::Deferred::Ready(b))))
             .unzip();
-        let ids = self.start_raw(raw, CLEAR);
+        let ids = self.start_raw(raw, LOADING);
         for (key, id) in keys.into_iter().zip(ids) {
             self.by_path.insert(key, id);
         }
@@ -550,7 +554,7 @@ impl Textures {
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     // The loader ended without sending them all (a decode
-                    // panicked): those stay white.
+                    // panicked): those stay question marks.
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => p.left = 0,
                 }
             }
@@ -602,7 +606,7 @@ impl Textures {
     }
 
     fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
-        // A header that read but pixels that did not decode: white (and
+        // A header that read but pixels that did not decode: it stays a question mark (and
         // its layer unused), as a texture that does not load.
         let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else {
             return;
@@ -671,9 +675,9 @@ impl Textures {
 
     /// Whether texture `id`'s own pixels are what is drawn for it.
     pub fn is_shown(&self, id: u32) -> bool {
-        !matches!(id, MISSING | CLEAR)
+        !matches!(id, MISSING | LOADING)
             && self.map[id as usize] != self.map[MISSING as usize]
-            && self.map[id as usize] != self.map[CLEAR as usize]
+            && self.map[id as usize] != self.map[LOADING as usize]
     }
 
     /// The renderer uploaded `layer` for texture `id`: draw it from now on.
@@ -931,33 +935,33 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_loading_is_unseen_even_before_the_first_upload() {
+    fn a_picture_loading_is_a_question_mark_even_before_the_first_upload() {
         let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
         let mut t = Textures::new(&root);
-        let l = &t.layers[CLEAR as usize];
-        assert_eq!(t.map[CLEAR as usize], texture_id(l.bucket, l.index));
+        let l = &t.layers[LOADING as usize];
+        assert_eq!(t.map[LOADING as usize], texture_id(l.bucket, l.index));
         let path = "assets/sprites/monsters/human/idle_1.png";
         t.preload_paths([path]);
         let id = t.lookup_path(path).unwrap();
-        assert_eq!(t.map[id as usize], t.map[CLEAR as usize]);
+        assert_eq!(t.map[id as usize], t.map[LOADING as usize]);
         assert_ne!(t.map[id as usize], t.map[MISSING as usize]);
     }
 
     #[test]
-    fn a_texture_draws_white_until_its_layer_is_uploaded() {
+    fn a_texture_is_a_question_mark_until_its_layer_is_uploaded() {
         let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
         let mut t = Textures::new(&root);
         t.preload(["Dev/256.jpg"]);
         let (id, size) = t.lookup("Dev/256.jpg").unwrap();
         assert_ne!(id, MISSING);
         assert_eq!(size, (256, 256));
-        assert_eq!(t.map[id as usize], texture_id(0, 0), "white while decoding");
+        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "while decoding");
         t.wait();
         // The renderer drains `ready`, uploads, then maps the id.
         let ready = std::mem::take(&mut t.ready);
         let &(layer, rid) = ready.iter().find(|(_, r)| *r == id).expect("decoded");
         assert!(!t.layers[layer].mips.is_empty());
-        assert_eq!(t.map[id as usize], texture_id(0, 0), "white until uploaded");
+        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "until uploaded");
         let v = t.map_version;
         t.uploaded(layer, rid);
         assert_eq!(

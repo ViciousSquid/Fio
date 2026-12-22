@@ -829,16 +829,20 @@ follows its entity by UUID through Stop.
 * `fio-diff` puts Big World's marker back before it compares a trace (Python
   draws it in Play, this port does not), so both maps are still held to every
   other bit.
-* **Rust only** (owner): two more human monsters: `hazmat`, in an orange
-  hazmat suit, and `custom`, in a suit of any colour (`tint`, 0-255; Suit
-  Colour in the property editor, shown for that one only). `variant1` is
+* **Rust only** (owner): one more human monster: `hazmat`, in an orange
+  hazmat suit; and the default human wears a suit of any colour (`tint`, 0-255;
+  Suit Colour in the property editor, shown for him only), green until one is
+  picked. He is made of the pictures in `human/custom`; those in `human` are
+  Python's soldier, not drawn here. He wears that soldier's backpack
+  (owner); Brute and Hazmat have none. (`custom` was his own variant for a day: a
+  map or setting with it opens as Default, bare-headed in white.) `variant1` is
   called Brute in the windows and stored as before. Any human can go without a
   helmet, or wear the soldier's (`helmet` = `variant1`) or the hazmat hood in
   the colour of his suit (`variant2`); the hazmat man never the soldier's.
   Looks only. A picture with the other head is put together as it loads
   (`fio-app::monster_looks`) from the body's and a strip with the head. Fio
-  3.6 shows `hazmat` and `custom` as the green soldier, and every head as it
-  comes. A spawner's Random draws neither, as its choices are Python's.
+  3.6 shows `hazmat` and every colour as the green soldier, and every head as it
+  comes. A spawner's Random does not draw `hazmat`, as its choices are Python's.
 * **Rust only** (owner): Settings > Appearance chooses who each player is, of
   the same humans, helmets and colours (`[Appearance] character`, `helmet`,
   `suit_colour`, and `p2_` for the second), shown to the other player, in
@@ -847,10 +851,41 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): the pictures a map can want in Play (every way each of
   its monsters, those its spawners make and the players may be seen, their
   shots) and its models are loaded before it can be played: at start-up behind
-  the splash, later behind the "Loading" panel, for a minute at most. Both say
+  the splash, later behind the "Loading" panel, for a minute at most (not with
+  `[Editor] preload_assets` off). Both say
   the step under way, with the count and the last file's name. A picture first
-  asked for later (`spawn`, an edit) is not drawn until it has come (it was a
-  white box); a player always is.
+  asked for later (`spawn`, an edit) is a question mark until it has come
+  (`textures::LOADING`; it was a white box, and Python draws nothing); a player
+  is always drawn as they are.
+* **Rust only** (owner): the property editor's Name row is a darker banner.
+* **Rust only** (owner): an `id` that is not a UUID (a map written by hand) is
+  given one as the map opens in the editor, its connections, visgroups and
+  Logic Graph place following, and the Console says so; so is the second of two
+  that share one (Python's `_dedupe_loaded_ids`) and one that has none. Both
+  are worked out from the map, so they are the same each time it opens. No edit
+  changes an `id` (`setprop` refuses it; Python lets it), and none can add an
+  object with one already in the map (`fio_world::ids`, `store::hold_id`, `fio-editor/tests/uuids.rs`). A UUID is written one way,
+  `8-4-4-4-12` in lower case with dashes (`fio_format::ids::official`): another
+  way (Python's `.hex`, on terrains and stamps) is rewritten as the map opens,
+  as is every mention of it. A saved game from before is
+  read with the same changes (`Mended::follow_save`).
+* **UUIDs and I/O, gone over again** (owner: "foundational"; `fio-diff/tests/
+  uuids_play.rs`). The World is the only table of UUIDs: Play finds a target
+  in it (`EntityIndex::find_by_id`), a visgroup's members too, and what is
+  spawned is added to the index alone (`EntityIndex::added`) instead of the
+  whole map being read again (25,000 objects, `io_bench`: a wire to a group
+  of 50 3.4 ms, now 0.07; a spawn 6.2 ms, now 0.008; a wire by UUID 1.7 us,
+  as before). **Rust only**: a relay's `CancelPending` drops
+  its own events, not a namesake's; a gate does not count a wire whose UUID is
+  another object's; a generated level's objects have UUIDs (Python's are
+  `wall_3_4_n`). Mended: a LogicState made in Play held no values; the pieces
+  of a cut brush fell out of its visgroup on saving; a record a damaged disk
+  file lost was not found in a map whose ids had been put right.
+* **Rust only** (owner): Hollow is on a brush's right-click menu in the 2D views.
+* **Rust only** (owner): a brush's colour, or a `tint` (console, `SetTint`),
+  multiplies its textures (`mapview::texture_tint`); Python draws a textured
+  brush in white. The default grey (what Reset writes) is no tint. Mirror and
+  nodraw faces are never tinted.
 * **Rust only** (owner): one colour picker everywhere: lights, brushes, tints,
   suits, sky, GUI elements, link colours and the Asset Browser's Tint button,
   which has no OK and Cancel: a colour is one undo step as the mouse lets go.

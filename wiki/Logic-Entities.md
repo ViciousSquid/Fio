@@ -54,7 +54,7 @@ Fires `OnTrigger` whenever its `Trigger` input is called, unless it is disabled 
 | `Disable` | — | `disabled = true` |
 | `Toggle` | — | Flips `disabled` |
 | `Reset` | — | Clears the fire-once latch |
-| `CancelPending` | — | Removes every queued delayed event whose source name equals this relay's name |
+| `CancelPending` | — | Removes every queued delayed event this relay sent |
 
 | Output | Payload | Fired when |
 | :--- | :--- | :--- |
@@ -64,7 +64,7 @@ Notes:
 
 * The relay is transparent to parameters: a value arriving on `Trigger` is passed through to connections on `OnTrigger` whose own parameter is blank.
 * The fire-once latch is the property `_relay_fired`. It is separate from a *connection's* `fire_once` flag, and unlike that flag it is **not** cleared when Play starts: a one-shot relay that has fired stays latched until it receives `Reset` (it is put back as authored when Play stops).
-* `CancelPending` matches by source **name**, so it also cancels events queued by another entity that shares the relay's name. It has no effect when it is itself delivered through a delayed connection (see *Known limitations* on the I/O page).
+* *New in 4.0.* `CancelPending` goes by UUID: it cancels this relay's own events only. (Fio 3.6 goes by **name**, so it also cancels those of another entity that shares the relay's name.) It has no effect when it is itself delivered through a delayed connection (see *Known limitations* on the I/O page).
 
 ```json
 {"type": "logic_relay", "pos": [0, 0, 0],
@@ -89,7 +89,7 @@ The 2D icon follows the type (`assets/sprites/logic_<type>.png`).
 
 **Signals.** Each signal has a name: the input's parameter, or — when the parameter is blank — the UUID of the entity that fired the connection, or `anonymous` when there is none (for example `ent_fire` from the console). Two sources wired without parameters are therefore two distinct signals.
 
-**Expected count.** `expected = max(1, N)` where `N` is the number of connections in the scene that call this gate's `Trigger` input (addressed by UUID or by name; counted from an index of every connection). Connections to `ClearInput`, `ToggleInput`, `Reset` and the rest are not counted.
+**Expected count.** `expected = max(1, N)` where `N` is the number of connections in the scene that call this gate's `Trigger` input (addressed by UUID or by name; counted from an index of every connection). Connections to `ClearInput`, `ToggleInput`, `Reset` and the rest are not counted. *New in 4.0:* a connection whose UUID is another object's is not counted, though it has this gate's name, so gates that share a name work.
 
 | `logic_type` | `OnTrigger` when (`active` = number of asserted signals) |
 | :--- | :--- |

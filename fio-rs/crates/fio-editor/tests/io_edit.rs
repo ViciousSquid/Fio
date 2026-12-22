@@ -158,10 +158,12 @@ fn a_target_without_a_uuid_gets_one_and_the_connection_stores_it() {
     let pad = brush(&ed, 0);
     let wall = brush(&ed, 1);
     // An old brush without an id (`_ensure_entity_id`'s guarded case).
-    let mut rec = ed.world.brushes.record(ed.world.brushes.handle(1)).unwrap().clone();
-    rec.remove("id");
+    // (Nothing takes one away: it goes in without.)
     let ObjectRef::Brush(wh) = wall else { unreachable!() };
-    assert!(ed.set_brush_record(wh, "strip id", rec));
+    let mut rec = ed.world.remove_brush(wh).unwrap();
+    rec.remove("id");
+    let wh = ed.world.insert_brush_at(1, rec);
+    let wall = ObjectRef::Brush(wh);
     let mut list = ed.connections_of(pad);
     list.push(conn("OnTrigger", "wall", "Hide", ""));
     assert!(ed.edit_connections(pad, "Add Output", list, Some((wall, "wall".into()))));

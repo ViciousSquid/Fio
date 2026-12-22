@@ -63,6 +63,8 @@ Key: `[View] layout_2d` (`hammer` or `radiant`).
 
 ### Cache (*new in 4.0*)
 
+**Load textures and models before a map opens** (`[Editor] preload_assets`, on by default): the splash, or the loading panel, stays until everything the map uses is ready (a minute at most). Off, the map opens at once, and textures and models load as they are seen: a picture not ready yet is a question mark. Turn it off for very large maps, or very large textures.
+
 Shows how much the thumbnail and material caches take on disk. **Clear Cache** empties them; they are made again as they are needed. **Max size:** (`[Editor] cache_limit_mb`, 32–65536 MB) keeps them under a limit: the least recently used files go first.
 
 ## Display tab
@@ -122,9 +124,9 @@ Music is what plays from `assets/music`; everything else is sound. The pause men
 
 *New in 4.0; it replaces the glasses.* Who you are to everyone else: the other player in split-screen, mirrors, portals, and the Third Person and Overhead cameras. **Player 1** and **Player 2** each have their own.
 
-- The character: **Default**, **Brute**, **Hazmat** or **Custom** (`[Appearance] character`, `p2_character`).
+- The character: **Default**, **Brute** or **Hazmat** (`[Appearance] character`, `p2_character`).
 - The helmet: none, the soldier's (`variant1`) or the hazmat hood in the colour of the suit (`variant2`) (`helmet`, `p2_helmet`). Hazmat has his hood or nothing.
-- **Suit Colour**, for Custom only: any colour (`suit_colour`, `p2_suit_colour`, as `#rrggbb`).
+- **Suit Colour**, for Default only: any colour, green until you pick one (`suit_colour`, `p2_suit_colour`, as `#rrggbb`).
 
 ### Pickups
 

@@ -295,3 +295,28 @@ fn a_save_under_way_is_written_before_fio_closes() {
     drop(a);
     assert!(fio_format::savegame::read(path).is_ok());
 }
+
+/// A brush of a visgroup is hollowed: its walls are in the group, what is
+/// wired to the group reaches them all, and saving (or undo) keeps it so.
+#[test]
+fn the_pieces_of_a_cut_brush_stay_in_its_visgroup() {
+    let mut a = app("pieces");
+    let wall = a.ed.world.brushes.handle(1);
+    let id = a.ed.world.brushes.ids[1].to_string();
+    a.ui.view_filters.add_visgroup("Room", vec![id]);
+    a.write_view_filters();
+    let members = |a: &App| {
+        let groups = a.ed.world.level_value("visgroups").and_then(Value::as_array).unwrap();
+        let n = groups[0].as_object().unwrap().get("ids").and_then(Value::as_array).unwrap().len();
+        assert_eq!(a.ui.view_filters.visgroups[0].ids.len(), n, "the editor's own");
+        n
+    };
+    assert_eq!(members(&a), 1);
+    let walls = a.ed.hollow(wall, 8.0).unwrap();
+    a.write_view_filters();
+    assert!(walls > 1);
+    assert_eq!(members(&a), walls);
+    a.ed.undo();
+    a.write_view_filters();
+    assert_eq!(members(&a), 1);
+}

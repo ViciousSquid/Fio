@@ -185,6 +185,8 @@ pub(crate) struct UiState {
     labels: [(i64, String); 3],
     /// The Filter menu's groups (edit only; Play shows everything).
     pub view_filters: fio_app::filters::ViewFilters,
+    /// `World::groups_stamp` of the visgroups and cordon `view_filters` has.
+    pub view_filters_stamp: u64,
     /// The `view_filters.level_version` last written into the map.
     pub view_filters_written: u64,
     /// The tool strip's icons, decoded once.
@@ -297,6 +299,7 @@ impl UiState {
             labels: Default::default(),
             view_filters: Default::default(),
             view_filters_written: 0,
+            view_filters_stamp: 0,
             icons: Default::default(),
             tool_drag: None,
             native: Default::default(),
@@ -734,6 +737,13 @@ impl App {
     /// `to_level_data` saves them: only when used, without the ids of
     /// deleted objects. Not an undo step; the map is left modified.
     pub(crate) fn write_view_filters(&mut self) {
+        // The map's own have changed since (a cut brush's pieces joined its
+        // visgroups, or that was undone): they are the ones to keep.
+        if self.ed.world.groups_stamp() != self.ui.view_filters_stamp
+            && self.ui.view_filters.level_version == self.ui.view_filters_written
+        {
+            return self.load_view_filters();
+        }
         let f = &self.ui.view_filters;
         self.ui.view_filters_written = f.level_version;
         let (groups, cordon) = if f.used() {
@@ -753,6 +763,7 @@ impl App {
         };
         self.ed.set_level_value("visgroups", groups);
         self.ed.set_level_value("cordon", cordon);
+        self.ui.view_filters_stamp = self.ed.world.groups_stamp();
     }
 
     /// The map's visgroups and cordon (`load_level_data`).
@@ -762,6 +773,7 @@ impl App {
             .view_filters
             .load_level_data(w.level_value("visgroups"), w.level_value("cordon"));
         self.ui.view_filters_written = self.ui.view_filters.level_version;
+        self.ui.view_filters_stamp = self.ed.world.groups_stamp();
     }
 
     pub(crate) fn after_load(&mut self) {
@@ -792,7 +804,9 @@ impl App {
         self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
         self.sync_scene();
-        self.scene.precache(&self.ed.world);
+        if self.ui.settings.prefs.preload_assets {
+            self.scene.precache(&self.ed.world);
+        }
         let (cam, speed) = start_camera(&self.ed, &self.scene, self.ui.settings.prefs.camera_at_start);
         self.cam = cam;
         self.fly_speed = speed;
@@ -1455,6 +1469,7 @@ impl App {
         let mut place: Option<&'static str> = None;
         let mut convert: Option<Command> = None;
         let mut to_terrain = None;
+        let mut hollow = None;
         let (mut to_curve, mut curve_act) = (None, None);
         let targets = &self.ui.menu_targets;
         let item = |ui: &mut egui::Ui,
@@ -1563,6 +1578,14 @@ impl App {
                 );
             }
             if let Some(brush) = t.brush {
+                // The tool strip's Hollow.
+                let why = self.ed.hollow_refusal(brush, 0.0);
+                let tip = why.as_deref().unwrap_or("Turn this brush into a hollow shell: asks how thick the walls are");
+                let b = ui.add_enabled(why.is_none(), egui::Button::new("Hollow")).on_hover_text(tip).on_disabled_hover_text(tip);
+                if b.clicked() {
+                    hollow = Some(brush);
+                    ui.close();
+                }
                 conv(ui, "Select Inside", Some(Command::SelectInside { brush, view: kind }), "");
             }
             if has_convert || t.brush.is_some() || t.all_gravity {
@@ -1616,6 +1639,9 @@ impl App {
         if let (Some(kind), Some(h)) = (to_curve, self.ui.menu_targets.brush) {
             self.edit_now(Command::Select(vec![ObjectRef::Brush(h)]));
             self.create_curve(kind, (3, 3));
+        }
+        if let Some(b) = hollow {
+            self.ask_walls_of(b, false);
         }
         if let Some(b) = to_terrain {
             self.convert_brush_to_terrain(b);

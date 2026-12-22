@@ -35,7 +35,6 @@ use fio_geometry::GeoCache;
 
 use crate::cutscene::{self, CutsceneIo, CutsceneRuntime};
 use fio_json::{Map, Value};
-use fio_logic::groups::GroupScene;
 use fio_logic::index::{SceneEntity, TargetIndex};
 use fio_logic::manager::{HostInput, IoHost, IoManager};
 use fio_logic::store::LogicStateMut;
@@ -484,17 +483,10 @@ impl<'a> IoHost for Host<'a> {
         self.index.find_by_name(name)
     }
     fn find_by_id(&self, id: &str) -> Option<EntityRef> {
-        self.index.find_by_id(id)
+        self.index.find_by_id(self.world, id)
     }
     fn find_group(&self, name: &str, group_id: &str) -> Option<Vec<EntityRef>> {
-        let brushes = self.index.brush_list(self.world);
-        let things = self.index.thing_list(self.world);
-        GroupScene {
-            visgroups: &self.index.visgroups,
-            brushes: &brushes,
-            things: &things,
-        }
-        .resolve(name, group_id)
+        self.index.find_group(self.world, name, group_id)
     }
     fn kind(&self, e: EntityRef) -> Option<EntityKind> {
         self.index.kind(self.world, e)

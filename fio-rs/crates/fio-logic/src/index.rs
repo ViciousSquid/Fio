@@ -58,6 +58,8 @@ pub struct IndexEntry {
     pub connection: Option<(EntityRef, usize)>,
     /// The connection's input name (`""` for a legacy entry).
     pub input_name: String,
+    /// The wire's UUID is another object's: its name says nothing.
+    pub elsewhere: bool,
 }
 
 /// `build_target_index(brushes, things)`.
@@ -78,6 +80,8 @@ impl TargetIndex {
                 map.entry(key.to_string()).or_default().push(entry);
             }
         };
+        let ids: std::collections::HashSet<&str> =
+            brushes.iter().chain(things).filter_map(|s| s.props.get("id").and_then(Value::as_str)).filter(|i| !i.is_empty()).collect();
         for (is_brush, list) in [(true, brushes), (false, things)] {
             for s in list {
                 if is_brush {
@@ -93,7 +97,7 @@ impl TargetIndex {
                         if let Some(t) = src_type {
                             add(
                                 &py_str(legacy),
-                                IndexEntry { source: s.entity, label: t.into(), connection: None, input_name: String::new() },
+                                IndexEntry { source: s.entity, label: t.into(), connection: None, input_name: String::new(), elsewhere: false },
                             );
                         }
                     }
@@ -104,10 +108,12 @@ impl TargetIndex {
                         label: output_label(c),
                         connection: Some((s.entity, i)),
                         input_name: c.input_name.clone(),
+                        elsewhere: false,
                     };
                     add(&c.target_id, entry.clone());
                     if !c.target_name.is_empty() && c.target_name != c.target_id {
-                        add(&c.target_name, entry);
+                        let elsewhere = ids.contains(c.target_id.as_str());
+                        add(&c.target_name, IndexEntry { elsewhere, ..entry });
                     }
                 }
             }
@@ -132,6 +138,11 @@ impl TargetIndex {
                 continue;
             }
             for e in self.get(key) {
+                // As the wire is resolved: by UUID first (its own is under
+                // `target_id`, already), by name only when that finds nothing.
+                if e.elsewhere && !target_id.is_empty() {
+                    continue;
+                }
                 let ident = match e.connection {
                     Some((src, i)) => (src, Some(i), String::new()),
                     None => (e.source, None, e.label.clone()),

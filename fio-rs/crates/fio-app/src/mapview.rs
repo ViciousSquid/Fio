@@ -111,6 +111,22 @@ pub(crate) fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
     [c(0), c(1), c(2)]
 }
 
+/// What a textured brush's textures are multiplied by: its `tint`, else its
+/// `colour`; white without one, and for the grey a brush has by default
+/// (what the colour's Reset writes). Rust only: Python draws them in white.
+pub fn texture_tint(rec: &fio_json::Map) -> [f32; 3] {
+    let own = rec.get("tint").filter(|v| v.truthy());
+    let list = |v: Option<&fio_json::Value>| v.and_then(fio_json::Value::as_array).is_some_and(|a| a.len() >= 3);
+    let colour = rec.get("colour");
+    if list(own) {
+        normalize_color(own)
+    } else if own.is_none() && list(colour) && normalize_color(colour) != [0.8; 3] {
+        normalize_color(colour)
+    } else {
+        [1.0; 3]
+    }
+}
+
 /// One face corner's texture coordinate: the face-space base `(bu, bv)`
 /// (0..1 across the face) turned by `angle` about the face centre, then
 /// scaled and shifted, as `textured.vert` does. Affine in the base, so
@@ -127,7 +143,7 @@ pub(crate) fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f
 
 /// Append one brush's faces to `verts` / `indices` (relative to the start
 /// of `verts`), as the Classic renderer draws them: a textured brush
-/// (`CLASS_TEXTURED`) samples each face's texture in white, any other in
+/// (`CLASS_TEXTURED`) samples each face's texture in [`texture_tint`], any other in
 /// its colour (`tint`, else `colour`, else 0.8 grey) on the white layer.
 /// UVs follow Python: a box face's fixed cube coordinates, an angled face's
 /// projection fitted to its own extent; natural faces repeat once per
@@ -164,7 +180,7 @@ pub fn brush_mesh(
         && !rec.get("glow_off").is_some_and(fio_json::Value::truthy);
     let neon = glow && rec.get("emissive").is_some_and(fio_json::Value::truthy);
     let textured = !glow && faces::is_textured(rec);
-    let mut col = if textured { [1.0; 3] } else { normalize_color(tint) };
+    let mut col = if textured { texture_tint(rec) } else { normalize_color(tint) };
     if glow {
         let base = match tint.and_then(fio_json::Value::as_array) {
             Some(a) if a.len() >= 3 => normalize_color(tint),
@@ -211,7 +227,13 @@ pub fn brush_mesh(
         } else {
             0.0
         };
-        let col = if mirror { MIRROR_GLASS } else { col };
+        let col = if mirror {
+            MIRROR_GLASS
+        } else if nodraw && textured {
+            [1.0; 3]
+        } else {
+            col
+        };
         let (layer, px) = match (&mut tex, textured) {
             (Some(f), true) if !mirror => f(name),
             _ => (0, UNLOADED_SIZE),
@@ -354,5 +376,30 @@ impl Mesh {
                 self.bounds.1[k] = self.bounds.1[k].max(v[k] as f64);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tint_tests {
+    use super::*;
+
+    /// A box's colour as drawn, for a texture and colour keys.
+    fn drawn(texture: &str, keys: &str) -> [f32; 3] {
+        let faces = ["north", "south", "east", "west", "top", "down"].map(|f| format!(r#""{f}": "{texture}""#)).join(",");
+        let text = format!(r#"{{"pos": [0,0,0], "size": [64,64,64], "textures": {{{faces}}}{keys}}}"#);
+        let fio_json::Value::Object(rec) = fio_json::parse_bytes(text.as_bytes()).unwrap() else { panic!() };
+        let (mut v, mut i) = (Vec::new(), Vec::new());
+        assert!(brush_mesh(&rec, 0, &mut v, &mut i, None));
+        [v[0][6], v[0][7], v[0][8]]
+    }
+
+    #[test]
+    fn a_colour_tints_the_textures() {
+        assert_eq!(drawn("brick.jpg", ""), [1.0; 3]);
+        assert_eq!(drawn("brick.jpg", r#", "colour": [0.8, 0.8, 0.8]"#), [1.0; 3], "the default");
+        assert_eq!(drawn("brick.jpg", r#", "colour": [0.25, 0.5, 1.0]"#), [0.25, 0.5, 1.0]);
+        assert_eq!(drawn("brick.jpg", r#", "colour": [1, 0, 0], "tint": [0, 255, 0]"#), [0.0, 1.0, 0.0]);
+        assert_eq!(drawn("tools/nodraw.jpg", r#", "colour": [1, 0, 0]"#), [1.0; 3]);
+        assert_eq!(drawn("default.png", r#", "colour": [0.8, 0.8, 0.8]"#), [0.8; 3], "a plain brush is its colour");
     }
 }

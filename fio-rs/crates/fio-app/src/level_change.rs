@@ -70,7 +70,12 @@ impl App {
         procedural::create_map(params, seed, Rules::Fixed, |n| assets.exists(&format!("assets/textures/{n}")))
     }
 
-    fn editor_of(&self, map: Value) -> Result<Editor, String> {
+    fn editor_of(&self, mut map: Value) -> Result<Editor, String> {
+        // Its objects are `wall_3_4_n` and the like: UUIDs from the start,
+        // so that nothing changes when it is saved and opened.
+        if let Some(level) = map.as_object_mut() {
+            fio_editor::ids::mend(level);
+        }
         let registry = fio_editor::default_registry(Some(&self.root));
         let mut ed = Editor::load_doc_owned(map, registry, crate::new_context(), fio_editor::editor::now_iso)
             .map_err(|e| format!("{e:?}"))?;

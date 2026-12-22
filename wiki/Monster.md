@@ -11,9 +11,9 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | Key | Editor | Type | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `monster_type` | **Monster Type** | `human` / `flying` | `human` | Sprite family and behaviour (`MONSTER_TYPES`). Changing it resets the sprite size and variant. |
-| `variant` | **Variant** | string | `<None>` | Sprite variant folder (`assets/sprites/monsters/<type>/<variant>/`). `variant1` for both types; The editor calls the human one **Brute**. *New in 4.0:* `hazmat`, in an orange hazmat suit, and `custom`, whose suit takes any colour. |
+| `variant` | **Variant** | string | `<None>` | Sprite variant folder (`assets/sprites/monsters/<type>/<variant>/`). `variant1` for both types; The editor calls the human one **Brute**. *New in 4.0:* `hazmat`, in an orange hazmat suit; and the default human's suit takes any colour. |
 | `helmet` | **Helmet** | `<None>` / `variant1` / `variant2` | as he comes | *New in 4.0.* Humans only: bare-headed, the soldier's helmet, or the hazmat hood in the colour of his suit. The hazmat man wears his hood or nothing. Only how he looks: it protects from nothing. |
-| `tint` | **Suit Colour** | `[r, g, b]`, 0-255 | `[255, 255, 255]` | *New in 4.0.* The suit's colour. The button is there only when the variant is **Custom**. |
+| `tint` | **Suit Colour** | `[r, g, b]`, 0-255 | green | *New in 4.0.* The colour of the default human's suit. The button is there only for him. |
 | `monster_id` | | int | `0` | Stored number shown among the main properties. |
 | `angle` | | float (degrees) | `0.0` | Authored facing. |
 | `health` | | int | `100` | Hit points. |

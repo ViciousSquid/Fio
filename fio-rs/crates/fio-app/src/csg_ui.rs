@@ -89,7 +89,13 @@ impl App {
     /// Hollow, or Room (`room`): asks how thick the walls are.
     pub(crate) fn ask_walls(&mut self, room: bool) {
         let or = if room { "Please select a brush to convert to a room." } else { "Select a brush to hollow." };
-        let Some(brush) = self.csg_brush(or) else { return };
+        if let Some(brush) = self.csg_brush(or) {
+            self.ask_walls_of(brush, room);
+        }
+    }
+
+    /// The same of `brush` (its right-click menu's Hollow).
+    pub(crate) fn ask_walls_of(&mut self, brush: Handle, room: bool) {
         // Whatever is wrong but the thickness, said before it is asked.
         if let Some(why) = self.ed.hollow_refusal(brush, 0.0) {
             return self.csg_say(ToastLevel::Error, why);

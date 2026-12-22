@@ -416,8 +416,13 @@ pub fn actor_tip(i: usize) -> &'static str {
     ACTOR_TIPS[i]
 }
 
-/// `MainWindow.brush_colour`: its tint if set, else its colour, 0..1.
+/// `MainWindow.brush_colour`: its tint if set, else its colour, 0..1. Rust
+/// only: a textured brush not tinted is white, as it is drawn.
 pub fn brush_colour(b: &Map) -> [f64; 3] {
+    let glows = b.get("shader").and_then(Value::as_str) == Some("Glow");
+    if !glows && fio_geometry::faces::is_textured(b) && crate::mapview::texture_tint(b) == [1.0; 3] {
+        return [1.0; 3];
+    }
     let v = b.get("tint").filter(|v| v.truthy()).or_else(|| b.get("colour"));
     normalize_color(v, [0.8, 0.8, 0.8])
 }
@@ -677,7 +682,7 @@ pub fn spawns_fire(p: &Map) -> bool {
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub fn monster_variants(kind: &str) -> &'static [&'static str] {
     match kind {
-        "human" => &["<None>", "variant1", "hazmat", "custom"],
+        "human" => &["<None>", "variant1", "hazmat"],
         "flying" => &["<None>", "variant1"],
         _ => &["<None>"],
     }

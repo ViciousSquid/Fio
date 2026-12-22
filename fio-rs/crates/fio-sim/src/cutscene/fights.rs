@@ -90,7 +90,7 @@ pub fn update(cx: &mut Cx<'_>, json: &mut JsonCutscene, elapsed: f64) {
                     if let Some(a) = json.actors.iter().find(|a| a.id == *id) {
                         return Some(Some(a.thing));
                     }
-                    cx.index.find_by_id(id).map(|e| cx.index.thing_handle(e))
+                    cx.index.find_by_id(cx.world, id).map(|e| cx.index.thing_handle(e))
                 };
                 let Some(target) = fight.defenders.iter().find_map(|id| find(cx, id)) else {
                     continue;

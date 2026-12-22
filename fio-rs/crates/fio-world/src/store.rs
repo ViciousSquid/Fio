@@ -230,11 +230,24 @@ impl BrushStore {
 
     fn refresh_row(&mut self, r: usize) {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
+        hold_id(&mut self.ids[r], &mut self.records[r]);
         let rec = &self.records[r];
-        mirror_str(&mut self.ids[r], rec.get("id"));
         self.pos[r] = vec3_of(rec, "pos");
         self.size[r] = vec3_of(rec, "size");
         self.flags[r] = brush_flags_of(rec);
+    }
+}
+
+/// An object's id is held here from when it first has one, and never changes
+/// (`crate::ids`): connections, saves and streaming go by it. A write that
+/// changed it in `rec`, or took it out, has it put back; every write to an
+/// object, the editor's, a session's or an input's, ends here.
+fn hold_id(held: &mut Box<str>, rec: &mut Map) {
+    if held.is_empty() {
+        return mirror_str(held, rec.get("id"));
+    }
+    if rec.get("id").and_then(Value::as_str) != Some(held) {
+        rec.insert("id", Value::Str(held.to_string()));
     }
 }
 
@@ -428,8 +441,8 @@ impl ThingStore {
             return false;
         };
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.ids[r], p.get("id"));
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);
@@ -449,8 +462,8 @@ impl ThingStore {
         };
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         self.props[r].insert(key, value);
+        hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.ids[r], p.get("id"));
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);
@@ -464,8 +477,8 @@ impl ThingStore {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         let old = self.props[r].remove(key)?;
+        hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.ids[r], p.get("id"));
         mirror_str(&mut self.names[r], p.get("name"));
         self.flags[r] = thing_flags_of(p);
         self.revision[r] = self.revision[r].wrapping_add(1);

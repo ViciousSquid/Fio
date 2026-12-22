@@ -1353,7 +1353,7 @@ impl PlaySession {
             let index = &self.index;
             io.triggers
                 .restore_saved(object(rust, "triggers").unwrap_or(&none), |id| {
-                    let e = index.find_by_id(id)?;
+                    let e = index.find_by_id(world, id)?;
                     let ObjectRef::Thing(h) = index.object(e)? else {
                         return None;
                     };
@@ -1372,7 +1372,7 @@ impl PlaySession {
         }
         let mut fades = Vec::new();
         for (id, f) in object(rust, "light_fades").unwrap_or(&none).iter() {
-            let (Some(e), Some(f)) = (self.index.find_by_id(id), f.as_object()) else {
+            let (Some(e), Some(f)) = (self.index.find_by_id(world, id), f.as_object()) else {
                 continue;
             };
             let n = |k: &str| number(f, k);
@@ -1392,7 +1392,7 @@ impl PlaySession {
         let nominal = object(rust, "light_nominal").unwrap_or(&none);
         let nominal = nominal
             .iter()
-            .filter_map(|(id, v)| Some((self.index.find_by_id(id)?, v.as_f64()?)));
+            .filter_map(|(id, v)| Some((self.index.find_by_id(world, id)?, v.as_f64()?)));
         io.timing.restore_fades(fades, nominal.collect());
 
         let things: HashMap<String, Handle> = (0..world.things.len())
@@ -1432,7 +1432,7 @@ impl PlaySession {
         for (id, fired) in object(rust, "fired_connections").unwrap_or(&none).iter() {
             let Some(conns) = self
                 .index
-                .find_by_id(id)
+                .find_by_id(world, id)
                 .and_then(|e| self.index.connections_mut(e))
             else {
                 continue;
@@ -1466,7 +1466,7 @@ impl PlaySession {
             }
         }
         for (id, body) in object(rust, "brush_bodies").unwrap_or(&none).iter() {
-            let (Some(e), Some(body)) = (self.index.find_by_id(id), body.as_object()) else {
+            let (Some(e), Some(body)) = (self.index.find_by_id(world, id), body.as_object()) else {
                 continue;
             };
             let turn: Vec<f64> = list(body, "orientation")

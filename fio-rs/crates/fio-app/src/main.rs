@@ -819,7 +819,9 @@ impl App {
         // The editor follows the settings (a new map, or the Settings window).
         self.ed.locked_not_selectable_2d = self.ui.settings.locked_not_selectable_2d;
         // A visgroup or cordon change goes into the map at once.
-        if self.ui.view_filters.level_version != self.ui.view_filters_written {
+        if self.ui.view_filters.level_version != self.ui.view_filters_written
+            || self.ed.world.groups_stamp() != self.ui.view_filters_stamp
+        {
             self.write_view_filters();
         }
         // The view filters apply while editing; Play shows the world as it is.
@@ -2131,7 +2133,7 @@ fn main() {
     let kb = std::fs::metadata(&map).map_or(0, |m| m.len().div_ceil(1024));
     stage(20, &format!("Reading {map_name} ({kb} KB)"));
     let registry = fio_editor::default_registry(Some(&root));
-    let mut ed = Editor::open(&map, registry, new_context()).unwrap_or_else(|e| {
+    let mut ed = Editor::open_staged(&map, registry, new_context(), || {}).unwrap_or_else(|e| {
         eprintln!("fio-app: {e:?}");
         std::process::exit(1)
     });
@@ -2158,11 +2160,11 @@ fn main() {
         &fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&root)),
     );
     scene.sync(&mut ed.world, &ed.selection);
-    if !scripted {
+    let ini = fio_app::settings::read_ini(&fio_app::settings::Settings::default_path(&root));
+    if !scripted && fio_app::prefs::Prefs::load(&ini).preload_assets {
         // Every picture and model the map uses, and the players', is here
         // before the window opens.
         stage(50, "Finding its pictures and models");
-        let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default();
         scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
         scene.precache(&ed.world);
         let began = Instant::now();
@@ -2187,7 +2189,6 @@ fn main() {
     if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
             if max_frames.is_some() {
-                let ini = std::fs::read_to_string(fio_app::settings::Settings::default_path(&root)).unwrap_or_default();
                 let looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
                 fio_app::sprites::Sprites::precache(&ed.world, &looks, t);
             }

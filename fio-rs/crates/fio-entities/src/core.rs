@@ -16,10 +16,9 @@ pub const SHADOW_BIAS_DEFAULT: f64 = 1.0;
 /// `engine.monster_constants`.
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub const MONSTER_VARIANTS: [&str; 1] = ["variant1"]; // the same for both types
-/// Rust only (owner): more humans than Python has: `variant1` in a white
-/// suit that takes any colour, and in a hazmat suit. Not among those a
-/// spawner draws at random, which are Python's.
-pub const HUMAN_LOOKS: [&str; 2] = ["hazmat", "custom"];
+/// Rust only (owner): a human Python does not have, in a hazmat suit. Not
+/// among those a spawner draws at random, which are Python's.
+pub const HUMAN_LOOKS: [&str; 1] = ["hazmat"];
 /// Rust only (owner): what a human monster can wear on his head: the choice,
 /// and the folder of its pictures. `variant1` is the soldier's helmet,
 /// `variant2` the hazmat suit's hood in the colour of what he wears.
@@ -31,7 +30,7 @@ pub fn helmets_of(variant: &str) -> &'static [&'static str] {
     match variant {
         "" | "<None>" => &["variant1", "<None>", "variant2"],
         "hazmat" => &["variant2", "<None>"],
-        "variant1" | "custom" => &["<None>", "variant1", "variant2"],
+        "variant1" => &["<None>", "variant1", "variant2"],
         _ => &[],
     }
 }
@@ -399,6 +398,11 @@ pub fn monster_init(c: &mut Ctor<'_>) {
     c.setdefault("patrol_target", s(""));
     c.setdefault("patrol_mode", s("loop"));
     c.setdefault("portal_aware", b(false));
+    // `custom` was the default's name for a day, bare-headed in white.
+    if monster_type == "human" && c.get("variant").and_then(Value::as_str) == Some("custom") {
+        c.setdefault("helmet", s("<None>"));
+        c.setdefault("tint", Value::Array(vec![i(255); 3]));
+    }
     let variant = match c.get("variant") {
         None => "<None>".to_string(),
         Some(Value::Str(v)) if v == "<None>" || MONSTER_VARIANTS.contains(&v.as_str()) => v.clone(),

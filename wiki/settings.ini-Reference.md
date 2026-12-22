@@ -143,9 +143,9 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `character`, `p2_character` | name | | `<None>` | Settings > Appearance > **Character** | Who the first and the second player are: `<None>` (the green soldier), `variant1` (Brute), `hazmat`, `custom`. |
+| `character`, `p2_character` | name | | `<None>` | Settings > Appearance > **Character** | Who the first and the second player are: `<None>` (Default), `variant1` (Brute), `hazmat`. |
 | `helmet`, `p2_helmet` | name | | as he comes | Settings > Appearance > **Character** | `<None>`, `variant1` (the soldier's) or `variant2` (the hazmat hood). |
-| `suit_colour`, `p2_suit_colour` | `#rrggbb` | | `#ffffff` | Settings > Appearance > **Suit Colour** | The colour of `custom`'s suit. |
+| `suit_colour`, `p2_suit_colour` | `#rrggbb` | | green | Settings > Appearance > **Suit Colour** | The colour of the default character's suit. |
 | `pickup_style` | `flat` / `neon` | | `flat` | Settings > Appearance > **Pickup style** | Weapon pickups as round coins (`flat`, **Coins** in Settings and the default *in 4.0*) or square glowing tiles (`neon`) |
 | `pickup_rotates` | bool | | `True` | Settings > Appearance > **Rotates** | Weapon pickups spin during Play |
 
@@ -158,6 +158,7 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 | `autosave_enabled` | bool | | `True` | Settings > Editor > **Enable Autosave** | Autosave the open map on a timer |
 | `autosave_interval` | int, minutes | | `10` | Settings > Editor > **Interval (min)** (5–60) | Autosave interval. The Settings window shows (and saves) one below 5 as 5 |
 | `cache_limit_mb` | int, MB | | `1024` | Settings > Editor > Cache > **Max size** | How large the disk caches may be. The least recently used files go first |
+| `preload_assets` | bool | | `True` | Settings > Editor > Cache > **Load textures and models before a map opens** | Off, a map opens at once and its textures and models load as they are seen |
 | `curve_convert_menu` | `buttons` / `items` / `icon_items` | | `buttons` | By hand | How a brush's right-click menu offers to make it a curve: three small buttons in a row, a menu item each, or a menu item each with its icon. See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves) |
 
 ## [Layout]

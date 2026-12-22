@@ -75,7 +75,7 @@ fn runtime_targets(
         things: &things,
     };
     let one = |e: Option<EntityRef>| e.map(|e| vec![e]);
-    let found = one(index.find_by_id(id))
+    let found = one(index.find_by_id(world, id))
         .or_else(|| scene.members_by_id(id))
         .or_else(|| one(index.find_by_name(name)))
         .or_else(|| scene.members_by_name(name))

@@ -16,7 +16,7 @@ use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOL
 /// The Python window's size (618 x 553), plus the Layout group.
 const W: f32 = 618.0;
 const LAYOUT_GROUP_H: f32 = GROUP_TOP + 62.0 + GROUP_BOTTOM;
-const H: f32 = 553.0 + LAYOUT_GROUP_H + 8.0;
+const H: f32 = 553.0 + LAYOUT_GROUP_H + 8.0 + CHECK_H + 6.0;
 const COMBO_H: f32 = 30.0;
 const SPIN_H: f32 = 28.0;
 const CHECK_H: f32 = 22.0;
@@ -300,7 +300,9 @@ impl App {
                     let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
                     self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
                     self.scene.looks = self.player_looks();
-                    self.scene.precache(&self.ed.world);
+                    if self.ui.settings.prefs.preload_assets {
+                        self.scene.precache(&self.ed.world);
+                    }
                     let look = &mut self.play_hud.look;
                     (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
                         (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
@@ -515,11 +517,18 @@ impl App {
             }
         }
 
-        let g = rows.row(group_h(COMBO_H));
+        let g = rows.row(group_h(CHECK_H + 6.0 + COMBO_H));
         group_frame(b.ui, g, "Cache", CACHE_BORDER);
+        let mut r = Rows::new(inner(g), 6.0);
+        let row = r.row(CHECK_H);
+        b.check(row, "Editor", "preload_assets");
+        let tip = "Off: a map opens at once, and what it shows is loaded as it is seen. For very large maps or textures.\n\
+                   Until a picture has loaded it is a question mark.";
+        b.ui.interact(row, sid("settings-preload-tip"), Sense::hover()).on_hover_text(tip);
+        let row = r.row(COMBO_H);
         let cache_lw = b.text_w("Max size:") + 6.0;
         let c = columns(
-            inner(g),
+            row,
             &[None, Some(cache_lw), Some(117.0), Some(100.0)],
             6.0,
         );
@@ -848,10 +857,10 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
         slot.as_ref().map(|(_, t)| t.clone())
     };
     // The character, each in what he comes with (the chosen one as he is).
-    let cells = columns(r.row(146.0), &[None; 4], 6.0);
+    let cells = columns(r.row(146.0), &[None; 3], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
     let shown = |i: usize| if who(i) == look.variant { look } else { Look { tint: look.tint, ..Look::new(who(i), "", "") } };
-    let men: Vec<_> = (0..4).map(|i| picture(i, shown(i), [160, 240])).collect();
+    let men: Vec<_> = (0..CHARACTERS.len()).map(|i| picture(i, shown(i), [160, 240])).collect();
     let can = helmets_of(look.variant);
     let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
     let mut heads = Vec::new();

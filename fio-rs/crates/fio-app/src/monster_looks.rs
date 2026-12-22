@@ -10,13 +10,19 @@
 //! The white suit's cloth is marked in its files by an alpha of 254. It is
 //! loaded as magenta of the cloth's brightness, which the sprite shader turns
 //! into the monster's colour: exact however the picture is filtered.
+//!
+//! The default human is the man in that suit (owner): what is asked for as his
+//! own picture, `human/<picture>`, is made of `human/custom`'s, in a helmet.
+//! The files of that name are Python's green soldier, which it still draws.
 
 use fio_entities::core_types::{helmets_of, HELMETS};
 use image::RgbaImage;
 
 const HUMAN: &str = "assets/sprites/monsters/human/";
-/// The variant whose suit takes a colour.
-pub const CUSTOM: &str = "custom";
+/// The folder of the default human, whose suit takes a colour.
+const SUIT: &str = "custom";
+/// His suit's colour until one is picked: the green soldier's.
+pub const GREEN: [u8; 3] = [115, 195, 71];
 const CLOTH: u8 = 254;
 
 /// Whether a picture is put together here rather than read as it is.
@@ -26,7 +32,7 @@ pub fn is_made(path: &str) -> bool {
 
 /// Whether a picture is of the suit that takes a colour.
 pub fn takes_colour(path: &str) -> bool {
-    path.strip_prefix(HUMAN).and_then(|p| p.strip_prefix(CUSTOM)).is_some_and(|p| p.starts_with('/'))
+    path.strip_prefix(HUMAN).is_some_and(|p| !p.contains('/') || HELMETS.iter().any(|h| p.split('/').next() == Some(h.1)))
 }
 
 fn head_folder(path: &str) -> Option<&'static str> {
@@ -42,6 +48,19 @@ pub struct Parts {
 }
 
 pub fn parts(path: &str) -> Parts {
+    if takes_colour(path) {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let folder = path.strip_prefix(HUMAN).and_then(head_folder).unwrap_or("helmet_variant1");
+        // (His own head is bare.)
+        if folder == "helmet_none" {
+            return Parts { body: format!("{HUMAN}{SUIT}/{name}"), head: None };
+        }
+        return of(&format!("{HUMAN}{SUIT}/{folder}/{name}"));
+    }
+    of(path)
+}
+
+fn of(path: &str) -> Parts {
     let Some(h) = path.strip_prefix(HUMAN).and_then(head_folder) else {
         return Parts { body: path.into(), head: None };
     };
@@ -100,8 +119,7 @@ pub struct Look {
 
 /// The human monsters a player can be, too: (the variant as a map stores it,
 /// its name in the windows).
-pub const CHARACTERS: [(&str, &str); 4] =
-    [("<None>", "Default"), ("variant1", "Brute"), ("hazmat", "Hazmat"), ("custom", "Custom")];
+pub const CHARACTERS: [(&str, &str); 3] = [("<None>", "Default"), ("variant1", "Brute"), ("hazmat", "Hazmat")];
 
 /// The name a monster's variant goes by in the property editor.
 pub fn variant_name<'a>(kind: &str, variant: &'a str) -> &'a str {
@@ -118,12 +136,17 @@ impl Default for Look {
 impl Look {
     /// The look named so; what a name does not know is the default one's.
     pub fn new(variant: &str, helmet: &str, tint: &str) -> Look {
+        // (`custom` was the default's name for a day, bare-headed in white.)
+        let (helmet, tint) = match variant.trim() {
+            "custom" => (if helmet.is_empty() { "<None>" } else { helmet }, if tint.is_empty() { "ffffff" } else { tint }),
+            _ => (helmet, tint),
+        };
         let variant = CHARACTERS.iter().map(|c| c.0).find(|c| *c == variant.trim()).unwrap_or(CHARACTERS[0].0);
         let can = helmets_of(variant);
         let helmet = can.iter().copied().find(|h| *h == helmet.trim()).unwrap_or(can[0]);
         let hex = tint.trim().trim_start_matches('#');
-        let rgb = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten().unwrap_or(0xff_ffff);
-        Look { variant, helmet, tint: [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8] }
+        let rgb = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
+        Look { variant, helmet, tint: rgb.map_or(GREEN, |c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]) }
     }
 
     /// The settings' keys for a player (0: the first), in `[Appearance]`.
@@ -156,7 +179,7 @@ impl Look {
 
     /// The suit's colour (0 to 1), for one that takes one.
     pub fn colour(&self) -> Option<[f32; 3]> {
-        (self.variant == CUSTOM).then(|| self.tint.map(|c| f32::from(c) / 255.0))
+        (self.variant == CHARACTERS[0].0).then(|| self.tint.map(|c| f32::from(c) / 255.0))
     }
 
     /// The look from in front, `size` across and down, for a window: the
@@ -199,14 +222,19 @@ mod tests {
 
     #[test]
     fn a_walking_picture_wears_the_standing_ones_head() {
-        let p = parts("assets/sprites/monsters/human/custom/helmet_none/walk_2_7.png");
+        let p = parts("assets/sprites/monsters/human/hazmat/helmet_none/walk_2_7.png");
+        assert_eq!(p.body, "assets/sprites/monsters/human/hazmat/walk_2_7.png");
+        assert_eq!(p.head, Some(("assets/sprites/monsters/human/hazmat/helmet_none/idle_7.png".into(), 4)));
+        // The default is the man in the suit, with a helmet on.
+        let p = parts("assets/sprites/monsters/human/walk_2_7.png");
         assert_eq!(p.body, "assets/sprites/monsters/human/custom/walk_2_7.png");
-        assert_eq!(p.head, Some(("assets/sprites/monsters/human/custom/helmet_none/idle_7.png".into(), 4)));
+        assert_eq!(p.head, Some(("assets/sprites/monsters/human/custom/helmet_variant1/idle_7.png".into(), 4)));
         let p = parts("assets/sprites/monsters/human/helmet_none/shoot_walk_3_1.png");
-        assert_eq!(p.body, "assets/sprites/monsters/human/shoot_walk_3_1.png");
-        assert_eq!(p.head, Some(("assets/sprites/monsters/human/helmet_none/shoot_1.png".into(), 0)));
-        let own = "assets/sprites/monsters/human/custom/helmet_variant1/top_walk_2.png";
-        assert_eq!(parts(own).head, Some((own.into(), 0)));
+        assert_eq!((p.body.as_str(), p.head), ("assets/sprites/monsters/human/custom/shoot_walk_3_1.png", None));
+        let own = "assets/sprites/monsters/human/helmet_variant2/top_walk_2.png";
+        let head = "assets/sprites/monsters/human/custom/helmet_variant2/top_walk_2.png";
+        assert_eq!(parts(own).head, Some((head.into(), 0)));
+        assert!(!takes_colour("assets/sprites/monsters/human/variant1/idle_1.png"));
         assert!(is_made(own) && takes_colour(own));
         assert!(!is_made("assets/sprites/monsters/human/hazmat/idle_1.png"));
         assert!(!is_made("assets/sprites/monsters/flying/idle_1.png"));
@@ -234,12 +262,14 @@ mod tests {
                 }
             }
         }
-        assert_eq!(looks, 11);
+        assert_eq!(looks, 8);
         // The hazmat man never wears the soldier's helmet.
         assert_eq!(Look::new("hazmat", "variant1", "").helmet, "variant2");
         let ini = "[Appearance]\ncharacter = custom\nsuit_colour = #0080ff\np2_character = nobody\n";
         assert_eq!(Look::from_ini(ini, 0).tint, [0, 128, 255]);
+        assert_eq!((Look::from_ini(ini, 0).variant, Look::from_ini(ini, 0).helmet), ("<None>", "<None>"));
         assert_eq!(Look::from_ini(ini, 1), Look::default());
+        assert_eq!(Look::default().tint, GREEN);
     }
 
     #[test]

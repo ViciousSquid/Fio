@@ -861,7 +861,7 @@ impl Explosions {
         cx.gameplay.state.session_things.push(h);
         cx.gameplay.state.things_touched = true;
         // `world_runtime.add_things`: indexed, so an output may name it.
-        cx.parts.index.rebuild(cx.parts.world);
+        cx.parts.index.added(cx.parts.world, h);
         h
     }
 

@@ -507,8 +507,8 @@ fn set_actor_yaw(cx: &mut Cx<'_>, h: Handle, yaw: f64) {
     set_prop(cx, h, key, Some(Value::Float(yaw)), 0);
 }
 
-fn find_thing(index: &EntityIndex, id: &str) -> Option<Handle> {
-    index.find_by_id(id).and_then(|e| index.thing_handle(e))
+fn find_thing(index: &EntityIndex, world: &World, id: &str) -> Option<Handle> {
+    index.find_by_id(world, id).and_then(|e| index.thing_handle(e))
 }
 
 fn entity_pos(cx: &Cx<'_>, o: ObjectRef) -> Option<[f64; 3]> {
@@ -715,7 +715,7 @@ impl CutsceneRuntime {
         }
         let Some(target) = cx
             .index
-            .find_by_id(target_ref)
+            .find_by_id(cx.world, target_ref)
             .or_else(|| cx.index.find_by_name(target_ref))
             .and_then(|e| cx.index.object(e))
         else {
@@ -885,7 +885,7 @@ impl CutsceneRuntime {
             if aid.is_empty() {
                 continue;
             }
-            let thing = match find_thing(cx.index, &aid) {
+            let thing = match find_thing(cx.index, cx.world, &aid) {
                 Some(thing) => thing,
                 None => {
                     let definition = row
@@ -1108,7 +1108,7 @@ impl CutsceneRuntime {
                     // `find_entity_by_id`: a brush or a thing.
                     name = cx
                         .index
-                        .find_by_id(&event.target_id)
+                        .find_by_id(cx.world, &event.target_id)
                         .and_then(|e| cx.index.props(cx.world, e))
                         .map(|p| text(p, "name"))
                         .filter(|n| !n.is_empty())
@@ -1126,7 +1126,7 @@ impl CutsceneRuntime {
                 }
             } else {
                 let source = (!event.source_id.is_empty())
-                    .then(|| cx.index.find_by_id(&event.source_id))
+                    .then(|| cx.index.find_by_id(cx.world, &event.source_id))
                     .flatten()
                     .or_else(|| cx.index.find_by_name(&event.source_name));
                 if let (Some(source), false) = (source, event.output.is_empty()) {
@@ -1176,7 +1176,7 @@ impl CutsceneRuntime {
                     .iter()
                     .find(|a| a.id == target_id)
                     .map(|a| a.thing)
-                    .or_else(|| find_thing(cx.index, target_id));
+                    .or_else(|| find_thing(cx.index, cx.world, target_id));
                 if let Some(t) = target
                     .and_then(|h| cx.world.things.row(h))
                     .map(|r| cx.world.things.pos[r])

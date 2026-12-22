@@ -624,6 +624,8 @@ impl Host<'_> {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        // (Each it makes has a UUID of its own.)
+        extra.remove("id");
         if spawn_type == "Monster" && extra.get("random").is_some_and(Value::truthy) {
             let rng = &mut self.factory().rng;
             let kinds = ["human", "flying"];
@@ -686,7 +688,7 @@ impl Host<'_> {
             self.state.session_things.push(added);
             self.state.things_touched = true;
             // Indexed before the outputs run: one may look it up by name.
-            self.index.rebuild(self.world);
+            self.index.added(self.world, added);
             spawn_count += 1;
             self.edit_object(ObjectRef::Thing(h), |p| {
                 p.insert("_spawn_count", Value::Int(spawn_count));

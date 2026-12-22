@@ -513,6 +513,9 @@ impl App {
         let Some(o) = find_by_name(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
+        if key == "id" {
+            return self.log("Error", "An object's UUID never changes: connections go by it");
+        }
         // The console hands over text; a flag (absent or a bool) takes
         // true/false as a bool, else `bool("false")` would hide it.
         let current = self.record_of(o).and_then(|r| r.get(key)).cloned();

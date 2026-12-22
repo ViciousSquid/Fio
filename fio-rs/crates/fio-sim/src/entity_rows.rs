@@ -441,14 +441,14 @@ pub fn monster_sprite_candidates(
     let variant_text = variant.map(py_str).unwrap_or_else(|| "<None>".into());
     let mut key = format!("msprite_{mtype}_{variant_text}_{sprite_type}_{custom_text}");
 
-    // Rust only: the other head, and the custom suit's colour. Both go in the
+    // Rust only: the other head, and the default's suit's colour. Both go in the
     // key, so they change nothing about a monster without them.
     let human = mtype == "human";
     let head = human.then(|| other_head(props, &variant_text)).flatten();
     if let Some(head) = head {
         key.push_str(&format!("|{head}"));
     }
-    if human && variant_text == "custom" {
+    if human && variant_text == "<None>" {
         if let Some(c) = props.get("tint").and_then(Value::as_array).filter(|c| c.len() >= 3) {
             let c = [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(255.0).round().clamp(0.0, 255.0) as u8);
             key.push_str(&format!("|tint={:02x}{:02x}{:02x}|", c[0], c[1], c[2]));
@@ -1040,7 +1040,7 @@ mod tests {
         assert_eq!(bare[0].1, "idle_3.png");
         assert_eq!(recipe(&[("helmet", s("variant2"))])[0].2, "sprites/monsters/human/helmet_variant2");
         let rgb = Value::Array([200, 20, 255].map(|v| Value::Int(v)).to_vec());
-        let red = recipe(&[("variant", s("custom")), ("tint", rgb.clone())]);
+        let red = recipe(&[("variant", s("<None>")), ("tint", rgb.clone())]);
         assert_eq!(tint_of_key(&red[0].0), Some([200.0 / 255.0, 20.0 / 255.0, 1.0]));
         assert_eq!(tint_of_key(&recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())])[0].0), None);
         let flying = |more: &[(&str, Value)]| recipe(&[&[("monster_type", s("flying"))], more].concat());

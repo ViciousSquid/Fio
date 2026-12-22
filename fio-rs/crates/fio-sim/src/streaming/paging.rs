@@ -894,7 +894,7 @@ impl Paging {
             ),
         };
         let id = id.unwrap_or_default();
-        let doc = self
+        let mut doc = self
             .map
             .as_ref()
             .and_then(|m| std::fs::read(m).ok())
@@ -907,6 +907,11 @@ impl Paging {
             };
             v.get("id")?.as_str().map(String::from)
         };
+        // (The map's ids were put right as it opened; the file's may not be.)
+        let has = |d: &Value| d.get(key).and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| id_of(v).as_deref() == Some(&*id)));
+        if let Some(level) = doc.as_mut().filter(|d| !has(d)).and_then(Value::as_object_mut) {
+            fio_world::ids::mend(level);
+        }
         let saved = doc
             .as_ref()
             .and_then(|d| {

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use fio_json::{Map, Value};
 use fio_logic::connection::deserialize_connections;
-use fio_logic::groups::Visgroup;
+use fio_logic::groups::{Visgroup, GROUP_KEY};
+use fio_logic::pystr::py_str;
 use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StateMap, StoreRegistry};
 use fio_world::fasthash::FastMap;
@@ -27,15 +28,19 @@ pub struct EntityIndex {
     refs: Vec<ObjectRef>,
     of: FastMap<ObjectRef, EntityRef>,
     /// `name_cache`: brushes first, then things, the last holder of a name
-    /// winning (a Python dict assigned in that order).
+    /// winning (a Python dict assigned in that order). What finds an object
+    /// by its UUID asks the World ([`EntityIndex::find_by_id`]): there is one
+    /// table of them.
     pub name_cache: HashMap<String, EntityRef>,
-    pub id_cache: HashMap<String, EntityRef>,
     conns: Vec<Vec<OutputConnection>>,
     /// The authored connection lists the runtime ones were parsed from, to
     /// tell an editor's change to them from nothing.
     conn_source: Vec<Vec<Value>>,
     /// LogicState runtime data by entity.
     logic_data: HashMap<EntityRef, StateMap>,
+    /// [`EntityIndex::init_logic_states`] has been: one made after it is
+    /// given its values as it is indexed.
+    states_ready: bool,
     /// `LogicState`'s process-wide `GlobalStore` for this session.
     pub registry: StoreRegistry,
     pub timer_things: Vec<EntityRef>,
@@ -167,7 +172,6 @@ impl EntityIndex {
     /// already indexed are kept (a rebuild mid-session is not a new session).
     pub fn rebuild(&mut self, world: &World) {
         self.name_cache.clear();
-        self.id_cache.clear();
         self.timer_things.clear();
         self.path_nodes.clear();
         self.levelchangers.clear();
@@ -191,24 +195,13 @@ impl EntityIndex {
         let this = &*self;
         let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
             let props = if i < nb { &world.brushes.records[i] } else { &world.things.props[i - nb] };
-            let text = |k: &str| props.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-            // A record that is away (`crate::paging`) left its name here;
-            // its id is the store's.
-            let away = i < nb && world.brushes.is_away(i);
-            let id = if away {
-                Some(world.brushes.ids[i].to_string()).filter(|s| !s.is_empty())
-            } else {
-                text("id")
-            };
-            (text("name"), id, this.changed_connections(world, refs[i]))
+            // (One that is away, `crate::paging`, left its name here.)
+            let name = props.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+            (name, this.changed_connections(world, refs[i]))
         });
-        self.id_cache.reserve(nb + nt);
-        for (&e, (name, id, conns)) in refs.iter().zip(read) {
+        for (&e, (name, conns)) in refs.iter().zip(read) {
             if let Some(n) = name {
                 self.name_cache.insert(n, e);
-            }
-            if let Some(id) = id {
-                self.id_cache.insert(id, e);
             }
             if let Some((authored, conns)) = conns {
                 self.conns[e.0 as usize] = conns;
@@ -216,16 +209,58 @@ impl EntityIndex {
             }
         }
         for (r, &e) in refs[nb..].iter().enumerate() {
-            match &*world.things.kind[r] {
-                "logictimer" => self.timer_things.push(e),
-                "pathnode" => self.path_nodes.push(e),
-                "levelchanger" => self.levelchangers.push(e),
-                "monster" => self.monsters.push(e),
-                "playerstart" => self.player_starts.push(e),
-                _ => {}
-            }
+            self.list(world, r, e);
         }
         self.visgroups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
+        self.epoch = world.epoch;
+    }
+
+    /// The thing of row `r` in the lists of its kind; a LogicState made in
+    /// Play has its values from then on, as in Python's constructor.
+    fn list(&mut self, world: &World, r: usize, e: EntityRef) {
+        match &*world.things.kind[r] {
+            "logictimer" => self.timer_things.push(e),
+            "pathnode" => self.path_nodes.push(e),
+            "levelchanger" => self.levelchangers.push(e),
+            "monster" => self.monsters.push(e),
+            "playerstart" => self.player_starts.push(e),
+            "logicstate" if self.states_ready && !self.logic_data.contains_key(&e) => {
+                self.open_store(&world.things.props[r], e, true);
+            }
+            _ => {}
+        }
+    }
+
+    fn open_store(&mut self, props: &Map, e: EntityRef, register: bool) {
+        let mut props = props.clone();
+        apply_logic_state_defaults(&mut props);
+        let mut data = StateMap::new();
+        let mut store = LogicStateMut::new(&props, &mut data, &mut self.registry);
+        store.sync_from_persistent();
+        if register {
+            store.sync_to_persistent();
+        }
+        self.logic_data.insert(e, data);
+    }
+
+    /// The thing `h` has just been added to the world: [`EntityIndex::rebuild`]
+    /// for it alone, when it is all that has changed.
+    pub fn added(&mut self, world: &World, h: Handle) {
+        let r = self.thing_order.len();
+        let alone = world.epoch == self.epoch.wrapping_add(1)
+            && world.things.len() == r + 1
+            && world.brushes.len() == self.brush_order.len()
+            && world.things.row(h) == Some(r);
+        if !alone {
+            return self.rebuild(world);
+        }
+        self.thing_order.push(h);
+        let e = self.thing(h);
+        if let Some(n) = world.things.props[r].get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            self.name_cache.insert(n.to_string(), e);
+        }
+        self.refresh_connections(world, e);
+        self.list(world, r, e);
         self.epoch = world.epoch;
     }
 
@@ -250,19 +285,12 @@ impl EntityIndex {
             }
             let h = world.things.handle(r);
             let e = self.thing(h);
-            let mut props = world.things.props[r].clone();
-            apply_logic_state_defaults(&mut props);
-            let mut data = StateMap::new();
-            let mut store = LogicStateMut::new(&props, &mut data, &mut self.registry);
-            store.sync_from_persistent();
-            if !keep {
-                // `reset_stores`: every store is in the registry from the
-                // start, for `CopyFrom`, `CopyValue` and the GUIs' `state.`;
-                // two entities of one name share the first's values.
-                store.sync_to_persistent();
-            }
-            self.logic_data.insert(e, data);
+            // `reset_stores`: every store is in the registry from the
+            // start, for `CopyFrom`, `CopyValue` and the GUIs' `state.`;
+            // two entities of one name share the first's values.
+            self.open_store(&world.things.props[r], e, !keep);
         }
+        self.states_ready = true;
     }
 
     /// The LogicState view of an entity (its props from the world).
@@ -291,11 +319,67 @@ impl EntityIndex {
         }
         self.name_cache.get(name).copied()
     }
-    pub fn find_by_id(&self, id: &str) -> Option<EntityRef> {
-        if id.is_empty() {
+    /// The object whose UUID is `id`, from the World's own table of them,
+    /// which is never behind.
+    pub fn find_by_id(&self, world: &World, id: &str) -> Option<EntityRef> {
+        self.lookup(world.lookup_id(id)?)
+    }
+
+    /// `resolve_group(state, name, group_id)`: what `GroupScene::resolve`
+    /// finds. The members of a visgroup are found by their UUIDs, not by
+    /// walking the map; only a brush group's, which is a name, need that.
+    pub fn find_group(&self, world: &World, name: &str, group_id: &str) -> Option<Vec<EntityRef>> {
+        let by_id = self.visgroups.iter().find(|g| !group_id.is_empty() && g.id == group_id);
+        if let Some(g) = by_id {
+            return Some(self.group_of(world, g.ids.iter(), None));
+        }
+        let name = name.trim();
+        if name.is_empty() {
             return None;
         }
-        self.id_cache.get(id).copied()
+        let groups: Vec<&Visgroup> = self.visgroups.iter().filter(|g| g.name == name).collect();
+        let found = self.group_of(world, groups.iter().flat_map(|g| &g.ids), Some(name));
+        (!groups.is_empty() || !found.is_empty()).then_some(found)
+    }
+
+    /// The objects of `ids` and those in the brush group `name`, brushes
+    /// first, in row order, each once.
+    fn group_of<'a>(&self, world: &World, ids: impl Iterator<Item = &'a String>, name: Option<&str>) -> Vec<EntityRef> {
+        let mut found: Vec<(bool, usize, EntityRef)> = Vec::new();
+        let mut add = |o: ObjectRef, r: usize| {
+            if let Some(e) = self.lookup(o) {
+                found.push((matches!(o, ObjectRef::Thing(_)), r, e));
+            }
+        };
+        for o in ids.filter_map(|id| world.lookup_id(id)) {
+            let row = match o {
+                ObjectRef::Brush(h) => world.brushes.row(h),
+                ObjectRef::Thing(h) => world.things.row(h),
+            };
+            if let Some(r) = row {
+                add(o, r);
+            }
+        }
+        if let Some(name) = name {
+            let is_in = |p: &Map| match p.get(GROUP_KEY) {
+                Some(Value::Str(s)) => s.trim() == name,
+                Some(v) if v.truthy() => py_str(v).trim() == name,
+                _ => false,
+            };
+            for (r, p) in world.brushes.records.iter().enumerate() {
+                if is_in(p) {
+                    add(ObjectRef::Brush(world.brushes.handle(r)), r);
+                }
+            }
+            for (r, p) in world.things.props.iter().enumerate() {
+                if is_in(p) {
+                    add(ObjectRef::Thing(world.things.handle(r)), r);
+                }
+            }
+        }
+        found.sort_unstable_by_key(|&(thing, r, _)| (thing, r));
+        found.dedup();
+        found.into_iter().map(|(_, _, e)| e).collect()
     }
 
     /// `find_path_node_by_name(name)`: the cached entity when it is a

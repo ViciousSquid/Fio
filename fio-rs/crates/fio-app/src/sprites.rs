@@ -889,7 +889,7 @@ impl Sprites {
             self.tint_by_recipe.push(
                 path.as_deref()
                     .filter(|p| crate::monster_looks::takes_colour(p))
-                    .map(|_| recipe.first().and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0)).unwrap_or([1.0; 3])),
+                    .map(|_| recipe.first().and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0)).unwrap_or(crate::monster_looks::GREEN.map(|c| f32::from(c) / 255.0))),
             );
             self.top_by_recipe
                 .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
@@ -1490,10 +1490,10 @@ mod tests {
             pose,
         };
         let eye = [0.0, 0.0, 300.0];
-        let look = Look::new("custom", "variant2", "");
+        let look = Look::new("", "variant2", "");
         let marine = body(Pose::Marine { firing: true, dead: false, grounded: true });
         let at = "assets/sprites/monsters/human";
-        assert_eq!(body_image(&look, &marine, eye, Some(1)), format!("{at}/custom/helmet_variant2/shoot_walk_2_1.png"));
+        assert_eq!(body_image(&look, &marine, eye, Some(1)), format!("{at}/helmet_variant2/shoot_walk_2_1.png"));
         assert_eq!(body_image(&Look::default(), &marine, eye, None), format!("{at}/shoot_1.png"));
         for (frame, walk, name) in [("player1", None, "top_idle"), ("player2_g", Some(0), "top_walk_1"), ("player_shoot_g", None, "top_shoot")] {
             let b = body(Pose::Ground { frame });

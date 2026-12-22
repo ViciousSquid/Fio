@@ -35,6 +35,8 @@ pub struct World {
     level_extra: Map,
     /// Names what the map's terrain keys hold: see [`World::terrain_stamp`].
     terrain_stamp: u64,
+    /// How often `visgroups` or `cordon` has changed.
+    groups_stamp: u64,
     id_index: HashMap<Box<str>, ObjectRef>,
     /// How many times an id was filed while another object already held it.
     /// While zero no id is shared, so an object losing its id never has to
@@ -420,7 +422,7 @@ impl World {
             return false;
         };
         assert!(!self.things.away[r], "the thing's record is away");
-        let old_id = self.things.ids[r].clone();
+        let given = self.things.ids[r].is_empty();
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let t = &mut self.things;
         t.kind[r] = crate::store::type_token(kind).into();
@@ -431,10 +433,8 @@ impl World {
         let ok = self
             .things
             .commit(h, crate::journal::ALL, &mut self.thing_journal);
-        let new_id = self.things.ids[r].clone();
-        if old_id != new_id {
-            self.unfile_id(&old_id, ObjectRef::Thing(h));
-            self.file_id(&new_id, ObjectRef::Thing(h));
+        if given {
+            self.file_thing(h);
         }
         ok
     }
@@ -511,30 +511,27 @@ impl World {
 
     /// Set a brush field (the one write path for brushes).
     pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
-        let old_id = if key == "id" {
-            self.brushes
-                .record(h)
-                .and_then(|r| r.get("id"))
-                .and_then(Value::as_str)
-                .map(String::from)
-        } else {
-            None
-        };
-        let new_id = if key == "id" {
-            value.as_str().map(String::from)
-        } else {
-            None
-        };
         let ok = self.brushes.set(h, key, value, &mut self.brush_journal);
-        if ok && key == "id" && old_id != new_id {
-            if let Some(o) = old_id {
-                self.unfile_id(&o, ObjectRef::Brush(h));
-            }
-            if let Some(n) = new_id {
-                self.file_id(&n, ObjectRef::Brush(h));
-            }
+        if ok && key == "id" {
+            self.file_brush(h);
         }
         ok
+    }
+
+    /// File a brush that has just been given its id (it never changes).
+    fn file_brush(&mut self, h: Handle) {
+        if let Some(r) = self.brushes.row(h) {
+            let id = self.brushes.ids[r].clone();
+            self.file_id(&id, ObjectRef::Brush(h));
+        }
+    }
+
+    /// [`World::file_brush`] for a thing.
+    fn file_thing(&mut self, h: Handle) {
+        if let Some(r) = self.things.row(h) {
+            let id = self.things.ids[r].clone();
+            self.file_id(&id, ObjectRef::Thing(h));
+        }
     }
 
     pub fn remove_brush_field(&mut self, h: Handle, key: &str) -> Option<Value> {
@@ -542,7 +539,11 @@ impl World {
     }
 
     pub fn set_thing_property(&mut self, h: Handle, key: &str, value: Value) -> bool {
-        self.things.set(h, key, value, &mut self.thing_journal)
+        let ok = self.things.set(h, key, value, &mut self.thing_journal);
+        if ok && key == "id" {
+            self.file_thing(h);
+        }
+        ok
     }
 
     /// Remove a property (Python's `thing.properties.pop(key, None)`): the
@@ -574,18 +575,10 @@ impl World {
         let Some(r) = self.brushes.row(h) else {
             return false;
         };
-        // The id index changes only with the id: compared in place, copied
-        // only when it moved.
-        let id_now = self.brushes.records[r]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let old_id = (*self.brushes.ids[r] != *id_now).then(|| self.brushes.ids[r].clone());
+        let given = self.brushes.ids[r].is_empty();
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
-        if let Some(old_id) = old_id {
-            let new_id = self.brushes.ids[r].clone();
-            self.unfile_id(&old_id, ObjectRef::Brush(h));
-            self.file_id(&new_id, ObjectRef::Brush(h));
+        if given {
+            self.file_brush(h);
         }
         ok
     }
@@ -636,18 +629,10 @@ impl World {
         let Some(r) = self.things.row(h) else {
             return false;
         };
-        // The id index changes only with the id: compared in place, copied
-        // only when it moved.
-        let id_now = self.things.props[r]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let old_id = (*self.things.ids[r] != *id_now).then(|| self.things.ids[r].clone());
+        let given = self.things.ids[r].is_empty();
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
-        if let Some(old_id) = old_id {
-            let new_id = self.things.ids[r].clone();
-            self.unfile_id(&old_id, ObjectRef::Thing(h));
-            self.file_id(&new_id, ObjectRef::Thing(h));
+        if given {
+            self.file_thing(h);
         }
         ok
     }
@@ -680,7 +665,14 @@ impl World {
         if changed && TERRAIN_KEYS.contains(&key) {
             self.terrain_stamp = next_stamp();
         }
+        self.groups_stamp += u64::from(changed && matches!(key, "visgroups" | "cordon"));
         changed
+    }
+
+    /// How often the visgroups or the cordon have changed: who keeps a copy
+    /// of them (the editor's View filters) reads them again.
+    pub fn groups_stamp(&self) -> u64 {
+        self.groups_stamp
     }
 
     /// A number that names this world's terrain data: two worlds of one
@@ -736,12 +728,13 @@ mod tests {
         // Removing a brush hands it on: the next brush, then the thing.
         w.remove_brush(b0);
         assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b1)));
-        // Changing the holder's id hands it on and files the new one.
-        w.set_brush_field(b1, "id", Value::Str("b".into()));
+        w.remove_brush(b1);
         assert_eq!(w.lookup_id("a"), Some(ObjectRef::Thing(t0)));
-        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)));
         w.remove_thing(t0);
         assert_eq!(w.lookup_id("a"), None);
+        let b1 = w.add_brush(parse(r#"{"pos": [0, 0, 0], "size": [8, 8, 8]}"#).unwrap().as_object().unwrap().clone());
+        w.set_brush_field(b1, "id", Value::Str("b".into()));
+        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)), "one that had none is filed");
         // Setting an id another object holds does not steal it.
         let t1 = w.add_thing_record(
             parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#)
@@ -876,8 +869,37 @@ mod tests {
             .insert("id", Value::Str("t9".into()));
         assert!(w.replace_thing_record(t2, &r));
         assert_eq!(w.things.row(t2), Some(1));
-        assert_eq!(w.lookup_id("t9"), Some(ObjectRef::Thing(t2)));
-        assert_eq!(w.lookup_id("t2"), None);
+        assert_eq!(w.lookup_id("t2"), Some(ObjectRef::Thing(t2)), "its id stays");
+        assert_eq!(w.lookup_id("t9"), None);
+    }
+
+    /// Whatever writes to an object, by whichever way in, its id stays.
+    #[test]
+    fn no_write_changes_an_id() {
+        let v = parse(r#"{"brushes": [{"id": "a", "pos": [0,0,0], "size": [8,8,8]}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"name": "L", "id": "t"}, "io_connections": []}]}"#).unwrap();
+        let mut w = World::from_level(&v).unwrap();
+        let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+        let other = || Value::Str("z".into());
+        let check = |w: &World, what: &str| {
+            assert_eq!(w.brushes.records[0].get("id").unwrap().as_str(), Some("a"), "{what}");
+            assert_eq!(w.things.props[0].get("id").unwrap().as_str(), Some("t"), "{what}");
+            assert_eq!((&*w.brushes.ids[0], &*w.things.ids[0]), ("a", "t"), "{what}");
+            assert_eq!((w.lookup_id("a"), w.lookup_id("t"), w.lookup_id("z")), (Some(ObjectRef::Brush(b)), Some(ObjectRef::Thing(t)), None), "{what}");
+        };
+        w.set_brush_field(b, "id", other());
+        w.set_thing_property(t, "id", other());
+        check(&w, "a field");
+        w.remove_brush_field(b, "id");
+        w.remove_thing_property(t, "id");
+        check(&w, "a field taken out");
+        w.brush_record_mut(b).unwrap().insert("id", other());
+        w.commit_brush(b, STATE);
+        w.thing_props_mut(t).unwrap().insert("id", other());
+        w.commit_thing(t, STATE);
+        check(&w, "in place");
+        w.replace_brush_record(b, parse(r#"{"pos": [0,0,0], "size": [8,8,8]}"#).unwrap().as_object().unwrap().clone());
+        w.replace_thing_record(t, parse(r#"{"type": "light", "pos": [0,0,0], "properties": {"id": "z"}}"#).unwrap().as_object().unwrap());
+        check(&w, "whole records");
     }
 
     #[test]

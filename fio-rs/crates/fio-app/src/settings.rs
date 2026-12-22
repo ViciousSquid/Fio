@@ -654,15 +654,18 @@ pub const SETTINGS_TABS: &[Tab] = &[
             g("Layout", &[Field::Layout]),
             g(
                 "Cache",
-                &[Field::Int {
-                    label: "Max size:",
-                    section: "Editor",
-                    key: "cache_limit_mb",
-                    default: 1024,
-                    min: 32,
-                    max: 65536,
-                    suffix: " MB",
-                }],
+                &[
+                    check("Load textures and models before a map opens", "Editor", "preload_assets", true),
+                    Field::Int {
+                        label: "Max size:",
+                        section: "Editor",
+                        key: "cache_limit_mb",
+                        default: 1024,
+                        min: 32,
+                        max: 65536,
+                        suffix: " MB",
+                    },
+                ],
             ),
         ],
     },
@@ -829,10 +832,10 @@ pub const SETTINGS_TABS: &[Tab] = &[
                 &[
                     Field::Text { section: "Appearance", key: "character", default: "<None>" },
                     Field::Text { section: "Appearance", key: "helmet", default: "" },
-                    Field::Text { section: "Appearance", key: "suit_colour", default: "#ffffff" },
+                    Field::Text { section: "Appearance", key: "suit_colour", default: "" },
                     Field::Text { section: "Appearance", key: "p2_character", default: "<None>" },
                     Field::Text { section: "Appearance", key: "p2_helmet", default: "" },
-                    Field::Text { section: "Appearance", key: "p2_suit_colour", default: "#ffffff" },
+                    Field::Text { section: "Appearance", key: "p2_suit_colour", default: "" },
                 ],
             ),
             g(

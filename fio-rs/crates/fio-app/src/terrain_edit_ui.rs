@@ -92,9 +92,10 @@ fn number(m: &Map, key: &str) -> f64 {
     m.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
-/// `uuid.uuid4().hex`.
+/// A terrain's or a stamp's: in the form every UUID has (Python writes these
+/// without dashes).
 pub(crate) fn new_id() -> String {
-    fio_format::OsUuids.uuid4().replace('-', "")
+    fio_format::OsUuids.uuid4()
 }
 
 fn flag(m: &Map, key: &str) -> bool {

@@ -22,7 +22,11 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Tool windows** open beside the 3D view, not over it.
 - **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
-- **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played.
+- **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played. Turn that off in Settings > Editor > Cache to open very large maps at once.
+- **Hollow** is on a brush's right-click menu too.
+- **Tinted textures.** A brush's colour tints its textures. [Brushes](https://github.com/ViciousSquid/Fio/wiki/Basic-concept--Brushes)
+- **Every object has a UUID of its own, for good.** Nothing can change one, two objects can never share one, and a hand-written map with other text there is given real ones as it opens, its connections, visgroups and Logic Graph following.
+- **I/O goes by UUID everywhere.** Two relays or two gates that share a name no longer disturb each other, a cut brush's pieces stay in its visgroup, a LogicState made by a LogicSpawner works, and generated levels have real UUIDs. On big maps, firing at a group and spawning are far quicker.
 - **Colours** are picked the same way everywhere: a wide button of the colour, which opens the picker.
 - **The console** shows each output's value, who set it off, and why an input did nothing. [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)
 - **macOS** has its menus along the top of the screen.

@@ -21,6 +21,14 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 
 * **Python is the oracle** and the definitive implementation. Exact 1:1 is
   not required where a change improves the Rust version.
+* **UUIDs and the I/O system are the engine's core** (owner, many times).
+  Every brush and entity has a UUID of its own, given as it is made, written
+  `8-4-4-4-12` in lower case, that never changes; a copy gets a new one. The
+  World holds it (`fio-world`: `ids.rs`, `store::hold_id`), so no write can
+  change it. Whatever refers to an object does so by its UUID, falling back to
+  its name only for old maps, and looks it up when it is needed, never keeping
+  a row. New code that makes, copies, finds or remembers objects is held to
+  this, with a test. Wiki: `Stable-UUIDs.md`.
 * **Rust improvements are pre-approved** (2026-12-21): "Python will
   eventually be totally deprecated so any Rust optimisations I will
   approve." Record each deviation in PARITY.md (and STATUS.md) as Rust-only.

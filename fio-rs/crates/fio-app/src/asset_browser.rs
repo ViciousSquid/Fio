@@ -1049,8 +1049,7 @@ pub fn with_texture(rec: &Map, key: &str, texture_path: &str) -> Option<(Map, Op
 
 /// `brush_colour(brush)`: its tint if one was set, else its colour (0-1).
 pub fn brush_colour(rec: &Map) -> [f64; 3] {
-    let v = rec.get("tint").filter(|v| v.truthy()).or_else(|| rec.get("colour"));
-    crate::forms::normalize_color(v, [0.8, 0.8, 0.8])
+    crate::forms::brush_colour(rec)
 }
 
 /// `set_brush_colour(brush, rgb)`: `colour` set, a console `tint` removed;

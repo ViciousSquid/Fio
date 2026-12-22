@@ -65,8 +65,11 @@ enum Base {
     World(Value, Map),
 }
 
+/// What was put right in the open map's ids.
+type Ids = Option<std::sync::Arc<fio_editor::ids::Mended>>;
+
 enum Job {
-    Write { path: PathBuf, full: Map, mode: String, base: Base, root: PathBuf, origin: Origin },
+    Write { path: PathBuf, full: Map, mode: String, base: Base, root: PathBuf, origin: Origin, mended: Ids },
     /// Read a save, whose map is not open yet.
     Read { path: PathBuf, serial: u64 },
     /// Decide what a save restores, reading it first if need be.
@@ -81,6 +84,7 @@ enum Job {
         serial: u64,
         origin: Origin,
         ask: bool,
+        mended: Ids,
     },
 }
 
@@ -204,7 +208,7 @@ struct Bases {
 impl Bases {
     /// `_base_level`: the map file as an untouched load of it holds it;
     /// `None` (a full save, then) without one, `Err` says why it was not read.
-    fn get(&mut self, path: Option<&Path>, root: &Path) -> Result<Option<&Value>, String> {
+    fn get(&mut self, path: Option<&Path>, root: &Path, mend: bool) -> Result<Option<&Value>, String> {
         let Some(path) = path else { return Ok(None) };
         let Ok(meta) = std::fs::metadata(path) else { return Ok(None) };
         let stamp = (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len());
@@ -212,8 +216,12 @@ impl Bases {
         if !kept {
             self.last = None;
             let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            let raw = fio_json::parse_bytes(&bytes).map_err(|e| format!("{e:?}"))?;
+            let mut raw = fio_json::parse_bytes(&bytes).map_err(|e| format!("{e:?}"))?;
             drop(bytes);
+            // (As the open map was.)
+            if let Some(level) = raw.as_object_mut().filter(|_| mend) {
+                fio_editor::ids::mend(level);
+            }
             let registry =
                 self.registry.get_or_insert_with(|| fio_editor::default_registry(Some(root)));
             let mut ids = fio_format::ids::OsUuids;
@@ -236,7 +244,7 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             .unwrap_or_else(|_| Err("an internal error".to_string()))
     };
     match job {
-        Job::Write { path, full, mode, base, root, origin } => {
+        Job::Write { path, full, mode, base, root, origin, mended } => {
             let (mut full, mut warning, mut used) = (Some(full), None, String::new());
             let result = caught(&mut || {
                 let full = full.take().expect("the snapshot");
@@ -248,7 +256,7 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 let level = match &base {
                     Base::Level(l) | Base::World(l, _) => Some(l),
                     Base::File(_) if mode == doc::SAVE_MODE_FULL => None,
-                    Base::File(p) => bases.get(p.as_deref(), &root).unwrap_or_else(|e| {
+                    Base::File(p) => bases.get(p.as_deref(), &root, mended.is_some()).unwrap_or_else(|e| {
                         warning = Some(e);
                         None
                     }),
@@ -269,11 +277,11 @@ fn run(job: Job, bases: &mut Bases) -> Done {
             let result = result.map(|_| data.expect("a save read"));
             Done::Read { path, serial, result }
         }
-        Job::Plan { path, mut data, base, world, root, map, serial, origin, ask } => {
+        Job::Plan { path, mut data, base, world, root, map, serial, origin, ask, mended } => {
             let (mut plan, mut warning, mut other) = (None, None, None);
             let missing = format!("Save file not found: {}", path.display());
             let result = caught(&mut || {
-                let data = match data.take() {
+                let mut data = match data.take() {
                     Some(d) => d,
                     None => doc::read(&path).map_err(|e| match e {
                         doc::SaveError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => missing.clone(),
@@ -282,6 +290,10 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                 };
                 // A Big World save asks only which world is being played.
                 let world = world.as_ref().filter(|_| doc::is_bigworld(&data));
+                if let (Some(ids), Some(_), Base::File(p)) = (&mended, world, &base) {
+                    // (Its identity is of its map's ids.)
+                    ids.follow_save(&mut data, bases.get(p.as_deref(), &root, true).ok().flatten(), &map);
+                }
                 let mut own;
                 let level = match &base {
                     _ if world.is_some() => None,
@@ -290,11 +302,14 @@ fn run(job: Job, bases: &mut Bases) -> Done {
                         doc::forget_runtime_data(&mut own);
                         Some(&own)
                     }
-                    Base::File(p) => bases.get(p.as_deref(), &root).unwrap_or_else(|e| {
+                    Base::File(p) => bases.get(p.as_deref(), &root, mended.is_some()).unwrap_or_else(|e| {
                         warning = Some(e);
                         None
                     }),
                 };
+                if let Some(ids) = mended.as_ref().filter(|_| world.is_none()) {
+                    ids.follow_save(&mut data, level, &map);
+                }
                 // Kept for the question, should there be one.
                 let delta = data.get("save_mode").and_then(Value::as_str) == Some(doc::SAVE_MODE_DELTA);
                 let copy = (ask && delta).then(|| data.clone());
@@ -428,7 +443,7 @@ impl App {
             )
         };
         self.saves.writing.push(path.clone());
-        self.saves.send(Job::Write { path, full, mode, base, root: self.root.clone(), origin });
+        self.saves.send(Job::Write { path, full, mode, base, root: self.root.clone(), origin, mended: self.ed.mended.clone() });
         true
     }
 
@@ -444,7 +459,7 @@ impl App {
         let job = if self.playing() {
             let (base, world) = (Base::File(self.ed.path.clone()), self.world_identity());
             let (root, map) = (self.root.clone(), self.map_file_name());
-            Job::Plan { path, data: None, base, world, root, map, serial, origin, ask: false }
+            Job::Plan { path, data: None, base, world, root, map, serial, origin, ask: false, mended: self.ed.mended.clone() }
         } else {
             Job::Read { path, serial }
         };
@@ -635,7 +650,7 @@ impl App {
         let (path, map, root) = (save.path.clone(), self.map_file_name(), self.root.clone());
         let data = Some(save.into_data());
         let world = self.world_identity();
-        self.saves.send(Job::Plan { path, data, base, world, root, map, serial, origin: Origin::Console, ask: true });
+        self.saves.send(Job::Plan { path, data, base, world, root, map, serial, origin: Origin::Console, ask: true, mended: self.ed.mended.clone() });
         self.request_redraw();
     }
 

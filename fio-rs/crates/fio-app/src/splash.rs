@@ -13,8 +13,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId, WindowLevel};
 
-/// `BAR_HEIGHT`, and the line of text beneath the bar.
-const BAR: u32 = 10;
+/// The bar (`BAR_HEIGHT` is 10; thinner by the owner), and the line of text beneath the bar.
+const BAR: u32 = 4;
 const TEXT: u32 = 22;
 
 struct Picture {
@@ -186,8 +186,8 @@ mod tests {
     #[test]
     fn the_bar_fills_under_the_picture() {
         let p = Picture { size: [100, 20], rgba: vec![255; 100 * 20 * 4], font: None };
-        let size = [200, 104];
-        let mut out = vec![0; 200 * 104];
+        let size = [200, 92];
+        let mut out = vec![0; 200 * 92];
         p.draw(&mut out, size, 25, "");
         let at = |x: usize, y: usize| out[y * 200 + x];
         assert_eq!((at(5, 5), at(49, 45), at(50, 45), at(5, 80)), (0xffffff, 0xf08000, 0x3c3f41, 0x2b2b2b));

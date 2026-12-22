@@ -32,6 +32,7 @@ pub mod grid;
 pub mod gui_edit;
 pub mod handles;
 pub mod history;
+pub use fio_world::ids;
 pub mod io_edit;
 pub mod level_delta;
 pub mod link;

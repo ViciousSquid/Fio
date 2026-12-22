@@ -567,7 +567,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 if let Some(c) = picked {
                     put(st.thing, b, "colour", forms::floats(c), refused);
                 }
-                if reset && ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("Reset to default grey").clicked() {
+                if reset && ui.add_enabled(enabled, egui::Button::new("Reset")).on_hover_text("No tint: textures as they are, a plain brush the default grey").clicked() {
                     put(st.thing, b, "colour", forms::floats([0.8, 0.8, 0.8]), refused);
                 }
             });
@@ -752,9 +752,9 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             }
             if kind == "human" {
                 let variant = variants[idx];
-                if variant == "custom" {
+                if variant == "<None>" {
                     ui.end_row();
-                    row(ui, &Field::Rgb255 { key: "tint", label: "Suit Colour", default: [255, 255, 255] }, enabled, b, st, refused);
+                    row(ui, &Field::Rgb255 { key: "tint", label: "Suit Colour", default: fio_app::monster_looks::GREEN }, enabled, b, st, refused);
                 }
                 if let Some(v) = helmet_row(ui, variant, &forms::text_of(b, "helmet", ""), enabled) {
                     put(st.thing, b, "helmet", Value::Str(v.into()), refused);
@@ -1105,10 +1105,10 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 });
             }
             if shown_type == "human" && !random {
-                if variants[vi] == "custom" {
+                if variants[vi] == "<None>" {
                     ui.end_row();
                     label_cell(ui, "Suit Colour", on);
-                    let mut rgb = forms::rgb255(&sp, "tint", [255; 3]);
+                    let mut rgb = forms::rgb255(&sp, "tint", fio_app::monster_looks::GREEN);
                     let r = crate::qt::colour_button(ui, &mut rgb, on);
                     if r.changed() {
                         forms::set_spawned(b, |sp| {

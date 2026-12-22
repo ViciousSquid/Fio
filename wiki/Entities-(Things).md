@@ -9,7 +9,7 @@ An **entity** ("thing") is a placed object with a position and properties: `{"ty
 The 2D views' right-click menu is context sensitive:
 
 * **On empty space** it lists what can be made there: **Light**, **Effect**, **PlayerStart**, **Prop**, **Prop Physics**, **Monster**, **Speaker**, **Spawner**, **LevelChanger**, **Reflection Probe**, **Shaker**; the **Logic Entities** submenu (**LogicRelay**, **LogicTimer**, **LogicGate**, **LogicCommand**, **State Store**); **Nodes** (**_Camera**, **PathNode**); **Portal** (**Portal (single)**, **Portal Pair (linked)**).
-* **On a selected brush, a curve or an entity** it lists what that object can do and become. A brush and a Prop get a **Convert To:** submenu: **Light Volume**, **Terrain** and **Prop Physics** for the brush under the cursor, **Gravity Volume** for the selected brushes, and **Prop Physics** / **Prop** for Props.
+* **On a selected brush, a curve or an entity** it lists what that object can do and become. A box brush has **Hollow**, as on the toolbar. A brush and a Prop get a **Convert To:** submenu: **Light Volume**, **Terrain** and **Prop Physics** for the brush under the cursor, **Gravity Volume** for the selected brushes, and **Prop Physics** / **Prop** for Props.
 
 Two entities are not on that menu: a **Light Volume** is made from a brush (**Convert To → Light Volume**), and a **Decal** is placed with the Decal tool (the Asset Browser's **DECAL** button). A model from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) is placed as a Prop.
 

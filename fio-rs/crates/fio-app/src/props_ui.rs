@@ -22,6 +22,8 @@ use fio_world::ObjectRef;
 
 const NAME_BORDER: Color32 = Color32::from_rgb(0x8B, 0x5A, 0xC2);
 const NAME_FOCUS: Color32 = Color32::from_rgb(0xA8, 0x75, 0xD6);
+/// The Name row's banner, past the row above and below.
+const BANNER_PAD: f32 = 5.0;
 const NAME_FILL: Color32 = Color32::from_rgb(0x3c, 0x3f, 0x41);
 const UUID_FILL: Color32 = Color32::from_rgb(0x6C, 0x3B, 0xAA);
 const TARGET_TEXT: Color32 = Color32::from_rgb(0x00, 0xFF, 0x00);
@@ -487,7 +489,10 @@ impl App {
     fn page_header(&mut self, ui: &mut egui::Ui, edits: &mut Vec<Edit>) {
         let width = ui.available_width();
         let label_w = 86.0;
-        ui.horizontal(|ui| {
+        // The row is a banner: darker, from side to side of the page (owner).
+        let banner = ui.painter().add(egui::Shape::Noop);
+        ui.add_space(BANNER_PAD);
+        let row = ui.horizontal(|ui| {
             ui.add_sized(vec2(label_w, 26.0), egui::Label::new(egui::RichText::new("Name:").strong().color(Color32::from_gray(0xe0))));
             let id = ui.make_persistent_id("page-name");
             let focused = ui.memory(|m| m.has_focus(id));
@@ -518,9 +523,12 @@ impl App {
                 self.page.show_id = !self.page.show_id;
             }
         });
+        let across = egui::Rect::from_x_y_ranges(row.response.rect.left() - BANNER_PAD..=ui.clip_rect().right(), row.response.rect.expand(BANNER_PAD).y_range());
+        ui.painter().set(banner, egui::Shape::rect_filled(across, 0.0, Color32::from_black_alpha(75)));
+        ui.add_space(BANNER_PAD);
         if self.page.show_id {
             ui.horizontal(|ui| {
-                ui.add_space(label_w + ui.spacing().item_spacing.x);
+                ui.add_sized(vec2(label_w, 26.0), egui::Label::new(egui::RichText::new("UUID:").strong().color(Color32::from_gray(0xe0))));
                 let mut text = self.page.uuid.clone();
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut text)

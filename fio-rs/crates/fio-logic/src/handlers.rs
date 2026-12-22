@@ -471,8 +471,13 @@ fn relay_toggle(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &s
 }
 fn relay_cancel_pending(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
     let relay_name = host.props(e).and_then(|p| p.get("name")).map(py_str).unwrap_or_default();
+    // Its own events, by its UUID: another relay of the same name keeps its.
+    let id = host.props(e).and_then(|p| p.get("id")).map(py_str).unwrap_or_default();
+    let own = |ev: &crate::PendingEvent| {
+        if id.is_empty() || ev.source_id.is_empty() { ev.source_name == relay_name } else { ev.source_id == id }
+    };
     let before = io.pending_events().len();
-    let kept: Vec<_> = io.pending_events().iter().filter(|ev| ev.source_name != relay_name).cloned().collect();
+    let kept: Vec<_> = io.pending_events().iter().filter(|ev| !own(ev)).cloned().collect();
     let cancelled = before - kept.len();
     io.set_pending_events(kept);
     if cancelled > 0 {

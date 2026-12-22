@@ -96,11 +96,13 @@ fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
     match source {
         Source::File(path) => Editor::open_staged(path, registry, cx, || say("Placing its brushes and things".into())).map_err(|e| said(&e)),
         Source::Package(session, member) => {
-            let (level, note) = session.load_map(member)?;
+            let (mut level, note) = session.load_map(member)?;
             say("Placing its brushes and things".into());
+            let ids = fio_editor::ids::mend(&mut level);
             let now = fio_editor::editor::now_iso;
             let mut ed = Editor::load_doc_owned(fio_json::Value::Object(level), registry, cx, now).map_err(|e| said(&e))?;
             ed.load_errors.extend(note);
+            ed.take_mended(Some(ids));
             Ok(ed)
         }
     }
@@ -188,7 +190,7 @@ impl App {
         }
         let Some(mut l) = self.loading.take() else { return };
         if let (Some(read), Some((source, then))) = (l.read.take(), l.what.take()) {
-            if self.loaded(read, source, then) && self.scene.waiting().is_some() {
+            if self.loaded(read, source, then) && self.ui.settings.prefs.preload_assets && self.scene.waiting().is_some() {
                 self.loading = Some(l);
             }
         }

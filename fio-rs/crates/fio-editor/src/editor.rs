@@ -187,6 +187,8 @@ pub struct Editor {
     pub load_notices: Vec<String>,
     /// What of the map could not be loaded (its terrain paint).
     pub load_errors: Vec<String>,
+    /// What was put right in the map's ids as it opened; `None`: not looked at.
+    pub mended: Option<std::sync::Arc<crate::ids::Mended>>,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -233,6 +235,7 @@ impl Editor {
             locked_not_selectable_2d: false,
             load_notices: Vec::new(),
             load_errors: Vec::new(),
+            mended: None,
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.
@@ -299,18 +302,22 @@ impl Editor {
         registry: Registry,
         cx: EntityContext,
     ) -> Result<Self, EditorError> {
-        Self::open_staged(path, registry, cx, || {})
+        Self::open_with(path.as_ref(), registry, cx, || {}, false)
     }
 
-    /// [`Editor::open`]; `parsed` is told when the file is read and the
-    /// World is about to be made of it.
+    /// [`Editor::open`] as the app does: every object is given a UUID of its
+    /// own ([`crate::ids`]), and `parsed` is told when the file is read and
+    /// the World is about to be made of it.
     pub fn open_staged(
         path: impl AsRef<Path>,
         registry: Registry,
         cx: EntityContext,
         parsed: impl FnOnce(),
     ) -> Result<Self, EditorError> {
-        let path = path.as_ref();
+        Self::open_with(path.as_ref(), registry, cx, parsed, true)
+    }
+
+    fn open_with(path: &Path, registry: Registry, cx: EntityContext, parsed: impl FnOnce(), mend: bool) -> Result<Self, EditorError> {
         let bytes =
             std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let mut doc = fio_json::parse_bytes(&bytes)
@@ -321,8 +328,10 @@ impl Editor {
         // The terrain's paint and stamps are kept beside the map.
         let paint = doc.as_object_mut().and_then(|level| terrain_stamp::join_level(level, path));
         parsed();
+        let mended = doc.as_object_mut().filter(|_| mend).map(crate::ids::mend);
         let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
         ed.load_errors.extend(paint);
+        ed.take_mended(mended);
         ed.minified = minified;
         ed.path = Some(path.to_path_buf());
         Ok(ed)
@@ -332,6 +341,12 @@ impl Editor {
     pub fn new_map(registry: Registry, cx: EntityContext) -> Result<Self, EditorError> {
         let doc = fio_json::parse(r#"{"brushes": [], "things": []}"#).unwrap();
         Editor::load_doc(&doc, registry, cx, now_iso)
+    }
+
+    /// The map's ids were put right before it was loaded.
+    pub fn take_mended(&mut self, mended: Option<crate::ids::Mended>) {
+        self.load_errors.extend(mended.as_ref().and_then(crate::ids::Mended::note));
+        self.mended = mended.map(std::sync::Arc::new);
     }
 
     fn reset_counters(&mut self) {
@@ -788,6 +803,7 @@ impl Editor {
         let before = self.world.brushes.records[row].clone();
         let mut after = before.clone();
         f(&mut after);
+        crate::ids::keep(&before, &mut after);
         if after == before || self.too_far(Some(&before), &after, true) {
             return false;
         }
@@ -810,6 +826,9 @@ impl Editor {
         let before = self.world.thing_record(row);
         let mut after = before.clone();
         f(&mut after);
+        if let (Some(b), Some(a)) = (before.get("properties").and_then(Value::as_object), after.get_mut("properties").and_then(Value::as_object_mut)) {
+            crate::ids::keep(b, a);
+        }
         if after == before || self.too_far(Some(&before), &after, false) {
             return false;
         }
@@ -823,8 +842,9 @@ impl Editor {
         true
     }
 
-    pub(crate) fn insert_brush(&mut self, row: usize, rec: Map) -> Handle {
+    pub(crate) fn insert_brush(&mut self, row: usize, mut rec: Map) -> Handle {
         self.in_step();
+        crate::ids::own(&self.world, &mut rec, || self.cx.ids.new_id());
         let row = row.min(self.world.brushes.len());
         let h = self.world.insert_brush_at(row, rec.clone());
         self.log(Change::Insert {
@@ -835,8 +855,11 @@ impl Editor {
         h
     }
 
-    pub(crate) fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
+    pub(crate) fn insert_thing(&mut self, row: usize, mut rec: Map) -> Handle {
         self.in_step();
+        if let Some(p) = rec.get_mut("properties").and_then(Value::as_object_mut) {
+            crate::ids::own(&self.world, p, || self.cx.ids.new_id());
+        }
         let row = row.min(self.world.things.len());
         let h = self.world.insert_thing_record_at(row, &rec);
         self.log(Change::Insert {

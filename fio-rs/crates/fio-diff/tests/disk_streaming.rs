@@ -747,12 +747,28 @@ fn a_full_disk_leaves_the_world_in_memory() {
 
 #[test]
 fn a_damaged_record_comes_from_the_map() {
-    let doc = hard_map();
+    damaged_in_play("own", |_| {});
+}
+
+/// The same when the file's ids were put right as it opened: what is away
+/// has UUIDs that the file does not.
+#[test]
+fn a_damaged_record_comes_from_a_map_whose_ids_were_put_right() {
+    damaged_in_play("mended", |doc| {
+        let mended = fio_world::ids::mend(doc.as_object_mut().unwrap());
+        assert!(mended.changed.len() > 100, "{} ids", mended.changed.len());
+    });
+}
+
+fn damaged_in_play(tag: &str, open: impl Fn(&mut Value)) {
+    let mut doc = hard_map();
+    let file = fio_diff::load_world_doc(&doc).unwrap().to_level();
+    open(&mut doc);
     let world = fio_diff::load_world_doc(&doc).unwrap();
-    let dir = std::env::temp_dir().join(format!("fio-disk-damage-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("fio-disk-damage-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let map = dir.join("map.json");
-    std::fs::write(&map, fio_json::dumps_compact(&world.to_level())).unwrap();
+    std::fs::write(&map, fio_json::dumps_compact(&file)).unwrap();
     let damaged = options(|o| {
         o.store.damage_every = Some(9);
         o.map = Some(map);

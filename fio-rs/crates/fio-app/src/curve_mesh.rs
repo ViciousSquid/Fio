@@ -41,8 +41,10 @@ pub fn emit(
         return false;
     }
     let textured = faces::is_textured(rec);
-    let col = if textured {
+    let col = if textured && nodraw {
         [1.0; 3]
+    } else if textured {
+        crate::mapview::texture_tint(rec)
     } else {
         normalize_color(rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")))
     };

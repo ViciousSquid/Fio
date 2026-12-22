@@ -124,6 +124,10 @@ pub struct Prefs {
     pub toolbar_tooltips: bool,
     /// `[Editor] cache_limit_mb`, in bytes.
     pub cache_limit: u64,
+    /// `[Editor] preload_assets` (Rust only): a map opens once its pictures
+    /// and models are loaded. Off, it opens at once and they load as it is
+    /// used.
+    pub preload_assets: bool,
     /// `[Renderer] gui_draw_distance`: how far a GUI screen is drawn; 0 or
     /// less: however far.
     pub gui_draw_distance: f64,
@@ -139,6 +143,7 @@ impl Prefs {
             sync_selection: flag(text, "Display", "sync_selection", true),
             click_select_3d: flag(text, "Display", "click_select_3d", true),
             hide_hidden_lights: flag(text, "Display", "hide_hidden_lights", false),
+            preload_assets: flag(text, "Editor", "preload_assets", true),
             camera_at_start: flag(text, "Display", "place_camera_at_player_start", true),
             middle_click_drag: flag(text, "Controls", "middle_click_drag", mid),
             show_connections: flag(text, "Display", "show_connections", true),
