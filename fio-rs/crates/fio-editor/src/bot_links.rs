@@ -7,6 +7,7 @@ use crate::pynum::float;
 use fio_geometry::brush::Solve;
 use fio_geometry::placement::world_box;
 use fio_json::{Map, Value};
+use fio_math::det;
 use fio_world::{ObjectRef, World};
 
 /// Half the bot's box, and the step it climbs.
@@ -35,7 +36,7 @@ fn three(v: &Value) -> Option<P> {
 
 /// How far apart on the ground.
 fn flat(a: P, b: P) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    (det::powi(a[0] - b[0], 2) + det::powi(a[2] - b[2], 2)).sqrt()
 }
 
 fn on(b: &Map, k: &str) -> bool {
@@ -176,7 +177,7 @@ fn ridden(w: &World, a: P, b: P, all: &[Block]) -> bool {
             let ride = |p: P| -> P { std::array::from_fn(|k| p[k] + offset[k]) };
             (i + 1..stops.len()).any(|j| {
                 let to = stops[j];
-                let far = (0..3).map(|k| (from[k] - to[k]).powi(2)).sum::<f64>().sqrt();
+                let far = (0..3).map(|k| det::powi(from[k] - to[k], 2)).sum::<f64>().sqrt();
                 far >= 1.0
                     && (b[1] - to[1] - half).abs() <= STEP + 2.0
                     && flat(b, to) <= 1024.0
