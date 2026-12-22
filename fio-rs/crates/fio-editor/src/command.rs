@@ -226,6 +226,8 @@ pub enum Command {
     CollisionDiscard {
         thing: Handle,
     },
+    /// The curve tools (`curves.rs`).
+    Curve(crate::curves::CurveCommand),
     /// Save to the map's own file.
     Save,
     SaveAs(PathBuf),
@@ -283,7 +285,31 @@ impl Editor {
     /// Apply one command: the editor's only way in for an app.
     pub fn apply(&mut self, c: &Command) -> Outcome {
         use Command as C;
+        // A bend in progress has the mouse and the map until it is kept or
+        // cancelled: the 2D views' presses do nothing, and any other edit
+        // keeps the bend first.
+        if self.bend.is_some() {
+            match c {
+                C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } => return Outcome::Done,
+                C::Curve(crate::curves::CurveCommand::Bend(_))
+                | C::PruneSelection
+                | C::ShowInPanel
+                | C::GridHalve
+                | C::GridDouble => {}
+                C::Select(o) if *o == self.selection => {}
+                _ => {
+                    self.end_bend(true);
+                }
+            }
+        }
+        // Points held in a view are let go before anything else is done.
+        if self.points.dragging()
+            && !matches!(c, C::Curve(crate::curves::CurveCommand::Points(_)) | C::PruneSelection | C::ShowInPanel)
+        {
+            self.apply(&C::Curve(crate::curves::CurveCommand::Points(crate::curves::PointCommand::Release)));
+        }
         match c {
+            C::Curve(c) => self.curve_command(c),
             C::Select(objs) => {
                 self.set_selection(objs.iter().copied());
                 Outcome::Done
@@ -294,6 +320,7 @@ impl Editor {
             }
             C::PruneSelection => {
                 self.prune_selection();
+                self.check_bend();
                 Outcome::Done
             }
             C::Press2d {
@@ -464,10 +491,12 @@ impl Editor {
             }
             C::GridHalve => {
                 self.grid.halve();
+                self.bend_grid_changed();
                 Outcome::Done
             }
             C::GridDouble => {
                 self.grid.double();
+                self.bend_grid_changed();
                 Outcome::Done
             }
             C::SetConnections { object, label, io } => Outcome::Changed(

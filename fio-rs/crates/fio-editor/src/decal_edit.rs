@@ -9,6 +9,7 @@
 use crate::grid::ViewKind;
 use crate::pick::box_face;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
+use fio_geometry::patch_mesh::world_hit;
 use fio_geometry::convex::ray_convex_face;
 use fio_geometry::placement::{ray_box_entry, world_box};
 use fio_geometry::{faces, kinds, py};
@@ -284,7 +285,7 @@ pub fn resize(
 // -- where the cursor is ------------------------------------------------------
 
 /// The brush surface a world ray meets first: how far (in lengths of `d`),
-/// and the way it faces. Volumes, clip, glass, curves and hidden brushes are
+/// and the way it faces. Volumes, clip, glass and hidden brushes are
 /// looked through: what the 3D view draws no solid surface for. (Python
 /// reads its depth buffer; the app adds the terrain and the models.)
 pub fn brush_surface(
@@ -297,7 +298,6 @@ pub fn brush_surface(
     for (r, rec) in world.brushes.records.iter().enumerate() {
         if py::truthy(rec, "hidden")
             || py::truthy(rec, "is_trigger")
-            || is_curve(rec)
             || kinds::is_water_or_fog(rec)
             || kinds::is_gravity_volume(rec)
             || faces::is_clip(rec)
@@ -306,7 +306,9 @@ pub fn brush_surface(
         {
             continue;
         }
-        let hit = if brush_has_geometry(rec) {
+        let hit = if is_curve(rec) {
+            world_hit(rec, o, d, true)
+        } else if brush_has_geometry(rec) {
             let Some(c) = get_convex(rec, &Solve).filter(|c| c.is_valid()) else {
                 continue;
             };
