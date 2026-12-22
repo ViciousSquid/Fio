@@ -125,6 +125,40 @@ pub struct Body {
     pub pose: Pose,
 }
 
+/// A camera far enough from `eye` that the body there is drawn whole.
+fn far_from(eye: &Eye) -> Eye {
+    Eye {
+        pos: add(eye.pos, [0.0, 4.0 * HIDE_NEAR, 0.0]),
+        ..*eye
+    }
+}
+
+/// The marine `player` is, standing where `eye` looks from.
+fn marine_of(player: &fio_physics::Player, eye: &Eye, camera: &Eye, firing: bool, dead: bool) -> Option<Body> {
+    let near = norm(add(camera.pos, scale(eye.pos, -1.0)));
+    if near <= HIDE_NEAR {
+        return None;
+    }
+    // From the hull's foot, a little over its top (the helmet); ducked,
+    // as much shorter as the hull.
+    let up = player.view_up.unwrap_or([0.0, 1.0, 0.0]);
+    let middle = add(eye.pos, scale(up, -player.view_height()));
+    let hull = f64::from(player.half.y) * 2.0;
+    let height = hull * MARINE_TALL;
+    Some(Body {
+        pos: add(middle, scale(up, (height - hull) * 0.5)),
+        angle: eye.angle,
+        size: [player.stand_height * MARINE_TALL * (2.0 / 3.0), height],
+        up,
+        alpha: ((near - HIDE_NEAR) / HIDE_NEAR).min(1.0),
+        pose: Pose::Marine {
+            firing,
+            dead,
+            grounded: player.on_ground,
+        },
+    })
+}
+
 /// The view of one frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placed {
@@ -354,11 +388,7 @@ impl PlaySession {
     /// The player as a mirror shows them, whatever the camera.
     pub fn reflected_body(&self) -> Option<Body> {
         let eye = self.render_eye();
-        let away = Eye {
-            pos: add(eye.pos, [0.0, 4.0 * HIDE_NEAR, 0.0]),
-            ..eye
-        };
-        self.marine(&eye, &away)
+        self.marine(&eye, &far_from(&eye))
     }
 
     fn firing(&self) -> bool {
@@ -366,28 +396,14 @@ impl PlaySession {
     }
 
     fn marine(&self, eye: &Eye, camera: &Eye) -> Option<Body> {
-        let pos = self.body_middle(eye);
-        let near = norm(add(camera.pos, scale(eye.pos, -1.0)));
-        if near <= HIDE_NEAR {
-            return None;
-        }
-        // From the hull's foot, a little over its top (the helmet); ducked,
-        // as much shorter as the hull.
-        let hull = f64::from(self.player.half.y) * 2.0;
-        let height = hull * MARINE_TALL;
-        let pos = add(pos, scale(self.up(), (height - hull) * 0.5));
-        Some(Body {
-            pos,
-            angle: eye.angle,
-            size: [self.player.stand_height * MARINE_TALL * (2.0 / 3.0), height],
-            up: self.up(),
-            alpha: ((near - HIDE_NEAR) / HIDE_NEAR).min(1.0),
-            pose: Pose::Marine {
-                firing: self.firing(),
-                dead: self.monsters.combat.dead,
-                grounded: self.player.on_ground,
-            },
-        })
+        marine_of(&self.player, eye, camera, self.firing(), self.monsters.combat.dead)
+    }
+
+    /// Split screen's Player 2, as Player 1 and the mirrors see them.
+    pub fn player2_body(&self) -> Option<Body> {
+        let eye = self.player2_eye()?;
+        let two = self.player2()?;
+        marine_of(&two.body, &eye, &far_from(&eye), false, two.dead)
     }
 
     /// `_draw_overhead_sprite`: a square on the ground under the player.

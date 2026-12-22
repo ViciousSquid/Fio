@@ -355,11 +355,13 @@ pub struct Cx<'a> {
     pub physics: &'a mut crate::props::PropPhysics,
     /// `logic.portal_runtime`: projectiles go through open pairs.
     pub portals: &'a mut crate::portals::Portals,
+    /// `LogicPlayer.kill_height()`.
+    pub kill_height: f64,
 }
 
 impl Cx<'_> {
     /// The explosions and what they touch, for one call.
-    pub fn blast(&mut self) -> (&mut Explosions, explosions::Cx<'_>) {
+    pub fn blast<'b>(&'b mut self, arms: &'b mut Arms) -> (&'b mut Explosions, explosions::Cx<'b>) {
         (
             &mut *self.explosions,
             explosions::Cx {
@@ -369,6 +371,8 @@ impl Cx<'_> {
                 grid: self.grid,
                 physics: &mut *self.physics,
                 pickups: &mut *self.pickups,
+                arms,
+                kill_height: self.kill_height,
                 now: self.now,
             },
         )
@@ -941,7 +945,7 @@ impl Arms {
             }
         }
         // The fire a barrel the shot set burning catches (`_ignite`).
-        let (barrels, mut ecx) = cx.blast();
+        let (barrels, mut ecx) = cx.blast(self);
         barrels.light_fires(&mut ecx);
         any_miss
     }
@@ -1141,7 +1145,7 @@ impl Arms {
                     let source = blame(world, owner_id);
                     cx.explosions
                         .damage_prop(world, barrel, damage, 0.0, cx.now, source);
-                    let (barrels, mut ecx) = cx.blast();
+                    let (barrels, mut ecx) = cx.blast(self);
                     barrels.light_fires(&mut ecx);
                     continue;
                 }
@@ -1221,7 +1225,7 @@ impl Arms {
             let previous = cx.monsters.combat.projectile_owner;
             cx.monsters.combat.projectile_owner = owner_handle(owner_id);
             let source = blame(cx.parts.world, owner_id);
-            let (barrels, mut ecx) = cx.blast();
+            let (barrels, mut ecx) = cx.blast(self);
             barrels.explode_at(&mut ecx, centre, damage, radius, force, source);
             cx.monsters.combat.projectile_owner = previous;
         }

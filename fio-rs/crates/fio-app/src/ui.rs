@@ -7,6 +7,7 @@ use crate::gfx::{View2DUniform, ViewJob};
 use crate::qt::ShowDialog;
 use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
+use fio_app::console::ToastLevel;
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
 use fio_editor::{Arrow, Command, Editor, Mods, Tool, ViewKind};
@@ -167,8 +168,6 @@ pub(crate) struct UiState {
     /// plugin (`windows_ui`).
     pub items: Option<crate::items_ui::ItemsWin>,
     pub windows: crate::windows_ui::Windows,
-    /// The System Monitor (`crate::sysmon_ui`).
-    pub sysmon: crate::sysmon_ui::SysMon,
     /// The 3D view's ground grid is drawn (G), this far each way
     /// (`set_world_size`).
     pub ground_grid: bool,
@@ -283,7 +282,6 @@ impl UiState {
             windows: Default::default(),
             csg: Default::default(),
             previews: Default::default(),
-            sysmon: Default::default(),
             ground_grid: true,
             world_size: 2048,
             hd_preview: true,
@@ -472,6 +470,7 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.ai_debug_windows(ui.ctx());
         self.procedural_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());
         self.decal_window(ui.ctx());
@@ -654,20 +653,38 @@ impl App {
 
     pub(crate) fn save(&mut self) {
         self.sim_home();
-        if self.ed.path.is_none() {
-            self.ui.dialog = Dialog::SaveAs {
-                path: self
-                    .root
-                    .join("maps/untitled.json")
-                    .to_string_lossy()
-                    .into(),
-                minified: self.ed.minified,
-            };
-            return;
+        let Some(path) = &self.ed.path else {
+            return self.save_as();
+        };
+        if fio_app::user_paths::shipped(&self.root, path) {
+            // Saving it in place would write inside the install, which the
+            // next build replaces (and break a signed Fio.app's signature).
+            let text = "Shipped maps are saved as a copy in your maps folder";
+            self.ui.console.toast(ToastLevel::Info, text, None);
+            return self.save_as();
         }
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
+    }
+
+    /// Save As...: where the user's maps are, under the map's name.
+    pub(crate) fn save_as(&mut self) {
+        let current = self.ed.path.as_deref();
+        let folder = fio_app::user_paths::map_dialog_dir(&self.root, current, true);
+        let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
+        self.ui.dialog = Dialog::SaveAs { path: folder.join(name).to_string_lossy().into(), minified: self.ed.minified };
+    }
+
+    /// A map (or a game package) asked for from outside: on the command
+    /// line, from Finder, or dropped on the window.
+    pub(crate) fn open_asked(&mut self, path: std::path::PathBuf) {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+            self.guard_unsaved(Pending::Open(path));
+        } else {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json)"), None);
+        }
     }
 
     /// Open the map at `path`; whether it loaded (a failure leaves the
@@ -993,9 +1010,19 @@ impl App {
     fn view3d(&mut self, ui: &mut egui::Ui, rect: Rect) {
         self.ui.view3d = Some(rect);
         let ppp = ui.ctx().pixels_per_point();
-        let tex = self.view_texture(0, (rect.width() * ppp) as u32, (rect.height() * ppp) as u32);
         let painter = ui.painter_at(rect);
-        crate::qt::paint_view(&painter, tex, rect);
+        // Split screen: each player's half, both of one size.
+        let half = Rect::from_min_size(rect.min, vec2((rect.width() * 0.5).floor(), rect.height()));
+        let two = self.split.shown.filter(|_| self.playing());
+        let two = two.map(|two| (two, half.translate(vec2(half.width(), 0.0))));
+        let one = if two.is_some() { half } else { rect };
+        let size = [one.width(), one.height()].map(|v| (v * ppp) as u32);
+        let tex = self.view_texture(0, size[0], size[1]);
+        crate::qt::paint_view(&painter, tex, one);
+        if let Some((_, half)) = two {
+            let tex = self.view_texture(crate::gfx::SECOND_SLOT, size[0], size[1]);
+            crate::qt::paint_view(&painter, tex, half);
+        }
         let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
         // Play shows the game alone, as Python's: no view label.
@@ -1012,15 +1039,16 @@ impl App {
                 egui::FontId::proportional(13.0),
             );
             self.play_hud.edit_fps(&painter, rect);
-            self.sysmon_overlay(ui, rect);
+            self.draw_sysmon(ui, rect);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
             // under everything else drawn over it.
-            if let Some(tint) = self.underwater {
+            let tints = [Some((self.underwater, one)), two.map(|(two, half)| (two.tint, half))];
+            for (tint, half) in tints.into_iter().flatten().filter_map(|(t, half)| Some((t?, half))) {
                 underwater_overlay(
                     &painter,
-                    rect,
+                    half,
                     tint,
                     self.underwater_clock.elapsed().as_secs_f64(),
                 );
@@ -1031,23 +1059,26 @@ impl App {
             // indicators, the death and level-complete screens, messages.
             if let Some(cam) = self.play_cam {
                 self.play_hud
-                    .draw(&painter, rect, &self.root, &cam, self.play_view, &mut self.key_hud);
+                    .draw(&painter, rect, one, &self.root, &cam, self.play_view, &mut self.key_hud);
+                if let Some((two, half)) = two {
+                    self.play_hud.draw_second(&painter, one, half, two.health, two.dead);
+                }
                 if self.play_hud.animating() {
                     ui.ctx().request_repaint();
                 }
             }
             if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
                 if self.console_pick.is_some() {
-                    if let Some(point) = resp.interact_pointer_pos() {
-                        self.console_pick_at(point, rect);
+                    if let Some(point) = resp.interact_pointer_pos().filter(|p| one.contains(*p)) {
+                        self.console_pick_at(point, one);
                     }
                 } else {
                     // The mouse was freed (focus went elsewhere): take it back.
                     self.want_grab = true;
                 }
             }
-            self.pick_wires(ui, rect);
-            self.sysmon_overlay(ui, rect);
+            self.pick_wires(ui, one);
+            self.draw_sysmon(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;
@@ -1673,7 +1704,7 @@ impl App {
                                         ui.end_row();
                                     }
                                     for (key, what) in menus::OTHER_KEYS {
-                                        ui.monospace(*key);
+                                        ui.monospace(fio_app::platform::shown_keys(key));
                                         ui.label(*what);
                                         ui.end_row();
                                     }
@@ -1683,9 +1714,7 @@ impl App {
                 close = !open_;
             }
             Dialog::About => {
-                let version = std::fs::read_to_string(self.root.join("editor/version.txt"))
-                    .map(|v| v.trim().to_string())
-                    .unwrap_or_else(|_| "Version not found".into());
+                let version = fio_app::user_paths::version(&self.root);
                 egui::Window::new("About Fio")
                     .collapsible(false)
                     .resizable(false)

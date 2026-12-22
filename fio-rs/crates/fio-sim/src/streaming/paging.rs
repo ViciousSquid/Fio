@@ -330,13 +330,13 @@ fn add_cutscenes(names: &mut Names, root: &Path) {
         .cloned()
         .collect();
     for f in files {
-        for path in [root.join(&*f), root.join("cutscenes").join(&*f)] {
-            let Some(doc) = std::fs::read(path)
-                .ok()
-                .and_then(|b| fio_json::parse_bytes(&b).ok())
-            else {
-                continue;
-            };
+        let packed = fio_format::package_session::cutscene(root, &f);
+        let own = |f: &str| fio_format::user_files::find(root, f);
+        let loose = [own(&f), own(&format!("cutscenes/{f}"))];
+        let loose = loose
+            .iter()
+            .filter_map(|p| fio_json::parse_bytes(&std::fs::read(p).ok()?).ok());
+        for doc in packed.into_iter().chain(loose) {
             let mut found = Vec::new();
             strings(&doc, &mut found);
             found.into_iter().for_each(|s| names.add(s));

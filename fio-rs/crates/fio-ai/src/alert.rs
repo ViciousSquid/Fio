@@ -209,6 +209,34 @@ impl MonsterAi {
             monster,
             self.states.get_mut(&monster).expect("state"),
         );
+        if self.watch.is_some() {
+            let heard = |time: f64| {
+                let events = cx.host.noise_events(NOISE_HEARD_SECONDS);
+                let source = events.iter().find(|e| e.time == time);
+                match source.map(|e| e.source.as_str()) {
+                    Some("gunfire" | "player") => "gunfire",
+                    Some("water_enter" | "water_exit") => "a splash",
+                    Some("portal") => "a portal",
+                    Some("explosion") => "an explosion",
+                    _ => "a noise",
+                }
+            };
+            let at = crate::debug::at(pos.unwrap_or_default());
+            let does = match kind {
+                Kind::Heard => format!("heard {} at {at}", heard(event_time.unwrap_or(0.0))),
+                Kind::Shout => format!("heard a shout at {at}"),
+                Kind::Body => format!("found a body at {at}"),
+                Kind::Death => format!("saw a monster die at {at}"),
+                Kind::Hurt => {
+                    format!("was hurt by an attacker it cannot see; looking toward {at}")
+                }
+                Kind::Shot => format!("noticed a shot land nearby; looking toward {at}"),
+                Kind::Seen => "spotted the player".into(),
+                Kind::Lost => format!("lost sight of the player; searching at {at}"),
+            };
+            let name = crate::debug::name_of(cx.world, monster);
+            self.note(|| format!("{name} {does}"));
+        }
         if kind == Kind::Seen {
             self.shout(cx, monster);
         }
