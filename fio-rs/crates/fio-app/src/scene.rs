@@ -438,6 +438,14 @@ pub struct Scene {
     pub see_through: crate::see_through::SeeThrough,
     /// The light the water casts ([`Scene::sync_caustics`]).
     pub caustics: crate::water_caustics::Caustics,
+    /// The clock a procedural sky's clouds drift by.
+    pub sky_time: f64,
+    /// The reflection probes, where they are now, and the entities' version
+    /// they were read at.
+    pub probes: Vec<crate::water_joins::Probe>,
+    probes_seen: Option<u64>,
+    /// Moves when every object is made anew (a map came).
+    pub epoch: u64,
     /// `(see_through.version, filtered_version)` it was worked out at.
     caustics_seen: Option<(u64, u64)>,
     /// The trigger, gravity and clip volumes the editor shows.
@@ -545,6 +553,10 @@ impl Scene {
             sky: Default::default(),
             see_through: Default::default(),
             caustics: Default::default(),
+            sky_time: 0.0,
+            probes: Vec::new(),
+            probes_seen: None,
+            epoch: 0,
             caustics_seen: None,
             tools: Default::default(),
             edges: Default::default(),
@@ -812,6 +824,7 @@ impl Scene {
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
+        self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
         self.brushes.clear();
@@ -1142,6 +1155,7 @@ impl Scene {
         );
         self.things_full = false;
         self.thing_changes.clear();
+        self.sync_probes(world);
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
@@ -1251,6 +1265,34 @@ impl Scene {
             );
         }
         sprites
+    }
+
+    /// The ReflectionProbes (`_probe_slots`), read again when the entities
+    /// changed; `get_radius`.
+    fn sync_probes(&mut self, world: &World) {
+        let t = &self.entities;
+        if self.probes_seen == Some(t.version()) {
+            return;
+        }
+        self.probes_seen = Some(t.version());
+        self.probes.clear();
+        for slot in (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0) {
+            let radius = world.things.slot_row(slot as u32).and_then(|r| {
+                let v = world.things.props[r].get("radius")?;
+                v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
+            });
+            self.probes.push(crate::water_joins::Probe {
+                pos: t.pos(slot),
+                radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
+            });
+        }
+    }
+
+    /// Whether textures, models or terrain are still on their way.
+    pub fn arriving(&self) -> bool {
+        self.textures.as_ref().is_some_and(|t| t.loading())
+            || self.models.as_ref().is_some_and(|m| m.cache.loading())
+            || self.terrain.loading()
     }
 
     /// The mirror faces drawn, where their brushes are now.

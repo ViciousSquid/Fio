@@ -59,7 +59,11 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // The sun: toward it (w: 1 when it shines), its radiance (w:
            // its shadow's strength), world to its shadow map's clip
            // space, and 1 / the map's size, its size, the normal offset.
-           sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32> };
+           sun_dir: vec4<f32>, sun_col: vec4<f32>, sun_m: mat4x4<f32>, sun_params: vec4<f32>,
+           // A procedural sky's clouds (passes/atmosphere.rs): cover,
+           // softness, height, 1 / size; how far they have drifted, how
+           // dark their shadows are (0: none).
+           cloud: vec4<f32>, cloud_off: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex64: texture_2d_array<f32>;
 @group(1) @binding(1) var tex128: texture_2d_array<f32>;
@@ -108,6 +112,9 @@ struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
 // Light cookies (cookies.rs): one octahedral image a layer, read through
 // the environment's sampler (linear, mipped).
 @group(2) @binding(14) var cookie_maps: texture_2d_array<f32>;
+// The clouds' noise (`hd_env::noise_texture`).
+@group(2) @binding(15) var noise_tex: texture_2d<f32>;
+fn cloud_texel(uv: vec2<f32>) -> f32 { return textureSampleLevel(noise_tex, samp, uv, 0.0).r; }
 // fioOctahedral: a direction out of the light as the image's uv.
 fn octahedral(d0: vec3<f32>) -> vec2<f32> {
     let d = d0 / (abs(d0.x) + abs(d0.y) + abs(d0.z));
@@ -596,8 +603,13 @@ fn sun_shadow(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
 fn sun_light(sf: Surf, pos: vec3<f32>, ng: vec3<f32>, occlusion: f32) -> vec3<f32> {
     let facing = dot(ng, u.sun_dir.xyz);
     if (facing <= 0.0 || u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
-    let lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
+    var lit = smoothstep(0.0, 0.08, facing) * sun_shadow(pos, ng);
     if (lit <= 0.0) { return vec3<f32>(0.0); }
+    // fioCloudShadow, only where the sun still reaches.
+    if (u.cloud_off.z > 0.0) {
+        let q = pos.xz + u.sun_dir.xz * ((u.cloud.z - pos.y) / max(u.sun_dir.y, 0.15));
+        lit *= 1.0 - cloud_density_low(q, u.cloud, u.cloud_off.xy) * u.cloud_off.z;
+    }
     return fio_light(sf, u.sun_dir.xyz, u.sun_col.rgb) * lit * mix(1.0, occlusion, 0.5);
 }
 // The sky's light on a surface facing `n`, by its elevation.
@@ -612,6 +624,8 @@ fn sky_light(n: vec3<f32>, open: f32) -> vec3<f32> {
 fn env_seen(v: vec3<f32>, n: vec3<f32>, rough: f32, open: f32) -> vec3<f32> {
     let r = reflect(-v, n);
     let env = textureSampleLevel(env_map, env_samp, env_dir_uv(r), rough * u.sky_scale.w).rgb;
+    // A reflection probe's: the whole room, nothing to hide.
+    if (u.refl_indoor.w > 0.0) { return env * u.refl_indoor.w; }
     if (u.refl_fallback.w < 0.5) {
         let seen = mix(u.refl_fallback.rgb, env, smoothstep(-0.05, 0.45, r.y));
         return mix(u.refl_indoor.rgb, seen, open);
@@ -624,7 +638,11 @@ fn haze(c: vec3<f32>, wp: vec3<f32>, v: vec3<f32>, eye_dist: f32, open: f32) -> 
     if (u.sky_side.w <= 0.0) { return c; }
     let density = u.sky_side.w * exp(-max(wp.y, 0.0) * u.sky_down.w);
     let h = (1.0 - exp(-eye_dist * density)) * open;
-    let far = textureSampleLevel(env_map, env_samp, env_dir_uv(normalize(vec3<f32>(-v.x, 0.04, -v.z))), max(u.sky_scale.w - 3.0, 0.0)).rgb;
+    // (With a probe in the map's place, the sky's light at the horizon.)
+    var far = u.sky_side.rgb;
+    if (u.refl_indoor.w <= 0.0) {
+        far = textureSampleLevel(env_map, env_samp, env_dir_uv(normalize(vec3<f32>(-v.x, 0.04, -v.z))), max(u.sky_scale.w - 3.0, 0.0)).rgb;
+    }
     return mix(c, far, h);
 }
 // Past the view distance: not drawn, whatever the far plane (flat, so
@@ -823,7 +841,7 @@ const TINT_SHADER: &str = r#"
 /// cell its subgroup touches (uniform loads, a loop that never diverges);
 /// without, its own cell's.
 pub(crate) fn shader_3d(subgroups: bool) -> String {
-    let all = format!("{SHADER}{}", crate::hd_material_gpu::WGSL);
+    let all = format!("{SHADER}{}{}", crate::hd_material_gpu::WGSL, crate::passes::atmosphere::CLOUD_WGSL);
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1178,6 +1196,8 @@ const MAX_PORTALS: usize = fio_app::portal_views::MAX_PORTALS;
 /// The first target slot of the mirrors' views, and how many there are.
 const MIRROR_SLOT: usize = PORTAL_SLOT + MAX_PORTALS;
 const MAX_MIRRORS: usize = fio_app::mirror_views::MAX_MIRRORS;
+/// The view target a reflection probe's faces are drawn into.
+const PROBE_SLOT: usize = MIRROR_SLOT + MAX_MIRRORS;
 
 /// The HDR target's format.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -1286,6 +1306,8 @@ pub struct Gfx {
     /// worked out when the lights change) times `2 ** EV` of the look.
     hd_exposure: f64,
     hd_base_exposure: f64,
+    /// The view's own, before the look's exposure (`_env_base_exposure`).
+    view_base_exposure: f64,
     /// Advanced's environment (hd_env.rs), the sky it lights with this
     /// frame, every shadow caster's box (the openness) as of the scene
     /// generation taken, and the 3D view's last eye.
@@ -1317,7 +1339,9 @@ pub struct Gfx {
     overlay: [GpuPool; 3],
     /// 0: the 3D view, 1..=3 the 2D views, then the portal views
     /// ([`PORTAL_SLOT`]..).
-    targets: [Option<Target>; MIRROR_SLOT + MAX_MIRRORS],
+    targets: [Option<Target>; PROBE_SLOT + 1],
+    /// The reflection probes' pictures (probe_gfx.rs).
+    pub probes: crate::probe_gfx::Probes,
     /// Play's portal views (portal_gfx.rs), the portals' rows as the scene
     /// last gave them and their version, whether apertures are drawn
     /// depth-clamped.
@@ -1361,6 +1385,8 @@ pub struct Gfx {
     light_count: usize,
     /// The water's clock, seconds: its waves' and its caustics'.
     water_time: f32,
+    /// A procedural sky's: it stands still while editing.
+    sky_time: f64,
     water_started: std::time::Instant,
     light_layout: wgpu::BindGroupLayout,
     /// The light grid's uniform rows and its cells (built when the lights
@@ -1787,12 +1813,13 @@ fn light_bind_group(
             // Advanced's environment (hd_env.rs): the sky light volume,
             // the environment map and its sampler.
             wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&env.vol_view) },
-            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&env.env_view) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(env.reflections()) },
             wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(&env.env_samp) },
             // Advanced's sun shadow map (passes/sun_map.rs).
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&shadows.sun.view) },
             // The light cookies (cookies.rs).
             wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&cookies.view) },
+            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.noise) },
         ],
     })
 }
@@ -1922,7 +1949,7 @@ impl Gfx {
         let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
-        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS));
+        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS + 1));
         for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1946,7 +1973,7 @@ impl Gfx {
         // ... and the point lights (group 2).
         let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
         let shadow_entries = crate::passes::shadows::layout_entries();
-        let [e10, e11, e12] = crate::hd_env::layout_entries();
+        let [e10, e11, e15, e12] = crate::hd_env::layout_entries();
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("lights"),
             entries: &[
@@ -2006,6 +2033,7 @@ impl Gfx {
                 e10,
                 e11,
                 e12,
+                e15,
                 crate::passes::sun_map::layout_entry(),
                 crate::cookies::layout_entry(),
             ],
@@ -2259,7 +2287,7 @@ impl Gfx {
             DEPTH_FORMAT,
             depth_clamp,
         );
-        let post = crate::hd_post::Post::new(&device, &queue, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone());
+        let post = crate::hd_post::Post::new(&device, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -2344,6 +2372,7 @@ impl Gfx {
             renderer: Default::default(),
             hd_exposure: fio_app::hd::classic_exposure(),
             hd_base_exposure: fio_app::hd::classic_exposure(),
+            view_base_exposure: fio_app::hd::classic_exposure(),
             hd_env,
             cookies,
             hd_outdoor_exposure: 1.0,
@@ -2376,6 +2405,7 @@ impl Gfx {
             lens_drops: Vec::new(),
             lens: None,
             mirror_slots: [0; MAX_MIRRORS],
+            probes: Default::default(),
             depth_clamp,
             pending: Default::default(),
             tex_layout,
@@ -2391,6 +2421,7 @@ impl Gfx {
             reach_seen: None,
             light_count: 0,
             water_time: 0.0,
+            sky_time: 0.0,
             water_started: std::time::Instant::now(),
             light_layout,
             grid_params: fio_app::lightgrid::LightGrid::default().params(),
@@ -2468,6 +2499,8 @@ impl Gfx {
             self.mirror.upload(&self.device, &self.queue, &self.mirrors, &self.mirror_nodes);
         }
         scene.sync_caustics();
+        self.sky_time = if self.playing { self.clock } else { 0.0 };
+        scene.sky_time = self.sky_time;
         let (d, q) = (&self.device, &self.queue);
         let p = &mut scene.pools;
         let mut n = self.tris.sync(d, q, &mut p.tris);
@@ -2586,8 +2619,10 @@ impl Gfx {
             n += self.segs[v].sync(d, q, &mut p.segs[v]);
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
+        self.probes.ready = !scene.arriving();
+        self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, uploaded: 0 };
+        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, uploaded: 0 };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -2624,7 +2659,7 @@ impl Gfx {
     fn sync_env(&mut self, scene: &Scene) {
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
-        self.hd_env.sync_map(&self.queue, &self.look, &scene.sky, ambient);
+        self.hd_env.sync_map(&self.device, &self.queue, self.sky_time, self.last_cam, &self.look, &scene.sky, ambient);
         let key = (scene.generation, self.hd_sky);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {
@@ -2652,6 +2687,7 @@ impl Gfx {
             let open = self.hd_env.openness(self.hd_sky, || boxes.clone(), eye, self.clock);
             fio_app::hd::open_exposure(self.hd_base_exposure, self.hd_outdoor_exposure, open)
         };
+        self.view_base_exposure = base;
         self.hd_exposure = fio_app::hd::final_exposure(base, self.look.exposure_ev);
     }
 
@@ -2878,9 +2914,18 @@ impl Gfx {
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
         self.views_drawn_last = 0;
-        if self.renderer == fio_app::renderers::Renderer::Advanced {
-            if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
+        if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
+            while let Some(i) = self.probes.next() {
+                self.take_probe(enc, i, cam);
+            }
+            if self.renderer == fio_app::renderers::Renderer::Advanced {
                 self.view_exposure(cam.pos.map(f64::from));
+                let probe = self.probes.nearest(cam.pos).map(|h| (&h.view, h.probe.pos));
+                if self.hd_env.set_probe(&self.device, &self.queue, probe, self.probes.version) {
+                    self.post.set_env(self.hd_env.reflections().clone());
+                    self.targets.iter_mut().flatten().for_each(|t| t.hd = None);
+                    self.rebind_lights();
+                }
             }
         }
         for job in views {
@@ -2916,6 +2961,7 @@ impl Gfx {
                         }
                     }
                     self.mirrors_seen.hash(&mut h);
+                    self.probes.version.hash(&mut h);
                     hash_f32(&mut h, self.lens_drops.as_flattened());
                     let (u, clear) = self.view_uniform(cam, size);
                     (self.hd_env.version, self.hd_exposure.to_bits(), self.hd_sky).hash(&mut h);
@@ -3149,6 +3195,29 @@ impl Gfx {
         self.mirror.prepare(&self.device, pictures);
     }
 
+    /// Probe `i`'s picture (`_capture_reflection_probe`): the world around
+    /// it as Classic draws it in Play, whatever the renderer and display.
+    fn take_probe(&mut self, enc: &mut wgpu::CommandEncoder, i: usize, cam: &Camera) {
+        fio_prof::scope!("reflection probe");
+        let size = [crate::probe_gfx::FACE; 2];
+        self.portal_target(PROBE_SLOT, size);
+        let was = (self.playing, self.display, self.hide_nodraw);
+        (self.playing, self.display, self.hide_nodraw) = (true, Display::Textured, true);
+        let [r, g, b] = self.fog.color.map(f64::from);
+        let pos = self.probes.held[i].probe.pos.map(|v| v as f32);
+        for (k, view) in crate::probe_gfx::FACES.into_iter().enumerate() {
+            let face = Camera { pos, view: Some(view), clip: None, fov_y: 90.0, near: 1.0, ..*cam };
+            self.draw_inner_view(enc, PROBE_SLOT, &face, size, wgpu::Color { r, g, b, a: 1.0 }, false);
+            let t = self.targets[PROBE_SLOT].as_ref().expect("probe target");
+            self.probes.face(&self.device, enc, k, t.view.texture());
+        }
+        self.probes.finish(&self.device, enc, i);
+        // The reflection map is drawn from it at once, in work of its own.
+        let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
+        self.queue.submit([done.finish()]);
+        (self.playing, self.display, self.hide_nodraw) = was;
+    }
+
     /// Portal or mirror view target `slot` at `size`: colour and depth as the 3D
     /// view's (Advanced's targets made by its first frame).
     fn portal_target(&mut self, slot: usize, size: [u32; 2]) {
@@ -3198,9 +3267,11 @@ impl Gfx {
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.
         let fx = self.hd_effects();
-        let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections);
-        let at = env.len() - 28;
-        env[at..].copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
+        let mut env = self.hd_env.uniforms(self.hd_sky, &self.look, fu.fog[3] > 0.5, fx.reflections, self.hd_env.probe_gain(self.view_base_exposure));
+        let (_, own) = env.split_at_mut(7 * 4);
+        let (sun, clouds) = own.split_at_mut(28);
+        sun.copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
+        clouds.copy_from_slice(&crate::passes::atmosphere::shadow_rows(self.look.atmosphere.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
         u.extend(env);
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK
@@ -3229,7 +3300,8 @@ impl Gfx {
             }
         }
         let size = self.targets[slot].as_ref().expect("target").size;
-        let mirror = slot.checked_sub(MIRROR_SLOT).map(|k| self.mirror_slots[k]);
+        let mirror = slot.checked_sub(MIRROR_SLOT).and_then(|k| self.mirror_slots.get(k).copied());
+        let probe = slot == PROBE_SLOT;
         {
             fio_prof::scope!("shadow maps");
             let view = crate::passes::View {
@@ -3237,6 +3309,8 @@ impl Gfx {
                 hd,
                 cam,
                 mirror,
+                probe,
+                probes: &self.probes,
                 size,
                 groups: [&self.binds[slot], &self.textures.bind, &self.light_bind],
                 far: self.fog.far,
@@ -3276,7 +3350,7 @@ impl Gfx {
         // anything blended) among it.
         let frame = hd.then(|| self.hd_frame(slot, cam));
         let mut reads = Reads::default();
-        for p in self.passes.iter().filter(|p| p.shown(self.display)) {
+        for p in self.passes.iter().filter(|p| p.shown(self.display) && (!probe || p.in_probes())) {
             p.reads(&mut reads);
         }
         if frame.as_ref().is_some_and(|f| f.fx.resolves()) {
@@ -3295,7 +3369,7 @@ impl Gfx {
         let plan = Plan::new(&reads, |st| {
             matches!(st, Stage::Opaque | Stage::Translucent)
                 || (shimmer && st == Stage::Decals)
-                || passes.iter().any(|p| p.shown(self.display) && p.stages().contains(&st))
+                || passes.iter().any(|p| p.shown(self.display) && (!probe || p.in_probes()) && p.stages().contains(&st))
         });
         if plan.splits() {
             self.frame_reads(slot, hd, &plan);
@@ -3315,13 +3389,15 @@ impl Gfx {
             hd,
             cam,
             mirror,
+            probe,
+            probes: &self.probes,
             size,
             far: self.fog.far,
             groups: [&self.binds[slot], &self.textures.bind, lights],
             device: &self.device,
             queue: &self.queue,
         };
-        for p in self.passes.iter_mut().filter(|p| p.shown(view.display)) {
+        for p in self.passes.iter_mut().filter(|p| p.shown(view.display) && (!probe || p.in_probes())) {
             fio_prof::scope!(p.name());
             p.prepare(enc, &view);
         }
@@ -3427,6 +3503,7 @@ impl Gfx {
             time: self.clock,
             indoor: self.hd_env.indoor(),
             fallback: self.hd_env.fallback(self.hd_sky),
+            probe: self.hd_env.probe_gain(self.view_base_exposure),
         }
     }
 
@@ -3549,7 +3626,7 @@ impl Gfx {
                             work.hooks += 1;
                         }
                     }
-                    for p in passes.iter().filter(|p| p.shown(self.display)) {
+                    for p in passes.iter().filter(|p| p.shown(self.display) && (!view.probe || p.in_probes())) {
                         let mut r = Reads::default();
                         p.reads(&mut r);
                         if r.at(st).hook {
@@ -3578,7 +3655,7 @@ impl Gfx {
                 // The apertures' shimmer over the opaque world (its copy).
                 self.portal.draw_shimmer(&mut pass, hd.is_some());
             }
-            for p in passes.iter().filter(|p| p.stages().contains(&st) && p.shown(self.display)) {
+            for p in passes.iter().filter(|p| p.stages().contains(&st) && p.shown(self.display) && (!view.probe || p.in_probes())) {
                 p.draw(st, &mut pass, view);
             }
             if let (Stage::Opaque, Display::Overlay, Some(pipes)) = (st, self.display, &self.line_pipes) {
@@ -3593,7 +3670,7 @@ impl Gfx {
                 // drawn: depth still written here.
                 self.portal.draw_views(&mut pass, hd.is_some());
             }
-            if (slot == 0 || slot >= MIRROR_SLOT) && st == Stage::Opaque {
+            if (slot == 0 || (MIRROR_SLOT..PROBE_SLOT).contains(&slot)) && st == Stage::Opaque {
                 self.mirror.draw(&mut pass, hd.is_some());
             }
         }

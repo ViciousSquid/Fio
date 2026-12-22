@@ -3,6 +3,7 @@
 //! headless. The `fio-app` binary adds the window, the egui editor UI and
 //! the renderer.
 
+pub mod atmosphere;
 pub mod asset_browser;
 pub mod asset_index;
 pub mod asset_loader;

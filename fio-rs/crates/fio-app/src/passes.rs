@@ -69,6 +69,7 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
+pub mod atmosphere;
 mod collision;
 mod debug_draw;
 mod effects;
@@ -293,6 +294,8 @@ pub struct Sync<'a> {
     pub materials: &'a crate::hd_material_gpu::HdMaterials,
     /// Whether Advanced draws.
     pub advanced: bool,
+    /// The reflection probes and their pictures.
+    pub probes: &'a crate::probe_gfx::Probes,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }
@@ -307,6 +310,10 @@ pub struct View<'a> {
     pub cam: &'a Camera,
     /// The view is a mirror's picture: which of `Scene::mirrors`' `nodes`.
     pub mirror: Option<usize>,
+    /// The view is a reflection probe's: as in Play, of what stands still
+    /// (no monster, effect or billboard).
+    pub probe: bool,
+    pub probes: &'a crate::probe_gfx::Probes,
     /// The target's size in pixels.
     pub size: [u32; 2],
     /// The projection's far plane (the view distance).
@@ -338,6 +345,11 @@ pub trait ScenePass: Send {
     /// Whether it draws in this display mode (Wireframe leaves out what is
     /// seen through, Solid Lit what is painted on).
     fn shown(&self, _display: Display) -> bool {
+        true
+    }
+
+    /// Whether it draws in a reflection probe's view.
+    fn in_probes(&self) -> bool {
         true
     }
 
@@ -418,6 +430,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(effects::Effects::new(b, fx.clone())),
         Box::new(sprites::Sprites::new(b)),
         Box::new(sky::Sky::new(b, sky.clone())),
+        Box::new(atmosphere::Atmo::new(b)),
         Box::new(shapes::Wire::new(b)),
         // The volumes of one stage before the water, as Python draws them.
         Box::new(shapes::Tools::new(b)),

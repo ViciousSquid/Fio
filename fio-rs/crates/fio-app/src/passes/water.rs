@@ -77,6 +77,12 @@ pub struct Water {
     mesh: Option<wgpu::Buffer>,
     mesh_index: Option<wgpu::Buffer>,
     /// The waters drawn: each a brush, or a body of touching ones.
+    /// The probes' pictures, a pair of groups for each, and what their
+    /// waters read (`params`, reflecting a picture); their version taken.
+    probes: Vec<wgpu::TextureView>,
+    probe_binds: Vec<[wgpu::BindGroup; 2]>,
+    probe_params: wgpu::Buffer,
+    probes_seen: u64,
     waters: Vec<Body>,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
     /// `(see_through.version, filtered_version, sky version)` taken.
@@ -101,6 +107,10 @@ pub struct Water {
 /// drawn of, in order: every wall, then every surface.
 struct Body {
     centre: [f64; 3],
+    /// Its box, and whether it is of touching brushes.
+    reach: ([f64; 3], [f64; 3], bool),
+    /// The reflection probe it reflects instead of the sky.
+    probe: Option<usize>,
     parts: Vec<(Part, u32)>,
 }
 
@@ -267,7 +277,11 @@ impl Water {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(if format == b.hdr_format {
+                            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
+                        } else {
+                            wgpu::BlendState::ALPHA_BLENDING
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -359,6 +373,15 @@ impl Water {
             records: None,
             pano: None,
             bind: None,
+            probe_params: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("water by a probe"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            probes: Vec::new(),
+            probe_binds: Vec::new(),
+            probes_seen: 0,
             mesh: None,
             mesh_index: None,
             waters: Vec::new(),
@@ -473,6 +496,26 @@ fn keep(d: &wgpu::Device, q: &wgpu::Queue, held: &mut Option<wgpu::Buffer>, labe
 
 impl Water {
     /// The bind group, from what sync holds.
+    /// `_water_probe_textures`: the probe each water reflects, one for a
+    /// body of touching brushes. (Until its picture is taken: the sky.)
+    fn pick_probes(&mut self, s: &Sync<'_>) {
+        use fio_app::water_joins::{body_probe, nearest_probe};
+        let held = &s.probes.held;
+        let probes: Vec<_> = held.iter().map(|h| h.probe).collect();
+        let had = !self.probes.is_empty();
+        self.probes = held.iter().map(|h| h.view.clone()).collect();
+        for b in &mut self.waters {
+            let (lo, hi, touching) = b.reach;
+            b.probe = if touching { body_probe(lo, hi, &probes) } else { nearest_probe(b.centre, &probes) };
+        }
+        if self.waters.iter().all(|b| b.probe.is_none()) {
+            self.probes.clear();
+        }
+        if had || !self.probes.is_empty() {
+            self.rebind(s.device);
+        }
+    }
+
     fn rebind(&mut self, device: &wgpu::Device) {
         self.bind = None;
         let Some(records) = &self.records else { return };
@@ -482,16 +525,16 @@ impl Water {
         let pano = self.pano.as_ref().unwrap_or(&self.no_pano);
         let tv = wgpu::BindingResource::TextureView;
         let frames = |k: usize| tv(self.fx_views[k].as_ref().unwrap_or(&self.no_frames));
-        let bind = |normal_samp: &wgpu::Sampler| device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = |normal_samp: &wgpu::Sampler, pano: &wgpu::TextureView, params: &wgpu::Buffer| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water"),
             layout: &self.own_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 3, resource: tv(&self.normal_map) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(normal_samp) },
-                wgpu::BindGroupEntry { binding: 5, resource: tv(pano) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(pano) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.pano_samp) },
                 wgpu::BindGroupEntry { binding: 7, resource: records.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 9, resource: self.fx_params.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 10, resource: frames(0) },
                 wgpu::BindGroupEntry { binding: 11, resource: frames(1) },
@@ -500,7 +543,10 @@ impl Water {
                 wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&self.fx_samp) },
             ],
         });
-        self.bind = Some([bind(&self.normal_samp[0]), bind(&self.normal_samp[1])]);
+        let [classic, hd] = &self.normal_samp;
+        let pair = |pano: &wgpu::TextureView, params: &wgpu::Buffer| [bind(classic, pano, params), bind(hd, pano, params)];
+        self.bind = Some(pair(pano, &self.params));
+        self.probe_binds = self.probes.iter().map(|p| pair(p, &self.probe_params)).collect();
     }
 }
 
@@ -571,6 +617,7 @@ impl ScenePass for Water {
             (share.pano.clone(), share.version)
         };
         let key = (s.scene.see_through.version, s.scene.filtered_version, sky_version, s.scene.water_cheap);
+        let fresh = self.seen != Some(key);
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.waters.clear();
@@ -632,7 +679,7 @@ impl ScenePass for Water {
                     tops.push((Part::Surface(first..index.len() as u32, vertex), record(panes[k], STITCHED, frame)));
                 }
                 walls.append(&mut tops);
-                self.waters.push(Body { centre: [0, 1, 2].map(|k| (body.lo[k] + body.hi[k]) * 0.5), parts: walls });
+                self.waters.push(Body { centre: [0, 1, 2].map(|k| (body.lo[k] + body.hi[k]) * 0.5), reach: (body.lo, body.hi, true), probe: None, parts: walls });
             }
             for p in panes.iter().zip(&joined).filter(|(_, j)| !**j).map(|(p, _)| p) {
                 let mut parts = Vec::new();
@@ -659,7 +706,9 @@ impl ScenePass for Water {
                     }
                     parts.push((Part::Grid, r));
                 }
-                self.waters.push(Body { centre: p.centre, parts });
+                let half = p.size.map(|v| v * 0.5);
+                let reach = ([0, 1, 2].map(|k| p.centre[k] - half[k]), [0, 1, 2].map(|k| p.centre[k] + half[k]), false);
+                self.waters.push(Body { centre: p.centre, reach, probe: None, parts });
             }
             if !mesh.is_empty() {
                 let usage = wgpu::BufferUsages::VERTEX;
@@ -682,11 +731,19 @@ impl ScenePass for Water {
         if self.waters.is_empty() {
             return;
         }
+        if fresh || self.probes_seen != s.probes.version {
+            self.probes_seen = s.probes.version;
+            self.pick_probes(s);
+        }
         self.sync_effects(s);
         // (Its clock moves every frame: `U.fog_col.w`.)
-        let p = [0.0, if self.reflect_sky { 1.0 } else { 0.0 }, if s.scene.no_reflections { 0.0 } else { 1.0 }, self.fx_count as f32];
-        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
+        let p = |sky: bool| [0.0, if sky { 1.0 } else { 0.0 }, if s.scene.no_reflections { 0.0 } else { 1.0 }, self.fx_count as f32];
+        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p(self.reflect_sky)));
         s.uploaded += 16;
+        if !self.probes.is_empty() {
+            s.queue.write_buffer(&self.probe_params, 0, bytemuck::cast_slice(&p(true)));
+            s.uploaded += 16;
+        }
         self.version += 1;
     }
 
@@ -727,11 +784,18 @@ impl ScenePass for Water {
             .collect();
         order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         pass.set_pipeline(&self.pipes[view.hd as usize]);
-        pass.set_bind_group(3, &bind[view.hd as usize], &[]);
         let grid: Range<u32> = 0..GRID * GRID * 6;
         // Which buffers are bound: the unit box's, or the mesh's.
         let mut own = None;
-        for (part, record) in order.iter().flat_map(|(_, b)| &b.parts) {
+        // The sky, or which probe's picture. (A probe's own view: the sky.)
+        let mut reflects: Option<Option<usize>> = None;
+        for (part, record, probe) in order.iter().flat_map(|(_, b)| b.parts.iter().map(|(p, r)| (p, r, b.probe))) {
+            let probe = probe.filter(|&i| !view.probe && i < self.probe_binds.len() && view.probes.held.get(i).is_some_and(|h| h.taken));
+            if reflects != Some(probe) {
+                reflects = Some(probe);
+                let bind = probe.map_or(bind, |i| &self.probe_binds[i]);
+                pass.set_bind_group(3, &bind[view.hd as usize], &[]);
+            }
             let instance = *record..record + 1;
             let meshed = matches!(part, Part::Faces(_) | Part::Surface(..));
             if own != Some(meshed) {
@@ -1316,6 +1380,16 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
 }
 @fragment fn water_fs_hd(i: WaterO) -> @location(0) vec4<f32> {
     let c = water_colour(i, true);
-    return vec4<f32>(display_to_scene(c.rgb), c.a);
+    // Python's frame holds encoded colours and blends those; this one holds
+    // light. What comes out over the copy is Python's; as much of the light
+    // behind as every colour keeps is left to the blending, so that waters
+    // seen through one another (which the copy has not) darken it in turn.
+    let behind = textureLoad(frame_colour, vec2<i32>(i.pos.xy), 0).rgb;
+    let e = vec3<f32>(1.0 / 2.2);
+    let mixed = mix(pow(max(behind, vec3<f32>(0.0)), e), pow(display_to_scene(c.rgb), e), c.a);
+    let light = pow(mixed, vec3<f32>(2.2));
+    let keep = light / max(behind, vec3<f32>(1.0e-5));
+    let through = min(1.0 - c.a, min(keep.x, min(keep.y, keep.z)));
+    return vec4<f32>(light - behind * through, 1.0 - through);
 }
 "#;

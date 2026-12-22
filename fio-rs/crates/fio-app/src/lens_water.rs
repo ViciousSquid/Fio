@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn drops_run_as_pythons_do() {
         let text = include_str!("../../../diff/fixtures/water/lens.json");
-        let v: fio_json::Value = fio_json::loads(text).unwrap();
+        let v: fio_json::Value = fio_json::parse(text).unwrap();
         let list = |v: &fio_json::Value| -> Vec<f64> {
             v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()
         };

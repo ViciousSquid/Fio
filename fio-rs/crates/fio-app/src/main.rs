@@ -83,6 +83,7 @@ mod owner;
 mod passes;
 mod play_ui;
 mod portal_gfx;
+mod probe_gfx;
 mod profiler;
 mod props_ui;
 mod qt;
@@ -1118,7 +1119,7 @@ impl App {
             g.lens_drops.clear();
             g.lens_drops.extend(self.lens.rows());
             // ... or its exposure easing toward the view's openness.
-            materials_loading = g.materials_loading() || g.animating();
+            materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             let frame = render_thread::FrameJob {

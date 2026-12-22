@@ -105,6 +105,10 @@ impl ScenePass for Collision {
         "collision"
     }
 
+    fn in_probes(&self) -> bool {
+        false
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let overlay = &s.scene.collision;
         if self.seen == Some(overlay.version) {

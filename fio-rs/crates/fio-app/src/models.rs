@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::mpsc;
 
-use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, KIND_MODEL};
+use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
 
 use crate::model_glb;
@@ -460,6 +460,8 @@ pub struct Models {
     visible: Vec<bool>,
     pub runs: Vec<Run>,
     pub instances: Vec<ModelInstance>,
+    /// Which instances are monsters (a reflection probe leaves them out).
+    pub monsters: Vec<bool>,
     /// Bumped when the runs (and with them every instance) are rebuilt.
     pub plan_version: u64,
     /// Instances rewritten since the GPU last took them (a plan rebuild
@@ -489,6 +491,7 @@ impl Models {
             row_instance: Vec::new(),
             visible: Vec::new(),
             runs: Vec::new(),
+            monsters: Vec::new(),
             instances: Vec::new(),
             plan_version: 0,
             dirty: Vec::new(),
@@ -827,6 +830,7 @@ impl Models {
         self.inside = self.editor_inside(table, eye);
         self.runs.clear();
         self.instances.clear();
+        self.monsters.clear();
         self.dirty.clear();
         for (class, rows) in classes.iter_mut().enumerate() {
             rows.sort_by_key(|&(recipe, _)| recipe);
@@ -841,6 +845,7 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
+                        self.monsters.push(table.class_bits(row) & ENT_MONSTER != 0);
                         self.instances.push(instance(
                             table,
                             row,

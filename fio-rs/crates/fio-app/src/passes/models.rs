@@ -31,7 +31,7 @@ use super::{Build, ScenePass, Stage, Sync, View};
 use std::sync::OnceLock;
 
 use fio_app::brush_shapes::Display;
-use fio_app::models::{GpuMaterial, ModelInstance, Run, FADING};
+use fio_app::models::{GpuMaterial, ModelInstance, Run, EDITOR, FADING};
 
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
@@ -53,6 +53,8 @@ pub struct Models {
     /// within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
     places: Vec<[[f32; 4]; 4]>,
+    /// `Models::monsters`.
+    monsters: Vec<bool>,
     /// The runs as last taken (a copy: the pass draws from it).
     runs: Vec<Run>,
     seen_plan: Option<u64>,
@@ -208,6 +210,7 @@ impl Models {
             meshes: Vec::new(),
             balls: Vec::new(),
             places: Vec::new(),
+            monsters: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
             seen_materials: None,
@@ -229,11 +232,15 @@ impl Models {
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
-        for run in self.runs.iter().filter(|r| (r.class == FADING) == fading) {
+        for run in self.runs.iter().filter(|r| (r.class == FADING) == fading && !(view.probe && r.class == EDITOR)) {
             let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
             pass.set_vertex_buffer(0, buf.slice(..));
             // The instances within the view distance, in runs.
-            let near = near_runs(&self.places, self.balls[run.model as usize], run.instances.clone(), eye);
+            let mut near = near_runs(&self.places, self.balls[run.model as usize], run.instances.clone(), eye);
+            if view.probe {
+                let still = |i: &u32| !self.monsters.get(*i as usize).is_some_and(|m| *m);
+                near = near.into_iter().flatten().filter(still).map(|i| i..i + 1).collect();
+            }
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
             for (range, blended, wanted) in [(&run.opaque, fading, opaque), (&run.clear, true, clear)] {
@@ -346,6 +353,7 @@ impl ScenePass for Models {
             // The runs were re-made: every instance.
             self.seen_plan = Some(models.plan_version);
             self.runs.clone_from(&models.runs);
+            self.monsters.clone_from(&models.monsters);
             self.places.clear();
             self.places.extend(models.instances.iter().map(|i| i.model));
             let data: &[u8] = bytemuck::cast_slice(&models.instances);

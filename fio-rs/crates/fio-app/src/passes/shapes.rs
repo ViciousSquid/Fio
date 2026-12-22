@@ -183,6 +183,10 @@ impl ScenePass for Tools {
         "tool brushes"
     }
 
+    fn in_probes(&self) -> bool {
+        false
+    }
+
     fn sync(&mut self, s: &mut Sync<'_>) {
         let (shown, filled, opacity) = (s.scene.tools.shown, s.scene.tools.filled, s.scene.tools.opacity);
         if shown != self.shown {
@@ -300,6 +304,10 @@ impl Wire {
 impl ScenePass for Wire {
     fn name(&self) -> &'static str {
         "brush edges"
+    }
+
+    fn in_probes(&self) -> bool {
+        false
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
