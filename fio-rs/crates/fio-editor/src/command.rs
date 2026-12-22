@@ -148,6 +148,14 @@ pub enum Command {
     },
     /// Tools > Autocaulk ([`Editor::autocaulk`]).
     Autocaulk,
+    /// Top-level map values changed as one undo step (the terrains'; `None`
+    /// takes one away). Edits of one `run` that follow each other are one
+    /// step (0: a step by itself).
+    SetLevel {
+        label: String,
+        values: Vec<(String, Option<Value>)>,
+        run: u64,
+    },
     /// Ctrl+T / Ctrl+I / ...: select by the one selected brush's region.
     AreaSelect {
         op: AreaSelect,
@@ -404,6 +412,10 @@ impl Editor {
             C::MakePrimaryStart(h) => Outcome::Changed(
                 self.make_primary_start(*h)
                     .then(|| "Make Primary Start".to_string()),
+            ),
+            C::SetLevel { label, values, run } => Outcome::Changed(
+                self.set_level_values(label, values, *run)
+                    .then(|| label.clone()),
             ),
             C::Together { label, commands } => {
                 self.begin(label);

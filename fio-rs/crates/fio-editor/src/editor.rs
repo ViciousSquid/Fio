@@ -10,6 +10,7 @@
 
 use crate::delta::Patch;
 use crate::grid::{Grid, ViewKind};
+use crate::level_delta::LevelDelta;
 use crate::history::{Change, History, Kind, SelEntry, Step};
 use crate::placement;
 use crate::pynum::{self, float};
@@ -343,6 +344,73 @@ impl Editor {
         changed
     }
 
+    /// Set top-level map values as an undo step (the terrains'). Edits of
+    /// one `run` (a slider's drag; 0: none) are one step while no other
+    /// comes between. Whether anything changed.
+    pub fn set_level_values(
+        &mut self,
+        label: &str,
+        values: &[(String, Option<Value>)],
+        run: u64,
+    ) -> bool {
+        let joins = run != 0
+            && self.txn.is_none()
+            && self.history.redo.is_empty()
+            && self.history.undo.back().is_some_and(|s| s.run == run);
+        if !joins {
+            self.begin(label);
+        }
+        let mut changed = false;
+        for (key, value) in values {
+            let before = self.world.level_value(key).cloned();
+            if !self.world.set_level_value(key, value.clone()) {
+                continue;
+            }
+            changed = true;
+            if !joins {
+                let delta = LevelDelta::diff(before, value.clone());
+                self.log(Change::Level {
+                    key: key.clone(),
+                    delta,
+                });
+                continue;
+            }
+            self.revision += 1;
+            let Some(top) = self.history.undo.back_mut() else {
+                continue;
+            };
+            // From where the run began to here.
+            let held = top.changes.iter_mut().find_map(|c| match c {
+                Change::Level { key: k, delta } if k == key => Some(delta),
+                _ => None,
+            });
+            match held {
+                Some(d) => {
+                    let first = d.apply(before, false);
+                    *d = LevelDelta::diff(first, value.clone());
+                }
+                None => top.changes.push(Change::Level {
+                    key: key.clone(),
+                    delta: LevelDelta::diff(before, value.clone()),
+                }),
+            }
+        }
+        if joins {
+            if changed {
+                self.history.renumber_top();
+            }
+        } else {
+            let steps = self.history.next_serial();
+            self.commit();
+            if self.history.next_serial() != steps {
+                if let Some(top) = self.history.undo.back_mut() {
+                    top.run = run;
+                }
+            }
+        }
+        changed
+    }
+
     // ------------------------------------------------------------------
     // Transactions
     // ------------------------------------------------------------------
@@ -396,6 +464,7 @@ impl Editor {
             sel_before: t.sel_before,
             sel_after: Vec::new(),
             serial: 0,
+            run: 0,
         };
         self.history.push(step);
     }
@@ -483,6 +552,7 @@ impl Editor {
                 }
                 t.open_edits.insert((*kind, *row), t.changes.len());
             }
+            Change::Level { .. } => {}
             _ => t.open_edits.clear(),
         }
         t.changes.push(c);
@@ -611,7 +681,14 @@ impl Editor {
     }
 
     fn apply_change(&mut self, c: &Change, forward: bool) {
+        if let Change::Level { key, delta } = c {
+            let held = self.world.level_value(key).cloned();
+            self.world.set_level_value(key, delta.apply(held, forward));
+            self.revision += 1;
+            return;
+        }
         let (kind, row) = match c {
+            Change::Level { .. } => return,
             Change::Insert { kind, row, .. }
             | Change::Remove { kind, row, .. }
             | Change::Edit { kind, row, .. } => (*kind, *row),

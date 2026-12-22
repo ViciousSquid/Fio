@@ -3114,3 +3114,31 @@ What works and how it differs: PARITY.md, "GUI editor" and "GUI screens".
 
 Found by hand: a plain click on an element off the grid used to snap it; only a
 mouse that moves does now, as in Python.
+
+## The Terrain Editor (2026-12-22)
+
+Tools > Terrain Generator…, the toolbar's Procedural Tools, or a terrain's row
+in the hierarchy. What it does, how it differs from Python and what is missing:
+PARITY.md, "Terrain editor".
+
+* What an edit makes of a terrain's saved record is `fio-sim::terrain::edit`,
+  `sculpt` and `stamps`: equal to Python's bit for bit
+  (`emit_terrain_edit_fixtures.py`, `terrain_edit`).
+* A stroke changes the drawn ground only (`Terrain::touch`); on release it
+  becomes the map's as one undo step, kept as the difference of the level value
+  (`fio-editor::level_delta`), not as copies of the terrain.
+* The ground chunks a stroke touches are rebuilt in the frame that moved it, all
+  of them together, so that no chunk is a step ahead of its neighbour (a seam).
+  Grass follows from the worker. A stroke leaves the same floats as a fresh
+  build, on one core or four (`terrain_mesh`).
+* Release build, 4 cores, Terrain_Test_small2: a frame of a stroke 4.0 ms in the
+  middle and 8.2 ms at worst for 4 builds, ground and grass (`stroke_times`).
+  Without the upload and the drawing.
+
+Seen in the app (Classic only, software renderer): sculpt and paint strokes,
+undo and redo, moving and nudging a stamp, a heightmap, a terrain beside,
+Convert To > Terrain, Play. Not tried in the app: stamp import and export,
+smooth, flatten and lower, Advanced.
+
+Tests (`fio-sim`, `fio-editor`, `fio-app`, `fio-diff`, `fio-math`): 736 passed,
+0 failed, 24 ignored.

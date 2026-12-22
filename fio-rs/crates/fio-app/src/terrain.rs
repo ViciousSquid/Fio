@@ -13,14 +13,14 @@
 //! scripted run ([`TerrainView::wait`]) builds where asked, so that every
 //! run draws the same frames.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 
 use fio_sim::streaming::Config;
 use fio_sim::terrain::look::Rgb;
 use fio_sim::terrain::paint::Paint;
-use fio_sim::terrain::table::{build, build_all, Ground, Job, Product, Source};
+use fio_sim::terrain::table::{build, build_all, Ground, Job, Product, Source, What};
 use fio_sim::terrain::{kept, records, TerrainSet};
 use fio_world::World;
 
@@ -70,6 +70,13 @@ impl Worker {
     /// `jobs`, the most urgent first, before whatever still waits.
     fn push(&self, src: &Source, jobs: Vec<Job>) {
         let mut q = self.queue.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !q.jobs.is_empty() {
+            // Ground that changed again (a stroke) is built once, as it is
+            // now.
+            let slot = |j: &Job| (j.terrain, j.coord, j.what == What::Grass);
+            let due: HashSet<_> = jobs.iter().map(slot).collect();
+            q.jobs.retain(|(_, j)| !due.contains(&slot(j)));
+        }
         for j in jobs.into_iter().rev() {
             q.jobs.push_front((src.clone(), j));
         }
@@ -148,6 +155,8 @@ pub struct TerrainView {
     parsed: Option<Arc<TerrainSet>>,
     /// The decoded paint and the terrain data it came from.
     paint: Option<(u64, Vec<Paint>)>,
+    /// A stroke is shown that the map does not hold ([`TerrainView::touch`]).
+    touched: bool,
     preparing: Option<Mutex<Receiver<(u64, Source)>>>,
     worker: Option<Worker>,
     /// The switch entity's configuration, read again when the scene moves.
@@ -342,8 +351,56 @@ impl TerrainView {
 
     fn adopt(&mut self, stamp: u64, src: Source) {
         self.paint = Some((stamp, src.paint.to_vec()));
+        self.touched = false;
         self.stop_building();
         self.ground.adopt(Some(src));
+    }
+
+    /// Build every chunk again (the Terrain Editor's Regenerate).
+    pub fn regenerate(&mut self) {
+        self.ground.rebuild();
+    }
+
+    /// Ready to be painted and sculpted: what is drawn is the map as it is
+    /// now. Waits for a set still being prepared (the stroke before this
+    /// one's).
+    pub fn settle(&mut self, world: &World) -> bool {
+        if let Some(rx) = self.preparing.take() {
+            let rx = rx.into_inner().unwrap_or_else(|e| e.into_inner());
+            if let Ok((stamp, src)) = rx.recv() {
+                self.adopt(stamp, src);
+            }
+        }
+        let stamp = world.terrain_stamp();
+        self.ground.source().is_some() && self.paint.as_ref().is_some_and(|p| p.0 == stamp)
+    }
+
+    /// The painted tiles on screen, a terrain each.
+    pub fn painted(&self) -> &[Paint] {
+        self.paint.as_ref().map_or(&[], |p| &p.1)
+    }
+
+    /// Show a stroke while it is made: the terrains as `set` has them, their
+    /// ground inside `rects` moved, `paint` theirs. The map does not hold it
+    /// yet: when it does ([`fio_world::World::terrain_stamp`] moves), it is
+    /// read again, and what is already drawn is kept.
+    pub fn touch(&mut self, set: Arc<TerrainSet>, paint: Option<Vec<Paint>>, rects: &[[f64; 4]]) {
+        if let Some(p) = &paint {
+            // Not the map's data: only tiles to keep.
+            self.paint = Some((0, p.clone()));
+        }
+        self.touched = true;
+        self.ground.retouch(set, paint, rects);
+    }
+
+    /// A stroke came to nothing: draw the map again.
+    pub fn untouch(&mut self) {
+        if std::mem::take(&mut self.touched) {
+            self.set = None;
+            if let Some(p) = &mut self.paint {
+                p.0 = 0;
+            }
+        }
     }
 
     fn stop_building(&mut self) {
@@ -417,7 +474,26 @@ impl TerrainView {
         let ahead = [[a, b, c, -(a * x + b * y + c * z)]; 6];
         let planes = Some(&ahead);
         if !self.wait {
-            let jobs = self.ground.advance(at, stream, planes);
+            let mut jobs = self.ground.advance(at, stream, planes);
+            if self.touched {
+                // The ground under the brush, all of it in this frame: it
+                // follows the hand, and no chunk shows a move its neighbour
+                // does not.
+                let tables = &self.ground.tables;
+                let (now, later): (Vec<Job>, Vec<Job>) = jobs.into_iter().partition(|j| {
+                    let chunk = tables[j.terrain].chunks.get(&j.coord);
+                    j.what != What::Grass && chunk.is_some_and(|c| c.is_built() && c.dirty()[0])
+                });
+                if let Some(src) = self.ground.source() {
+                    fio_prof::scope!("terrain stroke");
+                    let made = build_all(src, &now);
+                    self.builds += now.len() as u64;
+                    for (job, made) in now.iter().zip(made) {
+                        self.ground.store(job, made);
+                    }
+                }
+                jobs = later;
+            }
             if let (false, Some(src)) = (jobs.is_empty(), self.ground.source()) {
                 self.worker.get_or_insert_with(Worker::new).push(src, jobs);
             }

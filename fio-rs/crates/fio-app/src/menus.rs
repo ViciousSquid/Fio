@@ -35,6 +35,7 @@ pub(super) enum A {
     Visgroups,
     /// Tools > GUI Editor.
     GuiEditor,
+    Terrain,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -247,7 +248,7 @@ const TOOLS: &[Item] = &[
     todo("Logic Wizard…", "Ctrl+Shift+W"),
     todo("HD Readiness Report...", ""),
     Item::Sep,
-    todo("Terrain Generator…", ""),
+    act("Terrain Generator…", "", A::Terrain, "Open the terrain editor (low‑poly terrain generator)"),
     todo("Procedural Map Generator…", ""),
     check("Decal Tool", "", A::DecalTool, "Place decals from textures/decals on any surface in the 3D view; Shift-click to select, drag or nudge them (as terrain stamps)"),
     Item::Sep,
@@ -486,6 +487,7 @@ impl App {
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
             A::GuiEditor => self.open_gui_editor_from_tools(),
+            A::Terrain => self.open_terrain_editor(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {
@@ -609,7 +611,7 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),
     ("Shift+Space", "Clone the selection"),
-    ("[ / ]", "Grid smaller / larger"),
+    ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
     ("Shift+S", "Surface Inspector (as T)"),

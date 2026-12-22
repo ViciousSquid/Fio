@@ -47,6 +47,21 @@ pub enum Sample {
 #[derive(Debug)]
 pub struct Unsupported;
 
+/// `Terrain.load_heightmap` as the map keeps it: `h` rows of `w` heights,
+/// 0..1, saved as NumPy saves a `float32` array.
+pub fn encode(w: usize, h: usize, heights: &[f32]) -> Value {
+    let mut head = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({h}, {w}), }}");
+    // The header fills a whole number of 64 bytes, a newline last.
+    let pad = (64 - (10 + head.len() + 1) % 64) % 64;
+    head.extend(std::iter::repeat_n(' ', pad));
+    head.push('\n');
+    let mut out = b"\x93NUMPY\x01\x00".to_vec();
+    out.extend((head.len() as u16).to_le_bytes());
+    out.extend(head.as_bytes());
+    out.extend(heights.iter().flat_map(|v| v.to_le_bytes()));
+    Value::Str(super::stamps::base64(&out))
+}
+
 impl Heightmap {
     /// `_decode_heightmap_blob(blob)`: `Ok(None)` where Python drops the
     /// heightmap (unreadable, not a 2-D numeric array).

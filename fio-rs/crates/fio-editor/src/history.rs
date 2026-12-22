@@ -21,6 +21,7 @@
 //!   changed (`delta.rs`).
 
 use crate::delta::Patch;
+use crate::level_delta::LevelDelta;
 use fio_json::Map;
 use std::collections::VecDeque;
 
@@ -56,6 +57,11 @@ pub enum Change {
         row: usize,
         patch: Patch,
     },
+    /// A top-level map value that is part of undo (the terrains).
+    Level {
+        key: String,
+        delta: LevelDelta,
+    },
 }
 
 impl Change {
@@ -82,6 +88,7 @@ impl Change {
                 fio_json::dumps_compact(&fio_json::Value::Object(rec.clone())).len()
             }
             Change::Edit { patch, .. } => patch.weight(),
+            Change::Level { delta, .. } => delta.weight(),
         }
     }
 }
@@ -102,6 +109,9 @@ pub struct Step {
     pub sel_after: Vec<SelEntry>,
     /// Unique per step, for "modified since save".
     pub serial: u64,
+    /// The gesture it is (a slider's drag), when its next edit joins it;
+    /// 0: a step by itself.
+    pub run: u64,
 }
 
 #[derive(Debug, Default)]
@@ -137,6 +147,19 @@ impl History {
     /// Serial of the newest undoable step (0: none): the "saved here" marker.
     pub fn top_serial(&self) -> u64 {
         self.undo.back().map_or(0, |s| s.serial)
+    }
+
+    /// Goes up with every step made.
+    pub(crate) fn next_serial(&self) -> u64 {
+        self.next_serial
+    }
+
+    /// The newest step changed: it is no longer the one that was saved.
+    pub(crate) fn renumber_top(&mut self) {
+        self.next_serial += 1;
+        if let Some(top) = self.undo.back_mut() {
+            top.serial = self.next_serial;
+        }
     }
 
     pub(crate) fn push(&mut self, mut step: Step) {

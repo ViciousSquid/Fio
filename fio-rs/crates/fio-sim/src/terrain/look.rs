@@ -343,7 +343,7 @@ fn clip(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// `_color(v, default)`: the first three entries, clamped to 0..1.
-fn color(v: &Value) -> Option<Rgb> {
+pub(super) fn color(v: &Value) -> Option<Rgb> {
     let a = v.as_array().filter(|a| a.len() >= 3)?;
     let mut out = [0.0; 3];
     for (o, c) in out.iter_mut().zip(a) {

@@ -168,40 +168,9 @@ impl App {
 
     /// The padlock: keep the window on top (`set_always_on_top`).
     fn padlock(&mut self, ui: &mut egui::Ui) {
-        let q = qt::p();
-        let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+        let (r, _) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
         let on = self.ui.visgroups.on_top;
-        let fill = match (on, resp.hovered()) {
-            (true, _) => Color32::from_rgb(0xF0, 0x80, 0x00),
-            (false, true) => Color32::from_rgb(0x44, 0x44, 0x44),
-            (false, false) => Color32::from_rgb(0x33, 0x33, 0x33),
-        };
-        let p = ui.painter();
-        p.rect_filled(r, 0.0, fill);
-        p.rect_stroke(
-            r,
-            0.0,
-            egui::Stroke::new(
-                1.0,
-                if on {
-                    fill
-                } else {
-                    Color32::from_rgb(0x55, 0x55, 0x55)
-                },
-            ),
-            egui::StrokeKind::Inside,
-        );
-        // A padlock: the shackle over the body.
-        let c = r.center();
-        let ink = if on { Color32::WHITE } else { q.text };
-        p.rect_filled(
-            egui::Rect::from_center_size(c + vec2(0.0, 3.0), vec2(14.0, 10.0)),
-            1.0,
-            ink,
-        );
-        p.circle_stroke(c + vec2(0.0, -2.0), 4.5, egui::Stroke::new(2.0, ink));
-        let resp = resp.on_hover_text("Keep this window on top of everything");
-        if resp.clicked() {
+        if padlock(ui, r, sid("visgroups_padlock"), on) {
             let on = !on;
             self.ui.visgroups.on_top = on;
             let _ = self.ui.settings.save_key(
@@ -935,6 +904,43 @@ impl App {
             .view_filters
             .set_cordon(Some(true), Some(lo), Some(hi));
     }
+}
+
+/// A window's padlock at `r`, on or off; whether it was clicked.
+pub(crate) fn padlock(ui: &mut egui::Ui, r: egui::Rect, id: Id, on: bool) -> bool {
+    let q = qt::p();
+    let resp = ui.interact(r, id, Sense::click());
+    let fill = match (on, resp.hovered()) {
+        (true, _) => Color32::from_rgb(0xF0, 0x80, 0x00),
+        (false, true) => Color32::from_rgb(0x44, 0x44, 0x44),
+        (false, false) => Color32::from_rgb(0x33, 0x33, 0x33),
+    };
+    let p = ui.painter();
+    p.rect_filled(r, 0.0, fill);
+    p.rect_stroke(
+        r,
+        0.0,
+        egui::Stroke::new(
+            1.0,
+            if on {
+                fill
+            } else {
+                Color32::from_rgb(0x55, 0x55, 0x55)
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    // A padlock: the shackle over the body.
+    let c = r.center();
+    let ink = if on { Color32::WHITE } else { q.text };
+    p.rect_filled(
+        egui::Rect::from_center_size(c + vec2(0.0, 3.0), vec2(14.0, 10.0)),
+        1.0,
+        ink,
+    );
+    p.circle_stroke(c + vec2(0.0, -2.0), 4.5, egui::Stroke::new(2.0, ink));
+    resp.on_hover_text("Keep this window on top of everything")
+        .clicked()
 }
 
 fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {

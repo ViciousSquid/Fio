@@ -92,6 +92,20 @@ impl TerrainSet {
         Some(set)
     }
 
+    /// These terrains with terrain `i` sculpted as `cells`: a stroke's
+    /// ground while it is made, before the map's record holds it.
+    pub fn sculpted(&self, i: usize, cells: Arc<super::sculpt::Cells>) -> TerrainSet {
+        let mut set = self.clone();
+        if let Some(t) = set.terrains.get_mut(i) {
+            t.sculpt_dense = super::dense_sculpt(&cells);
+            t.sculpt_offsets = cells;
+            if t.weld.is_some() {
+                set.weld();
+            }
+        }
+        set
+    }
+
     /// The first terrain (`terrain`, the one Big World fills).
     pub fn first(&self) -> Option<&Terrain> {
         self.terrains.first()
