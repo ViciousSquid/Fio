@@ -1208,6 +1208,234 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     assert_eq!(p.get("hidden"), Some(&Value::Bool(true)));
 }
 
+const WORLD: &str = "BigWorld_streaming_test";
+
+impl Play {
+    /// The Big World save of this moment, as its file has it.
+    fn cells(&mut self) -> Map {
+        let (full, base, identity) = self.session.capture_cells(&self.world, &self.file, AT);
+        through_text(&doc::bigworld_save(full, &base, identity))
+    }
+
+    fn named(&self, name: &str) -> fio_world::ObjectRef {
+        let row = self.world.things.names.iter().position(|n| **n == *name);
+        fio_world::ObjectRef::Thing(self.world.things.handle(row.expect("there")))
+    }
+
+    fn brush(&self, id: &str) -> fio_world::ObjectRef {
+        self.world.lookup_id(id).expect("there")
+    }
+
+    /// Play sets one key of an object's record.
+    fn set(&mut self, o: fio_world::ObjectRef, key: &str, value: Value) {
+        let log = self.session.write_log_mut();
+        log.write_keys(&mut self.world, o, &[key], false, |m| {
+            m.insert(key, value);
+        });
+    }
+
+    fn put_player(&mut self, at: [f32; 3]) {
+        self.session.player.pos = at.into();
+    }
+
+    /// `emit_bigworld_save_fixtures.py`'s `play`: things changed in the
+    /// first cells, a jump far away, things changed there.
+    fn tour(&mut self) {
+        self.play(1, 20);
+        self.set(
+            self.brush("21ff32d5-cf79-409c-8011-dd9f80bac4c3"),
+            "hidden",
+            Value::Bool(true),
+        );
+        let tint = Value::vec3([0.25, 0.5, 0.75]);
+        self.set(
+            self.brush("2fe7b2b3-dddb-422d-a358-bc3c980436de"),
+            "tint",
+            tint,
+        );
+        self.set(self.named("grunt_28"), "health", Value::Int(7));
+        self.set(self.named("grunt_19"), "dead", Value::Bool(true));
+        self.set(self.named("grunt_19"), "health", Value::Int(0));
+        self.play(21, 24);
+        self.put_player([-5060.4, 260.0, 5131.9]);
+        self.play(25, 40);
+        self.set(
+            self.brush("dac10c69-10d9-45f6-bd68-45ef6bb0bb8f"),
+            "hidden",
+            Value::Bool(true),
+        );
+        self.set(self.named("grunt_1"), "health", Value::Int(11));
+        self.play(41, 44);
+    }
+}
+
+/// A Big World save's changed records by id, each with its cell, and
+/// without what `comparable` leaves out.
+fn by_id(save: &Map) -> Value {
+    let cells = save.get("cell_deltas").and_then(Value::as_object);
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for (cell, records) in cells.expect("cells").iter() {
+        let mut one = Map::new();
+        one.insert("level", records.clone());
+        let one = comparable(one);
+        for (key, id) in [("things", "properties"), ("brushes", "")] {
+            let list = one.get("level").and_then(|l| l.get(key)?.as_array());
+            for r in list.into_iter().flatten() {
+                let holder = if id.is_empty() { Some(r) } else { r.get(id) };
+                let id = holder.and_then(|h| h.get("id")?.as_str()).expect("an id");
+                let mut m = Map::new();
+                m.insert("cell", Value::Str(cell.to_string()));
+                m.insert("record", r.clone());
+                out.push((id.to_string(), Value::Object(m)));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Value::Object(out.into_iter().collect())
+}
+
+fn assert_same_cells(what: &str, a: &Map, b: &Map) {
+    let mut d = Vec::new();
+    differences("", &by_id(a), &by_id(b), &mut d);
+    d.truncate(20);
+    assert!(d.is_empty(), "{what}:\n  {}", d.join("\n  "));
+    assert_eq!(a.get("base_map"), b.get("base_map"), "{what}");
+}
+
+/// The delta made from the session's own account of what it changed is the
+/// one made by comparing the whole world with the map file, filed by cell.
+#[test]
+fn a_big_world_save_holds_every_change_and_no_more() {
+    let mut play = Play::start(WORLD);
+    play.tour();
+    let save = play.cells();
+    let full = play.full();
+    let whole = doc::compute_delta_level(&play.base, full.get("level").expect("level"));
+    let cells = save
+        .get("cell_deltas")
+        .and_then(Value::as_object)
+        .expect("cells");
+    let mut d = Vec::new();
+    let sorted = |v: &Value| {
+        let mut m = Map::new();
+        m.insert(
+            "cell_deltas",
+            Value::Object([("0,0", v.clone())].into_iter().collect()),
+        );
+        by_id(&m)
+    };
+    let strip = |mut v: Value| {
+        for (_, m) in v.as_object_mut().expect("records").iter_mut() {
+            m.as_object_mut().expect("a record").remove("cell");
+        }
+        v
+    };
+    let flat = Value::Object(doc::flatten_cell_deltas(cells));
+    differences("", &strip(sorted(&whole)), &strip(sorted(&flat)), &mut d);
+    assert!(d.is_empty(), "{d:?}");
+    assert!(cells.len() >= 8, "{:?}", cells.keys().collect::<Vec<_>>());
+    let mut identity = doc::base_map_identity(&play.base, &play.file);
+    identity.insert("world_mode", Value::Str("bigworld".into()));
+    assert_eq!(save.get("base_map"), Some(&Value::Object(identity)));
+    assert!(save.get("level").is_none() && save.get("delta").is_none());
+    if let Some(dir) = std::env::var_os("FIO_SAVEGAME_OUT") {
+        let path = std::path::Path::new(&dir).join("bigworld.fiosave");
+        doc::write(path, &save).expect("written");
+    }
+}
+
+/// Python's Big World saves, from its session that keeps the world in
+/// memory and from the one that streams it from disk: loaded into a new
+/// session, and into one that has gone its own way, they give every record
+/// they hold and nothing else.
+#[test]
+fn pythons_big_world_saves_load() {
+    let mut fresh = Play::start(WORLD);
+    let mut busy = Play::start(WORLD);
+    busy.tour();
+    for kind in ["ram", "disk"] {
+        let saved = doc::read(fixture(&format!("bigworld/{kind}.fiosave"))).expect("valid");
+        assert!(doc::is_bigworld(&saved));
+        for (who, play) in [("fresh", &mut fresh), ("busy", &mut busy)] {
+            // A change of its own that the save knows nothing about.
+            play.set(play.named("grunt_30"), "health", Value::Int(3));
+            assert_eq!(play.load(saved.clone()), (doc::SAVE_MODE_DELTA, ""));
+            assert_same_cells(&format!("{who}, {kind}"), &saved, &play.cells());
+            let at = saved
+                .get("player")
+                .and_then(|p| p.get("pos")?.as_vec3())
+                .expect("a place");
+            let is = play.session.player.pos;
+            assert_eq!([is.x, is.y, is.z], at.map(|v| v as f32));
+        }
+    }
+    let authored = World::to_level(
+        &load_world(&root().join("maps").join(format!("{WORLD}.json"))).expect("loads"),
+    );
+    for play in [fresh, busy] {
+        let mut world = play.world;
+        play.session.stop(&mut world);
+        assert_eq!(world.to_level(), authored);
+    }
+}
+
+/// Both kinds of Python session took a Rust save, walked through its cells
+/// and saved again (`emit_bigworld_save_fixtures.py --rust`).
+#[test]
+fn python_loads_a_rust_big_world_save() {
+    let ours = doc::read(fixture("bigworld/rust.fiosave")).expect("valid");
+    for kind in ["ram", "disk"] {
+        let theirs = doc::read(fixture(&format!("bigworld/rust.{kind}.fiosave"))).expect("valid");
+        assert_same_cells(kind, &ours, &theirs);
+    }
+    let mut play = Play::start(WORLD);
+    play.tour();
+    assert_same_cells("today's", &ours, &play.cells());
+}
+
+/// Another world's save is refused until the player insists, a changed
+/// world's is taken with a warning, and an ordinary save of the map from
+/// before is an ordinary save still.
+#[test]
+fn a_big_world_save_and_its_world() {
+    let mut play = Play::start(WORLD);
+    play.tour();
+    let save = play.cells();
+    let delta = through_text(&play.delta());
+    let full = through_text(&play.full());
+    let other = Play::start("Key_Test");
+    let e = doc::plan(save.clone(), Some(&other.base), "Key_Test.json", false)
+        .expect_err("refused")
+        .to_string();
+    assert_eq!(
+        e,
+        "this Big World save was made on a different world ('BigWorld_streaming_test.json'); load that world first"
+    );
+    assert!(doc::can_be_forced(&e));
+    let plan = doc::plan(save.clone(), None, "Key_Test.json", true).expect("forced");
+    let mut other = other;
+    other.session.restore_save(&mut other.world, plan);
+    other.play(1, 30);
+
+    let mut changed = play.base.clone();
+    let things = changed
+        .as_object_mut()
+        .and_then(|l| l.get_mut("things")?.as_array_mut());
+    things.expect("things").pop();
+    let plan = doc::plan(save.clone(), Some(&changed), &play.file, false).expect("accepted");
+    assert_eq!(
+        plan.warning,
+        "base world changed since this save; applied by UUID, missing entities skipped"
+    );
+
+    for ordinary in [delta, full] {
+        let mut b = Play::start(WORLD);
+        b.play(1, 5);
+        b.load(ordinary);
+        assert_same_cells("an ordinary save", &save, &b.cells());
+    }
+}
+
 /// Damaged, foreign and hostile files: refused with Python's words, or what
 /// is wrong in them passed over; never a panic, never half a load.
 #[test]
@@ -1227,17 +1455,15 @@ fn hostile_saves() {
         refused(r#"{"fio_savegame":true,"save_version":"3"}"#),
         "'dir/x.fiosave' has an invalid save_version: '3'"
     );
+    // A Big World save with nonsense for cells: what can be read of it.
     let cells = doc::read_text(
         "x",
-        r#"{"fio_savegame":true,"save_version":3,"world_mode":"bigworld","cell_deltas":{}}"#,
+        r#"{"fio_savegame":true,"save_version":3,"world_mode":"bigworld",
+            "cell_deltas":{"0,0":{"things":[{"properties":{"id":"a"}}]},"x":{"brushes":[]},"1,1":{}}}"#,
     );
-    assert_eq!(
-        doc::plan(cells.expect("valid"), None, "", false)
-            .err()
-            .expect("refused")
-            .to_string(),
-        doc::BIGWORLD_REFUSED
-    );
+    let plan = doc::plan(cells.expect("valid"), None, "", false).expect("accepted");
+    let kept = plan.levels[0].get("things").and_then(Value::as_array);
+    assert_eq!(kept.map(Vec::len), Some(1));
 
     let mut play = Play::everything();
     play.script(1, 150);

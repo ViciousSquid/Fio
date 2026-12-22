@@ -20,6 +20,8 @@ pub const SAVE_MODE_DELTA: &str = "delta";
 pub const SAVE_MODE_BOTH: &str = "both";
 pub const VALID_SAVE_MODES: [&str; 3] = [SAVE_MODE_FULL, SAVE_MODE_DELTA, SAVE_MODE_BOTH];
 pub const WORLD_MODE_BIGWORLD: &str = "bigworld";
+/// The side of a Big World streaming cell (`plugins/bigworld/cell.py`).
+pub const BIGWORLD_CELL: f64 = 512.0;
 pub const BASE_EXACT: &str = "exact";
 pub const BASE_RELATED: &str = "related";
 pub const BASE_INCOMPATIBLE: &str = "incompatible";
@@ -43,7 +45,10 @@ impl fmt::Display for SaveError {
 impl std::error::Error for SaveError {}
 
 fn invalid(message: String) -> SaveError {
-    SaveError::Invalid { kind: PyExc::ValueError, message }
+    SaveError::Invalid {
+        kind: PyExc::ValueError,
+        message,
+    }
 }
 
 /// `migrate_masses(data)`: a save written before kilograms, brought to
@@ -81,7 +86,9 @@ pub fn migrate_masses(data: &mut Map) {
 /// messages exactly as Python formats them.
 pub fn read_text(path: &str, text: &str) -> Result<Map, SaveError> {
     if text.starts_with('\u{feff}') {
-        return Err(invalid("Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)".into()));
+        return Err(invalid(
+            "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)".into(),
+        ));
     }
     let v = fio_json::parse(text).map_err(|e| invalid(e.to_string()))?;
     let mut data = match v {
@@ -93,7 +100,12 @@ pub fn read_text(path: &str, text: &str) -> Result<Map, SaveError> {
         Value::Int(i) => *i > SAVE_VERSION,
         Value::BigInt(s) => !s.starts_with('-'),
         Value::Float(f) => *f > SAVE_VERSION as f64,
-        other => return Err(invalid(format!("'{path}' has an invalid save_version: {}", pycompat::repr(other)))),
+        other => {
+            return Err(invalid(format!(
+                "'{path}' has an invalid save_version: {}",
+                pycompat::repr(other)
+            )))
+        }
     };
     if newer {
         return Err(invalid(format!(
@@ -105,7 +117,10 @@ pub fn read_text(path: &str, text: &str) -> Result<Map, SaveError> {
         if kind != PyExc::ValueError {
             return Err(SaveError::Invalid { kind, message });
         }
-        let base = Path::new(path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let base = Path::new(path)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         return Err(invalid(format!("'{base}' is not a valid save: {message}")));
     }
     migrate_masses(&mut data);
@@ -118,14 +133,21 @@ pub fn read(path: impl AsRef<Path>) -> Result<Map, SaveError> {
     let bytes = std::fs::read(p).map_err(SaveError::Io)?;
     let shown = p.display().to_string();
     let text = String::from_utf8(bytes).map_err(|e| {
-        invalid(format!("'utf-8' codec can't decode byte at position {}", e.utf8_error().valid_up_to()))
+        invalid(format!(
+            "'utf-8' codec can't decode byte at position {}",
+            e.utf8_error().valid_up_to()
+        ))
     })?;
     read_text(&shown, &text)
 }
 
 /// The layout a save is written in: `indent=2, allow_nan=False`.
 pub fn save_layout() -> DumpOptions {
-    DumpOptions { indent: Some(2), allow_nan: false, ..Default::default() }
+    DumpOptions {
+        indent: Some(2),
+        allow_nan: false,
+        ..Default::default()
+    }
 }
 
 /// `write(path, snapshot)`: parent directories created, written atomically;
@@ -140,15 +162,19 @@ pub fn write(path: impl AsRef<Path>, snapshot: &Map) -> std::io::Result<()> {
 
 /// `_flatten_cell_deltas(cell_deltas)`: every cell's records in one partial level.
 pub fn flatten_cell_deltas(cell_deltas: &Map) -> Map {
-    let mut things = Vec::new();
-    let mut brushes = Vec::new();
-    for cell in cell_deltas.values() {
-        let Some(c) = cell.as_object() else { continue };
-        if let Some(Value::Array(t)) = c.get("things").filter(|v| v.truthy()) {
-            things.extend(t.iter().cloned());
-        }
-        if let Some(Value::Array(b)) = c.get("brushes").filter(|v| v.truthy()) {
-            brushes.extend(b.iter().cloned());
+    flatten_cells_owned(cell_deltas.clone())
+}
+
+fn flatten_cells_owned(cells: Map) -> Map {
+    let (mut things, mut brushes) = (Vec::new(), Vec::new());
+    for (_, cell) in cells {
+        let Value::Object(mut cell) = cell else {
+            continue;
+        };
+        for (key, out) in [("things", &mut things), ("brushes", &mut brushes)] {
+            if let Some(Value::Array(records)) = cell.remove(key) {
+                out.extend(records);
+            }
         }
     }
     let mut out = Map::new();
@@ -157,39 +183,32 @@ pub fn flatten_cell_deltas(cell_deltas: &Map) -> Map {
     out
 }
 
-fn thing_ids(level: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = level
-        .get("things")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|t| t.get("properties").and_then(|p| p.get("id")).and_then(Value::as_str))
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    ids.sort();
-    ids
-}
-
 /// `_base_map_identity(base_level, map_name)`: name, a 16-hex SHA-1
 /// fingerprint over the sorted thing and brush ids, and their counts.
 /// (Ids are assumed to be strings, as every saved id is.)
 pub fn base_map_identity(base_level: &Value, map_name: &str) -> Map {
-    let thing_ids = thing_ids(base_level);
-    let mut brush_ids: Vec<String> = base_level
-        .get("brushes")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|b| b.get("id").and_then(Value::as_str))
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    brush_ids.sort();
+    let things: Vec<&str> = records(base_level, "things")
+        .iter()
+        .filter_map(thing_record_id)
+        .collect();
+    let brushes: Vec<&str> = records(base_level, "brushes")
+        .iter()
+        .filter_map(brush_record_id)
+        .collect();
+    identity_of_ids(things, brushes, map_name)
+}
+
+/// [`base_map_identity`] from the base's ids alone, in any order (empty
+/// ones are nobody's).
+pub fn identity_of_ids<'a>(
+    mut thing_ids: Vec<&'a str>,
+    mut brush_ids: Vec<&'a str>,
+    map_name: &str,
+) -> Map {
+    for ids in [&mut thing_ids, &mut brush_ids] {
+        ids.retain(|i| !i.is_empty());
+        ids.sort_unstable();
+    }
     let raw = format!("{}\0{}", thing_ids.join("\n"), brush_ids.join("\n"));
     let digest = sha1(raw.as_bytes());
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
@@ -203,18 +222,31 @@ pub fn base_map_identity(base_level: &Value, map_name: &str) -> Map {
 }
 
 /// `classify_base_map(data, current_level, current_map_name)`.
-pub fn classify_base_map(data: &Map, current_level: &Value, current_map_name: &str) -> &'static str {
+pub fn classify_base_map(
+    data: &Map,
+    current_level: &Value,
+    current_map_name: &str,
+) -> &'static str {
+    let current = base_map_identity(current_level, current_map_name);
+    classify_identity(data, &current, current_level)
+}
+
+/// [`classify_base_map`] with the current map's identity worked out
+/// already. `current_level` is only asked for its ids, and only by a save
+/// with a whole level in it (`both`).
+fn classify_identity(data: &Map, current: &Map, current_level: &Value) -> &'static str {
     let base = match data.get("base_map") {
         Some(Value::Object(b)) if !b.is_empty() => b,
         _ => return BASE_RELATED,
     };
-    let current = base_map_identity(current_level, current_map_name);
     if let Some(fp) = base.get("fingerprint").filter(|v| v.truthy()) {
         if Some(fp) == current.get("fingerprint") {
             return BASE_EXACT;
         }
     }
-    let same_name = base.get("name").is_some_and(|n| n.truthy() && Some(n) == current.get("name"));
+    let same_name = base
+        .get("name")
+        .is_some_and(|n| n.truthy() && Some(n) == current.get("name"));
     let ids_of = |level: Option<&Value>| -> std::collections::HashSet<String> {
         level
             .and_then(|l| l.get("things"))
@@ -230,11 +262,19 @@ pub fn classify_base_map(data: &Map, current_level: &Value, current_map_name: &s
     };
     let base_ids = ids_of(data.get("level"));
     if base_ids.is_empty() {
-        return if same_name { BASE_RELATED } else { BASE_INCOMPATIBLE };
+        return if same_name {
+            BASE_RELATED
+        } else {
+            BASE_INCOMPATIBLE
+        };
     }
     let live_ids = ids_of(Some(current_level));
     let overlap = base_ids.intersection(&live_ids).count() as f64 / base_ids.len() as f64;
-    if same_name || overlap >= 0.5 { BASE_RELATED } else { BASE_INCOMPATIBLE }
+    if same_name || overlap >= 0.5 {
+        BASE_RELATED
+    } else {
+        BASE_INCOMPATIBLE
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -249,8 +289,14 @@ pub const GUI_ELEMENT_KEYS: [&str; 5] = ["text", "visible", "enabled", "selected
 pub const GUI_STATE_KEY: &str = "gui_state";
 /// `_BRUSH_OVERLAY_KEYS`: the brush keys a restore may write (sorted; the
 /// two first are not gravity's).
-pub const BRUSH_OVERLAY_KEYS: [&str; 6] =
-    ["hidden", "tint", "gravity_blend_time", "gravity_direction", "gravity_enabled", "gravity_strength"];
+pub const BRUSH_OVERLAY_KEYS: [&str; 6] = [
+    "hidden",
+    "tint",
+    "gravity_blend_time",
+    "gravity_direction",
+    "gravity_enabled",
+    "gravity_strength",
+];
 
 /// `_BRUSH_GRAVITY_KEYS`.
 pub fn is_gravity_key(key: &str) -> bool {
@@ -268,7 +314,9 @@ pub fn same_value(a: &Value, b: &Value) -> bool {
     };
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same_value(a, b)),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same_value(a, b))
+        }
         (Value::Object(x), Value::Object(y)) => same_map(x, y, |_| false),
         _ => match (number(a), number(b)) {
             (Some(x), Some(y)) => x == y,
@@ -282,7 +330,9 @@ pub fn same_value(a: &Value, b: &Value) -> bool {
 fn same_map(a: &Map, b: &Map, skip: impl Fn(&str) -> bool) -> bool {
     let count = |m: &Map| m.keys().filter(|k| !skip(k)).count();
     count(a) == count(b)
-        && a.iter().filter(|(k, _)| !skip(k)).all(|(k, x)| b.get(k).is_some_and(|y| same_value(x, y)))
+        && a.iter()
+            .filter(|(k, _)| !skip(k))
+            .all(|(k, x)| b.get(k).is_some_and(|y| same_value(x, y)))
 }
 
 fn text_of(v: Option<&Value>) -> String {
@@ -297,7 +347,9 @@ pub fn gui_runtime_state(faces: &Value) -> Option<Value> {
     let faces = faces.as_object().filter(|m| !m.is_empty())?;
     let mut out = Map::new();
     for (key, layout) in faces.iter() {
-        let Some(layout) = layout.as_object() else { continue };
+        let Some(layout) = layout.as_object() else {
+            continue;
+        };
         let mut entry = Map::new();
         for name in GUI_LAYOUT_KEYS {
             if let Some(v) = layout.get(name) {
@@ -305,8 +357,15 @@ pub fn gui_runtime_state(faces: &Value) -> Option<Value> {
             }
         }
         let mut named = Map::new();
-        for element in layout.get("elements").and_then(Value::as_array).into_iter().flatten() {
-            let Some(element) = element.as_object() else { continue };
+        for element in layout
+            .get("elements")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(element) = element.as_object() else {
+                continue;
+            };
             let name = text_of(element.get("name"));
             if name.is_empty() || named.contains_key(&name) {
                 continue;
@@ -328,10 +387,15 @@ pub fn gui_runtime_state(faces: &Value) -> Option<Value> {
 /// `gui_surface.restore_runtime_state(brush, state)` onto a `gui_faces`
 /// value: only faces and elements both have. Whether anything was restored.
 pub fn restore_gui_state(faces: &mut Value, state: &Value) -> bool {
-    let (Some(held), Some(state)) = (faces.as_object_mut(), state.as_object()) else { return false };
+    let (Some(held), Some(state)) = (faces.as_object_mut(), state.as_object()) else {
+        return false;
+    };
     let mut restored = false;
     for (key, entry) in state.iter() {
-        let (Some(layout), Some(entry)) = (held.get_mut(key).and_then(Value::as_object_mut), entry.as_object()) else {
+        let (Some(layout), Some(entry)) = (
+            held.get_mut(key).and_then(Value::as_object_mut),
+            entry.as_object(),
+        ) else {
             continue;
         };
         for name in GUI_LAYOUT_KEYS {
@@ -340,9 +404,19 @@ pub fn restore_gui_state(faces: &mut Value, state: &Value) -> bool {
             }
         }
         let saved = entry.get("elements").and_then(Value::as_object);
-        for element in layout.get_mut("elements").and_then(Value::as_array_mut).into_iter().flatten() {
-            let Some(element) = element.as_object_mut() else { continue };
-            let Some(values) = saved.and_then(|s| s.get(&text_of(element.get("name")))).and_then(Value::as_object) else {
+        for element in layout
+            .get_mut("elements")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            let Some(element) = element.as_object_mut() else {
+                continue;
+            };
+            let Some(values) = saved
+                .and_then(|s| s.get(&text_of(element.get("name"))))
+                .and_then(Value::as_object)
+            else {
                 continue;
             };
             for field in GUI_ELEMENT_KEYS {
@@ -362,7 +436,10 @@ pub fn gui_state_of(brush: &Map) -> Option<Value> {
     match brush.get(GUI_STATE_KEY) {
         Some(Value::Null) => None,
         Some(v) => Some(v.clone()),
-        None => brush.get("gui_faces").filter(|v| v.truthy()).and_then(gui_runtime_state),
+        None => brush
+            .get("gui_faces")
+            .filter(|v| v.truthy())
+            .and_then(gui_runtime_state),
     }
 }
 
@@ -382,12 +459,20 @@ fn brush_overlay(brush: &Map) -> Map {
 
 /// `(t_data.get("properties") or {}).get("id")`, when it names anything.
 pub fn thing_record_id(thing: &Value) -> Option<&str> {
-    thing.get("properties")?.get("id")?.as_str().filter(|s| !s.is_empty())
+    thing
+        .get("properties")?
+        .get("id")?
+        .as_str()
+        .filter(|s| !s.is_empty())
 }
 
 /// `_is_store_record(t_data)`.
 pub fn is_store_record(thing: &Map) -> bool {
-    thing.get("properties").and_then(|p| p.get("type")).and_then(Value::as_str) == Some("logic_state")
+    thing
+        .get("properties")
+        .and_then(|p| p.get("type"))
+        .and_then(Value::as_str)
+        == Some("logic_state")
 }
 
 /// `_store_values(t_data)`: a LogicState record's values (`None`: `{}`).
@@ -406,8 +491,14 @@ fn same_thing_state(a: &Map, b: &Map) -> bool {
     if !same_value(a.get("pos").unwrap_or(&null), b.get("pos").unwrap_or(&null)) {
         return false;
     }
-    let pa = a.get("properties").and_then(Value::as_object).unwrap_or(&none);
-    let pb = b.get("properties").and_then(Value::as_object).unwrap_or(&none);
+    let pa = a
+        .get("properties")
+        .and_then(Value::as_object)
+        .unwrap_or(&none);
+    let pb = b
+        .get("properties")
+        .and_then(Value::as_object)
+        .unwrap_or(&none);
     // A flag that is off and one that is not there are the same (Rust-only:
     // Python records the thing, as an unchanged one).
     let flags = ["hidden", "disabled"];
@@ -420,13 +511,20 @@ fn same_thing_state(a: &Map, b: &Map) -> bool {
     }
     match (is_store_record(a), is_store_record(b)) {
         (false, false) => true,
-        (true, true) => same_map(store_values(a).unwrap_or(&none), store_values(b).unwrap_or(&none), |_| false),
+        (true, true) => same_map(
+            store_values(a).unwrap_or(&none),
+            store_values(b).unwrap_or(&none),
+            |_| false,
+        ),
         _ => false,
     }
 }
 
 fn records<'a>(level: &'a Value, key: &str) -> &'a [Value] {
-    level.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    level
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 fn brush_record_id(brush: &Value) -> Option<&str> {
@@ -441,24 +539,32 @@ pub fn compute_delta_level(base: &Value, live: &Value) -> Value {
         .iter()
         .filter_map(|t| Some((thing_record_id(t)?, t.as_object()?)))
         .collect();
-    let base_brushes: HashMap<&str, &Map> =
-        records(base, "brushes").iter().filter_map(|b| Some((brush_record_id(b)?, b.as_object()?))).collect();
+    let base_brushes: HashMap<&str, &Map> = records(base, "brushes")
+        .iter()
+        .filter_map(|b| Some((brush_record_id(b)?, b.as_object()?)))
+        .collect();
     let mut things = Vec::new();
     for t in records(live, "things") {
-        let (Some(id), Some(rec)) = (thing_record_id(t), t.as_object()) else { continue };
-        if !base_things.get(id).is_some_and(|b| same_thing_state(b, rec)) {
+        let (Some(id), Some(rec)) = (thing_record_id(t), t.as_object()) else {
+            continue;
+        };
+        if !base_things
+            .get(id)
+            .is_some_and(|b| same_thing_state(b, rec))
+        {
             things.push(t.clone());
         }
     }
     let mut brushes = Vec::new();
     for b in records(live, "brushes") {
-        let (Some(id), Some(rec)) = (brush_record_id(b), b.as_object()) else { continue };
+        let (Some(id), Some(rec)) = (brush_record_id(b), b.as_object()) else {
+            continue;
+        };
         let overlay = brush_overlay(rec);
         let hidden = |m: &Map| m.get("hidden").is_some_and(Value::truthy);
-        if base_brushes
-            .get(id)
-            .is_some_and(|b| same_map(&brush_overlay(b), &overlay, |k| k == "hidden") && hidden(b) == hidden(rec))
-        {
+        if base_brushes.get(id).is_some_and(|b| {
+            same_map(&brush_overlay(b), &overlay, |k| k == "hidden") && hidden(b) == hidden(rec)
+        }) {
             continue;
         }
         let mut entry = Map::new();
@@ -494,10 +600,16 @@ pub fn forget_runtime_data(level: &mut Value) {
 /// `base` (without one, a full save: a save is never lost for want of it).
 pub fn with_mode(full: Map, mode: &str, base: Option<&Value>) -> Map {
     let base = base.filter(|b| b.truthy());
-    let (false, Some(base)) = (mode == SAVE_MODE_FULL, base) else { return full };
+    let (false, Some(base)) = (mode == SAVE_MODE_FULL, base) else {
+        return full;
+    };
     let empty = Value::Object(Map::new());
     let level = full.get("level").unwrap_or(&empty);
-    let map_name = full.get("map").and_then(Value::as_str).unwrap_or("").to_string();
+    let map_name = full
+        .get("map")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let mut delta = Map::new();
     delta.insert("level", compute_delta_level(base, level));
     let base_map = base_map_identity(base, &map_name);
@@ -523,12 +635,103 @@ pub fn with_mode(full: Map, mode: &str, base: Option<&Value>) -> Map {
     out
 }
 
+/// `cell_key_for_pos(pos)`: the registry key of the streaming cell a
+/// position is in.
+fn cell_key(pos: Option<&Value>) -> String {
+    let at = |i: usize| {
+        pos.and_then(Value::as_array)?
+            .get(i)?
+            .as_f64()
+            .filter(|v| v.is_finite())
+    };
+    let cell = |v: f64| (v / BIGWORLD_CELL).floor() as i64;
+    match (at(0), at(2)) {
+        (Some(x), Some(z)) => format!("{},{}", cell(x), cell(z)),
+        _ => "0,0".into(),
+    }
+}
+
+/// `build_cell_delta_registry(base, live)`: the delta filed by streaming
+/// cell. `live` may be a partial level, as long as it holds every record
+/// that differs from `base`.
+pub fn cell_deltas(base: &Value, live: &Value) -> Map {
+    use std::collections::HashMap;
+    let delta = compute_delta_level(base, live);
+    let mut cells = Map::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut file = |key: String, kind: &str, record: Value| {
+        let next = at.len();
+        let i = *at.entry(key).or_insert_with_key(|key| {
+            let mut cell = Map::new();
+            cell.insert("things", Value::Array(Vec::new()));
+            cell.insert("brushes", Value::Array(Vec::new()));
+            cells.insert(key.as_str(), Value::Object(cell));
+            next
+        });
+        let list = cells
+            .value_at_mut(i)
+            .as_object_mut()
+            .and_then(|c| c.get_mut(kind));
+        list.and_then(Value::as_array_mut)
+            .expect("a cell's list")
+            .push(record);
+    };
+    let Value::Object(mut delta) = delta else {
+        unreachable!("a level")
+    };
+    let mut take = |key: &str| match delta.remove(key) {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    for t in take("things") {
+        file(cell_key(t.get("pos")), "things", t);
+    }
+    let places: HashMap<&str, &Value> = records(live, "brushes")
+        .iter()
+        .filter_map(|b| Some((brush_record_id(b)?, b.get("pos")?)))
+        .collect();
+    for b in take("brushes") {
+        let pos = brush_record_id(&b).and_then(|id| places.get(id)).copied();
+        file(cell_key(pos), "brushes", b);
+    }
+    cells
+}
+
+/// `build_snapshot(world_mode="bigworld")`: `full` as a Big World save, its
+/// level replaced by what differs from `base`, filed by cell. A Big World
+/// save is always a delta, whatever the save mode. `identity` is the base
+/// world's ([`identity_of_ids`]); `base` and the level of `full` may leave
+/// out what is the same in both.
+pub fn bigworld_save(mut full: Map, base: &Value, mut identity: Map) -> Map {
+    let level = full.remove("level").unwrap_or(Value::Null);
+    identity.insert("world_mode", Value::Str(WORLD_MODE_BIGWORLD.into()));
+    let mut take = |k: &str| full.remove(k).unwrap_or(Value::Null);
+    let mut out = Map::new();
+    out.insert(MAGIC, Value::Bool(true));
+    out.insert("save_version", Value::Int(SAVE_VERSION));
+    out.insert(MASS_UNIT_KEY, Value::Str(MASS_UNIT_KG.into()));
+    out.insert("save_mode", Value::Str(SAVE_MODE_DELTA.into()));
+    out.insert("world_mode", Value::Str(WORLD_MODE_BIGWORLD.into()));
+    out.insert("saved_at", take("saved_at"));
+    out.insert("map", take("map"));
+    out.insert("base_map", Value::Object(identity));
+    out.insert("cell_deltas", Value::Object(cell_deltas(base, &level)));
+    for k in ["player", "player2", "runtime"] {
+        out.insert(k, take(k));
+    }
+    out
+}
+
 /// What [`plan`] decided a save restores.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     /// The partial or whole levels to overlay, in order: a delta's base
     /// records it does not mention, then the delta, or the full level.
     pub levels: Vec<Value>,
+    /// A Big World save: the session puts back as authored whatever it has
+    /// changed and `levels` does not mention, from what it knows itself
+    /// (the base map is not needed for it).
+    pub rest_authored: bool,
     pub player: Option<Value>,
     pub runtime: Map,
     /// The ids of the saved level's brushes, in its order (a save that has
@@ -539,43 +742,119 @@ pub struct Plan {
     pub warning: &'static str,
 }
 
-/// What a Big World save (per-cell deltas) is told: the cell delta registry
-/// is not in this build.
-pub const BIGWORLD_REFUSED: &str =
-    "this is a Big World save (its changes are kept per cell), which this version of Fio cannot load yet";
-
 /// The words in a refused delta's message that ask for the prompt
 /// (`_load_from_editor` looks for them).
 pub const DIFFERENT_BASE: &str = "different base map";
+/// The same words of a Big World save's refusal.
+pub const DIFFERENT_WORLD: &str = "different world";
+
+/// Whether a refusal is one the player may overrule ([`plan`]'s `force`).
+pub fn can_be_forced(refusal: &str) -> bool {
+    refusal.contains(DIFFERENT_BASE) || refusal.contains(DIFFERENT_WORLD)
+}
+
+/// Whether `data` is a Big World save (its changes kept per cell).
+pub fn is_bigworld(data: &Map) -> bool {
+    data.get("world_mode").and_then(Value::as_str) == Some(WORLD_MODE_BIGWORLD)
+}
+
+/// `_restore_bigworld` up to the point where it changes anything: every
+/// cell's records in one level, or why the save is refused. `identity` is
+/// the current world's ([`base_map_identity`]); `force` takes the save
+/// whatever its world, and nothing it does not mention is put back.
+pub fn plan_bigworld(mut data: Map, identity: &Map, force: bool) -> Result<Plan, SaveError> {
+    if !data.get(MAGIC).is_some_and(Value::truthy) {
+        return Err(invalid("not a Fio save file".into()));
+    }
+    migrate_masses(&mut data);
+    let class = if force {
+        BASE_EXACT
+    } else {
+        classify_identity(&data, identity, &Value::Null)
+    };
+    if class == BASE_INCOMPATIBLE {
+        let name = data
+            .get("base_map")
+            .and_then(|b| b.get("name"))
+            .map_or("?".into(), pycompat::str_of);
+        return Err(invalid(format!(
+            "this Big World save was made on a {DIFFERENT_WORLD} ('{name}'); load that world first"
+        )));
+    }
+    let level = match data.remove("cell_deltas") {
+        Some(Value::Object(cells)) => flatten_cells_owned(cells),
+        _ => Map::new(),
+    };
+    Ok(Plan {
+        levels: vec![Value::Object(level)],
+        rest_authored: !force,
+        player: data.remove("player").filter(Value::truthy),
+        runtime: match data.remove("runtime") {
+            Some(Value::Object(m)) => m,
+            _ => Map::new(),
+        },
+        brush_ids: None,
+        mode: SAVE_MODE_DELTA,
+        warning: match class {
+            BASE_RELATED => {
+                "base world changed since this save; applied by UUID, missing entities skipped"
+            }
+            _ => "",
+        },
+    })
+}
 
 /// `restore_auto` up to the point where it changes anything: which levels to
 /// overlay, or why the save is refused. `base` is the map as loaded; `force`
 /// applies a delta whatever its base (`_confirm_force_delta`: Python then
 /// passes no base level, and nothing is put back first).
-pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) -> Result<Plan, SaveError> {
+pub fn plan(
+    mut data: Map,
+    base: Option<&Value>,
+    map_name: &str,
+    force: bool,
+) -> Result<Plan, SaveError> {
     if !data.get(MAGIC).is_some_and(Value::truthy) {
         return Err(invalid("not a Fio save file".into()));
     }
-    migrate_masses(&mut data);
-    if data.get("world_mode").and_then(Value::as_str) == Some(WORLD_MODE_BIGWORLD) {
-        return Err(invalid(BIGWORLD_REFUSED.into()));
+    if is_bigworld(&data) {
+        let nothing = Value::Null;
+        return plan_bigworld(
+            data,
+            &base_map_identity(base.unwrap_or(&nothing), map_name),
+            force,
+        );
     }
+    migrate_masses(&mut data);
     let mode = match data.get("save_mode") {
         None | Some(Value::Null) => SAVE_MODE_FULL.to_string(),
         Some(Value::Str(s)) => s.clone(),
-        Some(other) => return Err(invalid(format!("unknown save_mode {}", pycompat::repr(other)))),
+        Some(other) => {
+            return Err(invalid(format!(
+                "unknown save_mode {}",
+                pycompat::repr(other)
+            )))
+        }
     };
     let object = |v: Option<Value>| match v {
         Some(Value::Object(m)) => m,
         _ => Map::new(),
     };
-    let level_or_empty = |v: Option<Value>| v.filter(Value::truthy).unwrap_or(Value::Object(Map::new()));
-    let brush_ids: Option<Vec<Option<String>>> = data.get("level").and_then(|l| l.get("brushes")).and_then(Value::as_array).map(|list| {
-        list.iter().map(|b| brush_record_id(b).map(String::from)).collect()
-    });
+    let level_or_empty =
+        |v: Option<Value>| v.filter(Value::truthy).unwrap_or(Value::Object(Map::new()));
+    let brush_ids: Option<Vec<Option<String>>> = data
+        .get("level")
+        .and_then(|l| l.get("brushes"))
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|b| brush_record_id(b).map(String::from))
+                .collect()
+        });
     let done = |mut data: Map, levels: Vec<Value>, mode, warning| Plan {
         brush_ids: brush_ids.clone(),
         levels,
+        rest_authored: false,
         player: data.remove("player").filter(Value::truthy),
         runtime: object(data.remove("runtime")),
         mode,
@@ -596,7 +875,10 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
         return Ok(full(data, ""));
     }
     if mode != SAVE_MODE_DELTA && mode != SAVE_MODE_BOTH {
-        return Err(invalid(format!("unknown save_mode {}", pycompat::repr(&Value::Str(mode)))));
+        return Err(invalid(format!(
+            "unknown save_mode {}",
+            pycompat::repr(&Value::Str(mode))
+        )));
     }
     if force {
         return Ok(delta(data, None, ""));
@@ -605,7 +887,10 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
     let class = classify_base_map(&data, base.unwrap_or(&empty), map_name);
     if mode == SAVE_MODE_DELTA {
         if class == BASE_INCOMPATIBLE {
-            let name = data.get("base_map").and_then(|b| b.get("name")).map_or("?".into(), pycompat::str_of);
+            let name = data
+                .get("base_map")
+                .and_then(|b| b.get("name"))
+                .map_or("?".into(), pycompat::str_of);
             return Err(invalid(format!(
                 "this delta save was made on a {DIFFERENT_BASE} ('{name}'); load that map first, or use a full/both save"
             )));
@@ -619,8 +904,15 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
     }
     match class {
         BASE_EXACT => Ok(delta(data, base, "")),
-        BASE_RELATED => Ok(delta(data, base, "base map changed; applied delta by UUID, missing entities skipped")),
-        _ => Ok(full(data, "base map incompatible; restored from the full fallback snapshot")),
+        BASE_RELATED => Ok(delta(
+            data,
+            base,
+            "base map changed; applied delta by UUID, missing entities skipped",
+        )),
+        _ => Ok(full(
+            data,
+            "base map incompatible; restored from the full fallback snapshot",
+        )),
     }
 }
 
@@ -628,10 +920,18 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
 /// nothing about.
 fn not_in(base: &Value, delta: &Value) -> Value {
     use std::collections::HashSet;
-    let things: HashSet<&str> = records(delta, "things").iter().filter_map(thing_record_id).collect();
-    let brushes: HashSet<&str> = records(delta, "brushes").iter().filter_map(brush_record_id).collect();
+    let things: HashSet<&str> = records(delta, "things")
+        .iter()
+        .filter_map(thing_record_id)
+        .collect();
+    let brushes: HashSet<&str> = records(delta, "brushes")
+        .iter()
+        .filter_map(brush_record_id)
+        .collect();
     let keep = |key: &str, id: fn(&Value) -> Option<&str>, named: &HashSet<&str>| {
-        let left = records(base, key).iter().filter(|r| !id(r).is_some_and(|i| named.contains(i)));
+        let left = records(base, key)
+            .iter()
+            .filter(|r| !id(r).is_some_and(|i| named.contains(i)));
         Value::Array(left.cloned().collect())
     };
     let mut out = Map::new();
@@ -642,7 +942,13 @@ fn not_in(base: &Value, delta: &Value) -> Value {
 
 /// SHA-1 (for the base-map fingerprint; `hashlib.sha1`).
 pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
     let mut msg = data.to_vec();
     let bit_len = (data.len() as u64).wrapping_mul(8);
     msg.push(0x80);
@@ -653,7 +959,12 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
     for block in msg.chunks(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+            w[i] = u32::from_be_bytes([
+                block[4 * i],
+                block[4 * i + 1],
+                block[4 * i + 2],
+                block[4 * i + 3],
+            ]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -666,7 +977,12 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
                 _ => (b ^ c ^ d, 0xCA62_C1D6),
             };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wi);
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
             e = d;
             d = c;
             c = b.rotate_left(30);

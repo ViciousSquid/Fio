@@ -203,9 +203,14 @@ impl World {
     /// `io_connections` plus any other keys the record carried, in order.
     pub fn thing_record(&self, row: usize) -> Map {
         let s = &self.things;
+        self.thing_record_with(row, s.pos[row], s.props[row].clone())
+    }
+
+    /// [`World::thing_record`] with `pos` and `props` in place of the
+    /// row's own.
+    pub fn thing_record_with(&self, row: usize, pos: DVec3, props: Map) -> Map {
+        let s = &self.things;
         let mut rec = s.shape[row].clone();
-        let props = s.props[row].clone();
-        let pos = s.pos[row];
         if let Some(Value::Array(p)) = rec.get_mut("pos") {
             // Keep the authored int/float spelling when the value is unchanged.
             let same = p.len() == 3
