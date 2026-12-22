@@ -2,13 +2,28 @@
 
 ## In Fio 4.0
 
-Split-screen works as below, with these differences:
+**F9**, or `ss` in the console, brings a second player into Play or takes them out. The two are equals: each has half the view, with their own health, weapons, ammunition, keys and HUD, and sees the other.
 
-- Player 2 starts facing the way player 1 does.
-- Keys: the arrow keys, and right `Ctrl` to jump; or a gamepad, which may be plugged in after Play starts. The pad's stick is not inverted.
-- Turn Sensitivity is in degrees a second. Unset, or 30 and below, counts as 150.
-- Player 2 is carried by lifts, goes through portals, sets off triggers, can be hurt and die, and is kept in savegames.
-- Monsters, pickups and the use key still know only player 1, and sound is heard from player 1.
+| | Keyboard | Gamepad |
+|---|---|---|
+| Walk | `Up`, `Down` | Left stick; press it to run |
+| Turn, look | `Left`, `Right` | Right stick |
+| Fire | Right `Shift` | Right trigger |
+| Use, pick up, drop | `Enter` | X |
+| Next, previous weapon | `Page Down`, `Page Up` | Right and left bumper |
+| Jump | Right `Ctrl` | A |
+| Crouch | `End` | B |
+
+These are the second player's; the first keeps the usual keys. A gamepad can be plugged in at any time and takes over from the keyboard.
+
+- **Pickups** belong to whoever touches them. A key opens doors only for the player who has it.
+- **Monsters** go for the nearest player they can see, and turn on the other when that one dies.
+- **Triggers** act on whoever set them off.
+- **Explosions** hurt both. Players' shots do not hurt each other.
+- **Dying** ends the game for one half only, until both are dead.
+- **Sounds** are heard from the player nearest to them.
+- **Saved games** keep both players.
+- **Turn Sensitivity** in Settings is in degrees a second. Unset, or 30 and below, counts as 150.
 
 ---
 
