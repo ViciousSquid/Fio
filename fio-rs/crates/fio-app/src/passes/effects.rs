@@ -1442,6 +1442,19 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     return vec4<f32>(m - vec3<f32>(1.0 - c.a), c.a);
 }
 
+// How far the point `p` is behind what the frame shows there (y), and
+// whether it is on screen (x: 1, else -1). The sky is behind everything.
+fn blood_gap(p: vec3<f32>) -> vec2<f32> {
+    let clip = u.vp * vec4<f32>(p, 1.0);
+    if (clip.w <= 0.001) { return vec2<f32>(-1.0, 0.0); }
+    let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+    if (any(uv < vec2<f32>(0.002)) || any(uv > vec2<f32>(0.998))) { return vec2<f32>(-1.0, 0.0); }
+    let dims = vec2<i32>(textureDimensions(frame_depth));
+    let pixel = clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
+    let depth = textureLoad(frame_depth, pixel, 0);
+    if (depth >= 0.99999) { return vec2<f32>(1.0, -1.0); }
+    return vec2<f32>(1.0, dot(p - u.cam.xyz, cam_forward()) - linear_depth(depth, uv));
+}
 // Wet blood response: normal-map perturbation, roughness-controlled
 // highlights, and a short screen-space reflection march. The first decal
 // pass supplies colour/coverage; this pass only adds reflected light.
@@ -1497,36 +1510,47 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let ndv = max(dot(mapped, view_dir), 0.0);
     let fresnel = 0.18 + 0.82 * pow(1.0 - ndv, 5.0);
 
-    // Trace increasing steps against opaque scene depth. Four taps introduce
-    // a roughness-scaled reflection blur without requiring another target.
+    // Trace increasing steps against opaque scene depth until the ray is
+    // behind it, then halve the last step, so that what is mirrored follows
+    // on without bands. Four taps introduce a roughness-scaled reflection
+    // blur without requiring another target.
     var reflected_colour = vec3<f32>(0.0);
     var found = false;
+    var before = 0.25;
     for (var step = 0u; step < 8u; step += 1u) {
-        let travel = 9.0 * pow(1.62, f32(step));
-        let candidate = world + reflected * travel;
-        let clip = u.vp * vec4<f32>(candidate, 1.0);
-        if (clip.w > 0.001) {
-            let proj = clip.xy / clip.w;
-            let sample_uv = vec2<f32>(proj.x * 0.5 + 0.5, 0.5 - proj.y * 0.5);
-            if (all(sample_uv > vec2<f32>(0.002)) && all(sample_uv < vec2<f32>(0.998))) {
-                let dims = vec2<i32>(textureDimensions(frame_depth));
-                let pixel = clamp(vec2<i32>(sample_uv * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));
-                let scene_d = linear_depth(textureLoad(frame_depth, pixel, 0), sample_uv);
-                let ray_d = dot(candidate - u.cam.xyz, cam_forward());
-                let tolerance = max(2.0, travel * (0.025 + roughness * 0.035));
-                if (scene_d < fx.b.y * 0.999 && abs(scene_d - ray_d) < tolerance && ray_d > d + 1.0) {
-                    let blur = roughness * 0.010;
-                    reflected_colour = (
-                        textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(blur, 0.0), 0.0).rgb +
-                        textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(blur, 0.0), 0.0).rgb +
-                        textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(0.0, blur), 0.0).rgb +
-                        textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(0.0, blur), 0.0).rgb
-                    ) * 0.25;
-                    found = true;
-                    break;
-                }
-            }
+        var travel = 9.0 * pow(1.62, f32(step));
+        let gap = blood_gap(world + reflected * travel);
+        if (gap.x < 0.0) { break; }
+        if (gap.y <= 0.0) { before = travel; continue; }
+        // Behind something nearer than the ray came from: not a hit.
+        if (gap.y > (travel - before) * 1.5 + 2.0) { before = travel; continue; }
+        for (var k = 0; k < 6; k++) {
+            let mid = (before + travel) * 0.5;
+            if (blood_gap(world + reflected * mid).y > 0.0) { travel = mid; } else { before = mid; }
         }
+        let hit = world + reflected * travel;
+        let clip = u.vp * vec4<f32>(hit, 1.0);
+        let sample_uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        let end = blood_gap(hit);
+        if (end.x < 0.0 || abs(end.y) > max(2.0, travel * 0.05)) { break; }
+        let blur = roughness * 0.010;
+        reflected_colour = (
+            textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(blur, 0.0), 0.0).rgb +
+            textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(blur, 0.0), 0.0).rgb +
+            textureSampleLevel(frame_colour, frame_samp, sample_uv + vec2<f32>(0.0, blur), 0.0).rgb +
+            textureSampleLevel(frame_colour, frame_samp, sample_uv - vec2<f32>(0.0, blur), 0.0).rgb
+        ) * 0.25;
+        // The frame is as it was before the blood: a mark that mirrors the
+        // surface it runs down mirrors its own blood there.
+        let own = (to_box * vec4<f32>(hit, 1.0)).xyz;
+        if (all(abs(own) < vec3<f32>(0.5))) {
+            let own_st = vec2<f32>(select(-own.x, own.x, mirrored) + 0.5, 0.5 - own.y);
+            let mark = textureSampleLevel(blood_albedo, fxsamp, own_st, layer, 0.0);
+            let there = mark.a * i.params.y;
+            reflected_colour *= mark.rgb * (there * 0.95) + vec3<f32>(1.0 - there);
+        }
+        found = true;
+        break;
     }
 
     let key_dir = normalize(vec3<f32>(-0.42, 0.78, 0.46));
