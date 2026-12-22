@@ -1,8 +1,13 @@
 //! What the views draw about the map's entities (`fio_app::view_marks`)
 //! against the Python oracle (`diff/python/emit_view_icon_fixtures.py`).
 
+use fio_app::view_links::{Kind, Links};
 use fio_app::view_marks::icon_path;
 use fio_json::Value;
+use fio_logic::groups::GroupScene;
+use fio_logic::manager::EntityRef;
+use fio_logic::OutputConnection;
+use fio_world::{ObjectRef, World};
 
 /// Classes Python draws no picture for: a portal, a path node, a light
 /// volume and the player's model are drawn as shapes, the others as a dot.
@@ -33,4 +38,105 @@ fn every_class_has_pythons_icon() {
         seen += 1;
     }
     assert!(seen >= 38, "{seen}");
+}
+
+/// Whom the runtime's own index would send an input to
+/// (`IoManager::execute_input`'s order: id, group id, name, group name).
+fn runtime_targets(index: &fio_sim::index::EntityIndex, world: &World, id: &str, name: &str) -> Vec<ObjectRef> {
+    let (brushes, things) = (index.brush_list(world), index.thing_list(world));
+    let scene = GroupScene { visgroups: &index.visgroups, brushes: &brushes, things: &things };
+    let one = |e: Option<EntityRef>| e.map(|e| vec![e]);
+    let found = one(index.find_by_id(id))
+        .or_else(|| scene.members_by_id(id))
+        .or_else(|| one(index.find_by_name(name)))
+        .or_else(|| scene.members_by_name(name))
+        .unwrap_or_default();
+    found.into_iter().filter_map(|e| index.object(e)).collect()
+}
+
+/// The I/O links drawn and those the runtime would follow.
+fn check_links(world: &mut World) -> usize {
+    let mut index = fio_sim::index::EntityIndex::default();
+    index.rebuild(world);
+    let mut want = std::collections::HashSet::new();
+    let mut from = |o: ObjectRef, list: &[Value]| {
+        for c in list.iter().filter_map(|v| OutputConnection::from_value(v).ok()) {
+            want.extend(runtime_targets(&index, world, &c.target_id, &c.target_name).into_iter().filter(|t| *t != o).map(|t| (o, t)));
+        }
+    };
+    for r in 0..world.brushes.len() {
+        let list = world.brushes.records[r].get("io_connections").and_then(Value::as_array);
+        from(ObjectRef::Brush(world.brushes.handle(r)), list.map_or(&[][..], |l| l));
+    }
+    for r in 0..world.things.len() {
+        from(ObjectRef::Thing(world.things.handle(r)), &world.things.io[r]);
+    }
+    let mut links = Links::default();
+    links.sync(world, 0);
+    let got: std::collections::HashSet<_> = links.links.iter().filter(|l| matches!(l.kind, Kind::Logic | Kind::Io)).map(|l| (l.from, l.to)).collect();
+    assert_eq!(got.len(), want.len());
+    assert!(got == want);
+    got.len()
+}
+
+#[test]
+fn links_lead_where_the_runtime_sends_inputs() {
+    // By id, by group id, by name, by group name; two of one name (the last
+    // one gets it, a thing before a brush); an unknown id with a good name.
+    let c = |id: &str, name: &str| format!(r#"{{"output":"OnTrigger","target_id":"{id}","target":"{name}","target_name":"{name}","input":"Toggle"}}"#);
+    let io = [c("L1", "x"), c("G1", "x"), c("", "twice"), c("", "Lamps"), c("", "crew"), c("gone", "one"), c("", "nobody"), c("", "me")].join(",");
+    let light = |id: &str, name: &str, more: &str| format!(r#"{{"type":"light","pos":[1,2,3],"properties":{{"id":"{id}","name":"{name}"{more}}}}}"#);
+    let doc = format!(
+        r#"{{"version":5,"visgroups":[{{"id":"G1","name":"Lamps","ids":["L2","B2"]}}],
+        "brushes":[{{"id":"B1","name":"me","pos":[0,0,0],"size":[8,8,8],"is_trigger":true,"io_connections":[{io}]}},
+                   {{"id":"B2","name":"twice","pos":[0,0,0],"size":[8,8,8],"brush_group":"crew"}}],
+        "things":[{},{},{},{}]}}"#,
+        light("L1", "one", ""),
+        light("L2", "twice", ""),
+        light("L3", "twice", ""),
+        light("L4", "four", r#","brush_group":"crew""#),
+    );
+    let mut world = fio_app::mapview::load_doc(&fio_json::parse(&doc).unwrap()).unwrap();
+    // L1; L2 and B2; L3; (Lamps: the same two); B2 and L4.
+    assert_eq!(check_links(&mut world), 5);
+}
+
+#[test]
+fn every_maps_links_are_the_runtimes_and_an_idle_frame_derives_nothing() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let mut links = 0;
+    for map in ["_SHOWCASE", "Elevator_Test", "Email_Terminals_Test", "Office_1970s", "Office_Floor", "splitflap_test", "conference_room"] {
+        let mut world = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
+        links += check_links(&mut world);
+        let mut held = Links::default();
+        assert!(held.sync(&mut world, 0));
+        assert!(!held.sync(&mut world, 0), "{map}: nothing changed");
+    }
+    assert!(links > 1_000, "{links}");
+}
+
+/// `cargo test --release -p fio-app --test view_marks -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn time_the_big_map() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let mut world = fio_app::mapview::load_world(&format!("{root}/../maps/Office_1970s.json")).unwrap();
+    let mut scene = fio_app::scene::Scene::new();
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    let mut pass = |world: &mut World, what: &str| {
+        scene.sync(world, &[]);
+        scene.sync_entities_picked(world, None, [0.0; 3], None);
+        let t = std::time::Instant::now();
+        scene.sync_marks(world, &[], 0);
+        println!("{what}: {:.3} ms, {} links", ms(t), scene.marks.drawn.len());
+    };
+    pass(&mut world, "first");
+    pass(&mut world, "idle");
+    let h = world.things.handle(100);
+    let p = world.things.pos[100];
+    world.set_thing_pos(h, p + fio_math::DVec3::new(16.0, 0.0, 0.0));
+    pass(&mut world, "one entity moved");
+    let of_brush = world.brushes.handle(100);
+    world.brush_record_mut(of_brush).unwrap().insert("name", Value::Str("renamed".into()));
+    pass(&mut world, "one brush renamed");
 }

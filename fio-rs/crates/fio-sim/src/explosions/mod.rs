@@ -33,8 +33,6 @@
 //!
 //! ## Not ported
 //!
-//! * `runtime.damage_source` (the HUD's hurt direction): Rust's player
-//!   health keeps none.
 //! * The order of side effects in two places: a barrel a monster's shot
 //!   sets burning catches fire (its fire Effect, sound and `OnBurn`) after
 //!   the AI step instead of inside it, and one a player's shot sets burning,
@@ -60,7 +58,7 @@ use crate::monsters::Monsters;
 use crate::pickups::Pickups;
 
 pub use effects::{EffectRow, EffectStore};
-pub use feedback::{Scorch, ShakeRuntime, Wobble};
+pub use feedback::{Scorch, ShakeRuntime, Wobble, SHAKE_DURATION_RANGE};
 pub use runtime::{Burning, Explosions};
 pub use seam::{BlastPush, BodyPose};
 

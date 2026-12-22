@@ -37,8 +37,8 @@
 //! stands on [`Ground::Body`], and a ball's proxy ([`is_ball`]) holds
 //! nobody up -- the player slides off it.
 //!
-//! Not ported (deferred, see `STATUS.md`): carried/turning models'
-//! (`is_mover`) meshes and the editor-preview `overridden` movers.
+//! Carried and turning models' meshes move with `fio_sim::groups`. Not
+//! ported: the editor-preview `overridden` movers.
 
 use fio_math::det;
 mod mesh_passes;

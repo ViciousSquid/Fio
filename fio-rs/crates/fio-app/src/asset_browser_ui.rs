@@ -266,6 +266,11 @@ impl Browser {
         }
     }
 
+    /// The browser's index, if it has one yet.
+    pub(crate) fn index_if_shown(&self) -> Option<Arc<AssetIndex>> {
+        self.index.clone()
+    }
+
     fn index(&self) -> Arc<AssetIndex> {
         self.index.clone().expect("the browser's index")
     }

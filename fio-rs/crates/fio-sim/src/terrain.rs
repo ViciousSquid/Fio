@@ -68,9 +68,8 @@
 //!   the drawn chunks are the view's alone and every query is the height
 //!   function, as head-less Python's is: what Play collides with does not
 //!   depend on what is on screen.
-//! * A heightmap NumPy reads and this port does not (big-endian, `float16`,
-//!   Fortran order): [`TerrainSet::from_level`] returns `None` for such a
-//!   map rather than a wrong height.
+//! * A `long double` heightmap: [`TerrainSet::from_level`] returns `None`
+//!   for such a map rather than a wrong height.
 //! * Paint stamps saved without their tiles are baked again when their
 //!   terrain is next painted, not as the map loads.
 
@@ -1654,8 +1653,8 @@ mod tests {
     }
 
     #[test]
-    fn a_big_endian_heightmap_is_not_guessed_at() {
-        // `np.save` of `np.zeros((2, 2), '>f4')`.
+    fn a_big_endian_heightmap_is_read() {
+        // `np.save` of `np.ones((2, 2), '>f4')`.
         let mut npy = b"\x93NUMPY\x01\x00".to_vec();
         let header = "{'descr': '>f4', 'fortran_order': False, 'shape': (2, 2), }";
         let mut header = header.to_string();
@@ -1665,9 +1664,12 @@ mod tests {
         header.push('\n');
         npy.extend_from_slice(&(header.len() as u16).to_le_bytes());
         npy.extend_from_slice(header.as_bytes());
-        npy.extend_from_slice(&[0u8; 16]);
+        npy.extend_from_slice(&[1f32.to_be_bytes(); 4].concat());
         let blob = base64(&npy);
-        assert!(Terrain::from_dict(&obj(&[("heightmap_blob", Value::Str(blob))])).is_none());
+        let t = Terrain::from_dict(&obj(&[("heightmap_blob", Value::Str(blob))])).unwrap();
+        let flat = Terrain::from_dict(&obj(&[])).unwrap();
+        let (x, z) = (t.offset_x + 3.0, t.offset_z + 3.0);
+        assert_ne!(t.height_at_safe(x, z), flat.height_at_safe(x, z));
     }
 
     fn base64(bytes: &[u8]) -> String {

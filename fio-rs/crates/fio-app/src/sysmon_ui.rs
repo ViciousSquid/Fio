@@ -60,7 +60,7 @@ impl App {
     fn sysmon_counts(&mut self, now: f64) {
         let ticks = self.hud.map(|(_, n)| (now, n));
         let mb = self.scene.pools.stats().iter().map(|p| p.2).sum::<usize>() as f64 / 1048576.0;
-        let tris = self.scene.triangles().len() / 3;
+        let tris = self.scene.triangles().len();
         let views = self.ui.views_drawn;
         let w = (!self.owner.away()).then_some(&self.ed.world);
         let m = &mut self.ui.sysmon;

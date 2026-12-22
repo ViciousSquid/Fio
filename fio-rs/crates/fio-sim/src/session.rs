@@ -471,7 +471,8 @@ impl PlaySession {
         gameplay.state.parenting =
             crate::parenting::Parenting::start(world, &gameplay.state.movers, &solver);
         gameplay.state.light_paths = crate::light_paths::LightPaths::start(world, &index);
-        gameplay.state.rotations = crate::model_rotate::Rotations::start(world);
+        let mut assets = crate::assets::Assets::new(root).holding();
+        gameplay.state.rotations = crate::model_rotate::Rotations::start(world, &mut assets);
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
@@ -540,6 +541,7 @@ impl PlaySession {
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
         // `random` each, in thing order).
         s.explosions.start(world, &mut s.monsters.combat.rng);
+        s.explosions.physics_enabled = !world.physics_off;
         drop(stage);
         let stage = fio_prof::Scope::new("curves, gravity, portals");
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
@@ -564,8 +566,6 @@ impl PlaySession {
         // then `prepare_first_tick`.
         drop(stage);
         let stage = fio_prof::Scope::new("scenery");
-        // Each file is asked about once for the whole start.
-        let mut assets = crate::assets::Assets::new(root).holding();
         // Every model the scenery and the bodies will read, read now on
         // every core into the process's model cache -- none at all when the
         // editor read them ahead (`model_cache::warm`) or an earlier
@@ -2105,6 +2105,83 @@ impl PlaySession {
         n
     }
 
+    /// `add_session_thing`: a new thing of `class` in the running world, for
+    /// this session (Stop takes it out). `Err`: why there is none.
+    pub fn spawn_thing(
+        &mut self,
+        world: &mut World,
+        class: &str,
+        pos: [f64; 3],
+        props: fio_json::Map,
+    ) -> Result<Handle, String> {
+        match self.spawn_factory().build(class, pos, props)? {
+            Some(rec) => Ok(self.add_session_record(world, &rec)),
+            None => Err(format!("unknown type '{class}'")),
+        }
+    }
+
+    fn spawn_factory(&mut self) -> &mut crate::io_world_inputs::SpawnFactory {
+        let root = &self.root;
+        let made = &mut self.gameplay.state.spawn_factory;
+        made.get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(root)))
+    }
+
+    fn add_session_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
+        self.write_log.flush(world);
+        let h = world.add_thing_record(rec);
+        self.gameplay.state.session_things.push(h);
+        self.gameplay.state.things_touched = true;
+        self.index.rebuild(world);
+        h
+    }
+
+    /// The console's `pick` `clone`: a copy of `h` as it is now, `offset`
+    /// along x, with its own name and id, for this session. Its name and id.
+    pub fn clone_thing(
+        &mut self,
+        world: &mut World,
+        h: Handle,
+        offset: f64,
+    ) -> Option<(String, String)> {
+        self.write_log.flush(world);
+        let row = world.things.row(h)?;
+        let mut pos = world.things.pos[row];
+        pos.x += offset;
+        let mut props = world.things.props[row].clone();
+        let id = self.spawn_factory().new_id();
+        props.insert("id", Value::Str(id.clone()));
+        let base = props
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let mut name = String::new();
+        if !base.is_empty() {
+            let things = (0..world.things.len()).map(|r| world.things.props[r].get("name"));
+            let brushes = world.brushes.records.iter().map(|r| r.get("name"));
+            let taken: std::collections::HashSet<&str> = things
+                .chain(brushes)
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let mut tries = std::iter::once(format!("{base} (copy)"))
+                .chain((2..).map(|n| format!("{base} (copy {n})")));
+            name = tries.find(|n| !taken.contains(n.as_str()))?;
+            props.insert("name", Value::Str(name.clone()));
+        }
+        let rec = world.thing_record_with(row, pos, props);
+        self.add_session_record(world, &rec);
+        Some((name, id))
+    }
+
+    /// The console's `pick` `save` (`save_play_placement`): where `h` stands
+    /// now is its authored place, which Stop leaves it in. Where that is.
+    pub fn save_placement(&mut self, world: &mut World, h: Handle) -> Option<fio_math::DVec3> {
+        self.write_log.flush(world);
+        self.write_log.keep_placement(h);
+        world.things.row(h).map(|r| world.things.pos[r])
+    }
+
     /// The console's `pick` `freeze` (`prop_runtime.freeze`): hold a physics
     /// Prop's body where it is until Play stops or it is let go; a held one
     /// is put down first. False when it has no body.
@@ -2376,6 +2453,26 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
         assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
+    fn with_physics_off_nothing_is_simulated() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"id":"crate","pos":[200,300,0],"size":[64,64,64],"is_physics":true}],"things":[{"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart"}},{"type":"prop_physics","pos":[0,300,200],"properties":{"name":"box","id":"box","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}}]}"#,
+        )
+        .unwrap();
+        for off in [false, true] {
+            let mut world = World::from_level(&doc).unwrap();
+            world.physics_off = off;
+            let mut session = PlaySession::start(&mut world).unwrap();
+            // The prop_physics and the brush, or neither is a body (one loads
+            // asleep, so nothing need move).
+            assert_eq!(session.props.things.len(), if off { 0 } else { 2 });
+            for _ in 0..5 {
+                session.tick(&mut world, Held::default());
+            }
+            session.stop(&mut world);
+        }
     }
 
     #[test]

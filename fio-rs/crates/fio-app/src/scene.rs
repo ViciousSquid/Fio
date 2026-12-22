@@ -234,6 +234,9 @@ pub struct Pools {
     /// The selected objects' outlines again, drawn last so a selection is
     /// never hidden under the brushes drawn after it.
     pub overlay: [Pool<Seg>; VIEWS],
+    /// A selected object is not tinted in the 3D view
+    /// (`[Display] sync_selection` off).
+    plain: bool,
 }
 
 impl Pools {
@@ -243,6 +246,7 @@ impl Pools {
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
+            plain: false,
         }
     }
     fn clear(&mut self) {
@@ -302,6 +306,7 @@ impl Pools {
     /// Write `it` (tinted for its selection) into its spans.
     fn write(&mut self, it: &mut Item) {
         let sel = it.selected;
+        let lit = sel && !self.plain;
         // A filtered item keeps its derived data and writes nothing: its
         // spans retire, and come back by a re-write when it shows again.
         let on = !it.filtered;
@@ -309,7 +314,7 @@ impl Pools {
         it.spans[0] = self
             .tris
             .place(it.spans[0], &it.tris[..some(it.tris.len())], |v| {
-                tint(v, sel)
+                tint(v, lit)
             });
         for v in 0..VIEWS {
             let (fill, segs) = (
@@ -360,6 +365,11 @@ pub struct Scene {
     pub brushes_drawn: usize,
     /// World bounds of the drawn brush geometry (camera framing).
     pub bounds: ([f64; 3], [f64; 3]),
+    /// The selection is to be tinted again; the hidden lights read again,
+    /// which are out while `hidden_out` ([`Scene::set_prefs`]).
+    repaint: bool,
+    relight: bool,
+    hidden_out: bool,
     /// The view filters' hidden groups (`filters::ViewFilters::mask`).
     filter_mask: u32,
     /// Ids of hidden visgroups' members, and the cordon's box while it is
@@ -537,6 +547,9 @@ impl Scene {
             filter_ids: Default::default(),
             filter_cordon: None,
             filter_version: None,
+            repaint: false,
+            relight: false,
+            hidden_out: false,
             filtered: HashSet::new(),
             filtered_version: 0,
             textures: None,
@@ -594,6 +607,18 @@ impl Scene {
             posed: HashSet::new(),
             pose_seen: None,
         }
+    }
+
+    /// What the settings ask of the 3D view: whether a selected brush is
+    /// tinted (`[Display] sync_selection`), and whether a hidden light is
+    /// out (always in Play; while editing, `[Display] hide_hidden_lights`).
+    /// A change re-tints the selection, or reads the hidden lights again,
+    /// at the next [`Scene::sync`].
+    pub fn set_prefs(&mut self, highlight: bool, hidden_out: bool) {
+        self.repaint |= self.pools.plain == highlight;
+        self.pools.plain = !highlight;
+        self.relight |= self.hidden_out != hidden_out;
+        self.hidden_out = hidden_out;
     }
 
     /// Take the view filters (`None` in Play: Play shows all): their
@@ -789,6 +814,16 @@ impl Scene {
         }
         rebuild |= std::mem::take(&mut self.restyle);
         self.objects_version += u64::from(rebuild || !touched.is_empty());
+        if std::mem::take(&mut self.repaint) {
+            touched.extend(self.selected.iter().map(|o| match o {
+                ObjectRef::Brush(h) => (Key::Brush(h.slot), false),
+                ObjectRef::Thing(h) => (Key::Thing(h.slot), false),
+            }));
+        }
+        if std::mem::take(&mut self.relight) {
+            let t = &world.things;
+            touched.extend((0..t.len()).filter(|&r| hidden_light(world, r)).map(|r| (Key::Thing(t.handle(r).slot), true)));
+        }
         if rebuild {
             self.things_full = true;
         } else {
@@ -948,9 +983,11 @@ impl Scene {
                 .map(|r| (r, world.things.handle(r))),
         };
         if let (Key::Thing(s), true) = (k, geometry) {
-            let mut l = live.and_then(|(row, _)| light_of(world, row));
+            let hidden_out = self.hidden_out;
+            let live_light = live.filter(|(row, _)| !(hidden_out && hidden_light(world, *row)));
+            let mut l = live_light.and_then(|(row, _)| light_of(world, row));
             // An emissive decal's.
-            if let Some((row, _)) = live.filter(|(r, _)| &*world.things.kind[*r] == "decal") {
+            if let Some((row, _)) = live_light.filter(|(r, _)| &*world.things.kind[*r] == "decal") {
                 let p = world.things.pos[row];
                 let props = &world.things.props[row];
                 l = self
@@ -1509,7 +1546,7 @@ impl Scene {
                 .caster
                 .as_ref()
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
-            let sel = it.selected;
+            let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             self.posed.insert(slot);
             wrote = true;
@@ -1676,6 +1713,13 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
 /// `[colour rgb, radius]`, `[box centre xyz, 0]`, `[box half xyz,
 /// falloff]` (falloff 0: a point light; 1 round, 2 flat: a light volume).
 pub type LightRow = [f32; 16];
+
+/// An entity that lights and is hidden: out of the running world, so it
+/// gives no light in Play (`_get_active_lights`).
+fn hidden_light(world: &World, row: usize) -> bool {
+    matches!(&*world.things.kind[row], "light" | "lightvolume" | "decal")
+        && world.things.props[row].get("hidden").is_some_and(Value::truthy)
+}
 
 /// A Light's or LightVolume's light row, as `EntityTable` fills its light
 /// columns: a Light by `_light_color_of` / `_light_float` / `_light_bool`

@@ -113,6 +113,8 @@ pub enum Field {
     },
     /// X, Y, Z (`_vec3_row`).
     Vec3 { key: &'static str, label: &'static str, default: [f64; 3] },
+    /// [`Field::Vec3`] with a tooltip.
+    Vec3Tip { key: &'static str, label: &'static str, default: [f64; 3], tip: &'static str },
     /// A colour button, stored as three 0..1 floats.
     Colour { key: &'static str, label: &'static str, default: [f64; 3] },
     /// The brush's one colour (`colour`, or a console `tint`), with Reset
@@ -251,6 +253,11 @@ pub enum Field {
     Destination,
     /// A Speaker's sound (`add_sound_file_widget`).
     Sound { key: &'static str },
+    /// A key door's "Linked to: ..." line and "Select Key Prop"
+    /// (`_update_door_key_link`).
+    DoorKey,
+    /// A monster's "Customise Sprites..." (`MonsterCustomiseDialog`).
+    CustomiseSprites,
     /// One of a prop_physics's Interaction and Collection controls
     /// (`_build_collect_ui`).
     Collect(Collect),
@@ -283,14 +290,13 @@ pub enum Field {
     Enabled { cond: Cond, fields: &'static [Field] },
 }
 
-/// A prop_physics's Interaction and Collection controls
-/// (`_build_collect_ui`).
 /// What a [`Field::Preview`] button plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Preview {
     Mover,
     Door,
     Rotate,
+    Shake,
     Explosion,
 }
 
@@ -302,6 +308,8 @@ pub enum Flames {
     Fire(&'static str),
 }
 
+/// A prop_physics's Interaction and Collection controls
+/// (`_build_collect_ui`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Collect {
     /// Carryable and Collectible, side by side.
@@ -618,6 +626,10 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
             p.insert("silent", Value::Bool(value.as_f64() == Some(0.0)));
             p.insert(key, value);
         }
+        // Clear: the default projectile, the key gone.
+        "projectile_sprite" if !value.truthy() => {
+            p.remove(key);
+        }
         // _on_patrol: no patrol, no target.
         "patrol" => {
             let on = value.truthy();
@@ -819,6 +831,8 @@ pub fn project_assets(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<S
     let packed = crate::asset_index::AssetIndex::scan(root).pack_assets(&format!("{}/", dir.trim_end_matches('/')));
     let known = |p: &str| p.rsplit_once('.').is_some_and(|(_, e)| exts.contains(&e.to_lowercase().as_str()));
     out.extend(packed.into_iter().flat_map(|(_, held)| held).filter(|p| known(p)));
+    // A texture's material maps are not pictures to pick.
+    out.retain(|p| !crate::hd_material::is_companion(p));
     out.sort_by_cached_key(|s| (s.to_lowercase(), s.clone()));
     out.dedup();
     out
@@ -1188,7 +1202,10 @@ pub const DOOR: &[Field] = &[
             Field::Check { key: "door_needs_key", label: "Requires key to open", default: false, invert: false, tip: "" },
             Field::When {
                 cond: Cond::On("door_needs_key", false),
-                fields: &[Field::Choice { key: "door_key_name", label: "Key Name", items: KEYS, default: "blue_key", tip: "" }],
+                fields: &[
+                    Field::Choice { key: "door_key_name", label: "Key Name", items: KEYS, default: "blue_key", tip: "" },
+                    Field::DoorKey,
+                ],
             },
         ],
     },
@@ -1571,11 +1588,15 @@ pub const MONSTER: &[Field] = &[
             },
             Field::When {
                 cond: Cond::Is("monster_type", "flying", "human"),
-                fields: &[Field::Line {
+                fields: &[Field::Asset {
                     key: "projectile_sprite",
                     label: "Projectile Sprite",
+                    dir: "assets/sprites/monsters",
+                    fallback: "assets/sprites",
+                    exts: &["png", "jpg", "jpeg", "bmp", "tga"],
+                    strip: "",
                     placeholder: "Default: assets/sprites/projectile.png",
-                    tip: "",
+                    tip: "The picture this monster's projectiles are drawn with",
                 }],
             },
             Field::Check {
@@ -1629,6 +1650,7 @@ pub const MONSTER: &[Field] = &[
             },
         ],
     },
+    Field::CustomiseSprites,
 ];
 
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
@@ -1762,6 +1784,7 @@ pub const SHAKE: &[Field] = &[Field::Group {
             store: Store::Float,
             tip: "How long it lasts, dying away to nothing.",
         },
+        Field::Preview(Preview::Shake),
     ],
 }];
 
@@ -1860,6 +1883,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::Spin { key, .. }
             | Field::Slider { key, .. }
             | Field::Vec3 { key, .. }
+            | Field::Vec3Tip { key, .. }
             | Field::Colour { key, .. }
             | Field::Actors { key, .. }
             | Field::PathNode { key, .. }
@@ -1894,7 +1918,8 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::SpriteSize => out.push("sprite_size"),
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
             Field::CollisionShow | Field::CollisionStatus | Field::CollisionButtons => {}
-            Field::Heading(_) | Field::Preview(_) | Field::Flames(_) => {}
+            Field::Heading(_) | Field::Preview(_) | Field::Flames(_) | Field::DoorKey => {}
+            Field::CustomiseSprites => out.extend(["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"]),
             Field::Eye { spin, .. } => keys_of(std::slice::from_ref(spin), out),
             Field::Destination => out.push("destination_spawn"),
             Field::Sound { key } => out.push(key),
@@ -3364,6 +3389,8 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
         (Class::Light, "cookie_texture") => Some(COOKIE),
         (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
+        (Class::Light | Class::LightVolume, key) => crate::light_form::light_row(class_of(kind), key),
+        (Class::Other, "logic_type") if token(kind) == "logicgate" => Some(crate::light_form::LOGIC_TYPE),
         (Class::Other, "sound_file") if token(kind) == "speaker" => Some(&[Field::Sound { key: "sound_file" }]),
         _ => None,
     }
@@ -3409,6 +3436,21 @@ pub fn tab_fields(tab: crate::props::BrushTab, brush: &Map) -> Option<&'static [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No class Python has a panel for shows its bare keys: it has its own
+    /// fields here, or the rows its class lists. The rest are plugins'
+    /// classes, whose keys Python lists bare too.
+    #[test]
+    fn no_class_with_a_panel_shows_bare_keys() {
+        use crate::props::{primary_properties, token};
+        let bare: Vec<String> = (fio_editor::default_registry(None).classes().skip(1))
+            .map(|c| token(&c.token))
+            // What a map's unknown type is held as: its keys are all there is.
+            .filter(|t| !t.contains("unresolved"))
+            .filter(|t| thing_groups(t).is_empty() && thing_before(t).is_empty() && primary_properties(t).is_empty())
+            .collect();
+        assert_eq!(bare, ["deathmatchsettings", "deathmatchspawn", "deathmatchnode", "tidyreceptacle", "tidygoal"]);
+    }
 
     fn map(pairs: &[(&str, Value)]) -> Map {
         let mut m = Map::new();
@@ -3528,7 +3570,10 @@ mod tests {
             assert!(!keys.is_empty(), "{kind}");
             let class = crate::props::class_of(kind);
             for k in keys {
-                if matches!(k, "cutscene_file" | "projectile_sprite") {
+                // A monster's rows are the ones its class lists, and its own
+                // pictures (Customise Sprites) are not among them.
+                let own = ["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"].contains(&k);
+                if own && !crate::props::primary_properties(kind).contains(&k) || matches!(k, "cutscene_file" | "projectile_sprite") {
                     continue;
                 }
                 assert!(crate::props::skipped(class, k), "{kind}: {k}");

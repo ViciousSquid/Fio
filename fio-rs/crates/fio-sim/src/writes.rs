@@ -515,6 +515,17 @@ impl WriteLog {
         self.positions.contains_key(&h)
     }
 
+    /// Where thing `h` stands now, and its `rotation`, are authored from now
+    /// on: Stop leaves them (`save_play_placement`).
+    pub fn keep_placement(&mut self, h: Handle) {
+        if self.positions.remove(&h).is_some() {
+            self.pos_order.retain(|x| *x != h);
+        }
+        if let Some(w) = self.objects.get_mut(&ObjectRef::Thing(h)) {
+            w.keys.retain(|(k, _)| k.as_str() != "rotation");
+        }
+    }
+
     /// `o`'s record as authored: what Stop would make of it now.
     pub fn authored(&self, world: &World, o: ObjectRef) -> Option<Map> {
         let now = props_of(world, o)?.clone();

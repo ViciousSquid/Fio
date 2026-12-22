@@ -17,7 +17,6 @@ use crate::editor::{Arrow, Editor, EditorError};
 use crate::gesture::{Mods, Tool};
 use crate::grid::ViewKind;
 use fio_json::Value;
-use fio_math::DVec3;
 use fio_world::slots::Handle;
 use fio_world::ObjectRef;
 use std::path::PathBuf;
@@ -122,11 +121,6 @@ pub enum Command {
     LightWheel {
         up: bool,
         intensity: bool,
-    },
-    /// A click in the 3D view: select what the ray hits first.
-    Click3d {
-        origin: DVec3,
-        dir: DVec3,
     },
     /// A click in the 3D view at a pixel; Alt goes on to what is behind.
     Pick3d {
@@ -552,7 +546,6 @@ impl Editor {
                     changed.then(|| self.history.undo_label().unwrap_or("").to_string()),
                 )
             }
-            C::Click3d { origin, dir } => Outcome::Picked(self.click_3d(*origin, *dir)),
             C::Pick3d { camera, at, cycle } => {
                 let o = self.under_3d(camera, *at, *cycle);
                 if let Some(o) = o {

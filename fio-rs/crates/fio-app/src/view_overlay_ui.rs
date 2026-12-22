@@ -63,7 +63,9 @@ impl Over<'_> {
             let r = Rect::from_two_pos(self.at(*near), self.at(*far)).intersect(self.rect);
             if r.is_positive() {
                 let in_ = (10.0 * self.view.zoom) as f32;
-                self.text(r.min + vec2(in_, in_), 9.0, rgba(139, 90, 43, 180), text);
+                // Clear of the view's own name in that corner.
+                let below = (self.rect.min.y + 40.0 - r.min.y - in_).max(0.0);
+                self.text(r.min + vec2(in_, in_ + below), 9.0, rgba(139, 90, 43, 180), text);
             }
         }
     }

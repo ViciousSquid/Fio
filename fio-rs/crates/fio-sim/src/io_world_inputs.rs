@@ -76,6 +76,11 @@ impl SpawnFactory {
         }
     }
 
+    /// A new thing's `id`.
+    pub(crate) fn new_id(&mut self) -> String {
+        self.cx.ids.new_id()
+    }
+
     /// `_spawn_class_name` / the ENTITY_TYPES lookup: the class `text`
     /// names, exactly or ignoring case (and, with `squash`, spaces).
     fn class_named(&self, text: &str, squash: bool) -> Option<String> {

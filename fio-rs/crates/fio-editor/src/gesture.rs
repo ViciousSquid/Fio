@@ -5,7 +5,6 @@
 use crate::editor::Editor;
 use crate::grid::ViewKind;
 use crate::pick;
-use fio_math::DVec3;
 use fio_world::ObjectRef;
 
 /// The base 2D tool (`MainWindow.tool_mode`).
@@ -185,17 +184,6 @@ impl Editor {
             }
             None => false,
         }
-    }
-
-    /// A click in the 3D view (`qt_game_view` click select): the nearest
-    /// object under the ray replaces the selection; a miss changes nothing.
-    pub fn click_3d(&mut self, origin: DVec3, dir: DVec3) -> Option<ObjectRef> {
-        self.bounds.refresh(&mut self.world);
-        let (o, _) = pick::pick_ray_indexed(&self.world, &self.bounds, origin, dir, |o| {
-            self.view_hidden.contains(&o)
-        })?;
-        self.set_selection([o]);
-        Some(o)
     }
 
     /// The nearest object under the pixel `at` of the 3D view, and how far.

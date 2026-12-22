@@ -237,7 +237,7 @@ impl App {
                     Some(m.as_ref().unwrap_or_else(|e| e).clone())
                 }
                 (C::Curve(_), O::Changed(Some(l))) => Some(l.clone()),
-                (C::Click3d { .. } | C::Pick3d { .. }, O::Picked(Some(h))) => Some(format!(
+                (C::Pick3d { .. }, O::Picked(Some(h))) => Some(format!(
                     "Selected {}",
                     crate::ui::object_label(&self.ed, *h)
                 )),
@@ -262,7 +262,9 @@ impl App {
                 (C::Save | C::SaveAs(_), O::Saved(r)) => Some(match r {
                     Ok(p) => {
                         self.note_recent(p);
-                        format!("Saved {}", p.display())
+                        self.prune_caches();
+                        let how = if self.ed.minified { " (minified)" } else { "" };
+                        format!("Saved{how} {}", p.display())
                     }
                     Err(e) => format!("Save failed: {e}"),
                 }),

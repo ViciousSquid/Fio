@@ -46,15 +46,14 @@
 //! here. The intern tables belong to the table, which Python creates per
 //! editor window: nothing is carried from one map to the next.
 //!
-//! ## Not ported (other lanes' runtime state)
+//! ## Runtime state
 //!
-//! Columns that follow runtime state no Rust system owns yet resolve to
-//! their at-rest values: `render_alpha` (`Prop._respawn_fade_alpha`),
-//! `sprite_fixed_yaw` where no session is given (`Prop._carry_sprite_yaw`;
+//! Columns that follow runtime state resolve to their at-rest values where
+//! no session is given: `render_alpha` (`Prop._respawn_fade_alpha`),
+//! `sprite_fixed_yaw` (`Prop._carry_sprite_yaw`;
 //! a monster's `_sprite_up` gravity code is a property, resolved with its
 //! row) and the Rotate animation's turn in `model_base_matrix`
-//! (`Prop._rotate_angle`, `engine/prop_runtime.py`) where no session is
-//! given. The physics bodies' blended poses written over `pos` /
+//! (`Prop._rotate_angle`, `engine/prop_runtime.py`). The physics bodies' blended poses written over `pos` /
 //! `model_base_matrix` between simulation steps
 //! (`logic_render.overlay_body_positions`) are
 //! `EntityTable::overlay_bodies`.

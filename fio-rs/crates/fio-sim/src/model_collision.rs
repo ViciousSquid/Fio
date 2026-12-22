@@ -256,9 +256,9 @@ const SCENERY_PARALLEL_MIN: usize = 512;
 /// `collision_size`, a Simplified Prop whose collision is being edited (its
 /// pieces' brushes collide). Models carried by a brush group or turning
 /// (Rotate) are built here too; `groups::Groups::carry_models` makes their
-/// proxies movers (Python's `CarriedModels`). Not ported: Big World's deferral of the far models
-/// (`on_play_prepare`; here every model is built at start) and the
-/// rebuilds when things come, go or explode (`sync_bodies`). `bounds` and
+/// proxies movers (Python's `CarriedModels`). Python defers the far models
+/// of a Big World (`on_play_prepare`); here every model is built at start.
+/// `bounds` and
 /// `collision` are read as needed (all at once first).
 pub fn scenery(
     world: &World,
@@ -291,7 +291,8 @@ pub fn scenery(
         if !props.get("model_path").is_some_and(Value::truthy) {
             return None;
         }
-        if &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
+        let physics = !world.physics_off;
+        if physics && &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
             return None; // a body (crate::props)
         }
         if truthy(props, "no_collision", false) {

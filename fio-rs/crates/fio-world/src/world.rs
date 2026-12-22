@@ -41,6 +41,10 @@ pub struct World {
     /// look for another holder.
     id_collisions: usize,
     pub mode: Mode,
+    /// `[Settings] physics_mode = off`, for the Play that starts next: no
+    /// body is made, and a prop_physics is scenery (`session_runtime.
+    /// physics_enabled`).
+    pub physics_off: bool,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Records away ([`World::page_out_brush`]).
@@ -289,7 +293,7 @@ impl World {
                 .records
                 .iter()
                 .cloned()
-                .map(|r| Value::Object(saved_brush(r)))
+                .map(Value::Object)
                 .collect(),
         )
     }

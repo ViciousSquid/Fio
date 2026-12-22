@@ -255,11 +255,12 @@ impl App {
         }
         // Shift+click selects, a plain click when Settings say so; Alt goes
         // on to what is behind.
-        if ctrl || !(m.shift || self.ui.settings.click_select_3d && !m.alt) {
+        if ctrl || !(m.shift || self.ui.settings.prefs.click_select_3d && !m.alt) {
             return;
         }
         if !m.alt {
-            if let Some((i, far)) = self.terrain_under(cam.ray(q)) {
+            let (o, d) = cam.ray(q);
+            if let Some((i, far)) = self.terrain_under(o.to_array(), d.to_array()) {
                 if self.ed.nearest_3d(&cam, q).is_none_or(|(_, d)| far < d) {
                     self.select_terrain(i);
                     return;
@@ -267,27 +268,6 @@ impl App {
             }
         }
         self.edit(Command::Pick3d { camera: cam, at: q, cycle: m.alt });
-    }
-
-    /// The unlocked terrain a ray meets first, and how far along it.
-    fn terrain_under(&self, (o, d): (DVec3, DVec3)) -> Option<(usize, f64)> {
-        if self.scene.terrain.hidden {
-            return None;
-        }
-        let set = &self.scene.terrain.ground.source()?.set;
-        let records = fio_sim::terrain::records(&self.ed.world);
-        let mut best: Option<(usize, f64)> = None;
-        for (i, t) in set.terrains.iter().enumerate() {
-            if !t.enabled || records.get(i).is_none_or(|r| fio_sim::terrain::edit::is_locked(r)) {
-                continue;
-            }
-            let Some(p) = crate::terrain_brush::raycast(t, o.to_array(), d.to_array()) else { continue };
-            let far = (DVec3::from_array(p) - o).length();
-            if best.is_none_or(|b| far < b.1) {
-                best = Some((i, far));
-            }
-        }
-        best
     }
 
     /// `draw_component_overlay`: over the geometry they belong to.

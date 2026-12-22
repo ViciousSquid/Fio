@@ -44,6 +44,8 @@ pub(crate) enum Dialog {
     },
     SaveAs {
         path: String,
+        /// "Minified JSON" rather than indented.
+        minified: bool,
     },
     /// View > Reset Layout's question.
     ResetLayout,
@@ -206,6 +208,10 @@ pub(crate) struct UiState {
     pub console_tab: bool,
     /// Play's console overlay (the key below Esc) is open.
     pub console_overlay: bool,
+    /// The thread that holds the disk caches under their limit, and what it
+    /// has to say (`App::prune_caches`).
+    pub pruning: Option<std::thread::JoinHandle<()>>,
+    pub pruned: Option<std::sync::mpsc::Receiver<String>>,
     /// The 3D view's view distance and far-plane fog (the console's
     /// `r_viewdistance`, `r_fog*`, `ambient`); the renderer is given a copy
     /// when it changes.
@@ -301,6 +307,8 @@ impl UiState {
             console: Default::default(),
             console_tab: true,
             console_overlay: false,
+            pruning: None,
+            pruned: None,
             view_distance: Default::default(),
             camera_mode: Default::default(),
             display: Default::default(),
@@ -401,6 +409,22 @@ pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
     }
 }
 
+/// Settings > Tooltips: with `on` false, no help appears over what is drawn
+/// until [`unhush`] (an unreachable delay). What to put back.
+pub(crate) fn hush(ctx: &egui::Context, on: bool) -> Option<f32> {
+    (!on).then(|| {
+        let was = ctx.global_style().interaction.tooltip_delay;
+        ctx.global_style_mut(|s| s.interaction.tooltip_delay = 1e6);
+        was
+    })
+}
+
+pub(crate) fn unhush(ctx: &egui::Context, was: Option<f32>) {
+    if let Some(delay) = was {
+        ctx.global_style_mut(|s| s.interaction.tooltip_delay = delay);
+    }
+}
+
 impl App {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
         self.shortcuts(ui);
@@ -430,11 +454,16 @@ impl App {
         bar(egui::Panel::bottom("status")).show(ui, |ui| self.status_bar(ui));
         // The tool strip's toolbar areas (Python allows top, bottom, right).
         let area = ui.available_rect_before_wrap();
+        let tips = self.ui.settings.prefs.toolbar_tooltips;
+        let quiet = hush(ui.ctx(), tips);
         self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Top);
         self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Bottom);
         self.tool_strip_panel(ui, fio_app::docks::ToolbarPlace::Right);
+        unhush(ui.ctx(), quiet);
         egui::CentralPanel::no_frame().show(ui, |ui| self.dock_area(ui));
+        let quiet = hush(ui.ctx(), tips);
         self.tool_strip_floating(ui.ctx());
+        unhush(ui.ctx(), quiet);
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
         self.pos_window(ui.ctx());
@@ -458,6 +487,18 @@ impl App {
         self.autosave_frame(ui.ctx());
     }
 
+    /// F11 (`key_cycle_renderer`, `cycle_renderer`): the next renderer, in
+    /// the editor and in Play; presses closer than half a second apart are
+    /// ignored.
+    pub(crate) fn cycle_renderer(&mut self) {
+        let now = std::time::Instant::now();
+        if self.ui.renderer_cycled.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+            self.ui.renderer_cycled = Some(now);
+            let next = self.renderer.next();
+            self.choose_renderer(next);
+        }
+    }
+
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
         if self.gui_editor_keys(ui) {
             return;
@@ -474,17 +515,34 @@ impl App {
         }
         self.menu_shortcuts(ui);
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
-        if k(Modifiers::NONE, Key::F5) {
+        // `[Shortcuts]` may move these.
+        let keys = &self.ui.settings.prefs.keys;
+        let moved = [&keys.play_mode, &keys.cycle_renderer, &keys.sysmon, &keys.toggle_wireframe, &keys.show_connections].map(|k| menus::parse_key(k));
+        let console = (self.playing() && keys.console != "`").then(|| menus::parse_key(&keys.console)).flatten();
+        let mut hit = |key: Option<(Modifiers, Key)>| key.is_some_and(|(m, key)| k(m, key));
+        let ([play, cycle, sysmon, wire, links], console) = (moved.map(&mut hit), hit(console));
+        if play {
             self.toggle_play();
         }
-        // F11 (`key_cycle_renderer`, `cycle_renderer`): the next renderer,
-        // in the editor and in Play; presses closer than half a second
-        // apart are ignored.
-        if k(Modifiers::NONE, Key::F11) {
+        // Play's console, moved from the key below Escape (which still
+        // opens it).
+        if console {
+            self.toggle_console();
+        }
+        if sysmon {
+            self.toggle_sysmon();
+        }
+        if wire {
+            self.cmd_wireframe("");
+        }
+        if cycle {
             self.cycle_renderer();
         }
         if self.playing() {
             return;
+        }
+        if links {
+            self.toggle_connection_links();
         }
         // An open menu takes the Esc that closes it.
         if ui.input(|i| i.key_pressed(Key::Escape)) && egui::Popup::is_any_open(ui.ctx()) {
@@ -581,18 +639,6 @@ impl App {
         }
     }
 
-    /// `cycle_renderer`: the next renderer; asked again within half a
-    /// second, it does nothing.
-    pub(crate) fn cycle_renderer(&mut self) {
-        let now = std::time::Instant::now();
-        let last = self.ui.renderer_cycled;
-        if last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
-            self.ui.renderer_cycled = Some(now);
-            let next = self.renderer.next();
-            self.choose_renderer(next);
-        }
-    }
-
     fn undo(&mut self) {
         self.edit(Command::Undo);
     }
@@ -615,6 +661,7 @@ impl App {
                     .join("maps/untitled.json")
                     .to_string_lossy()
                     .into(),
+                minified: self.ed.minified,
             };
             return;
         }
@@ -709,19 +756,22 @@ impl App {
         self.scene.sky = sky;
         self.ui.filtered_seen = None;
         self.sync_scene();
-        let (cam, speed) = start_camera(&self.ed, &self.scene);
+        let (cam, speed) = start_camera(&self.ed, &self.scene, self.ui.settings.prefs.camera_at_start);
         self.cam = cam;
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
         self.logic_graph_map_changed();
         self.cutscene_map_changed();
+        self.scan_missing_files();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
         fio_sim::model_cache::warm(
             self.root.clone(),
             fio_sim::model_cache::Want::of_world(&self.ed.world),
         );
+        // Its textures and thumbnails are new: the caches held to their size.
+        self.prune_caches();
         // So are the pictures its lights take their colours from.
         fio_sim::texture_light::warm(self.root.clone(), &self.ed.world);
     }
@@ -1122,7 +1172,7 @@ impl App {
         crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
         over.directions(self.scene.labels_2d().0);
         over.trigger_boxes(&self.ed.world, &self.ed.selection);
-        if self.ui.settings.show_connections {
+        if self.ui.settings.prefs.show_connections {
             over.link_words(&self.scene.marks);
         }
         over.camera(&self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam));
@@ -1245,7 +1295,7 @@ impl App {
         }
         // A right drag pans; the middle button too, when Settings say so.
         if resp.dragged_by(PointerButton::Secondary)
-            || (self.ui.settings.middle_click_drag && resp.dragged_by(PointerButton::Middle))
+            || (self.ui.settings.prefs.middle_click_drag && resp.dragged_by(PointerButton::Middle))
         {
             let d = resp.drag_delta();
             self.ui.views[idx].pan_pixels([d.x as f64, d.y as f64]);
@@ -1390,7 +1440,7 @@ impl App {
                 ui.menu_button("Convert To:", |ui| {
                     crate::qt::menu(ui);
                     if let Some(b) = t.brush {
-                        conv(ui, "Light Volume", Some(Command::LightVolumeFromBrush(b)), "Replace this brush with a light that lights exactly its box");
+                        conv(ui, "Light Volume", (!t.brush_locked).then_some(Command::LightVolumeFromBrush(b)), "Replace this brush with a light that lights exactly its box");
                         if !t.brush_locked {
                             let tip = "Replace this brush with a terrain covering its footprint (whole chunks), its lowest point on the brush's floor";
                             if ui.button("Terrain").on_hover_text(tip).clicked() {
@@ -1499,7 +1549,7 @@ impl App {
     fn dialogs(&mut self, ctx: &egui::Context) {
         let mut close = false;
         let mut open: Option<std::path::PathBuf> = None;
-        let mut save_to: Option<String> = None;
+        let mut save_to: Option<(String, bool)> = None;
         match &mut self.ui.dialog {
             Dialog::None => return,
             Dialog::Bind { .. } => return self.bind_dialog(ctx),
@@ -1608,6 +1658,20 @@ impl App {
                                         ui.label(format!("Console command: {command}"));
                                         ui.end_row();
                                     }
+                                    let keys = &self.ui.settings.prefs.keys;
+                                    let set = [
+                                        (&keys.play_mode, "Play / Stop"),
+                                        (&keys.cycle_renderer, "Next renderer"),
+                                        (&keys.sysmon, "System Monitor"),
+                                        (&keys.toggle_wireframe, "Wireframe display"),
+                                        (&keys.show_connections, "Connection links in the 2D views"),
+                                        (&keys.console, "Console"),
+                                    ];
+                                    for (key, what) in set {
+                                        ui.monospace(key);
+                                        ui.label(what);
+                                        ui.end_row();
+                                    }
                                     for (key, what) in menus::OTHER_KEYS {
                                         ui.monospace(*key);
                                         ui.label(*what);
@@ -1669,14 +1733,23 @@ impl App {
                     close = true;
                 }
             }
-            Dialog::SaveAs { path } => {
+            Dialog::SaveAs { path, minified } => {
                 egui::Window::new("Save map as")
                     .collapsible(false)
                     .show_dialog(ctx, |ui| {
                         ui.add(egui::TextEdit::singleline(path).desired_width(380.0));
+                        if crate::props_ui::check(ui, "Minified JSON", *minified, true)
+                            .on_hover_text(
+                                "One line with no spaces: smaller, but not to be read or compared.\n\
+                                 A map saved so is saved so again.",
+                            )
+                            .clicked()
+                        {
+                            *minified = !*minified;
+                        }
                         ui.horizontal(|ui| {
                             if ui.button("Save").clicked() {
-                                save_to = Some(path.clone());
+                                save_to = Some((path.clone(), *minified));
                             }
                             if ui.button("Cancel").clicked() {
                                 close = true;
@@ -1746,9 +1819,12 @@ impl App {
             self.open(&p);
             close = true;
         }
-        if let Some(p) = save_to {
+        if let Some((p, minified)) = save_to {
             self.write_view_filters();
-            self.edit_now(Command::SaveAs(p.into()));
+            let was = std::mem::replace(&mut self.ed.minified, minified);
+            if !matches!(self.edit_now(Command::SaveAs(p.into())), fio_editor::Outcome::Saved(Ok(_))) {
+                self.ed.minified = was;
+            }
             close = true;
         }
         if close {

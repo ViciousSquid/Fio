@@ -21,20 +21,7 @@ pub const TRIGGERS: [(&str, &str); 3] = [
     ("I/O only (Start input)", "manual"),
 ];
 pub const LINES: [&str; 3] = ["message", "message2", "message3"];
-/// `cutscene_images.IMAGE_SUFFIXES`, `PLACEMENTS`.
-pub const IMAGE_SUFFIXES: [&str; 5] = [".png", ".jpg", ".jpeg", ".bmp", ".tga"];
-pub const PLACEMENTS: [&str; 10] = [
-    "fullscreen",
-    "center",
-    "top",
-    "bottom",
-    "left",
-    "right",
-    "top_left",
-    "top_right",
-    "bottom_left",
-    "bottom_right",
-];
+pub use fio_sim::cutscene_images::{is_image, IMAGE_SUFFIXES, PLACEMENTS};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Actor {
@@ -662,111 +649,11 @@ pub fn io_event(at: f64, target_id: &str, target: &str, input: &str, parameter: 
     e
 }
 
-// ---------------------------------------------------------------------------
-// Images (`engine/cutscene_images.py`)
-// ---------------------------------------------------------------------------
-
-/// `_structural(path)`: the `assets/...` form of a path, by its text alone.
-fn structural(path: &Value) -> Result<String, String> {
-    let Value::Str(path) = path else { return Err("the image path must be text".into()) };
-    let raw = path.trim();
-    if raw.is_empty() {
-        return Err("no image chosen".into());
-    }
-    if raw.chars().any(|c| (c as u32) < 32) {
-        return Err("the image path holds control characters".into());
-    }
-    if raw.starts_with("//") || raw.starts_with("\\\\") {
-        return Err("a network path is not an asset".into());
-    }
-    if let Some((scheme, _)) = raw.split_once(':') {
-        let mut c = scheme.chars();
-        let word = c.next().is_some_and(|c| c.is_ascii_alphabetic()) && c.all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
-        if word && scheme.len() == 1 {
-            return Err("an absolute path (another drive) is not an asset".into());
-        }
-        if word {
-            return Err("a URL is not an asset".into());
-        }
-    }
-    let text = raw.replace('\\', "/");
-    if text.starts_with('/') {
-        return Err("an absolute path is not an asset; use assets/...".into());
-    }
-    let parts: Vec<&str> = text.split('/').collect();
-    if parts.contains(&"..") {
-        return Err("'..' may not climb out of assets/".into());
-    }
-    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty() && *p != ".").collect();
-    if parts.len() < 2 || parts[0] != "assets" {
-        return Err("the image must be inside the assets/ folder".into());
-    }
-    let norm = parts.join("/");
-    if !is_image(&norm) {
-        return Err(format!("not a supported image ({})", IMAGE_SUFFIXES.join(", ")));
-    }
-    Ok(norm)
-}
-
-pub fn is_image(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    IMAGE_SUFFIXES.iter().any(|s| lower.ends_with(s))
-}
-
-/// `validate_cutscene_image`, for the project's own assets.
-fn validate(path: &Value, assets: &AssetIndex) -> Result<String, String> {
-    let norm = structural(path)?;
-    let folder = assets.root().join("assets");
-    let real = assets.root().join(&norm).canonicalize();
-    if let (Ok(real), Ok(folder)) = (&real, folder.canonicalize()) {
-        if !real.starts_with(folder) {
-            return Err("the image resolves outside the assets/ folder".into());
-        }
-    }
-    if assets.exists(&norm) { Ok(norm) } else { Err(format!("'{norm}' is not in the assets/ folder")) }
-}
-
-/// `normalise_image_event(event)`, or why it is refused.
+/// `cutscene_images.normalise_image_event(event)`, or why it is refused.
 pub fn image_event(event: &Map, assets: &AssetIndex) -> Result<Map, String> {
-    let image = validate(event.get("image").unwrap_or(&Value::Null), assets)?;
-    let number = |k: &str, d: f64| Some(num(event, k, d)).filter(|v| v.is_finite()).unwrap_or(d);
-    let duration = number("duration", 3.0).max(0.05);
-    let (mut fade_in, mut fade_out) = (number("fade_in", 0.0).max(0.0), number("fade_out", 0.0).max(0.0));
-    if fade_in + fade_out > duration {
-        let scale = duration / (fade_in + fade_out);
-        (fade_in, fade_out) = (fade_in * scale, fade_out * scale);
-    }
-    let placement = event.get("placement").filter(|v| v.truthy()).map_or("center".into(), py_str).trim().to_lowercase();
-    let placement = if PLACEMENTS.contains(&placement.as_str()) { placement } else { "center".into() };
-    let r4 = |v: f64| Value::Float(fio_geometry::py::py_round(v, 4));
-    Ok(map(vec![
-        ("time", Value::Float(number("time", 0.0).max(0.0))),
-        ("type", string("image")),
-        ("image", string(&image)),
-        ("duration", r4(duration)),
-        ("fade_in", r4(fade_in)),
-        ("fade_out", r4(fade_out)),
-        ("placement", string(&placement)),
-        ("size", r4(number("size", 0.5).clamp(0.05, 1.0))),
-    ]))
+    fio_sim::cutscene_images::image_event(event, assets.root(), &mut |p| assets.exists(p))
 }
 
-/// `filter_image_events`: image events made canonical, those refused left
-/// out with a word to `warn`.
 fn filter_image_events(events: &[Map], assets: &AssetIndex, source: &str, warn: &mut dyn FnMut(String)) -> Vec<Map> {
-    let mut kept = Vec::new();
-    for e in events {
-        if text(e, "type") != "image" {
-            kept.push(e.clone());
-            continue;
-        }
-        match image_event(e, assets) {
-            Ok(e) => kept.push(e),
-            Err(why) => {
-                let place = if source.is_empty() { String::new() } else { format!(" in '{source}'") };
-                warn(format!("dropped image event{place} ({}): {why}", py_repr(e.get("image").unwrap_or(&Value::Null))));
-            }
-        }
-    }
-    kept
+    fio_sim::cutscene_images::filter_image_events(events, assets.root(), &mut |p| assets.exists(p), source, warn)
 }
