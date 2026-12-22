@@ -260,6 +260,28 @@ Agreed 2026-12-22; nothing of it is built except where said.
   skill, vision and hearing, getting unstuck. On Monster and PathNode as
   properties, off by default: a monster without them stays bit-identical to
   Python. One monster table, batched, results independent of core count.
+  **Every ability of the bots goes in** (owner: "even if they don't
+  necessarily need to use every ability", for later games to build on), each
+  switched on by itself on any Monster, readable and settable by I/O:
+  - *Moving:* the player's body (steps, jumps, crouch, swim, gravity frames);
+    routes over linked nodes, straight lines when clear, live doors; lifts and
+    platforms (approach, wait, board, ride, leave); sidestep, jump and replan
+    when stuck; exploring without nodes.
+  - *Senses:* vision range, field of view, line of sight, keeping a target
+    unless another is much nearer, memory of the last place seen; hearing
+    shots, explosions, splashes and footsteps with walls in the way; making
+    footsteps of its own.
+  - *Fighting:* strafing, preferred range, backing off, firing on the move,
+    reaction time and aim error by skill, choosing a weapon by distance,
+    ammunition, every weapon the player has.
+  - *Supplies:* health, armour, ammo, weapons and keys wanted by need, fetched
+    and picked up, given up when out of reach.
+  - *Deciding:* retreat, resupply, objective, chase, fight, investigate, roam,
+    by desire; aggression; roles (attack, defend, carry, escort) and an
+    objective any wire can give.
+  - *Life:* respawn, spawn protection, hurt zones, falling out of the world,
+    names, teams, scores as values the wiring can read.
+  Monster Debug shows the goal, the desires and the route.
   Bots move with the player's own body and controls.
   **Licence** (owner): Deathmatch's code may be reused under Fio's MIT, except
   what came from Quake 3 (GPL), which is reimplemented. The code does not say
