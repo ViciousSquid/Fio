@@ -19,7 +19,7 @@
 //! # Reading the frame drawn so far
 //!
 //! One mechanism serves every pass that reads what is already drawn (heat
-//! haze, decals and soft particles, water, glass, volumetric fog) and
+//! haze, decals and soft particles, water, glass, fog volumes) and
 //! Advanced's own resolve (occlusion, reflections). Before a stage a pass
 //! may ask ([`Read`], several flags at once) for
 //!
@@ -74,12 +74,12 @@ mod effects;
 mod models;
 pub mod shadows;
 pub mod sun_map;
+mod fog_volumes;
 mod glass;
 mod sky;
 mod sprites;
 mod terrain;
 mod water;
-mod volumetric_fog;
 
 /// Where in the 3D view's pass a pass draws, in draw order (the order of
 /// the variants).
@@ -400,7 +400,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
         Box::new(sky::Sky::new(b, sky.clone())),
         Box::new(water::Water::new(b, sky, fx)),
         Box::new(glass::Glass::new(b)),
-        Box::new(volumetric_fog::VolumetricFog::new(b)),
+        Box::new(fog_volumes::FogVolumes::new(b)),
         Box::new(collision::Collision::new(b)),
         Box::new(debug_draw::DebugDraw::new(b)),
     ]

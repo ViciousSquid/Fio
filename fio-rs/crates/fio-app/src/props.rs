@@ -627,6 +627,8 @@ pub fn set_shader(brush: &Map, shader: &str) -> Result<Map, String> {
                 b.remove(k);
             }
         }
+        b.remove(crate::fog_volume::STYLE_KEY);
+        b.remove(crate::fog_volume::DISTANCE_KEY);
     } else if shader != "Fog" {
         b.insert("is_fog", Value::Bool(false));
     }

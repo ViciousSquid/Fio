@@ -24,7 +24,7 @@
 //! effects for this run, as `hd_graphics.HD_HIGH`'s keys:
 //! `bloom=0,reflections=0`), `--bench N [--bench-size WxH]` (time N
 //! offscreen 3D frames), `--console LINE` (a console command before the
-//! first frame; repeatable, e.g. `--console "r_fogvolumetric 1"`),
+//! first frame; repeatable, e.g. `--console "r_viewdistance 1500"`),
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
 //! the player's place and look), `--blood-demo` (script three shotgun hits
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
@@ -232,8 +232,6 @@ pub(crate) struct App {
     targets: fio_app::props::Targets,
     /// Editor commands applied so far (what the targets index keys on).
     edits_applied: u64,
-    /// The clock volumetric fog's density field steps on (from the start).
-    fog_clock: Instant,
     /// Models' collision: the Collision rows and the overlay
     /// (`collision_ui.rs`).
     pub(crate) collision: collision_ui::CollisionState,
@@ -837,22 +835,6 @@ impl App {
         // Play's portals, as their views are drawn.
         self.scene
             .sync_portals(&self.ed.world, self.session.as_ref());
-        // Volumetric fog's density field, while it is on: a new step
-        // `STEP_HZ` times a second (a scripted run's clock is its frames,
-        // one tick each), nothing between steps; off, it is dropped.
-        if self.ui.view_distance.volumetric {
-            let clock = match self.opts.max_frames {
-                Some(_) => self.frames as f64 * TICK_DT,
-                None => self.fog_clock.elapsed().as_secs_f64(),
-            };
-            let field = self
-                .scene
-                .volumetric
-                .get_or_insert_with(|| fio_app::fog_field::FogField::new(Default::default()));
-            field.advance(clock, eye, self.scene.bounds);
-        } else {
-            self.scene.volumetric = None;
-        }
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
@@ -1021,6 +1003,8 @@ impl App {
             Some(c) => c,
             None => self.cam,
         };
+        // Big World's horizon follows the session.
+        self.sync_view_limit();
         self.frames += 1;
         let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
         let mut views = std::mem::take(&mut self.ui.jobs);
@@ -1116,8 +1100,9 @@ impl App {
             || self.scene.terrain.loading()
             || self.scene.terrain.animating
             || self.scene.sky.animating()
-            // Water moves with its clock while it is drawn.
+            // Water and fog volumes move with their clock while drawn.
             || !self.scene.see_through.water.is_empty()
+            || !self.scene.see_through.fog.is_empty()
             || self.pause_fx.fading()
             || self.saves.busy()
             // An Effect animates (a fire, a fireball, particles).
@@ -1132,16 +1117,13 @@ impl App {
             window.request_redraw();
         } else {
             // What to wake for (`new_events`), rather than draw every display
-            // refresh: the UI's own time (a console toast about to fade), and
-            // the fog's next step as it drifts.
-            let fog = (self.ui.view_distance.volumetric && self.ui.scene_visible)
-                .then(|| std::time::Duration::from_secs_f64(1.0 / fio_app::fog_field::STEP_HZ));
+            // refresh: the UI's own time (a console toast about to fade).
             let ui = full
                 .viewport_output
                 .get(&egui::ViewportId::ROOT)
                 .map(|v| v.repaint_delay)
                 .filter(|d| *d < std::time::Duration::from_secs(3600));
-            if let Some(next) = [fog, ui].into_iter().flatten().min() {
+            if let Some(next) = ui {
                 el.set_control_flow(ControlFlow::WaitUntil(now + next));
             }
         }
@@ -1149,7 +1131,7 @@ impl App {
 }
 
 impl ApplicationHandler for App {
-    /// The wake `redraw` asked for (volumetric fog's next step): draw, then
+    /// The wake `redraw` asked for (a toast about to fade): draw, then
     /// wait for events again.
     fn new_events(&mut self, el: &ActiveEventLoop, cause: winit::event::StartCause) {
         if let winit::event::StartCause::ResumeTimeReached { .. } = cause {
@@ -1575,7 +1557,6 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
-        fog_clock: Instant::now(),
         collision: Default::default(),
         tools,
     }
@@ -1951,7 +1932,6 @@ fn main() {
         page: Default::default(),
         targets: Default::default(),
         edits_applied: 0,
-        fog_clock: Instant::now(),
         collision: Default::default(),
         tools,
     };

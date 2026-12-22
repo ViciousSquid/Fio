@@ -433,9 +433,12 @@ pub fn conflicts(brush: &Map) -> Vec<String> {
     found
 }
 
-/// `clear_shader(brush)`.
+/// `clear_shader(brush)` (and Rust Fio's own fog keys).
 pub fn clear_shader(brush: &mut Map) {
-    for k in ["shader", "is_fog", "is_water"].iter().chain(&SHADER_KEYS) {
+    for k in ["shader", "is_fog", "is_water", "fog_style", "fog_distance"]
+        .iter()
+        .chain(&SHADER_KEYS)
+    {
         brush.remove(k);
     }
 }

@@ -5,7 +5,8 @@
 //! from the pool's own dirty ranges: an edit re-derives the chunks it
 //! touched, nothing else, and a frame with no edit re-derives nothing.
 //! When the 3D view is redrawn a compute pass tests every chunk's box
-//! against the view's six frustum planes and writes each chunk's indirect
+//! against the view's six frustum planes and its view distance (the far
+//! plane is flat; past the distance itself nothing is drawn), and writes each chunk's indirect
 //! draw (its vertices, one instance or none); one `multi_draw_indirect`
 //! then draws the chunks in pool order. The CPU does no per-chunk work in a
 //! frame. A chunk wholly outside the frustum puts no fragment on screen,
@@ -91,9 +92,10 @@ pub fn planes_of(vp: &[f32; 16]) -> [[f32; 4]; 6] {
 }
 
 /// The compute shader's test, on the CPU (tests): a chunk is drawn unless
-/// its box lies wholly outside one plane, with a little slack.
-pub fn visible(row: &[f32; 8], planes: &[[f32; 4]; 6]) -> bool {
-    if row[3] <= 0.0 {
+/// its box lies wholly outside one plane, with a little slack, or wholly
+/// past the view distance (`eye`: the camera, then the distance).
+pub fn visible(row: &[f32; 8], planes: &[[f32; 4]; 6], eye: [f32; 4]) -> bool {
+    if row[3] <= 0.0 || beyond([row[0], row[1], row[2]], [row[4], row[5], row[6]], eye) {
         return false;
     }
     planes.iter().all(|p| {
@@ -103,6 +105,15 @@ pub fn visible(row: &[f32; 8], planes: &[[f32; 4]; 6]) -> bool {
     })
 }
 
+/// Whether the box `lo..hi` lies wholly past the view distance `eye[3]`
+/// from the camera.
+pub fn beyond(lo: [f32; 3], hi: [f32; 3], eye: [f32; 4]) -> bool {
+    let d2: f32 = (0..3)
+        .map(|k| (lo[k] - eye[k]).max(eye[k] - hi[k]).max(0.0).powi(2))
+        .sum();
+    d2 > eye[3] * eye[3]
+}
+
 /// The culling compute shader (`fio_app::cull`'s test, per chunk), for
 /// `CHUNK_VERTS`.
 pub fn cull_shader() -> String {
@@ -110,7 +121,7 @@ pub fn cull_shader() -> String {
 }
 
 const CULL_SHADER: &str = r#"
-struct Planes { p: array<vec4<f32>, 6>, n: vec4<u32> };
+struct Planes { p: array<vec4<f32>, 6>, n: vec4<u32>, eye: vec4<f32> };
 @group(0) @binding(0) var<uniform> pl: Planes;
 @group(0) @binding(1) var<storage, read> bounds: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
@@ -120,7 +131,8 @@ const CHUNK: u32 = CHUNK_U;
     if (i >= pl.n.x) { return; }
     let lo = bounds[2u * i];
     let hi = bounds[2u * i + 1u];
-    var vis = lo.w > 0.0;
+    let away = max(max(lo.xyz - pl.eye.xyz, pl.eye.xyz - hi.xyz), vec3<f32>(0.0));
+    var vis = lo.w > 0.0 && dot(away, away) <= pl.eye.w * pl.eye.w;
     for (var k = 0; k < 6; k++) {
         let p = pl.p[k];
         let v = select(lo.xyz, hi.xyz, p.xyz >= vec3<f32>(0.0));
@@ -176,12 +188,18 @@ mod tests {
             0.0, 0.0, near * far / (near - far), 0.0,
         ];
         let pl = planes_of(&vp);
+        const EYE: [f32; 4] = [0.0, 0.0, 0.0, 4096.0];
         let boxed = |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
-        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl));
-        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl)); // behind
-        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl)); // off to the right
-        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl)); // past far
-        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl)); // around the eye
-        assert!(!visible(&[0.0; 8], &pl)); // empty
+        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl, EYE));
+        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl, EYE)); // behind
+        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl, EYE)); // off to the right
+        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl, EYE)); // past far
+        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl, EYE)); // around the eye
+        // Inside the far plane, but farther than the view distance: gone
+        // from the first corner past it, kept while any of it is nearer.
+        let edge = |x: f32| boxed([x, -1.0, -4000.0], [x + 100.0, 1.0, -3990.0]);
+        assert!(!visible(&edge(3900.0), &pl, EYE) && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0]));
+        assert!(visible(&edge(800.0), &pl, EYE));
+        assert!(!visible(&[0.0; 8], &pl, EYE)); // empty
     }
 }

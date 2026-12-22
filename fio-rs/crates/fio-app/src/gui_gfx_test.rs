@@ -160,6 +160,8 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
     u[15] = 1.0;
     u[40] = 1.0;
     u[41] = 1.0;
+    // The view distance (`right.w`): past it nothing is drawn.
+    u[51] = 4096.0;
     s.queue.write_buffer(&s.ubuf, 0, bytes(&u));
     let view = target.create_view(&Default::default());
     let dview = depth.create_view(&Default::default());

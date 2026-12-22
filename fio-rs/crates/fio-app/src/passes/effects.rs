@@ -1014,7 +1014,7 @@ fn atlas_uv(local: vec2<f32>, frame: f32) -> vec2<f32> {
     return vec2<f32>((column + local.x) * CELL.x, SHEET_TOP + row * CELL.y + (1.0 - local.y) * CELL.y);
 }
 fn explosion_colour(i: ExO) -> vec4<f32> {
-    if (i.intensity <= 0.0) { discard; }
+    if (i.intensity <= 0.0 || beyond(i.wp)) { discard; }
     let p = clamp(i.t * FRAME_COUNT - 0.5, 0.0, FRAME_COUNT - 1.0);
     let f0 = floor(p);
     let k = p - f0;
@@ -1288,7 +1288,7 @@ fn value_noise(p: vec2<f32>) -> f32 {
 }
 fn particle_colour(i: PO) -> vec4<f32> {
     let r2 = dot(i.uv, i.uv);
-    if (r2 >= 1.0) { discard; }
+    if (r2 >= 1.0 || beyond(i.wp)) { discard; }
     let hardness = i.shape.y;
     let falloff = pow(1.0 - r2, 1.0 + 2.0 * hardness);
     let q = i.uv * 1.7 + i.noise;
@@ -1528,7 +1528,7 @@ struct FireO {
 }
 fn fire_texel(i: FireO) -> vec4<f32> {
     let t = textureSample(frames, anim_samp, i.uv, i.frame);
-    if (t.a < 0.1) { discard; }
+    if (t.a < 0.1 || beyond(i.wp)) { discard; }
     return t;
 }
 @fragment fn fire_fs(i: FireO) -> @location(0) vec4<f32> {

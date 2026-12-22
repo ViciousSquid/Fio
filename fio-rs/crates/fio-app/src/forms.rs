@@ -1429,6 +1429,8 @@ pub const WATER: &[Field] = &[Field::Group {
     ],
 }];
 
+const FOG_LOOKS: &[(&str, &str)] = &[("standard", "Standard"), (crate::fog_volume::VOLUMETRIC, "Volumetric")];
+
 /// `_create_fog_properties`.
 pub const FOG: &[Field] = &[Field::Group {
     title: "Fog Properties",
@@ -1436,6 +1438,16 @@ pub const FOG: &[Field] = &[Field::Group {
     fields: &[
         Field::Colour { key: "fog_color", label: "Fog Color", default: [0.5, 0.6, 0.7] },
         Field::Number { key: "fog_density", label: "Density", default: 2.0 },
+        // Rust Fio's own, both: Python keeps the keys and draws its haze.
+        // Quake 3's fog distance, in world units; 0: from Density.
+        Field::Number { key: crate::fog_volume::DISTANCE_KEY, label: "Opaque Distance", default: 0.0 },
+        Field::Choice {
+            key: crate::fog_volume::STYLE_KEY,
+            label: "Appearance",
+            items: FOG_LOOKS,
+            default: "standard",
+            tip: "Standard — one flat colour, thicker the further you see through it\nVolumetric — drifts, glows around lamps, and thins towards the top",
+        },
     ],
 }];
 

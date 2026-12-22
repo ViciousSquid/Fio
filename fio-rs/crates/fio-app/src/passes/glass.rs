@@ -265,6 +265,7 @@ fn glass_colour(i: GlassO, hd: bool) -> vec4<f32> {
     let specular = pow(max(dot(base_n, half_dir), 0.0), shininess);
     rgb += vec3<f32>(specular * (0.15 + 0.55 * fresnel));
     let edge_alpha = fresnel * 0.65 + roughness * 0.20;
+    if (beyond(i.wp)) { return vec4<f32>(0.0); }
     let alpha = clamp(opacity + edge_alpha * (1.0 - opacity), 0.05, 1.0);
     return vec4<f32>(mix(rgb, u.fog_col.rgb, fog_amount(i.wp)), alpha);
 }

@@ -905,6 +905,8 @@ impl Terrain {
             .iter()
             .filter(|i| visible(i.origin, i.size, Some(i.y), &planes))
             .map(|i| (dist(i), i))
+            // Nothing past the view distance.
+            .filter(|(d2, _)| *d2 <= f64::from(view.far).powi(2))
             .collect();
         // Nearest first: what it hides is not shaded.
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));

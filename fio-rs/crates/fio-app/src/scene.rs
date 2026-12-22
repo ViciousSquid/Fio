@@ -391,10 +391,6 @@ pub struct Scene {
     /// The map's terrains as drawn (`crate::terrain`): brought up to date
     /// by the app, for the camera it draws from.
     pub terrain: crate::terrain::TerrainView,
-    /// Volumetric fog's density field while `r_fogvolumetric` is on
-    /// (`None` otherwise: nothing made, stepped or uploaded). The app steps
-    /// it; the renderer's fog pass uploads it when its version moves.
-    pub volumetric: Option<crate::fog_field::FogField>,
     /// Play's portals as the 3D view draws them (`portal_views`), and a
     /// version moved whenever a row changes ([`Scene::sync_portals`]).
     pub portals: Vec<crate::portal_views::PortalRow>,
@@ -506,7 +502,6 @@ impl Scene {
             models: None,
             terrain: Default::default(),
             objects_version: 0,
-            volumetric: None,
             portals: Vec::new(),
             portals_version: 0,
             collision: Default::default(),

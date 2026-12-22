@@ -1111,7 +1111,7 @@ fn water_colour(i: WaterO, hd: bool) -> vec4<f32> {
         colour = mix(colour, tint * 1.6 + vec3<f32>(0.04), 0.7 * emissive);
         alpha = min(alpha + 0.3 * emissive, 1.0);
     }
-    if (covered) {
+    if (covered || beyond(i.wp)) {
         return vec4<f32>(0.0);
     }
     return vec4<f32>(mix(colour, u.fog_col.rgb, fog_amount(i.wp)), alpha);

@@ -418,8 +418,6 @@ pub const ACCEPTED: &[&str] = &[
     // Advanced's material maps (owner additions, [`RUST_COMMANDS`]).
     "r_parallax", "r_lodbias", "image_lodbias",
     "r_shadows", "shadows",
-    // Rust Fio's own ([`RUST_COMMANDS`]).
-    "r_fogvolumetric", "fogvolumetric",
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
@@ -456,9 +454,8 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
 /// Commands this console has that Python's does not: features of Rust Fio
 /// alone, added at the owner's request (each in [`ACCEPTED`] and worded in
 /// [`HELP_SECTIONS`]): Advanced's global parallax scale and its texture LOD
-/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter),
-/// and volumetric fog.
-pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias", "r_fogvolumetric", "fogvolumetric"];
+/// bias (Doom 3's `image_lodBias` is accepted as a name for the latter).
+pub const RUST_COMMANDS: &[&str] = &["r_parallax", "r_lodbias", "image_lodbias"];
 
 /// `USER_ONLY_COMMANDS`: what a map may not run through a logic_command.
 pub const USER_ONLY: [&str; 13] = [
@@ -582,7 +579,6 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_fogend", "fogend"], "<units> | auto - Where fog is fully opaque"),
         (&["r_fogdensity", "fogdensity"], "<value> - 0 = linear ramp; higher thickens the near half"),
         (&["r_fogcolor", "r_fogcolour", "fogcolor", "fogcolour"], "<R> <G> <B> - Fog colour, and the sky behind it"),
-        (&["r_fogvolumetric", "fogvolumetric"], "[on|off] - Volumetric fog: drifting, raymarched and lit by the lamps (off by default)"),
         (&["r_ambient", "ambient"], "<level> | <R> <G> <B> | off - Global omnidirectional light (no entity added)"),
         (&["skycycle", "r_skycycle"], "[speed <x> | stage <n> | seek <seconds> | hold | go | restart] - Play: the map's sky cycle (time of day)"),
     ]),

@@ -1,0 +1,678 @@
+//! Fog volumes (`draw_fog_volumes`'s place: after the glass), Classic and
+//! Advanced alike, each in one of two looks (`fio_app::fog_volume`).
+//!
+//! A volume is drawn as its far faces alone, whatever is in front of them,
+//! so each pixel is reached once and the eye may be inside. The ray is cut
+//! to the volume's sides and stopped at the opaque depth (`frame_depth`).
+//!
+//! * **Standard**: Quake 3's fog: the volume's flat colour, as strong as the
+//!   square root of the length of ray inside it over its opaque distance.
+//! * **Volumetric**: that length marched front to back with a jittered
+//!   start, the density patches drifting on the wind and thinning with height. The
+//!   lamps' light is baked into two small 3D textures a volume (light, mean
+//!   direction; `fog_volume::bake_lamps`), drawn again only when a light, the
+//!   volume, its baked window (`fog_volume::window`) or the renderer changed; Advanced's sun is scattered through its
+//!   shadow map.
+//!
+//! Both fade into the distance fog and are not drawn past the view distance.
+//! While a volume is shown its clock moves every drawn frame, as water's.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use fio_app::fog_volume::{self as fog, NX, NY, NZ};
+use fio_app::see_through::Pane;
+use fio_world::ObjectRef;
+
+use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
+
+/// `_load_3d_texture`'s file and its side.
+const NOISE: &str = "assets/noise_3d.bin";
+const NOISE_SIDE: u32 = 32;
+/// The baked lamps' textures: the light, and the mean direction with the
+/// total luminance in alpha.
+const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// What a volume's lamps were baked from: the scene's light versions, the
+/// baked window of the volume (its bits) and the renderer (Advanced bakes scene light).
+type LitKey = ((u64, u64, u64), [u32; 6], bool);
+
+/// A volumetric volume's baked lamps.
+struct Lit {
+    views: [wgpu::TextureView; 2],
+    key: Option<LitKey>,
+}
+
+struct Volume {
+    slot: u32,
+    volumetric: bool,
+    verts: Range<u32>,
+    centre: [f64; 3],
+    /// The world box: low corner, size.
+    box_lo: [f32; 3],
+    box_size: [f32; 3],
+    bind: wgpu::BindGroup,
+}
+
+pub struct FogVolumes {
+    /// `[classic, hd]`, as every pair here.
+    standard: [wgpu::RenderPipeline; 2],
+    volumetric: [wgpu::RenderPipeline; 2],
+    bake: [wgpu::RenderPipeline; 2],
+    layout: wgpu::BindGroupLayout,
+    bake_layout: wgpu::BindGroupLayout,
+    bake_bind: Option<wgpu::BindGroup>,
+    noise: wgpu::TextureView,
+    repeat: wgpu::Sampler,
+    clamp: wgpu::Sampler,
+    /// What a standard volume is bound with in the baked lamps' place.
+    dark: [wgpu::TextureView; 2],
+    clock: wgpu::Buffer,
+    table: Option<wgpu::Buffer>,
+    verts: Option<wgpu::Buffer>,
+    volumes: Vec<Volume>,
+    lit: BTreeMap<u32, Lit>,
+    lights_seen: (u64, u64, u64),
+    /// `(see_through.version, filtered_version)` taken.
+    seen: Option<(u64, u64)>,
+    started: std::time::Instant,
+    version: u64,
+}
+
+fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }
+}
+
+fn buffer(ty: wgpu::BufferBindingType) -> wgpu::BindingType {
+    wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None }
+}
+
+fn volume_texture() -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension: wgpu::TextureViewDimension::D3,
+        multisampled: false,
+    }
+}
+
+fn texture_3d(d: &wgpu::Device, label: &str, [w, h, z]: [u32; 3], format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    d.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: z },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+        view_formats: &[],
+    })
+}
+
+/// `_load_3d_texture('assets/noise_3d.bin')`; missing or the wrong size: an
+/// even half, so a volume still fogs.
+fn load_noise(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+    let n = NOISE_SIDE;
+    let want = (n * n * n) as usize;
+    let data = std::fs::read(fio_sim::assets::default_project_root().join(NOISE))
+        .ok()
+        .filter(|b| b.len() == want)
+        .unwrap_or_else(|| vec![128; want]);
+    let t = texture_3d(d, "fog noise", [n; 3], wgpu::TextureFormat::R8Unorm, wgpu::TextureUsages::COPY_DST);
+    q.write_texture(t.as_image_copy(), &data, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n), rows_per_image: Some(n) }, t.size());
+    t.create_view(&Default::default())
+}
+
+fn lit_textures(d: &wgpu::Device, size: [u32; 3]) -> [wgpu::TextureView; 2] {
+    std::array::from_fn(|_| texture_3d(d, "fog lamps", size, LIT_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default()))
+}
+
+impl FogVolumes {
+    pub fn new(b: &Build<'_>) -> FogVolumes {
+        use wgpu::{BufferBindingType as B, SamplerBindingType::Filtering};
+        let layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fog volume"),
+            entries: &[
+                entry(0, buffer(B::Storage { read_only: true })),
+                entry(1, buffer(B::Uniform)),
+                entry(2, volume_texture()),
+                entry(3, wgpu::BindingType::Sampler(Filtering)),
+                entry(4, wgpu::BindingType::Sampler(Filtering)),
+                entry(5, volume_texture()),
+                entry(6, volume_texture()),
+            ],
+        });
+        let bake_layout = b.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fog bake"),
+            entries: &[entry(0, buffer(B::Storage { read_only: true }))],
+        });
+        let module = b.module("fog volumes", &format!("{COMMON}{VOLUMES}"));
+        let pl = b.layout("fog volumes", &[&layout]);
+        // `colour * T + light`: the fog's light as it is, the view's colour
+        // times its alpha (what shows through).
+        let blend = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+        };
+        let mut over = b.depth(false);
+        over.depth_compare = Some(wgpu::CompareFunction::Always);
+        let pipe = |fs: &str, format: wgpu::TextureFormat| {
+            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("fog volume"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("fog_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Front), ..Default::default() },
+                depth_stencil: Some(over.clone()),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let bake_module = b.module("fog bake", &format!("{COMMON}{}", bake_wgsl()));
+        let bake_pl = b.layout("fog bake", &[&bake_layout]);
+        let bake = |fs: &str| {
+            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("fog bake"),
+                layout: Some(&bake_pl),
+                vertex: wgpu::VertexState { module: &bake_module, entry_point: Some("fog_bake_vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &bake_module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(LIT_FORMAT.into()), Some(LIT_FORMAT.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let sampler = |mode| {
+            b.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fog"),
+                address_mode_u: mode,
+                address_mode_v: mode,
+                address_mode_w: mode,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            })
+        };
+        FogVolumes {
+            standard: [pipe("fog_fs", b.scene_format), pipe("fog_fs_hd", b.hdr_format)],
+            volumetric: [pipe("march_fs", b.scene_format), pipe("march_fs_hd", b.hdr_format)],
+            bake: [bake("fog_bake_fs"), bake("fog_bake_fs_hd")],
+            layout,
+            bake_layout,
+            bake_bind: None,
+            noise: load_noise(b.device, b.queue),
+            repeat: sampler(wgpu::AddressMode::Repeat),
+            clamp: sampler(wgpu::AddressMode::ClampToEdge),
+            dark: lit_textures(b.device, [1; 3]),
+            clock: b.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fog clock"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            table: None,
+            verts: None,
+            volumes: Vec::new(),
+            lit: BTreeMap::new(),
+            lights_seen: (0, 0, 0),
+            seen: None,
+            started: std::time::Instant::now(),
+            version: 0,
+        }
+    }
+
+    /// The volumes' vertices, their table and their bind groups.
+    fn rebuild(&mut self, s: &mut Sync<'_>) {
+        self.volumes.clear();
+        let filtered = &s.scene.filtered;
+        let panes: Vec<(u32, &Pane)> = s
+            .scene
+            .see_through
+            .fog
+            .iter()
+            .filter(|(_, p)| !filtered.contains(&ObjectRef::Brush(p.handle)))
+            .map(|(slot, p)| (*slot, p))
+            .collect();
+        self.lit.retain(|slot, _| panes.iter().any(|(s, p)| s == slot && p.volumetric));
+        if panes.is_empty() {
+            (self.table, self.verts, self.bake_bind) = (None, None, None);
+            return;
+        }
+        let mut upload = |label: &str, data: &[u8], usage: wgpu::BufferUsages| {
+            let b = s.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: data.len() as u64,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            s.queue.write_buffer(&b, 0, data);
+            s.uploaded += data.len();
+            b
+        };
+        let rows = fog::table(&panes.iter().map(|(_, p)| *p).collect::<Vec<_>>());
+        let table = upload("fog volumes", bytemuck::cast_slice(&rows), wgpu::BufferUsages::STORAGE);
+        let verts: Vec<[f32; 3]> = panes.iter().flat_map(|(_, p)| p.tris.iter().map(|v| [v[0], v[1], v[2]])).collect();
+        self.verts = Some(upload("fog volumes", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX));
+        self.bake_bind = Some(s.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fog bake"),
+            layout: &self.bake_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: table.as_entire_binding() }],
+        }));
+        let mut first = 0;
+        for (slot, p) in panes {
+            let lit = if p.volumetric {
+                &self
+                    .lit
+                    .entry(slot)
+                    .or_insert_with(|| Lit { views: lit_textures(s.device, [NX as u32, NY as u32, NZ as u32]), key: None })
+                    .views
+            } else {
+                &self.dark
+            };
+            use wgpu::BindingResource as R;
+            let entries: Vec<wgpu::BindGroupEntry<'_>> = [
+                table.as_entire_binding(),
+                self.clock.as_entire_binding(),
+                R::TextureView(&self.noise),
+                R::Sampler(&self.repeat),
+                R::Sampler(&self.clamp),
+                R::TextureView(&lit[0]),
+                R::TextureView(&lit[1]),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource })
+            .collect();
+            let bind = s.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("fog volume"), layout: &self.layout, entries: &entries });
+            let (lo, hi) = fog::world_box(p);
+            let n = p.tris.len() as u32;
+            self.volumes.push(Volume {
+                slot,
+                volumetric: p.volumetric,
+                verts: first..first + n,
+                centre: p.centre,
+                box_lo: lo,
+                box_size: std::array::from_fn(|k| hi[k] - lo[k]),
+                bind,
+            });
+            first += n;
+        }
+        self.table = Some(table);
+    }
+}
+
+impl ScenePass for FogVolumes {
+    fn name(&self) -> &'static str {
+        "fog volumes"
+    }
+
+    fn sync(&mut self, s: &mut Sync<'_>) {
+        self.lights_seen = (s.scene.lights_version, s.scene.effects.lights_version, s.scene.effects.lamps_version);
+        let key = (s.scene.see_through.version, s.scene.filtered_version);
+        if self.seen != Some(key) {
+            self.seen = Some(key);
+            self.version += 1;
+            self.rebuild(s);
+        }
+        if self.volumes.is_empty() {
+            return;
+        }
+        // The clock: it moves every frame a volume is drawn.
+        let time = fio_app::clock::since(self.started) as f32;
+        s.queue.write_buffer(&self.clock, 0, bytemuck::cast_slice(&[time, 0.0, 0.0, 0.0]));
+        s.uploaded += 16;
+        self.version += 1;
+    }
+
+    fn key(&self) -> u64 {
+        self.version
+    }
+
+    fn stages(&self) -> &'static [Stage] {
+        &[Stage::Translucent]
+    }
+
+    fn reads(&self, r: &mut Reads) {
+        if !self.volumes.is_empty() {
+            r.before(Stage::Translucent, Read::DEPTH);
+        }
+    }
+
+    /// Bake the lamps into the volumes a light, their box or the renderer
+    /// changed for: one slice a pass, the instance naming volume and slice.
+    fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (Some(bind), Some(table)) = (self.bake_bind.as_ref(), self.table.as_ref()) else { return };
+        for (i, v) in self.volumes.iter().enumerate() {
+            let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else { continue };
+            let (l, s) = fog::window(v.box_lo, v.box_size, view.cam.pos);
+            // Where this view's bake is (a portal's view is submitted
+            // before the next one writes its own).
+            let at = ((i * fog::ROWS + 4) * 16) as u64;
+            view.queue.write_buffer(table, at, bytemuck::cast_slice(&[[l[0], l[1], l[2], 0.0], [s[0], s[1], s[2], 0.0]]));
+            let key = (self.lights_seen, [l[0], l[1], l[2], s[0], s[1], s[2]].map(f32::to_bits), view.hd);
+            if lit.key == Some(key) {
+                continue;
+            }
+            fio_prof::scope!("fog bake");
+            lit.key = Some(key);
+            for z in 0..NZ as u32 {
+                let attach = |v| {
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: v,
+                        depth_slice: Some(z),
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    })
+                };
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("fog bake"),
+                    color_attachments: &[attach(&lit.views[0]), attach(&lit.views[1])],
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.bake[view.hd as usize]);
+                for (g, group) in view.groups.iter().enumerate() {
+                    pass.set_bind_group(g as u32, *group, &[]);
+                }
+                pass.set_bind_group(3, bind, &[]);
+                let at = i as u32 * NZ as u32 + z;
+                pass.draw(0..3, at..at + 1);
+            }
+        }
+    }
+
+    fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
+        let Some(verts) = &self.verts else { return };
+        pass.set_vertex_buffer(0, verts.slice(..));
+        // Python draws them in row order; a volume seen through another
+        // blends right only behind it, so: back to front, ties in row order.
+        let cam = view.cam.pos.map(f64::from);
+        let mut order: Vec<(f64, u32, &Volume)> = self
+            .volumes
+            .iter()
+            .enumerate()
+            .map(|(i, v)| ((0..3).map(|k| (v.centre[k] - cam[k]).powi(2)).sum(), i as u32, v))
+            .collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, i, v) in order {
+            pass.set_bind_group(3, &v.bind, &[]);
+            let pipes = if v.volumetric { &self.volumetric } else { &self.standard };
+            pass.set_pipeline(&pipes[view.hd as usize]);
+            pass.draw(v.verts.clone(), i..i + 1);
+        }
+    }
+}
+
+/// What both modules share: the volumes' table (`fog_volume::table`).
+const COMMON: &str = r#"
+@group(3) @binding(0) var<storage, read> fog_rows: array<vec4<f32>>;
+// Six rows a volume: colour, the distance it is opaque at; its first plane
+// (y), how many (z); its world box's low corner; its size;
+// the corner and size of what its lamps are baked for.
+fn fog_row(i: u32, k: u32) -> vec4<f32> { return fog_rows[i * 6u + k]; }
+"#;
+
+/// Both looks (appended to the 3D prelude: `u`, `frame_depth`,
+/// `fog_amount`, `display_to_scene`, the sun's map).
+const VOLUMES: &str = r#"
+@group(3) @binding(1) var<uniform> fog_clock: vec4<f32>;
+@group(3) @binding(2) var fog_noise: texture_3d<f32>;
+@group(3) @binding(3) var fog_repeat: sampler;
+@group(3) @binding(4) var fog_clamp: sampler;
+@group(3) @binding(5) var lit_light: texture_3d<f32>;
+@group(3) @binding(6) var lit_dir: texture_3d<f32>;
+struct FogO {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) wp: vec3<f32>,
+    @location(1) @interpolate(flat) i: u32,
+};
+// The far faces whatever their depth: past the far plane they still say
+// which pixels look into the volume.
+@vertex fn fog_vs(@location(0) p: vec3<f32>, @builtin(instance_index) i: u32) -> FogO {
+    var o = FogO(u.vp * vec4<f32>(p, 1.0), p, i);
+    o.pos.z = 0.5 * o.pos.w;
+    return o;
+}
+
+// Where the ray from the eye along `rd` is in the volume and in front of
+// what is there: its start and end.
+fn fog_span(i: FogO, rd: vec3<f32>) -> vec2<f32> {
+    let more = fog_row(i.i, 1u);
+    let eye = u.cam.xyz;
+    // The ray, from the eye, inside every side of the volume.
+    var start = 0.0;
+    var end = u.right.w;
+    let first = u32(more.y);
+    for (var k = 0u; k < u32(more.z); k++) {
+        let q = fog_rows[first + k];
+        let gap = q.w - dot(q.xyz, eye);
+        let s = dot(q.xyz, rd);
+        if (abs(s) < 1e-6) {
+            if (gap < 0.0) { discard; }
+        } else if (s > 0.0) {
+            end = min(end, gap / s);
+        } else {
+            start = max(start, gap / s);
+        }
+    }
+    // The opaque scene along it: where its clip z / w is the depth's (any
+    // projection, a portal view's cut one too).
+    let depth = textureLoad(frame_depth, vec2<i32>(i.pos.xy), 0);
+    if (depth < 1.0) {
+        let c0 = u.vp * vec4<f32>(eye, 1.0);
+        let c1 = u.vp * vec4<f32>(rd, 0.0);
+        let below = c1.z - depth * c1.w;
+        if (abs(below) > 1e-12) {
+            let t = (depth * c0.w - c0.z) / below;
+            if (t > 0.0) { end = min(end, t); }
+        }
+    }
+    if (end <= start) { discard; }
+    return vec2<f32>(start, end);
+}
+// Quake 3's fog (fog_volume::opacity).
+@fragment fn fog_fs(i: FogO) -> @location(0) vec4<f32> { return fog_standard(i, false); }
+@fragment fn fog_fs_hd(i: FogO) -> @location(0) vec4<f32> { return fog_standard(i, true); }
+fn fog_standard(i: FogO, hd: bool) -> vec4<f32> {
+    let c = fog_row(i.i, 0u);
+    let at = fog_span(i, normalize(i.wp - u.cam.xyz));
+    let hidden = sqrt(clamp((at.y - at.x) / c.w, 0.0, 1.0));
+    // Far off, the volume fades into the distance fog as all else does.
+    let far = fog_at(at.x);
+    if (hd) {
+        // Blended as light, which shows a thin fog stronger than the
+        // display colours Classic blends: evened out.
+        let h = pow(hidden, 1.6);
+        return vec4<f32>(mix(display_to_scene(c.rgb), u.hd_fog.rgb, far) * h, 1.0 - h);
+    }
+    return vec4<f32>(mix(c.rgb, u.fog_col.rgb, far) * hidden, 1.0 - hidden);
+}
+
+// Henyey-Greenstein, 1 for an isotropic medium (fog_volume::phase_hg).
+const FOG_G: f32 = 0.55;
+fn phase_hg(c: f32, g: f32) -> f32 {
+    let g2 = g * g;
+    return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-6), 1.5);
+}
+// Interleaved gradient noise (Jimenez 2014): a per-pixel offset in 0..1
+// whose neighbours differ evenly, so the steps' bands break up.
+fn fog_jitter(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+// The baked lamps' light a point of fog scatters along -rd, towards the
+// eye (fog_volume::baked_scatter).
+fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+    let light = textureSampleLevel(lit_light, fog_clamp, uvw, 0.0).rgb;
+    if (all(light <= vec3<f32>(0.0))) { return vec3<f32>(0.0); }
+    let d = textureSampleLevel(lit_dir, fog_clamp, uvw, 0.0);
+    let m = d.xyz / max(d.w, 1e-6);
+    let len = min(length(m), 1.0);
+    var c = 0.0;
+    if (len > 1e-6) { c = clamp(dot(rd, m) / len, -1.0, 1.0); }
+    return light * phase_hg(c, FOG_G * len);
+}
+// Advanced's sun, as much as reaches a point of fog (one compared tap of
+// the sun's shadow map, passes/sun_map.rs) scattered towards the eye.
+fn fog_sun(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
+    if (u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
+    var seen = 1.0;
+    if (u.sun_params.w > 0.0) {
+        let clip = u.sun_m * vec4<f32>(p, 1.0);
+        let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
+        if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) {
+            seen = mix(1.0, textureSampleCompareLevel(sun_map, shadow_cmp, s.xy, s.z), u.sun_params.w);
+        }
+    }
+    return u.sun_col.rgb * seen * phase_hg(dot(rd, u.sun_dir.xyz), FOG_G);
+}
+// Drifting patches (0..1) at a world point: two octaves of the noise.
+fn fog_patches(p: vec3<f32>) -> f32 {
+    let t = fog_clock.x;
+    let a = textureSampleLevel(fog_noise, fog_repeat, (p - vec3<f32>(14.0, 1.0, 6.0) * t) / 900.0, 0.0).r;
+    let b = textureSampleLevel(fog_noise, fog_repeat, (p - vec3<f32>(10.0, 2.0, 20.0) * t) / 340.0, 0.0).r;
+    return smoothstep(0.38, 0.64, 0.65 * a + 0.35 * b);
+}
+fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
+    let c = fog_row(i.i, 0u);
+    let lo = fog_row(i.i, 2u).xyz;
+    let size = max(fog_row(i.i, 3u).xyz, vec3<f32>(1e-3));
+    let lit_lo = fog_row(i.i, 4u).xyz;
+    let lit_size = max(fog_row(i.i, 5u).xyz, vec3<f32>(1e-3));
+    // The sides the bake stops short of the volume's: lamps fade there.
+    let cut = lit_size < size * 0.999;
+    let eye = u.cam.xyz;
+    let rd = normalize(i.wp - eye);
+    let at = fog_span(i, rd);
+    let start = at.x;
+    let end = at.y;
+    // As thick as Standard: 95% hidden over the opaque distance.
+    let sigma = 3.0 / c.w;
+    // The fog's own colour, a little of it whatever the light.
+    var own = c.rgb * (vec3<f32>(0.55) + u.ambient.xyz);
+    var fade = u.fog_col.rgb;
+    if (hd) {
+        own = display_to_scene(min(own, vec3<f32>(1.0)));
+        fade = u.hd_fog.rgb;
+    }
+    // Lamps show their own colour in it, tinted by the fog's.
+    let tint = mix(vec3<f32>(1.0), c.rgb / max(max(c.r, max(c.g, c.b)), 1e-3), 0.6);
+    // Even steps through a room; through a long stretch, more of them, and
+    // closer together near the eye, where the detail is.
+    let len = end - start;
+    let bunch = smoothstep(512.0, 2048.0, len);
+    let n = u32(mix(32.0, 56.0, bunch));
+    let jitter = fog_jitter(i.pos.xy);
+    // A tall volume (round a whole level) is about even all the way up.
+    let settle = 1.2 * min(1.0, 384.0 / size.y);
+    let lid = min(0.3 * size.y, 128.0) / size.y;
+    var trans = 1.0;
+    var colour = vec3<f32>(0.0);
+    for (var k = 0u; k < n; k++) {
+        let s = (f32(k) + jitter) / f32(n);
+        let t = start + len * s * mix(1.0, s, bunch);
+        let ds = len / f32(n) * mix(1.0, 2.0 * s, bunch);
+        let p = eye + rd * t;
+        let up = (p.y - lo.y) / size.y;
+        let uvw = (p - lit_lo) / lit_size;
+        let inside = min(uvw, vec3<f32>(1.0) - uvw) * lit_size;
+        let near = select(vec3<f32>(1.0), smoothstep(vec3<f32>(0.0), vec3<f32>(384.0), inside), cut);
+        let glow = near.x * near.y * near.z;
+        // Thicker low down, gone at the top, so no lid shows.
+        let height = exp(-settle * up) * (1.0 - smoothstep(1.0 - lid, 1.0, up));
+        let rho = height * (0.25 + 1.75 * fog_patches(p));
+        let alpha = 1.0 - exp(-sigma * rho * ds);
+        var light = own + fog_lamps(uvw, rd) * tint * glow;
+        if (hd) { light += fog_sun(p, rd) * tint * 0.4; }
+        colour += trans * alpha * mix(light, fade, fog_at(t));
+        trans *= 1.0 - alpha;
+        if (trans < 0.01) { break; }
+    }
+    // Classic has no tone curve: a lamp seen through thick fog would clip to
+    // a flat white disc. Its light rolls off above a knee instead.
+    if (!hd) {
+        let knee = 0.6;
+        let over = max(colour - vec3<f32>(knee), vec3<f32>(0.0));
+        colour = min(colour, vec3<f32>(knee)) + (1.0 - knee) * (vec3<f32>(1.0) - exp(-over / (1.0 - knee)));
+    }
+    return vec4<f32>(colour, trans);
+}
+@fragment fn march_fs(i: FogO) -> @location(0) vec4<f32> { return fog_march(i, false); }
+@fragment fn march_fs_hd(i: FogO) -> @location(0) vec4<f32> { return fog_march(i, true); }
+"#;
+
+/// The bake (appended to the 3D prelude: `lights`, `cell_bits`): each cell
+/// of a volume its lamps' light and their light-weighted direction
+/// (`fog_volume::bake_lamps`), Classic in display units (a halo wants a
+/// little more than a lit surface), Advanced in scene light (the fog takes
+/// about what a pale wall does).
+fn bake_wgsl() -> String {
+    format!(
+        r#"
+const FOG_N = vec3<f32>({NX}.0, {NY}.0, {NZ}.0);
+struct BakeVo {{ @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) at: vec2<u32> }};
+struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
+@vertex fn fog_bake_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> BakeVo {{
+    let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return BakeVo(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), vec2<u32>(ii / {NZ}u, ii % {NZ}u));
+}}
+fn fog_bake(v: BakeVo, hd: bool) -> BakeOut {{
+    // The cell's centre: texel (x, y, z) is sampled at (i + 0.5) / N.
+    let cell = vec3<f32>(floor(v.pos.xy), f32(v.at.y)) + 0.5;
+    let p = fog_row(v.at.x, 4u).xyz + cell / FOG_N * fog_row(v.at.x, 5u).xyz;
+    var light = vec3<f32>(0.0);
+    var dir = vec3<f32>(0.0);
+    var weight = 0.0;
+    let bits = cell_bits(p);
+    for (var word = 0u; word < 4u; word++) {{
+      var b = bits[word];
+      while (b != 0u) {{
+        let k = i32(word * 32u + firstTrailingBit(b));
+        b = b & (b - 1u);
+        let a = lights.l[6 * k];
+        let r = lights.l[6 * k + 1];
+        // Light volumes light surfaces, not the fog.
+        if (lights.l[6 * k + 3].w > 0.0) {{ continue; }}
+        let to = a.xyz - p;
+        let d2 = dot(to, to);
+        if (d2 >= lights.l[6 * k + 4].w) {{ continue; }}
+        let d = sqrt(d2);
+        var att = 1.0 - d / r.w;
+        att = att * att;
+        var l: vec3<f32>;
+        if (hd) {{
+            l = lights.l[6 * k + 5].rgb * pow(max(a.w * att, 0.0), 2.2) * 0.4;
+        }} else {{
+            l = r.rgb * (a.w * att * 1.5);
+        }}
+        let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
+        light += l;
+        dir += lum * (to / max(d, 1e-3));
+        weight += lum;
+      }}
+    }}
+    return BakeOut(vec4<f32>(light, 1.0), vec4<f32>(dir, weight));
+}}
+@fragment fn fog_bake_fs(v: BakeVo) -> BakeOut {{ return fog_bake(v, false); }}
+@fragment fn fog_bake_fs_hd(v: BakeVo) -> BakeOut {{ return fog_bake(v, true); }}
+"#
+    )
+}

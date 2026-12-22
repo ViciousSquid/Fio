@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1507 tests, all passing at handoff.
+Portable maths: about 1509 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases --test savegame -- --include-ignored

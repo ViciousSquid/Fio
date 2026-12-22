@@ -40,6 +40,10 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
+    /// Each mesh's sphere ([`ball_of`]) and each instance's matrix: what is
+    /// within the view distance ([`near_runs`]).
+    balls: Vec<[f32; 4]>,
+    places: Vec<[[f32; 4]; 4]>,
     /// The runs as last taken (a copy: the pass draws from it).
     runs: Vec<Run>,
     seen_plan: Option<u64>,
@@ -161,6 +165,8 @@ impl Models {
             mat_bind,
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
+            balls: Vec::new(),
+            places: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
             seen_materials: None,
@@ -170,14 +176,18 @@ impl Models {
 
     /// The runs whose rows fade (`fading`) or not; of each run its opaque
     /// groups (`opaque`), its clear ones (`clear`), or both.
-    fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, fading: bool, opaque: bool, clear: bool) {
-        let pipes = &self.pipes[usize::from(hd)];
+    fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>, fading: bool, opaque: bool, clear: bool) {
+        let pipes = &self.pipes[usize::from(view.hd)];
+        let [x, y, z] = view.cam.pos;
+        let eye = [x, y, z, view.far];
         let mut bound: Option<usize> = None;
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for run in self.runs.iter().filter(|r| (r.class == FADING) == fading) {
             let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
             pass.set_vertex_buffer(0, buf.slice(..));
+            // The instances within the view distance, in runs.
+            let near = near_runs(&self.places, self.balls[run.model as usize], run.instances.clone(), eye);
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
             for (range, blended, wanted) in [(&run.opaque, fading, opaque), (&run.clear, true, clear)] {
@@ -189,10 +199,48 @@ impl Models {
                     pass.set_pipeline(&pipes[p]);
                     bound = Some(p);
                 }
-                pass.draw(range.clone(), run.instances.clone());
+                for n in &near {
+                    pass.draw(range.clone(), n.clone());
+                }
             }
         }
     }
+}
+
+/// A sphere (centre, radius) about a model's vertices, in its own space.
+fn ball_of(v: &[fio_app::model_obj::ModelVertex]) -> [f32; 4] {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in v.iter().map(|v| v.pos) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let c: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+    let r2 = v.iter().map(|v| (0..3).map(|k| (v.pos[k] - c[k]).powi(2)).sum::<f32>()).fold(0.0, f32::max);
+    [c[0], c[1], c[2], r2.sqrt()]
+}
+
+/// The parts of `instances` whose model (`ball`, placed by its matrix) has
+/// anything within the view distance `eye[3]` of the camera.
+fn near_runs(places: &[[[f32; 4]; 4]], ball: [f32; 4], instances: std::ops::Range<u32>, eye: [f32; 4]) -> Vec<std::ops::Range<u32>> {
+    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+    for i in instances {
+        let m = &places[i as usize];
+        let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
+        // The most the matrix can stretch it (its columns' lengths, summed
+        // in squares: never less than the true stretch).
+        let grow = (0..3).map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>()).sum::<f32>().sqrt();
+        let d = (0..3).map(|k| (at(k) - eye[k]).powi(2)).sum::<f32>().sqrt();
+        if d - ball[3] * grow > eye[3] {
+            continue;
+        }
+        match out.last_mut() {
+            Some(r) if r.end == i => r.end = i + 1,
+            _ => out.push(i..i + 1),
+        }
+    }
+    out
 }
 
 impl ScenePass for Models {
@@ -222,6 +270,8 @@ impl ScenePass for Models {
                 s.queue.write_buffer(&buf, 0, data);
                 s.uploaded += data.len();
                 self.meshes[id] = Some(buf);
+                self.balls.resize(self.meshes.len(), [0.0; 4]);
+                self.balls[id] = ball_of(&v);
                 self.key += 1;
             }
         }
@@ -243,6 +293,8 @@ impl ScenePass for Models {
             // The runs were re-made: every instance.
             self.seen_plan = Some(models.plan_version);
             self.runs.clone_from(&models.runs);
+            self.places.clear();
+            self.places.extend(models.instances.iter().map(|i| i.model));
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
             if data.len() as u64 > self.inst_buf.size() {
                 self.inst_buf = instances(s.device, (data.len() as u64).next_power_of_two());
@@ -267,6 +319,9 @@ impl ScenePass for Models {
                 let (a, b) = (dirty[i] as usize, dirty[j - 1] as usize + 1);
                 let data: &[u8] = bytemuck::cast_slice(&models.instances[a..b]);
                 s.queue.write_buffer(&self.inst_buf, (a * size) as u64, data);
+                for k in a..b {
+                    self.places[k] = models.instances[k].model;
+                }
                 s.uploaded += data.len();
                 i = j;
             }
@@ -307,14 +362,14 @@ impl ScenePass for Models {
         // Advanced's opaque groups of the standing rows were drawn in the
         // world's pass (`draw_surfaces`); their clear ones are drawn here.
         let opaque = fading || !view.hd;
-        self.draw_runs(pass, view.hd, fading, opaque, true);
+        self.draw_runs(pass, view, fading, opaque, true);
     }
 
-    fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {
+    fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         if self.runs.is_empty() {
             return;
         }
-        self.draw_runs(pass, true, false, true, false);
+        self.draw_runs(pass, view, false, true, false);
     }
 }
 
@@ -421,7 +476,7 @@ fn model_classic(i: MO) -> vec4<f32> {
     let cookie_px = max(length(dpdx(i.wp)), length(dpdy(i.wp)));
     let m = model_mats[i.mat];
     let s = model_base(i, m, dx, dy);
-    if (s.a < 0.0) { discard; }
+    if (s.a < 0.0 || beyond(i.wp)) { discard; }
     let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
     r += model_lamps(cell, i.wp, normalize(i.n), cookie_px) * base;
@@ -448,7 +503,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let ny = dpdy(ng);
     let m = model_mats[i.mat];
     let s = model_base(i, m, dx, dy);
-    if (s.a < 0.0) { discard; }
+    if (s.a < 0.0 || beyond(i.wp)) { discard; }
     let picked = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var albedo: vec3<f32>;
     var emission = to_lin(m.hd_emissive.rgb) * EMISSIVE_GAIN;
@@ -559,3 +614,21 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
 
 #[allow(dead_code)]
 const _: () = assert!(std::mem::size_of::<GpuMaterial>() == 80);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn models_wholly_past_the_view_distance_are_left_out() {
+        // Scaled by two, along x: the ball (radius 5, centred 10 along) is
+        // 20 along from its origin and 10 across at least.
+        let at = |x: f32| [[2.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [x, 0.0, 0.0, 1.0]];
+        let places: Vec<_> = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(at).to_vec();
+        let ball = [10.0, 0.0, 0.0, 5.0];
+        let eye = [0.0, 0.0, 0.0, 1000.0];
+        assert_eq!(near_runs(&places, ball, 0..6, eye), [0..4, 5..6]);
+        assert_eq!(near_runs(&places, ball, 4..5, eye), []);
+        assert_eq!(near_runs(&places, ball, 4..5, [1100.0, 0.0, 0.0, 1000.0]), [4..5]);
+    }
+}

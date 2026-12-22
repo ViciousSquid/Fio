@@ -448,7 +448,7 @@ fn sprite_colour(i: SO) -> vec4<f32> {
         colour = f;
         if (edge.a > 0.0) { colour = vec4<f32>(mix(edge.rgb, f.rgb, f.a), 1.0); }
     }
-    if (colour.a < 0.1) { discard; }
+    if (colour.a < 0.1 || beyond(i.wp)) { discard; }
     // Lit by world: the light at the pickup and the level's ambient,
     // never brighter than the pickup drawn full bright.
     if (i.spin.w > 0.5) {

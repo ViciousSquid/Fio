@@ -2,15 +2,14 @@
 //! (`engine/view_distance.py`): GPU-free state the 3D view's renderer reads
 //! and the console's `r_viewdistance` / `r_fog*` / `ambient` commands write.
 //!
-//! `volumetric` (`r_fogvolumetric`, the status bar's Fog box; off by
-//! default) adds raymarched fog through a drifting density field
-//! (`fog_field`, `passes/volumetric_fog.rs`) on top of the distance fog,
-//! which still hides the clip. Off, nothing of it exists or runs.
-//!
 //! The fog always reaches full opacity before the clip ([`ViewDistance::resolve`]),
 //! so pulling the view distance in never makes geometry pop. The world's
-//! own horizon (`limit`, Big World's activation radius) is not ported: no
-//! limit is ever set here.
+//! own horizon (`limit`: in Play, Big World's activation radius) pulls the
+//! clip in further, so the fog hides where the loaded cells end.
+//!
+//! Nothing is drawn past [`ViewDistance::far_plane`], at any angle: the
+//! renderer skips what lies wholly beyond it and cuts off the rest (Python
+//! clips at its flat far plane, which is farther at the view's edges).
 
 /// `DEFAULT_VIEW_DISTANCE`.
 pub const DEFAULT_VIEW_DISTANCE: f64 = 4096.0;
@@ -52,8 +51,8 @@ pub fn clamp_color(c: [f64; 3]) -> [f64; 3] {
 pub struct ViewDistance {
     distance: f64,
     pub fog_enabled: bool,
-    /// Volumetric fog (Rust Fio's; Python has none): off unless asked for.
-    pub volumetric: bool,
+    /// `limit`: how far the world itself is there to be seen.
+    limit: Option<f64>,
     fog_start: Option<f64>,
     fog_end: Option<f64>,
     fog_density: f64,
@@ -73,7 +72,7 @@ impl ViewDistance {
         ViewDistance {
             distance: clamp(distance, MIN_VIEW_DISTANCE, MAX_VIEW_DISTANCE),
             fog_enabled: true,
-            volumetric: false,
+            limit: None,
             fog_start: None,
             fog_end: None,
             fog_density: DEFAULT_FOG_DENSITY,
@@ -95,9 +94,23 @@ impl ViewDistance {
         self.distance = clamp(value, MIN_VIEW_DISTANCE, MAX_VIEW_DISTANCE);
     }
 
-    /// `effective_distance` (no `limit` here: the distance itself).
+    pub fn limit(&self) -> Option<f64> {
+        self.limit
+    }
+
+    /// `limit = value` (`None`, or a radius that is no radius: unbounded).
+    pub fn set_limit(&mut self, value: Option<f64>) {
+        self.limit = value.filter(|v| *v > 0.0);
+    }
+
+    /// `effective_distance`: the distance, or where the fog is opaque by
+    /// the limit (without fog, the limit) when that is nearer.
     pub fn effective_distance(&self) -> f64 {
-        self.distance
+        match self.limit {
+            None => self.distance,
+            Some(l) if self.fog_enabled => self.distance.min(l / AUTO_FOG_END_FRAC),
+            Some(l) => self.distance.min(l),
+        }
     }
 
     /// `far_plane`: the projection's far plane, the effective distance.
@@ -187,7 +200,6 @@ impl ViewDistance {
         vec![
             ("View Distance", format!("{:.0}", self.distance)),
             ("Distance Fog", if self.fog_enabled { "ON" } else { "OFF" }.into()),
-            ("Volumetric Fog", if self.volumetric { "ON" } else { "OFF" }.into()),
             ("Fog Start", format!("{start:.0}{auto_s}")),
             ("Fog End", format!("{end:.0}{auto_e}")),
             ("Fog Density", format!("{:.4}", self.fog_density)),
@@ -272,6 +284,25 @@ mod tests {
         assert_eq!(vd.fog_factor(10_000.0), 0.0);
     }
 
+    /// Big World: the fog is opaque where the loaded cells end.
+    #[test]
+    fn the_worlds_own_horizon_pulls_the_view_in_and_lets_it_go_again() {
+        let mut vd = ViewDistance::default();
+        vd.set_limit(Some(1840.0));
+        assert_eq!(vd.distance(), 4096.0);
+        assert_eq!(vd.far_plane(), 2000.0);
+        assert_eq!(vd.resolve().1, 1840.0);
+        vd.fog_enabled = false;
+        assert_eq!(vd.far_plane(), 1840.0);
+        // A nearer view distance still rules; no radius bounds nothing.
+        vd.set_distance(1000.0);
+        assert_eq!(vd.far_plane(), 1000.0);
+        for none in [None, Some(0.0), Some(-5.0), Some(f64::NAN)] {
+            vd.set_limit(none);
+            assert_eq!(vd.limit(), None);
+        }
+    }
+
     #[test]
     fn colours_read_as_bytes_or_fractions_and_describe_as_python() {
         assert_eq!(parse_color(&["255", "0", "51"]), Some([1.0, 0.0, 0.2]));
@@ -287,7 +318,6 @@ mod tests {
             [
                 "View Distance: 4096",
                 "Distance Fog: ON",
-                "Volumetric Fog: OFF",
                 "Fog Start: 2458 (auto)",
                 "Fog End: 3000",
                 "Fog Density: 0.0000",

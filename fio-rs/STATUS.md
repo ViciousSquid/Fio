@@ -1786,6 +1786,9 @@ leaves the Prop untouched where Python keeps its new id/shape.
 
 ## Volumetric fog (`fio-app/src/fog_field.rs`, `passes/volumetric_fog.rs`) — 2026-12-16
 
+**Superseded 2026-12-22** (last section): removed; Volumetric is now a fog
+volume's look.
+
 * Rust Fio's own (Python has fog brushes only): `r_fogvolumetric [on|off]`
   and the bottom bar's Fog box (Distance / Volumetric checks), off by
   default and for the session, like the distance fog. Off, the scene holds
@@ -2899,3 +2902,39 @@ fio-app's `--bench` grain follows the wall clock; compare builds with
 `--frames N --view-shot`.
 
 Tests: 1484 passed, 0 failed, 22 ignored (1471 before); platform-libm 10 passed.
+
+## Cull Dist, and fog volumes in two looks (2026-12-22)
+
+By the owner's word:
+
+* **Cull Dist** on the bottom bar works, live, and is the console's
+  `r_viewdistance`. It is a true distance: nothing is drawn past it, at any
+  angle, in the editor or in Play. Brush chunks (`cull.rs`, in the compute
+  pass), models (`near_runs`) and terrain chunks wholly past it are skipped;
+  what straddles it is cut per pixel (`beyond` in the 3D shader). The distance
+  fog is opaque at 92% of it. Big World's activation radius is a `limit` on it
+  while Play runs, so the fog hides where the loaded cells end.
+* The bottom bar's **Fog box, `r_fogvolumetric` and the level-wide field are
+  gone** (`fog_field.rs`, `passes/volumetric_fog.rs`). `r_distancefog` stays.
+* **Fog brushes are drawn** (they were not), after the glass, in the look
+  their Appearance names. **Standard is Quake 3's fog**, not Python's haze.
+  Python's was ported first and matched its captures (mean difference 0.7 to
+  2.1 on Fog_Test, _SHOWCASE and Projector_Test, both renderers), then
+  replaced. **Volumetric** marches the same volume with drifting patches and
+  the lamps' glow. Existing maps are Standard: Projector_Test's beams are now
+  flat and clean-edged.
+* **Opaque Distance** (`fog_distance`) is Quake 3's fog distance in world
+  units; 0 takes it from Density and the brush's size. For a brush round a
+  whole level set it: it does not change with the size.
+* A **whole level in one brush**: the lamps' bake covers at most 4096 x 1024 x
+  4096 about the camera, in cells of 64, moved in steps of 256, the glow
+  fading over the last 384. The same lamp, in fog of the same Opaque
+  Distance, glows alike in a 640-unit and an 8000-unit brush. Tall volumes
+  hardly thin with height.
+
+With a sky panorama the last strip before the cull distance is fog-coloured
+against the sky, as in Python. Seen on a software GPU only; frame times on a
+real one are not measured. Office_1970s with fog round all of it was too slow
+to capture here.
+
+Tests: 1509 passed, 0 failed.

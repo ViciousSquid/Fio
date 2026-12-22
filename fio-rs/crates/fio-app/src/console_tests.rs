@@ -325,31 +325,24 @@ fn view_distance_and_fog_commands_say_what_python_says() {
     assert_eq!(u.color, [1.0, 128.0 / 255.0, 0.0].map(|c: f64| c as f32));
     assert_eq!(
         run(&mut a, "r_list"),
-        ["[Info] === Current Render Settings ===\n\nRenderer: Classic\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nVolumetric Fog: OFF\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Color: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
+        ["[Info] === Current Render Settings ===\n\nRenderer: Classic\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Color: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
     );
 }
 
+/// The bottom bar's Cull Dist and `r_viewdistance` are one setting.
 #[test]
-fn volumetric_fog_is_off_by_default_and_the_command_switches_it() {
-    let mut a = app("volfog");
-    assert!(!a.ui.view_distance.volumetric, "off unless asked for");
-    assert_eq!(run(&mut a, "r_fogvolumetric on"), ["[Info] Volumetric fog: ON"]);
-    assert!(a.ui.view_distance.volumetric);
-    // Its state is in the settings list, beside the other fog settings.
-    let rows = a.ui.view_distance.describe();
-    assert!(rows.iter().any(|(k, v)| *k == "Volumetric Fog" && v == "ON"), "{rows:?}");
-    assert_eq!(run(&mut a, "fogvolumetric off"), ["[Info] Volumetric fog: OFF"]);
-    assert!(!a.ui.view_distance.volumetric);
-    // No argument toggles, as `r_distancefog`.
-    assert_eq!(run(&mut a, "r_fogvolumetric"), ["[Info] Volumetric fog: ON"]);
-    assert_eq!(run(&mut a, "r_fogvolumetric"), ["[Info] Volumetric fog: OFF"]);
-    assert_eq!(run(&mut a, "r_fogvolumetric 1"), ["[Info] Volumetric fog: ON"]);
-    // The distance fog is untouched by it, and the renderer's uniform too.
-    let u_on = a.ui.view_distance.uniform();
-    run(&mut a, "r_fogvolumetric 0");
-    let u_off = a.ui.view_distance.uniform();
-    assert_eq!((u_on.far, u_on.fog, u_on.color), (u_off.far, u_off.fog, u_off.color));
-    assert!(a.ui.view_distance.fog_enabled);
+fn cull_dist_and_the_console_set_the_same_view_distance() {
+    let mut a = app("culldist");
+    run(&mut a, "r_viewdistance 1500");
+    assert_eq!(a.ui.view_distance.distance(), 1500.0);
+    a.set_cull_distance(1750.0);
+    assert!(run(&mut a, "r_viewdistance")[0].contains("1750"));
+    assert_eq!(a.ui.view_distance.uniform().far, 1750.0);
+    a.set_cull_distance(1.0);
+    assert_eq!(a.ui.view_distance.distance(), 500.0);
+    // Not playing: nothing of a world's own bounds it.
+    a.sync_view_limit();
+    assert_eq!(a.ui.view_distance.limit(), None);
 }
 
 #[test]

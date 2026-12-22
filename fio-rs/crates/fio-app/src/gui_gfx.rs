@@ -26,15 +26,17 @@ struct G { hover: vec4<f32>, cut: vec4<f32>, cursor: vec4<f32>, canvas: vec4<f32
 @group(3) @binding(0) var<uniform> g: G;
 @group(3) @binding(1) var gui_tex: texture_2d<f32>;
 @group(3) @binding(2) var gui_samp: sampler;
-struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) wp: vec3<f32> };
 @vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>) -> GO {
     var o: GO;
     o.pos = u.vp * vec4<f32>(p, 1.0);
     o.uv = uv;
+    o.wp = p;
     return o;
 }
 fn gui_colour(i: GO) -> vec4<f32> {
     var c = textureSample(gui_tex, gui_samp, i.uv);
+    if (beyond(i.wp)) { discard; }
     let f = i.uv;
     var lit = g.hover.x >= 0.0 && f.x >= g.hover.x && f.x <= g.hover.z
            && f.y >= g.hover.y && f.y <= g.hover.w;
@@ -73,7 +75,9 @@ fn gui_colour(i: GO) -> vec4<f32> {
         if (r < ring) { c = vec4<f32>(lc, 1.0); }
         else if (r < ring * 1.6) { c = vec4<f32>(0.0, 0.0, 0.0, max(c.a, 0.8)); }
     }
-    return vec4<f32>(c.rgb * g.cut.w, c.a);
+    // (Python leaves the distance fog out of a screen, which then shines
+    // through it and pops at the clip.)
+    return vec4<f32>(mix(c.rgb * g.cut.w, u.fog_col.rgb, fog_amount(i.wp)), c.a);
 }
 @fragment fn gui_fs(i: GO) -> @location(0) vec4<f32> {
     return gui_colour(i);

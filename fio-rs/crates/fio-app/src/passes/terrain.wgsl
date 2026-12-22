@@ -420,7 +420,7 @@ fn ground_classic(i: TV, shadows: i32) -> vec4<f32> {
     let px = dpdx(i.pc);
     let py = dpdy(i.pc);
     let cell = CELLS_OF(cell_bits(i.wp));
-    if (in_hole(i.id.x, i.wp.xz)) { discard; }
+    if (in_hole(i.id.x, i.wp.xz) || beyond(i.wp)) { discard; }
     var a = 1.0;
     if (i.id.w > 0u) {
         a = weld_share(i.id.x, i.id.w, i.wp.xz);
@@ -474,7 +474,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
     }
     let nx = dpdx(n);
     let ny = dpdy(n);
-    if (in_hole(i.id.x, i.wp.xz)) { discard; }
+    if (in_hole(i.id.x, i.wp.xz) || beyond(i.wp)) { discard; }
     var a = 1.0;
     if (i.id.w > 0u) {
         a = weld_share(i.id.x, i.id.w, i.wp.xz);
@@ -913,6 +913,7 @@ fn skirt_colour(i: SV, shadows: i32) -> vec3<f32> {
     let sw = p.y * 0.22 + (fbm(sy / 70.0) - 0.5) * 9.0 + (fbm(sy / 22.0 + 3.0) - 0.5) * 2.5;
     let beds_fw = fwidth(beds);
     let sw_fw = fwidth(sw);
+    if (beyond(p)) { discard; }
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let ground = ground_material(l, i.wp, i.uv, i.pc, up, up, i.c, i.id.y, dg1, dg2, dx, dy, px, py).colour;
     let c = strata(l, p, i.top, ground, dp1, dp2, beds_fw, sw_fw, beds, g, sw);

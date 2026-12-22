@@ -1,8 +1,7 @@
 //! The render clocks (the Effects' animations, the water's waves,
-//! Advanced's film grain) in a scripted run (`--frames`): the frame count,
-//! one tick each, as the volumetric fog's field already steps, so a
-//! capture is the same picture every run. Interactive runs use the wall
-//! clock.
+//! drifting fog volumes, Advanced's film grain) in a scripted run
+//! (`--frames`): the frame count, one tick each, so a capture is the same
+//! picture every run. Interactive runs use the wall clock.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

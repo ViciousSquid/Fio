@@ -41,7 +41,8 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
            // indoors, w default roughness; then the fog in scene light
            // (linear) and the default metalness.
            hd: vec4<f32>, hd_fog: vec4<f32>,
-           // The camera's right and up (billboards).
+           // The camera's right (w: the view distance, past which nothing is
+           // drawn) and up (billboards).
            right: vec4<f32>, up: vec4<f32>,
            // Advanced's environment (hd_env.rs): the sky's light on an
            // upward, a sideways and a downward surface (w: the sky light
@@ -295,6 +296,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
         case 4u: { t = textureSampleGrad(tex1024, samp, i.uv, l, dx, dy); }
         default: { t = textureSampleGrad(tex2048, samp, i.uv, l, dx, dy); }
     }
+    if (beyond(i.wp)) { discard; }
     if (i.unlit == 1u) { return vec4<f32>(i.c, 1.0); }
     if (t.a < 0.1) { discard; }
     let base = t.rgb * i.c;
@@ -347,16 +349,7 @@ fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
         }
       }
     }
-    var f = 0.0;
-    if (u.fog.w > 0.5) {
-        let d = length(i.wp - u.cam.xyz);
-        f = clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1e-4), 0.0, 1.0);
-        if (u.fog.z > 0.0) {
-            let e = u.fog.z * max(d - u.fog.x, 0.0);
-            f = max(f, clamp(1.0 - exp(-e * e), 0.0, 1.0));
-        }
-    }
-    return vec4<f32>(mix(r, u.fog_col.rgb, f), t.a);
+    return vec4<f32>(mix(r, u.fog_col.rgb, fog_amount(i.wp)), t.a);
 }
 // ---- Advanced (engine/renderer/hd_high/surface.py, hdr.py) ----
 // The physically shaded frame: written gamma-encoded and unclamped into a
@@ -490,10 +483,16 @@ fn haze(c: vec3<f32>, wp: vec3<f32>, v: vec3<f32>, eye_dist: f32, open: f32) -> 
     let far = textureSampleLevel(env_map, env_samp, env_dir_uv(normalize(vec3<f32>(-v.x, 0.04, -v.z))), max(u.sky_scale.w - 3.0, 0.0)).rgb;
     return mix(c, far, h);
 }
-fn fog_amount(wp: vec3<f32>) -> f32 {
+// Past the view distance: not drawn, whatever the far plane (flat, so
+// farther away at the view's edges) would let through.
+fn beyond(wp: vec3<f32>) -> bool {
+    let d = wp - u.cam.xyz;
+    return dot(d, d) > u.right.w * u.right.w;
+}
+fn fog_amount(wp: vec3<f32>) -> f32 { return fog_at(length(wp - u.cam.xyz)); }
+fn fog_at(d: f32) -> f32 {
     var f = 0.0;
     if (u.fog.w > 0.5) {
-        let d = length(wp - u.cam.xyz);
         f = clamp((d - u.fog.x) / max(u.fog.y - u.fog.x, 1e-4), 0.0, 1.0);
         if (u.fog.z > 0.0) {
             let e = u.fog.z * max(d - u.fog.x, 0.0);
@@ -554,6 +553,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     let nx = dpdx(n);
     let ny = dpdy(n);
     let t = texel(ms.uv, i.tex_id, dx, dy);
+    if (beyond(i.wp)) { discard; }
     if (i.unlit == 1u) { return vec4<f32>(display_to_scene(i.c), 1.0); }
     if (t.a < 0.1) { discard; }
     // An overbright colour is a light source (a glow brush, a neon tube).
@@ -1262,7 +1262,7 @@ impl Cull {
             compilation_options: Default::default(),
             cache: None,
         });
-        let planes = buffer(device, 112, wgpu::BufferUsages::UNIFORM);
+        let planes = buffer(device, 128, wgpu::BufferUsages::UNIFORM);
         let (bounds, args, bind) = Self::buffers(device, &layout, &planes, 64);
         Cull { pipeline, layout, planes, bounds, args, bind, cpu: Default::default(), capacity: 64 }
     }
@@ -1312,11 +1312,13 @@ impl Cull {
         self.cpu.rows.len() as u32
     }
 
-    /// Record the culling pass for view-projection `vp`.
-    fn record(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, vp: &[f32; 16]) {
+    /// Record the culling pass for view-projection `vp`, `eye` its camera
+    /// and the view distance.
+    fn record(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, vp: &[f32; 16], eye: [f32; 4]) {
         let n = self.chunks();
         let mut u: Vec<f32> = fio_app::cull::planes_of(vp).iter().flatten().copied().collect();
         u.extend([f32::from_bits(n), 0.0, 0.0, 0.0]);
+        u.extend(eye);
         queue.write_buffer(&self.planes, 0, bytes(&u));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull"), timestamp_writes: None });
         pass.set_pipeline(&self.pipeline);
@@ -2697,10 +2699,11 @@ impl Gfx {
             }
 
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
-            if let ViewJob::D3(_) = job {
+            if let ViewJob::D3(cam) = job {
                 if self.tris.len > 0 {
                     let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
-                    self.cull.record(&self.queue, enc, &vp);
+                    let [x, y, z] = cam.pos;
+                    self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
                 }
             }
             let hd = matches!(job, ViewJob::D3(_)) && self.renderer == fio_app::renderers::Renderer::Advanced;
@@ -2774,7 +2777,8 @@ impl Gfx {
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
             if self.tris.len > 0 {
                 let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
-                self.cull.record(&self.queue, enc, &vp);
+                let [x, y, z] = vcam.pos;
+                self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
             }
             self.draw_3d(enc, slot, &vcam, clear, hd);
             let done = std::mem::replace(enc, self.device.create_command_encoder(&Default::default()));
@@ -2844,7 +2848,7 @@ impl Gfx {
         u.extend([e as f32, (1.0 / e.max(1e-6)) as f32, fio_app::hd::indoor_ground(fu.ambient.map(f64::from)) as f32, fio_app::hd::ROUGHNESS]);
         u.extend([fog[0] as f32, fog[1] as f32, fog[2] as f32, fio_app::hd::METALNESS]);
         let (_, right, up) = cam.basis();
-        u.extend([right[0], right[1], right[2], 0.0]);
+        u.extend([right[0], right[1], right[2], fu.far]);
         u.extend([up[0], up[1], up[2], 0.0]);
         // Advanced's environment: the sky's ambient, the sky
         // light volume, the reflections' fallbacks, the sun.

@@ -1,11 +1,12 @@
 //! The brushes drawn by their own passes, seen through rather than
-//! opaque: glass (`CLASS_GLASS`) and water (`CLASS_WATER`), with the
+//! opaque: glass (`CLASS_GLASS`), water (`CLASS_WATER`) and fog volumes
+//! (`CLASS_FOG`), with the
 //! shader values Python's render table keeps for them
 //! (`RenderTable._SPECIAL_COLUMNS`).
 //!
 //! Kept from the brush journal by a cursor of its own: only brushes it
 //! names are looked at again, and [`SeeThrough::version`] moves only when a
-//! glass or water brush came, went or changed. GPU-free.
+//! glass, water or fog brush came, went or changed. GPU-free.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +19,7 @@ use fio_world::{Handle, World};
 /// A vertex: position and normal.
 pub type Vertex = [f32; 6];
 
-/// One glass or water brush.
+/// One glass, water or fog brush.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
     pub handle: Handle,
@@ -33,14 +34,17 @@ pub struct Pane {
     /// unit cube, wound clockwise outward: culling GL_BACK there leaves the
     /// box's far faces, seen from inside.
     pub convex: bool,
-    /// Glass: `glass_color`. Water: `water_tint`.
+    /// Glass: `glass_color`. Water: `water_tint`. Fog: `fog_color`.
     pub colour: [f32; 3],
     /// Glass (`glass_params`): opacity, distortion, refraction index,
     /// roughness, Fresnel. Water (`water_params`): opacity, Fresnel, wave
-    /// height, waves on, distortion, refraction index, roughness.
+    /// height, waves on, distortion, refraction index, roughness. Fog
+    /// (`fog_params`): density, the distance it is opaque at (0: by density).
     pub params: [f32; 7],
     /// Water only.
     pub water: Water,
+    /// Fog only: the volumetric look (`fog_volume::STYLE_KEY`).
+    pub volumetric: bool,
 }
 
 /// What else the water pass reads of a water brush.
@@ -108,6 +112,7 @@ pub struct SeeThrough {
     cursor: Option<Cursor>,
     pub glass: BTreeMap<u32, Pane>,
     pub water: BTreeMap<u32, Pane>,
+    pub fog: BTreeMap<u32, Pane>,
     /// Moves when a pane came, went or changed.
     pub version: u64,
     /// The panes Play may move (a glass door, a water mover), as authored,
@@ -211,6 +216,7 @@ pub fn num(v: Option<&Value>, default: f64) -> f64 {
 pub enum Kind {
     Glass,
     Water,
+    Fog,
 }
 
 /// `_brush_class_bits`' order: a gravity volume is neither, water before
@@ -221,7 +227,7 @@ pub fn kind(rec: &Map) -> Option<Kind> {
     } else if kinds::is_water_brush(rec) {
         Some(Kind::Water)
     } else if kinds::is_fog(rec) {
-        None
+        Some(Kind::Fog)
     } else if rec.get("shader").and_then(Value::as_str) == Some("Glass") {
         Some(Kind::Glass)
     } else {
@@ -229,7 +235,7 @@ pub fn kind(rec: &Map) -> Option<Kind> {
     }
 }
 
-/// The pane `rec` draws, if it is glass or water and shown.
+/// The pane `rec` draws, if it is glass, water or fog and shown.
 pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
     let kind = kind(rec)?;
     if flags & (bf::HIDDEN | bf::DISABLED) != 0 || brush::is_curve(rec) {
@@ -301,11 +307,23 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
                 f("water_roughness", 0.0),
             ],
         ),
+        Kind::Fog => (
+            normalize_color(rec.get("fog_color"), [0.5, 0.6, 0.7]),
+            [
+                f("fog_density", 0.01),
+                f(crate::fog_volume::DISTANCE_KEY, 0.0),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        ),
     };
     let convex = brush::brush_has_geometry(rec);
     let size = [0, 1, 2].map(|a| hi[a] - lo[a]);
     let water = match kind {
-        Kind::Glass => Water::default(),
+        Kind::Glass | Kind::Fog => Water::default(),
         Kind::Water => Water {
             plane: rec.get("water_plane").is_some_and(Value::truthy),
             spread: num(rec.get("water_wave_spread"), 1.0).clamp(0.0, 1.0) as f32,
@@ -329,6 +347,11 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
             colour,
             params,
             water,
+            volumetric: kind == Kind::Fog
+                && rec
+                    .get(crate::fog_volume::STYLE_KEY)
+                    .and_then(Value::as_str)
+                    == Some(crate::fog_volume::VOLUMETRIC),
         },
     ))
 }
@@ -342,6 +365,7 @@ impl SeeThrough {
                 self.cursor = Some(world.subscribe_brushes(ALL));
                 self.glass.clear();
                 self.water.clear();
+                self.fog.clear();
                 self.dynamic.clear();
                 self.posed.clear();
                 (0..world.brushes.len())
@@ -352,6 +376,7 @@ impl SeeThrough {
                 Drained::Overflow => {
                     self.glass.clear();
                     self.water.clear();
+                    self.fog.clear();
                     self.dynamic.clear();
                     self.posed.clear();
                     self.version += 1;
@@ -371,11 +396,6 @@ impl SeeThrough {
                     world.brushes.handle(row),
                 )
             });
-            let (glass, water) = match now {
-                Some((Kind::Glass, p)) => (Some(p), None),
-                Some((Kind::Water, p)) => (None, Some(p)),
-                None => (None, None),
-            };
             // A pane Play may move keeps its authored copy; it is drawn as
             // authored until the next `pose`.
             self.posed.remove(&s);
@@ -383,25 +403,25 @@ impl SeeThrough {
                 .brushes
                 .slot_row(s)
                 .filter(|&row| fio_geometry::placement::is_dynamic(&world.brushes.records[row]));
-            match (
-                dynamic,
-                glass
-                    .as_ref()
-                    .map(|p| (Kind::Glass, p))
-                    .or(water.as_ref().map(|p| (Kind::Water, p))),
-            ) {
+            match (dynamic, &now) {
                 (Some(row), Some((k, p))) => {
                     let b = fio_geometry::placement::authored_box(
                         &world.brushes.records[row],
                         &brush::Solve,
                     );
-                    self.dynamic.insert(s, (k, p.clone(), [b[0], b[1], b[2]]));
+                    self.dynamic.insert(s, (*k, p.clone(), [b[0], b[1], b[2]]));
                 }
                 _ => {
                     self.dynamic.remove(&s);
                 }
             }
-            for (map, p) in [(&mut self.glass, glass), (&mut self.water, water)] {
+            let of = |k: Kind| now.as_ref().filter(|n| n.0 == k).map(|n| n.1.clone());
+            let (glass, water, fog) = (of(Kind::Glass), of(Kind::Water), of(Kind::Fog));
+            for (map, p) in [
+                (&mut self.glass, glass),
+                (&mut self.water, water),
+                (&mut self.fog, fog),
+            ] {
                 if map.get(&s) != p.as_ref() {
                     changed = true;
                     match p {
@@ -422,7 +442,7 @@ impl SeeThrough {
         !self.posed.is_empty()
     }
 
-    /// Draw the glass and water Play moves where they are now (`runtime`:
+    /// Draw the glass, water and fog Play moves where they are now (`runtime`:
     /// `None` while editing, which puts every pane back as authored), as
     /// [`crate::scene::Scene::sync_brush_poses`] does the opaque brushes.
     /// Returns whether a pane changed.
@@ -448,6 +468,7 @@ impl SeeThrough {
             let map = match kind {
                 Kind::Glass => &mut self.glass,
                 Kind::Water => &mut self.water,
+                Kind::Fog => &mut self.fog,
             };
             if map.get(&slot) != Some(&now) {
                 map.insert(slot, now);

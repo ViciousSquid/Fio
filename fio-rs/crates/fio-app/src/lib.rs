@@ -17,7 +17,7 @@ pub mod debug_draw;
 pub mod docks;
 pub mod effects;
 pub mod filters;
-pub mod fog_field;
+pub mod fog_volume;
 pub mod forms;
 pub mod gui_bake;
 pub mod gui_flap;
