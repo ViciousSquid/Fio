@@ -80,6 +80,29 @@ pub fn paint_path(map: &std::path::Path) -> Option<std::path::PathBuf> {
         .find(|p| p.exists())
 }
 
+/// `join_level(level, map_path)`: give a level read from `map` the paint
+/// saved beside it. A map that still carries its paint keeps it. Returns
+/// what to tell when the paint is missing (`missing_paint_file`) or cannot
+/// be read: the terrain is then unpainted.
+pub fn join_level(level: &mut Map, map: &std::path::Path) -> Option<String> {
+    let name = |p: &std::path::Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let Some(paint) = paint_path(map) else {
+        let marked = level.get(TERRAIN_KEY).and_then(Value::as_object).is_some_and(|t| truthy(t, MARKER_KEY));
+        return marked.then(|| missing_paint_message(&name(&map.with_extension(&STAMP_EXTENSION[1..]))));
+    };
+    if !any_wants_paint(level) {
+        return None;
+    }
+    let read = std::fs::read(&paint).map_err(|e| e.to_string());
+    match read.and_then(|b| load_stamp_bytes(&b).map_err(|e| e.to_string())) {
+        Ok(data) => {
+            apply_stamp_delta(level, &Value::Object(data));
+            None
+        }
+        Err(e) => Some(format!("{} was not used: {e}", name(&paint))),
+    }
+}
+
 /// `paint_file(terrain_dict)`: a paint file's contents for a terrain record.
 pub fn paint_file(terrain: &Map) -> Result<Map, StampError> {
     let mut stamps = Vec::new();
