@@ -892,7 +892,8 @@ follows its entity by UUID through Stop.
   (`user_files`). Assets Fio ships with are left out unless changed
   (`fio_format::shipped`, `shipped.txt`), listed in the manifest's
   `fio_assets`; of the user's own only what is used goes in (Python packs every
-  sprite and sound). Everything in the played package comes before this Fio's own
+  sprite and sound). The export window has no Close button, only its X (owner).
+  Everything in the played package comes before this Fio's own
   files (`asset_archive::is_own`). Worlds are packed exactly as saved, not
   turned into map version 4 (that lost brush planes); the new file is read back
   whole before it replaces the old; too big is an error; a map file is taken

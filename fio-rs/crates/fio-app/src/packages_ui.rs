@@ -116,13 +116,12 @@ impl App {
             ui.horizontal(|ui| {
                 let ready = e.job.is_none() && !e.title.trim().is_empty();
                 export = ui.add_enabled(ready, egui::Button::new("Export...")).on_disabled_hover_text("Give the package a title first").clicked();
-                stop = ui.button(if e.job.is_some() { "Stop" } else { "Close" }).clicked();
+                stop = e.job.is_some() && ui.button("Stop").clicked();
             });
         });
         if stop {
-            match &e.job {
-                Some(job) => job.progress.cancel.store(true, Relaxed),
-                None => open = false,
+            if let Some(job) = &e.job {
+                job.progress.cancel.store(true, Relaxed);
             }
         }
         e.open = open;
