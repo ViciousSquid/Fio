@@ -728,18 +728,18 @@ without embedding a developer machine's absolute checkout path.
 * Tool strip and status bar as Python's (`toolbar.rs`, `create_tool_toolbar`,
   `create_status_bar`): the vertical strip on the right (Select, Brush,
   Vertex/Edge/Face, Room, Hollow, Clone, Subtract, Scissor, Cutscenes,
-  Procedural Tools, Curves, Visgroups, 3D Grid, then Play turned a quarter
-  turn), icons decoded once from `assets/` / `editor.fiopak`, 26 px (40 px
+  Procedural Tools, Curves, Visgroups, 3D Grid), icons decoded once from `assets/` / `editor.fiopak`, 26 px (40 px
   with Large Toolbar Buttons). One look: a toggled tool's strip is the
   accent, the others neutral. Tools not ported yet are dimmed with a
   tooltip. The bottom bar is Python's: Grid Size, Cull Dist, Display, Cam,
-  Renderer (disabled until their features land), then the message. The
+  Renderer (disabled until their features land), then the message (now in the Debug Console). The
   frame counters moved to Debug Tables.
 * The tool strip moves, as Python's `QToolBar` does (allowed areas Top,
   Bottom, Right; floatable): drag its dotted grip; an accent outline shows
   where it will land (within 48 px of the right, top or bottom edge of the
   dock area it docks there, otherwise it floats). Docked at the top or
-  bottom it runs horizontally with Play upright. The place is kept in
+  bottom it runs horizontally. **Rust only** (owner): Play is not on it, but
+  at the right end of the bottom bar (`play_button`), which is always there. The place is kept in
   `[Layout] toolbar` (`right`, `top`, `bottom` or `float,x,y,v|h`), saved
   with the layout and on quit; Reset Layout puts it back on the right
   (`docks::ToolbarPlace`, unit-tested). Owner request: right-clicking the

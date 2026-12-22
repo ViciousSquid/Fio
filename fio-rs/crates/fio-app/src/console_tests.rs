@@ -785,3 +785,32 @@ fn play_tells_the_console_what_set_off_what() {
     let said = io(&a);
     assert!(said.iter().any(|l| l.contains("lamp.OnTurnedOff -> lamp2.TurnOff")), "{said:#?}");
 }
+
+/// The bottom bar has no message line: what was done goes to the console,
+/// once, and a failure brings it to the front.
+#[test]
+fn what_was_done_is_told_by_the_console() {
+    let mut a = app("told");
+    a.ui.console_tab = false;
+    let say = |a: &mut App, said: &str| {
+        a.ui.status = said.into();
+        a.report_status();
+        (a.ui.console.entries().back().map(|e| e.plain()), a.ui.console.mark(), a.ui.console_tab)
+    };
+    let (line, mark, front) = say(&mut a, "Copied 3");
+    assert_eq!((line.as_deref(), front), (Some("[Info] Copied 3"), false));
+    // Every frame of a drag: one message. Done again later: another.
+    assert_eq!(say(&mut a, "Copied 3").1, mark);
+    a.report_status();
+    assert_eq!(say(&mut a, "Copied 3").1, mark + 1);
+    // Told by whoever did it already.
+    a.log("Error", "Bad name");
+    assert_eq!(say(&mut a, "Bad name").1, mark + 2);
+    let (line, _, front) = say(&mut a, "Save failed: disk full");
+    assert_eq!((line.as_deref(), front), (Some("Save failed: disk full"), true));
+    // A command answers for itself.
+    run(&mut a, "reflections");
+    let mark = a.ui.console.mark();
+    a.report_status();
+    assert_eq!(a.ui.console.mark(), mark);
+}

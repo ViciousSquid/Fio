@@ -203,6 +203,16 @@ impl Console {
         self.push(Entry::Group { category: category.into(), title: title.into(), lines });
     }
 
+    /// The next entry's number, for [`Console::said_since`].
+    pub fn mark(&self) -> u64 {
+        self.next_id
+    }
+
+    /// Whether an entry since `mark` says `text`.
+    pub fn said_since(&self, mark: u64, text: &str) -> bool {
+        self.entries.iter().zip(&self.ids).rev().take_while(|(_, id)| **id >= mark).any(|(e, _)| e.plain().contains(text))
+    }
+
     /// `debug_log_toast(message, level, category)`.
     pub fn toast(&mut self, level: ToastLevel, message: impl Into<String>, category: Option<&str>) {
         self.toast_at(level, message, category, Instant::now());

@@ -38,8 +38,8 @@ The layout is the place and size of every panel and of the toolbar, and the Scen
 
 | Action | Where | Key | What it does |
 |---|---|---|---|
-| **Save Layout** | **View** menu | `Ctrl+Shift+S` | Saves the current layout to `settings.ini`. The status bar says "Layout saved." |
-| **Restore Layout** | **View** menu | none | Puts back the saved layout without restarting. With nothing saved, the status bar says "No saved layout found. Save a layout first." |
+| **Save Layout** | **View** menu | `Ctrl+Shift+S` | Saves the current layout to `settings.ini`. The Debug Console says "Layout saved." |
+| **Restore Layout** | **View** menu | none | Puts back the saved layout without restarting. With nothing saved, the Debug Console says "No saved layout found. Save a layout first." |
 | **Reset Layout** | **View** menu | `Ctrl+Shift+R` | Asks first, then removes the saved layout and puts back Fio's default arrangement. |
 
 The layout is also saved when Fio closes, so the editor opens as you left it. It is kept in `[Layout]` in `settings.ini`, apart from the layout of Fio 3.6, so the two do not disturb each other. The keys are fixed.

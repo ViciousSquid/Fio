@@ -20,8 +20,8 @@ This page walks you through the editor window, the toolbar and the right-click m
 | **Asset Browser** | Textures, models, maps and audio ([Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)). |
 | **Properties / Debug Console** | The selected object's settings ([Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)), and the console ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)). |
 | **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug, Plugins and Help.  |
-| **Toolbar** (right edge) | The editing tools and the **Play** button — see below. |
-| **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384), **Cull Dist** (how far you can see, 500 to 20000), **Display** (Wireframe, Solid Lit, Textured or Overlay) and **Cam** (Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it). The snap step is not on the bar: **[** and **]** change it. |
+| **Toolbar** (right edge) | The editing tools — see below. |
+| **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384), **Cull Dist** (how far you can see, 500 to 20000), **Display** (Wireframe, Solid Lit, Textured or Overlay) and **Cam** (Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it). The snap step is not on the bar: **[** and **]** change it. **Play** is at its right end. Messages are in the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console). |
 
 Every panel can be resized, closed, or floated in its own window. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back. See [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) for the menus and saved layouts.
 
@@ -37,11 +37,11 @@ Every panel can be resized, closed, or floated in its own window. A floating pan
 
 ## The toolbar
 
-The toolbar sits down the right-hand edge of the window. The tools and modes come first, then the editing actions, then the procedural and view tools, and **Play** last. The strip under a button lights up while its tool or window is active. Hovering over any button shows its name and shortcut.
+The toolbar sits down the right-hand edge of the window. The tools and modes come first, then the editing actions, then the procedural and view tools. The strip under a button lights up while its tool or window is active. Hovering over any button shows its name and shortcut.
 
 <img src="images/getting-started/toolbar-labelled.png" width="420" alt="The toolbar with every button labelled">
 
-The picture predates the **Curves** button, which sits between **Procedural Tools** and **Visgroups & Cordon**; the table below is current.
+The picture is of an older version, without the **Curves** button (between **Procedural Tools** and **Visgroups & Cordon**) and with **Play** at the end; the table below is current.
 
 | # | Button | What it does |
 | --- | --- | --- |
@@ -60,13 +60,14 @@ The picture predates the **Curves** button, which sits between **Procedural Tool
 | 13 | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
 | 14 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
 | 15 | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
-| 16 | **Play** (F5) | Drops you into the world and plays it. Press it again, or F5, to stop and return to the editor. **Debug > PLAY** does the same. |
+
+**Play** (F5) is the green button in the bottom right corner of the window (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
 
 The number keys **1** and **2** pick the Select and Brush tools. Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
 
 ### Moving the toolbar to the top
 
-The toolbar doesn't have to stay on the right. Drag it by its handle (the grip at its top end) to the top of the window, under the menu bar, and it docks there as a horizontal strip with **Play** at the end. Right-clicking the handle offers **Top** and **Right** too (*new in 4.0*):
+The toolbar doesn't have to stay on the right. Drag it by its handle (the grip at its top end) to the top of the window, under the menu bar, and it docks there as a horizontal strip. Right-clicking the handle offers **Top** and **Right** too (*new in 4.0*):
 
 <img src="images/getting-started/toolbar-top-closeup.png" width="700" alt="The toolbar docked horizontally under the menu bar">
 

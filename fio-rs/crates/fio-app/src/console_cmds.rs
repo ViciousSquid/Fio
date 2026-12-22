@@ -56,6 +56,15 @@ impl App {
 
     /// `handle_command(line, from_map)`.
     pub(crate) fn console_command(&mut self, line: &str, from_map: bool) {
+        let mark = self.ui.console.mark();
+        self.run_console_command(line, from_map);
+        // Its answer is there: what it did is not told again.
+        if self.ui.console.mark() > mark {
+            self.ui.last_status.clone_from(&self.ui.status);
+        }
+    }
+
+    fn run_console_command(&mut self, line: &str, from_map: bool) {
         let Some((cmd, args)) = parse(line) else { return };
         // A load is under way: what comes after it acts on the session it
         // brings back.

@@ -1,9 +1,9 @@
 //! The tool strip down the right of the window, as the Python editor's
 //! (`editor/ui.py` `create_tool_toolbar`): the base tools (Select, Brush)
 //! and the component modes, the editing actions, the procedural and view
-//! tools, then Play. Each button is the icon over a 3 px strip, sized from
-//! `[Display] big_toolbar_buttons` (`TOOLBAR_ICON_SIZES`,
-//! `PLAY_BUTTON_LENGTHS`). In the editor's one look, a toggled tool's strip
+//! tools. Each button is the icon over a 3 px strip, sized from
+//! `[Display] big_toolbar_buttons` (`TOOLBAR_ICON_SIZES`). Play is not on it,
+//! but at the right end of the bottom bar ([`App::play_button`]). In the editor's one look, a toggled tool's strip
 //! is the accent and every other strip is neutral, rather than Python's
 //! three group colours. Buttons whose tool the native editor does not have
 //! yet are drawn dimmed and say so.
@@ -17,14 +17,13 @@ use std::collections::HashMap;
 use fio_app::docks::ToolbarPlace;
 use fio_editor::component::ComponentMode as CM;
 
-/// `TOOLBAR_ICON_SIZES` and `PLAY_BUTTON_LENGTHS`, by big buttons.
-pub(super) fn metrics(big: bool) -> (f32, f32) {
-    if big {
-        (40.0, 250.0)
-    } else {
-        (26.0, 110.0)
-    }
+/// `TOOLBAR_ICON_SIZES`, by big buttons.
+pub(super) fn icon_size(big: bool) -> f32 {
+    if big { 40.0 } else { 26.0 }
 }
+
+/// The Play button's width, at the end of the bottom bar.
+pub(super) const PLAY_WIDTH: f32 = 110.0;
 
 /// Qt toolbar spacing between items, and a separator's extent.
 const GAP: f32 = 4.0;
@@ -93,15 +92,34 @@ const SLOTS: &[Slot] = &[
     Slot::Button("assets/curves.png", "Curves\nMake and edit curved surfaces (patches)", T::Curves, false),
     Slot::Button("assets/eye.png", "Visgroups & Cordon", T::Visgroups, true),
     Slot::Button("assets/b_grid.png", "Toggle 3D Grid (G)", T::Grid3D, true),
-    Slot::Sep,
 ];
 
 const PLAY_ICON: &str = "assets/b_test.png";
-/// Python's Play button: green to start, red while a Play runs.
-const PLAY_GREEN: Color32 = Color32::from_rgb(0x22, 0xb1, 0x4c);
-const PLAY_GREEN_HOVER: Color32 = Color32::from_rgb(0x28, 0xd1, 0x57);
-const STOP_RED: Color32 = Color32::from_rgb(0xC6, 0x28, 0x28);
-const STOP_RED_HOVER: Color32 = Color32::from_rgb(0xD3, 0x2F, 0x2F);
+/// The Play button: green to start, red while a Play runs; dark until the
+/// pointer is on it, then Python's bright one.
+const PLAY_GREEN: [Color32; 2] = [Color32::from_rgb(0x12, 0x5c, 0x29), Color32::from_rgb(0x22, 0xb1, 0x4c)];
+const STOP_RED: [Color32; 2] = [Color32::from_rgb(0x72, 0x18, 0x18), Color32::from_rgb(0xD3, 0x2F, 0x2F)];
+/// Seconds to go from one to the other, and for the light to cross it.
+const PLAY_FADE: f32 = 0.3;
+const PLAY_SHIMMER: f64 = 0.65;
+
+/// A band of light leaning across `r`, `t` (0 to 1) of its way over.
+fn shimmer(painter: &egui::Painter, r: Rect, t: f32) {
+    const HALF: f32 = 24.0;
+    const LEAN: f32 = 9.0;
+    let reach = HALF + LEAN;
+    let x = egui::lerp(r.left() - reach..=r.right() + reach, t);
+    let mut mesh = egui::Mesh::default();
+    for (dx, a) in [(-HALF, 0), (0.0, 110), (HALF, 0)] {
+        mesh.colored_vertex(pos2(x + dx + LEAN, r.top()), Color32::from_white_alpha(a));
+        mesh.colored_vertex(pos2(x + dx - LEAN, r.bottom()), Color32::from_white_alpha(a));
+    }
+    for k in [0, 2] {
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 2, k + 3);
+    }
+    painter.with_clip_rect(r).add(egui::Shape::mesh(mesh));
+}
 
 /// Decoded toolbar icons, by asset path (None: missing or unreadable).
 #[derive(Default)]
@@ -134,16 +152,15 @@ pub(crate) struct GripDrag {
 /// The grip's depth along the strip (Qt's toolbar handle).
 const GRIP: f32 = 10.0;
 
-/// The strip as drawn: where, and its buttons' and Play's size.
+/// The strip as drawn: where, and its buttons' size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Strip {
     pub place: ToolbarPlace,
     icon: f32,
-    play_len: f32,
 }
 
 /// A strip's length along its run.
-fn run_length(icon: f32, play_len: f32, vertical: bool) -> f32 {
+fn run_length(icon: f32, vertical: bool) -> f32 {
     let mut n = GAP / 2.0 + GRIP;
     for slot in SLOTS {
         n += match slot {
@@ -152,20 +169,19 @@ fn run_length(icon: f32, play_len: f32, vertical: bool) -> f32 {
             Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
         };
     }
-    n + play_len
+    n
 }
 
 /// The least room, along its run, a strip needs with default-size buttons.
 pub(crate) fn least_run(vertical: bool) -> f32 {
-    let (icon, play) = metrics(false);
-    run_length(icon, play, vertical)
+    run_length(icon_size(false), vertical)
 }
 
 impl Strip {
     /// The strip asked for, made to fit `room` with every button in it:
     /// large buttons shrink, never below the default size; a strip whose
     /// default buttons do not fit runs the other way (a docked one along
-    /// the top). Where neither fits it lies down, and Play gives up its label's room.
+    /// the top).
     pub(super) fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2) -> Strip {
         let along = |vertical: bool| if vertical { room.y } else { room.x };
         let fits = |vertical: bool| least_run(vertical) <= along(vertical);
@@ -180,13 +196,11 @@ impl Strip {
             }
         };
         let v = place.vertical();
-        let (small, large) = (metrics(false), metrics(big));
-        let (lo, hi) = (least_run(v), run_length(large.0, large.1, v));
+        let (small, large) = (icon_size(false), icon_size(big));
+        let (lo, hi) = (least_run(v), run_length(large, v));
         let t = if hi > lo { ((along(v) - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
-        let icon = (small.0 + (large.0 - small.0) * t).floor();
-        let play = small.1 + (large.1 - small.1) * t;
-        let play_len = play.min(along(v) - run_length(icon, 0.0, v)).max(icon + 8.0).floor();
-        Strip { place, icon, play_len }
+        let icon = (small + (large - small) * t).floor();
+        Strip { place, icon }
     }
 
     /// Its thickness across its run.
@@ -197,7 +211,7 @@ impl Strip {
     /// Its size as a window of its own.
     fn size(&self) -> egui::Vec2 {
         let v = self.place.vertical();
-        let l = run_length(self.icon, self.play_len, v);
+        let l = run_length(self.icon, v);
         if v { vec2(self.width(), l) } else { vec2(l, self.width()) }
     }
 }
@@ -302,7 +316,7 @@ impl App {
     /// The strip's buttons along `full` (top to bottom, or left to right).
     fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, strip: Strip) {
         let q = crate::qt::p();
-        let Strip { place, icon, play_len } = strip;
+        let Strip { place, icon } = strip;
         let vertical = place.vertical();
         let (bw, bh) = (icon + 4.0, icon + 8.0);
         // Along the run (a) and across it (c).
@@ -408,52 +422,45 @@ impl App {
                 }
             }
         }
+    }
 
-        // Play: along the run, its icon and label turned a quarter clockwise
-        // when the strip is vertical (`RotatablePlayButton`).
-        let r = at(a, c_mid, play_len, icon + 16.0);
-        let resp = ui.interact(r, egui::Id::NULL.with(egui::IdSalt::new("tool-play")), Sense::click());
-        let (base, hover) = if playing { (STOP_RED, STOP_RED_HOVER) } else { (PLAY_GREEN, PLAY_GREEN_HOVER) };
-        ui.painter().rect_filled(r, 0.0, if resp.hovered() { hover } else { base });
-        let label = match playing {
-            _ if play_len < metrics(false).1 * 0.8 => "",
-            true => "Stop",
-            false => "Play",
-        };
-        let font = egui::FontId::new(icon * 0.6, egui::FontFamily::Name("bold".into()));
-        let font = if ctx.fonts(|f| f.families().contains(&font.family)) { font } else { egui::FontId::proportional(icon * 0.6) };
-        let galley = ui.painter().layout_no_wrap(label.into(), font, Color32::WHITE);
-        let icon_len = icon * 0.8;
-        let gap = if label.is_empty() { 0.0 } else { 6.0 };
-        let total = icon_len + gap + galley.size().x;
-        let tex = self.ui.icons.get(&ctx, &self.root, PLAY_ICON);
-        if vertical {
-            let top = r.center().y - total / 2.0;
-            if let Some(tex) = tex {
-                let ir = Rect::from_center_size(pos2(r.center().x, top + icon_len / 2.0), vec2(icon_len, icon_len));
-                // The icon turned a quarter clockwise, by its corners' uvs.
-                let mut mesh = egui::Mesh::with_texture(tex.id());
-                let uv = [pos2(0.0, 1.0), pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0)];
-                let corners = [ir.left_top(), ir.right_top(), ir.right_bottom(), ir.left_bottom()];
-                for (c, u) in corners.into_iter().zip(uv) {
-                    mesh.vertices.push(egui::epaint::Vertex { pos: c, uv: u, color: Color32::WHITE });
-                }
-                mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-                ui.painter().add(egui::Shape::mesh(mesh));
-            }
-            // Turned a quarter clockwise, text reads top to bottom.
-            crate::qt::turned_text(ui.painter(), r.center().x, top + icon_len + gap, galley, Color32::WHITE);
-        } else {
-            let left = r.center().x - total / 2.0;
-            if let Some(tex) = tex {
-                let ir = Rect::from_center_size(pos2(left + icon_len / 2.0, r.center().y), vec2(icon_len, icon_len));
-                ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            let ty = r.center().y - galley.size().y / 2.0;
-            ui.painter().galley(pos2(left + icon_len + gap, ty), galley, Color32::WHITE);
+    /// Play (Stop, while it runs), filling `r`: the right end of the bottom
+    /// bar.
+    pub(super) fn play_button(&mut self, ui: &mut egui::Ui, r: Rect) {
+        const ICON: f32 = 20.0;
+        const GAP: f32 = 6.0;
+        let playing = self.playing();
+        let id = egui::Id::NULL.with(egui::IdSalt::new("tool-play"));
+        let resp = ui.interact(r, id, Sense::click());
+        let ctx = ui.ctx().clone();
+        let [dark, bright] = if playing { STOP_RED } else { PLAY_GREEN };
+        let lit = ctx.animate_bool_with_time(id, resp.hovered(), PLAY_FADE);
+        let ease = lit * lit * (3.0 - 2.0 * lit);
+        ui.painter().rect_filled(r, 0.0, dark.lerp_to_gamma(bright, ease));
+        // The light crosses once each time the pointer comes onto it.
+        let now = ctx.input(|i| i.time);
+        let since = ctx.data_mut(|d| {
+            let (over, began) = d.get_temp::<(bool, f64)>(id).unwrap_or((false, f64::NEG_INFINITY));
+            let began = if resp.hovered() && !over { now } else { began };
+            d.insert_temp(id, (resp.hovered(), began));
+            now - began
+        });
+        if since < PLAY_SHIMMER {
+            shimmer(ui.painter(), r, (since / PLAY_SHIMMER) as f32);
+            ctx.request_repaint();
         }
-        let resp = resp.on_hover_text("Drop in and play (F5)");
-        if resp.clicked() {
+        let font = egui::FontId::new(16.0, egui::FontFamily::Name("bold".into()));
+        let font = if ctx.fonts(|f| f.families().contains(&font.family)) { font } else { egui::FontId::proportional(16.0) };
+        let galley = ui.painter().layout_no_wrap(if playing { "Stop" } else { "Play" }.into(), font, Color32::WHITE);
+        let left = r.center().x - (ICON + GAP + galley.size().x) / 2.0;
+        if let Some(tex) = self.ui.icons.get(&ctx, &self.root, PLAY_ICON) {
+            let ir = Rect::from_center_size(pos2(left + ICON / 2.0, r.center().y), vec2(ICON, ICON));
+            ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        let ty = r.center().y - galley.size().y / 2.0;
+        ui.painter().galley(pos2(left + ICON + GAP, ty), galley, Color32::WHITE);
+        let tip = if playing { "Stop and go back to editing (F5)" } else { "Drop in and play (F5)" };
+        if resp.on_hover_text(tip).clicked() {
             self.toggle_play();
         }
     }
@@ -501,7 +508,7 @@ mod tests {
     fn all_in(s: Strip, room: egui::Vec2) {
         let size = s.size();
         assert!(size.x <= room.x && size.y <= room.y, "{s:?} is {size:?} in {room:?}");
-        assert!(s.icon >= metrics(false).0, "{s:?}");
+        assert!(s.icon >= icon_size(false), "{s:?}");
     }
 
     #[test]
@@ -521,8 +528,8 @@ mod tests {
     #[test]
     fn large_buttons_shrink_then_the_strip_lies_down() {
         let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h));
-        assert_eq!((at(true, 1200.0).icon, at(true, 1200.0).play_len), metrics(true));
-        let mid = at(true, 900.0);
+        assert_eq!(at(true, 1200.0).icon, icon_size(true));
+        let mid = at(true, 700.0);
         assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
         let least = least_run(true);
         // Fio's own window as it opens, 800 high, between its two bars.

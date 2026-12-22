@@ -86,7 +86,11 @@ pub(crate) struct UiState {
     menu_at: [[f64; 2]; 3],
     /// What the last right-click may convert (the menu's "Convert To:").
     menu_targets: fio_editor::convert::ConvertTargets,
+    /// What was just done, until the next frame tells the Debug Console.
     pub status: String,
+    pub last_status: String,
+    /// The console's end when it was last told.
+    console_mark: u64,
     filter: String,
     pub(crate) dialog: Dialog,
     pub(crate) export: crate::packages_ui::ExportUi,
@@ -237,7 +241,9 @@ impl UiState {
             hovered_view: None,
             menu_at: [[0.0; 2]; 3],
             menu_targets: Default::default(),
-            status: "Ready".into(),
+            status: String::new(),
+            last_status: String::new(),
+            console_mark: 0,
             filter: String::new(),
             dialog: Dialog::None,
             export: Default::default(),
@@ -435,6 +441,7 @@ impl App {
         ui.ctx()
             .layer_painter(egui::LayerId::background())
             .rect_filled(screen, 0.0, crate::qt::p().backdrop);
+        self.report_status();
         if self.kiosk.on && self.playing() {
             // The game has the window (`enter_kiosk_mode`): no bars, no
             // docks, and none of the editor's work for them.
@@ -529,7 +536,9 @@ impl App {
                 h = tall;
             }
         }
-        let w = px(toolbar::least_run(false)).min(screen.map_or(u32::MAX, |s| s.width));
+        // (The bottom bar needs the more: its fields and Play.)
+        const BOTTOM_BAR: f32 = 820.0;
+        let w = px(toolbar::least_run(false).max(BOTTOM_BAR)).min(screen.map_or(u32::MAX, |s| s.width));
         if self.ui.least_window == Some((w, h)) {
             return;
         }
@@ -827,11 +836,36 @@ impl App {
         fio_sim::texture_light::warm(self.root.clone(), &self.ed.world);
     }
 
+    /// What was last done, or could not be, is told by the Debug Console
+    /// (unless whoever did it told it there); a failure brings it to the front.
+    pub(crate) fn report_status(&mut self) {
+        let said = std::mem::take(&mut self.ui.status);
+        let mark = std::mem::replace(&mut self.ui.console_mark, self.ui.console.mark());
+        // (Said every frame of a drag, it is one message.)
+        let again = said == self.ui.last_status;
+        if !said.is_empty() && !again {
+            let failure = is_failure(&said);
+            if !self.ui.console.said_since(mark, &said) {
+                match failure {
+                    true => self.ui.console.toast(ToastLevel::Error, said.clone(), None),
+                    false => self.ui.console.log("Info", said.clone()),
+                }
+                self.ui.console_mark = self.ui.console.mark();
+            }
+            self.ui.console_tab |= failure;
+        }
+        self.ui.last_status = said;
+    }
+
     /// The status bar as Python's (`create_status_bar`): Grid Size (the
-    /// world size), Cull Dist, Display, Cam and Renderer, then the message.
+    /// world size), Cull Dist, Display and Cam, then Play (Python's is on the
+    /// tool strip, and a message is here).
     /// The controls the native editor does not drive yet are shown disabled
     /// at Python's defaults; the frame counters are in Debug Tables.
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        // Play has the bar's right end, whatever room the rest has.
+        let bar = ui.max_rect();
+        let play = Rect::from_min_max(pos2(bar.right() - toolbar::PLAY_WIDTH, bar.top()), bar.max);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
             ui.label("Grid Size:");
@@ -896,12 +930,8 @@ impl App {
                 self.set_camera_mode(pick);
             }
             ui.add_space(8.0);
-            ui.add_space(20.0);
-            // The notification area: the rest of the bar, centred.
-            ui.centered_and_justified(|ui| {
-                ui.add(egui::Label::new(&self.ui.status).truncate());
-            });
         });
+        self.play_button(ui, play);
     }
 
     /// Play is seen in `mode` from now on.
@@ -2003,4 +2033,41 @@ fn underwater_overlay(painter: &egui::Painter, rect: egui::Rect, tint: [f64; 3],
         }
     }
     painter.add(egui::Shape::mesh(mesh));
+}
+
+/// Whether a line of what was done says that it could not be.
+fn is_failure(said: &str) -> bool {
+    const SIGNS: [&str; 14] = [
+        "failed",
+        "Failed",
+        "not saved",
+        "not copied",
+        "Could not",
+        "could not",
+        "Cannot",
+        "cannot",
+        "No PlayerStart",
+        "No saved layout",
+        "Finish the current edit",
+        "no longer exists",
+        "Portal pair:",
+        "only from assets",
+    ];
+    // Asked for with nothing, or the wrong thing, to do it to.
+    SIGNS.iter().any(|s| said.contains(s)) || said.ends_with(" first") || said.starts_with("Leave Play")
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::is_failure;
+
+    #[test]
+    fn a_failure_is_told_from_the_rest() {
+        for said in ["Save failed: disk full", "No PlayerStart: place one (right-click a 2D view) to Play", "Select a brush first", "Settings not saved: denied"] {
+            assert!(is_failure(said), "{said}");
+        }
+        for said in ["", "Playing from PlayerStart [0.0, 48.0, 250.0]", "Saved maps/a.json", "Undo Move", "Copied 3", "Renderer: Classic", "Play stopped: the world is back as authored"] {
+            assert!(!is_failure(said), "{said}");
+        }
+    }
 }

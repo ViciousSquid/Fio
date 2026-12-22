@@ -868,6 +868,13 @@ follows its entity by UUID through Stop.
   shrink to fit, never below the default size; where default buttons do not fit
   from top to bottom, the strip lies along the top until they do. The setting
   itself is not changed.
+* **Rust only** (owner): Play is at the right end of the bottom bar, not on the
+  tool strip (`toolbar.rs` `play_button`); the bar has no message line. What
+  Python writes there goes to the Debug Console (`report_status`), a failure as
+  a card that brings the console to the front. The
+  window is never narrower than the bar needs.
+  It is dark until the pointer is on it: it fades to Python's green (Stop's red)
+  as a band of light crosses it once, and back.
 * macOS: the menus are the system's (`native_menu.rs`), from the one table in
   `menus.rs`. About, Settings and Quit are in the application menu; Services,
   Hide and a Window menu are the system's. The keys are shown there and acted
