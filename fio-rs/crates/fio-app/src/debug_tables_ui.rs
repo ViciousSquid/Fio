@@ -132,7 +132,7 @@ impl App {
 
     /// Export: copy the tables now and write the archive to `path`.
     pub(crate) fn export_debug_tables(&mut self, path: &Path) -> Result<usize, String> {
-        self.sim_home();
+        self.whole_world();
         self.debug_tables_copy();
         let snap = self.ui.tables.snap.clone().ok_or("no tables copied")?;
         let bytes = fio_sim::debug_tables::export_zip(&snap, &self.debug_tables_extras())?;

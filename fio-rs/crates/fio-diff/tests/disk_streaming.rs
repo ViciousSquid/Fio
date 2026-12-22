@@ -34,6 +34,7 @@ fn options(f: impl FnOnce(&mut PagingOptions)) -> PagingOptions {
 struct Play {
     world: World,
     session: PlaySession,
+    frame: fio_sim::publish::Frame,
     /// Things the map has; what is made in Play comes after them.
     authored: usize,
 }
@@ -46,6 +47,7 @@ impl Play {
         Play {
             world,
             session,
+            frame: Default::default(),
             authored,
         }
     }
@@ -193,6 +195,18 @@ fn same(at: &str, a: &mut Play, b: &mut Play) {
     );
 }
 
+/// The tables the renderer and the debug tables read, as published now.
+fn same_tables(at: &str, a: &mut Play, b: &mut Play) {
+    for p in [&mut *a, &mut *b] {
+        PlaySession::publish(&p.world, Some(&p.session), &mut p.frame);
+    }
+    let names: Vec<&str> = a.frame.names().collect();
+    assert!(names.len() > 10 && names == b.frame.names().collect::<Vec<_>>());
+    for n in names {
+        assert!(a.frame.get(n) == b.frame.get(n), "{at}: published {n}");
+    }
+}
+
 /// The savegames of this moment, but for the ids of what Play made.
 fn same_save(at: &str, a: &mut Play, b: &mut Play) {
     let text = |p: &mut Play| {
@@ -246,6 +260,9 @@ fn alike(
         b.step(&s);
         let at = format!("{name}, tick {t}");
         same(&at, &mut a, &mut b);
+        if t % 7 == 0 {
+            same_tables(&at, &mut a, &mut b);
+        }
         most = most.max(b.world.away());
         if t % 701 == 0 {
             same_whole(&at, &mut a, &mut b);
@@ -797,6 +814,33 @@ fn the_shipped_streamed_maps_play_the_same_from_the_disk() {
     assert!(c.away > 2500, "{c:?}");
 }
 
+/// The same over any streamed maps: `FIO_MAPS=a.json,b.json`, the player
+/// taken round each.
+#[test]
+#[ignore = "for maps of one's own"]
+fn given_maps_play_the_same_from_the_disk() {
+    for map in std::env::var("FIO_MAPS").expect("FIO_MAPS").split(',') {
+        let world = fio_diff::load_world(map.as_ref()).unwrap();
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &world.brushes.pos {
+            lo = [lo[0].min(p.x), lo[1].min(p.z)];
+            hi = [hi[0].max(p.x), hi[1].max(p.z)];
+        }
+        let y = Play::new(&world.to_level()).session.player.pos.y as f64 + 30.0;
+        let at = |x: f64, z: f64| [lo[0] + (hi[0] - lo[0]) * x, y, lo[1] + (hi[1] - lo[1]) * z];
+        let path = vec![
+            at(0.5, 0.5),
+            at(0.9, 0.5),
+            at(0.9, 0.9),
+            at(0.1, 0.9),
+            at(0.1, 0.1),
+            at(0.5, 0.5),
+        ];
+        let walk = along(path, 1500.0);
+        alike(map, &world.to_level(), &options(|_| {}), 1500, &walk);
+    }
+}
+
 /// Switched off by its own property, by a map that does not stream, and by
 /// nothing else.
 #[test]
@@ -828,4 +872,72 @@ fn what_streams_from_the_disk() {
     ));
     assert!(!with(r#""enabled":false"#));
     assert!(!with(""));
+}
+
+/// Saved with half the world away, loaded over a session that has gone on
+/// (and over a new one), in both modes: the same game from there.
+#[test]
+fn a_load_is_the_same_from_the_disk() {
+    let doc = hard_map();
+    let (mut a, mut b) = (Play::new(&doc), Play::on_disk(&doc, &options(|_| {})));
+    let script = tour(1500.0);
+    let both = |a: &mut Play, b: &mut Play, from: u64, to: u64| {
+        for t in from..=to {
+            a.step(&script(t));
+            b.step(&script(t));
+            same(&format!("tick {t}"), a, b);
+        }
+    };
+    both(&mut a, &mut b, 1, 450);
+    assert!(b.world.away() > 200, "{}", b.world.away());
+    same_save("tick 450", &mut a, &mut b);
+    assert!(b.world.away() > 200, "a save brings back only what changed");
+    // One save for both: what Play made has its ids from it.
+    let save = b.save();
+    both(&mut a, &mut b, 451, 700);
+    let load = |p: &mut Play| {
+        let plan = doc::plan(save.clone(), None, "m.json", false).expect("accepted");
+        p.session.restore_save(&mut p.world, plan);
+    };
+    load(&mut a);
+    load(&mut b);
+    both(&mut a, &mut b, 701, 1000);
+    same_whole("after the load", &mut a, &mut b);
+    let (mut c, mut d) = (Play::new(&doc), Play::on_disk(&doc, &options(|_| {})));
+    load(&mut c);
+    load(&mut d);
+    both(&mut c, &mut d, 701, 900);
+    assert!(d.world.away() > 200, "{}", d.world.away());
+    same_whole("a new session after the load", &mut c, &mut d);
+}
+
+/// What someone outside the simulation holds stays, and what an edit in
+/// Play names stays from then on.
+#[test]
+fn an_edit_in_play_finds_the_object_and_keeps_it() {
+    let doc = hard_map();
+    let mut p = Play::on_disk(&doc, &options(|_| {}));
+    let calm = |p: &mut Play| (0..60).for_each(|_| p.step(&Step::default()));
+    calm(&mut p);
+    let light = |p: &Play, n: &str| {
+        let r = p.world.things.names.iter().position(|x| **x == *n).unwrap();
+        (r, ObjectRef::Thing(p.world.things.handle(r)))
+    };
+    let ((r, held), (s, named)) = (light(&p, "l80"), light(&p, "l85"));
+    assert!(p.world.things.is_away(r) && p.world.things.is_away(s));
+    p.session.hold(&mut p.world, &[held]);
+    calm(&mut p);
+    assert!(!p.world.things.is_away(r) && p.world.things.is_away(s));
+    // An edit aims a clock at the other.
+    p.session.whole_world(&mut p.world);
+    assert_eq!(p.world.away(), 0);
+    let (_, clock) = light(&p, "Far_Clock");
+    let log = p.session.write_log_mut();
+    log.write_keys(&mut p.world, clock, &["note"], false, |m| {
+        m.insert("note", Value::Str("l85".into()));
+    });
+    p.session.hold(&mut p.world, &[]);
+    calm(&mut p);
+    let _ = named;
+    assert!(p.world.things.is_away(r) && !p.world.things.is_away(s));
 }

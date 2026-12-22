@@ -47,6 +47,7 @@ use fio_world::{Handle, ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
 use super::{park_brush, park_light, park_thing, Cells, Filing, Streaming, NONE};
+use crate::entity_table::SPRITE_INPUTS;
 use crate::monsters::Monsters;
 use crate::writes::{ObjectWrites, WriteLog};
 
@@ -62,7 +63,7 @@ const FAST: f64 = 600.0;
 const TELEPORT: f64 = 12_000.0;
 /// Objects looked at to be taken out a tick: the world empties over the
 /// first seconds of Play, not in one long tick.
-const OUT_PER_TICK: usize = 1024;
+const OUT_PER_TICK: usize = 512;
 /// Objects asked for in one request.
 const ASK: usize = 1024;
 
@@ -118,6 +119,13 @@ pub(crate) struct Paging {
     store: PageStore,
     map: Option<PathBuf>,
     names: Names,
+    /// The World has been edited from outside: `names` is gathered again
+    /// before anything more goes.
+    stale: bool,
+    /// Objects someone outside the simulation holds (the editor's
+    /// selection), and names it has used: they stay.
+    held: FastSet<ObjectRef>,
+    kept: Vec<Box<str>>,
     /// The sky cycle drives lights by patterns of their names: all stay.
     lights_stay: bool,
     brushes: Vec<State>,
@@ -234,10 +242,10 @@ const PLAIN_BRUSH_KEYS: [&str; 33] = [
 /// Keys that keep a light or a monster here when they say anything: what
 /// moves it, groups it or makes it more than one of its kind.
 const THING_STAYS: [&str; 11] = [
+    "model_path",
     "parent",
     "parent_mover",
     "path_target",
-    "path_start_on",
     "brush_group",
     "group",
     "gui_faces",
@@ -249,10 +257,14 @@ const THING_STAYS: [&str; 11] = [
 
 /// What of a parked monster is still read: the AI's table (its team, dead or
 /// not, its size), and whoever lists monsters by name.
-const MONSTER_KEEPS: [&str; 17] = [
+const MONSTER_KEEPS: [&str; 21] = [
+    "angle",
+    "_sprite_up",
+    "_wounds",
     "type",
     "name",
     "id",
+    "lock",
     "team",
     "monster_type",
     "sprite_width",
@@ -269,10 +281,13 @@ const MONSTER_KEEPS: [&str; 17] = [
     PARKED_DISABLED_KEY,
 ];
 
-const LIGHT_KEEPS: [&str; 6] = [
+const LIGHT_KEEPS: [&str; 9] = [
+    "sprite_size",
     "type",
     "name",
     "id",
+    "lock",
+    "state",
     "hidden",
     "disabled",
     PARKED_HIDDEN_KEY,
@@ -289,6 +304,12 @@ fn plain_brush(rec: &Map) -> bool {
             // nothing (the key's presence means something for these two).
             || (k.starts_with("is_") && !matches!(k.as_str(), "is_mover" | "is_door") && !v.truthy())
     }) && rec.get("shader").and_then(Value::as_str) != Some("Water")
+}
+
+/// What a thing's stand-in keeps: `keys`, and what its sprite is chosen by
+/// (the entity table is read whether or not a thing is drawn).
+fn stand_in(rec: &Map, keys: &[&str]) -> Map {
+    part_of(rec, &[keys, &SPRITE_INPUTS].concat())
 }
 
 fn part_of(rec: &Map, keys: &[&str]) -> Map {
@@ -335,6 +356,41 @@ impl Paging {
     ) -> std::io::Result<Paging> {
         fio_prof::scope!("paging start");
         let store = PageStore::new(&options.store)?;
+        let mut p = Paging {
+            store,
+            map: options.map.clone(),
+            names: Names::default(),
+            stale: false,
+            held: FastSet::default(),
+            kept: Vec::new(),
+            lights_stay: false,
+            brushes: vec![State::default(); cells.brush_handles.len()],
+            things: vec![State::default(); cells.thing_handles.len()],
+            brush_want: vec![0; cells.brush_handles.len()],
+            wanted: FastSet::default(),
+            near: 0.0,
+            far: 0.0,
+            at: None,
+            last: None,
+            queue: VecDeque::new(),
+            arrived: FastMap::default(),
+            changed: FastSet::default(),
+            monsters: Vec::new(),
+            notices: Vec::new(),
+            failed: false,
+            counts: PagingCounts::default(),
+        };
+        p.near = cells.deactivation_radius.max(0.0) + AHEAD;
+        p.far = p.near + SLACK;
+        p.gather_names(world, root);
+        p.look(cells, player);
+        p.queue_all(cells);
+        Ok(p)
+    }
+
+    /// Everything the map's strings may mean, with the whole World here.
+    fn gather_names(&mut self, world: &World, root: &Path) {
+        fio_prof::scope!("paging names");
         let mut names = Names::default();
         // What any record says, but a thing's own name, id and kind. A
         // brush that may go names nothing.
@@ -368,33 +424,10 @@ impl Paging {
         found.into_iter().for_each(|s| names.add(s));
         add_cutscenes(&mut names, root);
         let sky = |r: usize| world.things.props[r].contains_key(crate::sky_cycle::PROPERTY);
-        let lights_stay = (0..world.things.len()).any(sky);
-
-        let reach = cells.deactivation_radius.max(0.0);
-        let mut p = Paging {
-            store,
-            map: options.map.clone(),
-            names,
-            lights_stay,
-            brushes: vec![State::default(); cells.brush_handles.len()],
-            things: vec![State::default(); cells.thing_handles.len()],
-            brush_want: vec![0; cells.brush_handles.len()],
-            wanted: FastSet::default(),
-            near: reach + AHEAD,
-            far: reach + AHEAD + SLACK,
-            at: None,
-            last: None,
-            queue: VecDeque::new(),
-            arrived: FastMap::default(),
-            changed: FastSet::default(),
-            monsters: Vec::new(),
-            notices: Vec::new(),
-            failed: false,
-            counts: PagingCounts::default(),
-        };
-        p.look(cells, player);
-        p.queue_all(cells);
-        Ok(p)
+        self.lights_stay = (0..world.things.len()).any(sky);
+        self.kept.iter().for_each(|k| names.add(k));
+        self.names = names;
+        self.stale = false;
     }
 
     /// Queue every object no wanted cell holds, a cell's objects together
@@ -565,7 +598,26 @@ impl Paging {
 
     /// What is called `name` (or has it for its id) stays from now on.
     pub fn stays(&mut self, name: &str) {
+        self.kept.push(name.into());
         self.names.add(name);
+    }
+
+    /// `objects`, and nothing else, are held from outside: they stay here.
+    pub fn hold(&mut self, cells: &Cells, objects: &[ObjectRef]) {
+        let was = std::mem::replace(&mut self.held, objects.iter().copied().collect());
+        for o in was {
+            self.left(cells, o);
+        }
+    }
+
+    pub fn holds(&self, objects: &[ObjectRef]) -> bool {
+        self.held.len() == objects.len() && objects.iter().all(|o| self.held.contains(o))
+    }
+
+    /// The World is about to be changed by someone else than the
+    /// simulation, all of it here.
+    pub fn edited(&mut self) {
+        self.stale = true;
     }
 
     /// The streaming has parked `o`, wherever it went.
@@ -607,6 +659,9 @@ impl Paging {
     /// Whether the record of the parked object `o` says nothing to anyone
     /// until it is switched on again.
     fn may_go(&self, world: &World, o: ObjectRef) -> bool {
+        if self.held.contains(&o) {
+            return false;
+        }
         match o {
             ObjectRef::Brush(h) => {
                 let Some(r) = world.brushes.row(h) else {
@@ -647,9 +702,16 @@ impl Paging {
         cells: &Cells,
         grid: &mut SpatialGrid,
         monsters: &Monsters,
+        root: &Path,
     ) {
         if self.failed || self.queue.is_empty() || log.has_pending() {
             return;
+        }
+        if self.stale {
+            if world.away() > 0 {
+                return; // the next change from outside brings them back
+            }
+            self.gather_names(world, root);
         }
         fio_prof::scope!("page out");
         let mut batch = Vec::new();
@@ -676,7 +738,7 @@ impl Paging {
                         continue;
                     };
                     grid.settle(h, rec, only_parked);
-                    let stand_in = part_of(rec, &["name", "hidden"]);
+                    let stand_in = part_of(rec, &["name", "hidden", "lock"]);
                     world.page_out_brush(h, stand_in).map(|rec| (rec, None))
                 }
                 ObjectRef::Thing(h) => {
@@ -690,7 +752,7 @@ impl Paging {
                         self.left(cells, o); // next time
                         continue;
                     }
-                    let stand_in = part_of(
+                    let stand_in = stand_in(
                         p,
                         if monster {
                             &MONSTER_KEEPS

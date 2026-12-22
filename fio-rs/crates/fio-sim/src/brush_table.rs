@@ -197,6 +197,9 @@ const NO_ROW: (Handle, u32) = (
     0,
 );
 
+/// The revision of a row written while its record was away.
+const UNSEEN: u32 = u32::MAX;
+
 /// What the published brush columns currently hold, so the next frame
 /// rewrites only what changed. Lives on the [`Frame`] whose columns it
 /// describes (`Frame::brush_table`); a fresh one rebuilds every row.
@@ -265,6 +268,26 @@ impl BrushTable {
         for r in 0..n {
             let key = (store.handle(r), store.revision[r]);
             if self.keys[r] == key {
+                continue;
+            }
+            if store.is_away(r) {
+                // Parked and on the disk (disk streaming): only its being
+                // hidden can have changed. A table that never saw the
+                // record has its stated box until it is back.
+                if self.keys[r].0 != key.0 {
+                    let (p, s) = (store.pos[r], store.size[r]);
+                    self.home[r] = [p.x, p.y, p.z];
+                    membership |= std::mem::take(&mut self.is_dynamic[r]);
+                    write_centre(bounds, r, self.home[r]);
+                    write_half(bounds, r, [s.x / 2.0, s.y / 2.0, s.z / 2.0]);
+                    write_rot(rot, r, [0.0; 4]);
+                } else if self.keys[r].1 != UNSEEN {
+                    self.keys[r] = key;
+                }
+                if self.keys[r] != key {
+                    self.keys[r] = (key.0, UNSEEN);
+                }
+                hidden[r] = 1;
                 continue;
             }
             self.keys[r] = key;

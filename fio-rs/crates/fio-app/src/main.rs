@@ -323,6 +323,7 @@ impl App {
         let o = cam.pos;
         let origin = fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64);
         let direction = fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64);
+        self.whole_world();
         let target = fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o);
         let Some(target) = target else {
             self.log(
@@ -676,6 +677,7 @@ impl App {
             self.audio.begin_level(&self.ed.world);
             self.session =
                 PlaySession::start_prepared(&mut self.ed.world, &self.root, &mut self.ed.grid_prep);
+            self.stream_play();
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),

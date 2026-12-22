@@ -408,9 +408,14 @@ impl Monsters {
         }
     }
 
-    /// Whether everything `h`'s record says is in the write log already.
+    /// Whether everything `h`'s record says is in the write log already,
+    /// and nothing will write it while it is parked: an alert runs down
+    /// (and changes its icon) wherever the monster is.
     pub(crate) fn settled(&self, h: Handle, rec: &Map) -> bool {
-        self.place(h).is_some_and(|i| self.shadow[i] == *rec)
+        let calm = self.ai.states.get(&h).is_none_or(|s| {
+            !(s.investigation.is_some() || s.alert_on() || s.seen_icon_on() || s.in_sight)
+        });
+        calm && self.place(h).is_some_and(|i| self.shadow[i] == *rec)
     }
 
     fn place(&self, h: Handle) -> Option<usize> {

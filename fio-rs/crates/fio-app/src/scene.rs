@@ -940,7 +940,17 @@ impl Scene {
                 Key::Brush(_) => {
                     it.id = world.brushes.ids[row].clone();
                     let rec = &world.brushes.records[row];
-                    (it.lo, it.hi) = fio_editor::pick::brush_bounds(rec);
+                    (it.lo, it.hi) = if world.brushes.is_away(row) {
+                        // Parked and on the disk (disk streaming): its box.
+                        let (p, s) = (world.brushes.pos[row], world.brushes.size[row]);
+                        let half = |a: f64| a.abs() / 2.0;
+                        (
+                            [p.x - half(s.x), p.y - half(s.y), p.z - half(s.z)],
+                            [p.x + half(s.x), p.y + half(s.y), p.z + half(s.z)],
+                        )
+                    } else {
+                        fio_editor::pick::brush_bounds(rec)
+                    };
                     it.home = fio_geometry::placement::is_dynamic(rec).then(|| {
                         let b = fio_geometry::placement::authored_box(rec, &brush::Solve);
                         [b[0], b[1], b[2]]

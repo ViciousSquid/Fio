@@ -418,6 +418,7 @@ impl App {
             return false;
         };
         let (full, base) = if s.saves_by_cell() {
+            s.changes_here(&mut self.ed.world);
             let (full, base, identity) = s.capture_cells(&self.ed.world, &map, &saved_at);
             (full, Base::World(base, identity))
         } else {

@@ -22,6 +22,8 @@ use crate::App;
 use fio_editor::{Command, Editor, Outcome};
 use fio_sim::runner::Owner;
 use fio_sim::session::{Held, PlaySession};
+use fio_sim::streaming::page_store::StoreOptions;
+use fio_sim::streaming::paging::PagingOptions;
 
 /// What the owner thread holds.
 pub(crate) struct Owned {
@@ -40,8 +42,24 @@ pub(crate) struct Report {
     pub ticks: u32,
 }
 
+/// Apply `commands`; in Play on a map streaming from the disk, with every
+/// record they may touch in memory, and the selection kept there.
+fn apply(
+    ed: &mut Editor,
+    session: Option<&mut PlaySession>,
+    commands: Vec<Command>,
+) -> Vec<(Command, Outcome)> {
+    let Some(s) = session.filter(|_| !commands.is_empty()) else {
+        return ed.apply_all(commands);
+    };
+    s.whole_world(&mut ed.world);
+    let outcomes = ed.apply_all(commands);
+    s.hold(&mut ed.world, &ed.selection);
+    outcomes
+}
+
 fn work(o: &mut Owned, w: Work) -> Report {
-    let outcomes = o.ed.apply_all(w.commands);
+    let outcomes = apply(&mut o.ed, o.session.as_mut(), w.commands);
     let ticks = match (w.advance, o.session.as_mut()) {
         (Some((dt, held)), Some(s)) => s.advance(&mut o.ed.world, dt, held),
         _ => 0,
@@ -155,8 +173,37 @@ impl App {
         }
         if !self.cmds.is_empty() {
             let commands = std::mem::take(&mut self.cmds);
-            let outcomes = self.ed.apply_all(commands);
+            let outcomes = apply(&mut self.ed, self.session.as_mut(), commands);
             self.report(outcomes);
+        }
+    }
+
+    /// The World home and every record of it in memory: for whoever reads
+    /// or changes any object it likes in Play (a map streaming from the
+    /// disk holds the far ones' records there, `fio_sim::streaming::paging`).
+    pub(crate) fn whole_world(&mut self) {
+        self.sim_home();
+        if let Some(s) = self.session.as_mut() {
+            s.whole_world(&mut self.ed.world);
+        }
+    }
+
+    /// Play's far records go to the disk, unless the map keeps itself in
+    /// memory: to a file of this session's own in the user's cache folder,
+    /// which is gone when Play stops.
+    pub(crate) fn stream_play(&mut self) {
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
+        let options = PagingOptions {
+            store: StoreOptions {
+                dir: fio_app::user_paths::user_cache_dir(),
+                ..Default::default()
+            },
+            map: self.ed.path.clone(),
+        };
+        if s.stream_from_disk(&self.ed.world, &options) {
+            s.hold(&mut self.ed.world, &self.ed.selection);
         }
     }
 

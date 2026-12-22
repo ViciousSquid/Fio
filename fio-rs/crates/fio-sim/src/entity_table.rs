@@ -104,7 +104,7 @@ const VISIBLE: usize = COLUMNS.len();
 /// Every property a row's sprite recipes are a function of
 /// (`sprite_candidates`, `_monster_sprite_candidates`, `icon_of`), with its
 /// class.
-const SPRITE_INPUTS: [&str; 13] = [
+pub(crate) const SPRITE_INPUTS: [&str; 13] = [
     "dead",
     "is_shooting",
     "custom_dead",

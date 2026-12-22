@@ -90,7 +90,7 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
     const MONSTER: &[&str] =
         &["monster_type", "monster_id", "angle", "health", "damage", "awake", "sprite_width", "sprite_height"];
     match token(kind).as_str() {
-        "bigworldsettings" => &[
+        "bigworld" | "bigworldsettings" => &[
             "enabled",
             "editor_streaming",
             "activation_radius",
@@ -101,6 +101,7 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
             "terrain_infinite",
             "terrain_stream_radius",
             "terrain_stream",
+            "keep_in_memory",
             "disk_streaming",
         ],
         "monster" | "deathmatchbot" => MONSTER,
@@ -332,6 +333,14 @@ pub fn row_for(class: Class, key: &str, value: &Value) -> Row {
         let index = ((a / 45.0).round() as i64).rem_euclid(8) as usize;
         return Row::Angle { key: key_s, index };
     }
+    if key == "keep_in_memory" {
+        let label = "Keep Whole World In Memory In Play".into();
+        return Row::Check { key: key_s, label, on: value.truthy() };
+    }
+    if key == "disk_streaming" {
+        let label = "Disk Streaming (Python's Fio only)".into();
+        return Row::Check { key: key_s, label, on: value.truthy() };
+    }
     let light = matches!(class, Class::Light | Class::LightVolume);
     if light && key == "state" {
         return Row::Check { key: key_s, label: "Enabled".into(), on: value.truthy() };
@@ -374,7 +383,15 @@ pub fn row_for(class: Class, key: &str, value: &Value) -> Row {
 pub fn thing_rows(kind: &str, props: &Map, keys: Option<&[&str]>) -> Vec<Row> {
     let class = class_of(kind);
     let mut items: Vec<(&str, &Value)> = match keys {
-        Some(keys) => keys.iter().filter_map(|k| props.get(k).map(|v| (*k, v))).collect(),
+        Some(keys) => keys
+            .iter()
+            .filter_map(|k| match props.get(k) {
+                Some(v) => Some((*k, v)),
+                // Rust-only, and only in a map whose author has set it.
+                None if *k == "keep_in_memory" => Some((*k, &Value::Bool(false))),
+                None => None,
+            })
+            .collect(),
         None => props.iter().map(|(k, v)| (k.as_str(), v)).collect(),
     };
     if keys.is_none() {
@@ -718,6 +735,23 @@ mod tests {
         // A monster's own keys never show on another class.
         let other = map(&[("health", Value::Int(5)), ("zeta", Value::Str("z".into()))]);
         assert_eq!(thing_rows("speaker", &other, None).len(), 1);
+    }
+
+    /// Rust's own switch shows on every Big World entity, off until its map
+    /// says otherwise, beside Python's, which does nothing here.
+    #[test]
+    fn a_big_world_can_be_kept_in_memory() {
+        let kept = |rows: &[Row]| match &rows[..] {
+            [Row::Check { key, on, .. }, Row::Check { key: next, on: false, .. }] => {
+                assert_eq!((key.as_str(), next.as_str()), ("keep_in_memory", "disk_streaming"));
+                *on
+            }
+            other => panic!("{other:?}"),
+        };
+        let mut p = map(&[("disk_streaming", Value::Bool(false))]);
+        assert!(!kept(&thing_rows("bigworld", &p, Some(primary_properties("bigworld")))));
+        p.insert("keep_in_memory", Value::Bool(true));
+        assert!(kept(&thing_rows("bigworldsettings", &p, Some(primary_properties("bigworldsettings")))));
     }
 
     #[test]

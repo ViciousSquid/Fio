@@ -16,6 +16,26 @@ use fio_logic::pystr::py_str;
 use fio_world::ObjectRef;
 
 
+/// Commands that read and write no object's record but through the session
+/// (which brings in what it is told to act on): with the far objects on the
+/// disk (`fio_sim::streaming::paging`) they need not come back for these,
+/// which a map's own logic may run often.
+fn leaves_objects_alone(cmd: &str) -> bool {
+    cmd.starts_with("phys_")
+        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows"))
+        || matches!(
+            cmd,
+            "help" | "clear" | "condump" | "play" | "stop" | "quit" | "map" | "fire" | "ent_fire" | "send"
+                | "toggle" | "trigger" | "save" | "savegame" | "quicksave" | "qs" | "load" | "loadgame"
+                | "quickload" | "ql" | "saves" | "listsaves" | "viewdistance" | "culldistance" | "cullfogdist"
+                | "cullfogdistance" | "farplane" | "distancefog" | "fogdistance" | "fogdist" | "fogstart" | "fogend"
+                | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "phys" | "god"
+                | "buddha" | "notarget" | "setpos" | "teleport" | "image_lodbias" | "tip" | "pick" | "hudstyle"
+                | "hudtext" | "hudopacity" | "hudfade" | "fps" | "message" | "message2" | "message3" | "bind"
+                | "pos" | "vsync" | "waterquality" | "reflections" | "debugsounds"
+        )
+}
+
 impl App {
     /// Log to the Debug Console (`debug_log`).
     pub(crate) fn log(&mut self, category: &str, message: impl Into<String>) {
@@ -59,8 +79,12 @@ impl App {
             return;
         }
         // The World is read or changed below: bring it home, queued edits
-        // applied.
-        self.sim_home();
+        // applied; and all of it, for a command that may name anything.
+        if leaves_objects_alone(&cmd) {
+            self.sim_home();
+        } else {
+            self.whole_world();
+        }
         let a = args.as_str();
         match cmd.as_str() {
             "help" => self.log("Info", help_text(ACCEPTED)),

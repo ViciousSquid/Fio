@@ -25,7 +25,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,6 +34,11 @@ use fio_world::fasthash::FastMap;
 use fio_world::ObjectRef;
 
 use crate::writes::{KeyWrite, ObjectWrites};
+
+/// The thread gives freed memory back when it has had nothing to do for
+/// this long, and has written this much since it last did.
+const QUIET: Duration = Duration::from_millis(500);
+const TRIM_AFTER: u64 = 2 << 20;
 
 /// Dead bytes below which the file is never compacted.
 pub const COMPACT_MIN: u64 = 32 << 20;
@@ -119,11 +124,26 @@ impl PageStore {
         let thread = std::thread::Builder::new()
             .name("fio-paging".into())
             .spawn(move || {
-                for request in requests {
+                // Bytes written since freed memory was last given back.
+                let mut out = 0;
+                loop {
+                    let request = match requests.recv_timeout(QUIET) {
+                        Ok(r) => r,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {
+                            if out >= TRIM_AFTER {
+                                give_back();
+                                out = 0;
+                            }
+                            continue;
+                        }
+                    };
+                    let before = worker.end;
                     let reply = match request {
                         Request::Put(batch) => worker.put(batch).map(Reply::Failed),
                         Request::Get(batch) => Some(Reply::Got(worker.get(&batch))),
                     };
+                    out += worker.end.saturating_sub(before);
                     worker.stats.pending.fetch_sub(1, Ordering::Release);
                     if reply.is_some_and(|r| replies.send(r).is_err()) {
                         break;
@@ -170,6 +190,21 @@ impl Drop for PageStore {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+/// Hand the pages of what was freed back to the system. glibc keeps them
+/// for the process otherwise (tens of thousands of small records lie in its
+/// heap); other systems' allocators return them by themselves, in time.
+fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        fio_prof::scope!("give memory back");
+        extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: glibc's own function; callable from any thread.
+        unsafe { malloc_trim(0) };
     }
 }
 

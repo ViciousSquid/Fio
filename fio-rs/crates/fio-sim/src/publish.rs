@@ -77,6 +77,11 @@ impl Frame {
         &mut self.columns[i].1
     }
 
+    /// The columns published, in the order they first were.
+    pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.columns.iter().map(|(n, _)| *n)
+    }
+
     /// A column's bytes, if a publisher wrote it.
     pub fn get(&self, name: &str) -> Option<&[u8]> {
         self.columns

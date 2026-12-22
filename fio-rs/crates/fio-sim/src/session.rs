@@ -691,6 +691,21 @@ impl PlaySession {
     /// save). What is far away goes out again over the next ticks.
     pub fn whole_world(&mut self, world: &mut World) {
         self.bring(world, None);
+        if let Some(paging) = self.streaming.as_mut().and_then(|s| s.paging.as_mut()) {
+            paging.edited();
+        }
+    }
+
+    /// The editor's selection: these objects, and no longer the ones held
+    /// before, are in memory and stay there.
+    pub fn hold(&mut self, world: &mut World, objects: &[fio_world::ObjectRef]) {
+        let Some(streaming) = self.streaming.as_mut() else {
+            return;
+        };
+        if let Some(paging) = streaming.paging.as_mut().filter(|p| !p.holds(objects)) {
+            paging.hold(&streaming.cells, objects);
+            self.bring(world, Some(objects.to_vec()));
+        }
     }
 
     /// Every record that differs from the map back in memory: before
@@ -1279,7 +1294,14 @@ impl PlaySession {
         };
         if let Some(paging) = streaming.paging.as_mut() {
             let (log, grid) = (&mut self.write_log, &mut self.grid);
-            paging.page_out(world, log, &streaming.cells, grid, &self.monsters);
+            paging.page_out(
+                world,
+                log,
+                &streaming.cells,
+                grid,
+                &self.monsters,
+                &self.root,
+            );
             self.monsters.paged(paging.take_monsters());
         }
     }
