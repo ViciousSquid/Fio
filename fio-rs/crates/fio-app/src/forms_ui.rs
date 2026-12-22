@@ -353,6 +353,65 @@ fn pick(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, current: 
     None
 }
 
+/// [`Field::Inventory`].
+fn inventory(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
+    let shown = |name: &str| forms::CARRIED.iter().find(|k| k.0 == name).map_or(name.to_string(), |k| k.1.to_string());
+    let held = b.get("inventory").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut now = held.clone();
+    for (name, n) in held.iter() {
+        label_cell(ui, &shown(name.as_str()), enabled);
+        ui.horizontal(|ui| {
+            let mut count = fio_ai::props::py_int(n).unwrap_or(1).max(1);
+            let r = ui.add_enabled(enabled, egui::DragValue::new(&mut count).range(1..=99999).speed(0.25));
+            if tip(r, "How many it begins with").changed() {
+                now.insert(name.as_str(), Value::Int(count));
+            }
+            if tip(ui.add_enabled(enabled, egui::Button::new("Remove")), "Take it out").clicked() {
+                now.remove(name.as_str());
+            }
+        });
+        ui.end_row();
+    }
+    // One more: a kind Fio knows, or a name.
+    label_cell(ui, "Add", enabled);
+    let mut labels: Vec<&str> = forms::CARRIED.iter().map(|k| k.1).collect();
+    labels.push("Other...");
+    let other = labels.len() - 1;
+    let mut idx = st.bufs.get("inventory#kind").and_then(|s| s.parse().ok()).unwrap_or(0usize).min(other);
+    let mut add = false;
+    let kind = "What to add: something Fio knows, or Other for a name of your own (gold, letter...)";
+    ui.horizontal(|ui| {
+        if combo_tip(ui, "inventory kind", 150.0, &mut idx, &labels, enabled, kind) {
+            st.bufs.insert("inventory#kind".into(), idx.to_string());
+        }
+        if idx != other {
+            add = tip(ui.add_enabled(enabled, egui::Button::new("Add")), "Put it in").clicked();
+        }
+    });
+    if idx == other {
+        ui.end_row();
+        label_cell(ui, "Item name", enabled);
+        ui.horizontal(|ui| {
+            let buf = st.bufs.entry("inventory#name".into()).or_default();
+            let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).desired_width(150.0).hint_text("gold"));
+            let entered = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            add = tip(ui.add_enabled(enabled, egui::Button::new("Add")), "Put it in").clicked() || entered;
+        });
+    }
+    if add {
+        let name = match forms::CARRIED.get(idx) {
+            Some(k) => k.0.to_string(),
+            None => st.bufs.insert("inventory#name".into(), String::new()).unwrap_or_default().trim().to_string(),
+        };
+        if !name.is_empty() && !now.contains_key(&name) {
+            now.insert(name.as_str(), Value::Int(1));
+        }
+    }
+    if now != held {
+        put(st.thing, b, "inventory", Value::Object(now), refused);
+    }
+}
+
 /// A text field holding `initial` until edited; `Some(text)` when editing
 /// ends.
 #[allow(clippy::too_many_arguments)]
@@ -1385,6 +1444,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
             }
         }
         Field::DoorKey => crate::customise_ui::door_key(ui, enabled, b, st),
+        Field::Inventory => inventory(ui, enabled, b, st, refused),
         Field::CustomiseSprites => crate::customise_ui::row(ui, enabled, b, st),
         Field::Flames(what) => {
             ui.label("");

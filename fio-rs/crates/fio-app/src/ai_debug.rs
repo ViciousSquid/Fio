@@ -324,6 +324,7 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             ("Team", or_none(Some(text(p, "team", "")))),
             ("Attacks the player", yes(hunts_player(p) && !truthy(p, "non_hostile"))),
             ("Ammo", if fio_ai::supplies::limited(p) { fio_ai::supplies::ammo(p).to_string() } else { "unlimited".into() }),
+            ("Carries", carried(p)),
             ("Wakes on seeing an enemy", yes(truthy_or(p, "wake_on_sight", true))),
             ("Sight range", format!("{MONSTER_SIGHT_RANGE:.0}")),
             ("Hearing range", format!("{:.0}", num("sight", MONSTER_SIGHT_RANGE))),
@@ -441,6 +442,22 @@ pub fn sight_colour(s: fio_ai::debug::Sight) -> [f32; 4] {
         Sight::Blocked => [1.0, 0.0, 0.0, 1.0],
         Sight::Portal | Sight::Noise => [0.94, 0.5, 0.0, 1.0],
     }
+}
+
+/// What a monster has in its inventory, for the panel.
+fn carried(p: &fio_json::Map) -> String {
+    if !fio_ai::inventory::on(p) {
+        return "no inventory".into();
+    }
+    let name = |id: &str| crate::forms::CARRIED.iter().find(|k| k.0 == id).map_or(id.to_string(), |k| k.1.to_string());
+    let in_hand = p.get("weapon_in_hand").and_then(fio_json::Value::as_str);
+    let one = |(id, n): (String, i64)| {
+        let count = if n > 1 { format!(" x{n}") } else { String::new() };
+        let held = if in_hand == Some(id.as_str()) { " (in hand)" } else { "" };
+        format!("{}{count}{held}", name(&id))
+    };
+    let all: Vec<String> = fio_ai::inventory::contents(p).into_iter().map(one).collect();
+    if all.is_empty() { "nothing".into() } else { all.join(", ") }
 }
 
 #[cfg(test)]

@@ -261,7 +261,7 @@ impl MonsterTable {
                     "wake_on_sight" => f.wake_on_sight = Some(v),
                     "can_hear" => f.can_hear = Some(v),
                     "non_hostile" => f.non_hostile = Some(v),
-                    "limited_ammo" | "seeks_pickups" => f.supplied |= v.truthy(),
+                    "limited_ammo" | "seeks_pickups" | "uses_weapons" => f.supplied |= v.truthy(),
                     "monster_type" => f.monster_type = Some(v),
                     "sprite_height" => f.sprite_height = Some(v),
                     "team" => f.team = Some(v),

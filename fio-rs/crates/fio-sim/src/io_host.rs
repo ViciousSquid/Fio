@@ -558,6 +558,28 @@ impl<'a> IoHost for Host<'a> {
     fn monster_spawn_health(&self, entity_id: &str) -> Option<i64> {
         self.state.monster_spawn_health.get(entity_id).copied()
     }
+    fn monster_item(&mut self, e: EntityRef, name: &str, change: i64) -> Option<i64> {
+        use fio_ai::{inventory, supplies};
+        let h = self.index.thing_handle(e)?;
+        let p = &self.world.things.props[self.world.things.row(h)?];
+        if !inventory::on(p) {
+            return None;
+        }
+        let has = inventory::count(p, name);
+        if change == 0 {
+            return Some(has);
+        }
+        let mut now = has.saturating_add(change).max(0);
+        if change > 0 && name == supplies::AMMO && supplies::limited(p) {
+            now = now.min(self.writes.began_with(self.world, h).1.max(has));
+        }
+        let (key, value) = inventory::with(p, name, now);
+        self.props_mut(e)?.insert(key, value);
+        Some(now)
+    }
+    fn monster_began_carrying(&self, e: EntityRef) -> Option<Value> {
+        self.writes.authored_value(self.world, self.index.object(e)?, "inventory").cloned()
+    }
     fn monster_began_with(&self, e: EntityRef) -> Option<(i64, i64)> {
         match self.index.object(e)? {
             ObjectRef::Thing(h) => Some(self.writes.began_with(self.world, h)),
@@ -1391,10 +1413,11 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
             .writes
             .flush_one(self.host.world, ObjectRef::Brush(brush));
     }
+    // (A monster asks at a key door only with its key: `fio_ai::doors`.)
     fn door_barred(&self, brush: Handle) -> bool {
         self.host
             .brush_rec(brush)
-            .is_some_and(|r| truthy(r, "door_locked") || truthy(r, "door_needs_key"))
+            .is_some_and(|r| truthy(r, "door_locked"))
     }
     fn log(&mut self, category: &str, message: &str) {
         IoHost::log(self.host, category, message);

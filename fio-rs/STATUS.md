@@ -31,7 +31,8 @@ for before the renderer's first upload were white boxes; they are not now.
 
 **Monsters and pickups (Rust-only):** limited ammo, health and ammo taken and
 looked for, all off by default; respawning pickups return to their place
-(PARITY.md, "Monsters and pickups").
+(PARITY.md, "Monsters and pickups"). An inventory, with weapons and keys, off
+by default too ("Monsters' inventories and weapons").
 
 **The night of 2026-12-22:** many lanes merged; the details are in
 PARITY.md's sections, in short:

@@ -32,7 +32,8 @@ fn defs(v: &Value) -> Vec<IoDef> {
         .collect()
 }
 
-/// What Rust alone has (PARITY.md, "Monsters and pickups"); everything else
+/// What Rust alone has (PARITY.md, "Monsters and pickups", "Monsters' inventories and
+/// weapons"); everything else
 /// is Python's to the letter.
 const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "GiveHealth"),
@@ -40,6 +41,13 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "OnPickup"),
     ("monster", "OnLowAmmo"),
     ("monster", "OnOutOfAmmo"),
+    ("monster", "GiveItem"),
+    ("monster", "TakeItem"),
+    ("monster", "CheckItem"),
+    ("monster", "OnItemGiven"),
+    ("monster", "OnItemTaken"),
+    ("monster", "OnHasItem"),
+    ("monster", "OnItemMissing"),
 ];
 
 fn rust_only(kind: &str, name: &str) -> bool {

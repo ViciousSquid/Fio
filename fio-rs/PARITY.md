@@ -495,6 +495,30 @@ the monster's own properties say otherwise (`limited_ammo`, `ammo`,
   there). One nobody moved, or with a `parent_mover`, is as in Python.
 * Tests: `fio-sim/tests/monster_supplies.rs`, and in `fio-sim/src/pickups.rs`.
 
+## Monsters' inventories and weapons (Rust-only; owner, 2026-12-22)
+
+All off unless the monster's own properties say so (`inventory_enabled`,
+`inventory`, `uses_weapons`, `takes_keys`, `drops_items`: the "Inventory"
+group). `fio_ai::inventory` is the one way to what a monster carries.
+
+* `inventory` is an object of names and counts in the monster's record: saved,
+  streamed, put back by Stop and `Respawn`. With `limited_ammo` the item
+  `ammo` is the `ammo` property.
+* Weapons: `fio_sim::monster_arms::choose` weighs each weapon it carries and
+  has the shots for by damage, distance and mode (written for Fio, from
+  nothing). `damage` is what a pistol does; the others as their items' damage
+  is to 25. Never faster than a monster's own shots (1.5 s). A rocket goes
+  through the projectile store and `Gunfire`'s armed rows, as the player's.
+  `weapon_in_hand` is what it last shot with. Walkers only; its picture does
+  not change with the weapon.
+* A key door (`door_needs_key`) is a door to a monster with the
+  `door_key_name` it asks for, else a wall, as is a locked one.
+* `drops_items`: when it dies, its weapons, keys (names ending `_key`) and
+  shots become session pickups on the floor below it. The rest stays.
+* Inputs `GiveItem`, `TakeItem` (all or nothing), `CheckItem`; outputs
+  `OnItemGiven`, `OnItemTaken`, `OnHasItem`, `OnItemMissing`.
+* Tests: `fio-sim/tests/monster_inventory.rs`.
+
 ## The player's team, and "Wake when sees enemy" (Rust-only)
 
 A monster of team `player` is the player's ally. In Python it is a team like

@@ -1708,6 +1708,13 @@ impl PlaySession {
                 self.pickups.monsters_take(&mut cx, takers, reaching);
             }
         }
+        // What the monsters that have died carried, for this session.
+        for (pos, kit) in self.monsters.left_behind(world, &mut self.write_log) {
+            if let Ok(Some(rec)) = self.spawn_factory().build("prop_physics", pos, kit) {
+                let h = self.add_session_record(world, &rec);
+                self.pickups.let_fall(h);
+            }
+        }
         // A held body the hands took through a portal
         // (`take_held_through`): its event and transit sound.
         if !self.portals.held_transits.is_empty() {

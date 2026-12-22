@@ -15,6 +15,7 @@ use fio_world::{Handle, World};
 use crate::ai::{gdot, pos32, props, set_pos_v, set_render_flag, v3, Cx, MonsterAi};
 use crate::constants::*;
 use crate::debug::name_of;
+use crate::inventory;
 use crate::props::{py_int, truthy};
 
 /// A monster looks for health at half of what it began with,
@@ -54,6 +55,25 @@ pub fn ammo(p: &Map) -> i64 {
 /// `Ammo` of a monster that does not say.
 pub const DEFAULT_AMMO: i64 = 20;
 
+/// The property, and the item's name.
+pub const AMMO: &str = "ammo";
+
+/// What a monster can use now, of what lies about.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Want<'a> {
+    pub health: bool,
+    pub ammo: bool,
+    /// Its record, if it takes the weapons (the keys) it has not got.
+    pub weapons: Option<&'a Map>,
+    pub keys: Option<&'a Map>,
+}
+
+impl Want<'_> {
+    pub fn any(&self) -> bool {
+        self.health || self.ammo || self.weapons.is_some() || self.keys.is_some()
+    }
+}
+
 /// Nothing left to shoot.
 pub fn dry(p: &Map) -> bool {
     limited(p) && ammo(p) == 0
@@ -64,12 +84,14 @@ pub fn health(p: &Map) -> i64 {
 }
 
 /// Whether it can use health and ammo now: takes that kind, and has less
-/// than it began with (`full`: health, ammo).
-pub fn needs(p: &Map, full: (i64, i64)) -> (bool, bool) {
-    (
-        truthy(p, "takes_health") && health(p) < full.0,
-        truthy(p, "takes_ammo") && limited(p) && ammo(p) < full.1,
-    )
+/// than it began with (`full`: health, ammo); and weapons and keys.
+pub fn needs(p: &Map, full: (i64, i64)) -> Want<'_> {
+    Want {
+        health: truthy(p, "takes_health") && health(p) < full.0,
+        ammo: truthy(p, "takes_ammo") && limited(p) && ammo(p) < full.1,
+        weapons: inventory::armed(p).then_some(p),
+        keys: inventory::takes_keys(p).then_some(p),
+    }
 }
 
 /// Up, dressed and about: able to take anything.
@@ -78,17 +100,17 @@ pub fn about(p: &Map) -> bool {
 }
 
 impl MonsterAi {
-    /// One shot gone.
-    pub(crate) fn spend_shot(&mut self, cx: &mut Cx, monster: Handle) {
+    /// One shot gone, which cost `cost`.
+    pub(crate) fn spend_shot(&mut self, cx: &mut Cx, monster: Handle, cost: i64) {
         let p = props(cx.world, monster);
-        if !limited(p) {
+        if !limited(p) || cost <= 0 {
             return;
         }
         let (had, full) = (ammo(p), cx.host.began_with(cx.world, monster).1);
-        let left = (had - 1).max(0);
+        let left = (had - cost).max(0);
         set_ammo(cx.world, monster, left);
         let low = |n: i64| n as f64 <= full as f64 * LOW_AMMO;
-        if left == 0 {
+        if left == 0 && had > 0 {
             cx.host.fire_output(cx.world, monster, "OnOutOfAmmo");
         } else if low(left) && !low(had) {
             cx.host.fire_output(cx.world, monster, "OnLowAmmo");
@@ -102,9 +124,12 @@ impl MonsterAi {
             return false;
         }
         let full = cx.host.began_with(cx.world, monster);
-        let (health_too, ammo_too) = needs(p, full);
+        // (Keys it only takes in passing, and weapons if it has none.)
+        let unarmed = inventory::armed(p) && cx.host.weapon_shot(cx.world, monster, 0.0).is_none();
+        let needed = needs(p, full);
+        let needed = Want { keys: None, weapons: needed.weapons.filter(|_| unarmed), ..needed };
         let st = self.states.get_mut(&monster).expect("state");
-        if !(health_too || ammo_too) {
+        if !needed.any() {
             st.errand = None;
             return false;
         }
@@ -112,11 +137,12 @@ impl MonsterAi {
         let mut errand = match st.errand {
             Some(e) => e,
             None => {
-                let want = (
-                    health_too && health(p) as f64 <= full.0 as f64 * LOW_HEALTH,
-                    ammo_too && ammo(p) as f64 <= full.1 as f64 * LOW_AMMO,
-                );
-                if !(want.0 || want.1) {
+                let want = Want {
+                    health: needed.health && health(p) as f64 <= full.0 as f64 * LOW_HEALTH,
+                    ammo: needed.ammo && ammo(p) as f64 <= full.1 as f64 * LOW_AMMO,
+                    ..needed
+                };
+                if !want.any() {
                     return false;
                 }
                 st.errand_wait -= delta;
@@ -136,7 +162,7 @@ impl MonsterAi {
             }
         };
         // Taken by somebody else, carried off or no use any more.
-        let Some(at) = cx.host.supply_at(cx.world, errand.pickup, (health_too, ammo_too)) else {
+        let Some(at) = cx.host.supply_at(cx.world, errand.pickup, needed) else {
             self.states.get_mut(&monster).expect("state").errand = None;
             return false;
         };

@@ -385,9 +385,8 @@ Agreed 2026-12-22; nothing of it is built except where said.
   No loops and no functions: it is not to become a scripting language.
   Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
 * **Brainstorm only, NOT approved (owner, 2026-12-22): "Advanced AI", a tick
-  box per monster, off by default.** An inventory (names and counts: ammo,
-  keys, whatever a game adds; monsters' ammo already goes through one place,
-  `fio_ai::supplies`); weapons picked up and switched between; PathNodes as a
+  box per monster, off by default.** (The inventory and the weapons were
+  approved later that day and are done: `fio_ai::inventory`.) PathNodes as a
   navigation graph (Deathmatch's `navigation.py` and `moving_navigation.py`
   are not among the GPL files); links learnt from where monsters and players
   walk; routes cached and shared. And an "AI" tab for a monster with all that

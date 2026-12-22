@@ -1110,7 +1110,12 @@ impl Gunfire {
         let count = cx.monsters.combat.projectiles.len();
         if count == 0 {
             self.blasts.clear();
+            cx.monsters.combat.armed.clear();
             return;
+        }
+        for (row, armed) in cx.monsters.combat.armed.drain(..) {
+            self.blasts.resize(row, None);
+            self.blasts.push(Some(armed));
         }
         // The players as they stand now: where each is, and who it is.
         let mut targets = [([0.0; 3], 0u32); crate::players::MAX_PLAYERS];

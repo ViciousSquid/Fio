@@ -168,7 +168,9 @@ impl Doors {
                 continue;
             };
             let way = Doorway::new(view.original, view.half);
-            if !way.walkable || view.locked || view.needs_key {
+            // (Rust only: a key door is a door to a monster with its key.)
+            let shut_out = view.needs_key && !crate::inventory::has_key(cx.world, monster, &view.key_name);
+            if !way.walkable || view.locked || shut_out {
                 continue; // a wall to it
             }
             let Some(span) = way.span(x, z, dx, dz, margin) else {

@@ -1801,7 +1801,10 @@ impl MonsterAi {
             // reach, and a flyer closes on a hover above it.)
             // With nothing left to shoot a flyer closes in to bite the
             // player, and a walker backs away (`crate::supplies`).
-            let dry = crate::supplies::dry(props(cx.world, thing));
+            let p = props(cx.world, thing);
+            let dry = crate::supplies::dry(p)
+                && !(crate::inventory::armed(p)
+                    && cx.host.weapon_shot(cx.world, thing, distance_sq.sqrt()).is_some());
             let biting = dry && flying && aggro_monster.is_none();
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
             let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
@@ -2022,10 +2025,23 @@ impl MonsterAi {
     ) {
         let p = props(cx.world, thing);
         let damage = p.get("damage").map_or(Some(20), py_int).unwrap_or(20);
+        // The weapon it takes up for this shot, if it has any.
+        let weapon = if crate::inventory::armed(p) {
+            cx.host.weapon_shot(cx.world, thing, distance_sq.sqrt())
+        } else {
+            None
+        };
+        let damage = weapon.as_ref().map_or(damage, |w| w.damage);
+        let flight = weapon.as_ref().and_then(|w| w.flight);
+        if let Some(w) = &weapon {
+            set_render_flag(cx.world, thing, "weapon_in_hand", Value::Str(w.id.into()));
+            self.states.get_mut(&thing).expect("state").shoot_timer = w.interval;
+        }
         let mut bit = false;
-        if flying {
+        if flying || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
-            if distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
+            // (and a walker's rocket)
+            if flying && distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
                 && aggro_monster.is_none()
             {
                 bit = true;
@@ -2043,9 +2059,9 @@ impl MonsterAi {
                 let at = usize::try_from(via)
                     .ok()
                     .and_then(|k| self.portal_projectile_aim(cx, k, eye, centre));
-                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye));
+                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye), flight);
             } else {
-                self.spawn_monster_projectile(cx, thing, target_pos, damage, None);
+                self.spawn_monster_projectile(cx, thing, target_pos, damage, None, flight);
             }
         } else {
             // ---- Human monsters: instant hitscan damage ----
@@ -2100,14 +2116,15 @@ impl MonsterAi {
                 }
             }
         }
+        let sound = weapon.as_ref().map(|w| w.sound.as_str()).filter(|s| !s.is_empty());
         cx.host.queue_sound(
-            monster_shoot_sound(if flying { "flying" } else { "human" }),
+            sound.unwrap_or(monster_shoot_sound(if flying { "flying" } else { "human" })),
             0.6,
             thing,
         );
         cx.host.fire_output(cx.world, thing, "OnAttack");
         if !bit {
-            self.spend_shot(cx, thing);
+            self.spend_shot(cx, thing, weapon.as_ref().map_or(1, |w| w.ammo));
         }
         self.note(|| {
             let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));
@@ -2459,6 +2476,7 @@ impl MonsterAi {
         target_pos: Vec3,
         damage: i64,
         start: Option<Vec3>,
+        flight: Option<crate::host::Flight>,
     ) {
         let p = props(cx.world, thing);
         let at = pos64(cx.world, thing);
@@ -2470,7 +2488,8 @@ impl MonsterAi {
             dir_len = 1.0;
         }
         let direction = direction / dir_len as f32;
-        let lifetime = MONSTER_PROJECTILE_MAX_DIST / MONSTER_PROJECTILE_SPEED;
+        let speed = flight.map_or(MONSTER_PROJECTILE_SPEED, |f| f.speed);
+        let lifetime = flight.map_or(MONSTER_PROJECTILE_MAX_DIST / speed, |f| f.lifetime);
         let sprite = match p.get("projectile_sprite") {
             Some(Value::Str(s)) => s.clone(),
             _ => String::new(),
@@ -2478,14 +2497,15 @@ impl MonsterAi {
         cx.host.spawn_projectile(ProjectileSpawn {
             pos: [start.x as f64, start.y as f64, start.z as f64],
             vel: [
-                direction.x as f64 * MONSTER_PROJECTILE_SPEED,
-                direction.y as f64 * MONSTER_PROJECTILE_SPEED,
-                direction.z as f64 * MONSTER_PROJECTILE_SPEED,
+                direction.x as f64 * speed,
+                direction.y as f64 * speed,
+                direction.z as f64 * speed,
             ],
             owner: thing,
             damage,
             lifetime,
             sprite,
+            flight,
         });
     }
 

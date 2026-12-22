@@ -258,6 +258,9 @@ pub enum Field {
     DoorKey,
     /// A monster's "Customise Sprites..." (`MonsterCustomiseDialog`).
     CustomiseSprites,
+    /// What a monster carries (`inventory`): a row an item, with how many
+    /// and Remove, then one to add another (Rust only).
+    Inventory,
     /// One of a prop_physics's Interaction and Collection controls
     /// (`_build_collect_ui`).
     Collect(Collect),
@@ -1704,11 +1707,64 @@ pub const MONSTER: &[Field] = &[
                 label: "Looks for pickups when low",
                 default: false,
                 invert: false,
-                tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect",
+                tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect.\nWith Weapons on and none carried, it goes for a weapon.",
+            },
+        ],
+    },
+    Field::Group {
+        title: "Inventory",
+        colour: ORANGE,
+        fields: &[
+            Field::Check {
+                key: "inventory_enabled",
+                label: "Inventory",
+                default: false,
+                invert: false,
+                tip: "It can carry things: weapons, keys, or anything you name.\nThe inputs GiveItem, TakeItem and CheckItem work on them.",
+            },
+            Field::When {
+                cond: Cond::On("inventory_enabled", false),
+                fields: &[
+                    Field::Inventory,
+                    Field::When {
+                        cond: Cond::Isnt("monster_type", "flying", "human"),
+                        fields: &[Field::Check {
+                            key: "uses_weapons",
+                            label: "Weapons",
+                            default: false,
+                            invert: false,
+                            tip: "Picks up weapons it walks over, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more.",
+                        }],
+                    },
+                    Field::Check {
+                        key: "takes_keys",
+                        label: "Collects keys",
+                        default: false,
+                        invert: false,
+                        tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key.",
+                    },
+                    Field::Check {
+                        key: "drops_items",
+                        label: "Drops what it carries when it dies",
+                        default: false,
+                        invert: false,
+                        tip: "Its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body.",
+                    },
+                ],
             },
         ],
     },
     Field::CustomiseSprites,
+];
+
+/// What Fio knows a monster can carry, by the names of its items and keys.
+pub const CARRIED: [(&str, &str); 6] = [
+    ("gun1", "Pistol"),
+    ("gun2", "Shotgun"),
+    ("gun3", "Rocket Launcher"),
+    ("blue_key", "Blue Key"),
+    ("red_key", "Red Key"),
+    ("yellow_key", "Yellow Key"),
 ];
 
 const COLLECTED_BY: &[(&str, &str)] = &[("everyone", "everyone"), ("players", "players only"), ("monsters", "monsters only")];
@@ -1949,6 +2005,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::PathNode { key, .. }
             | Field::Percent { key, .. }
             | Field::Pick { key, .. } => out.push(key),
+            Field::Inventory => out.push("inventory"),
             Field::MonsterType => out.extend(["monster_type", "variant", "helmet", "tint"]),
             Field::PatrolNode => out.push("patrol_target"),
             Field::NextNode => out.push("next_node"),

@@ -39,6 +39,7 @@ pub mod model_collision;
 pub mod placed_cache;
 pub mod model_rotate;
 pub mod monster_physics;
+pub mod monster_arms;
 pub mod monsters;
 pub mod movers;
 pub mod obj_bounds;

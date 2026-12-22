@@ -21,6 +21,7 @@ pub mod props;
 pub mod rng;
 pub mod saved;
 pub mod state;
+pub mod inventory;
 pub mod supplies;
 pub mod table;
 

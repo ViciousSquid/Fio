@@ -22,6 +22,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Tool windows** open beside the 3D view, not over it.
 - **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Monsters and pickups.** A monster can have limited ammo, collect health and ammo, and go looking for them when it runs low. All off by default. A pickup that respawns comes back where it was placed. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
+- **Monsters carry things.** An inventory, off by default: weapons they pick up and switch between, keys that open doors, and anything else you name, given, taken and asked for by I/O. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Your character** is one of them, chosen in Settings > Appearance, for each player. It replaces the glasses. [Settings Window](https://github.com/ViciousSquid/Fio/wiki/Settings-Window)
 - **Loading:** the splash, and the panel shown while a map opens, say what is being loaded. A map's pictures and models are ready before it can be played. Turn that off in Settings > Editor > Cache to open very large maps at once.
 - **Hollow** is on a brush's right-click menu too.

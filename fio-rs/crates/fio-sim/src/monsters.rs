@@ -42,7 +42,8 @@ use fio_world::{Handle, ObjectRef, World};
 
 use std::path::Path;
 
-use fio_ai::host::DoorView;
+use fio_ai::host::{DoorView, WeaponShot};
+use fio_ai::supplies::Want;
 use fio_geometry::GeoCache;
 
 use crate::cutscene::CutsceneRuntime;
@@ -74,6 +75,9 @@ pub struct Combat {
     /// `LogicCombat.projectile_damage_owner`: the monster whose projectile
     /// is being applied now.
     pub projectile_owner: Option<Handle>,
+    /// The rockets monsters fired since the last projectile pass, by row
+    /// (`Gunfire` keeps them from there).
+    pub armed: Vec<(usize, crate::combat::Armed)>,
 }
 
 impl Combat {
@@ -84,6 +88,7 @@ impl Combat {
             projectiles: ProjectileStore::default(),
             projectile_sprites: Vec::new(),
             projectile_owner: None,
+            armed: Vec::new(),
         }
     }
 }
@@ -136,15 +141,19 @@ impl MonsterHost for Host<'_> {
         world: &World,
         at: [f32; 3],
         range: f64,
-        want: (bool, bool),
+        want: Want<'_>,
         not: Option<Handle>,
         clear: &dyn Fn([f64; 3]) -> bool,
     ) -> Option<Handle> {
         let at = at.map(f64::from);
         self.pickups.as_mut()?.find_supply(world, self.players, at, range, want, not, clear)
     }
-    fn supply_at(&self, world: &World, pickup: Handle, want: (bool, bool)) -> Option<[f64; 3]> {
+    fn supply_at(&self, world: &World, pickup: Handle, want: Want<'_>) -> Option<[f64; 3]> {
         crate::pickups::supply_at(world, self.players, pickup, want)
+    }
+    fn weapon_shot(&self, world: &World, monster: Handle, distance: f64) -> Option<WeaponShot> {
+        let row = world.things.row(monster)?;
+        crate::monster_arms::choose(&world.things.props[row], &self.players.arms.items, distance)
     }
     fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
         self.portal_transits.push((monster, from, to));
@@ -185,6 +194,10 @@ impl MonsterHost for Host<'_> {
             open_timer: d.open_timer,
             locked: flag("door_locked"),
             needs_key: flag("door_needs_key"),
+            key_name: match rec.get("door_key_name") {
+                Some(v) if flag("door_needs_key") => fio_geometry::py::py_str(v),
+                _ => String::new(),
+            },
         })
     }
     fn request_monster_open(&mut self, door: Handle, _index: usize, from: [f64; 3], hold: f64) {
@@ -246,13 +259,16 @@ impl MonsterHost for Host<'_> {
             None if !spawn.sprite.is_empty() => sprites.push((owner, spawn.sprite.clone())),
             None => {}
         }
-        self.combat.projectiles.add(
+        let row = self.combat.projectiles.add(
             spawn.pos,
             spawn.vel,
             owner_key(spawn.owner),
             spawn.damage as f64,
             spawn.lifetime,
         );
+        if let Some(f) = spawn.flight {
+            self.combat.armed.push((row, crate::combat::Armed { blast: f.blast, light: f.light }));
+        }
     }
     fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
         self.combat.noise.recent(max_age, self.now)
@@ -322,6 +338,8 @@ pub struct Monsters {
     shadow_pos: Vec<DVec3>,
     /// The monsters that take pickups (`None`: not looked through yet).
     takers: Option<Vec<Handle>>,
+    /// Those that drop what they carry, and have not died yet.
+    droppers: Option<Vec<Handle>>,
 }
 
 impl Monsters {
@@ -353,6 +371,7 @@ impl Monsters {
             places: Default::default(),
             shadow_pos: Vec::new(),
             takers: None,
+            droppers: None,
         };
         m.reshadow(world);
         m
@@ -376,7 +395,7 @@ impl Monsters {
     /// ([`Monsters::settled`]).
     pub(crate) fn paged(&mut self, paged: Vec<(Handle, Map)>) {
         if !paged.is_empty() {
-            self.takers = None;
+            (self.takers, self.droppers) = (None, None);
         }
         for (h, rec) in paged {
             if let Some(i) = self.place(h) {
@@ -390,11 +409,43 @@ impl Monsters {
     pub(crate) fn takers(&mut self, world: &World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
         let takes = |h: &Handle| {
             let p = fio_ai::host::props_of(world, *h);
-            p.is_some_and(|p| fio_ai::props::truthy(p, "takes_health") || fio_ai::props::truthy(p, "takes_ammo"))
+            let kinds = ["takes_health", "takes_ammo", "takes_keys", "uses_weapons"];
+            p.is_some_and(|p| kinds.iter().any(|k| fio_ai::props::truthy(p, k)))
         };
         let all = &self.handles;
         let takers = self.takers.get_or_insert_with(|| all.iter().copied().filter(takes).collect());
         (takers, &mut self.ai.reaching)
+    }
+
+    /// What the monsters that died since the last call leave behind: each
+    /// one's place, and the pickups' properties. It is taken off them.
+    pub(crate) fn left_behind(&mut self, world: &mut World, log: &mut WriteLog) -> Vec<([f64; 3], Map)> {
+        use fio_ai::{host::props_of, inventory, props::truthy};
+        let all = &self.handles;
+        let drops = |p: &Map| truthy(p, "drops_items") && inventory::on(p);
+        let droppers = self
+            .droppers
+            .get_or_insert_with(|| all.iter().copied().filter(|h| props_of(world, *h).is_some_and(drops)).collect());
+        let mut left = Vec::new();
+        for &h in droppers.iter() {
+            let Some(row) = world.things.row(h).filter(|&r| truthy(&world.things.props[r], "dead")) else { continue };
+            // (One the map has dead already had nothing on it.)
+            if log.authored_value(world, ObjectRef::Thing(h), "dead").is_some_and(Value::truthy) {
+                continue;
+            }
+            let items = crate::monster_arms::droppable(&world.things.props[row]);
+            let at = world.things.pos[row].to_array();
+            for (i, (name, kit)) in items.iter().enumerate() {
+                // Side by side, within the room its body had.
+                let turn = i as f64 / items.len() as f64 * std::f64::consts::TAU;
+                let out = if items.len() > 1 { 20.0 } else { 0.0 };
+                let spot = [at[0] + fio_math::det::cos(turn) * out, at[1], at[2] + fio_math::det::sin(turn) * out];
+                left.push((spot, kit.clone()));
+                let (key, now) = inventory::with(&world.things.props[row], name, 0);
+                crate::pickups::set_property(world, log, h, key, now);
+            }
+        }
+        left
     }
 
     /// Whether everything `h`'s record says is in the write log already,
@@ -413,7 +464,7 @@ impl Monsters {
 
     fn reshadow(&mut self, world: &World) {
         self.thing_count = world.things.len();
-        self.takers = None;
+        (self.takers, self.droppers) = (None, None);
         self.places.clear();
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
         self.places.extend(places);

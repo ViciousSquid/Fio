@@ -186,6 +186,9 @@ pub fn register_all_input_handlers(io: &mut IoManager) {
         ("monster", "sethealth", monster_set_health),
         ("monster", "givehealth", monster_give_health),
         ("monster", "giveammo", monster_give_ammo),
+        ("monster", "giveitem", monster_give_item),
+        ("monster", "takeitem", monster_take_item),
+        ("monster", "checkitem", monster_check_item),
         ("monster", "respawn", monster_respawn),
         ("monster", "settarget", monster_set_target),
         // brush
@@ -681,6 +684,56 @@ fn monster_give_health(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef,
 fn monster_give_ammo(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     monster_give(host, e, p, false)
 }
+/// "gold" or "gold 5": an item's name, and how many (1).
+fn item_and_count(p: &str) -> Option<(&str, i64)> {
+    let p = py_strip(p);
+    let (name, n) = match p.rsplit_once(char::is_whitespace) {
+        Some((name, n)) if n.parse::<i64>().is_ok() => (py_strip(name), n.parse().unwrap()),
+        _ => (p, 1),
+    };
+    (!name.is_empty() && n > 0).then_some((name, n))
+}
+#[derive(Clone, Copy, PartialEq)]
+enum ItemWork {
+    Give,
+    Take,
+    Check,
+}
+/// `GiveItem`, `TakeItem` (all it is asked for or nothing), `CheckItem`.
+fn monster_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str, work: ItemWork) -> R {
+    let Some((name, n)) = item_and_count(p) else {
+        host.log("Error", &format!("Monster item: '{p}' is not a name, or a name and a count"));
+        return Ok(());
+    };
+    let Some(has) = host.monster_item(e, name, 0) else {
+        let who = name_of(host, e);
+        host.log("IO", &format!("{who} has no inventory: '{name}' ignored"));
+        return Ok(());
+    };
+    let output = match work {
+        ItemWork::Give if get_truthy(host, e, "dead") => return Ok(()),
+        ItemWork::Give => "OnItemGiven",
+        _ if has < n => "OnItemMissing",
+        ItemWork::Take => "OnItemTaken",
+        ItemWork::Check => "OnHasItem",
+    };
+    match output {
+        "OnItemGiven" => host.monster_item(e, name, n),
+        "OnItemTaken" => host.monster_item(e, name, -n),
+        _ => None,
+    };
+    io.fire_output(host, e, output, Some(name), None);
+    Ok(())
+}
+fn monster_give_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    monster_item(io, host, e, p, ItemWork::Give)
+}
+fn monster_take_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    monster_item(io, host, e, p, ItemWork::Take)
+}
+fn monster_check_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    monster_item(io, host, e, p, ItemWork::Check)
+}
 fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     let mut health: Option<Value> = if p.is_empty() { None } else { finite(p).map(int_value_from_float) };
     if health.is_none() {
@@ -693,6 +746,12 @@ fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
     if get_truthy(host, e, "limited_ammo") {
         if let Some((_, ammo)) = host.monster_began_with(e) {
             set(host, e, "ammo", Value::Int(ammo))?;
+        }
+    }
+    if get_truthy(host, e, "inventory_enabled") {
+        match host.monster_began_carrying(e) {
+            Some(carried) => set(host, e, "inventory", carried)?,
+            None => pop(host, e, "inventory"),
         }
     }
     for k in ["dead", "is_shooting", "_aggro_target", "_kill"] {

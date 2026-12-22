@@ -52,12 +52,35 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `takes_ammo` | **Collects ammo** | bool | `false` | Takes ammo pickups it walks over when it has fired some. Shown with **Limited ammo**. |
 | `seeks_pickups` | **Looks for pickups when low** | bool | `false` | At half its health, or a quarter of its ammo, it breaks off and walks to the nearest pickup it can see and collect. |
 
-- A monster takes only what it needs, and never ends with more than it began with. It leaves keys, weapons, and pickups taken with the use key.
+- A monster takes only what it needs, and never ends with more than it began with. It leaves pickups taken with the use key, and keys and weapons unless its inventory is set to take them.
 - It walks in a straight line to a pickup it can see. It does not find its way round walls, and gives up on one it cannot reach.
 - With no shots left a walking monster backs away; a flying one closes in to bite. Bites use no ammo.
 - A dead, sleeping, hidden or disabled monster takes nothing.
 - The pickup is gone for everyone, and comes back if it has a respawn time. **Who can collect?** on the [pickup](https://github.com/ViciousSquid/Fio/wiki/Prop) says who may take it.
 - Its ammo is kept in save games. Leaving Play puts it back.
+
+## Inventory and weapons
+
+*New in 4.0.* The **Inventory** group. Everything in it is off until you tick it.
+
+| Key | Label | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `inventory_enabled` | **Inventory** | bool | `false` | It can carry things. |
+| `inventory` | the list | object | none | What it begins with: names and how many. **Add** offers the weapons and keys; **Other...** takes any name you like (`gold`, `old map`). |
+| `uses_weapons` | **Weapons** | bool | `false` | Picks up weapons it walks over, and chooses among those it carries. Walking monsters only. |
+| `takes_keys` | **Collects keys** | bool | `false` | Takes keys it walks over. |
+| `drops_items` | **Drops what it carries when it dies** | bool | `false` | Its weapons, keys and ammo are left as pickups. |
+
+- **Weapons.** For each shot it takes the best weapon for the distance and the ammo it has: the shotgun close to, rockets further off. It never fires a rocket where the blast would reach itself. The pistol needs no ammo, as for the player. With no weapon it attacks as any monster does.
+- **Damage.** A pistol does the monster's own **Damage**. A shotgun does 3 times that. A rocket does twice that where it strikes, and up to 4 times that in its blast.
+- With **Looks for pickups when low** on, a monster with no weapon goes for one it can see.
+- **Keys.** A monster with a door's key opens that door, and keeps the key. A locked door stays shut to it. The names are `blue_key`, `red_key` and `yellow_key`.
+- **Ammo.** With **Limited ammo** on, its shots are the item `ammo`.
+- An item you named yourself has no pickup, so it stays with the body. `TakeItem` can take it from there.
+- A monster placed dead drops nothing.
+- What it carries is kept in save games. Leaving Play, or `Respawn`, gives it back what you put in the list.
+
+A shopkeeper, for example: send `TakeItem` with `bread` to the shopkeeper; wire its `OnItemTaken` to what happens on a sale, and its `OnItemMissing` to a "sold out" sign.
 
 ## Sprites and facing
 
@@ -140,7 +163,10 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 | `SetHealth` | int | Set current health. |
 | `GiveHealth` | int | Heal by this much, up to the health it began with. *New in 4.0.* |
 | `GiveAmmo` | int | Give this many shots, up to the ammo it began with. Only for one with **Limited ammo**. *New in 4.0.* |
-| `Respawn` | int | Revive at full health and ammo; the parameter overrides the health. |
+| `GiveItem` | string | Put an item in its inventory: a name, or a name and how many (`gold 5`). *New in 4.0.* |
+| `TakeItem` | string | Take an item, or that many. It takes nothing if there are too few. *New in 4.0.* |
+| `CheckItem` | string | Ask whether it has an item, or that many. *New in 4.0.* |
+| `Respawn` | int | Revive at full health and ammo, with what it began with; the parameter overrides the health. |
 | `Hide` / `Show` / `ToggleVisibility` | | Visibility. |
 
 ## Outputs
@@ -153,8 +179,12 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 | `OnLostPlayer` | When the player leaves sight range. |
 | `OnAttack` | Each time the monster attacks. |
 | `OnRespawn` | When revived by the `Respawn` input. |
-| `OnPickup` | When it takes a pickup. The value is the health or ammo it has now. *New in 4.0.* |
+| `OnPickup` | When it takes a pickup. The value is the health or ammo it has now, or the item's name. *New in 4.0.* |
 | `OnLowAmmo` | When a quarter of its shots are left. *New in 4.0.* |
 | `OnOutOfAmmo` | When its last shot is gone. *New in 4.0.* |
+| `OnItemGiven` | When `GiveItem` gives it an item. The value of this and the next three is the item's name. *New in 4.0.* |
+| `OnItemTaken` | When `TakeItem` takes one. *New in 4.0.* |
+| `OnHasItem` | When `CheckItem` finds it has the item. *New in 4.0.* |
+| `OnItemMissing` | When `TakeItem` or `CheckItem` finds too few. *New in 4.0.* |
 
 Console: `monster_kill <name>`, `monster_revive <name>`, `monster_revive_all`. Example: `maps/MonsterTest.json`.

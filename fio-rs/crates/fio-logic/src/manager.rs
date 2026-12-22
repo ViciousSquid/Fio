@@ -165,6 +165,16 @@ pub trait IoHost {
         None
     }
 
+    /// `name`'s count in a monster's inventory after `change` (0: just
+    /// looking); `None` for one without an inventory (Rust only).
+    fn monster_item(&mut self, _e: EntityRef, _name: &str, _change: i64) -> Option<i64> {
+        None
+    }
+    /// The inventory the map gave a monster.
+    fn monster_began_carrying(&self, _e: EntityRef) -> Option<Value> {
+        None
+    }
+
     // -- inputs the host implements -----------------------------------------
 
     /// Run an input registered as [`Handler::Host`]. An `Err` is logged as a

@@ -71,6 +71,7 @@ use fio_math::det;
 use std::collections::HashMap;
 
 use fio_ai::props::{degrees, py_float, py_int};
+use fio_ai::supplies::Want;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
@@ -1048,13 +1049,13 @@ impl Pickups {
     /// it (one a tick); `reaching`: a monster held off by a wall, and the
     /// pickup it reaches for (Rust only; `fio_ai::supplies`).
     pub(crate) fn monsters_take(&mut self, cx: &mut Cx<'_>, takers: &[Handle], reaching: &mut Vec<(Handle, Handle)>) {
-        use fio_ai::supplies;
+        use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
         for &m in takers {
             let Some(p) = cx.props(m).filter(|p| supplies::about(p)) else { continue };
             let full = cx.parts.writes.began_with(cx.parts.world, m);
             let want = supplies::needs(p, full);
-            if !(want.0 || want.1) {
+            if !want.any() {
                 continue;
             }
             let half = p.get("sprite_height").and_then(py_float).unwrap_or(128.0) / 2.0;
@@ -1071,17 +1072,40 @@ impl Pickups {
             let reached = reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
             let Some(h) = found.iter().find(touched).copied().or(reached) else { continue };
             let arms = &cx.parts.players.arms;
-            let Some((supply, amount)) = cx.props(h).and_then(|p| supply_of(p, arms)) else { continue };
+            let Some(supply) = cx.props(h).and_then(|p| supply_of(p, arms)) else { continue };
             let again = cx.props(h).filter(|p| p.get("collect_type").and_then(Value::as_str) == Some("item"));
             let again = again.and_then(|p| item_of(p, arms)?.pickup.as_ref()).map(|p| (p.respawns, p.respawn_time));
             let p = cx.props(m).expect("a taker");
-            let (key, now) = match supply {
-                Supply::Health => ("health", supplies::health(p).saturating_add(amount).min(full.0)),
-                Supply::Ammo => ("ammo", supplies::ammo(p).saturating_add(amount).min(full.1)),
+            let mut writes = Vec::new();
+            let told = match supply {
+                Supply::Health(n) => {
+                    let now = supplies::health(p).saturating_add(n).min(full.0);
+                    writes.push(("health", Value::Int(now)));
+                    now.to_string()
+                }
+                Supply::Ammo(n) => {
+                    let now = supplies::ammo(p).saturating_add(n).min(full.1);
+                    writes.push((supplies::AMMO, Value::Int(now)));
+                    now.to_string()
+                }
+                Supply::Weapon(id, loaded) => {
+                    writes.push(inventory::with(p, id, 1));
+                    // Loaded, as it is for a player.
+                    if supplies::limited(p) && supplies::ammo(p) < loaded {
+                        writes.push((supplies::AMMO, Value::Int(loaded)));
+                    }
+                    id.to_string()
+                }
+                Supply::Key(name) => {
+                    writes.push(inventory::with(p, &name, 1));
+                    name
+                }
             };
-            cx.set(m, key, Value::Int(now));
+            for (key, value) in writes {
+                cx.set(m, key, value);
+            }
             self.taken(cx, h, again, Some(m));
-            cx.fire_by(m, "OnPickup", Some(&now.to_string()), None);
+            cx.fire_by(m, "OnPickup", Some(&told), None);
         }
         reaching.clear();
         self.found = found;
@@ -1096,7 +1120,7 @@ impl Pickups {
         players: &Players,
         at: [f64; 3],
         range: f64,
-        want: (bool, bool),
+        want: Want<'_>,
         not: Option<Handle>,
         clear: &dyn Fn([f64; 3]) -> bool,
     ) -> Option<Handle> {
@@ -1705,6 +1729,11 @@ impl Pickups {
         cx.fire(h, "OnDropped");
     }
 
+    /// `h`, left in the air, falls to the floor.
+    pub(crate) fn let_fall(&mut self, h: Handle) {
+        self.falling.push((h, Fall { velocity: 0.0, rested: false, drift: None }));
+    }
+
     /// `_update_falling(delta)`: released non-physics Props fall to the
     /// floor.
     fn update_falling(&mut self, cx: &mut Cx<'_>, delta: f64) {
@@ -1952,44 +1981,62 @@ fn for_players(p: &Map) -> bool {
 }
 
 /// What a monster can use a pickup for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Supply {
-    Health,
-    Ammo,
+    Health(i64),
+    Ammo(i64),
+    /// The weapon's item name, and the shots it comes with.
+    Weapon(&'static str, i64),
+    Key(String),
 }
 
-/// What a monster gets from a pickup lying about, and how much; keys,
-/// weapons, armour and what is taken with the use key are left to players.
-fn supply_of(p: &Map, arms: &Arms) -> Option<(Supply, i64)> {
+/// What a monster gets from a pickup lying about; armour, and what is taken
+/// with the use key, are left to players.
+fn supply_of(p: &Map, arms: &Arms) -> Option<Supply> {
     let theirs = p.get("collect_by").and_then(Value::as_str) != Some("players");
     if !collectable(p) || !theirs || truthy(p, "hidden") || activation_by_use(p, arms) {
         return None;
     }
     let value = || p.get("collect_value").map_or(25, |v| py_int(v).unwrap_or(25));
+    let weapon = |item: &Item| {
+        let w = item.weapon.as_ref().filter(|w| w.fires())?;
+        Some(Supply::Weapon(item.id(), w.ammo))
+    };
     let got = match p.get("collect_type").map_or(Some("health"), Value::as_str)? {
-        "health" => (Supply::Health, value()),
-        "ammo" => (Supply::Ammo, value()),
+        "health" => Supply::Health(value()),
+        "ammo" => Supply::Ammo(value()),
+        "key" => Supply::Key(p.get("collect_key_name").map_or("blue_key".into(), fio_geometry::py::py_str)),
         "item" => {
-            let pickup = item_of(p, arms)?.pickup.as_ref()?;
+            let item = item_of(p, arms)?;
+            let Some(pickup) = &item.pickup else { return weapon(item) };
             match pickup.effect {
-                Effect::Health => (Supply::Health, pickup.amount),
-                Effect::Ammo => (Supply::Ammo, pickup.amount),
-                _ => return None,
+                Effect::Health => Supply::Health(pickup.amount),
+                Effect::Ammo => Supply::Ammo(pickup.amount),
+                Effect::Key => Supply::Key(pickup.key_name.clone()),
+                Effect::Weapon => weapon(arms.items.resolve(&pickup.item_id)?)?,
+                Effect::Armor => return None,
             }
         }
         _ => return None,
     };
-    (got.1 > 0).then_some(got)
+    match &got {
+        Supply::Health(n) | Supply::Ammo(n) => *n > 0,
+        Supply::Key(name) => !name.is_empty(),
+        Supply::Weapon(..) => true,
+    }
+    .then_some(got)
 }
 
 /// Where pickup `h` lies, if it gives what is wanted (health, ammo) and is
 /// in no one's hands.
-pub(crate) fn supply_at(world: &World, players: &Players, h: Handle, want: (bool, bool)) -> Option<[f64; 3]> {
+pub(crate) fn supply_at(world: &World, players: &Players, h: Handle, want: Want<'_>) -> Option<[f64; 3]> {
     let r = world.things.row(h).filter(|&r| is_prop_kind(&world.things.kind[r]))?;
-    let (supply, _) = supply_of(&world.things.props[r], &players.arms)?;
-    let wanted = match supply {
-        Supply::Health => want.0,
-        Supply::Ammo => want.1,
+    let lacks = |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
+    let wanted = match supply_of(&world.things.props[r], &players.arms)? {
+        Supply::Health(_) => want.health,
+        Supply::Ammo(_) => want.ammo,
+        Supply::Weapon(id, _) => lacks(want.weapons, id),
+        Supply::Key(name) => lacks(want.keys, &name),
     };
     (wanted && !in_hands(players, ObjectRef::Thing(h))).then(|| world.things.pos[r].to_array())
 }

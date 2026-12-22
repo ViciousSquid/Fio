@@ -13,6 +13,7 @@
 
 use fio_json::Map;
 use fio_math::Vec3;
+use crate::supplies::Want;
 use fio_world::{Handle, World};
 
 use crate::projectile::ProjectileStore;
@@ -117,6 +118,8 @@ pub struct DoorView {
     pub open_timer: f64,
     pub locked: bool,
     pub needs_key: bool,
+    /// `door_key_name`, of one that needs a key.
+    pub key_name: String,
 }
 
 pub const DOOR_CLOSED: u8 = 0;
@@ -137,6 +140,34 @@ pub struct ProjectileSpawn {
     pub lifetime: f64,
     /// The monster's `projectile_sprite` (`''`: the default).
     pub sprite: String,
+    /// A rocket: what it does where it stops.
+    pub flight: Option<Flight>,
+}
+
+/// A weapon's projectile, in a monster's hands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flight {
+    pub speed: f64,
+    pub lifetime: f64,
+    /// Damage, radius and force of its blast.
+    pub blast: [f32; 3],
+    /// Colour, intensity and radius of its light.
+    pub light: Option<([i64; 3], f64, f64)>,
+}
+
+/// One shot of the weapon a monster chose (`crate::inventory`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeaponShot {
+    /// The weapon's item name.
+    pub id: &'static str,
+    pub damage: i64,
+    /// Seconds to its next.
+    pub interval: f64,
+    /// What it costs a monster that counts its shots.
+    pub ammo: i64,
+    pub sound: String,
+    /// Fired as a projectile (else it hits at once).
+    pub flight: Option<Flight>,
 }
 
 /// A player projectile in flight (`_monster_projectiles` rows owned by
@@ -255,7 +286,7 @@ pub trait MonsterHost {
         _world: &World,
         _at: [f32; 3],
         _range: f64,
-        _want: (bool, bool),
+        _want: Want<'_>,
         _not: Option<Handle>,
         _clear: &dyn Fn([f64; 3]) -> bool,
     ) -> Option<Handle> {
@@ -263,7 +294,12 @@ pub trait MonsterHost {
     }
     /// Where `pickup` lies, while it is there for a monster that wants
     /// health and/or ammo.
-    fn supply_at(&self, _world: &World, _pickup: Handle, _want: (bool, bool)) -> Option<[f64; 3]> {
+    fn supply_at(&self, _world: &World, _pickup: Handle, _want: Want<'_>) -> Option<[f64; 3]> {
+        None
+    }
+    /// The best shot `monster` has at `distance` with the weapons it
+    /// carries and the ammo it has; `None` with none it can use.
+    fn weapon_shot(&self, _world: &World, _monster: Handle, _distance: f64) -> Option<WeaponShot> {
         None
     }
     /// `debug_log(category, line)` (only lines that are not behind
