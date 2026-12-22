@@ -1946,7 +1946,7 @@ fn collectable(p: &Map) -> bool {
     truthy(p, "collect_enabled") && !truthy(p, "collect_collected") && !truthy(p, "disabled")
 }
 
-/// "Collected by" (`collect_by`; Rust only): everyone unless it says.
+/// "Who can collect?" (`collect_by`; Rust only): everyone unless it says.
 fn for_players(p: &Map) -> bool {
     p.get("collect_by").and_then(Value::as_str) != Some("monsters")
 }

@@ -56,7 +56,7 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 - It walks in a straight line to a pickup it can see. It does not find its way round walls, and gives up on one it cannot reach.
 - With no shots left a walking monster backs away; a flying one closes in to bite. Bites use no ammo.
 - A dead, sleeping, hidden or disabled monster takes nothing.
-- The pickup is gone for everyone, and comes back if it has a respawn time. **Collected by** on the [pickup](https://github.com/ViciousSquid/Fio/wiki/Prop) says who may take it.
+- The pickup is gone for everyone, and comes back if it has a respawn time. **Who can collect?** on the [pickup](https://github.com/ViciousSquid/Fio/wiki/Prop) says who may take it.
 - Its ammo is kept in save games. Leaving Play puts it back.
 
 ## Sprites and facing

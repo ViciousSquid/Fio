@@ -2879,7 +2879,7 @@ pub const COLLECT: &[Field] = &[
                 cond: Cond::Isnt("collect_type", "key", "health"),
                 fields: &[Field::Choice {
                     key: "collect_by",
-                    label: "Collected by",
+                    label: "Who can collect?",
                     items: COLLECTED_BY,
                     default: "everyone",
                     tip: "Who may take it. Monsters only take health and ammo,\nand only those set to collect them.",
