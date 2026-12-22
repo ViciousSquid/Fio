@@ -133,6 +133,8 @@ pub struct Editor {
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
     saved_serial: u64,
+    /// The run that made the newest step, and its serial ([`Editor::burst`]).
+    burst_step: Option<(u64, u64)>,
     /// A top-level map value (visgroups, the cordon) changed since the
     /// last save: not an undo step, as in Python, but unsaved all the same.
     level_dirty: bool,
@@ -183,6 +185,7 @@ impl Editor {
             rotate: None,
             rotate_mode: false,
             saved_serial: 0,
+            burst_step: None,
             level_dirty: false,
             revision: 0,
             bounds: crate::bounds::BoundsIndex::new(),
@@ -416,6 +419,31 @@ impl Editor {
             top.changes
                 .extend(t.changes.into_iter().map(Change::compact));
         }
+    }
+
+    /// Edits that come one after another and are one step: the first of a
+    /// `run` makes the step `label`, the rest are folded into it while it is
+    /// still the newest one and the map was not saved since. `f` says
+    /// whether it changed anything, which is what this returns.
+    pub fn burst(&mut self, run: u64, label: &str, f: impl FnOnce(&mut Self) -> bool) -> bool {
+        let top = self.history.top_serial();
+        let ours = self.burst_step == Some((run, top)) && top != self.saved_serial;
+        let nested = self.txn.is_some();
+        if ours && !nested {
+            let mut changed = false;
+            self.amend_top(|ed| changed = f(ed));
+            if changed {
+                self.history.redo.clear();
+            }
+            return changed;
+        }
+        self.begin(label);
+        let changed = f(self);
+        self.commit();
+        if !nested && self.history.top_serial() != top {
+            self.burst_step = Some((run, self.history.top_serial()));
+        }
+        changed
     }
 
     /// Is an operation (a gesture) open?

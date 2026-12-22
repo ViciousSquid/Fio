@@ -1,0 +1,889 @@
+//! The level's placed decals: the `Decal` entities as the rows and images
+//! the 3D view paints them from (`engine/decal_table.py`'s `place`,
+//! `engine/decal_textures.py`, `engine/decal_text.py`). `passes/
+//! placed_decals.rs` draws them; scorch marks and blood are `effects`'.
+//!
+//! A row is made again only when its decal changed or was selected. Only the
+//! images the map's decals name are decoded (Python loads the whole folder),
+//! each once, and the texture array is made again only when the list of them
+//! changes. A decal with words has a layer of its own: its image with the
+//! words drawn over it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+use fio_editor::decal_edit::{number, throw};
+use fio_json::{Map, Value};
+use fio_world::{Handle, ObjectRef, World};
+
+use crate::effects::{box_inverse, box_matrix, decode_image, Image};
+use crate::textures::Textures;
+
+/// `decal_textures.DECAL_FOLDER`.
+pub const FOLDER: &str = "assets/textures/decals";
+/// `DECAL_TEXTURE_SIZE`, `IMAGE_TEXTURE_MAX`, `IMAGE_TEXTURE_BUDGET`.
+const MIN_SIDE: u32 = 256;
+const MAX_SIDE: u32 = 1024;
+const BUDGET: u64 = 64 << 20;
+/// `DECAL_LIGHT_STANDOFF`.
+const LIGHT_STANDOFF: f64 = 1.0;
+
+/// The flags of [`Row::params`]`[3]`.
+pub const MIRRORED: f32 = 1.0;
+pub const PICKED: f32 = 2.0;
+pub const LIGHTEN: f32 = 4.0;
+
+/// One decal as the GPU draws it: the box's column-major model matrix and
+/// inverse, `(layer, opacity, 0, flags)`, its tint, and how much of its
+/// layer its image fills.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Row {
+    pub model: [f32; 16],
+    pub inverse: [f32; 16],
+    pub params: [f32; 4],
+    pub tint: [f32; 4],
+    pub scale: [f32; 4],
+}
+
+/// How a decal is painted: into the surface's own light, over it in its own
+/// colours, or as a wet patch. In draw order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Paint {
+    Stain,
+    Emissive,
+    Wet,
+}
+
+/// What a layer of the texture array shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Layer {
+    Image(String),
+    Words(Words),
+}
+
+/// `decal_text.entry`: everything a decal's words are drawn from. The
+/// numbers are in hundredths.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Words {
+    image: String,
+    text: String,
+    font: usize,
+    white: bool,
+    scale: i64,
+    offset: (i64, i64),
+    aspect: i64,
+}
+
+/// A decal's row before the layers are laid out.
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    layer: Layer,
+    paint: Paint,
+    row: Row,
+    picked: bool,
+}
+
+/// A layer's pixels, and how much of it they fill.
+type Pixels = (Arc<Vec<u8>>, [f32; 2]);
+
+#[derive(Default)]
+pub struct PlacedDecals {
+    /// By the entity's slot; `None`: a decal that is not drawn (hidden, no
+    /// size, an image that is not there).
+    entries: BTreeMap<u32, (Handle, Option<Entry>)>,
+    changes: Vec<u32>,
+    full: bool,
+    play: Option<bool>,
+    /// The images decoded so far (`None`: not there, or unreadable).
+    images: HashMap<String, Option<Arc<Image>>>,
+    colours: HashMap<String, [f64; 3]>,
+    fonts: HashMap<usize, Option<FontArc>>,
+    drawn: HashMap<(Layer, u32), Pixels>,
+    keys: Vec<Layer>,
+
+    /// The rows, by [`Paint`], in the map's order within each.
+    pub rows: Vec<Row>,
+    /// How many rows of each [`Paint`].
+    pub counts: [u32; 3],
+    pub version: u64,
+    /// The texture array: its side and its layers' pixels.
+    pub side: u32,
+    pub layers: Vec<Arc<Vec<u8>>>,
+    pub layers_version: u64,
+    /// Rows made by the last sync (0 on an idle frame).
+    pub rows_made: usize,
+    /// The console's `decalfade`: how far the wet ones reflect.
+    pub fade: Option<f32>,
+}
+
+/// `tint_of(value)`.
+pub fn tint_of(value: Option<&Value>) -> [f64; 3] {
+    const WHITE: [f64; 3] = [1.0; 3];
+    let numbers: Option<Vec<f64>> = match value {
+        None | Some(Value::Null) => return WHITE,
+        Some(Value::Str(s)) => {
+            let s = s.trim();
+            if let Some(hex) = s.strip_prefix('#') {
+                return match (hex.len(), u32::from_str_radix(hex, 16)) {
+                    (6, Ok(n)) => [16, 8, 0].map(|k| (n >> k & 255) as f64 / 255.0),
+                    _ => WHITE,
+                };
+            }
+            s.replace(',', " ")
+                .split_whitespace()
+                .map(|t| t.parse().ok())
+                .collect()
+        }
+        Some(v) => v
+            .as_array()
+            .and_then(|a| a.iter().map(fio_geometry::py::py_float).collect()),
+    };
+    match numbers.as_deref() {
+        Some([r, g, b, ..]) if [r, g, b].iter().all(|v| v.is_finite()) => {
+            let k = if [r, g, b].iter().any(|v| **v > 1.0) {
+                255.0
+            } else {
+                1.0
+            };
+            [r, g, b].map(|v| (v / k).clamp(0.0, 1.0))
+        }
+        _ => WHITE,
+    }
+}
+
+/// `is_emissive(props)`.
+pub fn is_emissive(props: &Map) -> bool {
+    match props.get("emissive") {
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        v => v.is_some_and(Value::truthy),
+    }
+}
+
+/// The image's file name: what a `texture` names in `textures/decals`.
+pub fn image_name(props: &Map) -> String {
+    let name = match props.get("texture") {
+        Some(Value::Str(s)) => s.replace('\\', "/"),
+        _ => String::new(),
+    };
+    name.rsplit('/').next().unwrap_or("").to_string()
+}
+
+/// `decal_text.FONTS`: the fonts words can be drawn in.
+const FONTS: [(&str, &str); 6] = [
+    ("Fio UI", "editor/FioUI-Regular.ttf"),
+    ("Fio UI Bold", "editor/FioUI-Bold.ttf"),
+    ("Rushford Clean", "Rushfordclean-rgz89.otf"),
+    ("O.K. Retro", "O.K.Retro.otf"),
+    ("Hornet Display", "HornetDisplay-Regular.ttf"),
+    ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
+];
+/// `THICKEN`: Hornet Display's strokes are widened by this much of its size.
+const HORNET: usize = 4;
+const THICKEN: f32 = 0.035;
+/// `SUPERSAMPLE`, `FILL_ACROSS`, `FILL_UP`.
+const SUPERSAMPLE: u32 = 4;
+const FILL: (f32, f32) = (0.90, 0.70);
+
+/// `decal_text.entry(props)`.
+fn words_of(props: &Map) -> Option<Words> {
+    let text = props
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|t| !t.trim().is_empty())?;
+    let width = number(props, "width", 128.0);
+    let height = number(props, "height", width);
+    let aspect = if width > 0.0 && height > 0.0 {
+        width / height
+    } else {
+        1.0
+    };
+    let cents = |v: f64| (v * 100.0).round() as i64;
+    let named = |k: &str| {
+        props
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase()
+    };
+    let font = named("font");
+    Some(Words {
+        image: image_name(props),
+        text: text.to_string(),
+        font: FONTS
+            .iter()
+            .position(|(n, _)| n.to_lowercase() == font)
+            .unwrap_or(0),
+        white: named("text_colour") == "white",
+        scale: cents(number(props, "text_scale", 1.0).clamp(0.1, 1.0)),
+        offset: (
+            cents(number(props, "text_offset_x", 0.0).clamp(-0.5, 0.5)),
+            cents(number(props, "text_offset_y", 0.0).clamp(-0.5, 0.5)),
+        ),
+        aspect: cents(aspect.clamp(1.0 / 16.0, 16.0)),
+    })
+}
+
+impl PlacedDecals {
+    /// The entities (slots) that changed since the last sync; `None`: any.
+    pub fn note_changes(&mut self, slots: Option<&[u32]>) {
+        match slots {
+            Some(s) => self.changes.extend_from_slice(s),
+            None => self.full = true,
+        }
+    }
+
+    /// Bring the rows and layers up to date. A selected decal is tinted
+    /// while editing (`show_selection`).
+    pub fn sync(
+        &mut self,
+        world: &World,
+        play: bool,
+        selected: impl Fn(ObjectRef) -> bool,
+        textures: Option<&mut Textures>,
+    ) {
+        self.rows_made = 0;
+        let changes = std::mem::take(&mut self.changes);
+        let full = std::mem::take(&mut self.full) || self.play != Some(play);
+        self.play = Some(play);
+        // A bare scene (tests) has no images to paint.
+        let Some(textures) = textures else { return };
+        let mut touched: Vec<u32> = if full {
+            self.entries.clear();
+            (0..world.things.len())
+                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
+                .map(|r| world.things.handle(r).slot)
+                .collect()
+        } else {
+            changes
+        };
+        // The selection's tint: a handful of decals looked up.
+        for (slot, (h, e)) in &self.entries {
+            if let Some(e) = e {
+                if e.picked != (!play && selected(ObjectRef::Thing(*h))) {
+                    touched.push(*slot);
+                }
+            }
+        }
+        let mut moved = full;
+        for slot in touched {
+            let row = world
+                .things
+                .slot_row(slot)
+                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND);
+            let new = row.map(|r| {
+                let h = world.things.handle(r);
+                let p = world.things.pos[r];
+                let picked = !play && selected(ObjectRef::Thing(h));
+                self.rows_made += 1;
+                (
+                    h,
+                    self.entry([p.x, p.y, p.z], &world.things.props[r], picked, textures),
+                )
+            });
+            if self.entries.get(&slot) == new.as_ref() {
+                continue;
+            }
+            moved = true;
+            match new {
+                Some(e) => self.entries.insert(slot, e),
+                None => self.entries.remove(&slot),
+            };
+        }
+        if moved {
+            self.lay_out(world, textures);
+        }
+    }
+
+    /// `DecalTable._row`: one decal, or `None` when it is not drawn.
+    fn entry(
+        &mut self,
+        pos: [f64; 3],
+        props: &Map,
+        picked: bool,
+        textures: &mut Textures,
+    ) -> Option<Entry> {
+        if props.get("hidden").is_some_and(Value::truthy) {
+            return None;
+        }
+        let words = words_of(props);
+        let name = image_name(props);
+        let wet = fio_entities::env::is_wet_image(&name);
+        let white = words.as_ref().is_some_and(|w| w.white);
+        let layer = match words {
+            Some(w) => Layer::Words(w),
+            None => {
+                self.image(&name, textures)?;
+                Layer::Image(name)
+            }
+        };
+        let width = number(props, "width", 128.0);
+        let height = number(props, "height", width);
+        let depth = number(props, "depth", 32.0);
+        if width <= 0.0 || height <= 0.0 || depth <= 0.0 {
+            return None;
+        }
+        let f = throw(props);
+        let roll = number(props, "roll", 0.0).to_radians();
+        let model = box_matrix(pos, [f.x, f.y, f.z], width, depth, roll, Some(height));
+        let mut flags = 0.0;
+        if props.get("mirrored").is_some_and(Value::truthy) {
+            flags += MIRRORED;
+        }
+        if picked {
+            flags += PICKED;
+        }
+        if white {
+            flags += LIGHTEN;
+        }
+        let tint = tint_of(props.get("tint")).map(|v| v as f32);
+        Some(Entry {
+            layer,
+            paint: match (wet, is_emissive(props)) {
+                (true, _) => Paint::Wet,
+                (_, true) => Paint::Emissive,
+                _ => Paint::Stain,
+            },
+            row: Row {
+                model,
+                inverse: box_inverse(&model),
+                params: [
+                    0.0,
+                    number(props, "opacity", 1.0).clamp(0.0, 1.0) as f32,
+                    0.0,
+                    flags,
+                ],
+                tint: [tint[0], tint[1], tint[2], 1.0],
+                scale: [1.0; 4],
+            },
+            picked,
+        })
+    }
+
+    /// The rows in draw order, and the layers they name.
+    fn lay_out(&mut self, world: &World, textures: &mut Textures) {
+        let mut order: Vec<(Paint, usize, u32)> = self
+            .entries
+            .iter()
+            .filter_map(|(slot, (_, e))| {
+                Some((e.as_ref()?.paint, world.things.slot_row(*slot)?, *slot))
+            })
+            .collect();
+        order.sort_unstable();
+        let entries: Vec<Entry> = order
+            .iter()
+            .filter_map(|(_, _, s)| self.entries[s].1.clone())
+            .collect();
+        let mut keys: Vec<Layer> = Vec::new();
+        let mut at: HashMap<Layer, usize> = HashMap::new();
+        for e in &entries {
+            at.entry(e.layer.clone()).or_insert_with(|| {
+                keys.push(e.layer.clone());
+                keys.len() - 1
+            });
+        }
+        if keys.iter().any(|k| !self.keys.contains(k)) {
+            // Layers nothing shows any more go with the next new one.
+            self.paint_layers(&keys, textures);
+            self.keys = keys;
+        }
+        let at: HashMap<&Layer, usize> =
+            self.keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
+        let side = self.side;
+        let mut rows = Vec::with_capacity(entries.len());
+        self.counts = [0; 3];
+        for e in &entries {
+            let mut row = e.row;
+            row.params[0] = at.get(&e.layer).copied().unwrap_or(0) as f32;
+            let s = self
+                .drawn
+                .get(&(e.layer.clone(), side))
+                .map_or([1.0; 2], |p| p.1);
+            row.scale = [s[0], s[1], 0.0, 0.0];
+            rows.push(row);
+            self.counts[e.paint as usize] += 1;
+        }
+        if rows != self.rows {
+            self.rows = rows;
+            self.version += 1;
+        }
+    }
+
+    /// Every layer's pixels, at the side that holds the largest image
+    /// (`image_side`, `budget_side`).
+    fn paint_layers(&mut self, keys: &[Layer], textures: &mut Textures) {
+        let mut largest = MIN_SIDE;
+        for k in keys {
+            let name = match k {
+                Layer::Image(n) => n,
+                Layer::Words(w) => {
+                    largest = largest.max(MAX_SIDE / 2);
+                    &w.image
+                }
+            };
+            if let Some(i) = self.image(name, textures) {
+                largest = largest.max(i.size.0.max(i.size.1));
+            }
+        }
+        let mut side = largest.next_power_of_two().min(MAX_SIDE);
+        while side > MIN_SIDE && keys.len() as u64 * (side as u64 * side as u64) * 16 / 3 > BUDGET {
+            side /= 2;
+        }
+        let mut drawn = HashMap::new();
+        self.layers = keys
+            .iter()
+            .map(|k| {
+                let id = (k.clone(), side);
+                let made = self
+                    .drawn
+                    .remove(&id)
+                    .unwrap_or_else(|| self.pixels(k, side, textures));
+                drawn.insert(id, made.clone());
+                made.0
+            })
+            .collect();
+        self.drawn = drawn;
+        self.side = side;
+        self.layers_version += 1;
+    }
+
+    fn pixels(&mut self, k: &Layer, side: u32, textures: &mut Textures) -> Pixels {
+        match k {
+            Layer::Image(name) => match self.image(name, textures) {
+                Some(i) => unstretched(&i, side),
+                None => (Arc::new(vec![0; (side * side * 4) as usize]), [1.0; 2]),
+            },
+            Layer::Words(w) => {
+                // `_plate`: the image across the whole layer.
+                let mut px = match self.image(&w.image, textures) {
+                    Some(i) => resized(&i, side, side),
+                    None => vec![0; (side * side * 4) as usize],
+                };
+                if let Some(font) = self.font(w.font, textures) {
+                    draw_words(&mut px, side, w, &font);
+                }
+                (Arc::new(px), [1.0; 2])
+            }
+        }
+    }
+
+    /// An image in `textures/decals`, decoded once. An empty name, or one
+    /// that is not a plain file name, is none.
+    fn image(&mut self, name: &str, textures: &mut Textures) -> Option<Arc<Image>> {
+        if name.is_empty() || name == ".." {
+            return None;
+        }
+        if let Some(i) = self.images.get(name) {
+            return i.clone();
+        }
+        let found = textures
+            .asset_bytes(&format!("{FOLDER}/{name}"))
+            .and_then(|b| decode_image(&b))
+            .map(Arc::new);
+        self.images.insert(name.to_string(), found.clone());
+        found
+    }
+
+    /// `_load_font`: the font's file, else Fio UI's.
+    fn font(&mut self, k: usize, textures: &mut Textures) -> Option<FontArc> {
+        self.fonts
+            .entry(k)
+            .or_insert_with(|| {
+                [k, 0].into_iter().find_map(|k| {
+                    let bytes = textures.asset_bytes(&format!("assets/fonts/{}", FONTS[k].1))?;
+                    FontArc::try_from_vec(bytes).ok()
+                })
+            })
+            .clone()
+    }
+
+    /// `_decal_light`: an emissive decal's light, from its face: its image's
+    /// main colour times its tint.
+    pub fn light_of(
+        &mut self,
+        pos: [f64; 3],
+        props: &Map,
+        textures: Option<&mut Textures>,
+    ) -> Option<crate::scene::LightRow> {
+        if !is_emissive(props) || props.get("hidden").is_some_and(Value::truthy) {
+            return None;
+        }
+        let name = image_name(props);
+        if fio_entities::env::is_wet_image(&name) {
+            return None;
+        }
+        let colour = match self.colours.get(&name) {
+            Some(c) => *c,
+            None => {
+                let c = textures
+                    .and_then(|t| self.image(&name, t))
+                    .map_or([1.0; 3], |i| dominant_colour(&i));
+                self.colours.insert(name, c);
+                c
+            }
+        };
+        let tint = tint_of(props.get("tint"));
+        let f = throw(props);
+        let at = [
+            pos[0] - f.x * LIGHT_STANDOFF,
+            pos[1] - f.y * LIGHT_STANDOFF,
+            pos[2] - f.z * LIGHT_STANDOFF,
+        ];
+        let at = at.map(|v| v as f32);
+        let mut row = [0.0; 16];
+        row[..3].copy_from_slice(&at);
+        row[3] = number(props, "emissive_intensity", 1.0).max(0.0) as f32;
+        for k in 0..3 {
+            row[4 + k] = (colour[k] * tint[k]) as f32;
+        }
+        row[7] = number(props, "emissive_radius", 256.0).max(0.01) as f32;
+        row[8..11].copy_from_slice(&at);
+        Some(row)
+    }
+}
+
+/// `dominant_colour(name)`: the mean of the fullest of 512 coarse colour
+/// bins, each pixel weighed by its alpha, read at 64 pixels.
+fn dominant_colour(img: &Image) -> [f64; 3] {
+    let (w, h) = img.size;
+    let k = (64.0 / w.max(h).max(1) as f64).min(1.0);
+    let small = |v: u32| ((v as f64 * k).round() as u32).max(1);
+    let px = resized(img, small(w), small(h));
+    let mut bins = vec![[0.0f64; 4]; 512];
+    for p in px.chunks_exact(4) {
+        let a = p[3] as f64 / 255.0;
+        let bin =
+            &mut bins[(p[0] as usize >> 5) * 64 + (p[1] as usize >> 5) * 8 + (p[2] as usize >> 5)];
+        for c in 0..3 {
+            bin[c] += p[c] as f64 * a;
+        }
+        bin[3] += a;
+    }
+    let mut best = [0.0; 4];
+    for b in bins {
+        if b[3] > best[3] {
+            best = b;
+        }
+    }
+    if best[3] <= 1e-6 {
+        return [1.0; 3];
+    }
+    [0, 1, 2].map(|c| (best[c] / (best[3] * 255.0)).clamp(0.0, 1.0))
+}
+
+fn resized(img: &Image, w: u32, h: u32) -> Vec<u8> {
+    if img.size == (w, h) {
+        return img.rgba.clone();
+    }
+    match image::RgbaImage::from_raw(img.size.0, img.size.1, img.rgba.clone()) {
+        Some(i) => {
+            image::imageops::resize(&i, w, h, image::imageops::FilterType::Lanczos3).into_raw()
+        }
+        None => vec![0; (w * h * 4) as usize],
+    }
+}
+
+/// `_unstretched_layer`: the image from the layer's corner with its aspect
+/// kept, its longer side the layer's, the rest its edge pixels repeated.
+fn unstretched(img: &Image, side: u32) -> Pixels {
+    let fit = side as f64 / img.size.0.max(img.size.1).max(1) as f64;
+    let fitted = |v: u32| ((v as f64 * fit).round() as u32).clamp(1, side);
+    let (w, h) = (fitted(img.size.0), fitted(img.size.1));
+    let px = resized(img, w, h);
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for y in 0..side.min(h) {
+        let row = &px[(y * w * 4) as usize..((y + 1) * w * 4) as usize];
+        out.extend_from_slice(row);
+        let last: [u8; 4] = row[row.len() - 4..].try_into().expect("a pixel");
+        for _ in w..side {
+            out.extend_from_slice(&last);
+        }
+    }
+    let last = out[out.len() - (side * 4) as usize..].to_vec();
+    for _ in h..side {
+        out.extend_from_slice(&last);
+    }
+    (
+        Arc::new(out),
+        [w as f32 / side as f32, h as f32 / side as f32],
+    )
+}
+
+/// The words laid out at a size: each line's start and glyphs, and the ink
+/// box of them all (`multiline_textbbox`, `align='center'`).
+struct Laid {
+    glyphs: Vec<ab_glyph::Glyph>,
+    ink: [f32; 4],
+}
+
+fn lay(font: &FontArc, px: f32, lines: &[&str], stroke: f32) -> Laid {
+    // Pillow's size is the em's.
+    let upem = font.units_per_em().unwrap_or(1000.0);
+    let scale = PxScale::from(px * font.height_unscaled() / upem);
+    let sf = font.as_scaled(scale);
+    // A line under the last: "A"'s foot, the stroke, and a fifth of the size.
+    let advance = sf.ascent() + 2.0 * stroke + (px * 0.2).round();
+    let mut rows: Vec<(Vec<ab_glyph::Glyph>, f32)> = Vec::new();
+    for (k, line) in lines.iter().enumerate() {
+        let (mut x, mut prev, mut glyphs) = (0.0, None, Vec::new());
+        for ch in line.chars() {
+            let id = sf.glyph_id(ch);
+            if let Some(p) = prev {
+                x += sf.kern(p, id);
+            }
+            glyphs.push(id.with_scale_and_position(
+                scale,
+                ab_glyph::point(x, sf.ascent() + k as f32 * advance),
+            ));
+            x += sf.h_advance(id);
+            prev = Some(id);
+        }
+        rows.push((glyphs, x));
+    }
+    let widest = rows.iter().fold(0.0f32, |m, r| m.max(r.1));
+    let mut out = Laid {
+        glyphs: Vec::new(),
+        ink: [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+    };
+    for (glyphs, w) in rows {
+        for mut g in glyphs {
+            g.position.x += (widest - w) / 2.0;
+            if let Some(o) = font.outline_glyph(g.clone()) {
+                let b = o.px_bounds();
+                let e = &mut out.ink;
+                *e = [
+                    e[0].min(b.min.x - stroke),
+                    e[1].min(b.min.y - stroke),
+                    e[2].max(b.max.x + stroke),
+                    e[3].max(b.max.y + stroke),
+                ];
+            }
+            out.glyphs.push(g);
+        }
+    }
+    if out.ink[0] > out.ink[2] {
+        out.ink = [0.0; 4];
+    }
+    out
+}
+
+/// The words over the layer (`layer_pixels`): laid out at the box's
+/// proportions on a larger canvas, as large as fits, then scaled to it.
+fn draw_words(px: &mut [u8], side: u32, w: &Words, font: &FontArc) {
+    let text = w.text.replace("\\n", "\n");
+    let text = text.trim_matches('\n');
+    if text.trim().is_empty() {
+        return;
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let aspect = w.aspect as f32 / 100.0;
+    let big = side * SUPERSAMPLE;
+    let short = |v: f32| (v.round() as u32).max(16);
+    let (cw, ch) = if aspect >= 1.0 {
+        (big, short(big as f32 / aspect))
+    } else {
+        (short(big as f32 * aspect), big)
+    };
+    let scale = w.scale as f32 / 100.0;
+    let (across, up) = (cw as f32 * FILL.0 * scale, ch as f32 * FILL.1 * scale);
+    let weight = if w.font == HORNET { THICKEN } else { 0.0 };
+    let measure = |px: f32| lay(font, px, &lines, (px * weight).round());
+    let size = |l: &Laid| (l.ink[2] - l.ink[0], l.ink[3] - l.ink[1]);
+    let first = size(&measure(100.0));
+    let fit = (across / first.0.max(1.0)).min(up / first.1.max(1.0));
+    let mut pt = (100.0 * fit).floor().max(4.0);
+    let mut laid = measure(pt);
+    while pt > 4.0 && (size(&laid).0 > across || size(&laid).1 > up) {
+        pt -= (pt / 20.0).floor().max(1.0);
+        laid = measure(pt);
+    }
+    let (iw, ih) = size(&laid);
+    let dx = (cw as f32 - iw) / 2.0 - laid.ink[0] + w.offset.0 as f32 / 100.0 * cw as f32;
+    let dy = (ch as f32 - ih) / 2.0 - laid.ink[1] - w.offset.1 as f32 / 100.0 * ch as f32;
+    // The ink: coverage on the canvas.
+    let mut ink = vec![0u8; (cw * ch) as usize];
+    for mut g in laid.glyphs {
+        g.position.x += dx;
+        g.position.y += dy;
+        if let Some(o) = font.outline_glyph(g) {
+            let r = o.px_bounds();
+            let (x0, y0) = (r.min.x as i64, r.min.y as i64);
+            o.draw(|gx, gy, cov| {
+                let (x, y) = (x0 + gx as i64, y0 + gy as i64);
+                if x >= 0 && y >= 0 && x < cw as i64 && y < ch as i64 {
+                    let c = &mut ink[(y as u32 * cw + x as u32) as usize];
+                    *c = (*c).max((cov * 255.0).round() as u8);
+                }
+            });
+        }
+    }
+    let stroke = (pt * weight).round();
+    if stroke > 0.0 {
+        thicken(&mut ink, cw as usize, ch as usize, stroke);
+    }
+    // A box filter down to the layer, over what is there.
+    let paint = if w.white { 255.0 } else { 0.0 };
+    for y in 0..side {
+        let (y0, y1) = (
+            y * ch / side,
+            ((y + 1) * ch / side).max(y * ch / side + 1).min(ch),
+        );
+        for x in 0..side {
+            let (x0, x1) = (
+                x * cw / side,
+                ((x + 1) * cw / side).max(x * cw / side + 1).min(cw),
+            );
+            let mut sum = 0u32;
+            for yy in y0..y1 {
+                let row = &ink[(yy * cw + x0) as usize..(yy * cw + x1) as usize];
+                sum += row.iter().map(|&v| v as u32).sum::<u32>();
+            }
+            if sum == 0 {
+                continue;
+            }
+            let a = sum as f32 / ((y1 - y0) * (x1 - x0)) as f32 / 255.0;
+            let p = &mut px[((y * side + x) * 4) as usize..][..4];
+            let under = p[3] as f32 / 255.0;
+            let out = a + under * (1.0 - a);
+            for c in &mut p[..3] {
+                *c = ((paint * a + *c as f32 * under * (1.0 - a)) / out).round() as u8;
+            }
+            p[3] = (out * 255.0).round() as u8;
+        }
+    }
+}
+
+/// Widen the ink by `r` pixels all round (`stroke_width`): every pixel
+/// within `r` of it (an exact distance, by rows then columns).
+fn thicken(ink: &mut [u8], w: usize, h: usize, r: f32) {
+    let reach = r.ceil() as i64 + 1;
+    let far = (reach + 1) as f32;
+    // Along each row, how far the nearest ink is.
+    let mut across = vec![far; w * h];
+    for y in 0..h {
+        let row = &ink[y * w..(y + 1) * w];
+        let out = &mut across[y * w..(y + 1) * w];
+        let mut d = far;
+        for x in 0..w {
+            d = if row[x] >= 128 {
+                0.0
+            } else {
+                (d + 1.0).min(far)
+            };
+            out[x] = d;
+        }
+        d = far;
+        for x in (0..w).rev() {
+            d = if row[x] >= 128 {
+                0.0
+            } else {
+                (d + 1.0).min(far)
+            };
+            out[x] = out[x].min(d);
+        }
+    }
+    for x in 0..w {
+        for y in 0..h {
+            let mut best = f32::MAX;
+            for dy in -reach..=reach {
+                let yy = y as i64 + dy;
+                if yy >= 0 && (yy as usize) < h {
+                    let a = across[yy as usize * w + x];
+                    if a < far {
+                        best = best.min(a * a + (dy * dy) as f32);
+                    }
+                }
+            }
+            if best < f32::MAX {
+                let v = ((r + 0.5 - best.sqrt()).clamp(0.0, 1.0) * 255.0) as u8;
+                let c = &mut ink[y * w + x];
+                *c = (*c).max(v);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(text: &str) -> Map {
+        match fio_json::parse(text).unwrap() {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn tints_read_as_python_reads_them() {
+        let t = |s: &str| tint_of(map(&format!("{{\"tint\": {s}}}")).get("tint"));
+        assert_eq!(t("[0.5, 0.25, 1]"), [0.5, 0.25, 1.0]);
+        assert_eq!(t("[255, 0, 51]"), [1.0, 0.0, 0.2]);
+        assert_eq!(t("\"255 0, 51\""), [1.0, 0.0, 0.2]);
+        assert_eq!(t("\"#ff0033\""), [1.0, 0.0, 0.2]);
+        for bad in ["\"#f03\"", "\"red\"", "[1, 2]", "null", "\"\"", "3"] {
+            assert_eq!(t(bad), [1.0; 3], "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_image_keeps_its_shape_in_its_layer() {
+        let img = Image {
+            size: (4, 2),
+            rgba: (0..32).map(|v| v as u8 * 8).collect(),
+        };
+        let (px, scale) = unstretched(&img, 4);
+        assert_eq!(scale, [1.0, 0.5]);
+        assert_eq!(&px[..32], &img.rgba[..]);
+        // The rest repeats the last row.
+        assert_eq!(&px[32..48], &img.rgba[16..]);
+        assert_eq!(&px[48..64], &img.rgba[16..]);
+    }
+
+    #[test]
+    fn words_fill_the_middle_and_stay_inside() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for (k, (name, file)) in FONTS.iter().enumerate() {
+            let bytes = std::fs::read(root.join("assets/fonts").join(file)).unwrap();
+            let font = FontArc::try_from_vec(bytes).unwrap();
+            let props = map(&format!("{{\"text\": \"EXIT\\\\n12\", \"font\": \"{name}\", \"width\": 256, \"height\": 128, \"text_colour\": \"white\"}}"));
+            let w = words_of(&props).unwrap();
+            assert_eq!((w.font, w.white, w.aspect), (k, true, 200));
+            let side = 128u32;
+            let mut px = vec![0u8; (side * side * 4) as usize];
+            draw_words(&mut px, side, &w, &font);
+            let (mut lo, mut hi) = ([side; 2], [0u32; 2]);
+            for y in 0..side {
+                for x in 0..side {
+                    let p = &px[((y * side + x) * 4) as usize..][..4];
+                    if p[3] > 60 {
+                        assert_eq!(p[0], 255);
+                        lo = [lo[0].min(x), lo[1].min(y)];
+                        hi = [hi[0].max(x), hi[1].max(y)];
+                    }
+                }
+            }
+            let span = [0, 1].map(|k| (hi[k] - lo[k] + 1) as f32 / side as f32);
+            assert!(
+                span[0] <= FILL.0 + 0.02 && span[1] <= FILL.1 + 0.02,
+                "{name}: {span:?}"
+            );
+            assert!(
+                span[0] > FILL.0 * 0.85 || span[1] > FILL.1 * 0.85,
+                "{name}: {span:?}"
+            );
+            for k in 0..2 {
+                let middle = (hi[k] + lo[k] + 1) as f32 / 2.0;
+                assert!(
+                    (middle - side as f32 / 2.0).abs() < 2.5,
+                    "{name}: {lo:?} {hi:?}"
+                );
+            }
+        }
+    }
+}

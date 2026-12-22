@@ -72,6 +72,7 @@ mod collision;
 mod debug_draw;
 mod effects;
 mod models;
+mod placed_decals;
 pub mod shadows;
 pub mod sun_map;
 mod fog_volumes;
@@ -397,6 +398,7 @@ pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     vec![
         Box::new(terrain::Terrain::new(b)),
         Box::new(models::Models::new(b)),
+        Box::new(placed_decals::PlacedDecals::new(b)),
         Box::new(effects::Effects::new(b, fx.clone())),
         Box::new(sprites::Sprites::new(b)),
         Box::new(sky::Sky::new(b, sky.clone())),
