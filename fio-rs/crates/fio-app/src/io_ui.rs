@@ -295,16 +295,7 @@ fn group_inputs(w: &World, members: &[ObjectRef]) -> Vec<String> {
     registry().group_input_names(types.iter().map(String::as_str))
 }
 
-/// `entity_input_names(entity)` (an entity's own GUI inputs, which
-/// `engine.gui_surface` adds in Python, are not ported).
-fn input_names(w: &World, o: ObjectRef) -> Vec<String> {
-    registry().get_input_names(&io_type_of(w, o))
-}
-
-/// `entity_output_names(entity)`.
-fn output_names(w: &World, o: ObjectRef) -> Vec<String> {
-    registry().get_output_names(&io_type_of(w, o))
-}
+use fio_app::logic_graph::{input_names, output_names};
 
 // ---------------------------------------------------------------------------
 // The table

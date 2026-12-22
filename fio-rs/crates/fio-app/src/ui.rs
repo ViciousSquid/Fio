@@ -109,6 +109,10 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    /// Tools > Logic Graph Editor….
+    pub logic_graph: crate::logic_graph_ui::LogicGraphWin,
+    /// Tools > Logic Wizard….
+    pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -179,6 +183,8 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            logic_graph: Default::default(),
+            logic_wizard: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -473,9 +479,12 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.logic_graph_window(ui.ctx());
+        self.logic_wizard_window(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
+        self.logic_graph_keys(ui.ctx());
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -710,6 +719,7 @@ impl App {
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
         self.ui.outline = Outline::default();
+        self.logic_graph_map_changed();
         // The map's model collision, read ahead in the background
         // (`warm_level_collision`): F5 finds it read.
         fio_sim::model_cache::warm(

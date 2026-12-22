@@ -1723,6 +1723,35 @@ impl Editor {
         Ok(made)
     }
 
+    /// A new entity's record, as `class(pos=pos)` makes it: the class's
+    /// defaults, a name and an id. Nothing is added to the map.
+    pub fn new_thing_record(&mut self, class: &str, pos: &Value) -> Result<Map, EditorError> {
+        let thing = self
+            .registry
+            .construct(class, Some(pos), None, &mut self.cx)
+            .map_err(|e| EditorError::Entity(format!("{class}: {e}")))?;
+        match thing.to_dict() {
+            Value::Object(rec) => Ok(rec),
+            _ => Err(EditorError::Entity("to_dict".into())),
+        }
+    }
+
+    /// Append these finished records, brushes and entities, as one step.
+    pub fn add_records(&mut self, label: &str, brushes: &[Map], things: &[Map]) -> Vec<ObjectRef> {
+        self.begin(label);
+        let mut made = Vec::with_capacity(brushes.len() + things.len());
+        for rec in brushes {
+            let row = self.world.brushes.len();
+            made.push(ObjectRef::Brush(self.insert_brush(row, rec.clone())));
+        }
+        for rec in things {
+            let row = self.world.things.len();
+            made.push(ObjectRef::Thing(self.insert_thing(row, rec.clone())));
+        }
+        self.commit();
+        made
+    }
+
     /// Set one brush field (the inspector), as one step.
     pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
         self.begin(&format!("Set {key}"));

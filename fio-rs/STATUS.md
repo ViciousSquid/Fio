@@ -3033,3 +3033,20 @@ and the `human` monsters. `--film FILE` and `--turn N` (`main.rs`) are how the
 video of it was made.
 
 Tests: the cameras 1537 passed, 0 failed.
+
+## Logic Graph and Logic Wizard (2026-12-22)
+
+Tools > Logic Graph… (Ctrl+L) and Logic Wizard… (Ctrl+Shift+W), and the
+graph's own Wizard… button. What differs from Python: PARITY.md, "Logic graph,
+logic wizard".
+
+The graph's model (`logic_graph.rs`) has no window in it and is compared with
+Python's scene step by step. A node is its entity's UUID; a connection it
+cannot draw is kept and written back by Apply untouched, as is the record of
+one it draws and nobody edits. Apply is one undo step.
+
+The wizard holds what it makes until its last page (`Command::AddRecords`),
+so Cancel leaves the map alone and one undo takes all of it back.
+
+The interface font falls back to the console's for arrows and marks it has
+not got.

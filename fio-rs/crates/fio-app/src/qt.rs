@@ -200,6 +200,10 @@ pub fn install_fonts(ctx: &egui::Context, root: &std::path::Path, points: f32) {
             .get_mut(&FontFamily::Monospace)
             .unwrap()
             .insert(0, "Fio Mono".into());
+        // Its arrows and marks stand in where Fio UI has none.
+        for f in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            defs.families.get_mut(&f).unwrap().push("Fio Mono".into());
+        }
     }
     // ... and its bold, for the console's links, file names and typed lines.
     let mut mono_bold = defs.families[&FontFamily::Monospace].clone();

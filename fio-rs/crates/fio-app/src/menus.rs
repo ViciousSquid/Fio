@@ -33,6 +33,8 @@ pub(super) enum A {
     DebugTables,
     Profiler,
     Visgroups,
+    LogicGraph,
+    LogicWizard,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -232,8 +234,8 @@ const TOOLS: &[Item] = &[
     todo("Autocaulk", ""),
     todo("Cutscenes...", "Ctrl+Shift+C"),
     todo("Custom Items…", ""),
-    todo("Logic Graph Editor…", "Ctrl+L"),
-    todo("Logic Wizard…", "Ctrl+Shift+W"),
+    act("Logic Graph Editor…", "Ctrl+L", A::LogicGraph, "Open the visual I/O node graph editor"),
+    act("Logic Wizard…", "Ctrl+Shift+W", A::LogicWizard, "Guided setup for common I/O scenarios"),
     todo("HD Readiness Report...", ""),
     Item::Sep,
     todo("Terrain Generator…", ""),
@@ -472,6 +474,8 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
+            A::LogicGraph => self.open_logic_graph(),
+            A::LogicWizard => self.open_logic_wizard(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {

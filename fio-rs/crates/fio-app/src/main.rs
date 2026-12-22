@@ -64,6 +64,12 @@ mod hud;
 mod hud_text;
 mod io_ui;
 mod key_hud;
+#[cfg(test)]
+mod logic_graph_tests;
+mod logic_graph_ui;
+#[cfg(test)]
+mod logic_wizard_tests;
+mod logic_wizard_ui;
 mod owner;
 mod passes;
 mod play_ui;
