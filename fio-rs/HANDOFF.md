@@ -251,6 +251,18 @@ Agreed 2026-12-22; nothing of it is built except where said.
   manifest; its saves, settings and lasting values belong to it, whatever its
   version or file name), and add-ons: a second `.fiopak` laid over a game,
   naming that game's ID, its files before the game's. Show the design first.
+* **Direction liked by the owner 2026-12-22, still a brainstorm, NOT approved to
+  build: generic, multi-use primitives.** A feature goes into Fio only if a
+  shooter would want it anyway; MiniWind owns everything RPG (items, quests,
+  conversations, skills, shops). Where older notes here give Fio quest or
+  conversation files, this comes before them. The list: any object can be
+  used (an output); a collectible that gives nothing but its `OnCollected`; a
+  GUI that fills the screen; a GUI that points at an object; a LogicState that
+  starts from a file; templates; game packages with an ID and add-ons. From
+  MiniWind's 12 quests, shop and combat walked through on paper: a GUI list
+  filled from a store; `{store.key}` and `{value}` in wire parameters, one
+  inside another; rounding; a hit whose damage the wires decide; more than
+  two custom items a game.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the
