@@ -365,7 +365,17 @@ impl App {
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, items) in MENUS {
-                ui.menu_button(*title, |ui| self.menu_items(ui, items));
+                ui.menu_button(*title, |ui| {
+                    // A menu too tall for the window (Curve's, on a small
+                    // one) scrolls, or its last items could not be reached.
+                    let tall: f32 = items.iter().map(|i| if matches!(i, Item::Sep) { 12.0 } else { 34.0 }).sum();
+                    let room = ui.ctx().content_rect().bottom() - ui.min_rect().top() - 12.0;
+                    if tall > room {
+                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| self.menu_items(ui, items));
+                    } else {
+                        self.menu_items(ui, items);
+                    }
+                });
             }
         });
     }

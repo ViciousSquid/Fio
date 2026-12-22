@@ -13,15 +13,15 @@ fn editor() -> Editor {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../maps/Portal_Test.json");
     let mut ed = Editor::open(path, fio_editor::default_registry(None), EntityContext::deterministic()).expect("open");
     let all: Vec<_> = (0..ed.world.brushes.len()).map(|r| ObjectRef::Brush(ed.world.brushes.handle(r))).collect();
-    ed.apply(Command::Select(all));
-    ed.apply(Command::Delete);
+    ed.apply(&Command::Select(all));
+    ed.apply(&Command::Delete);
     assert_eq!(ed.world.brushes.len(), 0);
     ed
 }
 
 fn curve(ed: &mut Editor, kind: &str, at: [f64; 3]) -> Handle {
-    ed.apply(Command::Select(Vec::new()));
-    ed.apply(Command::Curve(CurveCommand::Create { kind: kind.into(), grid: (3, 3), at }));
+    ed.apply(&Command::Select(Vec::new()));
+    ed.apply(&Command::Curve(CurveCommand::Create { kind: kind.into(), grid: (3, 3), at }));
     let ObjectRef::Brush(h) = ed.selection[0] else { panic!("a curve") };
     h
 }
@@ -38,6 +38,7 @@ fn a_curve_draws_its_surface_its_wire_and_its_shadow() {
     s.sync(&mut ed.world, &ed.selection);
     let (before, lines) = (tris(&s).len(), s.view_2d(0).1.len());
     let h = curve(&mut ed, "cylinder", [0.0, 64.0, 0.0]);
+    ed.apply(&Command::Select(Vec::new()));
     assert!(s.sync(&mut ed.world, &ed.selection));
     assert_eq!(s.rebuilt_last, 1);
     let rec = ed.world.brushes.record(h).unwrap().clone();
@@ -47,7 +48,7 @@ fn a_curve_draws_its_surface_its_wire_and_its_shadow() {
     let (.., after) = s.view_2d(0);
     let drawn = after.len() - lines;
     // Seen from above, the lines up a cylinder are points: not drawn.
-    assert!(drawn > cols / 2 && drawn <= rows * (cols - 1), "{drawn} lines of {rows} x {cols}");
+    assert_eq!(drawn, rows * (cols - 1));
     assert_eq!(s.shadow_casters().map(|c| c.0).collect::<Vec<_>>(), [h.slot]);
     // No change: nothing made again.
     assert!(!s.sync(&mut ed.world, &ed.selection));
@@ -66,18 +67,18 @@ fn curves_that_touch_share_their_edge_and_only_they_are_made_again() {
     assert_eq!(s.seams.len(), 3);
     let alone = tris(&s).len();
     // The lower one finer: the upper one takes its ring, the bevel nothing.
-    ed.apply(Command::Curve(CurveCommand::Subdivisions { curve: low, sub: [24, 1] }));
+    ed.apply(&Command::Curve(CurveCommand::Subdivisions { curve: low, sub: [24, 1] }));
     s.sync(&mut ed.world, &ed.selection);
     assert_eq!(s.rebuilt_last, 2);
     assert!(s.seams.get(high.slot).is_some());
     let joined = tris(&s);
     assert!(joined.len() > alone);
     // Every vertex of the shared ring is in both.
-    let y = 64.0 + tall as f32 / 2.0;
+    let y = 64.0 + tall as f32;
     let mut ring = std::collections::BTreeMap::<[u32; 3], [bool; 2]>::new();
     for t in &joined {
         let up = usize::from(t.iter().any(|v| v[1] > y + 1.0));
-        for v in t.iter().filter(|v| v[1] == y) {
+        for v in t.iter().filter(|v| v[1] == y && v[0] < 2048.0) {
             ring.entry([v[0].to_bits(), v[1].to_bits(), v[2].to_bits()]).or_default()[up] = true;
         }
     }
@@ -123,7 +124,7 @@ fn the_2d_menu_tells_a_curve_from_a_brush() {
     let on = p[p.len() / 2];
     let t = ed.convert_targets(ViewKind::Top, [on.x, on.z], 1.0);
     assert_eq!((t.curve, t.brush, t.selected_brushes), (Some(h), None, false));
-    ed.apply(Command::Select(Vec::new()));
+    ed.apply(&Command::Select(Vec::new()));
     let t = ed.convert_targets(ViewKind::Top, [on.x, on.z], 1.0);
     assert_eq!((t.curve, t.brush), (None, None));
 }

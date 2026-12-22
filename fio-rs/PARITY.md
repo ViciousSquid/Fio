@@ -499,6 +499,9 @@ Differences from Python:
   has no float button.
 * The panel's button turns the control points on by themselves (Esc leaves
   them), without Python's component mode.
+* A drag box round control points can start over another brush (in Python it
+  selects that brush, so inside a room there was no box); a click there still
+  selects it.
 * Simple Patch Mesh asks its two sizes in one dialog, not two in a row.
 * An edit made during a bend keeps the bend first, as a step of its own, and
   Undo during a bend takes back only the bend (Python mixes the two).

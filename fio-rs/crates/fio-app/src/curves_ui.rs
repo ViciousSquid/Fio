@@ -512,6 +512,14 @@ impl App {
                         painter.extend(Shape::dashed_line(&edge, Stroke::new(1.0, Color32::from_rgb(0, 200, 255)), 4.0, 3.0));
                     } else {
                         let area = (r.width() >= 3.0 || r.height() >= 3.0).then(|| (from, to_w(p)));
+                        // A click on another brush selects it, as ever.
+                        if area.is_none() && !shift {
+                            let other = self.ed.object_at_2d(kind, from, zoom);
+                            let on = self.ed.point_curves();
+                            if let Some(o) = other.filter(|&o| !on.iter().any(|&h| ObjectRef::Brush(h) == o)) {
+                                self.edit(Command::Select(vec![o]));
+                            }
+                        }
                         self.curve(CurveCommand::Points(PointCommand::Box { view: kind, area, add: shift }));
                     }
                 }
@@ -540,11 +548,11 @@ impl App {
             self.curve(CurveCommand::Points(PointCommand::Press { point, add: shift, axes }));
             Some(Held::Points(idx, at))
         } else {
-            // Beside the points: a drag box, unless on another object.
-            let targets = self.ed.point_curves();
-            let under = self.ed.object_at_2d(kind, at, zoom);
-            let ours = |o: ObjectRef| targets.iter().any(|&h| ObjectRef::Brush(h) == o);
-            (!targets.is_empty() && under.is_none_or(ours)).then_some(Held::Box(idx, at))
+            // Beside the points: a drag box, unless on a Thing. Over another
+            // brush too: in a room a wall is under everything.
+            let any = !self.ed.point_curves().is_empty();
+            let thing = any && matches!(self.ed.object_at_2d(kind, at, zoom), Some(ObjectRef::Thing(_)));
+            (any && !thing).then_some(Held::Box(idx, at))
         };
         (self.ui.curves.held.is_some(), wheel)
     }
@@ -707,11 +715,12 @@ impl App {
             return;
         }
         let mut open = true;
-        let at = self.beside_3d(ctx, vec2(W, 640.0));
+        let tall = 720.0f32.min(ctx.content_rect().height() - 90.0);
+        let at = self.beside_3d(ctx, vec2(W, tall));
         egui::Window::new("Curves")
             .open(&mut open)
             .default_pos(at)
-            .default_width(W)
+            .default_size(vec2(W, tall))
             .min_width(W)
             .resizable(true)
             .vscroll(true)
