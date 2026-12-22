@@ -34,6 +34,10 @@ const FONTS: [(&str, &str); 7] = [
     ("LCD AT&T Phone Time/Date", "LCDAT&TPhoneTimeDate.ttf"),
     ("VT323", "VT323-Regular.ttf"),
 ];
+/// `decal_text.font_names()`.
+pub fn font_names() -> [&'static str; FONTS.len()] {
+    FONTS.map(|(name, _)| name)
+}
 const DEFAULT_FONT: &str = "Fio UI";
 const TERMINAL_FONT: &str = "VT323";
 
@@ -56,7 +60,7 @@ const FLAP: [u8; 3] = [26, 26, 28];
 const FLAP_INK: [u8; 3] = [238, 238, 232];
 const HOUSING: [u8; 3] = [10, 10, 11];
 const CELL_GAP: (f32, f32) = (0.07, 0.06);
-const DRUM: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-:/'!?+&";
+const DRUM: &str = fio_sim::splitflap::DRUM;
 
 /// A straight-alpha RGBA picture, rows top first.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,11 +78,7 @@ fn rgba(c: [u8; 3]) -> Rgba {
 
 impl Picture {
     pub fn new(w: u32, h: u32, fill: Rgba) -> Picture {
-        let mut px = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..w * h {
-            px.extend_from_slice(&fill);
-        }
-        Picture { w, h, px }
+        Picture { w, h, px: fill.repeat((w * h) as usize) }
     }
 
     /// Source-over one pixel with `colour` at coverage `cov` (0..1).
@@ -87,6 +87,10 @@ impl Picture {
             return;
         }
         let i = ((y as u32 * self.w + x as u32) * 4) as usize;
+        if c[3] == 255 && cov >= 1.0 {
+            self.px[i..i + 4].copy_from_slice(&c);
+            return;
+        }
         let sa = (c[3] as f32 / 255.0) * cov.min(1.0);
         let da = self.px[i + 3] as f32 / 255.0;
         let oa = sa + da * (1.0 - sa);
@@ -114,8 +118,15 @@ impl Picture {
     pub fn fill_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, c: Rgba) {
         let (xa, ya) = (x0.round() as i32, y0.round() as i32);
         let (xb, yb) = (x1.round() as i32, y1.round() as i32);
+        let (xa, xb) = (xa.max(0), xb.min(self.w as i32 - 1));
         for y in ya.max(0)..=yb.min(self.h as i32 - 1) {
-            for x in xa.max(0)..=xb.min(self.w as i32 - 1) {
+            if c[3] == 255 && xa <= xb {
+                let row = y as usize * self.w as usize;
+                let span = (row + xa as usize) * 4..(row + xb as usize + 1) * 4;
+                self.px[span].chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&c));
+                continue;
+            }
+            for x in xa..=xb {
                 self.blend(x, y, c, 1.0);
             }
         }
@@ -241,12 +252,24 @@ impl Picture {
 
     /// `image.alpha_composite(other, (x, y))`.
     pub fn composite(&mut self, other: &Picture, x: i32, y: i32) {
-        for oy in 0..other.h as i32 {
-            for ox in 0..other.w as i32 {
-                let i = ((oy as u32 * other.w + ox as u32) * 4) as usize;
-                let c = [other.px[i], other.px[i + 1], other.px[i + 2], other.px[i + 3]];
+        // The part of `other` that lands on this picture.
+        let (xa, xb) = ((-x).max(0), (self.w as i32 - x).min(other.w as i32));
+        let (ya, yb) = ((-y).max(0), (self.h as i32 - y).min(other.h as i32));
+        if xa >= xb {
+            return;
+        }
+        for oy in ya..yb {
+            let from = (oy as usize * other.w as usize + xa as usize) * 4;
+            let to = ((y + oy) as usize * self.w as usize + (x + xa) as usize) * 4;
+            let n = (xb - xa) as usize * 4;
+            let row = &other.px[from..from + n];
+            if row.chunks_exact(4).all(|c| c[3] == 255) {
+                self.px[to..to + n].copy_from_slice(row);
+                continue;
+            }
+            for (ox, c) in (xa..xb).zip(row.chunks_exact(4)) {
                 if c[3] > 0 {
-                    self.blend(x + ox, y + oy, c, 1.0);
+                    self.blend(x + ox, y + oy, [c[0], c[1], c[2], c[3]], 1.0);
                 }
             }
         }
@@ -326,6 +349,9 @@ pub struct Baker {
     assets: Assets,
     fonts: HashMap<String, Option<FontArc>>,
     images: HashMap<String, Option<Picture>>,
+    /// Split-flap cells by character, colours and size (a turning board is
+    /// drawn again every frame).
+    flaps: HashMap<(char, [u8; 3], [u8; 3], u32, u32), Picture>,
 }
 
 /// `_colour(value, default)`.
@@ -357,7 +383,7 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: HashMap::new() }
+        Baker { assets: Assets::new(root), fonts: HashMap::new(), images: HashMap::new(), flaps: HashMap::new() }
     }
 
     /// `_font(name, size)`'s face: its file, else Fio UI's.
@@ -656,8 +682,12 @@ impl Baker {
                 if w < 2.0 || h < 2.0 {
                     continue;
                 }
-                let tile = crate::gui_flap::glyph_tile(ch, flap, ink, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
-                pic.composite(&tile, cx.round() as i32, cy.round() as i32);
+                let (tw, th) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+                if self.flaps.len() > 1024 {
+                    self.flaps.clear();
+                }
+                let tile = self.flaps.entry((ch, flap, ink, tw, th)).or_insert_with(|| crate::gui_flap::glyph_tile(ch, flap, ink, tw, th));
+                pic.composite(tile, cx.round() as i32, cy.round() as i32);
             }
         }
     }
@@ -740,6 +770,43 @@ impl Baker {
         }
     }
 
+    /// `_with_glow`'s two halos of `ink`, the wide one first.
+    fn glow(ink: &Picture, layout: &Map, scale: f32) -> (Picture, Picture) {
+        let radius = (gui::terminal_size(layout) as f32 * scale * 0.12).max(1.0);
+        let mut wide = ink.blurred(radius * 4.0);
+        wide.fade(0.45);
+        let mut glow = ink.blurred(radius);
+        glow.fade(0.9);
+        (wide, glow)
+    }
+
+    /// `bake_element(layout, element, lookup)`: element `index` alone on
+    /// transparency, the size of its rectangle (an animated element's
+    /// picture: whoever shows it moves it). `None` for an empty one.
+    pub fn bake_element(&mut self, layout: &Map, index: usize, view: &ElementView) -> Option<Picture> {
+        let e = gui::elements(layout).get(index)?.as_object()?;
+        let (cw, ch) = gui::canvas_size(layout);
+        let scale = (gui::MAX_BAKE_SIDE as f32 / cw.max(ch) as f32).min(1.0);
+        let (_, _, ew, eh) = gui::element_rect(e);
+        let side = |v: f64| (v as f32 * scale).round();
+        let (w, h) = (side(ew), side(eh));
+        // An element larger than the largest canvas is not drawn whole.
+        if w < 1.0 || h < 1.0 || w > 4096.0 || h > 4096.0 {
+            return None;
+        }
+        let mut pic = Picture::new(w as u32, h as u32, [0, 0, 0, 0]);
+        let r = (0.0, 0.0, w, h);
+        if !gui::is_terminal(layout) {
+            self.draw_element(&mut pic, layout, e, view, scale, r);
+            return Some(pic);
+        }
+        self.draw_terminal_element(&mut pic, layout, e, view, scale, r);
+        let (mut out, glow) = Self::glow(&pic, layout, scale);
+        out.composite(&glow, 0, 0);
+        out.composite(&pic, 0, 0);
+        Some(out)
+    }
+
     fn bake_terminal(&mut self, layout: &Map, views: &[ElementView], scale: f32, w: u32, h: u32) -> Picture {
         let (ink_rgb, glass) = Self::phosphor(layout);
         // `_terminal_glass`: the glass's tint, darker toward its edges, a
@@ -781,12 +848,7 @@ impl Baker {
                 let r = (x as f32 * scale, y as f32 * scale, (x + ew) as f32 * scale, (y + eh) as f32 * scale);
                 self.draw_terminal_element(&mut ink, layout, e, v, scale, r);
             }
-            // `_with_glow`.
-            let radius = (gui::terminal_size(layout) as f32 * scale * 0.12).max(1.0);
-            let mut wide = ink.blurred(radius * 4.0);
-            wide.fade(0.45);
-            let mut glow = ink.blurred(radius);
-            glow.fade(0.9);
+            let (wide, glow) = Self::glow(&ink, layout, scale);
             pic.composite(&wide, 0, 0);
             pic.composite(&glow, 0, 0);
             pic.composite(&ink, 0, 0);

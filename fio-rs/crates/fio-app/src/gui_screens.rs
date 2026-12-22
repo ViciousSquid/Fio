@@ -216,6 +216,22 @@ impl GuiScreens {
             .collect()
     }
 
+    /// The size of the Prop's screen `face` (`face_frame`'s width and
+    /// height, turned by `layout`'s rotation); `None` when its model has no
+    /// such screen.
+    pub fn model_screen_size(
+        &mut self,
+        props: &Map,
+        face: &str,
+        layout: Option<&Map>,
+    ) -> Option<(f64, f64)> {
+        let path = gui_models::model_path_of(props);
+        let screens = self.models.get(&mut self.assets, &path);
+        let screen = screens.iter().find(|s| s.material == face)?;
+        let (basis, pos) = gui_models::placement_of(props, [0.0; 3], Default::default());
+        gui_models::screen_frame(screen, basis, pos, layout).map(|f| (f.width, f.height))
+    }
+
     /// `collect` for one carrier: its screens and where they are.
     /// A brush's faces are placed where Play's `runtime` has it now (a
     /// mover, a door, a follower riding one), as `face_frame` does.

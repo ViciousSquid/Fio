@@ -295,15 +295,83 @@ fn group_inputs(w: &World, members: &[ObjectRef]) -> Vec<String> {
     registry().group_input_names(types.iter().map(String::as_str))
 }
 
-/// `entity_input_names(entity)` (an entity's own GUI inputs, which
-/// `engine.gui_surface` adds in Python, are not ported).
+/// `_gui_entity_io(entity)`: the inputs and outputs a GUI on one of its
+/// faces gives an object, beyond its type's. A Prop's layouts are taken as
+/// they are held (the model's screens are not read here).
+fn gui_io(w: &World, o: ObjectRef) -> (Vec<String>, Vec<String>) {
+    use fio_sim::gui;
+    let Some(rec) = props_of(w, o) else {
+        return Default::default();
+    };
+    let faces: Vec<&Map> = match o {
+        ObjectRef::Brush(_) => gui::brush_gui_faces(rec)
+            .iter()
+            .filter_map(|f| gui::layout_for(rec, f))
+            .collect(),
+        ObjectRef::Thing(_) => gui::layouts(rec)
+            .map(|l| l.values().filter_map(Value::as_object).collect())
+            .unwrap_or_default(),
+    };
+    if faces.is_empty() {
+        return Default::default();
+    }
+    let inputs = gui::GUI_INPUTS.iter().map(|i| i.0.to_string()).collect();
+    (inputs, gui::outputs_of(&faces))
+}
+
+/// The connections of `o`, as stored (`get_connections`).
+pub(crate) fn connections(w: &World, o: ObjectRef) -> Vec<Value> {
+    match o {
+        ObjectRef::Thing(h) => w
+            .things
+            .row(h)
+            .map(|r| w.things.io[r].clone())
+            .unwrap_or_default(),
+        ObjectRef::Brush(h) => w
+            .brushes
+            .record(h)
+            .and_then(|rec| {
+                rec.get("io_connections")
+                    .or_else(|| rec.get("_io_connections"))
+            })
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
+/// Names as the validator takes them.
+fn defs(names: Vec<String>) -> Vec<fio_logic::registry::IoDef> {
+    names
+        .iter()
+        .map(|n| fio_logic::registry::IoDef::new(n, "", ""))
+        .collect()
+}
+
+/// The type's names, then the object's own that are not among them.
+fn with_own(mut names: Vec<String>, own: Vec<String>) -> Vec<String> {
+    let seen: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    names.extend(
+        own.into_iter()
+            .filter(|n| !seen.contains(&n.to_lowercase())),
+    );
+    names
+}
+
+/// `entity_input_names(entity)`.
 fn input_names(w: &World, o: ObjectRef) -> Vec<String> {
-    registry().get_input_names(&io_type_of(w, o))
+    with_own(
+        registry().get_input_names(&io_type_of(w, o)),
+        gui_io(w, o).0,
+    )
 }
 
 /// `entity_output_names(entity)`.
 fn output_names(w: &World, o: ObjectRef) -> Vec<String> {
-    registry().get_output_names(&io_type_of(w, o))
+    with_own(
+        registry().get_output_names(&io_type_of(w, o)),
+        gui_io(w, o).1,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +441,7 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
         None => ResolvedTarget::Missing,
         Some(Resolved::Entity(o)) => ResolvedTarget::Entity {
             io_type: io_type_of(w, *o),
-            own_inputs: Vec::new(),
+            own_inputs: defs(gui_io(w, *o).0),
         },
         Some(Resolved::Group(g)) => ResolvedTarget::Group {
             name: g.name.clone(),
@@ -381,9 +449,13 @@ pub(crate) fn row_cells(w: &World, source: ObjectRef, conn: &Value) -> [Cell; 5]
         },
     };
     let source_type = io_type_of(w, source);
-    for (code, message) in
-        validate_connection(registry(), &c, Some(&source_type), &[], &target_kind)
-    {
+    for (code, message) in validate_connection(
+        registry(),
+        &c,
+        Some(&source_type),
+        &defs(gui_io(w, source).1),
+        &target_kind,
+    ) {
         if code == PROBLEM_UNKNOWN_INPUT {
             input.colour = Some(UNKNOWN);
             input.tip = Some(message);
@@ -424,23 +496,7 @@ impl IoTab {
     /// The tab for `o` as it is in `w` (`_create_io_tab_for_thing` /
     /// `_create_io_tab_for_brush`).
     pub(crate) fn build(w: &World, o: ObjectRef) -> IoTab {
-        let conns = match o {
-            ObjectRef::Thing(h) => w
-                .things
-                .row(h)
-                .map(|r| w.things.io[r].clone())
-                .unwrap_or_default(),
-            ObjectRef::Brush(h) => w
-                .brushes
-                .record(h)
-                .and_then(|rec| {
-                    rec.get("io_connections")
-                        .or_else(|| rec.get("_io_connections"))
-                })
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default(),
-        };
+        let conns = connections(w, o);
         let enabled = match o {
             // `bool(thing.properties.get('io_enabled', True))`.
             ObjectRef::Thing(_) => Some(
@@ -468,6 +524,19 @@ impl IoTab {
             self.dialog = old.dialog;
             self.confirm = old.confirm.filter(|&r| r < self.conns.len());
         }
+    }
+
+    /// The GUI Editor's Actions > Add...: the dialog for a new connection
+    /// from `output` (`GuiEditorWindow._add_connection`), drawn by
+    /// [`dialog`].
+    pub(crate) fn open_add(&mut self, w: &World, output: &str) {
+        let mut d = Dialog::open(w, self, None);
+        d.output = output.into();
+        self.dialog = Some(d);
+    }
+
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
     }
 
     fn is_enabled(&self) -> bool {
@@ -1265,7 +1334,7 @@ fn pills(ui: &mut egui::Ui, names: &[String]) {
 
 /// An editable `QComboBox`: a text field and a drop-down of `options`
 /// (the Target Input's drop-down is a wide orange one).
-fn editable_combo(
+pub(crate) fn editable_combo(
     ui: &mut egui::Ui,
     id: Id,
     text: &mut String,
@@ -1362,7 +1431,7 @@ fn editable_combo(
 }
 
 /// `IOConnectionDialog`, modal: OK validates and sends the edit.
-fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
+pub(crate) fn dialog(ctx: &egui::Context, tab: &mut IoTab, w: &World) -> Option<IoEdit> {
     let Some(mut d) = tab.dialog.take() else {
         return None;
     };

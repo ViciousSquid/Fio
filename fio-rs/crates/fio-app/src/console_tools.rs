@@ -238,7 +238,7 @@ impl App {
     /// this frame's presses once Fio's own shortcuts took theirs, with no
     /// text field typed in and no dialog up.
     pub(crate) fn bound_keys(&mut self, ctx: &egui::Context) {
-        if self.tools.binds.is_empty() || ctx.egui_wants_keyboard_input() || !matches!(self.ui.dialog, Dialog::None) {
+        if self.tools.binds.is_empty() || ctx.egui_wants_keyboard_input() || self.gui_editor_active() || !matches!(self.ui.dialog, Dialog::None) {
             return;
         }
         let presses: Vec<Vec<String>> = ctx.input(|i| {

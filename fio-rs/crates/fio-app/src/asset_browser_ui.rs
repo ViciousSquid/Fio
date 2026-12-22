@@ -247,6 +247,12 @@ impl Browser {
         self.loader = Some(loader);
     }
 
+    /// The browser's index, made now if it has not been shown yet.
+    pub(crate) fn shared_index(&mut self, root: &std::path::Path, ctx: &egui::Context) -> Arc<AssetIndex> {
+        self.ensure(root, ctx);
+        self.index()
+    }
+
     fn index(&self) -> Arc<AssetIndex> {
         self.index.clone().expect("the browser's index")
     }

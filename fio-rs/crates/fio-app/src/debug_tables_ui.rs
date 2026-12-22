@@ -158,8 +158,10 @@ impl App {
         let extras = self.debug_tables_extras();
         let mut open = true;
         let mut export = false;
+        let at = self.beside_3d(ctx, egui::vec2(900.0, 560.0));
         egui::Window::new("Fio — Debug Tables")
             .open(&mut open)
+            .default_pos(at)
             .default_width(900.0)
             .default_height(560.0)
             .show_dialog(ctx, |ui| {

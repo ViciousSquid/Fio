@@ -2083,6 +2083,7 @@ impl PlaySession {
             solver: &self.solver,
         };
         self.gui_views.refresh(world, &faces, &lookup);
+        self.gui.show_boards(world, &mut self.gui_views, self.clock);
         &self.gui_views
     }
 

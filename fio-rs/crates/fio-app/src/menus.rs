@@ -33,6 +33,8 @@ pub(super) enum A {
     DebugTables,
     Profiler,
     Visgroups,
+    /// Tools > GUI Editor.
+    GuiEditor,
     Keys,
     About,
     /// Filter: show or hide one group (`filters::FILTERS` index).
@@ -231,7 +233,12 @@ const CURVE: &[Item] = &[
 ];
 
 const TOOLS: &[Item] = &[
-    todo("GUI Editor", ""),
+    act(
+        "GUI Editor",
+        "",
+        A::GuiEditor,
+        "Open the GUI Editor for the current GUI face, or bring an open GUI Editor to the front",
+    ),
     Item::Sep,
     act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
     todo("Cutscenes...", "Ctrl+Shift+C"),
@@ -478,6 +485,7 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
+            A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Keys => self.ui.dialog = Dialog::Keys,
             A::About => self.ui.dialog = Dialog::About,
             A::Filter(g) => {
