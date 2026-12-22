@@ -50,5 +50,12 @@ fn a_run_of_edits_is_one_step() {
     assert_eq!(ed.world.level_value("terrain_data"), None);
     ed.redo();
     assert_eq!(seed(&ed), Some(1));
-    assert_eq!(ed.world.level_value("terrain_data").and_then(Value::as_object).unwrap().len(), 2);
+    assert_eq!(
+        ed.world
+            .level_value("terrain_data")
+            .and_then(Value::as_object)
+            .unwrap()
+            .len(),
+        2
+    );
 }

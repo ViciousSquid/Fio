@@ -56,7 +56,8 @@ fn differ(at: &str, a: &Value, b: &Value) -> Option<String> {
             if x.len() != y.len() {
                 return Some(format!("{at}: {} != {} items", x.len(), y.len()));
             }
-            (x.iter().zip(y).enumerate()).find_map(|(i, (p, q))| differ(&format!("{at}[{i}]"), p, q))
+            (x.iter().zip(y).enumerate())
+                .find_map(|(i, (p, q))| differ(&format!("{at}[{i}]"), p, q))
         }
         _ => {
             let same = match (a.as_f64(), b.as_f64()) {
@@ -174,7 +175,8 @@ fn dabs_sculpt_as_python_and_save_as_it_reads() {
     let theirs = Terrain::from_dict(&theirs).unwrap();
     assert!(**theirs.sculpt_cells() == cells);
     // Tiles in Python's order.
-    let order = |v: &[Value]| -> Vec<Value> { v.iter().map(|t| t.get("tile").unwrap().clone()).collect() };
+    let order =
+        |v: &[Value]| -> Vec<Value> { v.iter().map(|t| t.get("tile").unwrap().clone()).collect() };
     assert_eq!(
         order(rec.get("sculpt_tiles").and_then(Value::as_array).unwrap()),
         order(list(s, "tiles"))
@@ -218,7 +220,9 @@ fn same_paint(what: &str, ours: &Paint, theirs: &Paint) {
     for (key, t) in &theirs.tiles {
         let o = &ours.tiles[key];
         let off = (o.rgba.iter().zip(&t.rgba)).filter(|(a, b)| a != b).count();
-        let far = (o.rgba.iter().zip(&t.rgba)).map(|(a, b)| a.abs_diff(*b)).max();
+        let far = (o.rgba.iter().zip(&t.rgba))
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
         assert_eq!((off, far), (0, Some(0)), "{what}: tile {key:?}");
     }
 }
@@ -243,7 +247,10 @@ fn stamps_paint_what_python_paints() {
     for case in list(&doc, "stamps") {
         let name = text(case, "name");
         let (mut rec, t, stamps, images) = stamped(&doc, case);
-        let first = (stamps[0].id.clone(), [stamps[0].x + 7.0, stamps[0].z - 12.5]);
+        let first = (
+            stamps[0].id.clone(),
+            [stamps[0].x + 7.0, stamps[0].z - 12.5],
+        );
         for s in stamps {
             // Each its own edit of the record, as clicks are.
             let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
@@ -288,7 +295,10 @@ fn paint_from_before_the_stamps_stays_under_them() {
     p.remove(&rec, &[stamps[1].id.clone()], &images);
     p.write(&mut rec);
     same_paint("uncovered", &Paint::from_dict(&rec, None), &plain);
-    assert_eq!(differ("", &Value::Object(rec), &Value::Object(before)), None);
+    assert_eq!(
+        differ("", &Value::Object(rec), &Value::Object(before)),
+        None
+    );
 }
 
 #[test]
@@ -328,7 +338,10 @@ fn a_terrain_fits_a_box_and_meets_its_neighbour() {
         let mut rec = edit::new_terrain(ID);
         rec.insert("offset_x", o[0].clone());
         rec.insert("offset_z", o[1].clone());
-        let by = edit::snap_offset(&Terrain::from_dict(&rec).unwrap(), std::slice::from_ref(&fixed));
+        let by = edit::snap_offset(
+            &Terrain::from_dict(&rec).unwrap(),
+            std::slice::from_ref(&fixed),
+        );
         let want = list(c, "by");
         assert_eq!(by, [f(&want[0]), f(&want[1])], "{o:?}");
     }

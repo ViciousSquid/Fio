@@ -58,7 +58,10 @@ pub enum Change {
         patch: Patch,
     },
     /// A top-level map value that is part of undo (the terrains).
-    Level { key: String, delta: LevelDelta },
+    Level {
+        key: String,
+        delta: LevelDelta,
+    },
 }
 
 impl Change {

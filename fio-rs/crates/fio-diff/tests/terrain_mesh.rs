@@ -626,7 +626,10 @@ fn a_stroke_leaves_the_ground_a_fresh_build_makes() {
         let run = |threads| fio_par::with_threads(threads, || stroke(make(""), Tool::Raise, &way));
         let (live, sculpted, built) = run(4);
         let total: usize = live.tables.iter().map(|t| t.chunks.len()).sum();
-        assert!(!built.is_empty() && built.len() <= 8, "{name}: {built:?} of {total}");
+        assert!(
+            !built.is_empty() && built.len() <= 8,
+            "{name}: {built:?} of {total}"
+        );
         // As a new view of the same terrains with the ranges the stroke
         // began with: every float, so no chunk is left behind its
         // neighbour (a seam).
@@ -692,4 +695,30 @@ fn a_drag_is_the_same_however_often_it_is_looked_at() {
     let mut dab = sculpt::Cells::new();
     sculpt::dab(&mut dab, 4.0, Tool::Raise, [10.0, 12.0], 40.0, 25.0);
     assert!(click == dab);
+}
+
+/// What a frame of a stroke costs on a shipped terrain: `cargo test --release
+/// ... -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing"]
+fn stroke_times() {
+    let map = workspace_root().join("../maps/Terrain_Test_small2.json");
+    let set = TerrainSet::from_level(&load_world(&map).unwrap()).unwrap();
+    let mut ground = Ground::default();
+    ground.adopt(Some(source(set.clone(), &[])));
+    settle(&mut ground);
+    let res = set.terrains[0].sculpt_grid_resolution;
+    let mut cells = set.terrains[0].sculpt_cells().clone();
+    let mut stroke = Stroke::new(Tool::Raise, res, 50.0, 20.0);
+    let mut times = Vec::new();
+    for i in 0..60 {
+        let from = std::time::Instant::now();
+        let rects = stroke.to(Arc::make_mut(&mut cells), [8.0 * i as f64 - 240.0, 100.0]);
+        let now = ground.source().unwrap().set.sculpted(0, cells.clone());
+        ground.retouch(Arc::new(now), None, &rects);
+        let built = settle(&mut ground).len();
+        times.push((from.elapsed().as_secs_f64() * 1e3, built));
+    }
+    times.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("median {:?}, worst {:?} (ms, builds)", times[30], times[59]);
 }

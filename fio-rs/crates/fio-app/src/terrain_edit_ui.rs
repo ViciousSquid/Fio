@@ -82,11 +82,7 @@ pub(crate) struct TerrainUi {
     pub brush: crate::terrain_brush::Brush,
 }
 
-type Edits = Vec<(
-    &'static str,
-    u64,
-    Box<dyn FnOnce(&mut Map)>,
-)>;
+type Edits = Vec<(&'static str, u64, Box<dyn FnOnce(&mut Map)>)>;
 
 fn sid(salt: impl Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(egui::IdSalt::new(("terrain-editor", salt)))
@@ -200,7 +196,10 @@ impl Form<'_> {
                 .interact(l, sid(("tip", label, r.min.y as i64)), Sense::hover())
                 .on_hover_text(tip);
         }
-        Rect::from_min_max(pos2(r.min.x + LABEL_W, r.min.y + 1.0), r.max - vec2(2.0, 1.0))
+        Rect::from_min_max(
+            pos2(r.min.x + LABEL_W, r.min.y + 1.0),
+            r.max - vec2(2.0, 1.0),
+        )
     }
 
     /// `[lo, hi, step]`.
@@ -313,10 +312,7 @@ fn buttons(ui: &mut Ui, r: Rect, all: &[(&str, &str)], on: bool) -> Option<usize
     let w = (r.width() - 6.0 * (n - 1.0)) / n;
     let mut hit = None;
     for (i, (text, tip)) in all.iter().enumerate() {
-        let b = Rect::from_min_size(
-            r.min + vec2(i as f32 * (w + 6.0), 0.0),
-            vec2(w, r.height()),
-        );
+        let b = Rect::from_min_size(r.min + vec2(i as f32 * (w + 6.0), 0.0), vec2(w, r.height()));
         let id = sid(("button", *text));
         let resp = if on {
             qt::button(ui, b, id, text, false)
@@ -410,8 +406,14 @@ fn spin(
     };
     let mid = arrows.center().y;
     for (b, up) in [
-        (Rect::from_min_max(arrows.min, pos2(arrows.max.x, mid)), true),
-        (Rect::from_min_max(pos2(arrows.min.x, mid), arrows.max), false),
+        (
+            Rect::from_min_max(arrows.min, pos2(arrows.max.x, mid)),
+            true,
+        ),
+        (
+            Rect::from_min_max(pos2(arrows.min.x, mid), arrows.max),
+            false,
+        ),
     ] {
         let br = ui.interact(b, id.with(up), Sense::click());
         let fill = if br.hovered() {
@@ -430,13 +432,7 @@ fn spin(
 }
 
 /// A `QSlider` over `lo..=hi` in steps.
-pub(crate) fn slide(
-    ui: &mut Ui,
-    r: Rect,
-    id: Id,
-    v: f64,
-    [lo, hi, step]: [f64; 3],
-) -> Option<f64> {
+pub(crate) fn slide(ui: &mut Ui, r: Rect, id: Id, v: f64, [lo, hi, step]: [f64; 3]) -> Option<f64> {
     let q = qt::p();
     let resp = ui.interact(r, id, Sense::click_and_drag());
     let (x0, x1) = (r.min.x + 6.0, r.max.x - 6.0);
@@ -708,7 +704,10 @@ impl App {
         let set = fio_sim::terrain::TerrainSet::shared(&self.ed.world);
         let id = rec.get("id").and_then(Value::as_str);
         let t = set.as_ref().and_then(|s| {
-            s.terrains.iter().find(|t| Some(t.id.as_str()) == id).or(s.terrains.get(i))
+            s.terrains
+                .iter()
+                .find(|t| Some(t.id.as_str()) == id)
+                .or(s.terrains.get(i))
         });
         let look = fio_sim::terrain::look::Look::from_dict(rec);
         let shown = Shown {
@@ -720,7 +719,13 @@ impl App {
             names: list
                 .iter()
                 .enumerate()
-                .map(|(i, r)| (edit::display_name(r, i), edit::short_id(r), edit::is_locked(r)))
+                .map(|(i, r)| {
+                    (
+                        edit::display_name(r, i),
+                        edit::short_id(r),
+                        edit::is_locked(r),
+                    )
+                })
                 .collect(),
             heightmap: t.and_then(|t| t.heightmap_size()),
             rec: slim,
@@ -792,7 +797,10 @@ impl App {
             rest,
             &[
                 ("Reset Defaults", ""),
-                (sculpt, "Sculpt the terrain or stamp textures on it in the 3D view"),
+                (
+                    sculpt,
+                    "Sculpt the terrain or stamp textures on it in the 3D view",
+                ),
                 ("Close", ""),
             ],
             true,
@@ -949,9 +957,16 @@ impl App {
     fn biome_tab(&mut self, f: &mut Form, s: &Shown) {
         f.group("Biome Preset");
         let table = &edit::presets().biomes;
-        let name = |m: &Map| m.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let name = |m: &Map| {
+            m.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let mut names: Vec<String> = table.iter().map(|b| name(&b.record)).collect();
-        let at = table.iter().position(|b| Some(b.key.as_str()) == s.biome_key);
+        let at = table
+            .iter()
+            .position(|b| Some(b.key.as_str()) == s.biome_key);
         // A biome of the map's own is shown by its name.
         if at.is_none() {
             names.push(name(&s.biome));
@@ -959,7 +974,9 @@ impl App {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let now = f.combo("Biome:", "biome", at.unwrap_or(table.len()), &names);
         if let Some(b) = now.and_then(|k| table.get(k)) {
-            f.put("Terrain Biome", "biome", move |r| edit::set_biome(r, &b.key));
+            f.put("Terrain Biome", "biome", move |r| {
+                edit::set_biome(r, &b.key)
+            });
         }
         // Its colours, low to high.
         let r = f.row("", "");
@@ -1006,7 +1023,15 @@ impl App {
         let width = width.unwrap_or(2.0).clamp(0.25, 8.0);
         let tip = "How wide this terrain's biome blends into a terrain it touches: height, colours, textures and grass cross-fade over this width, along a meandering line. Where two terrains disagree, the wider is used on both sides.";
         let range = [0.25, 8.0, 0.25];
-        if let Some(v) = f.spin("Blend Width:", "blend_width", width, range, 2, " chunks", tip) {
+        if let Some(v) = f.spin(
+            "Blend Width:",
+            "blend_width",
+            width,
+            range,
+            2,
+            " chunks",
+            tip,
+        ) {
             f.put("Terrain Blend Width", "blend_width", move |r| {
                 edit::set_value(r, "blend_width", (v != 2.0).then_some(Value::Float(v)))
             });
@@ -1033,7 +1058,12 @@ impl App {
         let tip = "Saved with the map. As in the Python editor, the ground is drawn at a detail chosen by distance, whatever this says.";
         let range = [4.0, 64.0, 4.0];
         let mut res = f.spin("Vertices per Chunk:", "res", was, range, 0, "", tip);
-        let presets = [("Very Chunky", 8), ("Chunky", 12), ("Medium", 20), ("Smooth", 32)];
+        let presets = [
+            ("Very Chunky", 8),
+            ("Chunky", 12),
+            ("Medium", 20),
+            ("Smooth", 32),
+        ];
         if let Some(i) = f.buttons(&presets.map(|p| (p.0, "")), true) {
             res = Some(f64::from(presets[i].1));
         }
@@ -1126,7 +1156,12 @@ impl App {
                     edit::set_value(r, "heightmap_strength", Some(Value::Float(v)))
                 });
             }
-            let now = f.combo("Blend Mode:", "hm-blend", usize::from(replace), &["Additive", "Replace"]);
+            let now = f.combo(
+                "Blend Mode:",
+                "hm-blend",
+                usize::from(replace),
+                &["Additive", "Replace"],
+            );
             if let Some(k) = now {
                 f.put("Heightmap Blend", "hm-blend", move |r| {
                     let v = ["additive", "replace"][k];
@@ -1168,13 +1203,19 @@ impl App {
             Ask::Heightmap => String::new(),
             Ask::Rename => self.active_terrain().map_or(String::new(), |i| {
                 let list = records(&self.ed.world);
-                list[i].get("name").and_then(Value::as_str).unwrap_or("").to_string()
+                list[i]
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
             }),
             Ask::ImportStamps | Ask::ExportStamps => {
                 // `<map>.paint`, beside the map.
                 let path = self.ed.path.clone();
                 let path = path.unwrap_or_else(|| self.root.join("maps/untitled.json"));
-                let path = path.with_extension(fio_format::terrain_stamp::STAMP_EXTENSION.trim_start_matches('.'));
+                let path = path.with_extension(
+                    fio_format::terrain_stamp::STAMP_EXTENSION.trim_start_matches('.'),
+                );
                 path.to_string_lossy().into_owned()
             }
         };
@@ -1192,7 +1233,11 @@ impl App {
                 "Image (png, jpg, bmp, tga, webp, gif):",
                 "Load",
             ),
-            Ask::ImportStamps => ("Import Stamp", "Stamp file (.paint, .terrainstamps, .stamp):", "Import"),
+            Ask::ImportStamps => (
+                "Import Stamp",
+                "Stamp file (.paint, .terrainstamps, .stamp):",
+                "Import",
+            ),
             Ask::ExportStamps => ("Export Stamp", "Save the stamps as:", "Export"),
             Ask::Rename => ("Rename Terrain", "Name:", "Rename"),
         };
@@ -1207,7 +1252,11 @@ impl App {
             .show_child_dialog(ctx, |ui| {
                 ui.label(label);
                 let id = sid("ask");
-                let te = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(420.0));
+                let te = ui.add(
+                    egui::TextEdit::singleline(&mut text)
+                        .id(id)
+                        .desired_width(420.0),
+                );
                 if ui.memory(|m| m.focused().is_none()) {
                     te.request_focus();
                 }
@@ -1288,7 +1337,8 @@ impl App {
                     c + vec2(-9.0, 5.0),
                 ];
                 let green = Color32::from_rgb(110, 190, 110);
-                ui.painter().add(egui::Shape::line(line, Stroke::new(1.6, green)));
+                ui.painter()
+                    .add(egui::Shape::line(line, Stroke::new(1.6, green)));
             }
             if icon_resp.clicked() || icon_resp.secondary_clicked() {
                 self.select_terrain(i);
@@ -1329,7 +1379,11 @@ impl App {
             if !locked {
                 self.set_sculpting(false);
             }
-            let label = if locked { "Unlock Terrain" } else { "Lock Terrain" };
+            let label = if locked {
+                "Unlock Terrain"
+            } else {
+                "Lock Terrain"
+            };
             self.edit_terrain(i, label, 0, move |r| edit::set_locked(r, !locked));
         }
         if item(ui, true, "Rename...") {
@@ -1337,7 +1391,10 @@ impl App {
             self.ask_terrain(Ask::Rename);
         }
         ui.menu_button("Add Terrain Beside", |ui| {
-            for (k, text) in ["-X side", "+X side", "-Z side", "+Z side"].iter().enumerate() {
+            for (k, text) in ["-X side", "+X side", "-Z side", "+Z side"]
+                .iter()
+                .enumerate()
+            {
                 if item(ui, true, text) {
                     self.add_terrain_beside(i, k);
                 }
@@ -1391,7 +1448,12 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
     f.look_percent(look, "Riser Share:", "terrace_ramp", tip);
     let tip = "Footprint of one column in Blocks mode";
     f.look_spin(look, "Block Size:", "block_size", [2.0, 128.0, 2.0], 1, tip);
-    f.look_check(look, "Solid sides at the terrain edge (Blocks)", "skirt", "");
+    f.look_check(
+        look,
+        "Solid sides at the terrain edge (Blocks)",
+        "skirt",
+        "",
+    );
 
     f.group("Strata");
     let tip = "Show cliff walls of rock strata at the terrain's edge (the edge of the world)";
@@ -1411,7 +1473,10 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
     labels.push("Custom");
     let at = palettes.iter().position(|p| p.0 == text("palette"));
     if let Some(k) = f.combo("Palette:", "palette", at.unwrap_or(palettes.len()), &labels) {
-        f.look("palette", palettes.get(k).map_or("custom", |p| p.0.as_str()).into());
+        f.look(
+            "palette",
+            palettes.get(k).map_or("custom", |p| p.0.as_str()).into(),
+        );
     }
     let r = f.row("Colours:", "");
     let colours = edit::palette_colors(look);
@@ -1419,7 +1484,9 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
     for (k, c) in colours.iter().enumerate() {
         let id = format!("palette-{k}");
         if let Some(c) = swatch(f.ui, at, &id, *c, 26.0) {
-            f.put("Terrain Palette", &id, move |r| edit::set_palette_color(r, k, c));
+            f.put("Terrain Palette", &id, move |r| {
+                edit::set_palette_color(r, k, c)
+            });
         }
         f.ui.interact(
             Rect::from_min_size(at.min, vec2(26.0, at.height())),
@@ -1429,7 +1496,10 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
         .on_hover_text(format!("Colour {}: click to change", k + 1));
         at.min.x += 30.0;
     }
-    for (sign, by, tip) in [("−", -1i64, "One colour fewer"), ("+", 1, "One colour more")] {
+    for (sign, by, tip) in [
+        ("−", -1i64, "One colour fewer"),
+        ("+", 1, "One colour more"),
+    ] {
         let b = Rect::from_min_size(at.min, vec2(26.0, at.height()));
         let clicked = qt::button(f.ui, b, sid(tip), sign, false)
             .on_hover_text(tip)
@@ -1445,7 +1515,10 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
 
     f.group("Texture Height Layers");
     f.note("With Use Textures on, sand, grass, rock and snow are blended by height. Grass blades also grow only in the grass layer.");
-    for (k, label) in ["Sand → Grass:", "Grass → Rock:", "Rock → Snow:"].iter().enumerate() {
+    for (k, label) in ["Sand → Grass:", "Grass → Rock:", "Rock → Snow:"]
+        .iter()
+        .enumerate()
+    {
         let id = format!("layer-{k}");
         if let Some(v) = f.percent(label, &id, s.layers[k], "") {
             let mut l = s.layers;
@@ -1455,7 +1528,14 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
             });
         }
     }
-    f.look_spin(look, "Blend Width:", "layer_blend", [0.005, 0.3, 0.005], 3, "");
+    f.look_spin(
+        look,
+        "Blend Width:",
+        "layer_blend",
+        [0.005, 0.3, 0.005],
+        3,
+        "",
+    );
     f.look_percent(look, "Rock on Slopes:", "slope_rock", "");
     if f.buttons(&[("Biome Defaults", "")], true).is_some() {
         f.look("layer_heights", Value::Null);
@@ -1463,7 +1543,14 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
 
     f.group("Surface Detail");
     f.look_percent(look, "Contour Lines:", "contour_lines", "");
-    f.look_spin(look, "Line Width (px):", "contour_width", [0.5, 6.0, 0.5], 1, "");
+    f.look_spin(
+        look,
+        "Line Width (px):",
+        "contour_width",
+        [0.5, 6.0, 0.5],
+        1,
+        "",
+    );
     f.look_percent(look, "Tile Grid:", "grid_lines", "");
     f.look_spin(look, "Tile Size:", "grid_size", [1.0, 256.0, 1.0], 1, "");
     f.look_percent(look, "Tile Variation:", "cell_variation", "");
@@ -1480,7 +1567,14 @@ fn appearance_tab(f: &mut Form, s: &Shown) {
     let tip = "0 = continuous lighting";
     f.look_spin(look, "Light Bands:", "light_steps", [0.0, 8.0, 1.0], 0, tip);
     let tip = "Dithered colour levels per channel, 0 = off";
-    f.look_spin(look, "Colour Depth:", "dither_levels", [0.0, 32.0, 1.0], 0, tip);
+    f.look_spin(
+        look,
+        "Colour Depth:",
+        "dither_levels",
+        [0.0, 32.0, 1.0],
+        0,
+        tip,
+    );
 }
 
 fn features_tab(f: &mut Form, s: &Shown) {
@@ -1490,7 +1584,11 @@ fn features_tab(f: &mut Form, s: &Shown) {
         f.grass("grass", GrassEdit::Enabled(on));
     }
     let tip = "Blade height in world units; individual blades keep their natural size variation";
-    let range = [edit::GRASS_HEIGHT_LIMITS.0, edit::GRASS_HEIGHT_LIMITS.1, 0.5];
+    let range = [
+        edit::GRASS_HEIGHT_LIMITS.0,
+        edit::GRASS_HEIGHT_LIMITS.1,
+        0.5,
+    ];
     if let Some(v) = f.spin("Height:", "grass-height", g.height, range, 2, " units", tip) {
         f.grass("grass-height", GrassEdit::Height(v));
     }
@@ -1612,23 +1710,42 @@ fn tips_of(c: [f64; 3]) -> [f64; 3] {
 fn scale_tab(f: &mut Form, s: &Shown) {
     f.group("Physical Mesh Scale (Chunk Size)");
     f.note("Uniformly scales the physical terrain. X, Y and Z stay proportional; 1x = 256 units.");
-    let now = s.rec.get("mesh_scale").and_then(Value::as_f64).unwrap_or(1.0);
+    let now = s
+        .rec
+        .get("mesh_scale")
+        .and_then(Value::as_f64)
+        .unwrap_or(1.0);
     f.ui.label(format!("Now {}x", now));
-    let scales = [("1x", 1.0), ("2x", 2.0), ("4x", 4.0), ("8x", 8.0), ("16x", 16.0)];
+    let scales = [
+        ("1x", 1.0),
+        ("2x", 2.0),
+        ("4x", 4.0),
+        ("8x", 8.0),
+        ("16x", 16.0),
+    ];
     if let Some(i) = f.buttons(&scales.map(|p| (p.0, "")), true) {
         let k = scales[i].1;
-        f.put("Terrain Scale", "scale", move |r| edit::set_mesh_scale(r, k));
+        f.put("Terrain Scale", "scale", move |r| {
+            edit::set_mesh_scale(r, k)
+        });
     }
     f.group("Tiling Scale (World Extent)");
     f.note("Multiplies the number of chunks to cover a larger area.");
-    let tiles = [("2x Grid", 2), ("4x Grid", 4), ("8x Grid", 8), ("Reset Grid", 0)];
+    let tiles = [
+        ("2x Grid", 2),
+        ("4x Grid", 4),
+        ("8x Grid", 8),
+        ("Reset Grid", 0),
+    ];
     if let Some(i) = f.buttons(&tiles.map(|p| (p.0, "")), true) {
         let k = tiles[i].1;
         let keys = ["min_chunk_x", "max_chunk_x", "min_chunk_z", "max_chunk_z"];
         // The boxes the factor goes through end at 20.
         let b = keys.map(|key| (number(&s.rec, key) as i64 * k).clamp(-20, 20));
         let b = if k == 0 { [-2, 2, -2, 2] } else { b };
-        f.put("Terrain Tiling", tiles[i].0, move |r| edit::set_bounds(r, b));
+        f.put("Terrain Tiling", tiles[i].0, move |r| {
+            edit::set_bounds(r, b)
+        });
     }
 }
 
@@ -1708,7 +1825,13 @@ mod tests {
         edit::set_bounds(&mut r, [0, 9, 0, 9]);
         reset(&mut r);
         let fresh = edit::new_terrain("a");
-        for key in ["chunk_size", "max_chunk_x", "grass_enabled", "biome", "custom_biome"] {
+        for key in [
+            "chunk_size",
+            "max_chunk_x",
+            "grass_enabled",
+            "biome",
+            "custom_biome",
+        ] {
             assert_eq!(r.get(key), fresh.get(key), "{key}");
         }
     }

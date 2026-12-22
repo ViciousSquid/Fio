@@ -46,7 +46,10 @@ enum Hold {
         stroke: Stroke,
     },
     /// Laying stamps; where the last one is.
-    Stamp { paint: Box<PaintEdit>, last: [f64; 2] },
+    Stamp {
+        paint: Box<PaintEdit>,
+        last: [f64; 2],
+    },
     /// Moving the chosen stamps.
     Move {
         paint: Box<PaintEdit>,
@@ -274,7 +277,12 @@ impl App {
 
     /// The brush in the 3D view, after the view's own looking about.
     /// Whether the view's clicks are the brush's.
-    pub(crate) fn view3d_terrain(&mut self, ui: &mut Ui, rect: Rect, resp: &egui::Response) -> bool {
+    pub(crate) fn view3d_terrain(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        resp: &egui::Response,
+    ) -> bool {
         let b = &self.ui.terrain.brush;
         if !b.on {
             return false;
@@ -308,7 +316,9 @@ impl App {
         if let Some(at) = hit {
             self.brush_ring(ui, rect, at);
             let at = [at[0], at[2]];
-            if pressed && !held && resp.is_pointer_button_down_on() {
+            // (A click quicker than a frame is up again by now.)
+            let mine = resp.is_pointer_button_down_on() || resp.clicked();
+            if pressed && !held && mine {
                 self.brush_press(at, shift);
             } else if held {
                 self.brush_drag(at);
@@ -350,7 +360,10 @@ impl App {
         let painter = ui.painter_at(rect);
         for run in self.ring(rect, t, [at[0], at[2]], radius) {
             let orange = Color32::from_rgba_unmultiplied(240, 128, 0, 235);
-            painter.add(egui::Shape::line(run.clone(), Line::new(4.0, Color32::BLACK)));
+            painter.add(egui::Shape::line(
+                run.clone(),
+                Line::new(4.0, Color32::BLACK),
+            ));
             painter.add(egui::Shape::line(run, Line::new(2.0, orange)));
         }
     }
@@ -370,7 +383,10 @@ impl App {
                 }
             }
             for run in self.ring(rect, t, at, s.radius) {
-                painter.add(egui::Shape::line(run.clone(), Line::new(5.0, Color32::BLACK)));
+                painter.add(egui::Shape::line(
+                    run.clone(),
+                    Line::new(5.0, Color32::BLACK),
+                ));
                 painter.add(egui::Shape::line(run, Line::new(3.0, ORANGE)));
             }
         }
@@ -572,13 +588,18 @@ impl App {
                 }
             }
             Hold::Stamp { last, .. } => {
-                // The next where the last one's rim is.
-                let far = fio_math::det::hypot(to[0] - last[0], to[1] - last[1]);
-                let next = far >= self.ui.terrain.brush.size * 0.5;
+                // The next where the last one's rim is, however far the hand
+                // went in a frame.
+                let [x, z] = *last;
+                let far = fio_math::det::hypot(to[0] - x, to[1] - z);
+                let step = self.ui.terrain.brush.size * 0.5;
                 let texture = self.ui.assets.selected_texture();
                 self.ui.terrain.brush.hold = Some((i, hold));
-                if let Some(t) = texture.filter(|_| next) {
-                    self.lay_stamp(&t, to);
+                if let Some(t) = texture {
+                    for n in 1..=(far / step) as u32 {
+                        let k = n as f64 * step / far;
+                        self.lay_stamp(&t, [x + (to[0] - x) * k, z + (to[1] - z) * k]);
+                    }
                 }
                 return;
             }
@@ -701,7 +722,10 @@ impl App {
         let free = view.width() - 2.0 * 112.0;
         let top = if w <= free { 6.0 } else { 30.0 };
         let r = Rect::from_min_size(
-            pos2((view.center().x - w * 0.5).max(view.min.x), view.min.y + top),
+            pos2(
+                (view.center().x - w * 0.5).max(view.min.x),
+                view.min.y + top,
+            ),
             vec2(w.min(view.width()), H),
         );
         // Its own ground: a press on it is not the view's.
@@ -758,7 +782,13 @@ impl App {
             b.tool = TOOLS[k].0;
         }
         let b = &mut self.ui.terrain.brush;
-        let mut bar = |ui: &mut Ui, id: &str, name_w: f32, v: &mut f64, range: [f64; 3], text: &str, tip: &str| {
+        let mut bar = |ui: &mut Ui,
+                       id: &str,
+                       name_w: f32,
+                       v: &mut f64,
+                       range: [f64; 3],
+                       text: &str,
+                       tip: &str| {
             let name = take(name_w - 6.0);
             qt::label(ui, name, id, Color32::WHITE);
             ui.interact(name, sid((id, "tip")), Sense::hover())
@@ -767,7 +797,12 @@ impl App {
             if let Some(to) = slide(ui, at, sid(id), *v, range) {
                 *v = to;
             }
-            qt::label(ui, take(if text.ends_with('%') { 34.0 } else { 26.0 }), text, Color32::WHITE);
+            qt::label(
+                ui,
+                take(if text.ends_with('%') { 34.0 } else { 26.0 }),
+                text,
+                Color32::WHITE,
+            );
         };
         let text = format!("{:.0}", b.size);
         let tip = "Brush diameter in world units  ( [ / ] )";
@@ -786,8 +821,8 @@ impl App {
             bar(ui, "Intensity", 58.0, &mut b.strength, STRENGTH, &text, tip);
         }
         let at = take(28.0);
-        let more = qt::button(ui, at, sid("more"), "", false)
-            .on_hover_text("More terrain brush actions");
+        let more =
+            qt::button(ui, at, sid("more"), "", false).on_hover_text("More terrain brush actions");
         // (The font has no midline ellipsis.)
         for dx in [-6.0, 0.0, 6.0] {
             let dot = at.center() + vec2(dx, 0.0);
@@ -802,13 +837,18 @@ impl App {
         let texture = self.ui.assets.selected_texture();
         let known = self.ui.terrain.brush.thumb.as_ref().map(|t| &t.0);
         if let Some(name) = texture.as_ref().filter(|t| Some(*t) != known) {
-            let bytes = self.scene.textures.as_mut().and_then(|t| t.asset_bytes(name));
+            let bytes = self
+                .scene
+                .textures
+                .as_mut()
+                .and_then(|t| t.asset_bytes(name));
             let image = bytes.and_then(|b| image::load_from_memory(&b).ok());
             let handle = image.map(|i| {
                 let i = i.thumbnail(44, 44).into_rgba8();
                 let size = [i.width() as usize, i.height() as usize];
                 let i = egui::ColorImage::from_rgba_unmultiplied(size, i.as_raw());
-                ui.ctx().load_texture("terrain-stamp", i, Default::default())
+                ui.ctx()
+                    .load_texture("terrain-stamp", i, Default::default())
             });
             self.ui.terrain.brush.thumb = Some((name.clone(), handle));
         }
@@ -821,7 +861,8 @@ impl App {
         match shown {
             Some(h) => {
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                ui.painter().image(h.id(), r.shrink(2.0), uv, Color32::WHITE);
+                ui.painter()
+                    .image(h.id(), r.shrink(2.0), uv, Color32::WHITE);
             }
             None => {
                 ui.painter().text(
@@ -835,12 +876,12 @@ impl App {
         }
         let tip = match &texture {
             Some(t) => format!("Stamp texture: {t}"),
-            None => {
-                "No stamp texture: click, then pick a texture in the Asset Browser".to_string()
-            }
+            None => "No stamp texture: click, then pick a texture in the Asset Browser".to_string(),
         };
         if resp.on_hover_text(tip).clicked() {
-            self.ui.docks.set_visible(fio_app::docks::DockId::Assets, true);
+            self.ui
+                .docks
+                .set_visible(fio_app::docks::DockId::Assets, true);
             self.ui.assets.show_textures();
             let text = "Pick a texture in the Asset Browser to stamp it";
             self.terrain_toast(ToastLevel::Info, text);
@@ -849,7 +890,9 @@ impl App {
 
     fn brush_menu(&mut self, ui: &mut Ui) {
         qt::menu_strip(ui, qt::MENU_STRIP);
-        let points = self.ground_shown().map_or(0, |(_, t)| t.sculpt_cells().len());
+        let points = self
+            .ground_shown()
+            .map_or(0, |(_, t)| t.sculpt_cells().len());
         let text = if points > 0 {
             format!("Clear Sculpt ({points} points)")
         } else {
@@ -858,7 +901,10 @@ impl App {
         let Some(i) = self.active_terrain() else {
             return;
         };
-        if ui.add_enabled(points > 0, egui::Button::new(text)).clicked() {
+        if ui
+            .add_enabled(points > 0, egui::Button::new(text))
+            .clicked()
+        {
             self.edit_terrain(i, "Clear Sculpt", 0, edit::clear_sculpt);
             self.terrain_toast(ToastLevel::Info, "Sculpt data cleared");
             ui.close();
@@ -976,7 +1022,10 @@ mod tests {
         let s = 0.5f64.sqrt();
         let [x, y, z] = raycast(&t, [0.0, 600.0, 0.0], [s, -s, 0.0]).unwrap();
         let on = t.height_at_safe(x, z).unwrap();
-        assert!((on - y).abs() < 1e-9 && (600.0 - x - y).abs() < 0.1, "{x} {y} {on}");
+        assert!(
+            (on - y).abs() < 1e-9 && (600.0 - x - y).abs() < 0.1,
+            "{x} {y} {on}"
+        );
         // Off the map, and up into the sky.
         assert_eq!(raycast(&t, [0.0, 600.0, 0.0], [0.0, 1.0, 0.0]), None);
         assert_eq!(raycast(&t, [5000.0, 600.0, 0.0], [0.0, -1.0, 0.0]), None);

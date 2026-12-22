@@ -381,15 +381,9 @@ fn bake(rgba: &mut [u8], at: &Layout, (cx, cz): (i64, i64), b: &Brush) -> bool {
                 None if s.tiled => {
                     let tx = wx * ca + wz * sa;
                     let tz = -wx * sa + wz * ca;
-                    (
-                        sample_tiled(&b.image, tx * per_unit, -tz * per_unit),
-                        None,
-                    )
+                    (sample_tiled(&b.image, tx * per_unit, -tz * per_unit), None)
                 }
-                None => (
-                    sample_once(&b.image, 0.5 + qx * 0.5, 0.5 + qz * 0.5),
-                    None,
-                ),
+                None => (sample_once(&b.image, 0.5 + qx * 0.5, 0.5 + qz * 0.5), None),
             };
             let alpha = source[3] * amount * (1.0f32 / 255.0);
             if alpha <= 1e-6 || alpha.is_nan() {

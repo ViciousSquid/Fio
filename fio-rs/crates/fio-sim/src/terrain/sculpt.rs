@@ -307,10 +307,7 @@ pub fn write(rec: &mut Map, cells: &Cells, res: f64, touched: &BTreeSet<(i64, i6
         touched.clone()
     } else {
         tiles.clear();
-        cells
-            .keys()
-            .map(|k| (k.0 >> SHIFT, k.1 >> SHIFT))
-            .collect()
+        cells.keys().map(|k| (k.0 >> SHIFT, k.1 >> SHIFT)).collect()
     };
     let again: Vec<(i64, i64)> = again.into_iter().collect();
     let packed = fio_par::map(&again, 4, |&t| encode_tile(cells, t));

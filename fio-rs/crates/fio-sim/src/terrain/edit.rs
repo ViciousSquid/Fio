@@ -444,10 +444,7 @@ pub fn set_appearance(rec: &mut Map, options: Vec<(&str, Value)>) {
     let custom = options
         .iter()
         .any(|o| o.0 == "palette" && o.1.as_str() == Some("custom"));
-    if custom
-        && !has("custom_palette")
-        && !look.get("custom_palette").is_some_and(Value::truthy)
-    {
+    if custom && !has("custom_palette") && !look.get("custom_palette").is_some_and(Value::truthy) {
         // Start a custom palette from the colours on screen.
         let colours = palette_colors(&look).into_iter().map(color_value).collect();
         look.insert("custom_palette", Value::Array(colours));
