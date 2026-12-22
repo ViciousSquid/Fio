@@ -605,18 +605,6 @@ impl App {
         }
     }
 
-    /// `cycle_renderer`: the next renderer; asked again within half a
-    /// second, it does nothing.
-    pub(crate) fn cycle_renderer(&mut self) {
-        let now = std::time::Instant::now();
-        let last = self.ui.renderer_cycled;
-        if last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
-            self.ui.renderer_cycled = Some(now);
-            let next = self.renderer.next();
-            self.choose_renderer(next);
-        }
-    }
-
     fn undo(&mut self) {
         self.edit(Command::Undo);
     }

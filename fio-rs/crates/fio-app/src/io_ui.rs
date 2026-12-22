@@ -27,11 +27,10 @@ use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::GroupScene;
 use fio_logic::index::{
-    validate_connection, ResolvedTarget,
-    PROBLEM_MISSING_TARGET, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
+    validate_connection, ResolvedTarget, PROBLEM_UNKNOWN_INPUT, PROBLEM_UNKNOWN_OUTPUT,
 };
 #[cfg(test)]
-use fio_logic::index::{validate_all_scene_connections, SceneEntity};
+use fio_logic::index::{validate_all_scene_connections, SceneEntity, PROBLEM_MISSING_TARGET};
 use fio_logic::manager::{entity_type_for_io, EntityKind, EntityRef};
 use fio_logic::pystr::{py_str, py_strip};
 use fio_logic::registry::IoRegistry;

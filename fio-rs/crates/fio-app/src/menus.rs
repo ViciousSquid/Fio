@@ -14,7 +14,6 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum A {
     NewMap,
-    ConnectionLinks,
     Open,
     Procedural,
     Save,
@@ -173,7 +172,7 @@ const VIEW: &[Item] = &[
     Item::Sub("Thumbnail Size", THUMBNAILS),
     check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
-    check("Connection Links", "F12", A::ConnectionLinks, "Show I/O connection links in the editor views"),
+    check("Connection Links", "", A::ConnectionLinks, "Show I/O connection links in the editor views (F12)"),
     check("Show whole world", "", A::WholeWorld, "Always on: this editor keeps every cell of a Big World map loaded and drawn."),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
