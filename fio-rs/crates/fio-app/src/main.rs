@@ -662,6 +662,21 @@ impl App {
         }
     }
 
+    /// Fio as it opens: no map, and nothing made yet.
+    pub(crate) fn nothing_open(&self) -> bool {
+        let w = &self.ed.world;
+        !self.playing() && self.ed.path.is_none() && !self.ed.is_modified() && w.brushes.is_empty() && w.things.is_empty()
+    }
+
+    /// The Play button, F5 and Debug > PLAY: with no map, which to open.
+    pub(crate) fn play_or_open(&mut self) {
+        if self.nothing_open() {
+            self.ask_open();
+        } else {
+            self.toggle_play();
+        }
+    }
+
     /// F5: enter Play on the editor's own World, or stop and restore it.
     pub(crate) fn toggle_play(&mut self) {
         self.clear_console_pick();

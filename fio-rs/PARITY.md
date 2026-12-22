@@ -886,7 +886,8 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): right-clicking the toolbar anywhere gives Position (Top,
   Right) and a tick for every button (`Hidden`, `[Display] toolbar_hidden`), and
   Show All. A group with no button left goes, line and all.
-* **Rust only** (owner): Fio opens with no map, unless one is asked for.
+* **Rust only** (owner): Fio opens with no map, unless one is asked for. Play (the
+  button, F5, Debug > PLAY) then asks which to open (`play_or_open`).
 * **Rust only** (owner): Fio opens in greys with Play alone in colour, bright; after
   5 seconds the colour comes in over 3 (`grey_start.rs`, one pass over the finished
   window, gone afterwards). Opening a map starts that at once; Play ends it. Not

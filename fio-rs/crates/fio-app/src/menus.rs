@@ -597,7 +597,7 @@ impl App {
                 }
             }
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
-            A::Play => self.toggle_play(),
+            A::Play => self.play_or_open(),
             A::DebugTables => self.ui.show_tables = true,
             A::MonsterDebug if self.ai_debug.monsters => self.hide_monster_debug(),
             A::MonsterDebug => self.show_monster_debug(None),

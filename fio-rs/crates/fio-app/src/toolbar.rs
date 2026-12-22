@@ -617,8 +617,9 @@ impl App {
         let ty = r.center().y - galley.size().y / 2.0;
         ui.painter().galley(pos2(left + ICON + GAP, ty), galley, Color32::WHITE);
         let tip = if playing { "Stop and go back to editing (F5)" } else { "Drop in and play (F5)" };
+        let tip = if self.nothing_open() { "Open a map to play (F5)" } else { tip };
         if resp.on_hover_text(tip).clicked() {
-            self.toggle_play();
+            self.play_or_open();
         }
     }
 

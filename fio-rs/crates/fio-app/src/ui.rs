@@ -588,7 +588,7 @@ impl App {
         let mut hit = |key: Option<(Modifiers, Key)>| key.is_some_and(|(m, key)| k(m, key));
         let ([play, cycle, sysmon, wire, links], console) = (moved.map(&mut hit), hit(console));
         if play {
-            self.toggle_play();
+            self.play_or_open();
         }
         // Play's console, moved from the key below Escape (which still
         // opens it).
@@ -1033,7 +1033,7 @@ impl App {
     /// The window's close button: as File > Exit (unsaved changes ask).
     pub(crate) fn request_close(&mut self) {
         if self.playing() {
-            self.toggle_play();
+            self.play_or_open();
         }
         self.guard_unsaved(menus::Pending::Exit);
     }

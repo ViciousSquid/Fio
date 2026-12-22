@@ -97,3 +97,19 @@ fn a_package_is_exported_and_played_without_the_project() {
     assert!(b.ui.status.starts_with("Failed to load game package"), "{}", b.ui.status);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn play_with_no_map_asks_which_to_open() {
+    let (mut a, dir) = app("play-open");
+    a.proceed(Pending::New);
+    assert!(a.nothing_open());
+    a.play_or_open();
+    let Dialog::File(_, then) = std::mem::replace(&mut a.ui.dialog, Dialog::None) else { panic!("no dialog") };
+    assert!(matches!(then, FileFor::OpenMap) && !a.playing());
+    // Something made: Play is Play, and says what is missing.
+    a.console_submit("spawn light");
+    a.play_or_open();
+    assert!(matches!(a.ui.dialog, Dialog::None) && !a.nothing_open());
+    assert!(a.ui.status.starts_with("No PlayerStart"), "{}", a.ui.status);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
