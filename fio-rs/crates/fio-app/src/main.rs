@@ -62,6 +62,8 @@ mod cookies;
 mod curves_ui;
 mod debug_tables_ui;
 mod customise_ui;
+mod file_dialog;
+mod files_ui;
 mod forms_ui;
 mod gfx;
 mod gui_editor_canvas;
@@ -84,6 +86,8 @@ mod key_hud;
 mod lens_gfx;
 mod level_change;
 #[cfg(test)]
+mod files_tests;
+#[cfg(test)]
 mod level_change_tests;
 mod marks_gfx;
 mod marks_ui;
@@ -97,11 +101,13 @@ mod cutscene_wizard_ui;
 mod cutscene_wizard_tests;
 #[cfg(test)]
 mod logic_graph_tests;
+mod loading;
 mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
 mod logic_wizard_ui;
 mod owner;
+mod packages_ui;
 mod page_wants;
 mod passes;
 mod play_ui;
@@ -125,6 +131,7 @@ mod view2d_tools;
 mod view3d_tools;
 mod view_messages;
 mod view_overlay_ui;
+mod view_tip;
 mod visgroups_ui;
 mod windows_ui;
 
@@ -191,6 +198,10 @@ pub(crate) struct ConsolePick {
     pub(crate) selected: Option<fio_world::ObjectRef>,
     /// What was typed to do to it, for when the console closes.
     pub(crate) queue: Vec<&'static str>,
+    /// Its prompt in the view was closed; the pick goes on.
+    pub(crate) tip_closed: bool,
+    /// Where the mouse last was, and the name of what is under it there.
+    pub(crate) under: Option<(egui::Pos2, String)>,
 }
 
 pub(crate) struct App {
@@ -263,6 +274,13 @@ pub(crate) struct App {
     grabbed: bool,
     pub(crate) want_grab: bool,
     closed_down: bool,
+    /// The map being read (`loading.rs`).
+    pub(crate) loading: Option<loading::Loading>,
+    /// A game package named on the command line: played once there is a
+    /// window to play it in.
+    package_at_start: Option<PathBuf>,
+    /// The game package played, if any.
+    pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
@@ -412,16 +430,9 @@ impl App {
         self.play_hud.set_console_pick_label(None);
     }
 
-    /// A click in the 3D viewport while the console's `pick` command is armed.
-    pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
-        if self.console_pick.is_none()
-            || self.ui.console_overlay
-            || rect.width() <= 0.0
-            || rect.height() <= 0.0
-        {
-            return;
-        }
-        let Some(cam) = self.play_cam else { return };
+    /// What Play's camera sees at a point of its view.
+    fn pick_ray_at(&mut self, point: egui::Pos2, rect: egui::Rect) -> Option<fio_world::ObjectRef> {
+        let cam = self.play_cam?;
         let ndc = [
             (point.x - rect.min.x) / rect.width() * 2.0 - 1.0,
             1.0 - (point.y - rect.min.y) / rect.height() * 2.0,
@@ -431,8 +442,45 @@ impl App {
         let origin = fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64);
         let direction = fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64);
         self.whole_world();
-        let target = fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o);
-        let Some(target) = target else {
+        fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o)
+    }
+
+    /// The armed pick's prompt (`_draw_actor_pick_hint`), which names what
+    /// is under the mouse. True: this click closed it.
+    pub(crate) fn pick_tip(&mut self, painter: &egui::Painter, rect: egui::Rect, ptr: Option<egui::Pos2>, clicked: bool) -> bool {
+        if !self.console_pick.as_ref().is_some_and(|p| p.selected.is_none() && !p.tip_closed) {
+            return false;
+        }
+        let ptr = ptr.filter(|p| rect.contains(*p));
+        // The world stands still: looked up again only when the mouse moves.
+        let known = self.console_pick.as_ref().and_then(|p| p.under.as_ref()).map(|u| u.0);
+        if known != ptr {
+            let name = ptr.and_then(|p| self.pick_ray_at(p, rect)).and_then(|t| self.console_pick_label(t)).map_or(String::new(), |l| l.name);
+            if let Some(pick) = self.console_pick.as_mut() {
+                pick.under = ptr.map(|p| (p, name));
+            }
+        }
+        let Some(pick) = self.console_pick.as_mut() else { return false };
+        let text = match &pick.under {
+            Some((_, name)) if !name.is_empty() => format!("{name} - click to select"),
+            _ => "Paused: click a monster, door, mover or prop".to_string(),
+        };
+        let tip = view_tip::Tip { title: "PICK", text: &text, hint: "Esc: cancel", top: 24.0, centred: true };
+        let close = view_tip::paint(painter, rect, ptr, &tip) && clicked;
+        pick.tip_closed = close;
+        close
+    }
+
+    /// A click in the 3D viewport while the console's `pick` command is armed.
+    pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
+        if self.console_pick.is_none()
+            || self.ui.console_overlay
+            || rect.width() <= 0.0
+            || rect.height() <= 0.0
+        {
+            return;
+        }
+        let Some(target) = self.pick_ray_at(point, rect) else {
             self.log(
                 "Info",
                 "pick: nothing there; click a monster, door, mover or physics Prop",
@@ -1195,6 +1243,7 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        self.poll_loading();
         self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
@@ -1226,7 +1275,10 @@ impl App {
             .expect("egui state")
             .take_egui_input(&window);
         let ui_span = fio_prof::Scope::new("ui");
-        let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
+        let mut full = ctx.run_ui(input, |ui| {
+            self.draw_ui(ui);
+            self.loading_panel(ui.ctx());
+        });
         drop(ui_span);
         let mut textures = std::mem::take(&mut full.textures_delta);
         self.egui_state
@@ -1488,6 +1540,9 @@ impl ApplicationHandler for App {
         if std::mem::take(&mut self.kiosk.at_start) {
             self.enter_kiosk();
         }
+        if let Some(path) = self.package_at_start.take() {
+            self.open_asked(path);
+        }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
@@ -1502,6 +1557,9 @@ impl ApplicationHandler for App {
         let Some(window) = self.window.clone().filter(|w| w.id() == id) else {
             return;
         };
+        if self.loading_takes(&ev) {
+            return;
+        }
         // Keys the app takes before egui: Play's Esc and pause-menu keys,
         // Z (editor look) and Esc ending it.
         if let WindowEvent::KeyboardInput { event, .. } = &ev {
@@ -1738,9 +1796,8 @@ impl App {
     /// The console's start-up banner (`register_all_input_handlers`), its
     /// last line the graphics driver's (Python's: OpenGL's).
     fn start_banner(&mut self, gpu: &wgpu::AdapterInfo) {
-        let version = std::fs::read_to_string(self.root.join("editor/version.txt"));
-        let version = version.unwrap_or_else(|_| "Unknown".into());
-        let version = version.trim().trim_start_matches("version ");
+        let version = fio_app::user_paths::version(&self.root);
+        let version = version.trim_start_matches("version ");
         let driver = [&gpu.driver, &gpu.driver_info].map(|s| s.trim()).join(" ");
         let lines = vec![
             "https://github.com/vicioussquid/Fio".into(),
@@ -1779,7 +1836,7 @@ impl App {
     /// `world_paused`: Play stands still (the pause menu, a console pick, a
     /// level being read).
     pub(crate) fn world_paused(&self) -> bool {
-        self.pause.is_some() || self.console_pick.is_some() || self.load_pending()
+        self.pause.is_some() || self.console_pick.is_some() || self.load_pending() || self.loading.is_some()
     }
 
     /// F6: the scenery models are solid, or not (`toggle_model_collision`).
@@ -1959,6 +2016,9 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         grabbed: false,
         want_grab: false,
         closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
@@ -2407,6 +2467,9 @@ fn main() {
         grabbed: false,
         want_grab: false,
         closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),
@@ -2514,7 +2577,12 @@ fn main() {
     }
     app.kiosk.at_start = kiosk;
     if let Some(path) = asked_for {
-        app.open_asked(std::path::absolute(&path).unwrap_or(path));
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            app.package_at_start = Some(path);
+        } else {
+            app.open_asked(path);
+        }
     }
     // (On demand: a plain run would end at once, the splash having ended its own.)
     winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app).expect("run");

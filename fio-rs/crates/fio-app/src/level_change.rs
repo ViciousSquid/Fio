@@ -5,6 +5,7 @@
 //! `open_level_file`, `_on_generate_level_requested`,
 //! `_on_procedural_map_generated`, `_keep_unsaved_work_on_level_change`).
 
+use crate::loading::{Source, Then};
 use crate::App;
 use fio_app::console::ToastLevel;
 use fio_app::procedural::{self, Params, Rules};
@@ -15,13 +16,14 @@ use fio_sim::session::pick_start_named;
 
 /// The level gone to.
 pub(crate) enum To {
-    File(std::path::PathBuf),
+    /// A map, to be read first (`loading.rs`).
+    Read(Source),
     /// One made with these settings.
     Generated(Params),
 }
 
 impl App {
-    fn say(&mut self, level: ToastLevel, text: String) {
+    pub(crate) fn say(&mut self, level: ToastLevel, text: String) {
         self.ui.status = text.clone();
         self.ui.console.toast(level, text, None);
     }
@@ -33,11 +35,32 @@ impl App {
             To::Generated(Params::from_value(given.as_ref()))
         } else {
             match change.target_map.filter(|m| !m.is_empty()) {
-                Some(map) => To::File(self.root.join(map)),
+                Some(map) => To::Read(self.find_map(&map)),
                 None => return,
             }
         };
         self.change_level(to, &change.destination_spawn, true);
+    }
+
+    /// Where the project's map `name` (`maps/next.json`) is: in the played
+    /// package first; in the project; else among the user's own maps, beside
+    /// the open one or in their maps folder (Rust-only: a map saved there by
+    /// a built Fio leads to the ones saved beside it). A path that climbs
+    /// out of those folders is only looked for in the project.
+    pub(crate) fn find_map(&self, name: &str) -> Source {
+        if let Some(p) = &self.package {
+            if let Some(member) = p.member(name).filter(|m| m.to_lowercase().ends_with(".json")) {
+                return Source::Package(p.clone(), member);
+            }
+        }
+        let project = self.root.join(name);
+        let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        if project.is_file() || matches!(file, "" | "." | "..") {
+            return Source::File(project);
+        }
+        let beside = self.ed.path.as_deref().and_then(std::path::Path::parent).map(|d| d.join(file));
+        let mine = fio_app::user_paths::user_maps_dir().join(file);
+        Source::File(beside.into_iter().chain([mine]).find(|p| p.is_file()).unwrap_or(project))
     }
 
     /// `create_map_data(params)`: a map made with `seed`, and what it is
@@ -60,28 +83,27 @@ impl App {
     /// PlayerStart `spawn`) leaves Play where it is. The player keeps their
     /// weapons, and unsaved edits are kept in the autosave file (Play is no
     /// moment to ask). `from_game`: a map asked, not the user, who may open
-    /// a level nobody can start in. Returns whether it is open now.
+    /// a level nobody can start in. Returns whether it is open now, or
+    /// being read.
     pub(crate) fn change_level(&mut self, to: To, spawn: &str, from_game: bool) -> bool {
         self.sim_home();
-        let (next, name, path) = match &to {
-            To::File(path) => (
-                Editor::open(path, fio_editor::default_registry(Some(&self.root)), crate::new_context())
-                    .map_err(|e| format!("{e:?}")),
-                path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                Some(path.clone()),
-            ),
-            To::Generated(params) => {
-                let seed = procedural::new_seed();
-                (self.editor_of(self.generate(params, seed)), format!("a new level (seed {seed})"), None)
-            }
+        let params = match to {
+            To::Read(source) => return self.load(source, Then::Level { spawn: spawn.into(), from_game }),
+            To::Generated(params) => params,
         };
-        let next = match next {
-            Ok(ed) => ed,
+        let seed = procedural::new_seed();
+        match self.editor_of(self.generate(&params, seed)) {
+            Ok(next) => self.go_to_level(next, None, format!("a new level (seed {seed})"), spawn, from_game),
             Err(e) => {
                 self.say(ToastLevel::Error, format!("Failed to load level: {e}"));
-                return false;
+                false
             }
-        };
+        }
+    }
+
+    /// The level is read (from `source`; none: made): go there, if it can
+    /// be started in as asked.
+    pub(crate) fn go_to_level(&mut self, next: Editor, source: Option<Source>, name: String, spawn: &str, from_game: bool) -> bool {
         let spawn = Some(spawn).filter(|s| !s.is_empty());
         let start = pick_start_named(&next.world, spawn);
         let refused = match (spawn, &start) {
@@ -106,10 +128,14 @@ impl App {
         if !self.untouched_generated() {
             self.keep_unsaved_work();
         }
+        if let Some(s) = &source {
+            self.settle_package(s);
+        }
         self.ed = next;
         self.after_load();
-        match &path {
-            Some(p) => self.note_recent(p),
+        match &source {
+            Some(Source::File(p)) => self.note_recent(p),
+            Some(Source::Package(..)) => {}
             None => self.ui.generated = Some(self.ed.undo_serial()),
         }
         if was_playing && can_start {
@@ -119,7 +145,7 @@ impl App {
                 s.arms.restore_loadout(l);
             }
         }
-        match (&path, was_playing && !can_start) {
+        match (&source, was_playing && !can_start) {
             (_, true) => self.say(ToastLevel::Warning, format!("Loaded {name}; Play stopped: it has no Player Start")),
             (Some(_), _) => self.say(ToastLevel::Success, format!("Loaded {name}")),
             (None, _) => self.say(ToastLevel::Success, format!("Generated {name}")),
@@ -153,6 +179,7 @@ impl App {
         }
         match self.editor_of(map) {
             Ok(ed) => {
+                self.set_package(None);
                 self.ed = ed;
                 self.after_load();
                 self.ui.generated = Some(self.ed.undo_serial());

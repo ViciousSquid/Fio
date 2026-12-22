@@ -189,6 +189,12 @@ impl ModelCache {
         id
     }
 
+    /// As `Textures::forget`: read again when next asked for.
+    pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
+        let models = &self.models;
+        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+    }
+
     /// Take the models that finished; whether any did.
     pub fn poll(&mut self) -> bool {
         let mut got = Vec::new();
