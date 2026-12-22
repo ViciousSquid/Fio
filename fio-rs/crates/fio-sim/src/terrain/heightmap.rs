@@ -24,7 +24,7 @@ pub enum Kind {
 /// A decoded heightmap: `h` rows of `w`, row-major, as `float64` (exact for
 /// every type NumPy saves but 64-bit integers past 2^53, which NumPy rounds
 /// the same way).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Heightmap {
     pub w: usize,
     pub h: usize,

@@ -84,6 +84,7 @@ impl App {
         let dt = &mut self.ui.tables;
         fio_sim::session::PlaySession::publish(&self.ed.world, self.session.as_ref(), &mut dt.frame);
         let mut snap = Snapshot::capture(&self.ed.world, self.session.as_ref(), &dt.frame);
+        snap.tables.extend(fio_sim::debug_tables::terrain_table(&self.scene.terrain.ground));
         snap.select(crate::followed_id(&self.ed));
         let dt = &mut self.ui.tables;
         dt.snap = Some(snap);
@@ -233,7 +234,7 @@ fn table_view(
 ) {
     let Some(t) = snap.table(label) else {
         let why = match label {
-            "TerrainTable" => "No TerrainTable in Rust yet (terrain is collision only) — absent.",
+            "TerrainTable" => "No terrain on this map.",
             "MonsterTable" => "No MonsterTable.",
             "SomaRows" => "No physics bodies (or not in Play) — absent.",
             "GravityVolumes" => "No gravity volumes (or not in Play) — absent.",

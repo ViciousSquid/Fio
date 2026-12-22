@@ -30,6 +30,8 @@ def main():
     ap.add_argument("--settle", type=float, default=5.0)
     ap.add_argument("--yaw", type=float, default=None, help="add to the camera's yaw (degrees)")
     ap.add_argument("--pitch", type=float, default=None, help="set the camera's pitch (degrees)")
+    ap.add_argument("--camera", default=None, help="x,y,z,yaw,pitch as fio-app's --camera (the editor's view)")
+    ap.add_argument("--no-grid", action="store_true", help="without the editor's ground grid, which fio-app has not")
     a = ap.parse_args()
     w, h = (int(v) for v in a.size.split("x"))
 
@@ -74,6 +76,8 @@ def main():
     if a.hd_preview:
         view.hd_preview = True
     pump(1.0)
+    if a.no_grid:
+        type(view.renderer).draw_grid = lambda *args, **kw: None
     if a.play:
         window.enter_play_mode()
     pump(1.0)
@@ -82,6 +86,13 @@ def main():
         cam.yaw += a.yaw
     if a.pitch is not None and cam is not None:
         cam.pitch = a.pitch
+    if a.camera and cam is not None:
+        import glm
+        x, y, z, yaw, pitch = (float(v) for v in a.camera.split(","))
+        cam.pos = glm.vec3(x, y, z)
+        cam.yaw, cam.pitch = yaw, pitch
+        # The logic thread holds the editor's camera and hands it back.
+        view.logic_thread.camera.set_editor_camera(cam.pos, yaw, pitch, cam.fov)
     pump(a.settle)
     image = view.grabFramebuffer()
     image.save(a.out)

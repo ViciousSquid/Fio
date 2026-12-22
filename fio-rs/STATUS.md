@@ -2827,3 +2827,75 @@ Not done: Big World's per-cell saves (refused with a message).
 
 Tests: the whole workspace 1494 passed, 0 failed (22 ignored); the Python
 differential, now with `savegame`, 22 passed, 0 failed.
+
+## Terrain drawn in both renderers (2026-12-21)
+
+The map's terrains are drawn in Classic and Advanced, in the editor's 3D view
+and in Play. The Terrain Editor is not part of this.
+
+**Data** (`fio-sim/src/terrain/`, no GPU): `look` (style, biome colours,
+layers, grass settings), `mesh` (a chunk's bordered height grid, the Blocks
+look's columns, which edges have walls), `grass`, `paint`, `frame` (ranges,
+walls, the weld's looks) and `table` (which chunks exist, at what detail, what
+is due, what an edit makes stale). All read collision's one height function.
+`Ground::adopt` compares the terrains it is given with those it holds: a
+sculpted cell marks the chunks whose samples can read it, a painted tile that
+tile's grass, a look only the shader reads marks nothing.
+
+**View** (`fio-app/src/terrain.rs`): chunks are built by a worker on the
+background pool, nearest and in sight first; a scripted run builds in place,
+so its frames repeat. The editor and Play share one parsed `TerrainSet`; F5
+and Stop build and upload nothing (`fio-app/tests/terrain.rs`).
+
+**Pass** (`passes/terrain.rs`, `terrain.wgsl`): grids are drawn indexed from a
+height buffer, normals and colours worked out in the shader as Python does.
+The same groups 0 and 1 as every surface give it lamps, volumes, sun, fog,
+cookies and shadows; it is an opaque surface to water, reflections, occlusion
+and portal views. Filter > Terrain hides it, and Debug Tables lists its chunks.
+
+**Compared with Python**, 960x540, mean absolute difference of 255 (Python's
+FPS box and entity icons included, its ground grid left out):
+
+| Map | Classic | Advanced |
+|---|---|---|
+| Terrain_Test_medium (Blocks) | 0.22 | 0.81 |
+| Terrain_Test_medium2 (sharp) | 0.29 | 0.93 |
+| Topdown_example | 0.34 | 2.50 (walls, see below) |
+| BigWorld_streaming_test (filled) | 0.56 | 0.85 |
+| Terrain_Test_small2 (paint, grass) | 3.0 | 3.5 |
+| three welded terrains (scratch map) | 0.80 | not measured |
+
+What is left on small2 is grass: it sways by the clock, so no two captures
+hold the same blades. Scratch maps with a shadowed lamp, a sun with a brush's
+shadow, and a cookie gave the same shadows and patches. Advanced's walls are
+brighter than Python's because Python forgets to convert them
+(`HDTerrainGL` has no `_ensure_skirt_program`); here they match Classic's.
+Python draws no terrain through portals; Rust does.
+
+**Maps without terrain**: every shipped one, in both renderers, drawn by this
+build and by 3f832228 with `--frames 6 --view-shot`: 63 of 64 pictures the
+same byte for byte. Blood_Decal_Demo in Advanced differed that once; repeated,
+both builds mostly give the same picture and each now and then another
+(3f832228 against itself too, up to 10 levels), so it is that map's timing.
+
+**Fixtures**: `emit_terrain_mesh_fixtures.py` writes `terrain/mesh.json`;
+`fio-diff/tests/terrain_mesh.rs` holds grids, Blocks, blades, walls, welds,
+gradients and the build queue to it, and the Rust side to itself (1 and 4
+threads equal; an edit rebuilds its chunks, to what a fresh build gives; the
+same terrain again builds nothing; a build overtaken by an edit is dropped).
+
+**Times** (release, 4 cores, best of 5):
+`terrain_mesh build_times -- --ignored --nocapture`. Topdown_example, the
+largest shipped (121 chunks): 94 ms on 1 thread, 46 ms on 4. Terrain_Test_small2
+with its grass 50 and 26 ms. F5 is as it was
+(1.4 ms on Topdown_example): the parsed terrain is shared, the chunks are the
+view's.
+
+**Capturing Python**: `capture_view.py` takes `--camera x,y,z,yaw,pitch` and
+`--no-grid`. PyQt5 under xvfb needs libxcb-icccm4, -image0, -keysyms1,
+-render-util0, -xinerama0, -xkb1 and libxkbcommon-x11-0. Advanced's exposure
+eases by the clock, at 3 frames a second here: use `--settle 45` or more.
+fio-app's `--bench` grain follows the wall clock; compare builds with
+`--frames N --view-shot`.
+
+Tests: 1484 passed, 0 failed, 22 ignored (1471 before); platform-libm 10 passed.

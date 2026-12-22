@@ -1,4 +1,5 @@
-//! The map's procedural terrain as collision sees it: the height function.
+//! The map's procedural terrain: the height function, which collision and
+//! the drawn ground both read.
 //!
 //! Python reference: `engine/terrain.py` -- `PerlinNoise` (scalar methods),
 //! `TerrainFeatures` (scalar methods), `BiomeConfig`, `BIOMES`,
@@ -42,19 +43,30 @@
 //!   surface (`weld`); Big World's fill makes the others holes in the
 //!   first.
 //!
+//! # Drawing
+//!
+//! What a renderer is handed is made here, from the same height function:
+//! `look` (`TerrainAppearance`, the biome's colours, grass), `mesh` (a
+//! chunk's height grid, the Blocks look's columns, which edges have
+//! walls), `grass`, `paint`, `frame` (ranges, walls, the weld's looks) and
+//! `table` (which chunks exist, at what detail, and what an edit makes
+//! stale). `fio-app::terrain` runs it for the 3D view.
+//!
 //! # Not ported
 //!
 //! * The built surface (`TerrainTable.height_at`): where a renderer has
 //!   built a chunk, Python's collision reads that chunk's `float32` grid,
 //!   interpolated over its triangles at the chunk's level of detail; which
 //!   chunks are built when depends on the camera and on a per-frame time
-//!   budget. A head-less session (the trace oracle) never builds one, and
-//!   this port has no terrain renderer: every query is the height
-//!   function, as head-less Python's is.
+//!   budget. A head-less session (the trace oracle) never builds one. Here
+//!   the drawn chunks are the view's alone and every query is the height
+//!   function, as head-less Python's is: what Play collides with does not
+//!   depend on what is on screen.
 //! * A heightmap NumPy reads and this port does not (big-endian, `float16`,
 //!   Fortran order): [`TerrainSet::from_level`] returns `None` for such a
 //!   map rather than a wrong height.
-//! * Rendering, grass, paint, streaming of chunks, editing.
+//! * Editing (the Terrain Editor's brushes), and with it the re-baking of
+//!   paint stamps saved without their tiles.
 
 use fio_math::det;
 use std::collections::HashMap;
@@ -64,15 +76,21 @@ pub use self::svml::svml_powf;
 use fio_json::{Map, Value};
 use std::sync::Arc;
 
+pub mod frame;
+pub mod grass;
 mod heightmap;
+pub mod look;
+pub mod mesh;
+pub mod paint;
 mod sculpt;
 mod set;
 mod style;
+pub mod table;
 mod weld;
 
 pub use self::heightmap::Heightmap;
 use self::heightmap::Sample;
-pub use self::set::{touching_side, TerrainSet};
+pub use self::set::{kept, records, touching_side, TerrainSet};
 pub use self::style::{terrace, Shape, TerraceMode};
 use self::weld::Weld;
 
@@ -693,6 +711,14 @@ pub struct Terrain {
     pub(crate) holes: Vec<[f64; 4]>,
     /// `_weld_members`, when it touches others.
     pub(crate) weld: Option<Arc<Weld>>,
+    /// `_weld_joins`: the edges it shares, `(side, from, to)` with the
+    /// sides -x, +x, -z, +z.
+    pub(crate) joins: Vec<(u8, f64, f64)>,
+    /// `_authored_bounds`: its own chunk bounds while Big World's fill
+    /// holds others.
+    pub(crate) authored: Option<[i64; 4]>,
+    /// Its colours, textures and grass.
+    pub look: Arc<look::Look>,
     features: Features,
 }
 
@@ -857,6 +883,9 @@ impl Terrain {
             heightmap,
             holes: Vec::new(),
             weld: None,
+            joins: Vec::new(),
+            authored: None,
+            look: Arc::new(look::Look::from_dict(data)),
             features: Features::new(seed),
         })
     }
@@ -869,6 +898,12 @@ impl Terrain {
         let min_cz = ((min_wz - self.offset_z) / cs).floor() as i64;
         let max_cx = min_cx.max(((max_wx - self.offset_x) / cs).ceil() as i64 - 1);
         let max_cz = min_cz.max(((max_wz - self.offset_z) / cs).ceil() as i64 - 1);
+        self.authored.get_or_insert([
+            self.min_chunk_x,
+            self.max_chunk_x,
+            self.min_chunk_z,
+            self.max_chunk_z,
+        ]);
         self.min_chunk_x = min_cx;
         self.max_chunk_x = max_cx;
         self.min_chunk_z = min_cz;
