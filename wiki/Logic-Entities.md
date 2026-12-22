@@ -160,7 +160,7 @@ Queues a [console command](https://github.com/ViciousSquid/Fio/wiki/Console-comm
 
 ## <img width="45" height="45" alt="LogicState" title="LogicState" src="https://github.com/user-attachments/assets/fec15fb9-afa8-4b7b-8bd2-b3bf3e7e723f" /> LogicState
 
-Typed key/value state shared by `store_name` across levels, with arithmetic, comparison and change events. Full reference: **[LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)**.
+Typed key/value state shared by `store_name` across worlds, with arithmetic, comparison and change events. Full reference: **[LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)**.
 
 | | |
 | :--- | :--- |

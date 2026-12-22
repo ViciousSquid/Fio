@@ -1,8 +1,8 @@
 > Applies to Fio 4.0.
 
-# Procedural level generator
+# Procedural world generator
 
-The **Procedural Map Generator** builds a complete, playable level -- rooms, corridors, a Player Start, monsters and health -- as an ordinary Fio map that can be played at once or edited like any other.
+The **Procedural Map Generator** builds a complete, playable world -- rooms, corridors, a Player Start, monsters and health -- as an ordinary Fio map that can be played at once or edited like any other.
 
 Open it from **Tools > Procedural Map Generator…**, or with the die on the toolbar. *In 4.0* it opens as a window beside the 3D view. Each generated map loads straight away, untitled and not saved yet, and the panel stays open so you can generate again. Generating again replaces the previous generated map without asking, as long as you have not changed it; anything else unsaved gets the usual prompt. The **Steps** box adds upper floors. The first view is chosen for you (*new in 4.0*): the player starts facing the longest open view from the Player Start, not a wall.
 
@@ -22,7 +22,7 @@ The generator first decides where the player can walk, then turns that into geom
 
 ## Parameters
 
-Values from outside (a map's LevelChanger) are checked: unknown keys are dropped, numbers are clamped, the world is snapped to one of the three sizes, and texture names must stay inside `assets/textures`.
+Values from outside (a map's WorldChanger) are checked: unknown keys are dropped, numbers are clamped, the world is snapped to one of the three sizes, and texture names must stay inside `assets/textures`.
 
 | Parameter | Default | Range |
 | --- | --- | --- |
@@ -38,18 +38,18 @@ Values from outside (a map's LevelChanger) are checked: unknown keys are dropped
 
 Each generation in the editor uses a fresh random seed.
 
-## Generated levels in play
+## Generated worlds in play
 
-A [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) with `generate_level` set continues into a newly generated level, built from its stored generator parameters, instead of loading a map.
+A [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) with `generate_level` set continues into a newly generated world, built from its stored generator parameters, instead of loading a map.
 
-A level the generator made and nobody edited is replaced without a question. See also `procedural.rs` and `procedural_ui.rs` in `fio-rs/crates/fio-app/src`.
+A world the generator made and nobody edited is replaced without a question. See also `procedural.rs` and `procedural_ui.rs` in `fio-rs/crates/fio-app/src`.
 
 ## Command line
 
-The command-line generator is a Python tool from Fio 3.6; its maps open in 4.0. (Its levels do not have 4.0's choice of first view.)
+The command-line generator is a Python tool from Fio 3.6; its maps open in 4.0. (Its worlds do not have 4.0's choice of first view.)
 
 ```bash
 python tools/procedural_map_gen.py -o mymap.json --size large --room-count 20 --monster-count 8 --seed 123
 ```
 
-`--size` is `small` (1024), `medium` (2048, default) or `large` (4096); `--width` / `--height` set a size directly. With `--seed` the same parameters reproduce the same level; without it a seed is chosen and printed.
+`--size` is `small` (1024), `medium` (2048, default) or `large` (4096); `--width` / `--height` set a size directly. With `--seed` the same parameters reproduce the same world; without it a seed is chosen and printed.

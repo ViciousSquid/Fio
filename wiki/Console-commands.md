@@ -47,7 +47,7 @@ A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entit
 | `bind` | `<key> <command...>` | Binds a key to a console command line, kept in the `[KeyBindings]` section of `settings.ini`. If the key is already bound you are asked before it is replaced. User-only. |
 | `bind` | none | Opens the dialog to bind a key: press the key, then type the command. |
 | `fps` | none | Shows or hides the FPS counter. Saved as `[Display] show_fps`, unless run by map logic. |
-| `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the level changes without leaving Play; a level that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
+| `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the world changes without leaving Play; a world that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
 | `quit` | none | Closes Fio at once, without asking about unsaved changes. User-only. |
 | `pos` | none | Opens the live camera-position window. |
 
@@ -64,7 +64,7 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | `spawn` | | `prop <health\|ammo\|gun1\|gun2\|gun3\|custom1\|custom2\|key> [value]` | Adds a collectible `prop_physics` at `[0, 0, 0]` named `Prop_<item>_<n>`, with collision off so it stays where it is spawned. `value` (default `25`) is stored as `collect_value`. `gun1`/`gun2`/`gun3`/`custom1`/`custom2` spawn that [item](https://github.com/ViciousSquid/Fio/wiki/Items)'s pickup (`collect_type = item`, sprite from the map's item definitions). |
 | `spawn` | | `light` | Adds a Light at `[0, 100, 0]` named `Light_<n>`. |
 | `spawn` | | `playerstart [name]` (also `player_start`, `start`) | Editor only. Places a PlayerStart on the floor ahead of the camera and selects it. |
-| `spawn` | | `levelchanger` | Adds a LevelChanger at `[0, 40, 0]` named `LevelChanger_<n>` with `target_map = "Simple_Map_Test.json"`. |
+| `spawn` | | `worldchanger` (or `levelchanger`) | Adds a WorldChanger at `[0, 40, 0]` named `WorldChanger_<n>` with `target_map = "Simple_Map_Test.json"`. |
 | `delete` | `kill` | `<name>` | Removes one brush or thing. |
 | `delete` | `kill` | `all <type>` | Removes every entity of a type, after a Yes/No confirmation dialog. The type is compared with punctuation and case removed, against a thing's class name or `properties.type`, or for brushes `trigger`/`mover`/`door` (from the `is_*` flags), `type` or `classname`. |
 | `hide` | | `<name>` | Sets the authored `hidden` flag (a parked object of a [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) map included). |
@@ -88,7 +88,7 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | `inputs` | | `<name>` | Lists the inputs registered for the entity's I/O type. |
 | `connect` | | `<source> <output> <target> <input> [delay] [parameter...]` | Adds a connection to the source. `delay` is seconds (default `0`; a non-number is an error). The target's UUID is recorded when the target exists; a missing target only warns. `fire_once` is always false. |
 | `disconnect` | | `<source> [output] [target] [input]` | Removes the source's connections that match every filter supplied (case-insensitive). With no filter, removes all of them. |
-| `list_connections` | `connections` | none | Prints every connection in the level as `source.Output → target.Input` and a total. Any argument is ignored. |
+| `list_connections` | `connections` | none | Prints every connection in the world as `source.Output → target.Input` and a total. Any argument is ignored. |
 
 ## Monsters and AI
 
@@ -96,7 +96,7 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | --- | --- | --- | --- |
 | `monster_kill` | `kill_monster` | `<name>` | Sets `health = 0` and `dead = True` on a Monster and, in Play, fires its `OnDeath` output. |
 | `monster_revive` | | `<name>` | Restores a Monster: health to its current value if positive, otherwise `100`; clears `dead`, `hidden`, `awake` and `is_shooting`; in Play its AI starts afresh. |
-| `monster_revive_all` | | none | The same for every Monster in the level. |
+| `monster_revive_all` | | none | The same for every Monster in the world. |
 | `debugsounds` | | `[on\|off]` | Draws each noise in Play (gunfire, explosion, splash, portal) as a fading disc on the floor, as far as monsters can hear it and cut by walls. No argument toggles. |
 | `pick` | | none | Play only. See [pick](#pick). User-only. |
 | `notarget` | | none | Play only. Monsters ignore the player. |
@@ -122,7 +122,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | --- | --- | --- | --- |
 | `god` | | none | Play only. Toggles invincibility; turning it on turns `buddha` off. |
 | `buddha` | | none | Play only. Health cannot drop below 2; turning it on turns `god` off. |
-| `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the level. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
+| `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the world. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
@@ -201,7 +201,7 @@ They change what is drawn, not what is loaded or simulated. None of them is save
 | `r_fogdensity` | `fogdensity` | `[value]` | `0` (default) is a linear ramp from start to end; a positive value adds an exponential-squared curve, `1 - exp(-(density * (dist - start))²)`, and the larger of the two is used. |
 | `r_wireframe` | `wireframe` | `[on\|off]` | toggles | Sets **View > Display** to Wireframe (a box on the bottom bar in 3.6), and back to what it was. |
 | `r_fogcolor` | `fogcolor`, `r_fogcolour`, `fogcolour` | `[<r> <g> <b>]` | Fog colour, which is also the background past the far plane. Default `(0.10, 0.10, 0.15)`. |
-| `ambient` | `r_ambient` | `<level>` \| `<r> <g> <b>` \| `off` | Level-wide omnidirectional light added on top of each shader's own ambient; no entity is created. A single number is a grey level (a value above 1 is read as 0-255). `off` or `none` sets it to zero. No argument prints it. |
+| `ambient` | `r_ambient` | `<level>` \| `<r> <g> <b>` \| `off` | World-wide omnidirectional light added on top of each shader's own ambient; no entity is created. A single number is a grey level (a value above 1 is read as 0-255). `off` or `none` sets it to zero. No argument prints it. |
 
 How the fog band is worked out: an un-pinned start is 60% of the view distance and an un-pinned end is 92%. The end is clamped to at most 98% of the view distance, and the start is kept at least 1 unit below the end. `r_fogdistance` and `r_fogend` print a warning when the requested end had to be pulled back.
 

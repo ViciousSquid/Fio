@@ -2,32 +2,32 @@
 
 # Player Start
 
-A **Player Start** (`type: "playerstart"`) is where the player spawns when Play begins or a level is entered. A level needs at least one: with none, Play is refused with a "No Player Start" message and the editor stays as it was. Place one with 2D view right-click on empty space → **PlayerStart**. In the editor it is drawn as a player-sized model (`assets/editor/playerstart.obj`), never in Play.
+A **Player Start** (`type: "playerstart"`) is where the player spawns when Play begins or a world is entered. A world needs at least one: with none, Play is refused with a "No Player Start" message and the editor stays as it was. Place one with 2D view right-click on empty space → **PlayerStart**. In the editor it is drawn as a player-sized model (`assets/editor/playerstart.obj`), never in Play.
 
 ## Properties
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `name` | string | generated | Identifier. A [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)'s `destination_spawn` refers to it. |
+| `name` | string | generated | Identifier. A [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)'s `destination_spawn` refers to it. |
 | `angle` | float (degrees) | `0.0` | Direction the player faces on spawning. |
-| `primary` | bool | `false` | The start Play begins at. Exactly one start per level is primary. |
-| `creation_index` | int | assigned | Order the start was created in its level; used to break ties. |
+| `primary` | bool | `false` | The start Play begins at. Exactly one start per world is primary. |
+| `creation_index` | int | assigned | Order the start was created in its world; used to break ties. |
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
-| `sky_image` | string | absent | On the primary start only: the level's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
+| `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
 | `starting_weapon` | string | `none` | **Starting Weapon**: the weapon the player has on spawning: `none`, `gun1`, `gun2` or `gun3`. |
-| `hd_*` | | absent | On the primary start only: the level's **HD Sky** settings (see below). |
+| `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 
 ## Which start is used
 
 The rules are the same in the editor and in Play:
 
-- With a name (a level change that gives `destination_spawn`): the start of that name. If none has that name the change fails; another start is never substituted.
+- With a name (a world change that gives `destination_spawn`): the start of that name. If none has that name the change fails; another start is never substituted.
 - Without a name: the primary start. If no start is marked primary (an older map), the earliest-created one.
 - After every edit, every start has a unique `creation_index`, and exactly one is primary -- the earliest-created claimant, or the earliest-created start when none claims it (the primary was deleted).
 
 ## Sky and HD Sky
 
-The primary start holds the level's sky. Making another start primary moves the sky with it. Its Property editor shows the sky image row and a collapsible **HD Sky** section; other starts show neither. A map whose sky image was stored on a non-primary start (an older map) still uses it until it is edited.
+The primary start holds the world's sky. Making another start primary moves the sky with it. Its Property editor shows the sky image row and a collapsible **HD Sky** section; other starts show neither. A map whose sky image was stored on a non-primary start (an older map) still uses it until it is edited.
 
 **HD Sky** is drawn by the [Advanced renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer) (HD_High in 3.6), with procedural clouds that drift and throw their shadow on the ground; Classic keeps the values with the map and changes nothing (it draws the **Sky image** only). The keys cover the sky (`hd_sky`: Panorama when the map has a sky image, otherwise None), the sun (`hd_sun`, `hd_sun_azimuth` 135, `hd_sun_elevation` 42, `hd_sun_color`, `hd_sun_intensity` 3.4, `hd_shadow_strength` 1.0), the procedural atmosphere and clouds (`hd_turbidity`, `hd_rayleigh`, `hd_mie`, `hd_mie_g`, `hd_cloud_cover`, `hd_cloud_softness`, `hd_wind_x`, `hd_wind_z`, `hd_cloud_shadows`, `hd_ground_color`), haze (`hd_haze`, `hd_haze_falloff`) and the look (`hd_exposure`, `hd_bloom`, `hd_ao`, `hd_tint`, `hd_saturation`, `hd_contrast`, `hd_vignette`, `hd_grain`). See [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight).
 
@@ -50,4 +50,4 @@ It has no inputs.
 
 ## See also
 
-[Entities (Things)](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) · [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) · [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)
+[Entities (Things)](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)) · [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) · [HD Sky and Daylight](https://github.com/ViciousSquid/Fio/wiki/HD-Sky-and-Daylight)

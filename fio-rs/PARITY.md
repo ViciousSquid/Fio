@@ -886,11 +886,28 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): right-clicking the toolbar anywhere gives Position (Top,
   Right) and a tick for every button (`Hidden`, `[Display] toolbar_hidden`), and
   Show All. A group with no button left goes, line and all.
+* **Rust only**: a game package also holds a GUI's pictures, files named in a
+  wire's parameter, a texture's companion maps, maps reached by a wire's
+  `ChangeLevel` parameter or a `map` command, and the user's own folder
+  (`user_files`). Everything in the played package comes before this Fio's own
+  files (`asset_archive::is_own`). Worlds are packed exactly as saved, not
+  turned into map version 4 (that lost brush planes); the new file is read back
+  whole before it replaces the old; too big is an error; a map file is taken
+  once however it is named. `fio-diff/tests/{transfer,transfer_play}.rs`,
+  `fio-app/tests/{transfer_worlds,package_edges}.rs`.
+* **Rust only** (owner): `.fiopak` is version 4: the ZIP comment `fiopak 4`,
+  and `fiopak_version`, `exporter` in `metadata.json`. Fio 4 reads no other,
+  asset packs included (`asset_archive::readable`). Python ignores the mark.
+* **Rust only** (owner): the editor says "world" where Python says "level"
+  (Load World, WorldChanger; `props::shown_kind`), and new ones are named
+  `WorldChanger_<n>`. What maps and wires store (`levelchanger`, `LevelChanger`,
+  `ChangeLevel`, `generate_level`) is as in Python, so maps go both ways.
 * **Rust only** (owner): Fio opens with no map, unless one is asked for. Play (the
   button, F5, Debug > PLAY) then asks which to open (`play_or_open`).
 * **Rust only** (owner): Fio opens in greys with Play alone in colour, bright; after
   5 seconds the colour comes in over 3 (`grey_start.rs`, one pass over the finished
-  window, gone afterwards). Opening a map starts that at once; Play ends it. Not
+  window, gone afterwards). Opening a map starts that at once; Play ends it. A dialog keeps its
+  colours. Not
   when a map or game is asked for on the command line, nor in scripted runs.
 * **Rust only** (owner): Big World is always on: a Big World Settings entity is its
   only switch, and it is always in the 2D view's menu. A map with none pays nothing.

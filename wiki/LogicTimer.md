@@ -55,7 +55,7 @@ Neither output carries a value.
 * **A timer authored with `timer_enabled: true` but `start_on: false`** also runs: any enabled timer without a countdown is given one. `start_on` is the supported way to say it.
 * **Each tick**, for every timer with `timer_enabled`: `remaining -= delta`; when `remaining <= 0` it fires `OnTimer`, then either (repeating) sets `remaining` back to the armed interval, or (`one_shot`) sets `timer_enabled = false`, discards the countdown and fires `OnFinished`.
 * **Resolution.** The countdown is advanced by the 60 Hz logic tick and fires at most once per tick. The overshoot past zero is discarded rather than carried into the next period, so the real period is `interval` rounded up to a whole number of ticks, and an interval shorter than one tick (1/60 s) fires every tick.
-* **Pausing.** Countdowns run during cutscenes, while the player is dead and while the level-complete screen is up. They stop while the world is paused, and do not run outside Play.
+* **Pausing.** Countdowns run during cutscenes, while the player is dead and while the world-complete screen is up. They stop while the world is paused, and do not run outside Play.
 * **Save games** keep the countdowns, so each resumes where it was. The map file stores only the properties.
 * **Play stop** clears all countdowns.
 

@@ -28,7 +28,7 @@ To build your own:
 
 1. Place a `prop_physics` with carrying on (`carry_enabled`, on for a newly placed `prop_physics`) and set `tidy_category` (the **Tidy category** field Tidy adds to the Prop panel) to any non-empty text, for example `book`. A plain Prop is scenery and cannot be carried, so it cannot be put away.
 2. Place **Tidy Receptacle (shelf/bin)** where the objects should line up, usually just above a shelf or table. It is an anchor, not geometry.
-3. Optionally place a **Tidy Goal** and connect its `OnComplete` output to a door, a LevelChanger or anything else with an input.
+3. Optionally place a **Tidy Goal** and connect its `OnComplete` output to a door, a WorldChanger or anything else with an input.
 
 ## Activation
 

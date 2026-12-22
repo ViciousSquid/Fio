@@ -8,7 +8,7 @@ An **entity** ("thing") is a placed object with a position and properties: `{"ty
 
 The 2D views' right-click menu is context sensitive:
 
-* **On empty space** it lists what can be made there: **Light**, **Effect**, **PlayerStart**, **Prop**, **Prop Physics**, **Monster**, **Speaker**, **Spawner**, **LevelChanger**, **Reflection Probe**, **Shaker**; the **Logic Entities** submenu (**LogicRelay**, **LogicTimer**, **LogicGate**, **LogicCommand**, **State Store**); **Nodes** (**_Camera**, **PathNode**); **Portal** (**Portal (single)**, **Portal Pair (linked)**).
+* **On empty space** it lists what can be made there: **Light**, **Effect**, **PlayerStart**, **Prop**, **Prop Physics**, **Monster**, **Speaker**, **Spawner**, **WorldChanger**, **Reflection Probe**, **Shaker**; the **Logic Entities** submenu (**LogicRelay**, **LogicTimer**, **LogicGate**, **LogicCommand**, **State Store**); **Nodes** (**_Camera**, **PathNode**); **Portal** (**Portal (single)**, **Portal Pair (linked)**).
 * **On a selected brush, a curve or an entity** it lists what that object can do and become. A box brush has **Hollow**, as on the strip over the 3D view. A brush and a Prop get a **Convert To:** submenu: **Light Volume**, **Terrain** and **Prop Physics** for the brush under the cursor, **Gravity Volume** for the selected brushes, and **Prop Physics** / **Prop** for Props.
 
 Two entities are not on that menu: a **Light Volume** is made from a brush (**Convert To → Light Volume**), and a **Decal** is placed with the Decal tool (the Asset Browser's **DECAL** button). A model from the [Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser) is placed as a Prop.
@@ -19,11 +19,11 @@ Grouped as the editor groups them.
 
 | Entity | `type` | Category | What it is |
 | --- | --- | --- | --- |
-| [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) | `playerstart` | Gameplay | Where the player spawns. Required to play a level. |
+| [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) | `playerstart` | Gameplay | Where the player spawns. Required to play a world. |
 | [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) | `monster` | Gameplay | Hostile actor. |
 | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop) | `prop` | Gameplay | Model or sprite scenery that collides. |
 | [prop_physics](https://github.com/ViciousSquid/Fio/wiki/Prop) | `prop_physics` | Gameplay | A Prop the physics simulates; the only kind that can be carried, collected or explode. Replaces the old [Pickup](https://github.com/ViciousSquid/Fio/wiki/Pickup). |
-| [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) | `levelchanger` | Gameplay | Takes the player to another map. |
+| [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) | `levelchanger` | Gameplay | Takes the player to another map. |
 | [Light](https://github.com/ViciousSquid/Fio/wiki/Light) | `light` | Environment | Point light, optionally shadow-casting, with an optional projected image (cookie) and path. |
 | [Light Volume](https://github.com/ViciousSquid/Fio/wiki/Light-Volumes-and-Cookies) | `light_volume` | Environment | A light that lights exactly a box, from a source anywhere. |
 | [Effect](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) | `effect` | Environment | FIRE, ORB, EXPLOSION, CUSTOM or PARTICLES effect with its own light and an optional particle emitter. Explodes on `Explode`. |

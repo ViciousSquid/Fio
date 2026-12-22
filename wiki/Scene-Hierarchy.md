@@ -2,7 +2,7 @@
 
 # Scene Hierarchy
 
-The **Scene Hierarchy** is a tree of everything in the level. **View > Scene Hierarchy** shows or hides it.
+The **Scene Hierarchy** is a tree of everything in the world. **View > Scene Hierarchy** shows or hides it.
 
 <img width="169" height="568" alt="image" src="https://github.com/user-attachments/assets/0dfad4c8-d0e1-4f52-a8c5-d9835e973bd3" />
 

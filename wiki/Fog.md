@@ -2,7 +2,7 @@
 
 # Fog
 
-Fio has two kinds of fog. A **fog brush** fills a place: a pit, a corridor, a whole level. **Distance fog** hides the far end of the view.
+Fio has two kinds of fog. A **fog brush** fills a place: a pit, a corridor, a whole world. **Distance fog** hides the far end of the view.
 
 ## Fog brushes
 
@@ -10,7 +10,7 @@ Fio has two kinds of fog. A **fog brush** fills a place: a pit, a corridor, a wh
 2. In the [Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor), **General** tab, set **Shader** to **Fog**.
 3. Set it up on the **Fog** tab.
 
-The brush is no longer solid: the player walks through it. A fog brush can be any convex shape, and one brush can hold a whole level.
+The brush is no longer solid: the player walks through it. A fog brush can be any convex shape, and one brush can hold a whole world.
 
 | Setting | Key in the map | What it does |
 |---|---|---|

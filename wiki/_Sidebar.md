@@ -25,7 +25,7 @@
   - [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
   - [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
   - [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures)
-  - [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
+  - [Procedural world generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Logic and content**
   - [Logic Graph Editor](https://github.com/ViciousSquid/Fio/wiki/Logic-Graph-Editor)
   - [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
@@ -42,9 +42,9 @@
 
 <details><summary><b>Entities</b></summary>
 
-- **Player and levels**
+- **Player and worlds**
   - [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start)
-  - [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)
+  - [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)
   - [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)
 - **Brush entities**
   - [Doors and Movers](https://github.com/ViciousSquid/Fio/wiki/Doors-and-Movers)

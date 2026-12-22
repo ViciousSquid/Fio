@@ -2,7 +2,7 @@
 
 # Save Games
 
-A **saved game** captures a play session: the level as it now is plus the live state the map format never stores. Fio 4.0 and Fio 3.6 load each other's saves.
+A **saved game** captures a play session: the world as it now is plus the live state the map format never stores. Fio 4.0 and Fio 3.6 load each other's saves.
 
 ## Using it
 
@@ -39,7 +39,7 @@ On restore, only the brush keys that gameplay changes are written back onto live
 
 Version history: v2 added `save_mode`; v3 stores the weapons held (`runtime.weapons`) in place of v2's `gun2_obtained`. Version 1 and 2 saves still load.
 
-**Mass units.** Masses are kilograms. A save without `mass_unit` holds masses in the old unit: on load each thing's `mass` (in `level`, the delta's level and Big World cell deltas) is multiplied by 20 and the save is marked, so migrating it again changes nothing. See [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop).
+**Mass units.** Masses are kilograms. A save without `mass_unit` holds masses in the old unit: on load each thing's `mass` (in `level`, the delta's `level` and Big World cell deltas) is multiplied by 20 and the save is marked, so migrating it again changes nothing. See [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop).
 
 ## Save modes
 
@@ -47,7 +47,7 @@ Set by `[Settings] save_mode` in `settings.ini`:
 
 | Mode | Stores | Needs the base map to load |
 | --- | --- | --- |
-| `full` (default) | The whole level plus player/runtime. | No |
+| `full` (default) | The whole world plus player/runtime. | No |
 | `delta` | Only the entities and brushes that differ from the base map, matched by UUID. | Yes |
 | `both` | The delta and a complete fallback. | No (falls back to full) |
 

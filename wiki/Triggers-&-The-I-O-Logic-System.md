@@ -22,7 +22,7 @@ All of these edit the same connections.
    * **Monster Encounters** — Locked Room, Alarm System, Chain Reaction, Death Trap, Kill the Lights, Timed Patrol, Ambush Swarm
    * **Doors & Movers** — Button Door, Timed Door, Locked Door Hint, Prop Unlocks Path, Elevator, Light Switch, Respawning Prop
    * **Environment & Audio** — Flickering Light, Ambient Soundscape, Trap Corridor, Scripted Reveal, Timed Hazard
-   * **Complex Logic** — Arena Battle, Security System, Puzzle Door (Multi-Switch), Gauntlet Sequence, Level Exit Sequence, Relay Chain, Disable on Trigger
+   * **Complex Logic** — Arena Battle, Security System, Puzzle Door (Multi-Switch), Gauntlet Sequence, World Exit Sequence, Relay Chain, Disable on Trigger
 
    With the Logic Graph open, the wizard's wires go there and reach the map when you press **Apply**. Otherwise they are written to the map with the entities it makes, as one undo step (*new in 4.0*), and the graph opens to show them.
 4. **Entity linking** (`Ctrl+K`): drag from one entity to another in a 2D or 3D view.
@@ -120,7 +120,7 @@ An input delivered to an entity that Big World streaming has parked changes the 
 ### Play, Stop and saved games
 
 * **Play start:** the queue, LogicGate signals and every `fire_once` mark are cleared; then `play_on_start` Speakers play, the Player Start fires `OnPlayerSpawn`, and `start_on` timers begin.
-* Delayed events, timers and light fades keep running during a cinematic, while the player is dead and while the level-complete screen is up. They stop while the pause menu is open.
+* Delayed events, timers and light fades keep running during a cinematic, while the player is dead and while the world-complete screen is up. They stop while the pause menu is open.
 * **Stop** puts the world back as it was authored, whatever I/O changed, unless **Settings > Play Modes > Restore the world when leaving Play** is off.
 * **[Saved games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)** keep the queue and timers and, *new in 4.0*, LogicGate signals and `fire_once` marks.
 
@@ -282,7 +282,7 @@ No outputs, and none of the generic inputs: anything else sent to it is ignored 
 | `speaker` | `PlaySound`, `StopSound`, `Toggle`, `SetVolume` (float 0–1), `Hide`, `Show`, `ToggleVisibility` | `OnSoundStarted`, `OnSoundFinished` | [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker) |
 | `prop` (and `prop_physics`) | `Enable`, `Disable`, `Collect`, `Respawn`, `SetValue` (int), `Drop`, `Wake`, `Hide`, `Show`, `ToggleVisibility`, `Explode` (if Explosive), `Damage` (int amount; blank = 10; an Explosive prop explodes once it has taken its Health), `StartRotate`, `StopRotate`, `ToggleRotate`, `ReverseRotate`, `SetRotateSpeed` (degrees a second, for this Play) | `OnCarried`, `OnDropped`, `OnRest`, `OnCollected`, `OnRespawn`, `OnBurn`, `OnExplode`, `OnRotateStarted`, `OnRotateStopped` | [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop), [Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker) |
 | `playerstart` | — | `OnPlayerSpawn`, `OnPlayerDeath` | [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start) |
-| `levelchanger` | `Trigger`, `ChangeLevel` (optional map name) | `OnUse` | [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) |
+| `levelchanger` | `Trigger`, `ChangeLevel` (optional map name) | `OnUse` | [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger) |
 | `monster` | `Enable`, `Disable`, `Kill`, `SetTarget` (entity name; blank = player), `Wake`, `Sleep`, `SetHealth` (int), `GiveHealth` (int), `GiveAmmo` (int), `GiveItem`, `TakeItem`, `CheckItem` (an item's name, or `name count`), `Respawn` (optional int health), `Hide`, `Show`, `ToggleVisibility` | `OnDeath`, `OnDamaged`, `OnSeePlayer`, `OnLostPlayer`, `OnAttack`, `OnRespawn`, `OnPickup` (payload: the health or ammo it has now, or the item's name), `OnLowAmmo`, `OnOutOfAmmo`, `OnItemGiven`, `OnItemTaken`, `OnHasItem`, `OnItemMissing` (payload: the item's name) | [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) |
 | `decal` | `SetText` (text; `\n` starts a new line), `ClearText`, `SetFont` (font name), `SetTextColor` (`Black` or `White`; anything else is black), `SetTint` (`r g b` or `#rrggbb`; blank or anything else is white, no tint), `Hide`, `Show`, `ToggleVisibility` (generic) | — | [Decals](https://github.com/ViciousSquid/Fio/wiki/Decals) |
 | `path_node` | `Enable`, `Disable` (generic), `Toggle` | `OnMonsterArrived`, `OnMonsterLeft`, `OnWaitStart`, `OnWaitEnd`, `OnCameraArrived`, `OnMoverArrived` (payload: the mover's name) | [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) |

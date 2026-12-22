@@ -11,6 +11,9 @@ detail:
 * `THREADING.md`: the multithreading audit, F5 (Play start) costs, and the
   caches.
 
+* Say "world", not "level", in anything a person reads; stored names stay
+  (`levelchanger`, `ChangeLevel`).
+
 ## The project
 
 The Python Fio (3.5/3.6, in `/engine`, `/editor`, `/tests`) is being
@@ -215,6 +218,16 @@ fails under platform-libm by design.
   strip (`fio-editor::texture_lock`, tests `fio-app/tests/texture_lock.rs`: the
   same texel at the same place before and after). Play narrows with the window,
   whose least width is measured from the bottom bar's fields.
+
+* **`.fiopak` version 4** (owner: his distribution platform). Fio 4 writes and
+  reads only version 4 (`asset_archive::{MARK, readable}`), the shipped archives
+  included. `tools/pack_assets.py` (Python, not to be changed) writes none: after
+  it, `echo "fiopak 4" | zip -z assets/NAME.fiopak`
+  (`every_pack_fio_ships_is_version_4` tells if forgotten). After touching the
+  exporter: `FIO_TRANSFER_WORLDS=300 cargo test --release -p fio-app --test
+  transfer_worlds`, `--test package_edges`, and fio-diff's `transfer*`.
+  Both ways in (Tools > Play Game Package, the asset browser's Maps tab) end in
+  `play_package`; Settings > Play Modes says editor or fullscreen.
 
 ## Owner's plan: Fio as a toolkit for many games (after the port)
 

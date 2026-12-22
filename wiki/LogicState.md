@@ -4,7 +4,7 @@
 
 <img width="45" height="45" alt="LogicState" title="LogicState" src="https://github.com/user-attachments/assets/fec15fb9-afa8-4b7b-8bd2-b3bf3e7e723f" />
 
-`LogicState` is Fio's state primitive: a named store of typed key/value pairs that is read, written, compared and modified only through [I/O](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) inputs, and that reports every write and every test as an output. It is never evaluated per frame. Stores are identified by `store_name`; all `LogicState` entities with the same store name, in any level, are views of one store, kept for as long as Fio runs.
+`LogicState` is Fio's state primitive: a named store of typed key/value pairs that is read, written, compared and modified only through [I/O](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System) inputs, and that reports every write and every test as an output. It is never evaluated per frame. Stores are identified by `store_name`; all `LogicState` entities with the same store name, in any world, are views of one store, kept for as long as Fio runs.
 
 | | |
 | :--- | :--- |
@@ -121,8 +121,8 @@ A store holds only numbers it can save. Integers must lie in the signed 64-bit r
 
 ## Persistence
 
-* **The store** lives for as long as Fio runs, and is not cleared when Play starts or stops or when a level is loaded. That is how state crosses a [LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger): the next level's LogicState of the same store name adopts it.
-* **At the start** of a level, a store that already exists is used as it is, even one that `ClearAll` left empty; otherwise `initial_data` is copied. An entity with an empty `store_name` keeps its values to itself.
+* **The store** lives for as long as Fio runs, and is not cleared when Play starts or stops or when a world is loaded. That is how state crosses a [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger): the next world's LogicState of the same store name adopts it.
+* **At the start** of a world, a store that already exists is used as it is, even one that `ClearAll` left empty; otherwise `initial_data` is copied. An entity with an empty `store_name` keeps its values to itself.
 * **Loading a save game** puts each store's saved values back, exactly as they were.
 
 ```json

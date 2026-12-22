@@ -14,7 +14,7 @@ Unlike Source's `env_cubemap` there is no build step: the renderer takes the sna
 | :--- | :--- |
 | `type` in the map | `reflection_probe` (the older spelling `reflectionprobe` still loads) |
 | Editor icon | `assets/sprites/reflection_probe.png` — in the 2D views, and in the 3D view while editing; never in Play |
-| Place it | 2D view right-click → **Reflection Probe** (under LevelChanger), or tick a water brush's *High quality* (see *Made by High quality*) |
+| Place it | 2D view right-click → **Reflection Probe** (under WorldChanger), or tick a water brush's *High quality* (see *Made by High quality*) |
 
 ## Properties
 

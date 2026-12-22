@@ -57,7 +57,7 @@ The picture is of version 3.6. In 4.0 the buttons are in coloured groups with a 
 | Shape | **Scissor / Clip** (X) | Click two points in a 2D view to draw a cutting line, then choose what to keep in the strip over the 3D view. **Enter** cuts, **Shift+Enter** splits the brush in two. |
 | Build | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
 | Build | **Terrain** | Opens the terrain editor ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)). |
-| Build | **Level generator** (the die) | Opens the level generator ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
+| Build | **World generator** (the die) | Opens the world generator ([Procedural world generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
 | Windows | **Surface Inspector** (T) | Opens and closes the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). |
 | Windows | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
 | View | **Snap to grid** | Turns snapping to the grid on and off. |
@@ -115,7 +115,7 @@ Right-click (without dragging) on empty space in a 2D view to add a **thing** wh
 | **Monster** | An enemy ([Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)). |
 | **Speaker** | A sound source ([Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker)). |
 | **Spawner** | Spawns things when triggered ([Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)). |
-| **LevelChanger** | Takes the player to another map ([LevelChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)). |
+| **WorldChanger** | Takes the player to another map ([WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)). |
 | **Reflection Probe** | Captures reflections for nearby surfaces ([Reflection Probe](https://github.com/ViciousSquid/Fio/wiki/Reflection-Probe)). |
 | **Shaker** | Shakes the screen when its Shake input fires ([Effects, Explosions and Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker)). |
 | **Logic Entities ›** | LogicRelay, LogicTimer, LogicGate, LogicCommand and State Store ([Logic Entities](https://github.com/ViciousSquid/Fio/wiki/Logic-Entities)). |

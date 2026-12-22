@@ -70,7 +70,7 @@ A file under `assets/music/` is *music* and is scaled by the Music volume settin
 
 ## Runtime behaviour
 
-1. **Play start.** The level's sounds are decoded as Play starts. Every Speaker with `play_on_start` gets `PlaySound` before the PlayerStart fires `OnPlayerSpawn`, so an `OnPlayerSpawn` connection can override it.
+1. **Play start.** The world's sounds are decoded as Play starts. Every Speaker with `play_on_start` gets `PlaySound` before the PlayerStart fires `OnPlayerSpawn`, so an `OnPlayerSpawn` connection can override it.
 2. **Volume and side.** A positioned sound is heard from the camera: full volume at the speaker, falling evenly to nothing at `radius`, and panned to the side it is on. The Sound or Music volume setting scales it.
 3. **Looping sounds** follow the listener as it moves. A second `PlaySound` starts the loop again rather than stacking a copy, and `StopSound` stops it.
 4. **One-shot sounds** get their volume and side once, as they start: moving afterwards does not change them, a second `PlaySound` overlaps the first, and `StopSound` cannot cut one short (it still sets `state` and fires `OnSoundFinished`).
@@ -80,7 +80,7 @@ The position is taken as the sound starts, so a speaker that is moved while its 
 
 ## In the map file
 
-From `maps/Speaker_Test.json` (a global, looping ambience started with the level):
+From `maps/Speaker_Test.json` (a global, looping ambience started with the world):
 
 ```json
 {

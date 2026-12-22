@@ -25,7 +25,7 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 | `wake_on_sight` | **Wake when sees enemy** | bool | `true` | Wakes when an enemy comes within sight range: the player, or a monster of an enemy team. For a monster of team **player** that is a hostile monster, not the player. (3.x calls it **Wake when sees player**.) |
 | `awake` | | bool | `false` | Starts awake. |
 | `triggered` | **Trigger** | bool | `false` | Starts dormant and waits for a `Wake` input. |
-| `dead` | **Dead** | bool | `false` | Placed dead at level start. |
+| `dead` | **Dead** | bool | `false` | Placed dead at world start. |
 | `patrol` | **Patrol** | bool | `false` | Walks a [PathNode](https://github.com/ViciousSquid/Fio/wiki/PathNodes) chain while the player is not in sight. |
 | `patrol_target` | **Target Node** | string | `""` | First PathNode of the patrol. Nodes that do not accept this monster type are listed but greyed out. |
 | `patrol_mode` | **Patrol Mode** | `loop` / `ping_pong` / `once` | `loop` | `loop` wraps back to the first node, `ping_pong` reverses at each end, `once` holds at the last node. |

@@ -11,7 +11,7 @@ Kiosk mode is Play in the game window, with all the editor's panels hidden.
 | Window mode | Fullscreen, borderless or a window of `[Kiosk] res_width` × `res_height`: **Settings**, or the pause menu's **Options > Video**. A change shows at once |
 | Leaving the game | **Quit** in the pause menu asks first, and so does closing the window |
 
-Kiosk mode stays on through a level change. What the game does to the world is there in the editor when it ends.
+Kiosk mode stays on through a world change. What the game does to the world is there in the editor when it ends.
 
 ## Native presentation
 
