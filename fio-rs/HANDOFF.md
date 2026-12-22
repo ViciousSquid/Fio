@@ -254,11 +254,21 @@ Agreed 2026-12-22; nothing of it is built except where said.
   table with icons, a reference to an entity picked in the view (UUID), a
   branching tree with conditions and actions (dialogue), rows that hold rows
   (quests), a row's choices filtered by another's.
+* **Monster AI gets Deathmatch's bot brain and pathfinding, natively** (owner):
+  A* over linked nodes with walk tests against live doors, movers and lifts
+  (`navigation.py`, `moving_navigation.py`), goals by desire (`fuzzy.py`),
+  skill, vision and hearing, getting unstuck. On Monster and PathNode as
+  properties, off by default: a monster without them stays bit-identical to
+  Python. One monster table, batched, results independent of core count.
+  Bots move with the player's own body and controls. Its files say
+  GPL-2.0-or-later and Fio is MIT: ask the owner before porting from them.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
-* **First proof:** Levitate rebuilt by wiring alone;
-  then Deathmatch for multiplayer; then one town and one quest of MiniWind.
+* **First game package: Deathmatch** (owner), the showcase of how Fio is
+  extended: maps, templates (flag, spawn, supplies), rules wired from general
+  entities, HUD and scoreboard as GUIs, bots that are Fio's monsters. Then
+  Levitate by wiring alone; then one town and one quest of MiniWind.
 
 ## Next candidates
 
