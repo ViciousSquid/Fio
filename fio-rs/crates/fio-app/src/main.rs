@@ -37,6 +37,10 @@
 // testing, then goes nowhere unless redirected).
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
+mod ai_debug_ui;
+mod splash;
+mod split_screen;
+mod sysmon_ui;
 mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
@@ -49,6 +53,8 @@ mod console_tests;
 mod page_tests;
 mod console_tools;
 mod console_ui;
+mod edit_tools;
+mod focus_ui;
 #[cfg(test)]
 mod console_ui_tests;
 mod console_view;
@@ -56,6 +62,8 @@ mod cookies;
 mod curves_ui;
 mod debug_tables_ui;
 mod customise_ui;
+mod file_dialog;
+mod files_ui;
 mod forms_ui;
 mod gfx;
 mod gui_editor_canvas;
@@ -78,6 +86,8 @@ mod key_hud;
 mod lens_gfx;
 mod level_change;
 #[cfg(test)]
+mod files_tests;
+#[cfg(test)]
 mod level_change_tests;
 mod marks_gfx;
 mod marks_ui;
@@ -91,11 +101,13 @@ mod cutscene_wizard_ui;
 mod cutscene_wizard_tests;
 #[cfg(test)]
 mod logic_graph_tests;
+mod loading;
 mod logic_graph_ui;
 #[cfg(test)]
 mod logic_wizard_tests;
 mod logic_wizard_ui;
 mod owner;
+mod packages_ui;
 mod page_wants;
 mod passes;
 mod play_ui;
@@ -111,12 +123,15 @@ mod savegame_ui;
 #[cfg(test)]
 mod savegame_ui_tests;
 mod settings_ui;
-mod sysmon_ui;
 mod terrain_brush;
 mod terrain_edit_ui;
+mod sheet2d;
 mod ui;
+mod view2d_tools;
+mod view3d_tools;
 mod view_messages;
 mod view_overlay_ui;
+mod view_tip;
 mod visgroups_ui;
 mod windows_ui;
 
@@ -183,6 +198,10 @@ pub(crate) struct ConsolePick {
     pub(crate) selected: Option<fio_world::ObjectRef>,
     /// What was typed to do to it, for when the console closes.
     pub(crate) queue: Vec<&'static str>,
+    /// Its prompt in the view was closed; the pick goes on.
+    pub(crate) tip_closed: bool,
+    /// Where the mouse last was, and the name of what is under it there.
+    pub(crate) under: Option<(egui::Pos2, String)>,
 }
 
 pub(crate) struct App {
@@ -254,11 +273,25 @@ pub(crate) struct App {
     keys: HashSet<KeyCode>,
     grabbed: bool,
     pub(crate) want_grab: bool,
+    closed_down: bool,
+    /// The map being read (`loading.rs`).
+    pub(crate) loading: Option<loading::Loading>,
+    /// A game package named on the command line: played once there is a
+    /// window to play it in.
+    package_at_start: Option<PathBuf>,
+    /// The game package played, if any.
+    pub(crate) package: Option<std::sync::Arc<fio_format::package_session::PackageSession>>,
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
     /// The game alone in the window (`kiosk.rs`).
     pub(crate) kiosk: kiosk::Kiosk,
+    /// Monster Debug and Bot Debug (`ai_debug_ui.rs`).
+    pub(crate) ai_debug: ai_debug_ui::AiDebug,
+    /// The start-up splash, until the first frame is out.
+    splash: Option<splash::Splash>,
+    /// The System Monitor (F3, `sysmon_ui.rs`).
+    pub(crate) sysmon: sysmon_ui::SysMon,
     /// Save games being written and read (`savegame_ui`).
     pub(crate) saves: savegame_ui::Saves,
     /// The autosave thread and when the next is due (`autosave_ui`).
@@ -278,8 +311,10 @@ pub(crate) struct App {
     render: render_thread::RenderThread,
     /// Each view target's egui texture (fixed for the run) and the size the
     /// UI asked for this frame.
-    view_ids: [egui::TextureId; 4],
-    view_sizes: [Option<[u32; 2]>; 4],
+    view_ids: [egui::TextureId; gfx::UI_VIEWS],
+    view_sizes: [Option<[u32; 2]>; gfx::UI_VIEWS],
+    /// Split screen's Player 2.
+    pub(crate) split: split_screen::Split,
     /// The renderer the 3D view draws with (what the bottom bar shows).
     pub(crate) renderer: fio_app::renderers::Renderer,
     egui_ctx: egui::Context,
@@ -359,6 +394,30 @@ impl App {
         }
     }
 
+    /// What is written when Fio ends, once.
+    fn close_down(&mut self) {
+        if std::mem::replace(&mut self.closed_down, true) {
+            return;
+        }
+        self.sim_home();
+        self.render_home();
+        self.save_layout();
+        self.saves.finish();
+        self.wait_for_autosave();
+    }
+
+    /// What the system asked since the last frame (`fio_app::platform`).
+    fn answer_asked(&mut self) {
+        fio_app::platform::may_quit(!self.playing() && !self.ed.is_modified());
+        for asked in fio_app::platform::asked() {
+            match asked {
+                fio_app::platform::Asked::Quit if self.kiosk.on && self.playing() => self.ask_quit_game(),
+                fio_app::platform::Asked::Quit => self.request_close(),
+                fio_app::platform::Asked::Open(path) => self.open_asked(path),
+            }
+        }
+    }
+
     pub(crate) fn request_redraw(&self) {
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -371,16 +430,9 @@ impl App {
         self.play_hud.set_console_pick_label(None);
     }
 
-    /// A click in the 3D viewport while the console's `pick` command is armed.
-    pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
-        if self.console_pick.is_none()
-            || self.ui.console_overlay
-            || rect.width() <= 0.0
-            || rect.height() <= 0.0
-        {
-            return;
-        }
-        let Some(cam) = self.play_cam else { return };
+    /// What Play's camera sees at a point of its view.
+    fn pick_ray_at(&mut self, point: egui::Pos2, rect: egui::Rect) -> Option<fio_world::ObjectRef> {
+        let cam = self.play_cam?;
         let ndc = [
             (point.x - rect.min.x) / rect.width() * 2.0 - 1.0,
             1.0 - (point.y - rect.min.y) / rect.height() * 2.0,
@@ -390,8 +442,45 @@ impl App {
         let origin = fio_math::DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64);
         let direction = fio_math::DVec3::new(d[0] as f64, d[1] as f64, d[2] as f64);
         self.whole_world();
-        let target = fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o);
-        let Some(target) = target else {
+        fio_editor::pick::pick_ray(&self.ed.world, origin, direction).map(|(o, _)| o)
+    }
+
+    /// The armed pick's prompt (`_draw_actor_pick_hint`), which names what
+    /// is under the mouse. True: this click closed it.
+    pub(crate) fn pick_tip(&mut self, painter: &egui::Painter, rect: egui::Rect, ptr: Option<egui::Pos2>, clicked: bool) -> bool {
+        if !self.console_pick.as_ref().is_some_and(|p| p.selected.is_none() && !p.tip_closed) {
+            return false;
+        }
+        let ptr = ptr.filter(|p| rect.contains(*p));
+        // The world stands still: looked up again only when the mouse moves.
+        let known = self.console_pick.as_ref().and_then(|p| p.under.as_ref()).map(|u| u.0);
+        if known != ptr {
+            let name = ptr.and_then(|p| self.pick_ray_at(p, rect)).and_then(|t| self.console_pick_label(t)).map_or(String::new(), |l| l.name);
+            if let Some(pick) = self.console_pick.as_mut() {
+                pick.under = ptr.map(|p| (p, name));
+            }
+        }
+        let Some(pick) = self.console_pick.as_mut() else { return false };
+        let text = match &pick.under {
+            Some((_, name)) if !name.is_empty() => format!("{name} - click to select"),
+            _ => "Paused: click a monster, door, mover or prop".to_string(),
+        };
+        let tip = view_tip::Tip { title: "PICK", text: &text, hint: "Esc: cancel", top: 24.0, centred: true };
+        let close = view_tip::paint(painter, rect, ptr, &tip) && clicked;
+        pick.tip_closed = close;
+        close
+    }
+
+    /// A click in the 3D viewport while the console's `pick` command is armed.
+    pub(crate) fn console_pick_at(&mut self, point: egui::Pos2, rect: egui::Rect) {
+        if self.console_pick.is_none()
+            || self.ui.console_overlay
+            || rect.width() <= 0.0
+            || rect.height() <= 0.0
+        {
+            return;
+        }
+        let Some(target) = self.pick_ray_at(point, rect) else {
             self.log(
                 "Info",
                 "pick: nothing there; click a monster, door, mover or physics Prop",
@@ -629,6 +718,7 @@ impl App {
             self.play_cam = None;
             self.hud = None;
             self.underwater = None;
+            self.split.shown = None;
             self.lens.clear();
             return;
         };
@@ -640,7 +730,8 @@ impl App {
         } else {
             elapsed
         };
-        let run = self.pause.is_none() && self.console_pick.is_none() && !self.load_pending();
+        let run = !self.world_paused();
+        self.feed_player2(&mut s);
         let (mut dx, dy) = std::mem::take(&mut self.mouse);
         dx += self.opts.turn;
         if run {
@@ -716,18 +807,12 @@ impl App {
         self.hud = Some((s.player_health(), s.ticks));
         let player = !s.cutscene.active();
         let under = player && s.player.eye_underwater;
-        self.underwater = under.then(|| {
-            let t = &s.player.water_tint;
-            if t.len() >= 3 {
-                [t[0], t[1], t[2]]
-            } else {
-                [0.0, 0.4, 0.6]
-            }
-        });
+        self.underwater = under.then(|| water_tint(&s.player));
         // The lens it leaves wet; it stands still while the game does.
         let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
         let look = s.render_eye();
         self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
+        self.read_player2();
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
@@ -758,7 +843,8 @@ impl App {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
                 false => fio_sim::writes::StopPolicy::KeepPlayChanges,
             };
-            if let Some(prep) = s.stop_with_policy(&mut self.ed.world, policy) {
+            let (prep, kept) = s.stop_keeping(&mut self.ed.world, policy);
+            if let Some(prep) = prep {
                 self.ed.grid_prep = prep;
             }
             self.audio.stop_all(None);
@@ -770,6 +856,17 @@ impl App {
             }
             self.grab(false);
             self.edit(fio_editor::Command::PruneSelection);
+            // What the console did to the map stays with it, as edits.
+            if !kept.removed.is_empty() {
+                self.edit_now(fio_editor::Command::RemoveObjects { label: "Delete (in Play)".into(), objects: kept.removed });
+            }
+            if !kept.made.is_empty() {
+                self.edit_now(fio_editor::Command::AddRecords {
+                    label: "Spawn (in Play)".into(),
+                    brushes: Vec::new(),
+                    things: kept.made,
+                });
+            }
             self.ui.status = match restore {
                 true => "Play stopped: the world is back as authored".into(),
                 false => "Play stopped: the world is as Play left it".into(),
@@ -971,7 +1068,14 @@ impl App {
         if let Some(g) = self.gfx.as_mut() {
             g.last_cam = eye;
         }
-        // The mirrors it may see, then the entities, as they are seen in them.
+        // Split screen: the same for Player 2's.
+        let eye2 = self.session.as_ref().and_then(|s| s.player2_eye());
+        self.scene.eye2 = eye2.map(|e| e.pos);
+        self.gui_screens.eye2 = self.scene.eye2;
+        // Play's portals, as their views are drawn, and the mirrors it may
+        // see; then the entities, as they are seen in them.
+        self.scene
+            .sync_portals(&self.ed.world, self.session.as_ref());
         self.scene
             .sync_mirrors(eye, self.ui.view_distance.far_plane());
         self.scene
@@ -1010,12 +1114,10 @@ impl App {
         if let Some(t) = self.scene.textures.as_mut() {
             t.animate(texture_clock);
         }
-        // Play's portals, as their views are drawn.
-        self.scene
-            .sync_portals(&self.ed.world, self.session.as_ref());
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        self.sync_shapes();
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
@@ -1135,6 +1237,7 @@ impl App {
             return;
         }
         fio_prof::scope!("frame");
+        self.answer_asked();
         let now = Instant::now();
         self.audit_input();
         let elapsed = (now - self.last).as_secs_f64();
@@ -1143,6 +1246,7 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        self.poll_loading();
         self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
@@ -1174,7 +1278,10 @@ impl App {
             .expect("egui state")
             .take_egui_input(&window);
         let ui_span = fio_prof::Scope::new("ui");
-        let mut full = ctx.run_ui(input, |ui| self.draw_ui(ui));
+        let mut full = ctx.run_ui(input, |ui| {
+            self.draw_ui(ui);
+            self.loading_panel(ui.ctx());
+        });
         drop(ui_span);
         let mut textures = std::mem::take(&mut full.textures_delta);
         self.egui_state
@@ -1186,11 +1293,7 @@ impl App {
             self.grab(true);
         }
         if self.ui.quit {
-            self.sim_home();
-            self.render_home();
-            self.save_layout();
-            self.saves.finish();
-            self.wait_for_autosave();
+            self.close_down();
             textures.clear();
             el.exit();
             return;
@@ -1231,6 +1334,9 @@ impl App {
         let mut views = std::mem::take(&mut self.ui.jobs);
         if self.ui.scene_visible {
             views.push(ViewJob::D3(cam));
+            if let Some(two) = self.split.shown.filter(|_| self.playing()) {
+                views.push(ViewJob::Second(two.cam));
+            }
         }
         let generation = self.scene.generation;
         let mut capture = None;
@@ -1243,6 +1349,7 @@ impl App {
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
+            self.sysmon.ask_renderer(&g, &cam);
             let frame = render_thread::FrameJob {
                 views,
                 sizes: std::mem::take(&mut self.view_sizes),
@@ -1255,6 +1362,10 @@ impl App {
             self.last_views.clone_from(&frame.views);
             self.frame_sent(now);
             self.render.send(g, frame);
+            if self.frames > 1 && self.splash.take().is_some() {
+                // The keyboard was the splash's.
+                window.focus_window();
+            }
             if last {
                 capture = self.render_home();
             }
@@ -1366,6 +1477,13 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    /// Ended by the system (a Mac's Quit): what Exit writes is written.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if fio_app::platform::quitting() {
+            self.close_down();
+        }
+    }
+
     /// The wake `redraw` asked for (a toast about to fade): draw, then
     /// wait for events again.
     fn new_events(&mut self, el: &ActiveEventLoop, cause: winit::event::StartCause) {
@@ -1382,6 +1500,7 @@ impl ApplicationHandler for App {
         let attrs = Window::default_attributes()
             .with_title("Fio")
             .with_theme(Some(Theme::Dark))
+            .with_window_icon(window_icon(&self.root))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         let mut gfx = Gfx::new(window.clone());
@@ -1411,12 +1530,21 @@ impl ApplicationHandler for App {
             Some(Theme::Dark),
             Some(max_tex),
         ));
+        self.start_banner(&gfx.adapter_info);
+        if let Some(s) = &mut self.splash {
+            s.progress(95, "Building the editor");
+        }
         self.gfx = Some(gfx);
         window.request_redraw();
+        let wake = window.clone();
+        fio_app::platform::wake_with(move || wake.request_redraw());
         self.window = Some(window);
         self.last = Instant::now();
         if std::mem::take(&mut self.kiosk.at_start) {
             self.enter_kiosk();
+        }
+        if let Some(path) = self.package_at_start.take() {
+            self.open_asked(path);
         }
     }
 
@@ -1427,10 +1555,14 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
-        let Some(window) = self.window.clone() else {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        // (The splash's window has events too.)
+        let Some(window) = self.window.clone().filter(|w| w.id() == id) else {
             return;
         };
+        if self.loading_takes(&ev) {
+            return;
+        }
         // Keys the app takes before egui: Play's Esc and pause-menu keys,
         // Z (editor look) and Esc ending it.
         if let WindowEvent::KeyboardInput { event, .. } = &ev {
@@ -1503,6 +1635,10 @@ impl ApplicationHandler for App {
                 // As Python's closeEvent: unsaved changes ask first; the
                 // layout is saved when the frame sees `quit`.
                 self.request_close();
+                window.request_redraw();
+            }
+            WindowEvent::DroppedFile(path) => {
+                self.open_asked(path);
                 window.request_redraw();
             }
             WindowEvent::Resized(s) => {
@@ -1593,7 +1729,10 @@ impl ApplicationHandler for App {
                             // Tab (leave a zoomed screen); right mouse handles use.
                         }
                         if play_look && !event.repeat && self.play_setting_key(k) {
-                            self.toggle_play();
+                            // (One of `[Shortcuts]`: done.)
+                            window.request_redraw();
+                        } else if play_look && self.player2_key(k) {
+                            self.keys.insert(k);
                         } else if play_look && !event.repeat && self.play_binding(k) {
                             // One of the user's own keys (`bind`).
                             window.request_redraw();
@@ -1648,8 +1787,31 @@ impl App {
     }
 }
 
+/// The app's icon (`assets/icon.ico`), for the window's bar and the taskbar.
+fn window_icon(root: &std::path::Path) -> Option<winit::window::Icon> {
+    let bytes = fio_sim::assets::Assets::new(root).bytes("assets/icon.ico")?;
+    let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (w, h) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
+}
+
 impl App {
-    /// Play's function keys (`QtGameView.keyPressEvent`), whether the mouse
+    /// The console's start-up banner (`register_all_input_handlers`), its
+    /// last line the graphics driver's (Python's: OpenGL's).
+    fn start_banner(&mut self, gpu: &wgpu::AdapterInfo) {
+        let version = fio_app::user_paths::version();
+        let version = version.trim_start_matches("version ");
+        let driver = [&gpu.driver, &gpu.driver_info].map(|s| s.trim()).join(" ");
+        let lines = vec![
+            "https://github.com/vicioussquid/Fio".into(),
+            "Type 'help' to see all available commands".into(),
+            format!("{} | {} | {}", gpu.backend, gpu.name, driver.trim()),
+        ];
+        self.ui.console.group("Info", format!("Fio version {version}"), lines);
+    }
+
+    /// Play's function keys (`QtGameView.keyPressEvent`; those of
+    /// `[Shortcuts]`: `play_setting_key`), whether the mouse
     /// is taken or not. True when the key was used.
     fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
         // F11, or the key Settings > Shortcuts gives it.
@@ -1665,11 +1827,19 @@ impl App {
         match k {
             KeyCode::F1 if !repeat => self.toggle_kiosk(),
             KeyCode::F6 if !repeat => self.toggle_model_collision(),
-            KeyCode::F1 | KeyCode::F6 => {}
+            KeyCode::F7 if !repeat => self.toggle_monster_debug(),
+            KeyCode::F9 if !repeat => self.toggle_split_screen(),
+            KeyCode::F1 | KeyCode::F6 | KeyCode::F7 | KeyCode::F9 => {}
             _ => return false,
         }
         self.request_redraw();
         true
+    }
+
+    /// `world_paused`: Play stands still (the pause menu, a console pick, a
+    /// level being read).
+    pub(crate) fn world_paused(&self) -> bool {
+        self.pause.is_some() || self.console_pick.is_some() || self.load_pending() || self.loading.is_some()
     }
 
     /// F6: the scenery models are solid, or not (`toggle_model_collision`).
@@ -1688,6 +1858,14 @@ impl App {
         let now = self.play_hud.now();
         self.play_hud.messages.show(1, &text, now);
         self.ui.status = text;
+    }
+}
+
+/// The colour of the water `p`'s eye is under.
+fn water_tint(p: &fio_physics::Player) -> [f64; 3] {
+    match p.water_tint[..] {
+        [r, g, b, ..] => [r, g, b],
+        _ => [0.0, 0.4, 0.6],
     }
 }
 
@@ -1840,9 +2018,16 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
         kiosk: Default::default(),
+        ai_debug: Default::default(),
+        splash: None,
+        sysmon: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -1853,8 +2038,9 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         window: None,
         gfx: None,
         render: render_thread::RenderThread::new(),
-        view_ids: [egui::TextureId::default(); 4],
-        view_sizes: [None; 4],
+        view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],
+        view_sizes: [None; gfx::UI_VIEWS],
+        split: Default::default(),
         renderer: fio_app::renderers::Renderer::Classic,
         egui_ctx: egui::Context::default(),
         egui_state: None,
@@ -1900,9 +2086,14 @@ fn main() {
     let mut play_console: Vec<String> = Vec::new();
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
+    let mut asked_for: Option<PathBuf> = None;
     let mut play_ticks = 0u64;
     let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
+    fio_format::user_files::set(&root, fio_app::user_paths::own_files_dir(&root));
+    if let Some(dir) = fio_app::settings::Settings::default_path(&root).parent() {
+        fio_app::crash_log::install(dir);
+    }
     let mut map = root
         .join("maps/Simple_Map_Test.json")
         .to_string_lossy()
@@ -2042,12 +2233,30 @@ fn main() {
             a if a.starts_with("--blood-demo=") => {
                 blood_demo = Some(a["--blood-demo=".len()..].parse().expect("--blood-demo=0..3"))
             }
+            // A file: a map double-clicked, or dropped on the program.
+            other if !other.starts_with('-') => asked_for = Some(PathBuf::from(other)),
             other => eprintln!("fio-app: ignoring unknown argument {other}"),
         }
     }
     if audit_seconds.is_some() || blood_demo.is_some() {
         play = true;
     }
+    // The splash, unless a script runs Fio: some of those have no display.
+    let scripted = max_frames.is_some()
+        || ticks.is_some()
+        || bench.is_some()
+        || suite_out.is_some()
+        || audit_seconds.is_some()
+        || dt_export.is_some();
+    let mut el = (!scripted).then(|| EventLoop::new().expect("event loop"));
+    let mut splash = el.as_mut().and_then(|el| splash::Splash::open(el, &root));
+    let mut stage = |percent, what: &str| {
+        if let Some(s) = splash.as_mut() {
+            s.progress(percent, what);
+        }
+    };
+    let map_name = std::path::Path::new(&map).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    stage(20, &format!("Reading {map_name}"));
     let load_t = Instant::now();
     let registry = fio_editor::default_registry(Some(&root));
     let mut ed = Editor::open(&map, registry, new_context()).unwrap_or_else(|e| {
@@ -2062,6 +2271,7 @@ fn main() {
             fio_sim::model_cache::Want::of_world(&ed.world),
         );
     }
+    stage(55, "Building the scene");
     let mut scene = Scene::new();
     scene.textures = Some(fio_app::textures::Textures::new(&root));
     scene.models = Some(fio_app::models::Models::new(&root));
@@ -2170,8 +2380,10 @@ fn main() {
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
     egui_ctx.set_theme(egui::ThemePreference::Dark);
-    let el = EventLoop::new().expect("event loop");
+    let mut el = el.unwrap_or_else(|| EventLoop::new().expect("event loop"));
+    stage(75, "Starting the renderer");
     el.set_control_flow(ControlFlow::Wait);
+    fio_app::platform::listen();
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
     // The editor's one look (the same on every platform).
@@ -2195,6 +2407,7 @@ fn main() {
         })
     });
     let tools = console_tools::Tools::new(&settings);
+    let sysmon = sysmon_ui::SysMon::from_ini(&settings.read_text());
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     // The sound device, unless FIO_NO_AUDIO is set (headless runs).
     let mut audio =
@@ -2256,8 +2469,15 @@ fn main() {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        closed_down: false,
+        loading: None,
+        package_at_start: None,
+        package: None,
         pause: None,
         pause_fx: Default::default(),
+        ai_debug: Default::default(),
+        splash,
+        sysmon,
         kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
@@ -2269,8 +2489,9 @@ fn main() {
         window: None,
         gfx: None,
         render: render_thread::RenderThread::new(),
-        view_ids: [egui::TextureId::default(); 4],
-        view_sizes: [None; 4],
+        view_ids: [egui::TextureId::default(); gfx::UI_VIEWS],
+        view_sizes: [None; gfx::UI_VIEWS],
+        split: Default::default(),
         renderer: fio_app::renderers::Renderer::Classic,
         egui_ctx,
         egui_state: None,
@@ -2291,11 +2512,10 @@ fn main() {
     }
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
     app.ui.display = display.unwrap_or_default();
-    let shown = fio_app::settings::get_ini(&app.ui.settings.read_text(), "Display", "always_show_sysmon");
-    app.ui.sysmon.on = shown.and_then(|v| fio_app::settings::parse_bool(&v)).unwrap_or(false);
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
+    app.scene.glasses = fio_app::sprites::glasses_from_ini(&app.ui.settings.read_text());
     if let Some(spec) = &gui_editor {
         app.open_gui_editor_at(spec);
     }
@@ -2359,7 +2579,16 @@ fn main() {
         }
     }
     app.kiosk.at_start = kiosk;
-    el.run_app(&mut app).expect("run");
+    if let Some(path) = asked_for {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+            app.package_at_start = Some(path);
+        } else {
+            app.open_asked(path);
+        }
+    }
+    // (On demand: a plain run would end at once, the splash having ended its own.)
+    winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app).expect("run");
 }
 
 /// The primary selection's authored id (Debug Tables' FOLLOW SELECTION).

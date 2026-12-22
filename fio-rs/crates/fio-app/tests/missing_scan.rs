@@ -25,7 +25,7 @@ fn the_scan_finds_what_pythons_does() {
             map => fio_app::mapview::load_doc(&read(map)).unwrap(),
         };
         let mut list = MissingFiles::default();
-        for (path, kind, by) in wants(&world).look(&index) {
+        for (path, kind, by) in wants(&world).look(&index, None, &Default::default()) {
             list.report(&path, Some(kind), &by);
         }
         let text = |s: &str| Value::Str(s.to_string());

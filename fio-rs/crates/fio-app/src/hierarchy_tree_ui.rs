@@ -394,21 +394,6 @@ impl App {
         self.ui.hierarchy_targets = targets;
     }
 
-    /// `focus_on_bounds`: every view shows `objects`; the 3D camera keeps
-    /// looking the way it does.
-    pub(crate) fn focus_on(&mut self, objects: &[ObjectRef]) {
-        let Some((at, radius)) = hierarchy::focus_target(&self.ed.world, objects) else { return };
-        let f = self.cam.forward();
-        let back = (radius * 3.0).max(128.0);
-        self.cam.pos = std::array::from_fn(|i| (at[i] - f64::from(f[i]) * back) as f32);
-        for v in &mut self.ui.views {
-            let (a, b) = v.kind.axes();
-            v.center = [at[a], at[b]];
-            // The object across a sixth of a view of common size.
-            v.zoom = (400.0 / (radius * 6.0)).clamp(0.05, 8.0);
-        }
-    }
-
     /// The search box, Match Whole Word and the order, on one line.
     fn hierarchy_bar(&mut self, ui: &mut Ui) {
         let q = qt::p();

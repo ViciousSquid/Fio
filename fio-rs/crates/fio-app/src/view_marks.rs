@@ -153,6 +153,7 @@ struct Ctx<'a> {
     selected: &'a HashSet<ObjectRef>,
     filtered: &'a HashSet<ObjectRef>,
     previews: Previews,
+    icons: &'a mut std::collections::HashMap<Box<str>, [f64; 2]>,
 }
 
 /// The entities whose sight or blast radius is shown (the Properties
@@ -192,6 +193,8 @@ pub struct ViewMarks {
     pub wires_version: u64,
     /// Moves when a line of the 3D view does.
     pub lines_version: u64,
+    /// The size of each icon drawn, by its path (`fio_editor::marks::Shapes`).
+    pub icons: std::collections::HashMap<Box<str>, [f64; 2]>,
     /// Entities derived by the last sync (tests: 0 on an idle frame).
     pub derived_last: usize,
 }
@@ -219,6 +222,7 @@ impl Default for ViewMarks {
             version: 0,
             wires_version: 0,
             lines_version: 0,
+            icons: Default::default(),
             derived_last: 0,
         }
     }
@@ -305,6 +309,7 @@ impl ViewMarks {
                 selected: &self.selected,
                 filtered: s.filtered,
                 previews: self.previews,
+                icons: &mut self.icons,
             };
             let mut out = Vec::with_capacity(slots.len());
             for &slot in &slots {
@@ -637,7 +642,11 @@ impl Ctx<'_> {
                         t.preload_paths([i.as_str()]);
                     }
                     let id = t.lookup_path(&i)?;
-                    Some((id, t.size_of(id)))
+                    let size = t.size_of(id);
+                    if !self.icons.contains_key(&*i) {
+                        self.icons.insert(i.into(), [size.0 as f64, size.1 as f64]);
+                    }
+                    Some((id, size))
                 });
                 match icon {
                     Some((id, (iw, ih))) => {

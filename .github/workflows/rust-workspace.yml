@@ -27,9 +27,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 24.04 for its glibc (2.39), which the fixtures were recorded with: a newer
+  # one rounds hypot and others differently in the last bit.
   test:
     name: Format, compile and test (Ubuntu)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -101,7 +103,7 @@ jobs:
       # rigid/svml.rs), so the committed fixtures need no regenerating.
       - name: Run every workspace test (Python parity with glibc's rounding)
         working-directory: fio-rs
-        run: cargo test --workspace --all-targets --features fio-diff/platform-libm
+        run: cargo test --workspace --all-targets --no-fail-fast --features fio-diff/platform-libm
 
       # The shipped maths (fio_math::det, correctly rounded): the same
       # digests here as on the macOS and Windows runners below.

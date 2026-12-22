@@ -601,8 +601,9 @@ impl App {
         let (map_file, id) = (self.cutscene_map_file(), self.ed.cx.ids.new_id());
         let console = &mut self.ui.console;
         let data = self.ui.cutscene.data.data(&assets, &id, &map_file, &mut |m| console.log("Cutscene", format!("WARNING: {m}")));
-        let path = self.root.join("cutscenes").join(file);
-        let made = std::fs::create_dir_all(self.root.join("cutscenes"))
+        let folder = fio_format::user_files::to_write(&self.root, "cutscenes");
+        let path = folder.join(file);
+        let made = std::fs::create_dir_all(&folder)
             .and_then(|()| fio_format::fileio::write_text_atomic(&path, &dumps(Value::Object(data))));
         if let Err(e) = made {
             self.cutscene_says("Save failed", format!("The cutscene JSON could not be written:\n{e}"));
@@ -626,7 +627,7 @@ impl App {
     /// Save (`_save_and_close`).
     pub(crate) fn save_cutscene(&mut self) {
         let Some(file) = self.cutscene_ready() else { return };
-        if self.root.join("cutscenes").join(&file).exists() {
+        if fio_format::user_files::find(&self.root, format!("cutscenes/{file}")).exists() {
             self.ui.cutscene.ask = Some(Ask::Overwrite(file));
         } else {
             self.save_cutscene_as(&file);
@@ -1173,9 +1174,8 @@ impl App {
                     self.save_cutscene();
                 }
                 if button(ui, "Load", false).clicked() {
-                    let folder = std::fs::read_dir(self.root.join("cutscenes"));
-                    let names = folder.into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
-                    let mut files: Vec<String> = names.filter(|n| n.to_lowercase().ends_with(".json")).map(|n| format!("cutscenes/{n}")).collect();
+                    let names = fio_format::user_files::list(&self.root, "cutscenes");
+                    let mut files: Vec<String> = names.iter().filter(|n| n.to_lowercase().ends_with(".json")).map(|n| format!("cutscenes/{n}")).collect();
                     files.sort();
                     self.ui.cutscene.picker = Some(Picker { title: "Load Cutscene", files, filter: String::new() });
                 }
@@ -1185,7 +1185,9 @@ impl App {
 
     fn cutscene_dialogs(&mut self, ctx: &egui::Context) {
         if let Some(mut p) = self.ui.cutscene.picker.take() {
-            match pick_file(ctx, p.title, &p.files, &mut p.filter) {
+            let image = crate::asset_pick::Other::new("Images", &["png", "jpg", "jpeg", "bmp", "webp"], "assets/textures");
+            let other = (p.title != "Load Cutscene").then_some((self.root.as_path(), image));
+            match pick_file(ctx, p.title, &p.files, &mut p.filter, other) {
                 None => self.ui.cutscene.picker = Some(p),
                 Some(None) => {}
                 Some(Some(file)) if p.title == "Load Cutscene" => self.load_cutscene(&file),
@@ -1401,7 +1403,17 @@ fn line_combo(ui: &mut Ui, line: &mut usize) {
 }
 
 /// The file picker: `Some(None)` cancelled, `Some(Some(file))` picked.
-pub(crate) fn pick_file(ctx: &egui::Context, title: &str, files: &[String], typed: &mut String) -> Option<Option<String>> {
+pub(crate) fn pick_file(
+    ctx: &egui::Context,
+    title: &str,
+    files: &[String],
+    typed: &mut String,
+    other: Option<(&std::path::Path, crate::asset_pick::Other)>,
+) -> Option<Option<String>> {
+    let id = sid("elsewhere");
+    if let Some((root, other)) = other.filter(|_| crate::asset_pick::choosing_elsewhere(ctx, id)) {
+        return crate::asset_pick::from_disk(ctx, id, root, other).map(Some);
+    }
     let mut done = None;
     egui::Modal::new(sid("picker")).show_child_dialog(ctx, |ui| {
         ui.set_width(520.0);
@@ -1419,9 +1431,16 @@ pub(crate) fn pick_file(ctx: &egui::Context, title: &str, files: &[String], type
         if rows.is_empty() {
             note(ui, "No files.");
         }
-        if button(ui, "Cancel", false).clicked() {
-            done = Some(None);
-        }
+        ui.horizontal(|ui| {
+            if button(ui, "Cancel", false).clicked() {
+                done = Some(None);
+            }
+            if let Some((root, other)) = other {
+                if button(ui, "Other File...", false).on_hover_text(crate::asset_pick::OTHER_TIP).clicked() {
+                    crate::asset_pick::choose_elsewhere(ctx, id, root, other);
+                }
+            }
+        });
     });
     if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         done = Some(None);

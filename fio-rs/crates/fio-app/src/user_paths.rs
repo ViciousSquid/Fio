@@ -73,26 +73,33 @@ pub fn can_write(dir: &Path) -> bool {
     }
 }
 
-/// `writable_dir(root, 'saves')`: the folder save games live in, made on
-/// demand.
-pub fn saves_dir(root: &Path) -> PathBuf {
-    saves_dir_in(root, is_packaged(), &user_data_dir())
+/// `writable_dir(root, name)`: where Fio writes `name` (`saves`, `maps` for
+/// autosaves, `logs`, `packages`).
+pub fn writable_dir(root: &Path, name: &str) -> PathBuf {
+    writable_dir_in(root, name, is_packaged(), &user_data_dir())
 }
 
-/// [`saves_dir`] with its inputs given: a checkout's own `saves/` while it
+/// [`writable_dir`] with its inputs given: a checkout's own folder while it
 /// can be written; otherwise the user folder's, which a built Fio fills the
-/// first time from the saves in its install folder (`_migrate`).
-pub fn saves_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
-    let local = root.join("saves");
+/// first time with what an earlier one kept in its install folder
+/// (`_migrate`: saves and autosaves; the maps it ships stay where they are).
+pub fn writable_dir_in(root: &Path, name: &str, packaged: bool, user_dir: &Path) -> PathBuf {
+    let local = root.join(name);
     if !packaged && std::fs::create_dir_all(&local).is_ok() && can_write(&local) {
         return local;
     }
-    let user = user_dir.join("saves");
+    let user = user_dir.join(name);
     let first = !user.exists();
     if std::fs::create_dir_all(&user).is_ok() && packaged && first {
         // Best effort: a file that cannot be copied stays where it was.
         for e in std::fs::read_dir(&local).into_iter().flatten().flatten() {
-            if e.file_name().to_string_lossy().to_lowercase().ends_with(".fiosave") {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let kept = match name {
+                "saves" => file.to_lowercase().ends_with(".fiosave"),
+                "maps" => file.ends_with("_autosave.json"),
+                _ => false,
+            };
+            if kept {
                 let _ = std::fs::copy(e.path(), user.join(e.file_name()));
             }
         }
@@ -100,29 +107,76 @@ pub fn saves_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
     user
 }
 
-/// `writable_dir(root, 'maps')`: the folder autosaves are written in.
+/// The folder save games live in, made on demand.
+pub fn saves_dir(root: &Path) -> PathBuf {
+    writable_dir(root, "saves")
+}
+
+/// The folder autosaves are written in.
 pub fn maps_dir(root: &Path) -> PathBuf {
-    maps_dir_in(root, is_packaged(), &user_data_dir())
+    writable_dir(root, "maps")
 }
 
-/// [`maps_dir`] with its inputs given: a checkout's own `maps/` while it can
-/// be written; otherwise the user folder's, which a built Fio fills the
-/// first time with the autosaves in its install folder.
-pub fn maps_dir_in(root: &Path, packaged: bool, user_dir: &Path) -> PathBuf {
-    let local = root.join("maps");
-    if !packaged && std::fs::create_dir_all(&local).is_ok() && can_write(&local) {
-        return local;
+/// Where the project files the user makes go when not into the project
+/// itself (`fio_format::user_files`): a built Fio, or a checkout that
+/// cannot be written.
+pub fn own_files_dir(root: &Path) -> Option<PathBuf> {
+    (is_packaged() || !can_write(root)).then(user_data_dir)
+}
+
+/// `user_maps_dir`: the folder a built Fio saves maps in,
+/// `Documents/Fio/maps` (the home folder's when there is no Documents).
+pub fn user_maps_dir() -> PathBuf {
+    let home = || dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    dirs::document_dir().unwrap_or_else(home).join(APP_NAME).join("maps")
+}
+
+/// `inside(path, folder)`: whether `path` is `folder` or lies in it.
+pub fn inside(path: &Path, folder: &Path) -> bool {
+    fio_format::package::inside(path, folder)
+}
+
+/// `_map_dialog_dir`: where the Open and Save As dialogs start. A checkout:
+/// its `maps/`. A built Fio: the open map's folder when that is the user's;
+/// else, to save, the user's maps folder (made now), and to open, that too
+/// once it holds a map, the shipped maps until then.
+pub fn map_dialog_dir(root: &Path, current: Option<&Path>, saving: bool) -> PathBuf {
+    map_dialog_dir_in(root, current, saving, is_packaged(), &user_maps_dir())
+}
+
+pub fn map_dialog_dir_in(root: &Path, current: Option<&Path>, saving: bool, packaged: bool, user: &Path) -> PathBuf {
+    // From a checkout too, a map of the user's own elsewhere: its folder.
+    if let Some(folder) = current.filter(|p| !inside(p, root)).and_then(Path::parent) {
+        return folder.to_path_buf();
     }
-    let user = user_dir.join("maps");
-    let first = !user.exists();
-    if std::fs::create_dir_all(&user).is_ok() && packaged && first {
-        for e in std::fs::read_dir(&local).into_iter().flatten().flatten() {
-            if e.file_name().to_string_lossy().ends_with("_autosave.json") {
-                let _ = std::fs::copy(e.path(), user.join(e.file_name()));
-            }
-        }
+    if !packaged {
+        return root.join("maps");
     }
-    user
+    if saving {
+        let _ = std::fs::create_dir_all(user);
+        return user.to_path_buf();
+    }
+    let holds = |d: &Path| {
+        let names = std::fs::read_dir(d).into_iter().flatten().flatten();
+        names.map(|e| e.file_name()).any(|n| n.to_string_lossy().to_lowercase().ends_with(".json"))
+    };
+    if holds(user) {
+        user.to_path_buf()
+    } else {
+        root.join("maps")
+    }
+}
+
+/// Whether saving to `path` would write into the install of a built Fio:
+/// the map is then saved as a copy in the user's maps folder.
+pub fn shipped(root: &Path, path: &Path) -> bool {
+    is_packaged() && inside(path, root)
+}
+
+/// The version of this build: `fio-rs/version.txt`, which the release
+/// workflow reads too (`editor/version.txt` is the Python Fio's).
+pub fn version() -> &'static str {
+    include_str!("../../../version.txt").trim()
 }
 
 /// `settings_path`: the `settings.ini` to read and save.
@@ -165,18 +219,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         let (root, user) = (t.join("install"), t.join("user/Fio"));
         std::fs::create_dir_all(&root).unwrap();
-        assert_eq!(saves_dir_in(&root, false, &user), root.join("saves"));
+        assert_eq!(writable_dir_in(&root, "saves", false, &user), root.join("saves"));
         assert!(root.join("saves").is_dir() && !user.exists());
         // A built Fio takes the install's saves with it, once.
         std::fs::write(root.join("saves/slot1.fiosave"), "one").unwrap();
         std::fs::write(root.join("saves/notes.txt"), "no").unwrap();
-        let p = saves_dir_in(&root, true, &user);
+        let p = writable_dir_in(&root, "saves", true, &user);
         assert_eq!(p, user.join("saves"));
         assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "one");
         assert!(!p.join("notes.txt").exists());
         std::fs::write(p.join("slot1.fiosave"), "two").unwrap();
-        assert_eq!(saves_dir_in(&root, true, &user), p);
+        assert_eq!(writable_dir_in(&root, "saves", true, &user), p);
         assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "two");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn map_dialogs_start_where_the_users_maps_are() {
+        let t = std::env::temp_dir().join(format!("fio-map-dialogs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (root, user) = (t.join("install"), t.join("Documents/Fio/maps"));
+        std::fs::create_dir_all(root.join("maps")).unwrap();
+        std::fs::create_dir_all(t.join("mine")).unwrap();
+        let shipped = root.join("maps/a.json");
+        std::fs::write(&shipped, "{}").unwrap();
+        let at = |current: Option<&Path>, saving, packaged| map_dialog_dir_in(&root, current, saving, packaged, &user);
+        assert_eq!(at(None, true, false), root.join("maps"));
+        assert_eq!(at(Some(&shipped), false, true), root.join("maps"));
+        assert!(!user.exists());
+        assert_eq!(at(Some(&shipped), true, true), user);
+        assert!(user.is_dir());
+        assert_eq!(at(None, false, true), root.join("maps"));
+        std::fs::write(user.join("b.JSON"), "{}").unwrap();
+        assert_eq!(at(None, false, true), user);
+        assert_eq!(at(Some(&t.join("mine/c.json")), true, true), t.join("mine"));
         let _ = std::fs::remove_dir_all(&t);
     }
 

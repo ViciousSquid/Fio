@@ -296,9 +296,9 @@ pub fn focus_target(w: &World, objects: &[ObjectRef]) -> Option<([f64; 3], f64)>
                 let r = w.things.row(h)?;
                 let p = &w.things.props[r];
                 // The kinds with a radius of their own (`get_radius`).
-                let own = match &*w.things.kind[r] {
-                    "Light" | "Speaker" | "ReflectionProbe" => 512.0,
-                    "BlackholeEntity" | "Blackhole" => 256.0,
+                let own = match &*crate::props::token(&w.things.kind[r]) {
+                    "light" | "speaker" | "reflectionprobe" => 512.0,
+                    "pathnode" | "blackholeentity" | "blackhole" => 256.0,
                     _ => 0.0,
                 };
                 let own = if own > 0.0 { p.get("radius").and_then(fio_geometry::py::py_float).unwrap_or(own) } else { 0.0 };

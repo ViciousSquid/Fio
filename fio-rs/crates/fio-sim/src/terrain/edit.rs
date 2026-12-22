@@ -9,6 +9,7 @@
 //! `presets.json`, written from the Python editor's own tables by
 //! `diff/python/emit_terrain_edit_fixtures.py`.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use fio_format::terrain_set::MAX_TERRAINS;
@@ -17,7 +18,7 @@ use fio_world::World;
 
 use super::look::{Appearance, Rgb, MAX_PALETTE};
 use super::set::overlaps;
-use super::{records, Terrain, TerrainSet};
+use super::{records, sculpt, Terrain, TerrainSet};
 
 /// `MIN_PALETTE`.
 pub const MIN_PALETTE: usize = 2;
@@ -804,4 +805,241 @@ pub fn added(world: &World, rec: Map) -> Result<Vec<Map>, String> {
     let mut out: Vec<Map> = held.into_iter().cloned().collect();
     out.push(rec);
     Ok(out)
+}
+
+// -- Resizing (the 2D views' handles) ------------------------------------------
+
+/// `Terrain.resize_chunks(left, right, front, back)`: whole chunks grown
+/// (or, below 0, shrunk) on the -X, +X, -Z and +Z sides, one a side at
+/// least. The ground stays where it is; what grows goes on flat from the
+/// edge, its sculpt too. Whether the bounds changed.
+pub fn resize_chunks(rec: &mut Map, by: [i64; 4]) -> bool {
+    let Some(t) = Terrain::from_dict(rec) else {
+        return false;
+    };
+    let was = [t.min_chunk_x, t.max_chunk_x, t.min_chunk_z, t.max_chunk_z];
+    let mut b = [was[0] - by[0], was[1] + by[1], was[2] - by[2], was[3] + by[3]];
+    // The side that moved gives way.
+    for (lo, moved) in [(0, by[0]), (2, by[2])] {
+        if b[lo + 1] < b[lo] {
+            if moved != 0 {
+                b[lo] = b[lo + 1];
+            } else {
+                b[lo + 1] = b[lo];
+            }
+        }
+    }
+    let span = (b[1] - b[0] + 1).saturating_mul(b[3] - b[2] + 1);
+    if b == was || span > MAX_BOUNDED_CHUNKS {
+        return false;
+    }
+    let old = t.rect();
+    let own = t.height_rect.unwrap_or(old);
+    set_bounds(rec, b);
+    let cs = t.chunk_size;
+    let new = [
+        b[0] as f64 * cs + t.offset_x,
+        (b[1] + 1) as f64 * cs + t.offset_x,
+        b[2] as f64 * cs + t.offset_z,
+        (b[3] + 1) as f64 * cs + t.offset_z,
+    ];
+    // The part of the surface left inside, or its point nearest.
+    let keep = |k: usize| {
+        let lo = own[k].max(new[k]).min(own[k + 1]);
+        [lo, own[k + 1].min(new[k + 1]).max(lo)]
+    };
+    let kept = [keep(0), keep(2)].concat();
+    put(rec, "height_rect", Value::Array(kept.into_iter().map(Value::Float).collect()));
+    resize_sculpt(rec, &t, old, new);
+    true
+}
+
+/// `_resize_sculpt`. The grown cells of a side all read the edge beside
+/// them, so an edge is sampled once, not once a cell.
+fn resize_sculpt(rec: &mut Map, t: &Terrain, old: [f64; 4], new: [f64; 4]) {
+    if t.sculpt_cells().is_empty() {
+        return;
+    }
+    let res = t.sculpt_grid_resolution;
+    let mut touched = BTreeSet::new();
+    let mut tile = |k: (i64, i64)| touched.insert((k.0 >> sculpt::SHIFT, k.1 >> sculpt::SHIFT));
+    // A cell reaches one cell's width into the ground beside it.
+    let inside = |v: i64, lo: f64, hi: f64| lo - res < v as f64 * res && (v as f64 * res) < hi + res;
+    let mut cells = sculpt::Cells::clone(t.sculpt_cells());
+    cells.retain(|k, _| {
+        let stays = inside(k.0, new[0], new[1]) && inside(k.1, new[2], new[3]);
+        if !stays {
+            tile(*k);
+        }
+        stays
+    });
+    if !cells.is_empty() {
+        let left = t.with_cells(cells.clone());
+        let range = |k: usize| (new[k] / res).floor() as i64..=(new[k + 1] / res).ceil() as i64;
+        // Along an axis: the grid lines beyond the old low edge, over the
+        // old ground, and beyond its high edge.
+        let split = |k: usize| {
+            let mut out: [Vec<i64>; 3] = Default::default();
+            for v in range(k) {
+                let w = v as f64 * res;
+                out[if w <= old[k] - res { 0 } else if w >= old[k + 1] + res { 2 } else { 1 }].push(v);
+            }
+            out
+        };
+        let clip = |v: i64, k: usize| (v as f64 * res).max(old[k]).min(old[k + 1]);
+        let (xs, zs) = (split(0), split(2));
+        let mut grown = Vec::new();
+        for (i, xs) in xs.iter().enumerate() {
+            for (j, zs) in zs.iter().enumerate() {
+                let (Some(&x0), Some(&z0)) = (xs.first(), zs.first()) else { continue };
+                if (i, j) == (1, 1) {
+                    continue;
+                }
+                let xs_read = if i == 1 { &xs[..] } else { std::slice::from_ref(&x0) };
+                let zs_read = if j == 1 { &zs[..] } else { std::slice::from_ref(&z0) };
+                for x in xs_read {
+                    for z in zs_read {
+                        let v = left.sample_sculpt_f32(clip(*x, 0) as f32, clip(*z, 2) as f32);
+                        if v == 0.0 {
+                            continue;
+                        }
+                        let to_x = if i == 1 { std::slice::from_ref(x) } else { &xs[..] };
+                        let to_z = if j == 1 { std::slice::from_ref(z) } else { &zs[..] };
+                        for gx in to_x {
+                            grown.extend(to_z.iter().map(|gz| ((*gx, *gz), f64::from(v))));
+                        }
+                    }
+                }
+            }
+        }
+        for (k, v) in grown {
+            tile(k);
+            cells.insert(k, v);
+        }
+    }
+    sculpt::write(rec, &cells, res, &touched);
+}
+
+/// `height_gain` and `height_bias` as `to_dict` writes them.
+fn set_heights(rec: &mut Map, gain: f64, bias: f64) {
+    set_value(rec, "height_gain", (gain != 1.0).then_some(Value::Float(gain)));
+    set_value(rec, "height_bias", (bias != 0.0).then_some(Value::Float(bias)));
+}
+
+/// `Terrain.scale_heights(factor, floor)`.
+pub fn scale_heights(rec: &mut Map, factor: f64, floor: f64) -> bool {
+    if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < 1e-9 {
+        return false;
+    }
+    let Some(t) = Terrain::from_dict(rec) else {
+        return false;
+    };
+    set_heights(rec, t.height_gain * factor, floor + (t.height_bias - floor) * factor);
+    true
+}
+
+/// `Terrain.raise_heights(dy)`.
+pub fn raise_heights(rec: &mut Map, dy: f64) -> bool {
+    if !dy.is_finite() || dy.abs() < 1e-9 {
+        return false;
+    }
+    let Some(t) = Terrain::from_dict(rec) else {
+        return false;
+    };
+    set_heights(rec, t.height_gain, t.height_bias + dy);
+    true
+}
+
+/// A drag of a terrain's 2D handles, worked out from where it began, so
+/// that ground dragged over and back is as it was.
+pub struct Resizing {
+    start: Map,
+    own: Terrain,
+    others: Vec<Terrain>,
+    range: [f64; 2],
+}
+
+impl Resizing {
+    /// Of terrain `i`; none while a Big World's fill widens it.
+    pub fn begin(world: &World, i: usize) -> Option<Resizing> {
+        let start = (*records(world).get(i)?).clone();
+        let own = Terrain::from_dict(&start)?;
+        let others = records(world)
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| *k != i)
+            .filter_map(|(_, r)| Terrain::from_dict(r))
+            .collect();
+        let range = own.own_range();
+        Some(Resizing { start, own, others, range })
+    }
+
+    pub fn start(&self) -> &Map {
+        &self.start
+    }
+
+    /// The chunks each side takes on and the new height of the edge held,
+    /// for `pulls` of (world axis, low (-1) or high (1) side, position).
+    /// An edge stops at a neighbour's (`_update_terrain_resize`).
+    pub fn aim(&self, pulls: [(usize, i32, f64); 2], grid: Option<f64>) -> ([i64; 4], Option<(i32, f64)>) {
+        let t = &self.own;
+        let mut by = [0; 4];
+        let mut height = None;
+        for (axis, side, at) in pulls {
+            if side == 0 {
+                continue;
+            }
+            if axis == 1 {
+                let at = grid.map_or(at, |g| (at / g).round_ties_even() * g);
+                height = Some((side, if side > 0 { at.max(self.range[0] + 1.0) } else { at }));
+                continue;
+            }
+            let (offset, lo, hi) = if axis == 0 {
+                (t.offset_x, t.min_chunk_x, t.max_chunk_x)
+            } else {
+                (t.offset_z, t.min_chunk_z, t.max_chunk_z)
+            };
+            let line = ((at - offset) / t.chunk_size).round_ties_even() as i64;
+            let (k, want) = if side < 0 { (axis, lo - line.min(hi)) } else { (axis + 1, (line - 1).max(lo) - hi) };
+            by[k] = want;
+            while by[k] > 0 && self.clash(by) {
+                by[k] -= 1;
+            }
+        }
+        (by, height)
+    }
+
+    fn clash(&self, by: [i64; 4]) -> bool {
+        let (r, cs) = (self.own.rect(), self.own.chunk_size);
+        let c = by.map(|n| n as f64 * cs);
+        let r = [r[0] - c[0], r[1] + c[1], r[2] - c[2], r[3] + c[3]];
+        self.others.iter().any(|o| overlaps(r, o.rect()))
+    }
+
+    /// The record for what [`Resizing::aim`] said.
+    pub fn record(&self, by: [i64; 4], height: Option<(i32, f64)>) -> Map {
+        let mut rec = self.start.clone();
+        if resize_chunks(&mut rec, by) {
+            self.snap(&mut rec);
+        }
+        let [low, high] = self.range;
+        match height {
+            Some((1, at)) => scale_heights(&mut rec, (at - low) / (high - low).max(1e-6), low),
+            Some((_, at)) => raise_heights(&mut rec, at - low),
+            None => false,
+        };
+        rec
+    }
+
+    /// `_snap_terrain_to_neighbour`.
+    fn snap(&self, rec: &mut Map) {
+        let Some(t) = Terrain::from_dict(rec) else { return };
+        let [dx, dz] = snap_offset(&t, &self.others);
+        let r = t.rect();
+        let to = [r[0] + dx, r[1] + dx, r[2] + dz, r[3] + dz];
+        if (dx, dz) != (0.0, 0.0) && !self.others.iter().any(|o| overlaps(to, o.rect())) {
+            put(rec, "offset_x", Value::Float(t.offset_x + dx));
+            put(rec, "offset_z", Value::Float(t.offset_z + dz));
+        }
+    }
 }

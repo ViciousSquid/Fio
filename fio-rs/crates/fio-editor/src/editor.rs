@@ -15,6 +15,7 @@ use crate::history::{Change, History, Kind, SelEntry, Step};
 use crate::placement;
 use crate::pynum::{self, float};
 use fio_entities::{EntityContext, Registry};
+use fio_format::terrain_stamp;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_world::journal;
@@ -133,6 +134,10 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
+    /// Handles, components and the clip tool (`handles.rs`).
+    pub manip: crate::handles::Manip,
+    /// The icons and models the app has decoded, for the hit tests.
+    pub shapes: crate::marks::Shapes,
     /// The bend in progress (`curve_bend.rs`).
     pub(crate) bend: Option<crate::curve_bend::Bend>,
     /// The control points chosen in the views (`curves.rs`).
@@ -167,6 +172,8 @@ pub struct Editor {
     /// Messages from the last load for the app's console, drained there:
     /// the physics models given the standard mass for want of their own.
     pub load_notices: Vec<String>,
+    /// What of the map could not be loaded (its terrain paint).
+    pub load_errors: Vec<String>,
 }
 
 fn arr3(v: &Value) -> Option<&Vec<Value>> {
@@ -194,6 +201,8 @@ impl Editor {
             gesture: None,
             rotate: None,
             rotate_mode: false,
+            manip: Default::default(),
+            shapes: Default::default(),
             bend: None,
             points: Default::default(),
             saved_serial: 0,
@@ -207,6 +216,7 @@ impl Editor {
             view_hidden: Default::default(),
             locked_not_selectable_2d: false,
             load_notices: Vec::new(),
+            load_errors: Vec::new(),
         };
         ed.reset_counters();
         // Part of loading, not an undoable step.
@@ -271,15 +281,30 @@ impl Editor {
         registry: Registry,
         cx: EntityContext,
     ) -> Result<Self, EditorError> {
+        Self::open_staged(path, registry, cx, || {})
+    }
+
+    /// [`Editor::open`]; `parsed` is told when the file is read and the
+    /// World is about to be made of it.
+    pub fn open_staged(
+        path: impl AsRef<Path>,
+        registry: Registry,
+        cx: EntityContext,
+        parsed: impl FnOnce(),
+    ) -> Result<Self, EditorError> {
         let path = path.as_ref();
         let bytes =
             std::fs::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
-        let doc = fio_json::parse_bytes(&bytes)
+        let mut doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
         // `_is_minified_json`: all on one line.
         let minified = !bytes.trim_ascii().contains(&b'\n');
         drop(bytes);
+        // The terrain's paint and stamps are kept beside the map.
+        let paint = doc.as_object_mut().and_then(|level| terrain_stamp::join_level(level, path));
+        parsed();
         let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
+        ed.load_errors.extend(paint);
         ed.minified = minified;
         ed.path = Some(path.to_path_buf());
         Ok(ed)
@@ -381,6 +406,9 @@ impl Editor {
         let path = path.as_ref();
         let (text, stamps) = self.map_text(self.minified)?;
         keep_backup(path, text.as_bytes());
+        if let Some(stamps) = &stamps {
+            keep_backup(&path.with_extension("paint"), terrain_stamp::stamp_file_text(stamps).as_bytes());
+        }
         fio_format::fileio::commit_map_texts(path, &text, stamps.as_ref())
             .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         self.path = Some(path.to_path_buf());
@@ -545,6 +573,18 @@ impl Editor {
             run: 0,
         };
         self.history.push(step);
+    }
+
+    /// [`Editor::commit`] for a drag worked out from its start: rows it
+    /// left as they were are not in the step. Whether there is a step.
+    pub(crate) fn commit_net(&mut self) -> bool {
+        if let Some(t) = self.txn.as_mut().filter(|t| t.depth <= 1) {
+            t.changes.retain(|c| !matches!(c, Change::Edit { patch: Patch::Whole { before, after }, .. } if before == after));
+            t.open_edits.clear();
+        }
+        let top = self.history.top_serial();
+        self.commit();
+        self.history.top_serial() != top
     }
 
     /// Apply a write Python makes outside any checkpoint (just before one is
@@ -718,7 +758,7 @@ impl Editor {
         h
     }
 
-    fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
+    pub(crate) fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
         let row = row.min(self.world.things.len());
         let h = self.world.insert_thing_record_at(row, &rec);
         self.log(Change::Insert {
@@ -829,6 +869,7 @@ impl Editor {
         self.selection.clear();
         self.restore_selection(&step.sel_before);
         self.history.redo.push(step);
+        self.prune_components();
         true
     }
 
@@ -844,6 +885,7 @@ impl Editor {
         }
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);
+        self.prune_components();
         true
     }
 
@@ -1119,7 +1161,7 @@ impl Editor {
     }
 
     /// `MainWindow._translate_object(obj, delta)`: a world delta.
-    fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
+    pub(crate) fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
         match o {
             ObjectRef::Brush(h) => {
                 self.edit_brush(h, |rec| {

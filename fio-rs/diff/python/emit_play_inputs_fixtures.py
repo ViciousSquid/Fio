@@ -21,7 +21,8 @@ for the settings in ``WATCH``, ``rot.<thing>`` (a Rotate's progress), ``path``
 row). ``out`` lists the outputs fired in the tick and by what is done after
 it (``do``), in order.
 
-The clock is pinned to the Rust session's as in ``emit_explosion_fixtures``.
+The clock is pinned to the Rust session's as in ``emit_explosion_fixtures``. Physics
+Props placed in the map fire OnRest, which Python forgets (PARITY.md).
 """
 import json
 import math
@@ -356,6 +357,16 @@ def _state(session):
     return out
 
 
+def hear_rests(logic):
+    """As ``emit_io_table_fixtures.hear_rests``: a physics Prop placed in the
+    map fires OnRest, as Python means it to and Rust does."""
+    world = logic.session_runtime.physics_world
+    for prop in logic.prop_runtime.props if world is not None else ():
+        body = world.get_body(prop)
+        if body is not None and body.rest_callback is None:
+            world.set_rest_callback(prop, logic.prop_runtime._on_rest)
+
+
 def run(app, name, level, ticks, script):
     import time
     import numpy as np
@@ -407,6 +418,7 @@ def run(app, name, level, ticks, script):
                     mouse = (dx, dy)
             use = tick in script.get('use', ())
             shoot = tick in script.get('shoot', ())
+            hear_rests(logic)
             session.step(1, keys=[qt[k] for k in keys], mouse=mouse, use=use, shoot=shoot)
             frame = {'t': tick, 'in': {'keys': keys, 'mouse': list(mouse),
                                        'shoot': shoot, 'use': use}}

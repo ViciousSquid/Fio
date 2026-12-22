@@ -23,7 +23,14 @@ pub const FONTS: [(&str, &str); 6] = [
 /// `root/assets/fonts` (not `editor/`) named as it names itself (family,
 /// and its style unless Regular), sorted without case.
 pub fn font_names(root: &std::path::Path) -> Vec<String> {
-    let mut others: Vec<String> = Vec::new();
+    let own = FONTS.iter().map(|(n, _)| n.to_string());
+    own.chain(other_fonts(root).into_iter().map(|(n, _)| n)).collect()
+}
+
+/// `_other_fonts`: the names and files (under `assets/fonts`) of the font
+/// files that are not in [`FONTS`].
+pub fn other_fonts(root: &std::path::Path) -> Vec<(String, String)> {
+    let mut others: Vec<(String, String)> = Vec::new();
     let dir = root.join("assets/fonts");
     let mut files = Vec::new();
     fn walk(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<String>) {
@@ -70,16 +77,22 @@ pub fn font_names(root: &std::path::Path) -> Vec<String> {
         } else {
             format!("{family} {style}")
         };
-        if !name.is_empty() && !FONTS.iter().any(|(n, _)| *n == name) && !others.contains(&name) {
-            others.push(name);
+        if !name.is_empty() && !FONTS.iter().any(|(n, _)| *n == name) && !others.iter().any(|(n, _)| *n == name) {
+            others.push((name, f));
         }
     }
-    others.sort_by_key(|s| s.to_lowercase());
-    FONTS
-        .iter()
-        .map(|(n, _)| n.to_string())
-        .chain(others)
-        .collect()
+    others.sort_by_key(|(n, _)| n.to_lowercase());
+    others
+}
+
+/// `font_file(name)`: the file (under `assets/fonts`) font `name` is drawn
+/// from; `others` is [`other_fonts`].
+pub fn font_file(value: Option<&Value>, others: &[(String, String)]) -> String {
+    let own = FONTS.iter().map(|(n, f)| (n.to_string(), f.to_string()));
+    let all: Vec<(String, String)> = own.chain(others.iter().cloned()).collect();
+    let names: Vec<String> = all.iter().map(|(n, _)| n.clone()).collect();
+    let name = font_name(value, &names);
+    all.into_iter().find(|(n, _)| *n == name).map(|(_, f)| f).unwrap_or_default()
 }
 
 /// [`font_names`], read once per project (`_other_fonts`' cache).

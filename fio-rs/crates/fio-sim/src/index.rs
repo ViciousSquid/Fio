@@ -146,6 +146,22 @@ impl EntityIndex {
         }
     }
 
+    /// `e`'s wires: each as the map writes it and as this session runs it.
+    pub(crate) fn wires(&self, e: EntityRef) -> Vec<(Value, OutputConnection)> {
+        let i = e.0 as usize;
+        self.conn_source[i].iter().cloned().zip(self.conns[i].iter().cloned()).collect()
+    }
+
+    /// The wires of `e` that were among `was` have fired if they had.
+    pub(crate) fn keep_fired(&mut self, e: EntityRef, mut was: Vec<(Value, OutputConnection)>) {
+        let i = e.0 as usize;
+        for (source, c) in self.conn_source[i].iter().zip(&mut self.conns[i]) {
+            if let Some(at) = was.iter().position(|(s, _)| s == source) {
+                c.fired = was.remove(at).1.fired;
+            }
+        }
+    }
+
     /// `build_entity_caches()`: every index rebuilt from the world as it is.
     /// Runtime connection lists and LogicState data of entities that were
     /// already indexed are kept (a rebuild mid-session is not a new session).

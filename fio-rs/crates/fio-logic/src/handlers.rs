@@ -57,7 +57,7 @@ fn int_value_from_float(f: f64) -> Value {
 }
 
 /// `int(text)` as a JSON value, keeping a huge integer's digits.
-fn int_value_from_text(text: &str) -> Option<Value> {
+pub fn int_value_from_text(text: &str) -> Option<Value> {
     match py_int_parse(text)? {
         PyInt::Small(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(Value::Int(i as i64)),
         _ => {

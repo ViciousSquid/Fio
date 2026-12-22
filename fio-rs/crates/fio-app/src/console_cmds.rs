@@ -7,6 +7,7 @@
 //! which Play's end restores. A command Python has and this console does
 //! not says so and why (`console::UNAVAILABLE`), rather than "Unknown command".
 
+use crate::loading::Source;
 use crate::savegame_ui::{Origin, QUICKSAVE_NAME};
 use crate::App;
 use fio_app::console::{self, find_by_name, help_text, parse, user_only, ACCEPTED};
@@ -198,6 +199,14 @@ impl App {
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
+            "monsterdebug" => self.cmd_monster_debug(a),
+            "botdebug" => self.cmd_bot_debug(a),
+            "showglasses" => self.cmd_show_glasses(a),
+            "ss" => {
+                if self.require_play("ss") {
+                    self.toggle_split_screen();
+                }
+            }
             "debugsounds" => self.cmd_debug_sounds(a),
             _ => unreachable!("every accepted command is dispatched"),
         }
@@ -208,6 +217,9 @@ impl App {
     pub(crate) fn drain_load_notices(&mut self) {
         for line in std::mem::take(&mut self.ed.load_notices) {
             self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+        }
+        for line in std::mem::take(&mut self.ed.load_errors) {
+            self.ui.console.toast(fio_app::console::ToastLevel::Error, line, None);
         }
     }
 
@@ -252,7 +264,7 @@ impl App {
             self.ui.status = "Pick ended; Play resumed".into();
             self.log("Info", "pick: selection ended; Play resumed");
         } else {
-            self.console_pick = Some(crate::ConsolePick { selected: None, queue: Vec::new() });
+            self.console_pick = Some(crate::ConsolePick { selected: None, queue: Vec::new(), tip_closed: false, under: None });
             self.keys.clear();
             self.grab(false);
             self.want_grab = false;
@@ -320,7 +332,7 @@ impl App {
         if entries.is_empty() {
             return self.log("Warning", "condump: the console history is empty; nothing written.");
         }
-        let dir = self.root.join("logs");
+        let dir = fio_app::user_paths::writable_dir(&self.root, "logs");
         match console::write_dump(&dir, &entries) {
             Err(e) => self.log("Error", format!("condump: could not write the console log: {e}")),
             Ok(path) => {
@@ -349,6 +361,11 @@ impl App {
         let maps = self.root.join("maps");
         let maps_real = std::fs::canonicalize(&maps).unwrap_or(maps.clone());
         let path = maps.join(&name);
+        // The played package's maps come first, then the user's own.
+        let source = match self.find_map(&format!("maps/{name}")) {
+            Source::File(p) if p == path => Source::File(path.clone()),
+            other => return self.map_found(other),
+        };
         // Maps can queue console commands, so the name is not trusted: a
         // file outside maps/ would become the next Save's target.
         let inside = std::fs::canonicalize(&path).map(|p| p.starts_with(&maps_real)).unwrap_or(false);
@@ -358,13 +375,17 @@ impl App {
             }
             return self.log("Error", format!("map: '{name}' not found"));
         }
+        self.map_found(source);
+    }
+
+    fn map_found(&mut self, source: Source) {
         self.sim_home();
         if self.playing() {
             // Play goes on in it (`open_level_file`), a map's own command's
             // only where there is a PlayerStart.
-            self.change_level(crate::level_change::To::File(path), "", self.map_command);
+            self.change_level(crate::level_change::To::Read(source), "", self.map_command);
         } else {
-            self.guard_unsaved(crate::ui::Pending::Open(path));
+            self.guard_unsaved(crate::ui::Pending::Open(source));
         }
     }
 

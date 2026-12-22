@@ -5,8 +5,7 @@
 //! (select a group, the visgroup ones, the group dialog, Properties).
 //!
 //! Python's terrain rows have their own menu; the Rust outline has no
-//! terrain rows. Items whose features the native editor lacks (Focus on,
-//! Inspect) are listed disabled.
+//! terrain rows.
 
 use crate::brush_groups;
 use crate::filters::ViewFilters;
@@ -144,7 +143,7 @@ pub enum Act {
     Hide(bool),
     /// Tag > None or a colour.
     Tag(Option<&'static str>),
-    /// "Inspect": not in the native editor.
+    /// "Inspect".
     Inspect,
     /// "Properties": select the object, show the Properties panel.
     Properties,
@@ -440,7 +439,7 @@ pub fn build(w: &World, f: &ViewFilters, selected: &[ObjectRef]) -> Vec<Entry> {
         out.push(act(
             "Inspect",
             "Open a live, read-only view of this entity",
-            false,
+            true,
             Act::Inspect,
         ));
     }
@@ -696,9 +695,9 @@ mod tests {
                 "Tag > None [x] | - | Red [ ] | Orange [ ] | Yellow [ ] | Green [ ] | Blue [ ] | Pink [ ] | White [ ]",
             ]
         );
-        // An entity: Inspect (not ported) before Properties.
+        // An entity: Inspect before Properties.
         let menu = labels(&build(w, &f, &[t0]));
-        assert_eq!(&menu[menu.len() - 2..], ["Inspect (off)", "Properties"]);
+        assert_eq!(&menu[menu.len() - 2..], ["Inspect", "Properties"]);
 
         // Tag: ticking a colour sets it, unticking the set one clears it,
         // None clears it; an unchanged record is no step.

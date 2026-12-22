@@ -8,13 +8,15 @@
 //! their loaders look: the loose file before the archives, an audio archive
 //! alone for its folder.
 //!
-//! Not looked in: a played game package (there is none yet). A plugin's
-//! sprite is looked for in the plugin's folder; Python looks for it under
+//! A played game package's assets are in the index; its maps and cutscenes
+//! count too, and so do the maps a level change finds outside the project.
+//! A plugin's sprite is looked for in the plugin's folder; Python looks for it under
 //! `assets/`, where it never is.
 
 use std::collections::{HashMap, HashSet};
 
 use fio_format::audio_paths::{is_music, speaker_sound_path};
+use fio_format::package_session::PackageSession;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
 use fio_sim::entity_rows::{
@@ -432,7 +434,8 @@ pub fn wants(w: &World) -> Wants {
             out.sound(&weapon.sound, &|| format!("{who} weapon sound"));
         }
     }
-    if w.level_value("terrain_data").is_some_and(Value::truthy) {
+    let ground = ["terrain_data", "terrains"];
+    if ground.iter().any(|k| w.level_value(k).is_some_and(Value::truthy)) {
         for name in ["sand.jpg", "grass.jpg", "rock.jpg", "snow.jpg"] {
             out.texture(name, "textures/terrain", &|| "terrain".into());
         }
@@ -449,8 +452,21 @@ pub fn wants(w: &World) -> Wants {
 }
 
 impl Wants {
-    /// The ones that are not there.
-    pub fn look(&self, index: &AssetIndex) -> Vec<Found> {
+    /// The maps wanted, for whoever knows where a level change looks.
+    pub fn maps(&self) -> impl Iterator<Item = &str> {
+        self.order.iter().filter_map(|(look, _)| match look {
+            Look::Map(path) => Some(path.as_str()),
+            _ => None,
+        })
+    }
+
+    /// The ones that are not there; `maps` are, wherever they are.
+    pub fn look(
+        &self,
+        index: &AssetIndex,
+        package: Option<&PackageSession>,
+        maps: &HashSet<String>,
+    ) -> Vec<Found> {
         let mut out: Vec<Found> = Vec::new();
         let mut models = HashSet::new();
         for (look, by) in &self.order {
@@ -509,11 +525,16 @@ impl Wants {
                     }
                 }
                 Look::Map(path) => {
-                    if !index.is_loose_file(path) {
+                    if !maps.contains(path) && !index.is_loose_file(path) {
                         miss(path, "map");
                     }
                 }
-                Look::Cutscene(path) => cutscene(path, by, index, &mut out),
+                Look::Cutscene(path) => {
+                    let packed = package.and_then(|p| p.member(path));
+                    if !packed.is_some_and(|m| m.starts_with("cutscenes/")) {
+                        cutscene(path, by, index, &mut out);
+                    }
+                }
             }
         }
         out
@@ -643,7 +664,7 @@ fn cutscene(file: &str, by: &[String], index: &AssetIndex, out: &mut Vec<Found>)
         out.push((file.to_string(), "cutscene", by.to_vec()));
         return;
     }
-    let Some(doc) = std::fs::read(index.root().join(&path))
+    let Some(doc) = std::fs::read(fio_format::user_files::find(index.root(), &path))
         .ok()
         .and_then(|b| fio_json::parse_bytes(&b).ok())
     else {

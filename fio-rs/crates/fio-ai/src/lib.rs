@@ -8,6 +8,7 @@
 pub mod ai;
 pub mod alert;
 pub mod constants;
+pub mod debug;
 pub mod doors;
 pub mod facing;
 pub mod gravity;

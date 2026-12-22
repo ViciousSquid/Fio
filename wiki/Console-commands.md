@@ -1,0 +1,251 @@
+> Applies to Fio 4.0.
+
+# Console commands
+
+This page is the complete reference for every console command in Fio: what each does and what it accepts. Commands are typed into the [Debug Console](https://github.com/ViciousSquid/Fio/wiki/Debug-console), into the in-play command line, bound to a key with `bind`, or queued by map logic through a [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity.
+
+Fio 4.0 runs 133 of the 141 command names of Fio 3.6, and some of its own, marked *new in 4.0*. The eight that are left out are listed under [Commands of 3.6 that 4.0 does not run](#commands-of-36-that-40-does-not-run); typed, they say why.
+
+Fio has no separate cvar system. Every setting reachable from the console is a command; a command that takes a value usually prints the current value when run with no argument.
+
+## How a command line is parsed
+
+1. The line is trimmed and split once on whitespace. The first word, lower-cased, is the command name; the rest is passed to the command as one string. There is no `;` chaining and no variable expansion; each command splits its own arguments.
+2. While a [`pick`](#pick) has something selected, one of its words typed alone (`kill`, `unkill`, `open`, `close`, `fire`, `freeze`, `unfreeze`) is kept for the picked object instead of running as a command.
+3. Command names are case-insensitive. **Entity names are case-sensitive** and must match exactly; brushes are searched before things.
+4. A name that is not a command prints `Unknown command`. A command of 3.6 that 4.0 does not have says so, with the reason.
+
+A command that changes a running Play takes effect between two ticks.
+
+### Commands from map logic
+
+A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity's `RunCommand` input queues a console command. Two rules apply to those:
+
+* These names are refused, since they are for a person only: `bind`, `botdebug`, `condump`, `monsterdebug`, `phys_mode`, `pick`, `play`, `quit`, `r_nativekiosk`, `r_renderer`, `r_vsync`, `stop`, `vsync`.
+* Commands that normally save a setting to `settings.ini` (`hudopacity`, `hudfade`, `fps`) apply it for the session only.
+
+### Argument conventions
+
+| Convention | Accepted by | Values |
+| --- | --- | --- |
+| Switch | `r_distancefog`, `physics`, `phys_sleep`, `hitboxes`, `reflections`, `debugsounds` | `on 1 true yes` / `off 0 false no`; no argument toggles |
+| Colour, 0-255 integers | `tint`, `portal_color` | Three integers, each clamped to 0..255 |
+| Colour, either form | `r_fogcolor`, `ambient` (three-value form) | Three numbers. If any is above 1.0 all three are treated as 0-255 and divided by 255; otherwise they are 0.0-1.0 |
+| Colour, floats | `r_clearcolor` | Three floats, each clamped to 0.0..1.0 |
+
+"Play only" below means the command prints `Command '<name>' can only be used in Play Mode.` in the editor.
+
+## General
+
+| Command | Arguments | Effect |
+| --- | --- | --- |
+| `help` | none | Prints every command with a line about it, in sections. |
+| `play` | none | Starts Play, as the Play button does. Prints a note if Play is already running. User-only. |
+| `stop` | none | Stops Play and returns to the editor. Prints a note if Play is not running. User-only. |
+| `condump` | `[N]` | Writes the console history, or only its last `N` messages, as plain text to `logs/console.txt`. If that file exists the name becomes `console_1.txt`, `console_2.txt` and so on: a file is never overwritten. The history is the logger's buffer of the newest 1000 messages, without the `condump` line itself. User-only. |
+| `clear` | none | Clears the console and its history. |
+| `bind` | `<key> <command...>` | Binds a key to a console command line, kept in the `[KeyBindings]` section of `settings.ini`. If the key is already bound you are asked before it is replaced. User-only. |
+| `bind` | none | Opens the dialog to bind a key: press the key, then type the command. |
+| `fps` | none | Shows or hides the FPS counter. Saved as `[Display] show_fps`, unless run by map logic. |
+| `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the level changes without leaving Play; a level that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
+| `quit` | none | Closes Fio at once, without asking about unsaved changes. User-only. |
+| `pos` | none | Opens the live camera-position window. |
+
+`condump` writes to the `logs` folder beside `settings.ini`, or to the same folder name in the per-user data folder when the install folder is read-only.
+
+A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: '<key>' is not a key`. The keys of the number pad (`Num+...`) cannot be bound. In Play a bound key runs its command, and wins over the same key's own job, except `F5`, which always stops Play.
+
+## Entities
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `list` | `entities`, `ents`, `ls` | none | Lists every brush (`name [Trigger\|Mover\|Door\|Brush]`) and every thing (`name (type=...)`). |
+| `ent` | `info` | `<name>` | Brush: prints its first 20 keys and its I/O connections. Thing: prints every property. |
+| `spawn` | | `prop <health\|ammo\|gun1\|gun2\|gun3\|custom1\|custom2\|key> [value]` | Adds a collectible `prop_physics` at `[0, 0, 0]` named `Prop_<item>_<n>`, with collision off so it stays where it is spawned. `value` (default `25`) is stored as `collect_value`. `gun1`/`gun2`/`gun3`/`custom1`/`custom2` spawn that [item](https://github.com/ViciousSquid/Fio/wiki/Items)'s pickup (`collect_type = item`, sprite from the map's item definitions). |
+| `spawn` | | `light` | Adds a Light at `[0, 100, 0]` named `Light_<n>`. |
+| `spawn` | | `playerstart [name]` (also `player_start`, `start`) | Editor only. Places a PlayerStart on the floor ahead of the camera and selects it. |
+| `spawn` | | `levelchanger` | Adds a LevelChanger at `[0, 40, 0]` named `LevelChanger_<n>` with `target_map = "Simple_Map_Test.json"`. |
+| `delete` | `kill` | `<name>` | Removes one brush or thing. |
+| `delete` | `kill` | `all <type>` | Removes every entity of a type, after a Yes/No confirmation dialog. The type is compared with punctuation and case removed, against a thing's class name or `properties.type`, or for brushes `trigger`/`mover`/`door` (from the `is_*` flags), `type` or `classname`. |
+| `hide` | | `<name>` | Sets the authored `hidden` flag (a parked object of a [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) map included). |
+| `show` | | `<name>` | Clears `hidden`, same path as `hide`. |
+| `tint` | | `<name> <R> <G> <B>` | Sets `tint` to `[R, G, B]` (0-255 integers) on a brush or a thing's properties. |
+| `tint` | | `<name> clear` | Removes `tint`. |
+| `setprop` | `set` | `<name> <key> <value...>` | Writes a property (brush dict key or thing property). The value is stored as text, except that `true`/`false` become booleans when the current value is a boolean or absent. Changing `active`, `portal_target` or `name` on a Portal brings its linked group into step. |
+| `getprop` | `get` | `<name> <key>` | Prints the value, or `<not found>`. Takes exactly two words. |
+
+`spawn`, `delete`, `setprop`, `connect`, `disconnect` and the `portal_*` editing commands are undo steps in the editor.
+
+## I/O
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `fire` | `ent_fire` | `<name> <input> [parameter...]` | Fires an **input** on an entity. In Play the input reaches exactly the entity found, by its UUID, as a connection would. In the editor it reports that inputs require Play Mode. |
+| `send` | | `<name> <input> [parameter...]` | Sends an input by name only, to everything of that name. It does nothing outside Play. |
+| `trigger` | | `<name>` | A door or mover brush receives `Toggle` (Play only; nothing is dispatched in the editor); anything else receives `Trigger` (via `fire`). |
+| `toggle` | | `<name>` | Equivalent to `send <name> Toggle`. |
+| `outputs` | | `<name>` | Lists the outputs registered for the entity's I/O type. |
+| `inputs` | | `<name>` | Lists the inputs registered for the entity's I/O type. |
+| `connect` | | `<source> <output> <target> <input> [delay] [parameter...]` | Adds a connection to the source. `delay` is seconds (default `0`; a non-number is an error). The target's UUID is recorded when the target exists; a missing target only warns. `fire_once` is always false. |
+| `disconnect` | | `<source> [output] [target] [input]` | Removes the source's connections that match every filter supplied (case-insensitive). With no filter, removes all of them. |
+| `list_connections` | `connections` | none | Prints every connection in the level as `source.Output → target.Input` and a total. Any argument is ignored. |
+
+## Monsters and AI
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `monster_kill` | `kill_monster` | `<name>` | Sets `health = 0` and `dead = True` on a Monster and, in Play, fires its `OnDeath` output. |
+| `monster_revive` | | `<name>` | Restores a Monster: health to its current value if positive, otherwise `100`; clears `dead`, `hidden`, `awake` and `is_shooting`; in Play its AI starts afresh. |
+| `monster_revive_all` | | none | The same for every Monster in the level. |
+| `debugsounds` | | `[on\|off]` | Draws each noise in Play (gunfire, explosion, splash, portal) as a fading disc on the floor, as far as monsters can hear it and cut by walls. No argument toggles. |
+| `pick` | | none | Play only. See [pick](#pick). User-only. |
+| `notarget` | | none | Play only. Monsters ignore the player. |
+
+### pick
+
+`pick` pauses the world and waits for a click in the 3D view. Click a monster, a door, a mover or a physics Prop: it is selected, and its name and UUID are shown in the view. Type one or more of its words with no arguments; they happen, in order, when the console closes.
+
+| Target | Words |
+| --- | --- |
+| Monster | `kill`, `unkill` |
+| Door | `open`, `close` |
+| Mover | `fire` |
+| Physics Prop | `freeze`, `unfreeze` |
+
+A frozen body stays where it is and cannot be carried. Clicking another target selects it instead. `pick` again, **Esc**, or a click on empty space ends the pick and the world goes on.
+
+The words `clone`, `save` and `debug` of 3.6 are not in 4.0; each says so when typed.
+
+## Player and play session
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `god` | | none | Play only. Toggles invincibility; turning it on turns `buddha` off. |
+| `buddha` | | none | Play only. Health cannot drop below 2; turning it on turns `god` off. |
+| `noclip` | | none | Play only. Switches the player's collision and gravity off and on, to fly through the level. It prints `Noclip: OFF` when you can fly and `ON` when physics is back on. |
+| `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
+| `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
+| `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
+| `message` | | `"text"` | Play only. Shows a transient message on the first play-view message line. |
+| `message2` | | `"text"` | Play only. The same on the second line. |
+| `message3` | | `"text"` | Play only. The same on the third line, drawn in the Rushford font. |
+| `tip` | | `"[KEY] words"` | Play only. Shows a key tip: the key's cap with the words beside it. |
+
+`message`, `message2` and `message3` strip one pair of matching outer quotes, truncate the text to 50 characters, and show it for 7 seconds with a 1-second fade at each end. Each line has its own FIFO queue: a message that arrives while that line is busy is shown after the current one finishes.
+
+## Physics (dynamic bodies)
+
+All are Play only and act on the session's physics, Soma; see [Physics](https://github.com/ViciousSquid/Fio/wiki/Physics). The value commands require an argument, clamp it to the range shown and wake every body.
+
+| Command | Arguments | Range | Default | Effect |
+| --- | --- | --- | --- | --- |
+| `phys_gravity` | `<units/s²>` | -5000..5000 | -800 | Global gravity; `0` disables it. |
+| `phys_timescale` | `<multiplier>` | 0..4 | 1 | Simulation speed; `0` pauses bodies. |
+| `phys_friction` | `<multiplier>` | 0..4 | 1 | Scales authored friction. |
+| `phys_damping` | `<multiplier>` | 0..4 | 1 | Scales authored damping. |
+| `phys_sleep` | `[on\|off]` | | on | Automatic body sleeping; no argument toggles. |
+| `phys_info` (alias `phys`) | none | | | Prints the five values above. |
+| `phys_reset` | none | | | Restores the defaults above. |
+
+## HUD
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `hudstyle` | `hudtext` | `0\|1\|2\|3\|4 [font]` | Selects the HUD style for the session: `0` hidden, `1` Rushford, `2` O.K. Retro, `3` HornetDisplay, `4` LCD/custom. A font family name is accepted only with style `4`. No argument prints the current style. Not saved. |
+| `hudopacity` | | `0..100` | HUD opacity in percent. No argument prints it. Saved as `[Display] hudopacity`. |
+| `hudfade` | | `0\|1` | Disables or enables the damage-driven health fade. No argument prints it. Saved as `[Display] hudfade`. |
+
+## Save games
+
+Saves live in `saves/` in Fio's folder (or your user folder, when that cannot be written) with the extension `.fiosave`. A save name is reduced to its base name (no directories) and the extension is added if missing; with no name the slot is `quicksave`. See [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games).
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `save` | `savegame` | `[name]` | Play only. Writes the session, using the mode in `[Settings] save_mode` (`full`, `delta` or `both`). |
+| `load` | `loadgame` | `[name]` | In Play, applies the save to the running session. From the editor, opens the save's map (looked up by base name in `maps/` only), enters Play, then applies it. A delta save made on a different base map prompts before being force-applied. |
+| `quicksave` | `qs` | none | `save quicksave`. |
+| `quickload` | `ql` | none | `load quicksave`. |
+| `saves` | `listsaves` | none | Lists the `.fiosave` files with their map and save time. |
+
+## Rendering
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `r_list` | | none | Prints the active renderer and the current shadow, water, view distance, fog and ambient settings. |
+| `r_info` | | none | Identical to `r_list`. |
+| `r_renderer` | | `[name]` | With no argument lists the renderers and marks the active one. With a name switches to it at once: `Classic` or `Advanced`. `Advanced` is the renderer 3.6 called `HD_High`, and that name still works. User-only. **F11** steps through the renderers. See [HD_High Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer). |
+| `r_parallax` | | `[scale]` | *New in 4.0.* Advanced: the depth of parallax mapping, times each texture's own (`0` off, `1` the default, at most `4`). Saved as `[Renderer] parallax`. |
+| `r_lodbias` | `image_lodbias` | `[bias]` | *New in 4.0.* Advanced: texture sharpness, -16 to 16; negative is sharper, positive blurrier. Saved as `[Renderer] lodbias`. |
+| `r_presentation` | | `[reset]` | Prints the frame timings of Fio's window. `reset` clears them. |
+| `r_nativekiosk` | | `[on\|off\|toggle]` | Keeps the `[Kiosk] native_surface` setting of 3.6 and changes nothing else: 4.0 always presents straight to its window. User-only. See [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation). |
+| `phys_mode` | | `[off\|soma]` | Physics for Play, from the next Play: the Settings window's **Physics**. No argument says which. User-only. |
+| `r_shadows` | `shadows` | none | Switches shadows off and on for the session. |
+| `r_waterquality` | `waterquality` | `[cheap\|expensive]` | Session-only cap over each water brush's own High quality flag: `cheap` forces every water brush onto the cheap path, `expensive` lets each brush decide. No argument toggles. Never saved. |
+| `r_vsync` | `vsync` | none | Switches V-Sync over, at once, and saves it as `[Display] vsync`. User-only. |
+| `r_clearcolor` | | `<r> <g> <b>` | Sets the background colour; three floats in 0.0..1.0. |
+
+### View distance, fog and ambient light
+
+They change what is drawn, not what is loaded or simulated. None of them is saved with the map or in `settings.ini`; a map sets them at run time by firing them from a `logic_command`.
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `r_viewdistance` | `viewdistance`, `r_culldistance`, `culldistance`, `r_cullfogdist`, `cullfogdist`, `r_cullfogdistance`, `cullfogdistance`, `farplane` | `[units]` | Sets how far you can see: the same setting as **Cull Dist** on the bottom bar. *In 4.0* it is a true distance: nothing past it is drawn at any angle, in the editor and in Play. In a Big World map the activation radius limits it in Play. Clamped to 500..20000 (default 4096); a clamped request prints a warning. No argument prints the distance and the fog band. |
+| `r_distancefog` | `distancefog` | `[on\|off]` | Enables or disables far-plane fog (default on). No argument toggles. Turning it off warns that geometry will pop at the far plane. |
+| `r_fogdistance` | `fogdistance`, `fogdist` | `<start> <end>` \| `<end>` \| `auto` | Pins where fog starts and where it becomes opaque. One number sets only the end. `auto` un-pins both. No argument prints the band. |
+| `r_fogstart` | `fogstart` | `<units>` \| `auto` | Pins or un-pins the fog start. |
+| `r_fogend` | `fogend` | `<units>` \| `auto` | Pins or un-pins the fog end. |
+| `r_fogdensity` | `fogdensity` | `[value]` | `0` (default) is a linear ramp from start to end; a positive value adds an exponential-squared curve, `1 - exp(-(density * (dist - start))²)`, and the larger of the two is used. |
+| `r_wireframe` | `wireframe` | `[on\|off]` | toggles | Sets the bottom bar's **Display** box to Wireframe, and back to what it was. |
+| `r_fogcolor` | `fogcolor`, `r_fogcolour`, `fogcolour` | `[<r> <g> <b>]` | Fog colour, which is also the background past the far plane. Default `(0.10, 0.10, 0.15)`. |
+| `ambient` | `r_ambient` | `<level>` \| `<r> <g> <b>` \| `off` | Level-wide omnidirectional light added on top of each shader's own ambient; no entity is created. A single number is a grey level (a value above 1 is read as 0-255). `off` or `none` sets it to zero. No argument prints it. |
+
+How the fog band is worked out: an un-pinned start is 60% of the view distance and an un-pinned end is 92%. The end is clamped to at most 98% of the view distance, and the start is kept at least 1 unit below the end. `r_fogdistance` and `r_fogend` print a warning when the requested end had to be pulled back.
+
+## Debug overlays
+
+| Command | Aliases | Arguments | Effect |
+| --- | --- | --- | --- |
+| `sg` | | none | Play only. Toggles the [spatial grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid) overlay. |
+| `showcollision` | `collisionvis`, `collision`, `collisions` | `[on\|all\|off\|mesh\|aabb\|toggle]` | Draws the models' and entities' collision: `on` or `all` shows both kinds, `mesh` shows mesh collision triangles, `aabb` shows AABB boxes, `off` hides them. `toggle` or no argument cycles `off → all → mesh → aabb`. AABB boxes are yellow and mesh triangles cyan. Works in the editor and in Play. |
+| `hitboxes` | | `[on\|off\|toggle]` | Play only. Outlines every shootable monster's actual hit sphere (what player shots and melee test) in pink. |
+| `reflections` | | `[on\|off\|toggle]` | Turns every screen-space reflection (water, wet [decals](https://github.com/ViciousSquid/Fio/wiki/Decals), *in 4.0* also Advanced's surfaces) on or off. On, they still fade with distance. Works in the editor and in Play. |
+| `decalfade` | | `[distance]` | How far from the camera wet decals reflect: fully to two thirds of the distance, fading to none at it. `0` turns decal reflections off. Default 1536. No argument prints the current value. |
+| `missing` | | `[clear]` | Lists every file asked for this session and not found: kind, path, what wanted it and how often. `missing clear` forgets them, so each is reported again. See [Missing Files](https://github.com/ViciousSquid/Fio/wiki/Missing-Files). |
+
+## Portals
+
+All portal commands address a [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) entity by its `name`.
+
+| Command | Arguments | Effect |
+| --- | --- | --- |
+| `portal_list` | none | Lists every portal: name, `portal_target`, active state, position and rim colour. |
+| `portal_create` | `<name1> <name2> [x y z]` | Creates two portals linked to each other, both active, 64 units either side of the position on X. Without a position the 3D camera position is used. |
+| `portal_link` | `<name> <target>` | Sets `portal_target` and re-syncs the linked group. The target need not exist yet. |
+| `portal_color` | `<name> <R> <G> <B>` | Sets the rim `color` (0-255 integers) on every portal with that name. |
+| `portal_enable` | `<name>` | Activates the portal and its linked group, as the `Enable` input does. |
+| `portal_disable` | `<name>` | Deactivates the portal and its linked group. |
+| `portal_delete` | `<name> [and_pair]` | Removes the portal; with the literal word `and_pair` also removes the portal named by its `portal_target`. |
+
+## Plugin commands
+
+Fio 4.0 has no plugin host, so there are no plugin commands: `addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belong to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
+
+## Names that are not commands
+
+`r_fog`, `r_water`, `r_glass`, `r_lighting`, `r_deferred` and `fog`, `water`, `glass`, `lighting`, `deferred` are not commands. Typing one prints the unknown-command message. *In 4.0* `r_fogvolumetric` and `toolbarzoom` are not commands either: volumetric fog is a setting of each [fog brush](https://github.com/ViciousSquid/Fio/wiki/Fog).
+
+## Commands of 3.6 that 4.0 does not run
+
+| Command | Why |
+| --- | --- |
+| `ss` | There is no split-screen. |
+| `showglasses` | There is no second player to show glasses on. |
+| `botdebug` | There is no bot debug window. |
+| `monsterdebug` | There is no monster debug window. |
+
+## Extending and testing
+
+* The list of commands is `ACCEPTED`, and the words of `help` are `HELP_SECTIONS`, both in `fio-rs/crates/fio-app/src/console.rs`. What map logic must not run goes in `USER_ONLY`.
+* The commands themselves are in `console_cmds.rs`, `console_io.rs`, `console_view.rs`, `console_tools.rs` and `savegame_ui.rs` in the same folder.
+* Tests: `console_tests.rs`, `console_ui_tests.rs`, and those in `console.rs`.
