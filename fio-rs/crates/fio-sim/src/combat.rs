@@ -1506,12 +1506,15 @@ fn spawn_blood(
         let width = (small + (large - small) * c) * scale;
         let depth = (width * 0.60).max(28.0);
         let height = width * (0.70 + 0.70 * e);
-        let (_, hit) = trace_brushes(world, solver, movers, meshes, origin, thrown, reach);
+        let (_, hit, face) = trace_faces(world, solver, movers, meshes, origin, thrown, reach);
 
         let decal = if let Some(point) = hit {
             let horizontal = Vec3::new(thrown.x, 0.0, thrown.z);
-            let on_wall = glm_length(horizontal) > 0.35;
-            let forward = if on_wall {
+            // Flat on the face it hit, so that it meets the next one evenly.
+            let on_wall = face.map_or(glm_length(horizontal) > 0.35, |n| n.y == 0.0);
+            let forward = if let Some(n) = face {
+                Vec3::new(-n.x, -n.y, -n.z)
+            } else if on_wall {
                 glm_normalize(horizontal)
             } else {
                 thrown
@@ -1580,6 +1583,22 @@ pub fn trace_brushes(
     dir: Vec3,
     reach: f64,
 ) -> (f64, Option<Vec3>) {
+    let (dist, point, _) = trace_faces(world, solver, movers, meshes, origin, dir, reach);
+    (dist, point)
+}
+
+/// [`trace_brushes`], and the normal of the face it met; `None` for what is
+/// not a box that stands square.
+fn trace_faces(
+    world: &World,
+    solver: &GeoCache,
+    movers: &dyn MoverRuntime,
+    meshes: &MeshWorld,
+    origin: Vec3,
+    dir: Vec3,
+    reach: f64,
+) -> (f64, Option<Vec3>, Option<Vec3>) {
+    let mut face = None;
     let o = [origin.x as f64, origin.y as f64, origin.z as f64];
     let d = [dir.x as f64, dir.y as f64, dir.z as f64];
     let mut closest = f64::INFINITY;
@@ -1595,6 +1614,10 @@ pub fn trace_brushes(
         if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
             if dist < closest {
                 closest = dist;
+                let square = !rec.contains_key("geometry")
+                    && !rec.contains_key("_mesh_bounds")
+                    && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
+                face = square.then_some(r);
             }
         }
     }
@@ -1615,13 +1638,27 @@ pub fn trace_brushes(
                 let dist = ray_mesh(&proxy.triangles, o, d, reach);
                 if dist < closest {
                     closest = dist;
+                    face = None;
                 }
             }
         }
     }
     if closest == f64::INFINITY {
-        return (closest, None);
+        return (closest, None, None);
     }
+    let normal = face.and_then(|r| {
+        let runtime = movers.runtime(store.handle(r));
+        let b = world_box(&store.records[r], solver, runtime.as_ref());
+        // The side toward the ray's start that the point lies on.
+        let side = |k: usize| b[k] - d[k].signum() * b[k + 3];
+        let off = |k: usize| (o[k] + d[k] * closest - side(k)).abs();
+        let k = (0..3)
+            .filter(|&k| d[k] != 0.0)
+            .min_by(|&a, &b| off(a).total_cmp(&off(b)))?;
+        let mut n = [0.0f32; 3];
+        n[k] = -d[k].signum() as f32;
+        (off(k) < 0.01).then_some(Vec3::new(n[0], n[1], n[2]))
+    });
     // `ray_origin + ray_dir * dist` (PyGLM: the distance becomes `f32`).
     let step = vmul(dir, closest + 0.0);
     (
@@ -1631,6 +1668,7 @@ pub fn trace_brushes(
             origin.y + step.y,
             origin.z + step.z,
         )),
+        normal,
     )
 }
 
@@ -2046,6 +2084,25 @@ mod tests {
         arms.set_gore_level(0);
         assert!(arms.blood.is_empty());
         assert_eq!(arms.blood_version, before + 1);
+    }
+
+    /// Blood lies flat on the face it hit, whatever way it flew.
+    #[test]
+    fn blood_lies_square_on_what_it_hits() {
+        let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.arms.set_gore_level(3);
+        for _ in 0..30 {
+            s.step(&mut w, &TickInput::default());
+        }
+        shoot(&mut s, &mut w);
+        assert!(!s.arms.blood.is_empty());
+        for m in &s.arms.blood {
+            let along = m.forward.iter().filter(|v| v.abs() == 1.0).count();
+            assert_eq!(along, 1, "{:?}", m.forward);
+            assert_eq!(m.kind == BloodKind::Wall, m.forward[1] == 0.0);
+        }
+        s.stop(&mut w);
     }
 
     #[test]

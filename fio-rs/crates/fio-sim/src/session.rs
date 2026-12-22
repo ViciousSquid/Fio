@@ -1200,6 +1200,25 @@ impl PlaySession {
             self.rotations.update(world, TICK_DT);
             self.follow_models(world);
         }
+        let held_body = match self.pickups.held {
+            Some(o) if !self.portals.rows.is_empty() => {
+                use crate::portals::BodyWorld;
+                crate::body_transit::SessionBodies {
+                    world,
+                    log: &mut self.write_log,
+                    props: &mut self.props,
+                    grid: &self.grid,
+                    movers: &self.movers,
+                    doors: &self.doors,
+                    runtime: &self.gameplay.state.movers,
+                    solver: &self.solver,
+                    meshes: &self.meshes,
+                    rows: Vec::new(),
+                }
+                .body(o)
+            }
+            _ => None,
+        };
         {
             let scene = Scene {
                 world,
@@ -1212,6 +1231,7 @@ impl PlaySession {
                 gravity: None,
                 zero_g: false,
             };
+            self.portals.held_body = held_body;
             self.portals.update_parented(&scene);
             self.portals.release_player_from_closed_holes(
                 world,
@@ -1264,6 +1284,8 @@ impl PlaySession {
             frame: None,
             bodies: &bodies,
         };
+        let p = self.player.pos;
+        let before = [p.x as f64, p.y as f64, p.z as f64];
         match state {
             None => self
                 .player
@@ -1279,6 +1301,10 @@ impl PlaySession {
             ),
         }
         self.body_colliders = bodies;
+        if let Some((reach, extent)) = self.pickups.reach() {
+            self.portals
+                .hold_player_back(&mut self.player, before, reach, extent);
+        }
         self.ticks += 1;
         self.clock += TICK_DT;
     }

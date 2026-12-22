@@ -1362,6 +1362,38 @@ fn cube_corner(vi: u32) -> vec3<f32> {
     o.params = params;
     return o;
 }
+// Where on its picture (-0.5..0.5) the surface point `local` (in the box,
+// facing `normal`) is, and how much of the mark is there; below 0: none.
+fn decal_place(i: DecO, local: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let turned = vec3<f32>(dot(vec3<f32>(i.i0.x, i.i1.x, i.i2.x), normal),
+                           dot(vec3<f32>(i.i0.y, i.i1.y, i.i2.y), normal),
+                           dot(vec3<f32>(i.i0.z, i.i1.z, i.i2.z), normal));
+    if (i.params.z > 1.5) {
+        // A scorch, as Python projects it.
+        let facing = normalize(turned);
+        let at = local.xy + facing.xy * local.z;
+        if (any(abs(local) > vec3<f32>(0.5)) || facing.z > 0.35) { return vec3<f32>(at, -1.0); }
+        return vec3<f32>(at, 1.0 - smoothstep(0.38, 0.5, abs(local.z)));
+    }
+    // Blood goes round corners at its full size (Rust-only): the picture is
+    // laid on the surface it hit and folded where another meets that one, so
+    // what does not fit on a wall goes on across the floor.
+    let per = vec3<f32>(length(vec3<f32>(i.i0.x, i.i1.x, i.i2.x)),
+                        length(vec3<f32>(i.i0.y, i.i1.y, i.i2.y)),
+                        length(vec3<f32>(i.i0.z, i.i1.z, i.i2.z)));
+    let n = normalize(turned / per);
+    let q = local / per;
+    // The distance along a surface at any slope, from the fold.
+    let at = (q.xy + n.xy * (q.z / max(1.0 - n.z, 0.1))) * per.xy;
+    if (n.z > 0.35) { return vec3<f32>(at, -1.0); }
+    if (n.z < -0.5) {
+        return vec3<f32>(at, 1.0 - smoothstep(0.38, 0.5, abs(local.z)));
+    }
+    // In front of the surface it hit, one that rises from it on the far side
+    // of the mark; behind, one that falls away. Not another room's floor.
+    if (abs(q.z) > 0.5 && dot(q.xy, n.xy) * q.z < 0.0) { return vec3<f32>(at, -1.0); }
+    return vec3<f32>(at, 1.0);
+}
 // What the decal multiplies the surface by (`dst * (rgb + 1 - a)`).
 fn decal_colour(i: DecO) -> vec4<f32> {
     let to_box = mat4x4<f32>(i.i0, i.i1, i.i2, i.i3);
@@ -1374,8 +1406,8 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let local = (to_box * vec4<f32>(world, 1.0)).xyz;
     var normal = normalize(cross(dpdx(world), dpdy(world)));
     if (dot(normal, u.cam.xyz - world) < 0.0) { normal = -normal; }
-    let facing = normalize((to_box * vec4<f32>(normal, 0.0)).xyz);
-    let at = local.xy + facing.xy * local.z;
+    let place = decal_place(i, local, normal);
+    let at = place.xy;
     let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
     let across = select(-at.x, at.x, mirrored);
     let st = vec2<f32>(across + 0.5, 0.5 - at.y);
@@ -1389,10 +1421,9 @@ fn decal_colour(i: DecO) -> vec4<f32> {
         texel = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
     }
     if (depth >= 0.99999) { discard; }
-    if (any(abs(local) > vec3<f32>(0.5))) { discard; }
-    if (facing.z > 0.35) { discard; }
+    if (place.z < 0.0) { discard; }
     if (any(abs(at) > vec2<f32>(0.5))) { discard; }
-    let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
+    let ends = place.z;
     let amount = texel.a * i.params.y * ends;
     if (amount <= 0.004) { discard; }
     // Pigment is darker than the original scorch stamp; the wet response
@@ -1426,15 +1457,15 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let local = (to_box * vec4<f32>(world, 1.0)).xyz;
     var normal = normalize(cross(dpdx(world), dpdy(world)));
     if (dot(normal, u.cam.xyz - world) < 0.0) { normal = -normal; }
-    let facing = normalize((to_box * vec4<f32>(normal, 0.0)).xyz);
-    let at = local.xy + facing.xy * local.z;
+    let place = decal_place(i, local, normal);
+    let at = place.xy;
     let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
     let across = select(-at.x, at.x, mirrored);
     let st = vec2<f32>(across + 0.5, 0.5 - at.y);
-    if (any(abs(local) > vec3<f32>(0.5)) || facing.z > 0.35 || any(abs(at) > vec2<f32>(0.5))) {
+    if (place.z < 0.0 || any(abs(at) > vec2<f32>(0.5))) {
         return vec3<f32>(0.0);
     }
-    let ends = 1.0 - smoothstep(0.38, 0.5, abs(local.z));
+    let ends = place.z;
     let wall = i.params.z < 0.5;
     let variant_count = select(6.0, 8.0, wall);
     let variant = i.params.x - floor(i.params.x / variant_count) * variant_count;

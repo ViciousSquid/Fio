@@ -701,14 +701,18 @@ impl Effects {
             ));
         }
         for mark in live_blood {
-            let model = box_matrix(
-                mark.centre,
-                mark.forward,
-                mark.width,
-                mark.depth,
-                mark.roll,
-                Some(mark.height),
-            );
+            let deep = |depth: f64| {
+                box_matrix(
+                    mark.centre,
+                    mark.forward,
+                    mark.width,
+                    depth,
+                    mark.roll,
+                    Some(mark.height),
+                )
+            };
+            // Drawn deep enough for all of the picture to go round a corner.
+            let model = deep(mark.depth.max(mark.width.hypot(mark.height)));
             let age = now - mark.born;
             let opacity = ((DECAL_LIFETIME - age) / DECAL_FADE.max(1e-6)).clamp(0.0, 1.0) as f32;
             let kind = match mark.kind {
@@ -719,7 +723,7 @@ impl Effects {
                 mark.born,
                 DecalInstance {
                     model,
-                    inverse: box_inverse(&model),
+                    inverse: box_inverse(&deep(mark.depth)),
                     params: [
                         mark.variant as f32,
                         opacity,
