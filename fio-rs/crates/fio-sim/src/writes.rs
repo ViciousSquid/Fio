@@ -535,6 +535,21 @@ impl WriteLog {
         })
     }
 
+    /// One value of [`WriteLog::authored`]'s record, without making it.
+    pub fn authored_value<'a>(&'a self, world: &'a World, o: ObjectRef, key: &str) -> Option<&'a Value> {
+        let logged = self.objects.get(&o).and_then(|w| w.keys.iter().find(|(k, _)| k.as_str() == key));
+        match logged {
+            Some((_, w)) => w.original.as_ref(),
+            None => props_of(world, o)?.get(key),
+        }
+    }
+
+    /// The health and ammo monster `h` began with (`fio_ai::supplies`).
+    pub fn began_with(&self, world: &World, h: Handle) -> (i64, i64) {
+        let of = |key| self.authored_value(world, ObjectRef::Thing(h), key).and_then(fio_ai::props::py_int);
+        (of("health").unwrap_or(100), of("ammo").unwrap_or(fio_ai::supplies::DEFAULT_AMMO).max(0))
+    }
+
     /// Where a thing was authored: where Stop would put it now.
     pub fn authored_pos(&self, world: &World, h: Handle) -> Option<DVec3> {
         let now = world.things.pos[world.things.row(h)?];

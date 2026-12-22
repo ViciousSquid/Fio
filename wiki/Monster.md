@@ -40,6 +40,25 @@ A **Monster** (`type: "monster"`) is a hostile actor simulated by the [Monster A
 
 **Customise Sprites…** opens a window that sets your own **Idle**, **Shoot** and **Dead** pictures (`custom_idle`, `custom_shoot`, `custom_dead`: PNG files under `assets/sprites/monsters`) and the size of the billboard (16–1024 each way). **X** beside a picture goes back to the default, and **Reset to Defaults** does so for all. Its **2D View Sprite** is saved but not drawn.
 
+## Health, ammo and pickups
+
+*New in 4.0.* The **Supplies** group. Everything in it is off until you tick it.
+
+| Key | Label | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| `limited_ammo` | **Limited ammo** | bool | `false` | Off, it never runs out. On, each shot uses one. |
+| `ammo` | **Ammo** | int | `20` | The shots it begins with, and the most it can carry. Shown with **Limited ammo**. |
+| `takes_health` | **Collects health** | bool | `false` | Takes health pickups it walks over when it is hurt. |
+| `takes_ammo` | **Collects ammo** | bool | `false` | Takes ammo pickups it walks over when it has fired some. Shown with **Limited ammo**. |
+| `seeks_pickups` | **Looks for pickups when low** | bool | `false` | At half its health, or a quarter of its ammo, it breaks off and walks to the nearest pickup it can see and collect. |
+
+- A monster takes only what it needs, and never ends with more than it began with. It leaves keys, weapons, and pickups taken with the use key.
+- It walks in a straight line to a pickup it can see. It does not find its way round walls, and gives up on one it cannot reach.
+- With no shots left a walking monster backs away; a flying one closes in to bite. Bites use no ammo.
+- A dead, sleeping, hidden or disabled monster takes nothing.
+- The pickup is gone for everyone, and comes back if it has a respawn time. **Collected by** on the [pickup](https://github.com/ViciousSquid/Fio/wiki/Prop) says who may take it.
+- Its ammo is kept in save games. Leaving Play puts it back.
+
 ## Sprites and facing
 
 Each state has one image (`idle.png`, `shoot.png`, `dead.png`) and, optionally, eight directional images `idle_1.png` ... `idle_8.png` (and likewise `shoot_N`). With directional images the monster shows the one that matches the angle between its facing and the viewer. Facing is persistent: the monster turns towards what it is chasing, hearing or walking to, and it keeps that facing until it turns again. A wounded monster shows blood on its sprite unless gore is off.
@@ -119,7 +138,9 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 | `SetTarget` | string | Set the pursuit target by entity name; blank means the player. |
 | `Wake` / `Sleep` | | Wake from, or return to, the dormant state. |
 | `SetHealth` | int | Set current health. |
-| `Respawn` | int | Revive at full health; the parameter overrides the health. |
+| `GiveHealth` | int | Heal by this much, up to the health it began with. *New in 4.0.* |
+| `GiveAmmo` | int | Give this many shots, up to the ammo it began with. Only for one with **Limited ammo**. *New in 4.0.* |
+| `Respawn` | int | Revive at full health and ammo; the parameter overrides the health. |
 | `Hide` / `Show` / `ToggleVisibility` | | Visibility. |
 
 ## Outputs
@@ -132,5 +153,8 @@ How much blood an actor throws when it is shot is one setting, **Settings > Play
 | `OnLostPlayer` | When the player leaves sight range. |
 | `OnAttack` | Each time the monster attacks. |
 | `OnRespawn` | When revived by the `Respawn` input. |
+| `OnPickup` | When it takes a pickup. The value is the health or ammo it has now. *New in 4.0.* |
+| `OnLowAmmo` | When a quarter of its shots are left. *New in 4.0.* |
+| `OnOutOfAmmo` | When its last shot is gone. *New in 4.0.* |
 
 Console: `monster_kill <name>`, `monster_revive <name>`, `monster_revive_all`. Example: `maps/MonsterTest.json`.

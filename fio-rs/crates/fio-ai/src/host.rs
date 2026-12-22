@@ -243,6 +243,29 @@ pub trait MonsterHost {
     fn projectile_damage_owner(&self) -> Option<Handle> {
         None
     }
+    /// The health and ammo `monster` began with.
+    fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
+        let p = props_of(world, monster);
+        p.map_or((0, 0), |p| (crate::supplies::health(p), crate::supplies::ammo(p)))
+    }
+    /// The nearest pickup within `range` of `at` that gives what is wanted
+    /// (health, ammo), `clear` to get to, other than `not`.
+    fn find_supply(
+        &mut self,
+        _world: &World,
+        _at: [f32; 3],
+        _range: f64,
+        _want: (bool, bool),
+        _not: Option<Handle>,
+        _clear: &dyn Fn([f64; 3]) -> bool,
+    ) -> Option<Handle> {
+        None
+    }
+    /// Where `pickup` lies, while it is there for a monster that wants
+    /// health and/or ammo.
+    fn supply_at(&self, _world: &World, _pickup: Handle, _want: (bool, bool)) -> Option<[f64; 3]> {
+        None
+    }
     /// `debug_log(category, line)` (only lines that are not behind
     /// `monster_debug_active`).
     fn debug(&mut self, _category: &str, _line: String) {}

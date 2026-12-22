@@ -472,6 +472,29 @@ toward the camera. A monster with pictures of the mapper's own keeps those, as
 does one standing along another up (a gravity volume). A picture is as wide as
 the sprite is tall. They load when Overhead first shows them.
 
+## Monsters and pickups (Rust-only; owner, 2026-12-22)
+
+Python's monsters shoot for ever and leave pickups alone; so do Rust's unless
+the monster's own properties say otherwise (`limited_ammo`, `ammo`,
+`takes_health`, `takes_ammo`, `seeks_pickups`: the "Supplies" group).
+
+* `fio_ai::supplies` has the shots and the walk to a pickup; the session's
+  pickup tick (`Pickups::monsters_take`) has what is taken. A map with no
+  taker pays one check a tick. A monster with `limited_ammo` or
+  `seeks_pickups` goes the scalar way, not the dense one.
+* What it began with is the authored record's (`WriteLog::began_with`), so the
+  ceiling is right after a save is loaded, and Stop puts the ammo back.
+* A pickup is found by its cells, nearest first, in a clear walking line; no
+  path is searched for. One it gets no nearer to for 1 s is given up for 5 s.
+* `collect_by` (everyone, players, monsters) is new on a pickup; the player
+  passes by one for monsters only, the `Collect` input too.
+* `OnCollected` has the monster as its activator. New on a monster: inputs
+  `GiveHealth`, `GiveAmmo`; outputs `OnPickup`, `OnLowAmmo`, `OnOutOfAmmo`.
+* **Changed for the player too:** a pickup that respawns comes back where it
+  was placed and turned as it was, not where it was taken (Python leaves it
+  there). One nobody moved, or with a `parent_mover`, is as in Python.
+* Tests: `fio-sim/tests/monster_supplies.rs`, and in `fio-sim/src/pickups.rs`.
+
 ## The player's team, and "Wake when sees enemy" (Rust-only)
 
 A monster of team `player` is the player's ally. In Python it is a team like

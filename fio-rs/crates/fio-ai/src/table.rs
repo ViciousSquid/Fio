@@ -118,6 +118,9 @@ pub struct MonsterTable {
     pub wake_on_sight: Vec<bool>,
     pub can_hear: Vec<bool>,
     pub non_hostile: Vec<bool>,
+    /// Counts its shots or fetches pickups: ticked on its own, not in the
+    /// batch (`crate::supplies`).
+    pub supplied: Vec<bool>,
     pub flying: Vec<bool>,
     pub sprite_height: Vec<f64>,
     pub mass: Vec<f64>,
@@ -163,6 +166,7 @@ impl MonsterTable {
         self.wake_on_sight.resize(cap, true);
         self.can_hear.resize(cap, false);
         self.non_hostile.resize(cap, false);
+        self.supplied.resize(cap, false);
         self.flying.resize(cap, false);
         self.sprite_height.resize(cap, 128.0);
         self.mass.resize(cap, 85.0);
@@ -257,6 +261,7 @@ impl MonsterTable {
                     "wake_on_sight" => f.wake_on_sight = Some(v),
                     "can_hear" => f.can_hear = Some(v),
                     "non_hostile" => f.non_hostile = Some(v),
+                    "limited_ammo" | "seeks_pickups" => f.supplied |= v.truthy(),
                     "monster_type" => f.monster_type = Some(v),
                     "sprite_height" => f.sprite_height = Some(v),
                     "team" => f.team = Some(v),
@@ -272,6 +277,7 @@ impl MonsterTable {
             self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
             self.can_hear[row] = t(f.can_hear);
             self.non_hostile[row] = t(f.non_hostile);
+            self.supplied[row] = f.supplied;
             // `monster_type(p) == "flying"`.
             self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
             self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
@@ -621,6 +627,7 @@ impl PartialEq for TableRow {
 /// The fields `gather` reads from a monster's record, found in one pass.
 #[derive(Default)]
 struct Fields<'a> {
+    supplied: bool,
     hidden: Option<&'a Value>,
     disabled: Option<&'a Value>,
     dead: Option<&'a Value>,

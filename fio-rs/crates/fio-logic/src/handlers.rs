@@ -184,6 +184,8 @@ pub fn register_all_input_handlers(io: &mut IoManager) {
         ("monster", "wake", monster_wake),
         ("monster", "sleep", monster_sleep),
         ("monster", "sethealth", monster_set_health),
+        ("monster", "givehealth", monster_give_health),
+        ("monster", "giveammo", monster_give_ammo),
         ("monster", "respawn", monster_respawn),
         ("monster", "settarget", monster_set_target),
         // brush
@@ -657,6 +659,28 @@ fn monster_set_health(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, 
         }
     }
 }
+/// `GiveHealth` / `GiveAmmo`: up to what it began with, as a pickup would.
+fn monster_give(host: &mut dyn IoHost, e: EntityRef, p: &str, health: bool) -> R {
+    let Some(v) = finite(p) else {
+        host.log("Error", &format!("Monster.Give{}: bad parameter '{p}'", if health { "Health" } else { "Ammo" }));
+        return Ok(());
+    };
+    let (key, default) = if health { ("health", 100) } else { ("ammo", 20) };
+    if get_truthy(host, e, "dead") || (!health && !get_truthy(host, e, "limited_ammo")) {
+        return Ok(());
+    }
+    let full = host.monster_began_with(e).map_or(i64::MAX, |(h, a)| if health { h } else { a });
+    let has = host.props(e).and_then(|p| p.get(key)).and_then(|v| finite(&py_str(v))).map_or(default, |v| v as i64);
+    // One over what it began with (SetHealth) loses nothing by it.
+    let now = has.saturating_add((v as i64).max(0)).min(full.max(has));
+    set(host, e, key, Value::Int(now))
+}
+fn monster_give_health(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    monster_give(host, e, p, true)
+}
+fn monster_give_ammo(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    monster_give(host, e, p, false)
+}
 fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     let mut health: Option<Value> = if p.is_empty() { None } else { finite(p).map(int_value_from_float) };
     if health.is_none() {
@@ -665,6 +689,11 @@ fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
     }
     if let Some(h) = health {
         set(host, e, "health", h)?;
+    }
+    if get_truthy(host, e, "limited_ammo") {
+        if let Some((_, ammo)) = host.monster_began_with(e) {
+            set(host, e, "ammo", Value::Int(ammo))?;
+        }
     }
     for k in ["dead", "is_shooting", "_aggro_target", "_kill"] {
         pop(host, e, k);

@@ -533,6 +533,8 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("Wake", "Wake from dormant state", ""),
         ("Sleep", "Return to dormant state", ""),
         ("SetHealth", "Set current health", "int"),
+        ("GiveHealth", "Heal by this much, up to the health it began with", "int"),
+        ("GiveAmmo", "Give shots to one with Limited ammo, up to what it began with", "int"),
         ("Respawn", "Revive at full health (param overrides the health)", "int"),
         ("Hide", "Hide this monster", ""),
         ("Show", "Show this monster", ""),
@@ -545,6 +547,9 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnLostPlayer", "Fired when player leaves sight range", ""),
         ("OnAttack", "Fired each time the monster attacks", ""),
         ("OnRespawn", "Fired when revived by the Respawn input", ""),
+        ("OnPickup", "Fired when it takes a health or ammo pickup (value: what it has now)", ""),
+        ("OnLowAmmo", "Limited ammo: fired when a quarter of its shots are left", ""),
+        ("OnOutOfAmmo", "Limited ammo: fired when it has no shots left", ""),
      ]),
     ("decal",
      &[

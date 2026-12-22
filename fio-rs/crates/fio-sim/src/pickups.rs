@@ -128,6 +128,8 @@ pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;
 pub const DEFAULT_COLLECT_WALK_REACH: f64 = 32.0;
 /// `DROP_TERMINAL_VELOCITY`.
 pub const DROP_TERMINAL_VELOCITY: f64 = 2400.0;
+/// A monster takes what comes this near its body, floor to head.
+const MONSTER_COLLECT_REACH: f64 = 48.0;
 /// `RESPAWN_FADE_DURATION`.
 pub const RESPAWN_FADE_DURATION: f64 = 2.0;
 /// `DROP_PROBE_STEP`.
@@ -497,6 +499,11 @@ impl Cx<'_> {
     }
 
     fn fire_output(&mut self, h: Handle, output: &str, value: Option<&str>) {
+        self.fire_by(h, output, value, None);
+    }
+
+    /// The same, set off by `by`.
+    fn fire_by(&mut self, h: Handle, output: &str, value: Option<&str>, by: Option<Handle>) {
         let parts = Parts {
             world: &mut *self.parts.world,
             index: &mut *self.parts.index,
@@ -506,7 +513,7 @@ impl Cx<'_> {
             cutscene: &mut *self.parts.cutscene,
             root: self.parts.root,
         };
-        self.gameplay.fire_thing_output_value(parts, h, output, value);
+        self.gameplay.fire_thing_output_by(parts, h, output, value, by);
     }
 
     /// `prop.properties[key] = value`, logged and journalled.
@@ -881,7 +888,7 @@ impl Pickups {
         let mut done = false;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || activation_by_use(p, &cx.parts.players.arms) {
+            if !collectable(p) || !for_players(p) || activation_by_use(p, &cx.parts.players.arms) {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
@@ -906,7 +913,7 @@ impl Pickups {
         let mut best: Option<(Handle, f64)> = None;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || !activation_by_use(p, &cx.parts.players.arms) {
+            if !collectable(p) || !for_players(p) || !activation_by_use(p, &cx.parts.players.arms) {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
@@ -996,13 +1003,20 @@ impl Pickups {
             }
             _ => {}
         }
+        self.taken(cx, h, item_respawn, None);
+        true
+    }
 
+    /// `h` has been collected (by a monster: `by`): out of sight, the word
+    /// goes out, and its wait begins if it comes back (`item_respawn`: what
+    /// a pickup item's definition says of that).
+    fn taken(&mut self, cx: &mut Cx<'_>, h: Handle, item_respawn: Option<(bool, f64)>, by: Option<Handle>) {
         cx.set(h, "collect_collected", Value::Bool(true));
         if !self.collected.contains(&h) {
             self.collected.push(h);
         }
         Self::set_kinematic(cx, h, true);
-        cx.fire(h, "OnCollected");
+        cx.fire_by(h, "OnCollected", None, by);
 
         let (respawns, respawn_time) = match item_respawn {
             Some(r) => r,
@@ -1028,12 +1042,105 @@ impl Pickups {
                 None => self.respawn_timers.push((h, remaining)),
             }
         }
-        true
+    }
+
+    /// The monsters that take pickups, each what it stands on, if it needs
+    /// it (one a tick); `reaching`: a monster held off by a wall, and the
+    /// pickup it reaches for (Rust only; `fio_ai::supplies`).
+    pub(crate) fn monsters_take(&mut self, cx: &mut Cx<'_>, takers: &[Handle], reaching: &mut Vec<(Handle, Handle)>) {
+        use fio_ai::supplies;
+        let mut found = std::mem::take(&mut self.found);
+        for &m in takers {
+            let Some(p) = cx.props(m).filter(|p| supplies::about(p)) else { continue };
+            let full = cx.parts.writes.began_with(cx.parts.world, m);
+            let want = supplies::needs(p, full);
+            if !(want.0 || want.1) {
+                continue;
+            }
+            let half = p.get("sprite_height").and_then(py_float).unwrap_or(128.0) / 2.0;
+            let Some(at) = cx.pos(m) else { continue };
+            self.cells.within(at[0], at[2], MONSTER_COLLECT_REACH, &mut found);
+            let reached = reaching.iter().find(|r| r.0 == m).map(|r| r.1);
+            let world = &*cx.parts.world;
+            let touched = |h: &&Handle| {
+                supply_at(world, cx.parts.players, **h, want).is_some_and(|q| {
+                    let up = (q[1] - at[1]).abs() - half;
+                    length([q[0] - at[0], up.max(0.0), q[2] - at[2]]) <= MONSTER_COLLECT_REACH
+                })
+            };
+            let reached = reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
+            let Some(h) = found.iter().find(touched).copied().or(reached) else { continue };
+            let arms = &cx.parts.players.arms;
+            let Some((supply, amount)) = cx.props(h).and_then(|p| supply_of(p, arms)) else { continue };
+            let again = cx.props(h).filter(|p| p.get("collect_type").and_then(Value::as_str) == Some("item"));
+            let again = again.and_then(|p| item_of(p, arms)?.pickup.as_ref()).map(|p| (p.respawns, p.respawn_time));
+            let p = cx.props(m).expect("a taker");
+            let (key, now) = match supply {
+                Supply::Health => ("health", supplies::health(p).saturating_add(amount).min(full.0)),
+                Supply::Ammo => ("ammo", supplies::ammo(p).saturating_add(amount).min(full.1)),
+            };
+            cx.set(m, key, Value::Int(now));
+            self.taken(cx, h, again, Some(m));
+            cx.fire_by(m, "OnPickup", Some(&now.to_string()), None);
+        }
+        reaching.clear();
+        self.found = found;
+    }
+
+    /// The nearest pickup within `range` of `at` a monster could use
+    /// (`want`: health, ammo) and is `clear` to get to, but for `not`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn find_supply(
+        &mut self,
+        world: &World,
+        players: &Players,
+        at: [f64; 3],
+        range: f64,
+        want: (bool, bool),
+        not: Option<Handle>,
+        clear: &dyn Fn([f64; 3]) -> bool,
+    ) -> Option<Handle> {
+        let mut found = std::mem::take(&mut self.found);
+        self.cells.within(at[0], at[2], range, &mut found);
+        let mut near: Vec<(f64, Handle, [f64; 3])> = Vec::new();
+        for &h in found.iter().filter(|h| Some(**h) != not) {
+            let Some(q) = supply_at(world, players, h, want) else { continue };
+            let far = length([q[0] - at[0], q[1] - at[1], q[2] - at[2]]);
+            if far <= range {
+                near.push((far, h, q));
+            }
+        }
+        self.found = found;
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.iter().find(|n| clear(n.2)).map(|n| n.1)
+    }
+
+    /// A pickup comes back where it was placed, not where it was taken (Rust
+    /// only; owner, 2026-12-22). One that rides a mover stays with it.
+    fn back_to_place(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        self.falling.retain(|f| f.0 != h);
+        let world = &*cx.parts.world;
+        let Some(p) = cx.props(h).filter(|p| !truthy(p, "parent_mover")) else { return };
+        let (Some(home), Some(at)) = (cx.parts.writes.authored_pos(world, h), cx.pos(h)) else { return };
+        let turn = cx.parts.writes.authored_value(world, ObjectRef::Thing(h), "rotation").cloned();
+        let turned = p.get("rotation") != turn.as_ref();
+        if home.to_array() == at && !turned {
+            return;
+        }
+        if let Some(turn) = turn.filter(|_| turned) {
+            cx.set(h, "rotation", turn);
+        }
+        cx.parts.writes.set_thing_pos(cx.parts.world, h, home, false);
+        self.file_moved(h, home);
+        cx.physics.sync_entity_position(cx.parts.world, h, false);
+        if let Some(row) = cx.physics.row_of(h) {
+            cx.physics.soma.wake(row, Some([0.0; 3]));
+        }
     }
 
     /// `collect_prop(prop)`: the `Collect` input, for the player.
     pub fn collect_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
-        let can = self.props.contains(&h) && cx.props(h).is_some_and(collectable);
+        let can = self.props.contains(&h) && cx.props(h).is_some_and(|p| collectable(p) && for_players(p));
         can && self.collect(cx, h)
     }
 
@@ -1073,10 +1180,14 @@ impl Pickups {
             return false;
         }
         self.respawn_timers.retain(|t| t.0 != h);
+        let was_taken = self.collected.contains(&h);
         cx.set(h, "collect_collected", Value::Bool(false));
         self.start_respawn_fade(h);
         self.collected.retain(|c| *c != h);
         forget_thing(cx.parts.players, h);
+        if was_taken {
+            self.back_to_place(cx, h);
+        }
         Self::set_kinematic(cx, h, false);
         cx.fire(h, "OnRespawn");
         true
@@ -1108,6 +1219,7 @@ impl Pickups {
             }
             cx.set(h, "collect_collected", Value::Bool(false));
             self.collected.retain(|c| *c != h);
+            self.back_to_place(cx, h);
             self.start_respawn_fade(h);
             Self::set_kinematic(cx, h, false);
             cx.fire(h, "OnRespawn");
@@ -1834,6 +1946,54 @@ fn collectable(p: &Map) -> bool {
     truthy(p, "collect_enabled") && !truthy(p, "collect_collected") && !truthy(p, "disabled")
 }
 
+/// "Collected by" (`collect_by`; Rust only): everyone unless it says.
+fn for_players(p: &Map) -> bool {
+    p.get("collect_by").and_then(Value::as_str) != Some("monsters")
+}
+
+/// What a monster can use a pickup for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Supply {
+    Health,
+    Ammo,
+}
+
+/// What a monster gets from a pickup lying about, and how much; keys,
+/// weapons, armour and what is taken with the use key are left to players.
+fn supply_of(p: &Map, arms: &Arms) -> Option<(Supply, i64)> {
+    let theirs = p.get("collect_by").and_then(Value::as_str) != Some("players");
+    if !collectable(p) || !theirs || truthy(p, "hidden") || activation_by_use(p, arms) {
+        return None;
+    }
+    let value = || p.get("collect_value").map_or(25, |v| py_int(v).unwrap_or(25));
+    let got = match p.get("collect_type").map_or(Some("health"), Value::as_str)? {
+        "health" => (Supply::Health, value()),
+        "ammo" => (Supply::Ammo, value()),
+        "item" => {
+            let pickup = item_of(p, arms)?.pickup.as_ref()?;
+            match pickup.effect {
+                Effect::Health => (Supply::Health, pickup.amount),
+                Effect::Ammo => (Supply::Ammo, pickup.amount),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    (got.1 > 0).then_some(got)
+}
+
+/// Where pickup `h` lies, if it gives what is wanted (health, ammo) and is
+/// in no one's hands.
+pub(crate) fn supply_at(world: &World, players: &Players, h: Handle, want: (bool, bool)) -> Option<[f64; 3]> {
+    let r = world.things.row(h).filter(|&r| is_prop_kind(&world.things.kind[r]))?;
+    let (supply, _) = supply_of(&world.things.props[r], &players.arms)?;
+    let wanted = match supply {
+        Supply::Health => want.0,
+        Supply::Ammo => want.1,
+    };
+    (wanted && !in_hands(players, ObjectRef::Thing(h))).then(|| world.things.pos[r].to_array())
+}
+
 /// `_item(prop)`: the compiled item an `item` pickup gives.
 fn item_of<'a>(p: &Map, arms: &'a Arms) -> Option<&'a Item> {
     arms.items.resolve(p.get("collect_item")?.as_str()?)
@@ -2086,6 +2246,38 @@ mod tests {
             w.things.props[1].get("collect_collected"),
             Some(&Value::Bool(true))
         );
+    }
+
+    /// A respawning pickup carried or knocked away comes back where it was
+    /// placed, with a body or without; one on a mover stays with it.
+    #[test]
+    fn it_comes_back_where_it_was_placed() {
+        for rest in ["", r#","physics_enabled":true,"mass":5"#, r#","parent_mover":"lift""#] {
+            let kit = format!(r#""collect_type":"ammo","collect_respawns":true,"collect_respawn_time":0.5{rest}"#);
+            let mut w = world_of(&pickup("[300,16,300]", &kit));
+            let mut s = PlaySession::start(&mut w).unwrap();
+            for _ in 0..60 {
+                step(&mut s, &mut w, false);
+            }
+            let (h, home) = (w.things.handle(1), w.things.pos[1]);
+            let away = DVec3::new(0.0, 40.0, 0.0);
+            s.write_log.set_thing_pos(&mut w, h, away, false);
+            s.pickups.file_moved(h, away);
+            s.props.sync_entity_position(&w, h, true);
+            step(&mut s, &mut w, false);
+            assert_eq!(s.pickups.collected(), [h], "{rest}");
+            for _ in 0..150 {
+                step(&mut s, &mut w, false);
+            }
+            let far = w.things.pos[1] - home;
+            let far = (far.x * far.x + far.z * far.z).sqrt();
+            if rest.contains("lift") {
+                assert!(far > 100.0);
+            } else {
+                assert!(s.pickups.collected().is_empty());
+                assert!(far < 1.0, "{rest}: {:?}", w.things.pos[1]);
+            }
+        }
     }
 
     /// tests/engine/test_prop_collection.py (after it): out of reach, disabled, or already

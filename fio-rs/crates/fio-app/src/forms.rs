@@ -1562,7 +1562,8 @@ pub const APPEARANCE: &[Field] = &[Field::BrushColour { label: "Brush Colour", r
 
 const PATROL_MODES: &[(&str, &str)] = &[("loop", "loop"), ("ping_pong", "ping_pong"), ("once", "once")];
 
-/// `_build_monster_groups`: AI and Behaviour Flags.
+/// `_build_monster_groups`: AI and Behaviour Flags; and what it carries and
+/// collects (Rust only).
 pub const MONSTER: &[Field] = &[
     Field::Group {
         title: "AI",
@@ -1655,8 +1656,62 @@ pub const MONSTER: &[Field] = &[
             },
         ],
     },
+    Field::Group {
+        title: "Supplies",
+        colour: ORANGE,
+        fields: &[
+            Field::Check {
+                key: "limited_ammo",
+                label: "Limited ammo",
+                default: false,
+                invert: false,
+                tip: "Off: it never runs out.\nOn: each shot uses one. With none left it backs away\n(a flying monster closes in to bite).",
+            },
+            Field::When {
+                cond: Cond::On("limited_ammo", false),
+                fields: &[Field::Spin {
+                    key: "ammo",
+                    label: "Ammo",
+                    min: 0.0,
+                    max: 99999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                    default: fio_ai::supplies::DEFAULT_AMMO as f64,
+                    store: Store::Int,
+                    tip: "The shots it begins with, and the most it can carry",
+                }],
+            },
+            Field::Check {
+                key: "takes_health",
+                label: "Collects health",
+                default: false,
+                invert: false,
+                tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with",
+            },
+            Field::When {
+                cond: Cond::On("limited_ammo", false),
+                fields: &[Field::Check {
+                    key: "takes_ammo",
+                    label: "Collects ammo",
+                    default: false,
+                    invert: false,
+                    tip: "Takes ammo pickups it walks over when it has fired some",
+                }],
+            },
+            Field::Check {
+                key: "seeks_pickups",
+                label: "Looks for pickups when low",
+                default: false,
+                invert: false,
+                tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect",
+            },
+        ],
+    },
     Field::CustomiseSprites,
 ];
+
+const COLLECTED_BY: &[(&str, &str)] = &[("everyone", "everyone"), ("players", "players only"), ("monsters", "monsters only")];
 
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
 
@@ -2819,6 +2874,16 @@ pub const COLLECT: &[Field] = &[
                     },
                     Field::Collect(Collect::Sprite),
                 ],
+            },
+            Field::When {
+                cond: Cond::Isnt("collect_type", "key", "health"),
+                fields: &[Field::Choice {
+                    key: "collect_by",
+                    label: "Collected by",
+                    items: COLLECTED_BY,
+                    default: "everyone",
+                    tip: "Who may take it. Monsters only take health and ammo,\nand only those set to collect them.",
+                }],
             },
             Field::Collect(Collect::Respawn),
             Field::Collect(Collect::Lit),

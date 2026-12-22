@@ -237,8 +237,8 @@ fn every_declared_input_has_exactly_one_implementation() {
     assert_eq!(audit.unknown_types, Vec::<(String, String)>::new());
     // register_all_input_handlers registers 211 (type, input) pairs, counted
     // by hand from editor/io_handlers.py (the banner's "Registered N input
-    // handlers").
-    assert_eq!(io.handler_count(), 211);
+    // handlers"); and Rust's own GiveHealth and GiveAmmo.
+    assert_eq!(io.handler_count(), 211 + 2);
 }
 
 #[test]

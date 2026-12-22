@@ -67,7 +67,8 @@ A prop_physics's **Properties** tab starts with **Interaction**: **Carryable** a
 | `collect_value` | `25` (ammo: `8`) | Amount |
 | `collect_key_name` | `blue_key` | Key given for `key`: `blue_key`, `red_key`, `yellow_key` |
 | `collect_activation` | `walk_over` | `walk_over` or `use` |
-| `collect_respawns`, `collect_respawn_time` | `false`, `20` s | Whether and when it comes back |
+| `collect_by` | `everyone` | **Collected by**: `everyone`, `players` or `monsters`. Monsters take only health and ammo, and only those set to [collect them](https://github.com/ViciousSquid/Fio/wiki/Monster). *New in 4.0* |
+| `collect_respawns`, `collect_respawn_time` | `false`, `20` s | Whether and when it comes back. It comes back where it was placed, wherever it was taken (one attached to a mover stays with it) |
 | `collect_custom_sprite` | `""` | Sprite override (health pickups only) |
 | `collect_lit` | `true` | The pickup's sprite is shaded by the lights around it (see [Items](https://github.com/ViciousSquid/Fio/wiki/Items)) |
 | `collect_collected` | `false` | Runtime state, saved in save games |
@@ -120,7 +121,7 @@ A model Prop (either kind) can rotate about one of its own axes, set on the **An
 | :--- | :--- |
 | `OnCarried` / `OnDropped` | The player picks it up / lets go |
 | `OnRest` | A physics body comes to rest |
-| `OnCollected` | It is collected. The activator is the player |
+| `OnCollected` | It is collected. The activator is the player, or the monster that took it |
 | `OnRespawn` | A collected Prop returns |
 | `OnBurn` | An explosive prop catches fire |
 | `OnExplode` | An explosive prop explodes |

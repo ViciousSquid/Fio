@@ -1,0 +1,225 @@
+//! Monsters that take health and ammo pickups and count their shots, and
+//! pickups that come back where they were placed (Rust only; PARITY.md,
+//! "Monsters and pickups").
+
+use fio_json::Value;
+use fio_sim::input::TickInput;
+use fio_sim::session::PlaySession;
+use fio_world::{Handle, World};
+
+fn monster(at: [i32; 2], more: &str) -> String {
+    format!(
+        r#"{{"type":"monster","pos":[{},96,{}],"properties":{{"type":"monster","id":"m","name":"M","health":100,"damage":1,"sprite_width":128,"sprite_height":192,"wake_on_sight":false{more}}}}}"#,
+        at[0], at[1]
+    )
+}
+
+fn pickup(name: &str, at: [i32; 2], more: &str) -> String {
+    format!(
+        r#"{{"type":"prop_physics","pos":[{},16,{}],"properties":{{"id":"{name}","name":"{name}","render_mode":"billboard","physics_enabled":false,"collect_enabled":true,"collect_activation":"walk_over",{more}}}}}"#,
+        at[0], at[1]
+    )
+}
+
+const HEALTH: &str = r#""collect_type":"health","collect_value":30"#;
+const AMMO: &str = r#""collect_type":"ammo","collect_value":6"#;
+/// Nobody it hunts.
+const CALM: &str = r#","non_hostile":true"#;
+
+fn play(things: &[String]) -> (World, PlaySession) {
+    play_with(things, "")
+}
+fn play_with(things: &[String], brushes: &str) -> (World, PlaySession) {
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}{brushes}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"name":"Start","primary":true,"angle":90}}}},{}]}}"#,
+        things.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let s = PlaySession::start(&mut w).unwrap();
+    (w, s)
+}
+
+fn run(s: &mut PlaySession, w: &mut World, seconds: f64) {
+    for _ in 0..(seconds / fio_sim::session::TICK_DT) as usize {
+        s.step(w, &TickInput::default());
+        s.step_monster_ai(w); // (every other tick, as the game's)
+    }
+}
+
+fn at(w: &World, name: &str) -> Handle {
+    let t = &w.things;
+    let row = (0..t.len()).find(|&r| t.props[r].get("name").and_then(Value::as_str) == Some(name));
+    t.handle(row.expect(name))
+}
+fn get(w: &World, name: &str, key: &str) -> Option<Value> {
+    w.things.props[w.things.row(at(w, name)).unwrap()].get(key).cloned()
+}
+fn whole(w: &World, name: &str, key: &str) -> i64 {
+    fio_ai::props::py_int(&get(w, name, key).unwrap()).unwrap()
+}
+fn collected(w: &World, name: &str) -> bool {
+    get(w, name, "collect_collected") == Some(Value::Bool(true))
+}
+fn hurt(s: &mut PlaySession, w: &mut World, to: i64) {
+    s.fire_input(w, "M", "SetHealth", &to.to_string());
+    assert_eq!(whole(w, "M", "health"), to);
+}
+
+/// Hurt, it takes the health under it, no more than it began with, and only
+/// if it is set to; the pickup returns by itself for the next.
+#[test]
+fn it_takes_the_health_it_stands_on() {
+    for (takes, by, want) in [
+        (true, "", 90),
+        (false, "", 60),
+        (true, r#","collect_by":"players""#, 60),
+        (true, r#","collect_by":"monsters""#, 90),
+    ] {
+        let more = format!("{CALM}{}", if takes { r#","takes_health":true"# } else { "" });
+        let kit = format!(r#"{HEALTH}{by},"collect_respawns":true,"collect_respawn_time":1.0"#);
+        let (mut w, mut s) = play(&[monster([600, 0], &more), pickup("K", [620, 0], &kit)]);
+        run(&mut s, &mut w, 0.2);
+        assert!(!collected(&w, "K"), "whole, it leaves it");
+        hurt(&mut s, &mut w, 60);
+        run(&mut s, &mut w, 0.2);
+        assert_eq!(whole(&w, "M", "health"), want, "{takes} {by}");
+        assert_eq!(collected(&w, "K"), want == 90);
+        run(&mut s, &mut w, 1.2);
+        // Back, and topped up: 100, not 120.
+        assert_eq!(whole(&w, "M", "health"), if want == 90 { 100 } else { 60 });
+        s.stop(&mut w);
+        assert_eq!(whole(&w, "M", "health"), 100);
+    }
+}
+
+/// Low on health it goes to the nearest pickup in a clear line, round
+/// nothing: one behind a wall is left; one against a wall it reaches for.
+#[test]
+fn it_goes_and_gets_it() {
+    let more = format!(r#"{CALM},"takes_health":true,"seeks_pickups":true"#);
+    let wall = r#",{"pos":[300,128,0],"size":[16,256,2048],"id":"wall"},{"pos":[1200,128,0],"size":[16,256,2048],"id":"far"}"#;
+    let things = [monster([600, 0], &more), pickup("Behind", [280, 0], HEALTH), pickup("ByWall", [1180, 100], HEALTH)];
+    let (mut w, mut s) = play_with(&things, wall);
+    hurt(&mut s, &mut w, 70);
+    run(&mut s, &mut w, 2.0);
+    assert!(!collected(&w, "ByWall"), "hurt a little, it does not go looking");
+    hurt(&mut s, &mut w, 40);
+    run(&mut s, &mut w, 9.0);
+    assert!(collected(&w, "ByWall"));
+    assert!(!collected(&w, "Behind"));
+    assert_eq!(whole(&w, "M", "health"), 70);
+}
+
+/// Each shot is one fewer; none left, it stops shooting and gives ground;
+/// ammo is fetched, and it fights on. Stop gives it its shots back.
+#[test]
+fn it_counts_its_shots() {
+    let more = r#","limited_ammo":true,"ammo":2"#;
+    let (mut w, mut s) = play(&[monster([400, 0], more)]);
+    run(&mut s, &mut w, 5.0);
+    assert_eq!(whole(&w, "M", "ammo"), 0);
+    assert_eq!(s.player_health(), 98.0, "two shots, no more");
+    let x = w.things.pos[w.things.row(at(&w, "M")).unwrap()].x;
+    run(&mut s, &mut w, 2.0);
+    assert!(w.things.pos[w.things.row(at(&w, "M")).unwrap()].x > x + 100.0, "backs away");
+    s.stop(&mut w);
+    assert_eq!(whole(&w, "M", "ammo"), 2);
+
+    let more = r#","limited_ammo":true,"ammo":2,"takes_ammo":true,"seeks_pickups":true"#;
+    let (mut w, mut s) = play(&[monster([400, 0], more), pickup("A", [500, 200], AMMO)]);
+    run(&mut s, &mut w, 9.0);
+    assert!(collected(&w, "A"));
+    assert!(s.player_health() < 98.0, "{}", s.player_health());
+
+    // And one that does not count them never stops.
+    let (mut w, mut s) = play(&[monster([400, 0], "")]);
+    run(&mut s, &mut w, 9.0);
+    assert!(s.player_health() < 97.0);
+    assert_eq!(get(&w, "M", "ammo"), None);
+}
+
+/// GiveAmmo and GiveHealth stop at what it began with; Respawn gives both
+/// back; the outputs say how it stands, a pickup's with the monster behind it.
+#[test]
+fn the_wiring_gives_and_tells() {
+    let more = format!(r#"{CALM},"limited_ammo":true,"ammo":8,"takes_health":true"#);
+    let (mut w, mut s) = play(&[monster([600, 0], &more), pickup("K", [620, 0], HEALTH)]);
+    s.fire_input(&mut w, "M", "GiveAmmo", "5");
+    assert_eq!(whole(&w, "M", "ammo"), 8);
+    hurt(&mut s, &mut w, 95);
+    s.fire_input(&mut w, "M", "GiveHealth", "50");
+    assert_eq!(whole(&w, "M", "health"), 100);
+    hurt(&mut s, &mut w, 150);
+    s.fire_input(&mut w, "M", "GiveHealth", "5");
+    assert_eq!(whole(&w, "M", "health"), 150, "one set above it keeps what it has");
+    hurt(&mut s, &mut w, 50);
+    s.gameplay.state.outputs = Some(Vec::new());
+    run(&mut s, &mut w, 0.1);
+    let said = s.gameplay.state.outputs.take().unwrap();
+    assert!(said.contains(&("K".into(), "OnCollected".into(), None)), "{said:?}");
+    assert!(said.contains(&("M".into(), "OnPickup".into(), Some("80".into()))), "{said:?}");
+}
+
+/// The spent shots are the save's, and what it began with is still the map's.
+#[test]
+fn a_save_keeps_its_shots() {
+    let more = r#","limited_ammo":true,"ammo":8,"takes_ammo":true"#;
+    let (mut w, mut s) = play(&[monster([400, 0], more), pickup("A", [2000, 0], AMMO)]);
+    run(&mut s, &mut w, 5.0);
+    let left = whole(&w, "M", "ammo");
+    assert!(left < 8 && left > 0, "{left}");
+    let save = s.capture_save(&w, "m.json", "2026-01-01T00:00:00");
+    s.stop(&mut w);
+    assert_eq!(whole(&w, "M", "ammo"), 8);
+    let mut s = PlaySession::start(&mut w).unwrap();
+    let plan = fio_format::savegame::plan(save, None, "m.json", false).expect("accepted");
+    s.restore_save(&mut w, plan);
+    assert_eq!(whole(&w, "M", "ammo"), left);
+    s.fire_input(&mut w, "M", "GiveAmmo", "99");
+    assert_eq!(whole(&w, "M", "ammo"), 8);
+}
+
+/// A flying monster with nothing left to spit closes in and bites.
+#[test]
+fn an_empty_flyer_bites() {
+    let more = r#","monster_type":"flying","limited_ammo":true,"ammo":0"#;
+    let (mut w, mut s) = play(&[monster([400, 0], more)]);
+    run(&mut s, &mut w, 8.0);
+    assert!(s.player_health() < 100.0);
+    assert_eq!(whole(&w, "M", "ammo"), 0);
+}
+
+/// Who took it is the activator of what the pickup's wires do: the console
+/// names the monster.
+#[test]
+fn the_monster_is_the_activator() {
+    let wires = r#""io_connections":[{"output":"OnCollected","target":"M","input":"Wake","parameter":"","delay":0.0,"fire_once":false}],"properties""#;
+    let kit = pickup("K", [620, 0], HEALTH).replace(r#""properties""#, wires);
+    let more = format!(r#"{CALM},"takes_health":true"#);
+    let (mut w, mut s) = play(&[monster([600, 0], &more), kit]);
+    hurt(&mut s, &mut w, 50);
+    s.gameplay.io.explain = true;
+    s.gameplay.io.debug_enabled = true;
+    s.gameplay.state.log = Some(Vec::new());
+    run(&mut s, &mut w, 0.2);
+    assert!(collected(&w, "K"));
+    let log = s.gameplay.state.log.take().unwrap();
+    assert!(log.iter().any(|(_, l)| l.contains("OnCollected") && l.ends_with(" by M")), "{log:?}");
+}
+
+/// It says so once when its shots run low, and once when they are gone; one
+/// that does not count them has no use for GiveAmmo.
+#[test]
+fn it_says_when_it_runs_low() {
+    let (mut w, mut s) = play(&[monster([400, 0], r#","limited_ammo":true,"ammo":4"#)]);
+    s.gameplay.state.outputs = Some(Vec::new());
+    run(&mut s, &mut w, 9.0);
+    assert_eq!(whole(&w, "M", "ammo"), 0);
+    let said = s.gameplay.state.outputs.take().unwrap();
+    let times = |what: &str| said.iter().filter(|o| o.0 == "M" && o.1 == what).count();
+    assert_eq!((times("OnAttack"), times("OnLowAmmo"), times("OnOutOfAmmo")), (4, 1, 1), "{said:?}");
+
+    let (mut w, mut s) = play(&[monster([400, 0], CALM)]);
+    s.fire_input(&mut w, "M", "GiveAmmo", "5");
+    assert_eq!(get(&w, "M", "ammo"), None);
+}

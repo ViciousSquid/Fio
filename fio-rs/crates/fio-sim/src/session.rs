@@ -1703,6 +1703,10 @@ impl PlaySession {
                 }),
             };
             self.pickups.tick(&mut cx, TICK_DT);
+            let (takers, reaching) = self.monsters.takers(cx.parts.world);
+            if !takers.is_empty() {
+                self.pickups.monsters_take(&mut cx, takers, reaching);
+            }
         }
         // A held body the hands took through a portal
         // (`take_held_through`): its event and transit sound.
@@ -2104,6 +2108,7 @@ impl PlaySession {
             2.0 * TICK_DT,
             now,
             Some(&mut self.explosions),
+            Some(&mut self.pickups),
         );
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
             self.plugin_events

@@ -269,6 +269,9 @@ pub struct MonsterAi {
     shot_legs: Vec<(usize, ShotLegs)>,
     /// `monster_debug_active` (`crate::debug`).
     pub watch: Option<Box<crate::debug::Watch>>,
+    /// Monsters reaching for a pickup beside a wall this tick, and the
+    /// pickups: the session's pickup tick hands them over.
+    pub reaching: Vec<(Handle, Handle)>,
 }
 
 /// The outcome of [`MonsterAi::stuck_step`].
@@ -697,6 +700,10 @@ impl MonsterAi {
         let mut aggro_row: Vec<i64> = vec![-1; n];
         let mut rows: Vec<usize> = Vec::with_capacity(awake_rows.len());
         for &row in &awake_rows {
+            if self.table.supplied[row] {
+                scalar[row] = true;
+                continue;
+            }
             let p = props(cx.world, self.table.monsters[row]);
             if truthy(p, "_kill")
                 || !matches!(p.get("target_name"), None | Some(Value::Null))
@@ -1441,7 +1448,7 @@ impl MonsterAi {
         }
     }
 
-    fn chase_stuck_pop(&mut self, h: Handle) {
+    pub(crate) fn chase_stuck_pop(&mut self, h: Handle) {
         if !self.chase_stuck.is_empty() {
             self.chase_stuck.retain(|e| e.0 != h);
         }
@@ -1597,6 +1604,11 @@ impl MonsterAi {
                 st.vel_y = vel_y;
             }
             thing_pos = pos32(cx.world, thing);
+        }
+
+        // ---- Off to fetch health or ammo (`crate::supplies`) ----
+        if self.errand(cx, thing, flying, delta) {
+            return;
         }
 
         // ---- Notarget: skip all player-targeting when the cheat is on ----
@@ -1787,7 +1799,15 @@ impl MonsterAi {
             // ---- Move toward target ----
             // (Under a gravity volume a walker holds off a target it cannot
             // reach, and a flyer closes on a hover above it.)
-            if distance_sq > STOP_SQ
+            // With nothing left to shoot a flyer closes in to bite the
+            // player, and a walker backs away (`crate::supplies`).
+            let dry = crate::supplies::dry(props(cx.world, thing));
+            let biting = dry && flying && aggro_monster.is_none();
+            let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
+            let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
+            if dry && !flying && !place {
+                self.back_off(cx, thing, thing_pos, target_pos, delta);
+            } else if distance_sq > stop_sq
                 && g.is_none_or(|row| {
                     !self.gravity_unreachable(
                         cx,
@@ -1861,7 +1881,8 @@ impl MonsterAi {
                 st.shoot_timer -= delta;
                 st.shoot_timer
             };
-            if shoot_timer <= 0.0 && has_los {
+            let armed = !dry || (biting && distance_sq <= bite_sq);
+            if shoot_timer <= 0.0 && has_los && armed {
                 {
                     let st = self.states.get_mut(&thing).expect("state");
                     st.shoot_timer = MONSTER_SHOOT_INTERVAL;
@@ -1882,7 +1903,7 @@ impl MonsterAi {
                     shot_legs,
                     via,
                 );
-            } else if shoot_timer <= 0.0 && !has_los {
+            } else if shoot_timer <= 0.0 {
                 self.states.get_mut(&thing).expect("state").shoot_timer = 0.1; // re-check soon
             }
             let shooting = match self.states.get_mut(&thing) {
@@ -2001,11 +2022,13 @@ impl MonsterAi {
     ) {
         let p = props(cx.world, thing);
         let damage = p.get("damage").map_or(Some(20), py_int).unwrap_or(20);
+        let mut bit = false;
         if flying {
             // ---- Flying monsters: bite if very close, else projectile ----
             if distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
                 && aggro_monster.is_none()
             {
+                bit = true;
                 let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
                 let source = pos64(cx.world, thing);
                 cx.host.damage_player(cx.world, bite, source);
@@ -2083,6 +2106,9 @@ impl MonsterAi {
             thing,
         );
         cx.host.fire_output(cx.world, thing, "OnAttack");
+        if !bit {
+            self.spend_shot(cx, thing);
+        }
         self.note(|| {
             let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));
             format!(

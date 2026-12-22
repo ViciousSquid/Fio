@@ -159,6 +159,12 @@ pub trait IoHost {
         None
     }
 
+    /// The health and ammo a monster began with (`GiveHealth`, `GiveAmmo`,
+    /// `Respawn`; Rust only).
+    fn monster_began_with(&self, _e: EntityRef) -> Option<(i64, i64)> {
+        None
+    }
+
     // -- inputs the host implements -----------------------------------------
 
     /// Run an input registered as [`Handler::Host`]. An `Err` is logged as a

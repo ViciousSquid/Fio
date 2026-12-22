@@ -189,6 +189,12 @@ pub struct MonsterState {
     pub portal_checked: Option<crate::portals::PortalKey>,
     /// `_portal_stuck`: what a stuck monster last searched for.
     pub portal_stuck: Option<crate::portals::PortalKey>,
+    // -- fetching a pickup (`crate::supplies`; not saved: it looks again) --
+    pub errand: Option<crate::supplies::Errand>,
+    /// Seconds before it looks round for one again.
+    pub errand_wait: f64,
+    /// The one it gave up, left out of the next look.
+    pub errand_shunned: Option<fio_world::Handle>,
 }
 
 impl MonsterState {
@@ -229,6 +235,9 @@ impl MonsterState {
             portal_goal: None,
             portal_checked: None,
             portal_stuck: None,
+            errand: None,
+            errand_wait: 0.0,
+            errand_shunned: None,
         }
     }
 

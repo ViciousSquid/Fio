@@ -288,10 +288,23 @@ impl Gameplay {
         output: &str,
         value: Option<&str>,
     ) {
+        self.fire_thing_output_by(parts, source, output, value, None);
+    }
+
+    /// The same, set off by `activator` (`None`: as ever).
+    pub fn fire_thing_output_by(
+        &mut self,
+        parts: Parts<'_>,
+        source: Handle,
+        output: &str,
+        value: Option<&str>,
+        activator: Option<Handle>,
+    ) {
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
         let e = host.thing_ref(source);
-        io.fire_output(&mut host, e, output, value, None);
+        let by = activator.map(|h| host.thing_ref(h));
+        io.fire_output(&mut host, e, output, value, by);
         host.flush();
     }
 

@@ -1022,7 +1022,7 @@ impl MonsterAi {
 
     /// `_walk(monster, target, here, mtype, delta, st)`: `Some(true)` if it
     /// moved, `Some(false)` if not, `None` if it waits at a door.
-    fn walk(
+    pub(crate) fn walk(
         &mut self,
         cx: &mut Cx,
         monster: Handle,

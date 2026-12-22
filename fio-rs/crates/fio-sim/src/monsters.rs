@@ -123,9 +123,29 @@ struct Host<'a> {
     /// `lt.explosion_runtime` (`None` where explosions call the AI).
     barrels: Option<&'a mut Explosions>,
     portal_transits: &'a mut Vec<(Handle, Handle, Handle)>,
+    /// The session's pickups, in the AI's own step.
+    pickups: Option<&'a mut crate::pickups::Pickups>,
 }
 
 impl MonsterHost for Host<'_> {
+    fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
+        self.log.began_with(world, monster)
+    }
+    fn find_supply(
+        &mut self,
+        world: &World,
+        at: [f32; 3],
+        range: f64,
+        want: (bool, bool),
+        not: Option<Handle>,
+        clear: &dyn Fn([f64; 3]) -> bool,
+    ) -> Option<Handle> {
+        let at = at.map(f64::from);
+        self.pickups.as_mut()?.find_supply(world, self.players, at, range, want, not, clear)
+    }
+    fn supply_at(&self, world: &World, pickup: Handle, want: (bool, bool)) -> Option<[f64; 3]> {
+        crate::pickups::supply_at(world, self.players, pickup, want)
+    }
     fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
         self.portal_transits.push((monster, from, to));
     }
@@ -300,6 +320,8 @@ pub struct Monsters {
     /// Where in `handles` each monster is.
     places: fio_world::fasthash::FastMap<Handle, u32>,
     shadow_pos: Vec<DVec3>,
+    /// The monsters that take pickups (`None`: not looked through yet).
+    takers: Option<Vec<Handle>>,
 }
 
 impl Monsters {
@@ -330,6 +352,7 @@ impl Monsters {
             shadow: Vec::new(),
             places: Default::default(),
             shadow_pos: Vec::new(),
+            takers: None,
         };
         m.reshadow(world);
         m
@@ -352,11 +375,26 @@ impl Monsters {
     /// no change of the AI's. Whether `h` may go is asked first
     /// ([`Monsters::settled`]).
     pub(crate) fn paged(&mut self, paged: Vec<(Handle, Map)>) {
+        if !paged.is_empty() {
+            self.takers = None;
+        }
         for (h, rec) in paged {
             if let Some(i) = self.place(h) {
                 self.shadow[i] = rec;
             }
         }
+    }
+
+    /// The monsters that take pickups, in thing order, and those reaching
+    /// for one now (with it).
+    pub(crate) fn takers(&mut self, world: &World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
+        let takes = |h: &Handle| {
+            let p = fio_ai::host::props_of(world, *h);
+            p.is_some_and(|p| fio_ai::props::truthy(p, "takes_health") || fio_ai::props::truthy(p, "takes_ammo"))
+        };
+        let all = &self.handles;
+        let takers = self.takers.get_or_insert_with(|| all.iter().copied().filter(takes).collect());
+        (takers, &mut self.ai.reaching)
     }
 
     /// Whether everything `h`'s record says is in the write log already,
@@ -375,6 +413,7 @@ impl Monsters {
 
     fn reshadow(&mut self, world: &World) {
         self.thing_count = world.things.len();
+        self.takers = None;
         self.places.clear();
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
         self.places.extend(places);
@@ -414,6 +453,7 @@ impl Monsters {
         delta: f64,
         now: f64,
         barrels: Option<&mut Explosions>,
+        pickups: Option<&mut crate::pickups::Pickups>,
     ) {
         let Parts {
             world,
@@ -448,6 +488,7 @@ impl Monsters {
             root,
             barrels,
             portal_transits: &mut self.portal_transits,
+            pickups,
         };
         let mut cx = Cx {
             world,
@@ -496,6 +537,7 @@ impl Monsters {
             root,
             barrels: None,
             portal_transits: &mut self.portal_transits,
+            pickups: None,
         };
         let mut cx = Cx {
             world,

@@ -228,6 +228,14 @@ fn play_input_fixtures_replay() {
         s.gameplay.state.outputs = Some(Vec::new());
         let mut frame_out = fio_sim::publish::Frame::default();
         let mut want = Map::new();
+        // Rust's own (PARITY.md, "Monsters and pickups"): these, taken as
+        // they fell, come back (at this tick) where they were placed and fall
+        // from there; Python's from where they were taken.
+        let own: &[(&str, u64, [f64; 3])] = if path.ends_with("collects.json") {
+            &[("potion", 15, [300.0, 40.0, 0.0]), ("comes_back", 41, [300.0, 40.0, 100.0])]
+        } else {
+            &[]
+        };
         'frames: for frame in fixture.get("frames").and_then(Value::as_array).unwrap() {
             let t = frame.get("t").and_then(Value::as_f64).unwrap() as u64;
             if t > 0 {
@@ -262,6 +270,12 @@ fn play_input_fixtures_replay() {
             let got = state(&s, &world);
             for (key, expected) in want.iter() {
                 let got = got.get(key).unwrap_or(&Value::Null);
+                if let Some((_, back, placed)) = own.iter().find(|o| key == format!("{}.pos", o.0).as_str() && t >= o.1) {
+                    if t == *back {
+                        assert_eq!(got, &Value::Array(placed.map(Value::Float).to_vec()), "{key}: back in its place");
+                    }
+                    continue;
+                }
                 if !agree(got, expected, slack) {
                     wrong.push(format!(
                         "{} tick {t}: {key}:\n  rust   {got:?}\n  python {expected:?}",
@@ -284,7 +298,9 @@ fn play_input_fixtures_replay() {
                 .into_iter()
                 .flatten();
             let expected = expected.map(|o| o.as_array().unwrap().to_vec());
-            let (fired, expected) = (by_source(fired.collect()), by_source(expected.collect()));
+            let fell = |o: &Vec<Value>| own.iter().any(|w| o[0] == text(w.0) && o[1] == text("OnRest") && t > w.1);
+            let fired = fired.filter(|o| !fell(o)).collect();
+            let (fired, expected) = (by_source(fired), by_source(expected.filter(|o| !fell(o)).collect()));
             if t > 0 && fired != expected {
                 wrong.push(format!(
                     "{} tick {t}: outputs:\n  rust   {fired:?}\n  python {expected:?}",

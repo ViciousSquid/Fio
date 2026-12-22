@@ -558,6 +558,12 @@ impl<'a> IoHost for Host<'a> {
     fn monster_spawn_health(&self, entity_id: &str) -> Option<i64> {
         self.state.monster_spawn_health.get(entity_id).copied()
     }
+    fn monster_began_with(&self, e: EntityRef) -> Option<(i64, i64)> {
+        match self.index.object(e)? {
+            ObjectRef::Thing(h) => Some(self.writes.began_with(self.world, h)),
+            ObjectRef::Brush(_) => None,
+        }
+    }
     fn count_incoming_connections(
         &self,
         target_name: &str,

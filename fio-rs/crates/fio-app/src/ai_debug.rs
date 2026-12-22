@@ -323,6 +323,7 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             // What Bot Debug leaves to Monster Debug: here, in one place.
             ("Team", or_none(Some(text(p, "team", "")))),
             ("Attacks the player", yes(hunts_player(p) && !truthy(p, "non_hostile"))),
+            ("Ammo", if fio_ai::supplies::limited(p) { fio_ai::supplies::ammo(p).to_string() } else { "unlimited".into() }),
             ("Wakes on seeing an enemy", yes(truthy_or(p, "wake_on_sight", true))),
             ("Sight range", format!("{MONSTER_SIGHT_RANGE:.0}")),
             ("Hearing range", format!("{:.0}", num("sight", MONSTER_SIGHT_RANGE))),

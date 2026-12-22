@@ -21,6 +21,7 @@ pub mod props;
 pub mod rng;
 pub mod saved;
 pub mod state;
+pub mod supplies;
 pub mod table;
 
 pub use ai::{Cx, MonsterAi};
