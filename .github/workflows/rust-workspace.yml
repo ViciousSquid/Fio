@@ -171,3 +171,79 @@ jobs:
       - name: Leave no build files (own Mac)
         if: ${{ always() && runner.environment == 'self-hosted' }}
         run: rm -rf "$GITHUB_WORKSPACE/fio-rs/target"
+
+  # A world exported on one system is, and plays, the same on the others:
+  # every one makes packages and says how they play, then plays everyone's.
+  package-out:
+    name: Export .fiopak on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps: &package-steps
+      - run: git config --global core.autocrlf false
+        if: ${{ runner.os == 'Windows' }}
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            fio-rs
+            maps
+            assets
+            plugins
+            cutscenes
+          sparse-checkout-cone-mode: true
+
+      - name: Install audio headers
+        if: ${{ runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fio-rs -> target
+          shared-key: package-${{ matrix.os }}
+
+      - uses: actions/download-artifact@v7
+        if: ${{ github.job == 'package-in' }}
+        with:
+          pattern: packages-*
+          path: ${{ runner.temp }}/packages-in
+
+      - name: Export and play here
+        if: ${{ github.job == 'package-out' }}
+        working-directory: fio-rs
+        env:
+          FIO_CROSS_OUT: ${{ runner.temp }}/packages-out
+          FIO_TRANSFER_WORLDS: 24
+        run: cargo test --release -p fio-app --test transfer_worlds --test package_edges
+
+      - name: Play what every system exported
+        if: ${{ github.job == 'package-in' }}
+        working-directory: fio-rs
+        env:
+          FIO_CROSS_IN: ${{ runner.temp }}/packages-in
+        run: cargo test --release -p fio-app --test transfer_worlds from_another -- --nocapture
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ github.job == 'package-out' }}
+        with:
+          name: packages-${{ matrix.os }}
+          path: ${{ runner.temp }}/packages-out
+          if-no-files-found: error
+          retention-days: 3
+
+  package-in:
+    name: Play every system's .fiopak on ${{ matrix.os }}
+    needs: package-out
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps: *package-steps

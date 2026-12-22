@@ -250,7 +250,7 @@ impl ProjectAssets {
             let read = std::fs::File::open(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string()))
-                .and_then(|mut z| asset_archive::admit(z.entries(), kind).and_then(|a| asset_archive::readable(&mut z).map(|()| (z, a))));
+                .and_then(|mut z| asset_archive::admit(z.entries(), kind).and_then(|a| asset_archive::readable(&mut z).map(|_| (z, a))));
             match read {
                 Ok((zip, admitted)) => {
                     for (name, i) in admitted.members {

@@ -37,6 +37,8 @@ pub struct PackageSession {
     pub path: PathBuf,
     pub title: String,
     pub start_map: String,
+    /// Its `.fiopak` version, 4 or later.
+    pub version: i64,
     pub names: BTreeSet<String>,
     /// Its assets, which come before this Fio's (`asset_archive::is_own`),
     /// case-folded.
@@ -74,9 +76,9 @@ impl PackageSession {
         if !names.contains(&start_map) {
             return Err(format!("Start map '{start_map}' missing from package"));
         }
-        crate::asset_archive::readable(&mut zip)?;
+        let version = crate::asset_archive::readable(&mut zip)?;
         let own = crate::asset_archive::own_assets(&path).unwrap_or_default();
-        Ok(PackageSession { own, path, title, start_map, names, required_plugins })
+        Ok(PackageSession { version, own, path, title, start_map, names, required_plugins })
     }
 
     /// Read all of it as a player would: it opens, every map in it parses
@@ -122,7 +124,7 @@ impl PackageSession {
             return Err(format!("Map must be a JSON object: {member}"));
         };
         let stamps = terrain_stamp::stamp_member(member);
-        if !self.names.contains(&stamps) {
+        if self.member(&stamps).is_none() {
             let marked = level.get(terrain_stamp::TERRAIN_KEY).and_then(Value::as_object);
             let marked = marked.is_some_and(|t| t.get(terrain_stamp::MARKER_KEY).is_some_and(Value::truthy));
             let note = marked.then(|| terrain_stamp::missing_paint_message(stamps.rsplit('/').next().unwrap_or(&stamps)));

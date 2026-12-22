@@ -224,6 +224,10 @@ impl App {
                     let names = session.required_plugins.join(", ");
                     self.ui.console.log("Info", format!("This package asks for the plugins: {names}"));
                 }
+                if session.version > asset_archive::FIOPAK_VERSION {
+                    let v = session.version;
+                    self.ui.console.log("Warning", format!("This package is from a newer Fio (.fiopak version {v}): what this one does not know is left out"));
+                }
                 let start = session.start_map.clone();
                 self.load(Source::Package(Arc::new(session), start), Then::Package);
             }

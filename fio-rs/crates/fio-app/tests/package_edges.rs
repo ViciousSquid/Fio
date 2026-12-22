@@ -39,7 +39,7 @@ fn zipped(files: &[(&str, &[u8])], comment: &str) -> Vec<u8> {
 }
 
 #[test]
-fn only_version_4_is_read() {
+fn version_4_and_later_are_read() {
     let dir = project("version");
     pack(&dir, &Progress::default()).unwrap();
     let made = dir.join("world.fiopak");
@@ -62,13 +62,14 @@ fn only_version_4_is_read() {
         assert!(open(meta, comment).unwrap_err().contains("older Fio"), "{meta} {comment}");
     }
     for (meta, comment) in [("{}", "fiopak 5"), (r#"{"fiopak_version": 5}"#, "")] {
-        assert!(open(meta, comment).unwrap_err().contains("newer Fio"), "{meta} {comment}");
+        assert_eq!(open(meta, comment), world, "{meta} {comment}");
+        assert_eq!(PackageSession::open(&file).unwrap().version, 5);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn an_asset_pack_of_another_version_is_not_used() {
+fn an_asset_pack_of_an_older_version_is_not_used() {
     let dir = project("packs");
     let get = |name: &str| Assets::new(&dir).bytes(&format!("assets/textures/{name}.png"));
     for (name, comment) in [("old", ""), ("new", "fiopak 5"), ("now", "fiopak 4")] {
@@ -80,9 +81,9 @@ fn an_asset_pack_of_another_version_is_not_used() {
     std::fs::write(dir.join("assets/hand.fiopak"), zipped(&by_hand, "")).unwrap();
     asset_archive::changed();
     assert_eq!(get("hand"), Some(b"y".to_vec()));
-    assert_eq!((get("old"), get("new"), get("now")), (None, None, Some(b"x".to_vec())));
+    assert_eq!((get("old"), get("new"), get("now")), (None, Some(b"x".to_vec()), Some(b"x".to_vec())));
     let index = fio_app::asset_index::AssetIndex::scan(&dir);
-    assert_eq!(index.refused.len(), 2, "{:?}", index.refused);
+    assert_eq!(index.refused.len(), 1, "{:?}", index.refused);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -92,7 +93,7 @@ fn every_pack_fio_ships_is_version_4() {
     let mut n = 0;
     for e in std::fs::read_dir(assets).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "fiopak")) {
         let mut zip = ZipArchive::new(std::io::BufReader::new(std::fs::File::open(e.path()).unwrap())).unwrap();
-        assert_eq!(asset_archive::readable(&mut zip), Ok(()), "{:?}", e.path());
+        assert_eq!(asset_archive::readable(&mut zip), Ok(4), "{:?}", e.path());
         n += 1;
     }
     assert!(n >= 14);

@@ -33,8 +33,13 @@ pub const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 10000;
 
-/// `str.casefold()` for what asset names use.
+/// `str.casefold()` for what asset names use, accents composed: a Mac may
+/// write `é` as two characters where a map has one (Rust only).
 pub fn casefold(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    let s: String = unicode_normalization::UnicodeNormalization::nfc(s).collect();
     let lower = s.to_lowercase();
     if lower.contains('ß') {
         lower.replace('ß', "ss")
@@ -108,7 +113,7 @@ pub fn user_member_name(member: &str) -> Option<String> {
     USER_CATEGORIES.iter().any(|c| category_member(&name, c)).then_some(name)
 }
 
-/// The version of the `.fiopak` archives Fio 4 writes and reads.
+/// The version of the `.fiopak` archives Fio 4 writes; it reads that and later.
 pub const FIOPAK_VERSION: i64 = 4;
 /// The comment of an archive of that version. (A file in it would have
 /// Python refuse a built-in one; it takes no notice of a comment.)
@@ -117,9 +122,9 @@ pub const MARK: &str = "fiopak 4";
 /// package has both, a pack zipped by hand may have only this.
 pub const FORMAT_KEY: &str = "fiopak_version";
 
-/// Whether this Fio reads the archive: one from before version 4, or after,
-/// is refused, and the error says so (Rust only).
-pub fn readable<R: std::io::Read + std::io::Seek>(zip: &mut crate::zip::ZipArchive<R>) -> Result<(), String> {
+/// The archive's version, if this Fio reads it: 4 or later (owner). One from
+/// before is refused, and the error says so (Rust only).
+pub fn readable<R: std::io::Read + std::io::Seek>(zip: &mut crate::zip::ZipArchive<R>) -> Result<i64, String> {
     let said = std::str::from_utf8(&zip.comment).ok().and_then(|c| c.trim().strip_prefix("fiopak ")?.trim().parse::<i64>().ok());
     let version = said.or_else(|| {
         // (A pack may be all in one folder.)
@@ -129,9 +134,8 @@ pub fn readable<R: std::io::Read + std::io::Seek>(zip: &mut crate::zip::ZipArchi
         doc.get(FORMAT_KEY)?.as_i64()
     });
     match version {
-        Some(FIOPAK_VERSION) => Ok(()),
-        Some(v) if v > FIOPAK_VERSION => Err(format!("It was made by a newer Fio (.fiopak version {v}; this Fio reads version {FIOPAK_VERSION})")),
-        _ => Err(format!("It was made for an older Fio; this one reads .fiopak version {FIOPAK_VERSION}. Export the world again with Fio 4")),
+        Some(v) if v >= FIOPAK_VERSION => Ok(v),
+        _ => Err(format!("It was made for an older Fio; this one reads .fiopak version {FIOPAK_VERSION} and later. Export the world again with Fio 4")),
     }
 }
 

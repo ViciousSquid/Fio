@@ -26,6 +26,7 @@ const TICKS: u64 = 150;
 
 // -- chance ---------------------------------------------------------------------
 
+#[derive(Clone)]
 struct Rng(u64);
 
 impl Rng {
@@ -503,39 +504,73 @@ fn state(ed: &Editor, s: &PlaySession, placed: &HashSet<String>) -> Value {
     Value::Object(all)
 }
 
-/// The two worlds played side by side, by the same hands.
-fn play(here: &mut Editor, there: &mut Editor, roots: [&Path; 2], r: &mut Rng) -> Option<String> {
-    let started = [(&mut *here, roots[0]), (&mut *there, roots[1])].map(|(ed, root)| PlaySession::start_in(&mut ed.world, root));
-    let [Some(mut p), Some(mut q)] = started else { return Some("Play did not start".into()) };
+/// The world played by hands of chance `r`: how it stands every so often.
+fn run(ed: &mut Editor, root: &Path, mut r: Rng) -> Result<Vec<Value>, String> {
+    let mut s = PlaySession::start_in(&mut ed.world, root).ok_or("Play did not start")?;
     let io = fio_logic::registry::IoRegistry::with_shipped_plugins();
-    let names: Vec<(String, String)> = (0..here.world.things.len())
-        .map(|i| (here.world.things.kind[i].to_string(), here.world.things.props[i].get("name").and_then(Value::as_str).unwrap_or("").to_string()))
-        .collect();
-    let start = here.world.to_level();
+    let things = &ed.world.things;
+    let name = |i: usize| things.props[i].get("name").and_then(Value::as_str).unwrap_or("").to_string();
+    let names: Vec<(String, String)> = (0..things.len()).map(|i| (things.kind[i].to_string(), name(i))).collect();
+    let start = ed.world.to_level();
     let placed = start.get("things").and_then(Value::as_array).into_iter().flatten().filter_map(|t| id_of(t.as_object()?)).collect();
+    let mut out = Vec::new();
     for t in 1..=TICKS {
         let mut input = TickInput::trace_play(t);
         input.shoot |= t % 7 == 0;
         input.use_key |= t % 11 == 0;
-        let poke = (t % 5 == 0).then(|| {
+        if t % 5 == 0 {
             let (kind, name) = r.pick(&names).clone();
             let ins = io.get_input_names(&fio_logic::registry::io_type(&kind));
-            (!ins.is_empty()).then(|| (name, r.pick(&ins).clone()))
-        });
-        for (ed, s) in [(&mut *here, &mut p), (&mut *there, &mut q)] {
-            if let Some((name, what)) = poke.iter().flatten().next() {
-                s.fire_input(&mut ed.world, name, what, "");
+            if !ins.is_empty() {
+                s.fire_input(&mut ed.world, &name, r.pick(&ins), "");
             }
-            s.step(&mut ed.world, &input);
-            s.step_monster_ai(&mut ed.world);
         }
+        s.step(&mut ed.world, &input);
+        s.step_monster_ai(&mut ed.world);
         if t % 15 == 0 {
-            if let Some(d) = differ(&state(here, &p, &placed), &state(there, &q, &placed), "") {
-                return Some(format!("tick {t}: {d}"));
-            }
+            out.push(state(ed, &s, &placed));
         }
     }
-    None
+    Ok(out)
+}
+
+/// The two worlds played by the same hands: where they first differ.
+fn play(here: &mut Editor, there: &mut Editor, roots: [&Path; 2], r: &mut Rng) -> Option<String> {
+    let hands = Rng(r.next());
+    let (p, q) = match (run(here, roots[0], hands.clone()), run(there, roots[1], hands)) {
+        (Ok(p), Ok(q)) => (p, q),
+        (p, q) => return p.err().or(q.err()),
+    };
+    p.iter().zip(&q).enumerate().find_map(|(i, (a, b))| Some(format!("tick {}: {}", (i + 1) * 15, differ(a, b, "")?)))
+}
+
+/// All a package is where it is played: its files as they are read, its
+/// models, its worlds and how they play.
+fn record(file: &Path, root: &Path) -> Result<Value, String> {
+    let session = PackageSession::open(file)?;
+    asset_archive::set_package(root, Some(&session.path));
+    let result = (|| {
+        let mut out = Map::new();
+        let mut assets = Assets::new(root);
+        let sum = |data: &[u8]| Value::Int(fio_format::crc32::crc32(data) as i64);
+        for n in session.names.iter().collect::<BTreeSet<_>>() {
+            if n.starts_with("assets/") {
+                out.insert(n.as_str(), sum(&assets.bytes(n).ok_or_else(|| format!("{n} is not found"))?));
+            }
+            if [".obj", ".gltf"].contains(&asset_archive::suffix(n).as_str()) {
+                let model = fio_app::models::load_now(&mut assets, root, n).ok_or_else(|| format!("{n} does not load"))?;
+                out.insert(format!("model {n}"), sum(format!("{:?} {:?}", model.vertices, model.groups).as_bytes()));
+            }
+            if n.starts_with("maps/") && n.ends_with(".json") {
+                let mut ed = open(session.load_map(n)?.0, root);
+                out.insert(format!("world {n}"), ed.world.to_level());
+                out.insert(format!("played {n}"), Value::Array(run(&mut ed, root, Rng(77))?));
+            }
+        }
+        Ok(Value::Object(out))
+    })();
+    asset_archive::set_package(root, None);
+    result
 }
 
 type Seen = (Vec<Option<Vec<u8>>>, Vec<Option<(Vec<ModelVertex>, String)>>, Vec<Option<std::sync::Arc<fio_audio::decode::Pcm>>>, Vec<String>);
@@ -616,7 +651,18 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
     let hooks = Hooks { own_maps: &[], font_file: &|n| fio_sim::decal_text::font_file(n, &fonts) };
     let file = dir.join("The world — Ω.fiopak");
     let done = export(&a, &file, &Map::new(), &a.join("maps").join(&maps[0]), &hooks, &Progress::default())?;
+    if seed % 3 == 0 {
+        // As from a Mac whose disk keeps each accent as a character of its own.
+        use unicode_normalization::UnicodeNormalization;
+        let mut zip = fio_format::zip::ZipArchive::from_bytes(std::fs::read(&file).unwrap()).unwrap();
+        let mut out = fio_format::zip::ZipWriter::new(Vec::new());
+        for e in zip.entries().to_vec() {
+            out.add(&e.name.nfd().collect::<String>(), &zip.read_entry(&e).unwrap(), fio_format::zip::STORED).unwrap();
+        }
+        std::fs::write(&file, out.finish().unwrap()).unwrap();
+    }
     let session = PackageSession::open(&file)?;
+    let has = |name: &str| session.member(name).is_some();
 
     let know: HashSet<String> = maps.iter().map(|m| format!("maps/{m}")).collect();
     let mut here: Vec<Editor> = Vec::new();
@@ -643,17 +689,17 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         let theirs = see(&b, &l);
         // A file no map names stays behind: the world is no worse for it.
         for (i, name) in l.files.keys().enumerate() {
-            if session.names.contains(name) && theirs.0[i] != ours.0[i] {
+            if has(name) && theirs.0[i] != ours.0[i] {
                 return Err(format!("{name} is another file"));
             }
         }
         for (i, m) in l.models.iter().enumerate() {
-            if session.names.contains(m) && theirs.1[i] != ours.1[i] {
+            if has(m) && theirs.1[i] != ours.1[i] {
                 return Err(format!("{m} is another model"));
             }
         }
         for (i, s) in l.sounds.iter().enumerate() {
-            if session.names.contains(s) && theirs.2[i] != ours.2[i] {
+            if has(s) && theirs.2[i] != ours.2[i] {
                 return Err(format!("{s} is another sound"));
             }
         }
@@ -664,7 +710,7 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
             return Err("the cutscene is another".into());
         }
         for (m, (mut ed, wanted)) in maps.iter().zip(here.into_iter().zip(wanted)) {
-            if !session.names.contains(&format!("maps/{m}")) {
+            if !has(&format!("maps/{m}")) {
                 // Only when no map that did come leads to it.
                 let stem = m.trim_end_matches(".json");
                 let leads = |n: &String| fio_json::dumps_compact(&Value::Object(session.load_map(n).unwrap().0)).contains(&fio_json::dumps_compact(&Value::Str(stem.into())).trim_matches('"'));
@@ -680,7 +726,7 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
             // Every name in it leads to a file of the package.
             let named = package_assets::map_assets(&Value::Object(level.clone()), hooks.font_file);
             for n in named.iter().filter(|n| l.files.keys().any(|f| f.ends_with(n.as_str()))) {
-                if !session.names.iter().any(|f| f.ends_with(n.as_str())) {
+                if !session.names.iter().any(|f| asset_archive::casefold(f).ends_with(&asset_archive::casefold(n))) {
                     return Err(format!("{m}: {n} was left behind"));
                 }
             }
@@ -693,7 +739,7 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
             }
             for f in l.files.keys() {
                 let name = fio_json::dumps_compact(&Value::Str(f.rsplit('/').next().unwrap().into()));
-                if text.contains(name.trim_matches('"')) && !session.names.contains(f) {
+                if text.contains(name.trim_matches('"')) && !has(f) {
                     return Err(format!("{m}: {f}, which it names, was left behind"));
                 }
             }
@@ -713,7 +759,35 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         Ok(done.assets)
     })();
     asset_archive::set_package(&b, None);
+    // For another system to play (`a_world_from_another_system`).
+    if let (Ok(_), Some(out)) = (&result, std::env::var_os("FIO_CROSS_OUT")) {
+        let out = PathBuf::from(out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::copy(&file, out.join(format!("{seed}.fiopak"))).unwrap();
+        std::fs::write(out.join(format!("{seed}.json")), fio_json::dumps_compact(&record(&file, &dir.join("empty"))?)).unwrap();
+    }
     result
+}
+
+/// The packages in the folders of `FIO_CROSS_IN`, exported and played by Fio
+/// on Windows, a Mac or Linux (`FIO_CROSS_OUT`), are here what they were there.
+#[test]
+fn a_world_from_another_system() {
+    let Some(from) = std::env::var_os("FIO_CROSS_IN") else { return };
+    let (mut n, mut bad) = (0, Vec::new());
+    let root = std::env::temp_dir().join(format!("fio-cross-{}", std::process::id()));
+    for dir in std::fs::read_dir(from).unwrap().flatten().map(|e| e.path()) {
+        for file in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "fiopak")) {
+            let there = fio_json::parse_bytes(&std::fs::read(file.with_extension("json")).unwrap()).unwrap();
+            match record(&file, &root) {
+                Ok(here) => bad.extend(differ(&there, &here, "").map(|d| format!("{}: {d}", file.display()))),
+                Err(e) => bad.push(format!("{}: {e}", file.display())),
+            }
+            n += 1;
+        }
+    }
+    println!("{n} packages from other systems");
+    assert!(n > 0 && bad.is_empty(), "{} of {n}:\n{}", bad.len(), bad.join("\n"));
 }
 
 #[test]

@@ -536,7 +536,7 @@ fn archive_audio(index: &AssetIndex, archive: &str, folder: &str) -> Vec<String>
     let mut found: Vec<String> = Vec::new();
     if let Ok(bytes) = std::fs::File::open(index.root().join(archive)) {
         let zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(bytes)).ok();
-        if let Some(zip) = zip.and_then(|mut z| fio_format::asset_archive::readable(&mut z).ok().map(|()| z)) {
+        if let Some(zip) = zip.and_then(|mut z| fio_format::asset_archive::readable(&mut z).ok().map(|_| z)) {
             let set: std::collections::BTreeSet<String> = zip.entries().iter().filter(|e| !e.name.ends_with('/')).map(|e| e.name.clone()).filter(|m| valid(m)).collect();
             found.extend(set);
         }

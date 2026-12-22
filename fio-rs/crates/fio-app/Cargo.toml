@@ -90,4 +90,5 @@ name = "macos_menu"
 harness = false
 
 [dev-dependencies]
+unicode-normalization = "0.1"
 fio-diff = { path = "../fio-diff" }

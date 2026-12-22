@@ -15,4 +15,7 @@ miniz_oxide = "0.8"
 # bzip2 and LZMA members, which Python's zipfile reads too. Both pure Rust
 # (`bzip2` 0.6 is backed by libbz2-rs-sys, a Rust port).
 bzip2 = "0.6"
+# Accented file names, which a Mac may write in two characters (names of
+# assets are compared composed). Tables only.
+unicode-normalization = "0.1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std"] }
