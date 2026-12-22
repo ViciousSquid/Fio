@@ -217,6 +217,9 @@ impl App {
         for line in std::mem::take(&mut self.ed.load_notices) {
             self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
         }
+        for line in std::mem::take(&mut self.ed.load_errors) {
+            self.ui.console.toast(fio_app::console::ToastLevel::Error, line, None);
+        }
     }
 
     /// The console commands map logic queued while Play ran (`RunCommand`
