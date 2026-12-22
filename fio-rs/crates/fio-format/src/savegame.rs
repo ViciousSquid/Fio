@@ -627,6 +627,8 @@ pub struct Plan {
     /// (the base map is not needed for it).
     pub rest_authored: bool,
     pub player: Option<Value>,
+    /// Split screen's second player, when there was one.
+    pub player2: Option<Value>,
     pub runtime: Map,
     /// The ids of the saved level's brushes, in its order (a save that has
     /// one): what the index a door's or mover's state is kept by meant.
@@ -683,6 +685,7 @@ pub fn plan_bigworld(mut data: Map, identity: &Map, force: bool) -> Result<Plan,
         levels: vec![Value::Object(level)],
         rest_authored: !force,
         player: data.remove("player").filter(Value::truthy),
+        player2: data.remove("player2").filter(Value::truthy),
         runtime: match data.remove("runtime") {
             Some(Value::Object(m)) => m,
             _ => Map::new(),
@@ -733,6 +736,7 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
         levels,
         rest_authored: false,
         player: data.remove("player").filter(Value::truthy),
+        player2: data.remove("player2").filter(Value::truthy),
         runtime: object(data.remove("runtime")),
         mode,
         warning,

@@ -1106,6 +1106,29 @@ impl Portals {
         if self.scratch.is_empty() {
             return &self.holes;
         }
+        if self.pushed_out(player, scene, meshes) {
+            self.prev_player_pos = None;
+        }
+        &self.holes
+    }
+
+    /// [`Self::release_player_from_closed_holes`] for split screen's Player
+    /// 2, from what Player 1's this tick found; `prev` as [`Self::transit_second`]'s.
+    pub fn release_second(
+        &self,
+        player: &mut Player,
+        prev: &mut Option<P3>,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+    ) {
+        if self.pushed_out(player, scene, meshes) {
+            *prev = None;
+        }
+    }
+
+    /// Push `player` out of a hole that closed on it since last tick.
+    fn pushed_out(&self, player: &mut Player, scene: &Scene<'_>, meshes: Option<&MeshWorld>) -> bool {
+        let mut pushed = false;
         let half = Self::player_half(player);
         for k in 0..self.scratch.len() {
             let (hole, (origin, normal)) = &self.scratch[k];
@@ -1139,10 +1162,10 @@ impl Portals {
                     (c[1] + ny * push) as f32,
                     (c[2] + nz * push) as f32,
                 );
-                self.prev_player_pos = None;
+                pushed = true;
             }
         }
-        &self.holes
+        pushed
     }
 
     /// The holes the portals cut this tick (what the latest
@@ -1242,6 +1265,34 @@ impl Portals {
             player.pos.z as f64,
         ]);
         went
+    }
+
+    /// [`Self::transit_player`] for split screen's Player 2, last seen at
+    /// `prev`: what Player 1 holds stays where it is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn transit_second(
+        &mut self,
+        world: &World,
+        player: &mut Player,
+        prev: &mut Option<P3>,
+        scene: &Scene<'_>,
+        meshes: Option<&MeshWorld>,
+        gravity: &mut GravityVolumes,
+        delta: f64,
+    ) {
+        if self.rows.is_empty() {
+            *prev = None;
+            return;
+        }
+        std::mem::swap(&mut self.prev_player_pos, prev);
+        gravity.swap_players();
+        let from = self.events.len();
+        self.transit_player(world, player, scene, meshes, gravity, delta);
+        let own = self.events.split_off(from);
+        self.events
+            .extend(own.into_iter().filter(|e| !matches!(e, PortalEvent::CarryHeld { .. })));
+        gravity.swap_players();
+        std::mem::swap(&mut self.prev_player_pos, prev);
     }
 
     /// The end of `update(delta)`, after the bodies (`_update_bodies`,

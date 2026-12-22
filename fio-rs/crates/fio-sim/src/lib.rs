@@ -41,6 +41,7 @@ pub mod phys_console;
 pub mod pick;
 pub mod play_camera;
 pub mod plugin_events;
+pub mod player2;
 pub mod portals;
 pub mod props;
 pub mod publish;

@@ -102,6 +102,33 @@ pub fn spawn(start: &Start) -> Player {
     p
 }
 
+/// Where `p` looks from, and which way.
+pub fn eye_of(p: &Player) -> Eye {
+    if gravity_frame::has_view_basis(p) {
+        let (eye, fwd, up) = gravity_frame::view_basis(p);
+        return Eye {
+            pos: [eye.x as f64, eye.y as f64, eye.z as f64],
+            angle: p.angle,
+            pitch: p.pitch,
+            basis: Some([
+                [fwd.x as f64, fwd.y as f64, fwd.z as f64],
+                [up.x as f64, up.y as f64, up.z as f64],
+            ]),
+        };
+    }
+    let pos = [
+        p.pos.x as f64,
+        p.pos.y as f64 + p.view_height(),
+        p.pos.z as f64,
+    ];
+    Eye {
+        pos,
+        angle: p.angle,
+        pitch: p.pitch,
+        basis: None,
+    }
+}
+
 /// Held keys for one tick (`logic_player` key set).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Held {
@@ -202,8 +229,8 @@ pub struct PlaySession {
     pub player: Player,
     pub grid: SpatialGrid,
     pub(crate) solver: GeoCache,
-    movers: Vec<Handle>,
-    doors: Vec<Handle>,
+    pub(crate) movers: Vec<Handle>,
+    pub(crate) doors: Vec<Handle>,
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
@@ -251,7 +278,7 @@ pub struct PlaySession {
     crossed_bodies: Vec<ObjectRef>,
     crossed: Vec<fio_world::Handle>,
     /// Scratch: the bodies the player's collision meets this tick.
-    body_colliders: Vec<fio_physics::Collider>,
+    pub(crate) body_colliders: Vec<fio_physics::Collider>,
     /// The engine's plugin event stream (`_plugin_emit`) for the events
     /// Soma and the portals raise: a Play host listens and drains it.
     pub plugin_events: crate::plugin_events::PluginEvents,
@@ -1059,7 +1086,7 @@ impl PlaySession {
     /// plugin events, the exit push (bodies at once, monsters queued for
     /// the AI), the held body carried through, the noise monsters hear, the
     /// transit sound.
-    fn dispatch_portal_events(&mut self, world: &mut World) {
+    pub(crate) fn dispatch_portal_events(&mut self, world: &mut World) {
         use crate::plugin_events::PluginEvent as P;
         use crate::portals::PortalEvent as E;
         let mut events = std::mem::take(&mut self.portal_events);
@@ -1401,6 +1428,9 @@ impl PlaySession {
         let _span = fio_prof::Scope::new("movers");
         // What the player stands on, and how it is turned, before it moves.
         let spin = crate::ride_spin::start(&self.gameplay.state.movers, &self.player);
+        let ride2 = self.gameplay.state.player2.as_deref().and_then(|two| {
+            crate::ride_spin::start_whole(&self.gameplay.state.movers, world, &self.solver, &two.body)
+        });
         self.gameplay.head(parts!(self, world));
         // `groups.update()` ends with `models.follow()`.
         self.follow_models(world);
@@ -1416,6 +1446,10 @@ impl PlaySession {
             &self.solver,
             &mut self.player,
         );
+        if let Some(two) = self.gameplay.state.player2.as_deref_mut() {
+            let table = &self.gameplay.state.movers;
+            crate::ride_spin::carry_whole(ride2, table, world, &self.solver, &mut two.body);
+        }
         // The I/O system's delayed events, the logic timers, light fades.
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.explosions
@@ -1626,6 +1660,7 @@ impl PlaySession {
         self.explosions
             .run_requests(&mut blast_cx!(self, world, now));
         // `_apply_player_damage` of the hurt triggers, on the player's health.
+        self.hurt_player2();
         let at = crate::sounds::player_at(&self.player);
         for damage in std::mem::take(&mut self.gameplay.state.pending_player_damage) {
             self.monsters.combat.hurt_player(
@@ -1651,6 +1686,7 @@ impl PlaySession {
         // `portal_runtime.update(delta)`: after triggers and the plugin tick.
         let _span = fio_prof::Scope::new("portals");
         self.portals_phase(world);
+        self.transit_player2(world);
         drop(_span);
         self.portals.flush(world, &mut self.write_log);
         // The player's combat (`crate::combat`), in `_tick_play_mode`'s order.
@@ -1714,6 +1750,8 @@ impl PlaySession {
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
         self.explosions.update(&mut blast_cx!(self, world, now));
+        // `player_runtime.update_player2(delta)`.
+        self.update_player2(world);
         if !self.explosions.gibbed.is_empty() {
             let mut cx = crate::combat::Cx {
                 parts: parts!(self, world),
@@ -2024,30 +2062,12 @@ impl PlaySession {
 
     /// The eye exactly at the latest tick.
     pub fn eye_now(&self) -> Eye {
-        let p = &self.player;
-        if gravity_frame::has_view_basis(p) {
-            let (eye, fwd, up) = gravity_frame::view_basis(p);
-            return Eye {
-                pos: [eye.x as f64, eye.y as f64, eye.z as f64],
-                angle: p.angle,
-                pitch: p.pitch,
-                basis: Some([
-                    [fwd.x as f64, fwd.y as f64, fwd.z as f64],
-                    [up.x as f64, up.y as f64, up.z as f64],
-                ]),
-            };
-        }
-        let pos = [
-            p.pos.x as f64,
-            p.pos.y as f64 + p.view_height(),
-            p.pos.z as f64,
-        ];
-        Eye {
-            pos,
-            angle: p.angle,
-            pitch: p.pitch,
-            basis: None,
-        }
+        eye_of(&self.player)
+    }
+
+    /// The unspent part of a tick, 0 to 1.
+    pub(crate) fn tick_part(&self) -> f64 {
+        (self.accumulator / TICK_DT).clamp(0.0, 1.0)
     }
 
     /// The render clock (`time.perf_counter()` as the renderer reads it):
@@ -2063,7 +2083,7 @@ impl PlaySession {
     /// immediate at any frame rate while movement stays on the fixed tick.
     pub fn render_eye(&self) -> Eye {
         let now = self.eye_now();
-        let t = (self.accumulator / TICK_DT).clamp(0.0, 1.0);
+        let t = self.tick_part();
         let mut pos = [0.0; 3];
         for k in 0..3 {
             pos[k] = self.prev_eye_pos[k] + (now.pos[k] - self.prev_eye_pos[k]) * t;
@@ -2112,7 +2132,7 @@ impl PlaySession {
 
     /// The camera while a Zoom screen holds the player, or `None`.
     pub fn gui_camera(&self) -> Option<Eye> {
-        let t = (self.accumulator / TICK_DT).clamp(0.0, 1.0);
+        let t = self.tick_part();
         self.gui.camera(self.view().eye, t)
     }
 

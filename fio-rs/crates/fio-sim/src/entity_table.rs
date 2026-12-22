@@ -229,6 +229,10 @@ pub struct EntityTable {
     /// Packed actor-wound amount/pattern for the sprite shader. Kept outside
     /// the oracle columns: this is a renderer-only derived attribute.
     sprite_wound: Vec<f32>,
+    /// `monster_alert`: the icon over each row's head (0: none), and how
+    /// many rows have one.
+    alert: Vec<u8>,
+    alerted: usize,
     sources: Vec<Source>,
     /// Typed mirrors of what later frames read back per row.
     class_bits: Vec<u16>,
@@ -311,6 +315,8 @@ impl Clone for EntityTable {
             version: self.version,
             directions: self.directions.clone(),
             sprite_wound: self.sprite_wound.clone(),
+            alert: self.alert.clone(),
+            alerted: self.alerted,
             sources: self.sources.clone(),
             class_bits: self.class_bits.clone(),
             class_index: self.class_index.clone(),
@@ -457,6 +463,14 @@ impl EntityTable {
     pub fn sprite_wound(&self, slot: usize) -> f32 {
         self.sprite_wound[slot]
     }
+    /// `alert_slots()` with `monster_alert`: the monsters with an icon over
+    /// their heads (1 heard, 2 seen, 3 investigating, 4 lost). Nothing is
+    /// read while there is none.
+    pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
+        let rows = if self.alerted > 0 { &self.alert[..] } else { &[] };
+        let shown = rows.iter().enumerate().filter(|(_, &a)| a != 0);
+        shown.map(|(row, &a)| (row, a))
+    }
     /// `model_recipe_id[slot]` (-1: none).
     pub fn model_recipe_id(&self, slot: usize) -> i32 {
         self.column_i32(MODEL_RECIPE_ID, slot)
@@ -564,6 +578,15 @@ impl EntityTable {
             row,
             fixed_yaw.map_or(-10000.0f32, |c| c as f32).to_le_bytes(),
         );
+        let truthy = |k: &str| props.get(k).is_some_and(Value::truthy);
+        let alert = match bits & ENT_MONSTER {
+            0 => 0,
+            _ if truthy("dead") || truthy("hidden") => 0,
+            _ => props.get("alert_icon").and_then(Value::as_i64).unwrap_or(0) as u8,
+        };
+        self.alerted += usize::from(alert != 0);
+        self.alerted -= usize::from(self.alert[row] != 0);
+        self.alert[row] = alert;
         let wounds = props
             .get("_wounds")
             .and_then(Value::as_i64)
@@ -823,6 +846,8 @@ impl EntityTable {
         carry_typed!(turns, ModelTurn::default());
         carry_typed!(directions, [-1; 8]);
         carry_typed!(sprite_wound, 0.0);
+        carry_typed!(alert, 0);
+        self.alerted = self.alert.iter().filter(|&&a| a != 0).count();
         {
             let mut old = std::mem::take(&mut self.sprite_inputs);
             self.sprite_inputs = from
