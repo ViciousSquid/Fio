@@ -30,6 +30,15 @@ pub const GUI_TEXTURE: &str = fio_geometry::tool_textures::GUI;
 pub const LAYOUTS_KEY: &str = "gui_faces";
 /// The layout key of the Zoom setting (new in the port; absent = off).
 pub const ZOOM_KEY: &str = "zoom";
+/// The layout keys of the lock screen (new in the port; absent = no lock):
+/// whether a key item opens it, and which.
+pub const NEEDS_KEY: &str = "needs_key";
+pub const KEY_NAME: &str = "key_name";
+/// What a face that needs a key fires.
+pub const LOCK_OUTPUTS: [(&str, &str); 2] = [
+    ("OnUnlocked", "Fired when the player opens the lock screen with its key"),
+    ("OnLockedUse", "Fired when the player uses the lock screen without its key"),
+];
 /// `DEFAULT_CANVAS`.
 pub const DEFAULT_CANVAS: i64 = 512;
 /// `MAX_BAKE_SIDE`.
@@ -237,6 +246,49 @@ pub fn brush_has_gui(brush: &Map) -> bool {
 pub fn zoom_of(layout: &Map) -> bool {
     flag(layout, ZOOM_KEY, false)
 }
+
+/// The key a locked layout needs; `None` when it is not locked.
+pub fn key_needed(layout: &Map) -> Option<String> {
+    flag(layout, NEEDS_KEY, false).then(|| {
+        let name = py_str_or_empty(layout.get(KEY_NAME));
+        if name.is_empty() { fio_entities::prop::DEFAULT_KEY_NAME.to_string() } else { name }
+    })
+}
+
+/// What a locked `layout` shows in Play: the picture of the key, and that
+/// it is needed, on the screen's own glass or background.
+pub fn lock_screen(layout: &Map, key_name: &str) -> Map {
+    let (w, h) = canvas_size(layout);
+    let (w, h) = (w as f64, h as f64);
+    let side = (h * 0.5).min(w * 0.27);
+    let (x, y) = ((w - side * 2.8) / 2.0, (h - side) / 2.0);
+    let rect = |x: f64, y: f64, w: f64, h: f64| Value::Array([x, y, w, h].map(Value::Float).to_vec());
+    let mut key = Map::new();
+    key.insert("type", Value::Str("image".into()));
+    key.insert("rect", rect(x, y, side, side));
+    key.insert("image", Value::Str(fio_entities::prop::key_sprite_path(key_name).into()));
+    key.insert(OWN_COLOURS, Value::Bool(true));
+    let mut text = Map::new();
+    text.insert("type", Value::Str("text".into()));
+    text.insert("rect", rect(x + side * 1.12, y, side * 1.8, side));
+    text.insert("text", Value::Str("needed".into()));
+    text.insert("size", Value::Float(side * 0.46));
+    text.insert("align", Value::Str("left".into()));
+    let mut out = layout.clone();
+    for (k, v) in [
+        ("elements", Value::Array(vec![Value::Object(key), Value::Object(text)])),
+        ("pages", Value::Array(Vec::new())),
+        ("page", Value::Str("".into())),
+        ("background", Value::Str("".into())),
+        // (A terminal's text is sized by its columns.)
+        ("columns", Value::Float(w / (side * 0.4) / TERMINAL_ADVANCE)),
+    ] {
+        out.insert(k, v);
+    }
+    out
+}
+/// On an image a terminal must not tint (a key is told by its colour).
+pub const OWN_COLOURS: &str = "own_colours";
 
 /// `elements(layout)`.
 pub fn elements(layout: &Map) -> &[Value] {
@@ -756,6 +808,14 @@ pub fn outputs_of(faces: &[&Map]) -> Vec<String> {
             seen.push(CODE_WRONG_OUTPUT.to_lowercase());
             out.push(CODE_CORRECT_OUTPUT.into());
             out.push(CODE_WRONG_OUTPUT.into());
+        }
+        if key_needed(layout).is_some() {
+            for (name, _) in LOCK_OUTPUTS {
+                if !seen.contains(&name.to_lowercase()) {
+                    seen.push(name.to_lowercase());
+                    out.push(name.into());
+                }
+            }
         }
     }
     out

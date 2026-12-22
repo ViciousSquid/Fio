@@ -1029,7 +1029,7 @@ const DOOR_WAYS: &[(&str, &str)] =
 const HINGES: &[(&str, &str)] = &[("min", "-X / -Z end"), ("max", "+X / +Z end")];
 const SIDES: &[(&str, &str)] =
     &[("away", "Away from the opener"), ("positive", "Towards +X / +Z"), ("negative", "Towards -X / -Z")];
-const KEYS: &[(&str, &str)] =
+pub const KEYS: &[(&str, &str)] =
     &[("blue_key", "blue_key"), ("red_key", "red_key"), ("yellow_key", "yellow_key"), ("custom", "custom")];
 
 /// `_create_door_tab`.

@@ -388,7 +388,9 @@ impl Baker {
         if let Some(p) = self.images.get(name) {
             return p.clone();
         }
-        let found = crate::textures::asset_path(name)
+        let sprite = name.starts_with("assets/sprites/").then(|| name.to_string());
+        let found = sprite
+            .or_else(|| crate::textures::asset_path(name))
             .and_then(|p| self.assets.bytes(&p))
             .and_then(|b| image::load_from_memory(&b).ok())
             .map(|i| {
@@ -825,7 +827,8 @@ impl Baker {
                     symbol(pic, &name, r, fill, num(e.get("count"), 1.0, 1.0, 32.0) as usize);
                 } else if let Some(src) = self.image(&name) {
                     let mut p = src.resized((x1 - x0) as u32, (y1 - y0) as u32);
-                    for px in p.px.chunks_exact_mut(4) {
+                    let own = e.get(gui::OWN_COLOURS).is_some_and(Value::truthy);
+                    for px in p.px.chunks_exact_mut(4).filter(|_| !own) {
                         let grey = (px[0] as u32 * 299 + px[1] as u32 * 587 + px[2] as u32 * 114) / 1000;
                         for k in 0..3 {
                             px[k] = (grey * fill[k] as u32 / 255) as u8;

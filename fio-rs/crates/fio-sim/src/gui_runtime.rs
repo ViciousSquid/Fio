@@ -27,6 +27,12 @@
 //! or a layout turned a quarter, is seen with the world's up (pitch held
 //! within [`ZOOM_PITCH_LIMIT`]).
 //!
+//! **Lock screen** (this port only). A layout with `"needs_key": true` is
+//! locked: it shows the key it needs ([`gui::lock_screen`]) and nothing on it
+//! can be aimed at or pressed. Used by a player who has the key it opens, for
+//! the rest of the session (the layout's `needs_key` is written off; saves
+//! keep that, Stop puts it back); the next use works the screen.
+//!
 //! The beep as the cursor comes onto a button (`_beep_on_new_button`)
 //! queues on the session's sounds. Not ported: the split-flap clatter
 //! (`_tick_boards`, wall-clock paced: the app's board motion,
@@ -83,6 +89,7 @@ pub const ZOOM_MARGIN: f64 = 1.08;
 pub const ZOOM_PITCH_LIMIT: f64 = 1.553343034274955;
 /// What the use prompt says beside the key.
 pub const ZOOM_PROMPT: &str = "Use";
+pub const UNLOCK_PROMPT: &str = "Unlock";
 /// `GUI_COMMON_OUTPUTS`' focus and blur.
 pub const ON_FOCUS: &str = "OnGuiFocus";
 pub const ON_BLUR: &str = "OnGuiBlur";
@@ -390,8 +397,9 @@ pub struct GuiRuntime {
     pressed_hit: Option<(ObjectRef, String, Option<Hit>)>,
     screens: ModelScreens,
     assets: crate::assets::Assets,
-    /// A Zoom screen aimed at and not engaged: the HUD's use prompt.
-    prompt: Option<(ObjectRef, String)>,
+    /// A Zoom screen aimed at and not engaged, or a lock screen whose key
+    /// the player has: the HUD's use prompt.
+    prompt: Option<&'static str>,
     pub zoom: Option<Zoom>,
     pub view: ViewShape,
     leave_asked: bool,
@@ -755,9 +763,10 @@ impl GuiRuntime {
         self.zoom.as_ref().is_some_and(|z| !z.leaving)
     }
 
-    /// The use prompt's text while a Zoom screen is aimed at.
+    /// The use prompt's text while a Zoom screen, or a lock screen the
+    /// player can open, is aimed at.
     pub fn prompt(&self) -> Option<&'static str> {
-        (self.prompt.is_some() && self.zoom.is_none()).then_some(ZOOM_PROMPT)
+        self.prompt.filter(|_| self.zoom.is_none())
     }
 
     /// `tick(use_pressed)`: aim, hover, press, and the Zoom screen; returns
@@ -778,11 +787,18 @@ impl GuiRuntime {
         let previous = self.focus.take();
         self.prompt = None;
         let mut aimed_zoom: Option<Found> = None;
+        let mut aimed_lock: Option<(Found, bool)> = None;
         if let Some(f) = found {
             let layout = Self::layout(cx.world, f.carrier, &f.face).cloned();
             match layout {
+                Some(l) if gui::key_needed(&l).is_some() => {
+                    let has = gui::key_needed(&l)
+                        .is_some_and(|k| cx.gameplay.state.collected_keys.contains(&k));
+                    self.prompt = has.then_some(UNLOCK_PROMPT);
+                    aimed_lock = Some((f, has));
+                }
                 Some(l) if gui::zoom_of(&l) => {
-                    self.prompt = Some((f.carrier, f.face.clone()));
+                    self.prompt = Some(ZOOM_PROMPT);
                     aimed_zoom = Some(f);
                 }
                 Some(l) => {
@@ -806,12 +822,36 @@ impl GuiRuntime {
                 self.press(cx);
                 return true;
             }
+            if let Some((f, has)) = aimed_lock {
+                if has {
+                    self.unlock(cx, &f);
+                } else {
+                    cx.fire(f.carrier, "OnLockedUse", None);
+                }
+                return true;
+            }
             if let Some(f) = aimed_zoom {
                 self.engage(cx, f);
                 return true;
             }
         }
         false
+    }
+
+    /// The player's key opens the lock screen `found`.
+    fn unlock(&mut self, cx: &mut Cx<'_>, found: &Found) {
+        let Some(mut layout) = Self::layout(cx.world, found.carrier, &found.face).cloned() else {
+            return;
+        };
+        layout.insert(gui::NEEDS_KEY, Value::Bool(false));
+        cx.write_layout(found.carrier, &found.face, layout);
+        self.prompt = None;
+        use crate::sounds::{Play, SoundRequest, GUI_BEEP_SOUND, GUI_BEEP_VOLUME};
+        cx.gameplay.state.sounds.push(SoundRequest::Play(Play::new(
+            GUI_BEEP_SOUND,
+            GUI_BEEP_VOLUME,
+        )));
+        cx.fire(found.carrier, "OnUnlocked", None);
     }
 
     /// Engage the Zoom screen `found`: the pose, the cursor where the
@@ -1487,6 +1527,55 @@ mod play_tests {
         TickInput {
             use_key: true,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_lock_screen_opens_when_used_with_its_key() {
+        for zoom in [false, true] {
+            let mut w = world(zoom);
+            let r = (0..w.brushes.len())
+                .find(|&r| w.brushes.records[r].contains_key(gui::LAYOUTS_KEY))
+                .unwrap();
+            let h = w.brushes.handle(r);
+            let layout = |w: &World| {
+                gui::layout_for(w.brushes.record(h).unwrap(), "north").unwrap().clone()
+            };
+            let mut locked = layout(&w);
+            locked.insert(gui::NEEDS_KEY, Value::Bool(true));
+            locked.insert(gui::KEY_NAME, Value::Str("red_key".into()));
+            w.brush_record_mut(h)
+                .and_then(|r| r.get_mut(gui::LAYOUTS_KEY))
+                .and_then(Value::as_object_mut)
+                .unwrap()
+                .insert("north", Value::Object(locked));
+            let mut s = PlaySession::start(&mut w).unwrap();
+            step(&mut s, &mut w, TickInput::default());
+            aim_at(&mut s, DOOR_BUTTON);
+            // Without its key, or with another, it stays locked.
+            s.gameplay.state.collected_keys.insert("blue_key".into());
+            for _ in 0..3 {
+                step(&mut s, &mut w, use_key());
+                step(&mut s, &mut w, TickInput::default());
+                assert_eq!((s.gui.focus.clone(), s.gui_prompt()), (None, None));
+                assert!(gui::key_needed(&layout(&w)).is_some() && !s.gui_holds_player());
+            }
+            assert_eq!(door(&s, &w, "Door_A"), CLOSED);
+            // With it, a use opens it and presses nothing.
+            s.gameplay.state.collected_keys.insert("red_key".into());
+            step(&mut s, &mut w, TickInput::default());
+            assert_eq!(s.gui_prompt(), Some(UNLOCK_PROMPT));
+            step(&mut s, &mut w, use_key());
+            assert_eq!(gui::key_needed(&layout(&w)), None);
+            assert_eq!(door(&s, &w, "Door_A"), CLOSED);
+            step(&mut s, &mut w, TickInput::default());
+            // The next use works the screen.
+            assert_eq!(s.gui_prompt(), zoom.then_some(ZOOM_PROMPT));
+            step(&mut s, &mut w, use_key());
+            assert_eq!(s.gui_holds_player(), zoom);
+            assert_eq!(door(&s, &w, "Door_A") == OPENING, !zoom);
+            s.stop(&mut w);
+            assert_eq!(gui::key_needed(&layout(&w)).as_deref(), Some("red_key"));
         }
     }
 

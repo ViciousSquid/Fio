@@ -157,6 +157,8 @@ pub struct GuiScreens {
     dark: Arc<Map>,
     terminal: Arc<Map>,
     empty: Arc<Vec<ElementView>>,
+    /// The views of every lock screen ([`gui::lock_screen`]).
+    lock_views: Arc<Vec<ElementView>>,
     /// What each held picture was baked from.
     baked: HashMap<PictureKey, (Arc<Map>, Arc<Vec<ElementView>>)>,
     /// Pictures baked since the renderer last took them.
@@ -188,6 +190,10 @@ impl GuiScreens {
             dark: parse_layout(DARK_LAYOUT),
             terminal: parse_layout(TERMINAL_LAYOUT),
             empty: Arc::new(Vec::new()),
+            lock_views: Arc::new(gui::resolve(
+                &gui::lock_screen(&Map::new(), ""),
+                &gui::NoLookup,
+            )),
             baked: HashMap::new(),
             uploads: Vec::new(),
             forget: Vec::new(),
@@ -236,7 +242,7 @@ impl GuiScreens {
                     else {
                         continue;
                     };
-                    let layout = layout.map(|l| Arc::new(l.clone()));
+                    let layout = layout.map(|l| shown_layout(l, self.play));
                     out.push(Face {
                         carrier,
                         face,
@@ -289,7 +295,7 @@ impl GuiScreens {
                     let Some(frame) = gui_models::screen_frame(s, basis, pos, layout) else {
                         continue;
                     };
-                    let layout = layout.map(|l| Arc::new(l.clone()));
+                    let layout = layout.map(|l| shown_layout(l, self.play));
                     out.push(Face {
                         carrier,
                         face: s.material.clone(),
@@ -527,11 +533,15 @@ impl GuiScreens {
                         let Some(layout) = f.layout.clone() else {
                             continue;
                         };
-                        let v = views
-                            .faces
-                            .get(&(f.carrier, f.face.clone()))
-                            .map(|v| v.views.clone())
-                            .unwrap_or_else(|| self.empty.clone());
+                        let v = if play && gui::key_needed(&layout).is_some() {
+                            self.lock_views.clone()
+                        } else {
+                            views
+                                .faces
+                                .get(&(f.carrier, f.face.clone()))
+                                .map(|v| v.views.clone())
+                                .unwrap_or_else(|| self.empty.clone())
+                        };
                         (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
                     }
                 }
@@ -613,6 +623,15 @@ impl GuiScreens {
             self.version += 1;
         }
     }
+}
+
+/// What a face with `layout` shows: in Play a locked one shows its lock
+/// screen (the editor shows the GUI itself, to be worked on).
+fn shown_layout(layout: &Map, play: bool) -> Arc<Map> {
+    Arc::new(match gui::key_needed(layout) {
+        Some(key) if play => gui::lock_screen(layout, &key),
+        _ => layout.clone(),
+    })
 }
 
 /// `gui_models.SHARED_SCREEN_KEY`.
