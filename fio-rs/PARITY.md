@@ -883,7 +883,8 @@ follows its entity by UUID through Stop.
   file lost was not found in a map whose ids had been put right.
 * **Rust only** (owner's art): the Default human from above is the new one
   (sleeves, dark gear, three heads); the walking, firing and dead frames the
-  sheet lacked are made from its parts.
+  sheet lacked are made from its parts. Hazmat from above is made in the same
+  style (orange hood, a slim visor; bald with no helmet).
 * **Rust only** (owner): Hollow is on a brush's right-click menu in the 2D views.
 * **Rust only** (owner): a brush's colour, or a `tint` (console, `SetTint`),
   multiplies its textures (`mapview::texture_tint`); Python draws a textured
