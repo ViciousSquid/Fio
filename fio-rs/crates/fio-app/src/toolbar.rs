@@ -81,6 +81,71 @@ enum Icon {
     Paintbrush,
 }
 
+impl T {
+    /// Its name in settings.ini, which the user's choice is kept by.
+    fn key(self) -> &'static str {
+        match self {
+            T::Select => "select",
+            T::Brush => "brush",
+            T::Clone => "clone",
+            T::Quarter => "rotate90",
+            T::Drop => "drop",
+            T::Merge => "merge",
+            T::Subtract => "subtract",
+            T::Scissor => "clip",
+            T::Curves => "curves",
+            T::Terrain => "terrain",
+            T::Generator => "generator",
+            T::Surface => "surface",
+            T::Cutscenes => "cutscenes",
+            T::Snap => "snap",
+            T::Grid3D => "grid3d",
+            T::Visgroups => "visgroups",
+            T::Isolate => "isolate",
+        }
+    }
+}
+
+/// The buttons taken off the strip (its right-click menu): a bit each, by
+/// place in [`GROUPS`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Hidden(u32);
+
+impl Hidden {
+    /// `[Display] toolbar_hidden`: their names. One not known is left out.
+    pub(crate) fn load(ini: &str) -> Hidden {
+        let text = fio_app::settings::get_ini(ini, "Display", "toolbar_hidden").unwrap_or_default();
+        let named = |t: T| text.split(',').any(|n| n.trim().eq_ignore_ascii_case(t.key()));
+        Hidden(tiles().enumerate().filter(|(_, x)| named(x.t)).map(|(i, _)| 1 << i).sum())
+    }
+
+    fn names(self) -> String {
+        tiles().filter(|x| self.has(x.t)).map(|x| x.t.key()).collect::<Vec<_>>().join(", ")
+    }
+
+    fn has(self, t: T) -> bool {
+        tiles().position(|x| x.t == t).is_some_and(|i| self.0 & (1 << i) != 0)
+    }
+
+    fn turn(&mut self, t: T) {
+        if let Some(i) = tiles().position(|x| x.t == t) {
+            self.0 ^= 1 << i;
+        }
+    }
+
+    /// The groups with a button left, and those buttons.
+    fn shown(self) -> impl Iterator<Item = (&'static str, Color32, Vec<&'static Tile>)> {
+        GROUPS.iter().filter_map(move |(name, colour, tiles)| {
+            let left: Vec<_> = tiles.iter().filter(|x| !self.has(x.t)).collect();
+            (!left.is_empty()).then_some((*name, *colour, left))
+        })
+    }
+}
+
+fn tiles() -> impl Iterator<Item = &'static Tile> {
+    GROUPS.iter().flat_map(|g| g.2)
+}
+
 struct Tile {
     icon: Icon,
     tip: &'static str,
@@ -89,11 +154,19 @@ struct Tile {
     toggles: bool,
 }
 
+impl Tile {
+    /// Its name: its tip's first line, without the keys.
+    fn name(&self) -> &'static str {
+        let line = self.tip.lines().next().unwrap_or_default();
+        line.split(" (").next().unwrap_or(line)
+    }
+}
+
 const fn tile(icon: Icon, tip: &'static str, t: T, toggles: bool) -> Tile {
     Tile { icon, tip, t, toggles }
 }
 
-const GROUPS: [(&str, Color32, &[Tile]); 6] = [
+static GROUPS: [(&str, Color32, &[Tile]); 6] = [
     (
         "Tools",
         TOOLS,
@@ -212,19 +285,20 @@ const GRIP: f32 = 10.0;
 pub(super) struct Strip {
     pub place: ToolbarPlace,
     icon: f32,
+    hidden: Hidden,
 }
 
 /// A strip's length along its run.
-fn run_length(icon: f32, vertical: bool) -> f32 {
+fn run_length(icon: f32, vertical: bool, hidden: Hidden) -> f32 {
     // A button is icon + 8 tall and icon + 4 wide.
     let button = icon + if vertical { 8.0 } else { 4.0 } + GAP;
-    let buttons: usize = GROUPS.iter().map(|g| g.2.len()).sum();
-    GAP / 2.0 + GRIP + buttons as f32 * button + (GROUPS.len() - 1) as f32 * SEPARATOR
+    let (groups, buttons) = hidden.shown().fold((0, 0), |(g, b), x| (g + 1, b + x.2.len()));
+    GAP / 2.0 + GRIP + buttons as f32 * button + (groups as f32 - 1.0).max(0.0) * SEPARATOR
 }
 
 /// The least room, along its run, a strip needs with default-size buttons.
-pub(crate) fn least_run(vertical: bool) -> f32 {
-    run_length(icon_size(false), vertical)
+pub(crate) fn least_run(vertical: bool, hidden: Hidden) -> f32 {
+    run_length(icon_size(false), vertical, hidden)
 }
 
 impl Strip {
@@ -232,9 +306,9 @@ impl Strip {
     /// large buttons shrink, never below the default size; a strip whose
     /// default buttons do not fit runs the other way (a docked one along
     /// the top).
-    pub(super) fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2) -> Strip {
+    pub(super) fn fitted(asked: ToolbarPlace, big: bool, room: egui::Vec2, hidden: Hidden) -> Strip {
         let along = |vertical: bool| if vertical { room.y } else { room.x };
-        let fits = |vertical: bool| least_run(vertical) <= along(vertical);
+        let fits = |vertical: bool| least_run(vertical, hidden) <= along(vertical);
         let v = asked.vertical();
         let place = if fits(v) || (!v && !fits(true)) {
             asked
@@ -247,10 +321,10 @@ impl Strip {
         };
         let v = place.vertical();
         let (small, large) = (icon_size(false), icon_size(big));
-        let (lo, hi) = (least_run(v), run_length(large, v));
+        let (lo, hi) = (least_run(v, hidden), run_length(large, v, hidden));
         let t = if hi > lo { ((along(v) - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
         let icon = (small + (large - small) * t).floor();
-        Strip { place, icon }
+        Strip { place, icon, hidden }
     }
 
     /// Its thickness across its run.
@@ -261,7 +335,7 @@ impl Strip {
     /// Its size as a window of its own.
     fn size(&self) -> egui::Vec2 {
         let v = self.place.vertical();
-        let l = run_length(self.icon, v);
+        let l = run_length(self.icon, v, self.hidden);
         if v { vec2(self.width(), l) } else { vec2(l, self.width()) }
     }
 }
@@ -271,7 +345,7 @@ impl App {
     /// a floating one has the whole window).
     pub(super) fn strip(&self, asked: ToolbarPlace, area: Rect, ctx: &egui::Context) -> Strip {
         let room = if matches!(asked, ToolbarPlace::Floating { .. }) { ctx.content_rect() } else { area };
-        Strip::fitted(asked, self.ui.settings.big_toolbar_buttons, room.size())
+        Strip::fitted(asked, self.ui.settings.big_toolbar_buttons, room.size(), self.ui.hidden_buttons)
     }
 
     fn tool_on(&self, t: T) -> bool {
@@ -363,7 +437,7 @@ impl App {
     /// The strip's buttons along `full` (top to bottom, or left to right).
     fn tool_strip(&mut self, ui: &mut egui::Ui, full: Rect, strip: Strip) {
         let q = crate::qt::p();
-        let Strip { place, icon } = strip;
+        let Strip { place, icon, hidden } = strip;
         let vertical = place.vertical();
         let (bw, bh) = (icon + 4.0, icon + 8.0);
         // Along the run (a) and across it (c).
@@ -379,25 +453,16 @@ impl App {
         let playing = self.playing();
         let ctx = ui.ctx().clone();
 
+        // Its menu is at the grip, at any button and between them; it is the
+        // strip's own, so that a button it takes away does not shut it.
+        let mut whole = ui.interact(full, egui::Id::NULL.with(egui::IdSalt::new("tools-back")), Sense::click());
+
         // The grip: dotted, as Qt's toolbar handle; drag it to move the strip.
         let grip = at(a, c_mid, GRIP, bw);
         a += GRIP;
         let gid = egui::Id::NULL.with(egui::IdSalt::new("tools-grip"));
         let gresp = ui.interact(grip, gid, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::Grab);
-        // Right-click: move the strip to an edge at once (the 2D views'
-        // menu look, its orange strip along the top).
-        gresp.context_menu(|ui| {
-            crate::qt::menu(ui);
-            for (label, place) in [("Top", ToolbarPlace::Top), ("Right", ToolbarPlace::Right)] {
-                let here = self.ui.docks.toolbar == place;
-                if ui.add(egui::Button::new(label).selected(here)).clicked() {
-                    self.ui.docks.toolbar = place;
-                    self.ui.tool_drag = None;
-                    ui.close();
-                }
-            }
-            crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
-        });
+        whole |= gresp.clone();
         for k in 0..4 {
             let t = (k as f32 + 0.5) / 4.0;
             let (p1, p2) = if vertical {
@@ -415,7 +480,7 @@ impl App {
         }
 
         let step = if vertical { bh } else { bw } + GAP;
-        for (g, (group, colour, tiles)) in GROUPS.iter().enumerate() {
+        for (g, (group, colour, tiles)) in hidden.shown().enumerate() {
             if g > 0 {
                 let m = a + SEPARATOR / 2.0 - GAP / 2.0;
                 let st = Stroke::new(1.0, SEPARATOR_LINE);
@@ -431,12 +496,12 @@ impl App {
             let back = at(a - 2.0, c_mid, tiles.len() as f32 * step, thick);
             ui.painter().rect_filled(back, 3.0, colour.gamma_multiply(0.18));
             let edge = if vertical { vec2(3.0, back.height()) } else { vec2(back.width(), 3.0) };
-            ui.painter().rect_filled(Rect::from_min_size(back.min, edge), 0.0, *colour);
-            for (i, tile) in tiles.iter().enumerate() {
+            ui.painter().rect_filled(Rect::from_min_size(back.min, edge), 0.0, colour);
+            for tile in tiles {
                 let r = if vertical { at(a, c_mid, bh, bw) } else { at(a, c_mid, bw, bh) };
                 a += step;
                 let works = !playing;
-                let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", g, i)));
+                let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", tile.t.key())));
                 let resp = ui.interact(r, id, if works { Sense::click() } else { Sense::hover() });
                 let on = self.tool_on(tile.t);
                 let fill = if works && resp.hovered() {
@@ -463,9 +528,54 @@ impl App {
                         }
                     }
                 }
+                whole |= resp.clone();
                 if resp.on_hover_text(format!("{group}: {}", tile.tip)).clicked() {
                     self.tool_click(tile.t, ctx.input(|i| i.modifiers.shift));
                 }
+            }
+        }
+        self.strip_menu_at(&whole);
+    }
+
+    fn strip_menu_at(&mut self, at: &egui::Response) {
+        egui::Popup::context_menu(at).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.strip_menu(ui));
+    }
+
+    /// The strip's right-click menu: where it is, then every button with a
+    /// tick, which stays open while they are turned on and off.
+    fn strip_menu(&mut self, ui: &mut egui::Ui) {
+        crate::qt::menu(ui);
+        ui.menu_button("Position", |ui| {
+            crate::qt::menu(ui);
+            for (label, place) in [("Top", ToolbarPlace::Top), ("Right", ToolbarPlace::Right)] {
+                let here = self.ui.docks.toolbar == place;
+                if ui.add(egui::Button::new(label).selected(here)).clicked() {
+                    self.ui.docks.toolbar = place;
+                    self.ui.tool_drag = None;
+                    ui.close();
+                }
+            }
+            crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+        });
+        ui.separator();
+        let was = self.ui.hidden_buttons;
+        for tile in tiles() {
+            let mut on = !was.has(tile.t);
+            if crate::ui::menu_check(ui, &mut on, tile.name(), "").clicked() {
+                self.ui.hidden_buttons.turn(tile.t);
+            }
+        }
+        if was != Hidden::default() {
+            ui.separator();
+            if ui.button("Show All").clicked() {
+                self.ui.hidden_buttons = Hidden::default();
+            }
+        }
+        crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
+        if self.ui.hidden_buttons != was {
+            let names = self.ui.hidden_buttons.names();
+            if let Err(e) = self.ui.settings.save_key("Display", "toolbar_hidden", &names) {
+                self.ui.status = format!("The toolbar's buttons are not saved: {e}");
             }
         }
     }
@@ -545,6 +655,7 @@ mod tests {
     use super::*;
 
     const RIGHT: ToolbarPlace = ToolbarPlace::Right;
+    const ALL: Hidden = Hidden(0);
 
     /// Every button inside the room, none smaller than the default.
     #[track_caller]
@@ -559,10 +670,10 @@ mod tests {
         for big in [false, true] {
             for place in [RIGHT, ToolbarPlace::Top, ToolbarPlace::Bottom, ToolbarPlace::Floating { x: 0.0, y: 0.0, vertical: true }] {
                 // (The window is never narrower: `App::keep_strip_room`.)
-                for w in (least_run(false).ceil() as u32..2600).step_by(37) {
+                for w in (least_run(false, ALL).ceil() as u32..2600).step_by(37) {
                     for h in (300..1600).step_by(31) {
                         let room = vec2(w as f32, h as f32);
-                        all_in(Strip::fitted(place, big, room), room);
+                        all_in(Strip::fitted(place, big, room, ALL), room);
                     }
                 }
             }
@@ -584,15 +695,37 @@ mod tests {
 
     #[test]
     fn large_buttons_shrink_then_the_strip_lies_down() {
-        let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h));
+        let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h), ALL);
         assert_eq!(at(true, 1200.0).icon, icon_size(true));
         let mid = at(true, 760.0);
         assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
-        let least = least_run(true);
+        let least = least_run(true, ALL);
         // Fio's own window as it opens, 800 high, between its two bars.
         assert!(least <= 716.0, "{least}");
         assert_eq!(at(true, least), at(false, least));
         assert_eq!(at(false, least).place, RIGHT);
         assert_eq!(at(false, least - 1.0).place, ToolbarPlace::Top);
+    }
+
+    #[test]
+    fn buttons_taken_off_are_remembered_and_leave_no_gap() {
+        assert_eq!(Hidden::load(""), ALL);
+        let mut h = ALL;
+        for t in [T::Curves, T::Terrain, T::Generator, T::Drop] {
+            h.turn(t);
+        }
+        // Create is empty: it goes, and its line with it.
+        assert_eq!(h.shown().map(|g| g.0).collect::<Vec<_>>(), ["Tools", "Arrange", "Shape", "Editors", "View"]);
+        assert_eq!(least_run(true, ALL) - least_run(true, h), 4.0 * (icon_size(false) + 8.0 + GAP) + SEPARATOR);
+        let ini = fio_app::settings::set_ini("", "Display", "toolbar_hidden", &h.names());
+        assert_eq!(Hidden::load(&ini), h);
+        assert_eq!(Hidden::load("[Display]\ntoolbar_hidden = merge, nonsense\n").names(), "merge");
+        let mut none = ALL;
+        tiles().for_each(|x| none.turn(x.t));
+        assert_eq!((none.shown().count(), least_run(true, none)), (0, GAP / 2.0 + GRIP));
+        // Every name and every key is its own.
+        for f in [|x: &Tile| x.name(), |x: &Tile| x.t.key()] {
+            assert_eq!(tiles().map(f).collect::<std::collections::HashSet<_>>().len(), tiles().count());
+        }
     }
 }

@@ -65,7 +65,7 @@ fn show_plugin(ctx: &egui::Context, p: &Plugin) -> bool {
             note(ui, p.here);
             ui.add_space(6.0);
             ui.label(format!("Version: {}\nCategory: {}", p.version, p.category));
-            note(ui, &format!("Place its entities from here or the 2D view's right-click menu under {}.", plugins::menu_path(p)));
+            note(ui, &format!("Place its entities from the 2D view's right-click menu, under {}.", p.name));
             ui.add_space(8.0);
             ok = button(ui, "OK", true).clicked();
         });

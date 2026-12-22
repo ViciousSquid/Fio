@@ -49,6 +49,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `high_dpi_scaling` | bool | `True` | `True` | Settings > Display > **Enable High DPI Scaling** | High-DPI scaling (the editor follows the screen's scale). |
 | `macos_native_menu_bar` | bool | | `True` | By hand | macOS only: menus in the system menu bar at the top of the screen. `False` keeps a menu bar inside the window, as on Windows and Linux. *Not read in 4.0* |
 | `big_toolbar_buttons` | bool | `False` | `False` | Settings > Display > **Large Toolbar Buttons** | Larger toolbar icons |
+| `toolbar_hidden` | text | (none) | | Right-click the toolbar | *New in 4.0.* The buttons taken off the toolbar, separated by commas: `select`, `brush`, `clone`, `rotate90`, `drop`, `merge`, `subtract`, `clip`, `curves`, `terrain`, `generator`, `surface`, `cutscenes`, `snap`, `grid3d`, `visgroups`, `isolate` |
 | `ToolbarZoom` | bool | `True` | `False` | Settings > Display > **Toolbar Zoom**; console `ToolbarZoom [on\|off]` | Toolbar icons swell under the cursor, like the macOS Dock. *Not read in 4.0*: there is no Toolbar Zoom |
 | `animate_connections` | bool | `False` | `False` | Settings > Display > **Animate Connection Lines** | Moving arrows on I/O connection lines in the 2D views |
 | `show_hud` | bool | `True` | `True` | Settings > Play Modes > **Show HUD** | The Play HUD |
@@ -202,7 +203,7 @@ Set with **Edit > Colours…**. Colours are `#rrggbb`; an invalid one falls back
 | Section | Key | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
 | `[History]` | `recent_files` | empty | Opening and saving maps | JSON list of the five most recent maps (**File > Recent**) |
-| `[Plugins]` | `disabled` | empty | | The plugins that are switched off (`bigworld`, `deathmatch`, `tidy`) |
+| `[Plugins]` | `disabled` | empty | | The plugins that are switched off (`bigworld`, `deathmatch`, `tidy`), separated by commas; one left out is on. Without this line all three are off. A map that uses one has it on while it is open |
 | `[Visgroups]` | `always_on_top` | `False` | The lock button in the VisGroups window | Keep that window on top of everything. See [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups) |
 | `[TerrainEditor]` | `always_on_top` | `False` | The padlock in the Terrain Editor | *New in 4.0.* Keep that window on top of everything |
 | `[View]` | `layout_2d` | `radiant` | Settings > Editor > **Layout** | *New in 4.0.* `radiant`: one 2D view with tabs. `hammer`: Top, Side and Front each a window of their own |

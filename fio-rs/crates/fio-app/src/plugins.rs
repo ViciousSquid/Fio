@@ -29,9 +29,6 @@ pub struct Plugin {
     pub demos: &'static [Demo],
     /// What it places: the menu's words, the class.
     pub entities: &'static [(&'static str, &'static str)],
-    /// Its entities have a submenu of the 2D view's menu to themselves
-    /// (`top_level_menu`).
-    pub top_level: bool,
 }
 
 pub const BIG_WORLD: usize = 0;
@@ -48,7 +45,6 @@ pub const PLUGINS: [Plugin; 3] = [
         category: "Big World",
         demos: &[],
         entities: &[("Big World Settings", "BigWorld")],
-        top_level: false,
     },
     Plugin {
         key: "deathmatch",
@@ -73,7 +69,6 @@ pub const PLUGINS: [Plugin; 3] = [
             ("Bot Navigation Node", "DeathmatchNode"),
             ("CTF Flag", "DeathmatchFlag"),
         ],
-        top_level: true,
     },
     Plugin {
         key: "tidy",
@@ -84,18 +79,8 @@ pub const PLUGINS: [Plugin; 3] = [
         category: "Tidy",
         demos: &[Demo { label: "Load Demo map", file: "Tidy_Test.json", tip: "Load the bundled Tidy demonstration map" }],
         entities: &[("Tidy Receptacle (shelf/bin)", "TidyReceptacle"), ("Tidy Goal", "TidyGoal")],
-        top_level: false,
     },
 ];
-
-/// Where in the 2D view's right-click menu its entities are.
-pub fn menu_path(p: &Plugin) -> String {
-    if p.top_level {
-        p.category.to_string()
-    } else {
-        format!("Plugins ▸ {}", p.name)
-    }
-}
 
 /// Which plugins are on: those the user switched on, and those the map open
 /// now needs (`auto_enable_for_map`), which go off again with it.

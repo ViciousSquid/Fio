@@ -4,7 +4,7 @@
 
 *Not in 4.0 yet.* 4.0 does not load Python plugins or add-ons of any other kind.
 
-- [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) and [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin) are built in and work. The **Plugins** menu switches them on and off.
+- [Big World](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin) and [Tidy](https://github.com/ViciousSquid/Fio/wiki/Tidy-Plugin) are built in and work. A map that uses one switches it on. 4.0 has no Plugins menu; `[Plugins] disabled` in [settings.ini](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference) is what remains of it.
 - [Deathmatch](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin)'s entities can be placed, edited and wired, but its matches do not run.
 - `fio-rs/crates/fio-plugin` holds the beginnings of an API for plugins written in Rust and compiled into Fio.
 

@@ -19,7 +19,7 @@ This page walks you through the editor window, the toolbar and the right-click m
 | **2D Views** | Top (XZ), Side (YZ) and Front (XY) plans, where most building happens. **Ctrl+Tab** cycles between them. |
 | **Asset Browser** | Textures, models, maps and audio ([Asset Browser](https://github.com/ViciousSquid/Fio/wiki/Asset-Browser)). |
 | **Properties / Debug Console** | The selected object's settings ([Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)), and the console ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)). |
-| **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug, Plugins and Help.  |
+| **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug and Help.  |
 | **Toolbar** (right edge) | The editing tools — see below. |
 | **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384) and **Cull Dist** (how far you can see, 500 to 20000). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it), and how brushes are drawn (Wireframe, Solid Lit, Textured or Overlay) in **View > Display**. **View > Camera** is Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead. The snap step is not on the bar: **[** and **]** change it. **Play** is on its right. Messages are in the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console). |
 
@@ -81,9 +81,13 @@ The picture is of version 3.6. In 4.0 the buttons are in coloured groups with a 
 
 The number keys **1** and **2** pick the Select and Brush tools. Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
 
+### Choosing the buttons
+
+*New in 4.0.* Right-click the toolbar for a list of every button. Untick those you do not use, and they leave the toolbar; **Show All** brings them back.
+
 ### Moving the toolbar to the top
 
-The toolbar doesn't have to stay on the right. Drag it by its handle (the grip at its top end) to the top of the window, under the menu bar, and it docks there as a horizontal strip. Right-clicking the handle offers **Top** and **Right** too (*new in 4.0*):
+The toolbar doesn't have to stay on the right. Drag it by its handle (the grip at its top end) to the top of the window, under the menu bar, and it docks there as a horizontal strip. Right-clicking the toolbar offers **Position > Top** and **Right** too (*new in 4.0*):
 
 <img src="images/getting-started/toolbar-top-closeup.png" width="700" alt="The toolbar docked horizontally under the menu bar">
 

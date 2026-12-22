@@ -111,7 +111,9 @@ pub(super) enum Item {
     Recent,
     /// View: a check per dock.
     Docks,
-    /// Plugins: a submenu each (`windows_ui`).
+    /// A submenu for each plugin (`windows_ui`). In no menu (owner): the
+    /// plugins work, and are not shown.
+    #[allow(dead_code)]
     Plugins,
 }
 
@@ -341,7 +343,7 @@ const HELP: &[Item] = &[
     act("About", "", A::About, ""),
 ];
 
-/// The menu bar, left to right (Plugins goes just before Help).
+/// The menu bar, left to right (Python has Plugins just before Help).
 pub(super) const MENUS: &[(&str, &[Item])] = &[
     ("File", FILE),
     ("Edit", EDIT),
@@ -351,7 +353,6 @@ pub(super) const MENUS: &[(&str, &[Item])] = &[
     ("Curve", CURVE),
     ("Tools", TOOLS),
     ("Debug", DEBUG),
-    ("Plugins", &[Item::Plugins]),
     ("Help", HELP),
 ];
 
@@ -990,9 +991,9 @@ mod tests {
         assert_eq!(choose("View", "Advanced"), (true, Some(true)));
         assert_eq!(choose("View", "Classic"), (true, Some(false)));
         assert_eq!(choose("Edit", "Undo"), (false, None));
-        // Big World's submenu is the first.
-        assert_eq!(choose("Plugins", "Enabled"), (true, Some(false)));
-        assert_eq!(choose("Plugins", "   Big World Settings"), (true, None));
+        // The plugins are not shown (owner).
+        assert!(!MENUS.iter().any(|(t, _)| *t == "Plugins"));
+        assert_eq!(choose("Curve", "Cone"), (true, None));
         assert_eq!(choose("Edit", "Undo"), (true, None));
         assert_eq!(choose("Debug", "Position"), (true, None), "its key is not in its name");
     }

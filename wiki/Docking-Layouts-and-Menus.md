@@ -20,7 +20,9 @@ The Scene Hierarchy can also collapse to a narrow strip; see [Scene Hierarchy](h
 
 ### Toolbars
 
-The tool toolbar can be docked at the top, the bottom or the right of the window, or float. On the right it turns vertical. It cannot be docked on the left. Drag it by its grip, or right-click the grip and choose **Top** or **Right**.
+The tool toolbar can be docked at the top, the bottom or the right of the window, or float. On the right it turns vertical. It cannot be docked on the left. Drag it by its grip, or right-click the toolbar and choose **Position > Top** or **Right**.
+
+The same right-click menu lists every button with a tick. Untick one to take it off the toolbar; **Show All** brings them all back. The menu stays open while you choose, and the choice is remembered.
 
 **Large Toolbar Buttons** in **File > Settings… > Display** makes its buttons bigger. Every button is always on screen: the window cannot be made too small for them, large buttons shrink towards the default size when there is less room, and on a screen too short for a vertical toolbar it lies along the top instead. The Toolbar Zoom of 3.6 is not in 4.0.
 
@@ -48,7 +50,7 @@ The layout is also saved when Fio closes, so the editor opens as you left it. It
 
 On macOS the menus are in the menu bar at the top of the screen, and **About**, **Settings…** and **Quit** are in the **Fio** menu there. On Windows and Linux they are in the window.
 
-The menus are, in order: **File**, **Edit**, **Select**, **View**, **Filter**, **Curve**, **Tools**, **Debug**, **Plugins** and **Help**.
+The menus are, in order: **File**, **Edit**, **Select**, **View**, **Filter**, **Curve**, **Tools**, **Debug** and **Help**. (3.6 has a **Plugins** menu too.)
 
 An entry is dimmed while there is nothing for it to act on.
 
@@ -156,10 +158,6 @@ See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves).
 | **Validate All Connections…** | checks every connection for a missing target, input or output |
 | **Debug Tables** | see [Debug Tables](https://github.com/ViciousSquid/Fio/wiki/Debug-Tables) |
 | **Profiler** | *new in 4.0*: every thread's work on one timeline |
-
-### Plugins
-
-Big World, Deathmatch and Tidy, each with **Enabled**, **Add entity** (placed at the middle of the world) and **About…**. Deathmatch and Tidy also have their demo maps. They are built into 4.0, which loads no others. See [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API).
 
 ### Help
 

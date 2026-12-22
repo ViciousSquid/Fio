@@ -398,6 +398,9 @@ Agreed 2026-12-22; nothing of it is built except where said.
   (`toolbar.rs`, `view_strip.rs`, `fio-editor::arrange`). The strip is a solid dark bar (see-through was
   drawn, not liked), the FPS counter below it while it shows. A grey start screen with only Play green
   is an idea, shown as a picture; NOT approved to build.
+- **Plugins are not shown to users** (owner, 2026-12-22): no Plugins menu, the workings kept. Do not bring
+  the word back into the interface. Asked, not answered: where a Big World Settings entity is placed from
+  in a map that has none.
 - **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
   tick box, once part of the brainstorm below, were approved and are built.)
   - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node

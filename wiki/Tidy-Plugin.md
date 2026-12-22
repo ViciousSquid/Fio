@@ -4,7 +4,7 @@
 
 Tidy is built in. It works as below, with these differences:
 
-- **Plugins > Tidy > Enabled** switches it on, and the choice is remembered. A map that uses it switches it on by itself, as in 3.6.
+- A map that uses it switches it on by itself, as in 3.6. It has no menu; to have it on for every map, leave `tidy` out of `[Plugins] disabled` in [settings.ini](https://github.com/ViciousSquid/Fio/wiki/settings.ini-Reference).
 - A goal's category matches whatever its capitals; in 3.6 a category with a capital letter was never counted.
 - What has been put away stays put away in a saved game.
 - A slot's spacing and offset are three numbers each, not typed text.
@@ -20,7 +20,7 @@ Tidy is written against the [Plugin API](https://github.com/ViciousSquid/Fio/wik
 
 ## Using it
 
-1. **Plugins > Tidy > Load Demo map** loads `plugins/tidy/Tidy_Test.json` (after the unsaved-changes check).
+1. **File > Open…** `plugins/tidy/Tidy_Test.json`.
 2. Enter Play. Look at a book and press Use (**E**) to pick it up; aim at the shelf from within its reach and press **E** again to put it away.
 3. The HUD line reads `Tidied: N/M`, and `Tidied: N/M  — All done!` once the goal completes.
 
@@ -37,7 +37,7 @@ The plugin class sets `enabled = False`. It is switched on for a map by `PluginM
 - the map contains a `tidyreceptacle` or `tidygoal` entity (the plugin owns those types), or
 - `TidyPlugin.map_uses_plugin(map_data)` finds a `prop` or `prop_physics` record whose `properties["tidy_category"]` is non-empty after stripping.
 
-A map of Props without a `tidy_category` never enables Tidy. Clearing the scene reverts the auto-enable. It can also be enabled by hand from **Plugins > Tidy > Enabled**.
+A map of Props without a `tidy_category` never enables Tidy. Clearing the scene reverts the auto-enable. It can also be enabled by hand in settings.ini (above).
 
 ## Entities
 

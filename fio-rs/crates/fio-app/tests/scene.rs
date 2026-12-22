@@ -565,10 +565,11 @@ fn filtered_entities_are_not_drawn_in_the_3d_view() {
     let mut s = Scene::new();
     s.sync(&mut ed.world, &ed.selection);
     s.sync_entities(&ed.world, None, [0.0; 3]);
-    let lights: Vec<u32> = (0..ed.world.things.len()).filter(|&r| &*ed.world.things.kind[r] == "light").map(|r| r as u32).collect();
+    let lights: Vec<u32> = (0..ed.world.things.len()).filter(|&r| ed.world.things.kind[r].starts_with("light")).map(|r| r as u32).collect();
+    // (No pictures load here: the rows to draw, not what was drawn.)
     let drawn = |s: &mut Scene| {
-        s.sprites.update(&s.entities, false, [0.0; 3], |_| Some(1));
-        s.sprites.instances.len()
+        s.sprites.update(&s.entities, false, [0.0; 3], |_| None);
+        s.sprites.sprite_rows.len()
     };
     let all = drawn(&mut s);
     assert!(!lights.is_empty() && lights.iter().all(|r| s.sprites.sprite_rows.contains(r)));

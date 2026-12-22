@@ -199,6 +199,8 @@ pub(crate) struct UiState {
     pub(crate) icons: toolbar::Icons,
     /// The tool strip being moved by its grip.
     tool_drag: Option<toolbar::GripDrag>,
+    /// The buttons its menu took off it.
+    pub(crate) hidden_buttons: toolbar::Hidden,
     pub(crate) native: menus::NativeMenus,
     /// The menu and status bars' height together, as last drawn.
     bars_height: f32,
@@ -313,6 +315,7 @@ impl UiState {
             view_filters_stamp: 0,
             icons: Default::default(),
             tool_drag: None,
+            hidden_buttons: Default::default(),
             native: Default::default(),
             bars_height: 0.0,
             bar_fields: 0.0,
@@ -537,7 +540,7 @@ impl App {
         let desktop = (DESKTOP * window.scale_factor()) as u32;
         let mut h = px(360.0);
         if self.ui.docks.toolbar.vertical() {
-            let tall = px(toolbar::least_run(true) + self.ui.bars_height);
+            let tall = px(toolbar::least_run(true, self.ui.hidden_buttons) + self.ui.bars_height);
             if screen.is_none_or(|s| tall + desktop <= s.height) {
                 h = tall;
             }
@@ -545,7 +548,7 @@ impl App {
         // The bottom bar needs the more: its fields, as they are drawn, and
         // Play. (Its right margin is its left one.)
         let bar = toolbar::least_bar(self.ui.bar_fields) + f32::from(crate::qt::bar_frame().inner_margin.right);
-        let w = px(toolbar::least_run(false).max(bar)).min(screen.map_or(u32::MAX, |s| s.width));
+        let w = px(toolbar::least_run(false, self.ui.hidden_buttons).max(bar)).min(screen.map_or(u32::MAX, |s| s.width));
         if self.ui.least_window == Some((w, h)) {
             return;
         }
@@ -1607,27 +1610,13 @@ impl App {
                         crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                     });
                 }
-                // The plugins that are on: one that makes a kind of map of
-                // its own (Deathmatch) in this menu, the rest under Plugins.
-                use fio_app::plugins::{Plugin, PLUGINS};
-                let on: Vec<&Plugin> = (0..PLUGINS.len()).filter(|&i| self.ui.settings.plugins.on(i)).map(|i| &PLUGINS[i]).collect();
-                let mut offer = |ui: &mut egui::Ui, p: &Plugin| {
+                // What the plugins that are on place, each under its own name
+                // (Python: Big World and Tidy under Plugins).
+                for (_, p) in fio_app::plugins::PLUGINS.iter().enumerate().filter(|(i, _)| self.ui.settings.plugins.on(*i)) {
                     ui.menu_button(p.name, |ui| {
                         crate::qt::menu(ui);
                         for (label, class) in p.entities {
                             item(ui, label, Some(class), &mut place);
-                        }
-                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
-                    });
-                };
-                for p in on.iter().filter(|p| p.top_level) {
-                    offer(ui, p);
-                }
-                if on.iter().any(|p| !p.top_level) {
-                    ui.menu_button("Plugins", |ui| {
-                        crate::qt::menu(ui);
-                        for p in on.iter().filter(|p| !p.top_level) {
-                            offer(ui, p);
                         }
                         crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                     });

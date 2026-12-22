@@ -2418,6 +2418,7 @@ fn main() {
     app.ui.display = display.unwrap_or_default();
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());
     // `[Appearance]`'s pickup look (Neon or Flat, rotating or still).
+    app.ui.hidden_buttons = crate::ui::toolbar::Hidden::load(&app.ui.settings.read_text());
     app.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&app.ui.settings.read_text());
     app.scene.looks = app.player_looks();
     if let Some(spec) = &gui_editor {

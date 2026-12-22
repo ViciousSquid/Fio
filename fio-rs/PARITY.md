@@ -809,9 +809,8 @@ Save, Play and quit: no file in it changed.
 
 ## The shipped plugins
 
-The Plugins menu lists Big World, Deathmatch and Tidy as Python's does: Load
-Demo map (asks about unsaved changes), Enabled, Add entity (at origin), About.
-Their entities are also in the 2D views' right-click menu. Their property rows
+The Plugins menu's workings (Load Demo map, Enabled, Add entity at origin,
+About) are kept but in no menu (owner, 2026-12-22). Their entities are also in the 2D views' right-click menu. Their property rows
 have Python's labels, ranges and help (`fio-app::plugins`).
 
 * **Tidy** (`fio-sim::tidy`): a Prop with a `tidy_category`, dropped while
@@ -884,6 +883,12 @@ follows its entity by UUID through Stop.
   (`toolbar.rs` `GROUPS`). New on it: Rotate 90° (Shift: the other way), Drop to
   Floor, Merge, Snap, Isolate, and the level generator (a die) apart from
   Terrain. Vertex, Edge, Face, Room and Hollow moved to the 3D view's strip.
+* **Rust only** (owner): right-clicking the toolbar anywhere gives Position (Top,
+  Right) and a tick for every button (`Hidden`, `[Display] toolbar_hidden`), and
+  Show All. A group with no button left goes, line and all.
+* **Rust only** (owner): there is no Plugins menu. The code stays (`Item::Plugins`,
+  `plugins_menu`); a map that uses a plugin switches it on, and settings.ini can.
+  In the 2D view's menu each that is on is under its own name.
 * **Rust only** (owner): a dark strip along the top of the 3D view
   (`view_strip.rs`) has the buttons for the tool or selection: move, rotate,
   scale, vertex, edge, face, Room and Hollow for a brush; which side to keep,
