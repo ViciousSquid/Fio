@@ -276,7 +276,8 @@ Deliberate differences of picture or method; everything else is meant to match.
 * **See-through trigger and gravity brushes** are drawn at `[Display] ToolOpacity`. Python's look
   brighter than that: it blends them with whatever mode was left set (after its FPS counter,
   source x 1). Not filled, they show their true edges, not triangles. Advanced shades them as
-  Classic does and blends in scene light.
+  Classic does and blends in scene light. In a dark room (exposure up) the tint over the view
+  is stronger than Python's.
 * **Display box.** In Solid Lit, Wireframe and Overlay Advanced shows Classic's picture, as
   Python does. A selected brush is yellow in Wireframe. Glass is still drawn in Solid Lit.
   Terrain without textures reads its colours against the whole terrain's heights, so chunks do
@@ -291,6 +292,12 @@ Deliberate differences of picture or method; everything else is meant to match.
   before Play.
 * **Where two waters overlap on screen** in Advanced, the background's share is per colour
   channel: an approximation of Python's.
+* **Far from the origin** depths are worked out from the eye, which keeps close surfaces apart;
+  Python's flicker there (the edge of Office_1970s' wall map).
+* **The sky light of a large map** follows the view as Python's does, but the next piece is worked
+  out on a thread while the last one serves; only a jump out of it waits.
+* **Wide or tall pictures** lie in square layers: their detail levels are averaged and chosen by the
+  picture's own texels, as Python's are for its own shape (close, not equal to the pixel).
 * **Occlusion queries are not ported.** Python asks the card which 512-unit cells are hidden, to
   save draw calls; here the world is a few draws, chunks are culled on the card and the opaque
   depth test already drops hidden fragments, so little is to be had. (Reasoned, not measured.)
