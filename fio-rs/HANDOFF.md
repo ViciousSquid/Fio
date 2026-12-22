@@ -303,6 +303,17 @@ Agreed 2026-12-22; nothing of it is built except where said.
   spells, bounties, rumours, the storyteller and the like stay MiniWind's.
   **Ask the owner first** (their words): show the design of the Monster's new
   settings, and of each of the features below, before building any of it.
+* **Explained as it is built** (owner: "needs proper documentation/tooltips";
+  tooltips "can be disabled"). Nothing below is done without:
+  a tooltip on every new row, input, output and target, in plain words with an
+  example (`Compare`: "Is one value bigger than another? gold >= price"); a
+  "?" that opens its help page inside Fio, offline; a wiki page that starts
+  with a worked example; a small demo map to open and take apart; and errors
+  in the console that say how to put it right. Simple things stay simple:
+  common choices first, the rest in a closed section.
+  Settings > Editor > Tooltips turns them off. Today its None covers the
+  toolbar, the property editor and Debug Console only: make it silence every
+  window's (`ui::hush`), GUI, terrain and Logic Graph editors too.
 * **Smarter wire targets** (approved): in a wire's target list, beside names,
   groups and UUIDs: `!activator` (who began the chain; each delivery already
   carries it), `!self` (whose output it is), `!caller` (who sent the last
