@@ -223,7 +223,12 @@ fails under platform-libm by design.
   version 4 and reads 4 and later (`asset_archive::{MARK, readable}`), the shipped archives
   included. `tools/pack_assets.py` (Python, not to be changed) writes none: after
   it, `echo "fiopak 4" | zip -z assets/NAME.fiopak`
-  (`every_pack_fio_ships_is_version_4` tells if forgotten). After touching the
+  (`every_pack_fio_ships_is_version_4` tells if forgotten).
+  **A package holds nothing Fio ships with** (owner): `fio-format/shipped.txt`
+  lists it; after changing anything in `assets/`, `FIO_WRITE_SHIPPED=1 cargo
+  test -p fio-format --test shipped`. Once 4.0 is out never change or remove a
+  shipped asset: worlds rely on them; add a new one. A package may hold 1024 MB
+  (owner). After touching the
   exporter: `FIO_TRANSFER_WORLDS=300 cargo test --release -p fio-app --test
   transfer_worlds`, `--test package_edges`, and fio-diff's `transfer*`. The workflow's
   `package-out`/`package-in` jobs play each system's packages on the others.
@@ -242,6 +247,10 @@ Agreed 2026-12-22; nothing of it is built except where said.
 * **One Fio, many games.** A game is played and shared as one `.fiopak`, and
   in no other form. While it is made it is a project folder that Fio looks
   after; opening a game's `.fiopak` in the editor unpacks it into one.
+* **Agreed 2026-12-22, not built:** every game has a fixed ID (a UUID in its
+  manifest; its saves, settings and lasting values belong to it, whatever its
+  version or file name), and add-ons: a second `.fiopak` laid over a game,
+  naming that game's ID, its files before the game's. Show the design first.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
   gathering, manifest and layout, plus the game's title screen, icon and the

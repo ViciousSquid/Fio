@@ -889,7 +889,10 @@ follows its entity by UUID through Stop.
 * **Rust only**: a game package also holds a GUI's pictures, files named in a
   wire's parameter, a texture's companion maps, maps reached by a wire's
   `ChangeLevel` parameter or a `map` command, and the user's own folder
-  (`user_files`). Everything in the played package comes before this Fio's own
+  (`user_files`). Assets Fio ships with are left out unless changed
+  (`fio_format::shipped`, `shipped.txt`), listed in the manifest's
+  `fio_assets`; of the user's own only what is used goes in (Python packs every
+  sprite and sound). Everything in the played package comes before this Fio's own
   files (`asset_archive::is_own`). Worlds are packed exactly as saved, not
   turned into map version 4 (that lost brush planes); the new file is read back
   whole before it replaces the old; too big is an error; a map file is taken
