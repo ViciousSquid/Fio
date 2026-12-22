@@ -62,7 +62,12 @@ pub enum EditorError {
     Load(String),
     Entity(String),
     Save(String),
+    /// The map already has the only entity of this type it may have.
+    OnlyOne,
 }
+
+/// What is said when the map has its only one of an entity already.
+pub const ONLY_ONE: &str = "Only one of this entity is allowed per map - selected the existing one.";
 
 impl std::fmt::Display for EditorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -71,6 +76,7 @@ impl std::fmt::Display for EditorError {
             | EditorError::Load(s)
             | EditorError::Entity(s)
             | EditorError::Save(s) => f.write_str(s),
+            EditorError::OnlyOne => f.write_str(ONLY_ONE),
         }
     }
 }
@@ -123,6 +129,8 @@ pub struct Editor {
     pub grid: Grid,
     pub history: History,
     pub clipboard: Vec<Clip>,
+    /// Entities the latest clone or paste left out: the map has its only one.
+    pub copies_refused: usize,
     /// The file this map was opened from / last saved to.
     pub path: Option<PathBuf>,
     txn: Option<Txn>,
@@ -188,6 +196,7 @@ impl Editor {
             grid: Grid::default(),
             history: History::default(),
             clipboard: Vec::new(),
+            copies_refused: 0,
             path: None,
             txn: None,
             drag: None,
@@ -1425,17 +1434,12 @@ impl Editor {
         name
     }
 
-    fn singleton_present(&self, ty: &str) -> bool {
-        // Per-map singletons (`singleton_instance`): the streaming switch.
-        let tok = fio_world::store::type_token(ty);
-        if tok != "bigworld" && tok != "bigworldsettings" {
-            return false;
-        }
-        self.world
-            .things
-            .kind
-            .iter()
-            .any(|k| &**k == "bigworld" || &**k == "bigworldsettings")
+    /// Whether a copy of an entity of type `ty` is to be left out: the map
+    /// has its only one. Counted in [`Editor::copies_refused`].
+    fn copy_refused(&mut self, ty: &str) -> bool {
+        let refused = crate::bot_links::singleton(&self.world, ty).is_some();
+        self.copies_refused += usize::from(refused);
+        refused
     }
 
     /// Shift+Space clone, placed at once (`clone_selected_object` then
@@ -1443,23 +1447,14 @@ impl Editor {
     /// view's two axes (none outside a 2D view), each with a fresh id and a
     /// `(copy)` name; the copies become the selection.
     pub fn clone_selection(&mut self, view: Option<ViewKind>) -> Vec<ObjectRef> {
-        let sources: Vec<ObjectRef> = self
-            .selection
-            .clone()
-            .into_iter()
-            .filter(|o| match o {
-                ObjectRef::Thing(h) => {
-                    let r = self.world.things.row(*h).unwrap();
-                    let ty = self.world.things.props[r]
-                        .get("type")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    !self.singleton_present(&ty)
-                }
-                _ => true,
-            })
-            .collect();
+        self.copies_refused = 0;
+        let mut sources = self.selection.clone();
+        sources.retain(|o| {
+            let ObjectRef::Thing(h) = o else { return true };
+            let r = self.world.things.row(*h).unwrap();
+            let ty = self.world.things.props[r].get("type").and_then(Value::as_str).unwrap_or("").to_string();
+            !self.copy_refused(&ty)
+        });
         if sources.is_empty() {
             return vec![];
         }
@@ -1534,22 +1529,13 @@ impl Editor {
     /// `[grid, 0.0, grid]`, I/O connections dropped; the pasted objects
     /// become the selection.
     pub fn paste(&mut self) -> Vec<ObjectRef> {
-        let sources: Vec<Clip> = self
-            .clipboard
-            .clone()
-            .into_iter()
-            .filter(|c| match c {
-                Clip::Thing(rec) => {
-                    let ty = rec
-                        .get("properties")
-                        .and_then(|p| p.get("type"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    !self.singleton_present(ty)
-                }
-                _ => true,
-            })
-            .collect();
+        self.copies_refused = 0;
+        let mut sources = self.clipboard.clone();
+        sources.retain(|c| {
+            let Clip::Thing(rec) = c else { return true };
+            let ty = rec.get("properties").and_then(|p| p.get("type")).and_then(Value::as_str).unwrap_or("");
+            !self.copy_refused(ty)
+        });
         if sources.is_empty() {
             return vec![];
         }
@@ -1709,6 +1695,10 @@ impl Editor {
         view: ViewKind,
         at: [f64; 2],
     ) -> Result<Handle, EditorError> {
+        if let Some(only) = crate::bot_links::singleton(&self.world, class) {
+            self.set_selection([only]);
+            return Err(EditorError::OnlyOne);
+        }
         let (i1, i2) = view.axes();
         let mut pos = vec![Value::Int(0), Value::Int(40), Value::Int(0)];
         pos[i1] = Value::Float(at[0]);
@@ -1783,6 +1773,15 @@ impl Editor {
         self.begin(&format!("Add {class}"));
         let row = self.world.things.len();
         let h = self.insert_thing(row, rec);
+        if class == "DeathmatchNode" {
+            if let Some(links) = crate::bot_links::links_of_new_node(&self.world, row) {
+                self.edit_thing(h, |rec| {
+                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
+                        p.insert("links", Value::Str(links));
+                    }
+                });
+            }
+        }
         self.set_selection([ObjectRef::Thing(h)]);
         self.commit();
         Ok(h)

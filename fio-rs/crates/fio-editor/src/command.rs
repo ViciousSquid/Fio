@@ -296,7 +296,7 @@ pub enum Outcome {
 }
 
 fn err(e: EditorError) -> String {
-    format!("{e:?}")
+    e.to_string()
 }
 
 impl Editor {
