@@ -338,14 +338,8 @@ fn first_divergence(path: &std::path::Path) -> (Option<String>, usize) {
 }
 
 /// The maps that still leave Python, and why. Each is reported; every
-/// other map must be the same bit for bit.
-/// (`soma_player_crowd` is the same for all 380 ticks when Python's
-/// `_standing_meshes` is switched off for the emitter, checked by hand:
-/// what differs is books meeting books, not the player.)
-const KNOWN: &[(&str, &str)] = &[(
-    "soma_player_crowd",
-    "Mesh bodies standing as placed (Soma._standing_meshes: the books) are not ported; they meet bodies as their box",
-)];
+/// other map must be the same bit for bit. (None now.)
+const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
 #[cfg_attr(
