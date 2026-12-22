@@ -16,7 +16,8 @@
 //!
 //! Flags: `--map PATH`, `--frames N` (exit after N frames), `--screenshot
 //! FILE.ppm` (with --frames: write the last frame), `--view-shot FILE.ppm`
-//! (with --frames: the 3D view's own target, no UI), `--select-brush ROW`,
+//! (with --frames: the 3D view's own target, no UI), `--mode NAME` (the
+//! Display box: `"Solid Lit"`), `--select-brush ROW`,
 //! `--play`, `--walk` (hold W in Play), `--ticks N` (no window: run N Play
 //! ticks and print the player's state), `--renderer Classic|Advanced` (this
 //! run only), `--parallax X` / `--lodbias X` (Advanced's parallax scale and
@@ -70,6 +71,7 @@ mod hud_text;
 mod io_ui;
 mod items_ui;
 mod key_hud;
+mod lens_gfx;
 mod level_change;
 #[cfg(test)]
 mod level_change_tests;
@@ -93,6 +95,7 @@ mod passes;
 mod play_ui;
 mod preview_ui;
 mod portal_gfx;
+mod probe_gfx;
 mod procedural_ui;
 mod profiler;
 mod props_ui;
@@ -222,6 +225,8 @@ pub(crate) struct App {
     /// breathes by (`ViewHud._fill_underwater_rect`).
     pub(crate) underwater: Option<[f64; 3]>,
     pub(crate) underwater_clock: Instant,
+    /// The water on Play's lens.
+    lens: fio_app::lens_water::LensWater,
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
     play_view: hud::View,
@@ -288,6 +293,11 @@ pub(crate) struct App {
     pub(crate) collision: collision_ui::CollisionState,
     /// What the console's own tools keep (`console_tools.rs`).
     pub(crate) tools: console_tools::Tools,
+}
+
+/// The clock the animated textures play by: unpaused Play seconds.
+fn texture_clock(s: &PlaySession) -> f64 {
+    s.render_clock()
 }
 
 pub(crate) fn camera_from_eye(e: &Eye) -> Camera {
@@ -612,6 +622,7 @@ impl App {
             self.play_cam = None;
             self.hud = None;
             self.underwater = None;
+            self.lens.clear();
             return;
         };
         let held = self.held();
@@ -695,7 +706,9 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
-        self.underwater = s.player.eye_underwater.then(|| {
+        let player = !s.cutscene.active();
+        let under = player && s.player.eye_underwater;
+        self.underwater = under.then(|| {
             let t = &s.player.water_tint;
             if t.len() >= 3 {
                 [t[0], t[1], t[2]]
@@ -703,6 +716,10 @@ impl App {
                 [0.0, 0.4, 0.6]
             }
         });
+        // The lens it leaves wet; it stands still while the game does.
+        let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
+        let look = s.render_eye();
+        self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
@@ -843,6 +860,16 @@ impl App {
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
         self.scene.set_filters(filters);
+        let display = if self.playing() {
+            self.ui.display.in_play()
+        } else {
+            self.ui.display
+        };
+        self.scene.set_display(display);
+        let tools = &mut self.scene.tools;
+        tools.shown = self.session.is_none();
+        tools.filled = self.ui.opaque_triggers;
+        tools.opacity = self.ui.settings.tool_opacity;
         // Nodraw faces are drawn while editing and dropped in Play, as
         // Python's renderer does, or by Filter > Nodraw: a uniform, so the
         // mesh is not rewritten either way.
@@ -850,7 +877,8 @@ impl App {
             self.playing() || !self.ui.view_filters.shows(fio_app::filters::group::NODRAW);
         let playing = self.playing();
         if let Some(g) = self.gfx.as_mut() {
-            g.hide_nodraw = hide_nodraw;
+            g.hide_nodraw = hide_nodraw && display != fio_app::brush_shapes::Display::SolidLit;
+            g.display = display;
             g.playing = playing;
         }
         let picked = self.console_pick.as_ref().and_then(|pick| pick.selected);
@@ -923,6 +951,11 @@ impl App {
         // The Effects: their rows, fires and fireballs, scorch marks, lights.
         self.scene
             .sync_effects(&self.ed.world, self.session.as_ref(), eye);
+        // The GIFs on brush faces, by Play's texture clock.
+        let texture_clock = self.session.as_ref().map(texture_clock);
+        if let Some(t) = self.scene.textures.as_mut() {
+            t.animate(texture_clock);
+        }
         // Play's portals, as their views are drawn.
         self.scene
             .sync_portals(&self.ed.world, self.session.as_ref());
@@ -1143,8 +1176,10 @@ impl App {
         // Advanced's material maps still arriving: keep drawing.
         let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
+            g.lens_drops.clear();
+            g.lens_drops.extend(self.lens.rows());
             // ... or its exposure easing toward the view's openness.
-            materials_loading = g.materials_loading() || g.animating();
+            materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
             let frame = render_thread::FrameJob {
@@ -1696,6 +1731,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),
@@ -1766,6 +1802,7 @@ fn main() {
     let mut film = None;
     let mut turn = 0.0;
     let mut select_brush: Option<usize> = None;
+    let mut display = None;
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
     let mut renderer = None;
@@ -1798,6 +1835,11 @@ fn main() {
         match a.as_str() {
             "--frames" => max_frames = Some(num(args.next(), "--frames") as u32),
             "--ticks" => ticks = Some(num(args.next(), "--ticks")),
+            "--mode" => {
+                let name = args.next().unwrap_or_default();
+                let all = fio_app::brush_shapes::Display::ALL;
+                display = Some(all.into_iter().find(|d| d.name() == name).expect("--mode needs the Display box's name for it"));
+            }
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),
             "--map" => map = args.next().expect("--map needs a path"),
@@ -1962,6 +2004,7 @@ fn main() {
     if max_frames.is_some() || bench.is_some() || suite_out.is_some() {
         if let Some(t) = scene.textures.as_mut() {
             t.wait();
+            t.gifs.wait = true;
         }
         scene.sky.panoramas.wait = true;
     }
@@ -2104,6 +2147,7 @@ fn main() {
         hud: None,
         underwater: None,
         underwater_clock: Instant::now(),
+        lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
         gui_play: Default::default(),
@@ -2162,6 +2206,7 @@ fn main() {
     app.load_view_filters();
     app.read_autosave_settings();
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
+    app.ui.display = display.unwrap_or_default();
     let shown = fio_app::settings::get_ini(&app.ui.settings.read_text(), "Display", "always_show_sysmon");
     app.ui.sysmon.on = shown.and_then(|v| fio_app::settings::parse_bool(&v)).unwrap_or(false);
     app.play_hud.look = hud::Look::from_ini(&app.ui.settings.read_text());

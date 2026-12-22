@@ -456,6 +456,28 @@ pub struct Scene {
     pub seams: crate::curve_mesh::Seams,
     /// The glass and water brushes their own passes draw.
     pub see_through: crate::see_through::SeeThrough,
+    /// The light the water casts ([`Scene::sync_caustics`]).
+    pub caustics: crate::water_caustics::Caustics,
+    /// The clock a procedural sky's clouds drift by.
+    pub sky_time: f64,
+    /// The reflection probes, where they are now, and the entities' version
+    /// they were read at.
+    pub probes: Vec<crate::water_joins::Probe>,
+    probes_seen: Option<u64>,
+    /// Moves when every object is made anew (a map came).
+    pub epoch: u64,
+    /// `(see_through.version, filtered_version)` it was worked out at.
+    caustics_seen: Option<(u64, u64)>,
+    /// The trigger, gravity and clip volumes the editor shows.
+    pub tools: crate::brush_shapes::Tools,
+    /// Every brush's edges, followed only while a display mode draws them
+    /// ([`Scene::wants_edges`]).
+    pub edges: crate::brush_shapes::Shapes,
+    /// The Display box's mode, as it is shown now ([`Scene::set_display`]).
+    display: crate::brush_shapes::Display,
+    /// The brushes' meshes are to be derived again (Solid Lit went on or
+    /// off).
+    restyle: bool,
     sky_map: (Option<u64>, String),
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
@@ -550,6 +572,16 @@ impl Scene {
             start_slots: Vec::new(),
             sky: Default::default(),
             see_through: Default::default(),
+            caustics: Default::default(),
+            sky_time: 0.0,
+            probes: Vec::new(),
+            probes_seen: None,
+            epoch: 0,
+            caustics_seen: None,
+            tools: Default::default(),
+            edges: Default::default(),
+            display: Default::default(),
+            restyle: false,
             sky_map: (None, String::new()),
             labels: Vec::new(),
             tags: Vec::new(),
@@ -583,6 +615,30 @@ impl Scene {
         }
         self.retest_filters();
         true
+    }
+
+    /// Show the world in `display`. Only Solid Lit draws other meshes than
+    /// the rest (every brush, in its colour alone): the next
+    /// [`Scene::sync`] derives them again.
+    pub fn set_display(&mut self, display: crate::brush_shapes::Display) {
+        use crate::brush_shapes::Display::SolidLit;
+        self.restyle |= (self.display == SolidLit) != (display == SolidLit);
+        self.display = display;
+    }
+
+    pub fn display(&self) -> crate::brush_shapes::Display {
+        self.display
+    }
+
+    /// Whether the display mode draws the brushes' edges (Overlay's
+    /// triangles are lines of the meshes where the adapter draws those).
+    pub fn wants_edges(&self) -> bool {
+        use crate::brush_shapes::Display;
+        matches!(self.display, Display::Wireframe | Display::Overlay)
+    }
+
+    pub fn is_selected(&self, o: &ObjectRef) -> bool {
+        self.selected.contains(o)
     }
 
     /// Bring the terrains up to date (`terrain::TerrainView::sync`): the
@@ -650,6 +706,21 @@ impl Scene {
         }
     }
 
+    /// The lights of the water shown now; called before the lights are
+    /// packed. Nothing where no water changed.
+    pub fn sync_caustics(&mut self) {
+        let key = (self.see_through.version, self.filtered_version);
+        if self.caustics_seen == Some(key) {
+            return;
+        }
+        self.caustics_seen = Some(key);
+        let shown = |p: &&crate::see_through::Pane| {
+            !self.filtered.contains(&ObjectRef::Brush(p.handle))
+        };
+        let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
+        self.caustics.sync(&waters);
+    }
+
     /// Note whether `o` is filtered out.
     fn note_filtered(&mut self, o: ObjectRef, f: bool) {
         let changed = if f {
@@ -673,6 +744,15 @@ impl Scene {
     /// whether anything changed (and so needs uploading and drawing).
     pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
         self.see_through.sync(world);
+        self.tools
+            .shapes
+            .sync(world, |k| k != crate::brush_shapes::Kind::Body);
+        if self.wants_edges() {
+            self.edges
+                .sync(world, |k| k == crate::brush_shapes::Kind::Body);
+        } else {
+            self.edges.stop(world);
+        }
         self.rebuilt_last = 0;
         // (object, geometry changed): journal rows re-derive; selection
         // flips only re-tint.
@@ -702,6 +782,7 @@ impl Scene {
                 }
             },
         }
+        rebuild |= std::mem::take(&mut self.restyle);
         self.objects_version += u64::from(rebuild || !touched.is_empty());
         if rebuild {
             self.things_full = true;
@@ -771,6 +852,7 @@ impl Scene {
     }
 
     fn rebuild_all(&mut self, world: &World, selection: &[ObjectRef]) {
+        self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
         self.brushes.clear();
@@ -802,6 +884,7 @@ impl Scene {
         self.seams.update(world, (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot));
         let seams = &self.seams;
         let tex = self.textures.as_ref();
+        let solid = self.display == crate::brush_shapes::Display::SolidLit;
         let rows: Vec<usize> = (0..world.brushes.len()).collect();
         let derived = fio_par::map(&rows, 64, |&row| {
             let rec = &world.brushes.records[row];
@@ -816,7 +899,7 @@ impl Scene {
             };
             let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
             let seam = seams.get(world.brushes.handle(row).slot);
-            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf, seam);
+            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf, seam, solid);
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
                 it.group = crate::filters::brush_group(rec);
@@ -951,7 +1034,7 @@ impl Scene {
                     let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
                     let seam = self.seams.get(h.slot);
                     let mut it =
-                        derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex, seam);
+                        derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex, seam, self.display == crate::brush_shapes::Display::SolidLit);
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -1125,6 +1208,7 @@ impl Scene {
         );
         self.things_full = false;
         self.thing_changes.clear();
+        self.sync_probes(world);
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
@@ -1235,6 +1319,34 @@ impl Scene {
             );
         }
         sprites
+    }
+
+    /// The ReflectionProbes (`_probe_slots`), read again when the entities
+    /// changed; `get_radius`.
+    fn sync_probes(&mut self, world: &World) {
+        let t = &self.entities;
+        if self.probes_seen == Some(t.version()) {
+            return;
+        }
+        self.probes_seen = Some(t.version());
+        self.probes.clear();
+        for slot in (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0) {
+            let radius = world.things.slot_row(slot as u32).and_then(|r| {
+                let v = world.things.props[r].get("radius")?;
+                v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
+            });
+            self.probes.push(crate::water_joins::Probe {
+                pos: t.pos(slot),
+                radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
+            });
+        }
+    }
+
+    /// Whether textures, models or terrain are still on their way.
+    pub fn arriving(&self) -> bool {
+        self.textures.as_ref().is_some_and(|t| t.loading())
+            || self.models.as_ref().is_some_and(|m| m.cache.loading())
+            || self.terrain.loading()
     }
 
     /// The mirror faces drawn, where their brushes are now.
@@ -1350,6 +1462,9 @@ impl Scene {
         }
         // Glass and water are drawn by their own passes.
         let mut wrote = self.see_through.pose(world, runtime);
+        if self.wants_edges() {
+            self.edges.pose(world, runtime);
+        }
         let mut moved: Vec<Vertex> = Vec::new();
         for slot in 0..self.brushes.len() {
             let Some(it) = self.brushes[slot].as_mut() else {
@@ -1750,6 +1865,7 @@ fn derive_brush(
     bounds: &mut ([f64; 3], [f64; 3]),
     tex: Option<crate::mapview::TextureOf>,
     seam: Option<&fio_geometry::patch_mesh::Seam>,
+    solid: bool,
 ) -> Item {
     let mut it = empty_item();
     let shown = crate::mapview::brush_drawn(rec, flags);
@@ -1757,7 +1873,8 @@ fn derive_brush(
     it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let drawn = match &curve {
-        Some(m) => crate::curve_mesh::emit(rec, m, &mut local, &mut idx, tex),
+        Some(m) => crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex }),
+        None if solid => crate::mapview::solid_mesh(rec, flags, &mut local, &mut idx),
         None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
     };
     if drawn {

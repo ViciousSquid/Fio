@@ -171,6 +171,8 @@ pub struct HdMaterials {
     params_buf: wgpu::Buffer,
     placeholder: wgpu::TextureView,
     pub bind: wgpu::BindGroup,
+    /// Moves when what is bound is another texture or buffer.
+    pub bound: u64,
     /// The global parallax scale and the LOD bias, as set.
     parallax: f32,
     lod_bias: f32,
@@ -185,7 +187,8 @@ pub struct HdMaterials {
 const ROW_NONE: [f32; 4] = [0.0, 0.0, -1.0, 0.0];
 
 impl HdMaterials {
-    pub fn new(device: &wgpu::Device) -> HdMaterials {
+    /// The bindings of the maps (8 up), for a group that holds them.
+    pub fn layout_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
         let mut entries: Vec<wgpu::BindGroupLayoutEntry> = (0..BUCKETS.len() as u32)
             .map(|b| wgpu::BindGroupLayoutEntry {
                 binding: FIRST_BINDING + b,
@@ -218,7 +221,16 @@ impl HdMaterials {
             },
             count: None,
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("material maps"), entries: &entries });
+        entries
+    }
+
+    /// What is bound to them now (see [`HdMaterials::bound`]).
+    pub fn entries(&self) -> Vec<wgpu::BindGroupEntry<'_>> {
+        Self::entries_of(&self.arrays, &self.placeholder, &self.rows_buf, &self.params_buf)
+    }
+
+    pub fn new(device: &wgpu::Device) -> HdMaterials {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("material maps"), entries: &Self::layout_entries() });
         let placeholder = MapArray::new(device, 1, 1).view;
         let rows_buf = Self::rows_buffer(device, 256);
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -240,6 +252,7 @@ impl HdMaterials {
             params_buf,
             placeholder,
             bind,
+            bound: 0,
             parallax: fio_app::hd_material::PARALLAX_DEFAULT,
             lod_bias: 0.0,
             params_dirty: true,
@@ -265,6 +278,16 @@ impl HdMaterials {
         rows: &wgpu::Buffer,
         params: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
+        let entries = Self::entries_of(arrays, placeholder, rows, params);
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("material maps"), layout, entries: &entries })
+    }
+
+    fn entries_of<'a>(
+        arrays: &'a [Option<MapArray>],
+        placeholder: &'a wgpu::TextureView,
+        rows: &'a wgpu::Buffer,
+        params: &'a wgpu::Buffer,
+    ) -> Vec<wgpu::BindGroupEntry<'a>> {
         let mut entries: Vec<wgpu::BindGroupEntry> = arrays
             .iter()
             .enumerate()
@@ -275,7 +298,7 @@ impl HdMaterials {
             .collect();
         entries.push(wgpu::BindGroupEntry { binding: ROWS_BINDING, resource: rows.as_entire_binding() });
         entries.push(wgpu::BindGroupEntry { binding: PARAMS_BINDING, resource: params.as_entire_binding() });
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("material maps"), layout, entries: &entries })
+        entries
     }
 
     /// The global parallax scale (`r_parallax`; the environment's
@@ -300,7 +323,7 @@ impl HdMaterials {
     /// the bytes uploaded. Called only while Advanced draws.
     pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, t: &fio_app::textures::Textures) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));
-        cpu.sync(&t.named);
+        cpu.sync(&t.named, &t.pictures);
         if self.wait {
             cpu.wait();
         } else {
@@ -369,6 +392,7 @@ impl HdMaterials {
             self.version += 1;
         }
         if rebind {
+            self.bound += 1;
             self.bind = Self::bind_group(device, &self.layout, &self.arrays, &self.placeholder, &self.rows_buf, &self.params_buf);
         }
         bytes

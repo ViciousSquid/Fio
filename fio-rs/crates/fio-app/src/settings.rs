@@ -60,6 +60,8 @@ pub struct Settings {
     /// `[Renderer] anisotropy` (`engine/texture_filtering.read_anisotropy`):
     /// 0 for the renderer's default, else 2, 4, 8 or 16.
     pub anisotropy: u16,
+    /// `[Display] ToolOpacity` as 0..1 ([`tool_opacity`]).
+    pub tool_opacity: f32,
     /// `[Renderer] renderer` (`hd_graphics.renderer_from`): the renderer the
     /// 3D view draws with.
     pub renderer: crate::renderers::Renderer,
@@ -102,6 +104,17 @@ pub fn hd_anisotropy(setting: u16) -> u16 {
 /// `[Display] locked_not_selectable_2d`, as `config.getboolean(..., fallback=False)`.
 pub fn locked_not_selectable_2d(text: &str) -> bool {
     display_bool(text, "locked_not_selectable_2d")
+}
+
+/// `tool_textures.opacity`: how opaque trigger, gravity and clip brushes
+/// are drawn while editing, 0..1, from `[Display] ToolOpacity` (0-100,
+/// clamped; 30 when absent or unreadable).
+pub fn tool_opacity(text: &str) -> f32 {
+    let percent = get_ini(text, "Display", "ToolOpacity")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| !v.is_nan())
+        .unwrap_or(30.0);
+    (percent.clamp(0.0, 100.0) / 100.0) as f32
 }
 
 /// `config.getboolean('Display', key, fallback=False)`.
@@ -258,6 +271,7 @@ impl Settings {
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
+            tool_opacity: tool_opacity(&text),
             renderer: crate::renderers::from_settings(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse")
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
@@ -1114,6 +1128,7 @@ impl Settings {
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
         self.anisotropy = read_anisotropy(&out);
+        self.tool_opacity = tool_opacity(&out);
         self.renderer = crate::renderers::from_settings(&out);
         Ok(())
     }

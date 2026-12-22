@@ -190,6 +190,12 @@ pub(crate) struct UiState {
     pub view_distance: fio_app::view_distance::ViewDistance,
     /// The bottom bar's Cam box: Play's camera, now or when it starts.
     pub camera_mode: fio_sim::play_camera::CameraMode,
+    /// The Display box, and what it showed before `r_wireframe` turned
+    /// Wireframe on (`_display_before_wireframe`).
+    pub display: fio_app::brush_shapes::Display,
+    pub display_before: fio_app::brush_shapes::Display,
+    /// View > Opaque Triggers (`show_triggers_as_solid`).
+    pub opaque_triggers: bool,
     /// The Asset Browser dock (`asset_browser_ui`).
     pub(crate) assets: asset_browser_ui::Browser,
 }
@@ -264,6 +270,9 @@ impl UiState {
             console_overlay: false,
             view_distance: Default::default(),
             camera_mode: Default::default(),
+            display: Default::default(),
+            display_before: Default::default(),
+            opaque_triggers: true,
             assets: {
                 let mut b = asset_browser_ui::Browser::default();
                 b.load_ini(&std::fs::read_to_string(&settings.path).unwrap_or_default());
@@ -693,7 +702,6 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            let not_yet = "Not in the native editor yet";
             ui.label("Grid Size:");
             egui::ComboBox::from_id_salt("bar-grid-size")
                 .width(70.0)
@@ -729,18 +737,15 @@ impl App {
                 self.set_cull_distance(distance as f64);
             }
             ui.add_space(8.0);
-            let combo = |ui: &mut egui::Ui, label: &str, id: &str, text: &str| {
-                ui.label(label);
-                ui.add_enabled_ui(false, |ui| {
-                    egui::ComboBox::from_id_salt(id)
-                        .selected_text(text)
-                        .show_ui(ui, |_| {});
-                })
-                .response
-                .on_disabled_hover_text(not_yet);
-                ui.add_space(8.0);
-            };
-            combo(ui, "Display:", "bar-display", "Textured");
+            ui.label("Display:");
+            egui::ComboBox::from_id_salt("bar-display")
+                .selected_text(self.ui.display.name())
+                .show_ui(ui, |ui| {
+                    for m in fio_app::brush_shapes::Display::ALL {
+                        ui.selectable_value(&mut self.ui.display, m, m.name());
+                    }
+                });
+            ui.add_space(8.0);
             // Play's camera (`set_camera_mode`): at once in Play, else what
             // Play starts with. It follows the `cam` command and loads.
             ui.label("Cam:");

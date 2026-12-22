@@ -192,6 +192,10 @@ impl ScenePass for Sprites {
         "sprites"
     }
 
+    fn in_probes(&self) -> bool {
+        false
+    }
+
     /// The instances, when they changed (an edit, or the eye moved and the
     /// back-to-front order with it).
     fn sync(&mut self, s: &mut Sync<'_>) {

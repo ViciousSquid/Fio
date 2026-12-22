@@ -61,6 +61,10 @@ pub struct Water {
     pub flow: [f32; 2],
     /// An emissive water brush (`RenderTable.is_emissive`): it glows.
     pub emissive: bool,
+    /// The dancing light it casts (`water_caustics`).
+    pub caustic: crate::water_caustics::Caustic,
+    /// Play has turned it: its faces are drawn, not its unit box.
+    pub turned: bool,
 }
 
 /// `constants._flag`: an authored on/off value (strings like `"false"`
@@ -151,6 +155,14 @@ impl Pose {
         }
     }
 
+    /// Whether it turns anything.
+    fn turns(&self) -> bool {
+        let off = |m: &fio_geometry::placement::Rot3| {
+            (0..3).any(|i| (0..3).any(|j| (m[i][j] - f64::from(u8::from(i == j))).abs() > 1.0e-6))
+        };
+        self.r.as_ref().is_some_and(off)
+    }
+
     pub fn point64(&self, p: [f64; 3]) -> [f64; 3] {
         let d = self.turn([
             p[0] - self.home[0],
@@ -183,6 +195,7 @@ impl Pane {
             pose.vertex(v, true);
         }
         p.centre = pose.point64(self.centre);
+        p.water.turned = pose.turns();
         p
     }
 }
@@ -334,6 +347,8 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
             emissive: rec.get("emissive").is_some_and(Value::truthy)
                 && num(rec.get("emissive_intensity"), 1.0) > 0.0
                 && num(rec.get("emissive_radius"), 256.0) > 0.0,
+            caustic: crate::water_caustics::caustic_of(rec),
+            turned: false,
         },
     };
     Some((

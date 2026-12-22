@@ -348,6 +348,11 @@ impl ScenePass for FogVolumes {
         self.version
     }
 
+    fn shown(&self, display: fio_app::brush_shapes::Display) -> bool {
+        use fio_app::brush_shapes::Display;
+        matches!(display, Display::Textured | Display::Overlay)
+    }
+
     fn stages(&self) -> &'static [Stage] {
         &[Stage::Translucent]
     }

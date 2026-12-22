@@ -22,7 +22,7 @@ use fio_world::ObjectRef;
 /// which a map's own logic may run often.
 fn leaves_objects_alone(cmd: &str) -> bool {
     cmd.starts_with("phys_")
-        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows"))
+        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows" | "r_wireframe"))
         || matches!(
             cmd,
             "help" | "clear" | "condump" | "play" | "stop" | "quit" | "map" | "fire" | "ent_fire" | "send"
@@ -176,6 +176,7 @@ impl App {
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
+            "r_wireframe" | "wireframe" => self.cmd_wireframe(a),
             "tip" => self.cmd_tip(a),
             "pick" => self.cmd_pick(),
             "hudstyle" | "hudtext" => self.cmd_hudstyle(a),
@@ -706,6 +707,27 @@ impl App {
     /// `cmd_sky_cycle`: `skycycle [speed <x> | stage <n> | seek <seconds> |
     /// hold | go | restart]`, the map's sky cycle for previewing it; with no
     /// argument, where it is. Play only.
+    /// `cmd_render_wireframe`: the Display box to Wireframe, and back to
+    /// what it showed before; no argument turns it over.
+    fn cmd_wireframe(&mut self, a: &str) {
+        use fio_app::brush_shapes::Display::Wireframe;
+        let on = self.ui.display == Wireframe;
+        let wanted = match a.split_whitespace().next().map(str::to_lowercase).as_deref() {
+            Some("1" | "on" | "true" | "yes") => true,
+            Some("0" | "off" | "false" | "no") => false,
+            None => !on,
+            Some(_) => return self.log("Warning", "Usage: r_wireframe [on|off]"),
+        };
+        if wanted && !on {
+            self.ui.display_before = self.ui.display;
+            self.ui.display = Wireframe;
+        } else if !wanted && on {
+            self.ui.display = self.ui.display_before;
+        }
+        let shown = self.ui.display.name();
+        self.log("Info", format!("Display: {shown}"));
+    }
+
     fn cmd_sky_cycle(&mut self, a: &str) {
         if !self.require_play("skycycle") {
             return;

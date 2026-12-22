@@ -42,7 +42,9 @@ pub struct Sky {
     shared: String,
     opacity: f32,
     /// `(sky version, panoramas version)` taken.
-    seen: Option<(u64, u64)>,
+    seen: Option<(u64, u64, bool)>,
+    /// Advanced draws a procedural sky instead (passes/atmosphere.rs).
+    procedural: bool,
     /// Moves when what the pass draws changes.
     version: u64,
 }
@@ -214,6 +216,7 @@ impl Sky {
             shared: String::new(),
             opacity: 0.0,
             seen: None,
+            procedural: false,
             version: 0,
         }
     }
@@ -301,11 +304,12 @@ impl ScenePass for Sky {
     /// nothing wants it), and this frame's base, fade and opacity.
     fn sync(&mut self, s: &mut Sync<'_>) {
         let sky = &s.scene.sky;
-        let key = (sky.version, sky.panoramas.version);
+        let key = (sky.version, sky.panoramas.version, s.scene.look.atmosphere.is_some());
         if self.seen == Some(key) {
             return;
         }
         self.seen = Some(key);
+        self.procedural = key.2;
         self.version += 1;
         let frame = &sky.frame;
         let size = sky.cube_size();
@@ -363,7 +367,7 @@ impl ScenePass for Sky {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let Some(bind) = &self.bind else { return };
+        let Some(bind) = self.bind.as_ref().filter(|_| !(view.hd && self.procedural)) else { return };
         pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
         let o = self.opacity as f64;
         pass.set_blend_constant(wgpu::Color { r: o, g: o, b: o, a: o });
