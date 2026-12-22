@@ -11,7 +11,9 @@
 //!   start, the density patches drifting on the wind and thinning with height. The
 //!   lamps' light is baked into two small 3D textures a volume (light, mean
 //!   direction; `fog_volume::bake_lamps`), drawn again only when a light, the
-//!   volume, its baked window (`fog_volume::window`) or the renderer changed; Advanced's sun is scattered through its
+//!   volume or its baked window (`fog_volume::window`) changed. Both
+//!   renderers light it in display colours, so a lamp shines through it
+//!   alike; Advanced's sun is added, scattered through its
 //!   shadow map.
 //!
 //! Both fade into the distance fog and are not drawn past the view distance.
@@ -34,8 +36,8 @@ const NOISE_SIDE: u32 = 32;
 const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// What a volume's lamps were baked from: the scene's light versions, the
-/// baked window of the volume (its bits) and the renderer (Advanced bakes scene light).
-type LitKey = ((u64, u64, u64), [u32; 6], bool);
+/// baked window of the volume (its bits).
+type LitKey = ((u64, u64, u64), [u32; 6]);
 
 /// A volumetric volume's baked lamps.
 struct Lit {
@@ -58,7 +60,7 @@ pub struct FogVolumes {
     /// `[classic, hd]`, as every pair here.
     standard: [wgpu::RenderPipeline; 2],
     volumetric: [wgpu::RenderPipeline; 2],
-    bake: [wgpu::RenderPipeline; 2],
+    bake: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     bake_layout: wgpu::BindGroupLayout,
     bake_bind: Option<wgpu::BindGroup>,
@@ -184,24 +186,22 @@ impl FogVolumes {
         };
         let bake_module = b.module("fog bake", &format!("{COMMON}{}", bake_wgsl()));
         let bake_pl = b.layout("fog bake", &[&bake_layout]);
-        let bake = |fs: &str| {
-            b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("fog bake"),
-                layout: Some(&bake_pl),
-                vertex: wgpu::VertexState { module: &bake_module, entry_point: Some("fog_bake_vs"), compilation_options: Default::default(), buffers: &[] },
-                fragment: Some(wgpu::FragmentState {
-                    module: &bake_module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(LIT_FORMAT.into()), Some(LIT_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let bake = b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fog bake"),
+            layout: Some(&bake_pl),
+            vertex: wgpu::VertexState { module: &bake_module, entry_point: Some("fog_bake_vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState {
+                module: &bake_module,
+                entry_point: Some("fog_bake_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(LIT_FORMAT.into()), Some(LIT_FORMAT.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let sampler = |mode| {
             b.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("fog"),
@@ -216,7 +216,7 @@ impl FogVolumes {
         FogVolumes {
             standard: [pipe("fog_fs", b.scene_format), pipe("fog_fs_hd", b.hdr_format)],
             volumetric: [pipe("march_fs", b.scene_format), pipe("march_fs_hd", b.hdr_format)],
-            bake: [bake("fog_bake_fs"), bake("fog_bake_fs_hd")],
+            bake,
             layout,
             bake_layout,
             bake_bind: None,
@@ -369,7 +369,7 @@ impl ScenePass for FogVolumes {
             // before the next one writes its own).
             let at = ((i * fog::ROWS + 4) * 16) as u64;
             view.queue.write_buffer(table, at, bytemuck::cast_slice(&[[l[0], l[1], l[2], 0.0], [s[0], s[1], s[2], 0.0]]));
-            let key = (self.lights_seen, [l[0], l[1], l[2], s[0], s[1], s[2]].map(f32::to_bits), view.hd);
+            let key = (self.lights_seen, [l[0], l[1], l[2], s[0], s[1], s[2]].map(f32::to_bits));
             if lit.key == Some(key) {
                 continue;
             }
@@ -389,7 +389,7 @@ impl ScenePass for FogVolumes {
                     color_attachments: &[attach(&lit.views[0]), attach(&lit.views[1])],
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.bake[view.hd as usize]);
+                pass.set_pipeline(&self.bake);
                 for (g, group) in view.groups.iter().enumerate() {
                     pass.set_bind_group(g as u32, *group, &[]);
                 }
@@ -567,12 +567,9 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     // As thick as Standard: 95% hidden over the opaque distance.
     let sigma = 3.0 / c.w;
     // The fog's own colour, a little of it whatever the light.
-    var own = c.rgb * (vec3<f32>(0.55) + u.ambient.xyz);
-    var fade = u.fog_col.rgb;
-    if (hd) {
-        own = display_to_scene(min(own, vec3<f32>(1.0)));
-        fade = u.hd_fog.rgb;
-    }
+    // (Both renderers light the fog in display colours, so a lamp shines
+    // through it alike; Advanced turns the sum into scene light at the end.)
+    let own = c.rgb * (vec3<f32>(0.55) + u.ambient.xyz);
     // Lamps show their own colour in it, tinted by the fog's.
     let tint = mix(vec3<f32>(1.0), c.rgb / max(max(c.r, max(c.g, c.b)), 1e-3), 0.6);
     // Even steps through a room; through a long stretch, more of them, and
@@ -586,6 +583,7 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
     let lid = min(0.3 * size.y, 128.0) / size.y;
     var trans = 1.0;
     var colour = vec3<f32>(0.0);
+    var sun = vec3<f32>(0.0);
     for (var k = 0u; k < n; k++) {
         let s = (f32(k) + jitter) / f32(n);
         let t = start + len * s * mix(1.0, s, bunch);
@@ -600,18 +598,22 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
         let height = exp(-settle * up) * (1.0 - smoothstep(1.0 - lid, 1.0, up));
         let rho = height * (0.25 + 1.75 * fog_patches(p));
         let alpha = 1.0 - exp(-sigma * rho * ds);
-        var light = own + fog_lamps(uvw, rd) * tint * glow;
-        if (hd) { light += fog_sun(p, rd) * tint * 0.4; }
-        colour += trans * alpha * mix(light, fade, fog_at(t));
+        let light = own + fog_lamps(uvw, rd) * tint * glow;
+        let far = fog_at(t);
+        if (hd) { sun += trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * 0.4; }
+        colour += trans * alpha * mix(light, u.fog_col.rgb, far);
         trans *= 1.0 - alpha;
         if (trans < 0.01) { break; }
     }
-    // Classic has no tone curve: a lamp seen through thick fog would clip to
-    // a flat white disc. Its light rolls off above a knee instead.
-    if (!hd) {
-        let knee = 0.6;
-        let over = max(colour - vec3<f32>(knee), vec3<f32>(0.0));
-        colour = min(colour, vec3<f32>(knee)) + (1.0 - knee) * (vec3<f32>(1.0) - exp(-over / (1.0 - knee)));
+    // A lamp seen through thick fog would clip to a flat white disc: its
+    // light rolls off above a knee instead.
+    let knee = 0.6;
+    let over = max(colour - vec3<f32>(knee), vec3<f32>(0.0));
+    colour = min(colour, vec3<f32>(knee)) + (1.0 - knee) * (vec3<f32>(1.0) - exp(-over / (1.0 - knee)));
+    if (hd) {
+        // The fog's own colour, without how much of it there is, as light.
+        let much = max(1.0 - trans, 1e-4);
+        colour = display_to_scene(colour / much) * much + sun;
     }
     return vec4<f32>(colour, trans);
 }
@@ -621,9 +623,8 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
 
 /// The bake (appended to the 3D prelude: `lights`, `cell_bits`): each cell
 /// of a volume its lamps' light and their light-weighted direction
-/// (`fog_volume::bake_lamps`), Classic in display units (a halo wants a
-/// little more than a lit surface), Advanced in scene light (the fog takes
-/// about what a pale wall does).
+/// (`fog_volume::bake_lamps`), in display units (a halo wants a little more
+/// than a lit surface).
 fn bake_wgsl() -> String {
     format!(
         r#"
@@ -634,7 +635,7 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
     let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
     return BakeVo(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), vec2<u32>(ii / {NZ}u, ii % {NZ}u));
 }}
-fn fog_bake(v: BakeVo, hd: bool) -> BakeOut {{
+@fragment fn fog_bake_fs(v: BakeVo) -> BakeOut {{
     // The cell's centre: texel (x, y, z) is sampled at (i + 0.5) / N.
     let cell = vec3<f32>(floor(v.pos.xy), f32(v.at.y)) + 0.5;
     let p = fog_row(v.at.x, 4u).xyz + cell / FOG_N * fog_row(v.at.x, 5u).xyz;
@@ -657,12 +658,7 @@ fn fog_bake(v: BakeVo, hd: bool) -> BakeOut {{
         let d = sqrt(d2);
         var att = 1.0 - d / r.w;
         att = att * att;
-        var l: vec3<f32>;
-        if (hd) {{
-            l = lights.l[6 * k + 5].rgb * pow(max(a.w * att, 0.0), 2.2) * 0.4;
-        }} else {{
-            l = r.rgb * (a.w * att * 1.5);
-        }}
+        let l = r.rgb * (a.w * att * 1.5);
         let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
         light += l;
         dir += lum * (to / max(d, 1e-3));
@@ -671,8 +667,6 @@ fn fog_bake(v: BakeVo, hd: bool) -> BakeOut {{
     }}
     return BakeOut(vec4<f32>(light, 1.0), vec4<f32>(dir, weight));
 }}
-@fragment fn fog_bake_fs(v: BakeVo) -> BakeOut {{ return fog_bake(v, false); }}
-@fragment fn fog_bake_fs_hd(v: BakeVo) -> BakeOut {{ return fog_bake(v, true); }}
 "#
     )
 }

@@ -2937,4 +2937,6 @@ against the sky, as in Python. Seen on a software GPU only; frame times on a
 real one are not measured. Office_1970s with fog round all of it was too slow
 to capture here.
 
-Tests: 1509 passed, 0 failed.
+Advanced first scattered the lamps' scene light, which crushed their glow
+beside Classic's; at the owner's word both renderers now light the fog the
+same way, in display colours, and Advanced turns the sum into scene light.
