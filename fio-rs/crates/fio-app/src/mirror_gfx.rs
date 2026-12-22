@@ -16,7 +16,7 @@ struct MO { @builtin(position) pos: vec4<f32>, @location(0) world: vec3<f32>, @l
 // w: the face's own Fade Distance (0: the cull distance).
 @vertex fn mirror_vs(@location(0) p: vec4<f32>) -> MO {
     var o: MO;
-    o.pos = u.vp * vec4<f32>(p.xyz, 1.0);
+    o.pos = clip_of(p.xyz);
     o.world = p.xyz;
     o.own = p.w;
     return o;

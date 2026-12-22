@@ -36,6 +36,7 @@ const TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// rasterise nothing and the mesh never changes; `FACE_UNLIT` (the entity
 /// markers) is the colour as it is.
 const SHADER: &str = r#"
+// vp: of places from the eye (`clip_of`).
 struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, ambient: vec4<f32>,
            grid0: vec4<f32>, grid1: vec4<f32>,
            // Advanced: x base exposure, y 1 / it, z what a reflection finds
@@ -392,11 +393,16 @@ fn half(h: u32) -> f32 {
     let v = select(ldexp(1.0 + m / 1024.0, e - 15), ldexp(m, -24), e == 0);
     return select(v, -v, (h & 0x8000u) != 0u);
 }
+// Where the world's `p` lands. Worked out from the eye: far from the
+// origin, `vp * p` would round z and w apart by more than what separates
+// two surfaces there (Python's `projection * view * p` keeps them together).
+fn clip_of(p: vec3<f32>) -> vec4<f32> { return u.vp * vec4<f32>(p - u.cam.xyz, 1.0); }
 fn vs_common(p: vec3<f32>, n: vec3<f32>, c: vec3<f32>, bits: f32, uv: vec2<f32>, layer: f32) -> VO {
     var o: VO;
-    o.pos = u.vp * vec4<f32>(p, 1.0); o.n = n; o.c = c; o.uv = uv; o.wp = p;
+    o.pos = clip_of(p); o.n = n; o.c = c; o.uv = uv; o.wp = p;
     o.tex_id = tex_map[u32(layer + 0.5)];
-    o.unlit = select(0u, 1u, bits > 1.5 && bits < 3.5);
+    // 2: neon (FACE_NEON), lit by no lamp.
+    o.unlit = select(select(0u, 1u, bits > 1.5 && bits < 3.5), 2u, bits > 4.5);
     if (abs(bits - 1.0) < 0.5 && u.cam.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     // An editor-only marker (FACE_EDITOR_MARKER) while playing (ambient.w).
     if (abs(bits - 3.0) < 0.5 && u.ambient.w > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
@@ -434,19 +440,19 @@ fn wire_colour(wp: vec3<f32>) -> vec3<f32> {
 fn shade_classic(i: VO) -> vec4<f32> {
     // The texture id: its size class (bucket) and layer. Gradients are
     // taken here, in uniform control flow, for the per-bucket samples.
-    let dx = dpdx(i.uv);
-    let dy = dpdy(i.uv);
+    let dx = fit_grad(i.tex_id, dpdx(i.uv));
+    let dy = fit_grad(i.tex_id, dpdy(i.uv));
     // The lights to walk, taken here too, while every lane is running:
     // with subgroups the cells of the lanes that run together, merged
     // (CELLS_OF), so each light is read once for all of them and the walk
     // never diverges. A light outside a fragment's own cell adds exactly
     // nothing to it (lightgrid.rs), and the order stays lowest first, so
     // the sum is the same either way.
-    let cell = CELLS_OF(cell_bits(i.wp));
+    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
     let cookie_px = light_pixel(i.wp, false);
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
-    switch (i.tex_id >> 16u) {
+    switch ((i.tex_id >> 16u) & 0xffu) {
         case 0u: { t = textureSampleGrad(tex64, samp, i.uv, l, dx, dy); }
         case 1u: { t = textureSampleGrad(tex128, samp, i.uv, l, dx, dy); }
         case 2u: { t = textureSampleGrad(tex256, samp, i.uv, l, dx, dy); }
@@ -670,10 +676,18 @@ fn fog_at(d: f32) -> f32 {
     }
     return f;
 }
-fn texel(uv: vec2<f32>, tex_id: u32, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+// The gradients of a texture's place, in its picture's own texels: the
+// side its square layer stretches counts for less (`textures::stretch_bits`).
+fn fit_grad(id: u32, g: vec2<f32>) -> vec2<f32> {
+    let n = f32(i32(id) >> 24u) / 16.0;
+    return g * vec2<f32>(exp2(min(n, 0.0)), exp2(min(-n, 0.0)));
+}
+fn texel(uv: vec2<f32>, tex_id: u32, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    let dx = fit_grad(tex_id, ddx);
+    let dy = fit_grad(tex_id, ddy);
     let l = i32(tex_id & 0xffffu);
     var t: vec4<f32>;
-    switch (tex_id >> 16u) {
+    switch ((tex_id >> 16u) & 0xffu) {
         case 0u: { t = textureSampleGrad(tex64, samp, uv, l, dx, dy); }
         case 1u: { t = textureSampleGrad(tex128, samp, uv, l, dx, dy); }
         case 2u: { t = textureSampleGrad(tex256, samp, uv, l, dx, dy); }
@@ -710,7 +724,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // the diffuse and its maps alike.
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
-    let cell = CELLS_OF(cell_bits(i.wp));
+    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
     let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
@@ -1095,6 +1109,13 @@ impl Camera {
         }
         out
     }
+    /// [`Camera::view_proj`] of places from the eye (`clip_of`): the last
+    /// column is the projection's own.
+    fn eye_proj(&self, aspect: f32, far: f32) -> [f32; 16] {
+        let mut vp = self.view_proj(aspect, far);
+        vp[12..].copy_from_slice(&self.projection(aspect, far)[12..]);
+        vp
+    }
     fn projection(&self, aspect: f32, far: f32) -> [f32; 16] {
         let (near, t) = (self.near, (self.fov_y.to_radians() / 2.0).tan());
         let mut proj = [
@@ -1352,7 +1373,8 @@ pub struct Gfx {
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
-    last_cam: [f64; 3],
+    /// The 3D view's eye when last drawn (at first: where it will be).
+    pub last_cam: [f64; 3],
     /// The finish of the 3D view (`scene.look`) and the `look_version`
     /// it was copied at.
     look: fio_app::hd::Look,
@@ -2734,7 +2756,7 @@ impl Gfx {
             self.env_scene_seen = Some(key);
             self.caster_boxes = scene.shadow_casters().map(|(_, c)| (c.lo.map(f64::from), c.hi.map(f64::from))).collect();
         }
-        if (fresh || self.hd_env.pending)
+        if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
             && self.hd_env.sync_volume(&self.device, &self.queue, self.hd_sky, scene.standing_shadow_casters(), self.last_cam, self.clock)
         {
             self.rebind_lights();
@@ -2766,9 +2788,9 @@ impl Gfx {
     }
 
     /// Whether Advanced's frame is still changing on its own (the exposure
-    /// easing toward the view's openness).
+    /// easing toward the view's openness, the sky light following the view).
     pub fn animating(&self) -> bool {
-        self.renderer == fio_app::renderers::Renderer::Advanced && self.hd_env.easing()
+        self.renderer == fio_app::renderers::Renderer::Advanced && (self.hd_env.easing() || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`
@@ -3090,7 +3112,7 @@ impl Gfx {
             self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 if self.tris.len > 0 {
-                    let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+                    let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
                     let [x, y, z] = cam.pos;
                     self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
                 }
@@ -3206,7 +3228,7 @@ impl Gfx {
         let (u, _) = self.view_uniform(cam, size);
         self.queue.write_buffer(&self.ubufs[slot], 0, bytes(&u));
         if self.tris.len > 0 {
-            let vp: [f32; 16] = u[..16].try_into().expect("view-projection");
+            let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
             let [x, y, z] = cam.pos;
             self.cull.record(&self.queue, enc, &vp, [x, y, z, self.fog.far]);
         }
@@ -3353,7 +3375,7 @@ impl Gfx {
     fn view_uniform(&self, cam: &Camera, size: [u32; 2]) -> (Vec<f32>, wgpu::Color) {
         let aspect = size[0] as f32 / size[1] as f32;
         let fu = self.fog;
-        let mut u = cam.view_proj(aspect, fu.far).to_vec();
+        let mut u = cam.eye_proj(aspect, fu.far).to_vec();
         let [r, g, b] = fu.color;
         u.extend([cam.pos[0], cam.pos[1], cam.pos[2], if self.hide_nodraw { 1.0 } else { 0.0 }]);
         u.extend(fu.fog);
@@ -3949,5 +3971,24 @@ mod tests {
             }
         }
         assert_eq!(Camera { clip: None, ..cam }.cut_depth(aspect, far), [0.0; 4]);
+    }
+
+    /// Far from the origin a GUI screen, a hair in front of its face, is
+    /// still nearer, wherever the eye is (Office_1970s' hall: they vanished).
+    #[test]
+    fn depth_keeps_its_order_far_from_the_origin() {
+        let depth = |cam: &Camera, z: f32| {
+            let vp = cam.eye_proj(1.5, 8000.0);
+            let p = [40.0 - cam.pos[0], 300.0 - cam.pos[1], z - cam.pos[2]];
+            let row = |k: usize| vp[k] * p[0] + vp[4 + k] * p[1] + vp[8 + k] * p[2] + vp[12 + k];
+            row(2) / row(3)
+        };
+        for step in 0..600 {
+            let pos = [0.0, 140.0, 5280.0 + step as f32];
+            let cam = Camera { pos, yaw: std::f32::consts::FRAC_PI_2, pitch: -0.08, fov_y: 90.0, near: 0.1, view: None, clip: None };
+            // `LIFT` and the bias of four steps of the depth's last place.
+            let (screen, face) = (depth(&cam, 5889.95) - 4.0 * f32::EPSILON / 2.0, depth(&cam, 5890.0));
+            assert!(screen <= face, "{}: {screen} {face}", pos[2]);
+        }
     }
 }

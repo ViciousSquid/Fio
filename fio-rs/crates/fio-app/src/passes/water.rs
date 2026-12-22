@@ -883,9 +883,7 @@ fn w_proj() -> vec4<f32> {
     let sy = length(vec3<f32>(u.vp[0][1], u.vp[1][1], u.vp[2][1]));
     let row2 = vec4<f32>(u.vp[0][2], u.vp[1][2], u.vp[2][2], u.vp[3][2]);
     let a = dot(row2.xyz, w_back());
-    let c = w_cut();
-    return vec4<f32>(sx, sy, a, row2.w + a * dot(w_back(), u.cam.xyz)
-        + c.x * dot(u.right.xyz, u.cam.xyz) + c.y * dot(u.up.xyz, u.cam.xyz));
+    return vec4<f32>(sx, sy, a, row2.w);
 }
 // The depth row's x and y scales: a mirror's or a portal's view, cut at the
 // glass; 0 for any other.
@@ -998,7 +996,7 @@ fn add_wave(w: Wave, dir: vec2<f32>, wavelength: f32, amp: f32, speed: f32, p: v
         relative -= floor(relative + 0.5);
         o.sky_uv = vec2<f32>(heading + relative, uv.y);
     }
-    o.pos = u.vp * vec4<f32>(world, 1.0);
+    o.pos = clip_of(world);
     o.w = wi;
     o.walls = select(0u, 1u, (b.e.y == 0.0 && vi < 36u) || b.e.y == 2.0);
     return o;

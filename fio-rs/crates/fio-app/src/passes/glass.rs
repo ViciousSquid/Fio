@@ -194,7 +194,7 @@ struct GlassO {
 @vertex fn glass_vs(@location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) colour: vec3<f32>,
                     @location(3) p: vec4<f32>, @location(4) fresnel: f32) -> GlassO {
     var o: GlassO;
-    o.pos = u.vp * vec4<f32>(pos, 1.0);
+    o.pos = clip_of(pos);
     o.wp = pos;
     o.n = normalize(n);
     o.colour = colour;

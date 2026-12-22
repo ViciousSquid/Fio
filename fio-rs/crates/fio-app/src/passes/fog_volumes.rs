@@ -453,7 +453,7 @@ struct FogO {
 // The far faces whatever their depth: past the far plane they still say
 // which pixels look into the volume.
 @vertex fn fog_vs(@location(0) p: vec3<f32>, @builtin(instance_index) i: u32) -> FogO {
-    var o = FogO(u.vp * vec4<f32>(p, 1.0), p, i);
+    var o = FogO(clip_of(p), p, i);
     o.pos.z = 0.5 * o.pos.w;
     return o;
 }
@@ -483,7 +483,7 @@ fn fog_span(i: FogO, rd: vec3<f32>) -> vec2<f32> {
     // projection, a portal view's cut one too).
     let depth = textureLoad(frame_depth, vec2<i32>(i.pos.xy), 0);
     if (depth < 1.0) {
-        let c0 = u.vp * vec4<f32>(eye, 1.0);
+        let c0 = clip_of(eye);
         let c1 = u.vp * vec4<f32>(rd, 0.0);
         let below = c1.z - depth * c1.w;
         if (abs(below) > 1e-12) {

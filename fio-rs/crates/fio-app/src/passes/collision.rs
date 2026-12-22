@@ -166,8 +166,8 @@ struct Line { size_px: vec2<f32>, line_px: f32, pad: f32 };
 struct CO { @builtin(position) pos: vec4<f32>, @location(0) c: vec3<f32> };
 @vertex fn collision_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec3<f32>, @location(1) b: vec3<f32>,
                         @location(2) c: vec3<f32>) -> CO {
-    var pa = u.vp * vec4<f32>(a, 1.0);
-    var pb = u.vp * vec4<f32>(b, 1.0);
+    var pa = clip_of(a);
+    var pb = clip_of(b);
     let near = 1e-4;
     if (pa.w < near && pb.w >= near) { pa = mix(pa, pb, (near - pa.w) / (pb.w - pa.w)); }
     if (pb.w < near && pa.w >= near) { pb = mix(pb, pa, (near - pb.w) / (pa.w - pb.w)); }

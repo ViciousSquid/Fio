@@ -1049,7 +1049,7 @@ fn explosion_t(pos_start: vec4<f32>, size: vec4<f32>, info: vec4<f32>) -> f32 {
     let centre = pos_start.xyz + vec3<f32>(0.0, 0.5 * h, 0.0);
     let wp = centre + u.right.xyz * (a.x * w) + u.up.xyz * (a.y * h);
     var o: ExO;
-    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.pos = clip_of(wp);
     o.uv = a + vec2<f32>(0.5);
     o.wp = wp;
     o.depth = dot(wp - u.cam.xyz, cam_forward());
@@ -1119,7 +1119,7 @@ struct HazeO {
     let sz = max(max(size.x, size.y) * 1.5, 1.0);
     let centre = pos_start.xyz + vec3<f32>(0.0, 0.5 * size.y + 0.35 * sz * s, 0.0);
     let wp = centre + (u.right.xyz * a.x + u.up.xyz * a.y) * sz;
-    let clip = u.vp * vec4<f32>(wp, 1.0);
+    let clip = clip_of(wp);
     o.pos = clip;
     o.at = a * 2.0;
     o.strength = smoothstep(0.0, 0.06, s) * pow(1.0 - s, 1.5);
@@ -1159,7 +1159,7 @@ fn explosion_haze(i: HazeO, hd: bool) -> vec4<f32> {
     if (dot(right, right) > 1e-8) { right = normalize(right); } else { right = vec3<f32>(1.0, 0.0, 0.0); }
     let base = at.xyz;
     let wp = base + right * (a.x * width) + vec3<f32>(0.0, (a.y + 0.5) * height, 0.0);
-    let clip = u.vp * vec4<f32>(wp, 1.0);
+    let clip = clip_of(wp);
     var o: HazeO;
     o.pos = clip;
     o.at = vec2<f32>(a.x * 2.0, a.y + 0.5);
@@ -1315,7 +1315,7 @@ fn collapsed() -> PO {
     size_y = min(size_y, max_size);
     let corner = axis_x * a_pos.x * size_x + axis_y * a_pos.y * size_y;
     var o: PO;
-    o.pos = u.vp * vec4<f32>(pos, 1.0) + vec4<f32>(fx.a.y * corner.x, fx.a.z * corner.y, 0.0, 0.0);
+    o.pos = clip_of(pos) + vec4<f32>(fx.a.y * corner.x, fx.a.z * corner.y, 0.0, 0.0);
     o.uv = a_pos * 2.0;
     o.colour = vec4<f32>(p2.rgb * row.tint.rgb, p3.w);
     let glow = p5.x * row.tint.w * (1.0 - a) * (1.0 - a) * (1.0 - a);
@@ -1399,7 +1399,7 @@ fn cube_corner(vi: u32) -> vec3<f32> {
                     @location(8) params: vec4<f32>) -> DecO {
     let model = mat4x4<f32>(m0, m1, m2, m3);
     var o: DecO;
-    o.pos = u.vp * model * vec4<f32>(cube_corner(vi), 1.0);
+    o.pos = clip_of((model * vec4<f32>(cube_corner(vi), 1.0)).xyz);
     o.i0 = i0;
     o.i1 = i1;
     o.i2 = i2;
@@ -1449,7 +1449,7 @@ struct DropO { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32>, @l
     let along = select(u.up.xyz, flat / max(fast, 1e-3), fast > 1.0);
     let side = normalize(cross(along, to_eye));
     var o: DropO;
-    o.pos = u.vp * vec4<f32>(p.xyz + side * (at.x * p.w * (0.65 + 0.7 * at.y)) + along * (at.y * (p.w + fast * 0.035)), 1.0);
+    o.pos = clip_of(p.xyz + side * (at.x * p.w * (0.65 + 0.7 * at.y)) + along * (at.y * (p.w + fast * 0.035)));
     o.at = at * 2.0;
     o.lit = fract(p.w * 7.31);
     return o;
@@ -1523,7 +1523,7 @@ fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec
 // How far the point `p` is behind what the frame shows there (y), and
 // whether it is on screen (x: 1, else -1). The sky is behind everything.
 fn blood_gap(p: vec3<f32>) -> vec2<f32> {
-    let clip = u.vp * vec4<f32>(p, 1.0);
+    let clip = clip_of(p);
     if (clip.w <= 0.001) { return vec2<f32>(-1.0, 0.0); }
     let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
     if (any(uv < vec2<f32>(0.002)) || any(uv > vec2<f32>(0.998))) { return vec2<f32>(-1.0, 0.0); }
@@ -1606,7 +1606,7 @@ fn blood_specular(i: DecO) -> vec3<f32> {
             if (blood_gap(world + reflected * mid).y > 0.0) { travel = mid; } else { before = mid; }
         }
         let hit = world + reflected * travel;
-        let clip = u.vp * vec4<f32>(hit, 1.0);
+        let clip = clip_of(hit);
         let sample_uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
         let end = blood_gap(hit);
         // Gone behind something nearer, not into it.
@@ -1665,7 +1665,7 @@ struct FireO {
     let a = vec2<f32>(f32(vi & 1u) - 0.5, f32(vi >> 1u) - 0.5);
     let wp = c + u.right.xyz * a.x * size.x + u.up.xyz * a.y * size.y;
     var o: FireO;
-    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.pos = clip_of(wp);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
     o.frame = frame;
     o.wp = wp;

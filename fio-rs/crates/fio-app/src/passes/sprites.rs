@@ -374,7 +374,7 @@ struct SO {
     let local = vec2<f32>(a.x * widen, a.y);
     let wp = c + right * (local.x * size.x + offset.x) + up * (a.y * size.y + offset.y);
     var o: SO;
-    o.pos = u.vp * vec4<f32>(wp, 1.0);
+    o.pos = clip_of(wp);
     o.uv = vec2<f32>(a.x + 0.5, 0.5 - a.y);
     o.tex_id = tex_map[tex];
     o.wp = wp;
@@ -516,7 +516,7 @@ fn sprite_colour(i: SO) -> vec4<f32> {
 }
 // The bullet marks (`simple`, colour black, alpha 1): world-space cubes.
 @vertex fn mark_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {
-    return u.vp * vec4<f32>(p, 1.0);
+    return clip_of(p);
 }
 @fragment fn mark_fs() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
