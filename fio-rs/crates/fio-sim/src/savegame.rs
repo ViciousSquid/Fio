@@ -15,7 +15,7 @@
 //!
 //! The document is Python's, key for key: Python loads a Rust save and
 //! Rust a Python one. State only one of them has is either written with
-//! Python's default (`player2`, texture lights) or kept under `runtime.rust` ([`RUST_KEY`]), which Python
+//! Python's default (texture lights) or kept under `runtime.rust` ([`RUST_KEY`]), which Python
 //! ignores and a restore can do without. The deviations and what neither
 //! keeps are listed in PARITY.md ("Savegames").
 

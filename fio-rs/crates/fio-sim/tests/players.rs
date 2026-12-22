@@ -258,6 +258,48 @@ fn a_key_opens_a_door_for_who_has_it() {
     assert_ne!(door(&s), fio_sim::movers::CLOSED);
 }
 
+/// A screen is worked by who aims at it, unlocked by who has its key, and
+/// holds only who zoomed to it.
+#[test]
+fn each_works_screens_by_their_own_aim_and_key() {
+    for zoom in [false, true] {
+        let panel = format!(
+            r#"{{"id":"panel","name":"Panel","pos":[0,88,-120],"size":[160,120,3],"textures":{{"south":"tools/gui.png"}},
+            "io_connections":[{{"output":"OnGo","target":"gate","input":"Open","parameter":"","delay":0,"fire_once":false}}],
+            "gui_faces":{{"south":{{"size":[512,384],"enabled":true,"zoom":{zoom},"needs_key":true,"key_name":"red_key",
+            "elements":[{{"type":"button","name":"Go","rect":[0,0,512,384],"text":"GO","enabled":true}}]}}}}}}"#
+        );
+        let gate = r#"{"name":"gate","id":"gate","pos":[2000,88,0],"size":[256,176,8],"is_door":true}"#;
+        let (mut w, mut s) = play(3, &[&panel, gate], &[]);
+        // The third looks away.
+        s.players[2].body.angle = 0.0;
+        s.players[1].keys.insert("red_key".into());
+        run(&mut s, &mut w, 2);
+        let focused = |s: &PlaySession| [0, 1, 2].map(|i| s.players[i].gui.focus.is_some());
+        s.players[0].input.press(Action::Use);
+        run(&mut s, &mut w, 2);
+        assert_eq!(focused(&s), [false; 3], "locked");
+        s.players[1].input.press(Action::Use);
+        run(&mut s, &mut w, 2);
+        assert_eq!(focused(&s), [true, true, false], "unlocked for all");
+        assert_eq!(door(&s), fio_sim::movers::CLOSED);
+        s.players[2].input.press(Action::Use);
+        run(&mut s, &mut w, 2);
+        assert_eq!(door(&s), fio_sim::movers::CLOSED);
+        s.players[1].input.press(Action::Use);
+        run(&mut s, &mut w, 40);
+        assert_eq!(door(&s) == fio_sim::movers::CLOSED, zoom);
+        // Zoomed, they stand still; the others do not.
+        let from = [0, 1, 2].map(|i| s.players[i].body.pos);
+        for i in 0..3 {
+            s.set_input(i, PlayerInput { move_x: 1.0, ..Default::default() });
+        }
+        run(&mut s, &mut w, 20);
+        let moved = [0, 1, 2].map(|i| s.players[i].body.pos != from[i]);
+        assert_eq!(moved, [true, !zoom, true]);
+    }
+}
+
 /// Own weapons, own ammunition, own shots; a dead one's trigger is dead.
 #[test]
 fn each_fires_their_own_weapon() {

@@ -111,31 +111,22 @@ fn second_input(frame: &Value) -> PlayerInput {
     }
 }
 
-/// When the second player moves in the tick. Python moves its Player 2 at the
-/// end of the tick, after the physics bodies' step; here every player moves
-/// together, before it, so what the second pushes moves a tick sooner
-/// (PARITY.md, "Split screen and Player 2").
+/// Which ticks compare. Python leaves its Player 2 out of the bodies' step:
+/// bodies stop it and it never moves them. Here every player shoves what they
+/// run into (PARITY.md, "Split screen and Player 2"), so from the tick it
+/// touches one the two go their own ways.
 #[derive(Clone, Copy, PartialEq)]
-enum Moves {
-    /// Nothing else moves near it: the ticks compare as they are.
-    WithTheOthers,
-    /// Compared as Python orders it: the second player comes in after the
-    /// first tick and does in each what Python's did at the end of the one
-    /// before, so the bodies' steps and its moves come in Python's order.
-    AfterTheBodies,
+enum Compare {
+    All,
+    UntilItTouches,
 }
 
-fn check(name: &str, moves: Moves) {
-    let late = moves == Moves::AfterTheBodies;
+fn check(name: &str, compare: Compare) {
     let path = workspace_root().join(format!("diff/fixtures/player2/{name}.json"));
     let fixture = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
     let mut world = load_world_doc(fixture.get("level").expect("level")).unwrap();
     let mut s = PlaySession::start(&mut world).expect("play");
     s.add_player(&world).unwrap();
-    let spawned = body(&s.players[1].body);
-    if late {
-        s.remove_player(&mut world, 1);
-    }
     let mut frame_out = fio_sim::publish::Frame::default();
     let frames = fixture.get("frames").and_then(Value::as_array).unwrap();
     assert!(frames.len() > 100, "{name}: frames");
@@ -151,50 +142,58 @@ fn check(name: &str, moves: Moves) {
                 let text = |i: usize| a[i].as_str().unwrap().to_string();
                 s.fire_input(&mut world, &text(0), &text(1), &text(2));
             }
-            if !late {
-                s.set_input(1, second_input(frame));
-            } else if t > 1 {
-                if t == 2 {
-                    s.add_player(&world).unwrap();
-                }
-                s.set_input(1, second_input(&frames[t - 1]));
-            }
+            s.set_input(1, second_input(frame));
             s.step(&mut world, &input_of(frame));
             PlaySession::publish(&world, Some(&s), &mut frame_out);
             s.step_monster_ai(&mut world);
         }
-        let two = s.players.get(1).map_or_else(|| spawned.clone(), |p| body(&p.body));
+        let two = body(&s.players[1].body);
         for (key, got) in state(&world, &s, two) {
-            let of = if late && key == "two" { &frames[t.saturating_sub(1)] } else { frame };
-            let want = of.get(key).unwrap();
+            let want = frame.get(key).unwrap();
+            if key == "bodies" && compare == Compare::UntilItTouches && !agree(&got, want) {
+                // It has run into one, and not at the start.
+                assert!(t > 30, "{name} tick {t}: {got:?}");
+                let start = body_zs(&s);
+                for _ in 0..30 {
+                    s.step(&mut world, &Default::default());
+                }
+                let ahead = body_zs(&s).iter().zip(&start).any(|(b, a)| b > a);
+                assert!(ahead, "{name}: shoved along: {start:?}");
+                return;
+            }
             assert!(
                 agree(&got, want),
                 "{name} tick {t}: {key}:\n  rust   {got:?}\n  python {want:?}"
             );
         }
     }
+    assert!(compare == Compare::All, "{name}: it shoved nothing");
+}
+
+fn body_zs(s: &PlaySession) -> Vec<f64> {
+    s.props.soma.rows.position.iter().map(|p| p[2]).collect()
 }
 
 macro_rules! cases {
-    ($($test:ident: $name:literal, $moves:ident,)*) => {$(
+    ($($test:ident: $name:literal, $compare:ident,)*) => {$(
         #[test]
         #[cfg_attr(
             not(feature = "platform-libm"),
             ignore = "bit-exact to glibc's rounding: run with --features fio-diff/platform-libm on Linux"
         )]
         fn $test() {
-            check($name, Moves::$moves);
+            check($name, Compare::$compare);
         }
     )*};
 }
 
 cases! {
-    it_walks_jumps_turns_and_is_put_back_from_the_void: "walk", WithTheOthers,
-    it_swims: "swim", WithTheOthers,
-    its_gravity_is_its_own: "ceiling", WithTheOthers,
-    it_runs_into_physics_bodies: "bodies", AfterTheBodies,
-    it_runs_into_drums_that_touch: "touching", AfterTheBodies,
-    a_door_waits_for_it: "door", WithTheOthers,
+    it_walks_jumps_turns_and_is_put_back_from_the_void: "walk", All,
+    it_swims: "swim", All,
+    its_gravity_is_its_own: "ceiling", All,
+    it_runs_into_physics_bodies: "bodies", UntilItTouches,
+    it_runs_into_drums_that_touch: "touching", UntilItTouches,
+    a_door_waits_for_it: "door", All,
 }
 
 /// A floor, the PlayerStart at the origin facing +z, and `brushes`, `things`.
