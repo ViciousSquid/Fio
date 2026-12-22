@@ -829,7 +829,7 @@ follows its entity by UUID through Stop.
 * `fio-diff` puts Big World's marker back before it compares a trace (Python
   draws it in Play, this port does not), so both maps are still held to every
   other bit.
-* **Rust only** (owner): the soldier's variants `red`, `blue` and `yellow`
+* **Rust only** (owner): the soldier's variants `red`, `blue` and `yellow`, and `variant1_red`, `variant1_blue` and `hazmat`, the bald man in red, in blue and in an orange hazmat suit
   (`assets/sprites/monsters/human/<colour>`: every picture, its green armour in
   the other colour). Fio 3.6 shows them green. A spawner's Random does not draw
   them, as its choices are Python's.
