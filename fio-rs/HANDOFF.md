@@ -319,6 +319,11 @@ Agreed 2026-12-22; nothing of it is built except where said.
   with a picture, ending in one village, one shop, one quest and one dungeon;
   its finished project ships as a sample. A step that needs code or is
   awkward is a fault in Fio, to fix before the tutorial is called done.
+* **The map is the program: one system, not two** (owner). JSON may define
+  rules, entities, items; it must never become a second scripting language
+  beside the map. What it defines appears in the editor as entities, inputs
+  and outputs, and runs only through them. A feature that would act without a
+  wire does not go in.
 * **The I/O system is the code** (owner: reluctant to have a full scripting
   language, "because I want the IO system to be the code"). Wires are the
   program, the Logic Graph is where it is read and written, JSON is its data,
@@ -327,7 +332,10 @@ Agreed 2026-12-22; nothing of it is built except where said.
   fire, and its one kind of condition is the GUI's ("Visible if"). Whatever
   happens in a game can be seen as a wire. When a game cannot be wired, the
   answer is a new input, output or property on an entity.
-* **The Logic Graph as a proper code editor** (approved): in Play wires light
+* **The Logic Graph as a proper code editor** (approved; owner: "inspired by
+  Unreal Blueprints", and "needs to be exposed better": in reach from the
+  toolbar, an entity's right-click menu and its I/O tab, docked beside the 3D
+  view as other tools are, open in Play): in Play wires light
   up as they fire, with the value carried; pause when a chosen wire fires and
   step wire by wire; from anything that happened back to what caused it;
   templates as single boxes that open; notes and coloured frames; every wire
