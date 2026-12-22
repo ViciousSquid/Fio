@@ -190,6 +190,14 @@ fails under platform-libm by design.
   `keep_in_memory` on the entity rules paging out as a cause. Code outside the
   tick calls `App::whole_world` first. Per-cell save fixtures:
   `emit_bigworld_save_fixtures.py` (commands at its top).
+* **Cameras** (first person, Third Person, Overhead; `cam 1|2|3`), soldiers
+  that walk, monsters seen from above.
+* **Mirrors** (`tools/mirror`, Rust-only; `mirror_views.rs`, `mirror_gfx.rs`).
+  A pass that reads the frame's depth must use `Camera::cut_depth`: a mirror's
+  and a portal's views have a slanted near plane.
+* **Monsters and physics brushes through portals**, cutscene fights.
+* **Blood round corners; a held body too big for a portal sticks** (Rust-only).
+* **Surface Inspector, Decal tool, placed decals, Autocaulk.**
 
 ## Next candidates
 

@@ -3066,7 +3066,7 @@ Tests: fio-ai, fio-sim, fio-world, fio-math, fio-diff and fio-app 721 passed,
 Overhead the monsters have pictures from above, and soldiers walk as they shoot
 (PARITY.md, "Monsters from above", "Walking soldiers").
 
-Tests: @@T@@.
+Tests: 1,568 passed, 0 failed, with the portals, the blood and the Surface Inspector merged.
 
 ## Blood round corners, too big for a portal (2026-12-22)
 
