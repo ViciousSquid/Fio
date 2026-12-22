@@ -319,6 +319,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   with a picture, ending in one village, one shop, one quest and one dungeon;
   its finished project ships as a sample. A step that needs code or is
   awkward is a fault in Fio, to fix before the tutorial is called done.
+* **The I/O system is the code** (owner: reluctant to have a full scripting
+  language, "because I want the IO system to be the code"). Wires are the
+  program, the Logic Graph is where it is read and written, JSON is its data,
+  templates are its functions. So: no script files, no text form of the
+  graph to program in; JSON never holds an action, it only names an output to
+  fire, and its one kind of condition is the GUI's ("Visible if"). Whatever
+  happens in a game can be seen as a wire. When a game cannot be wired, the
+  answer is a new input, output or property on an entity.
 * **A game's items, conversations and quests are JSON files in its project**
   (owner's idea): `data/items.json`, `data/conversations/*.json`,
   `data/quests/*.json`; written by an editor window or by hand, checked on
