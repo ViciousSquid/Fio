@@ -272,6 +272,8 @@ pub struct PlaySession {
     /// The thing of each scenery proxy (`fio_physics::grid::scenery_index`
     /// of a grid row's or mesh proxy's handle).
     pub scenery: Vec<Handle>,
+    /// While model collision is off (F6): what it took out of the world.
+    models_off: Option<ModelsOff>,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
@@ -296,6 +298,15 @@ pub struct PlaySession {
     /// `LogicPlayer._player_was_in_water` / `_waterwalk_timer`.
     pub(crate) was_in_water: bool,
     pub(crate) waterwalk_timer: f64,
+}
+
+/// The scenery models' collision, kept while it is off
+/// ([`PlaySession::toggle_model_collision`]): their boxes, their triangles'
+/// proxies (the tail of the session's meshes) and the carried ones.
+struct ModelsOff {
+    boxes: Vec<fio_physics::Collider>,
+    meshes: Vec<fio_physics::mesh::MeshProxy>,
+    carried: Vec<crate::groups::CarriedModel>,
 }
 
 /// Where the session clock starts. The oracle's sessions pin
@@ -484,6 +495,7 @@ impl PlaySession {
             texture_epoch: CLOCK_START,
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
+            models_off: None,
             portals: crate::portals::Portals::default(),
             streaming: None,
             disk_notice: None,
@@ -763,6 +775,43 @@ impl PlaySession {
         let now = self.clock;
         self.explosions
             .restore(&mut blast_cx!(self, world, now), saved);
+    }
+
+    /// `toggle_model_collision()` (F6 in Play): the scenery models are
+    /// solid, or not; bodies stay bodies either way. Returns whether they
+    /// are now. What was built at Play start is set aside and put back
+    /// (Python builds it all again).
+    pub fn toggle_model_collision(&mut self, world: &mut World) -> bool {
+        let carried = &mut self.gameplay.state.groups.models.items;
+        let on = match self.models_off.take() {
+            Some(off) => {
+                self.grid.swap_scenery(off.boxes);
+                self.meshes.extend(off.meshes);
+                *carried = off.carried;
+                true
+            }
+            None => {
+                let first = self
+                    .meshes
+                    .proxies
+                    .iter()
+                    .position(|p| fio_physics::grid::scenery_index(p.source).is_some())
+                    .unwrap_or(self.meshes.proxies.len());
+                self.models_off = Some(ModelsOff {
+                    boxes: self.grid.swap_scenery(Vec::new()),
+                    meshes: self.meshes.proxies.split_off(first),
+                    carried: std::mem::take(carried),
+                });
+                false
+            }
+        };
+        self.follow_models(world);
+        self.grid
+            .populate(world, &self.gameplay.state.movers, &self.solver);
+        // What rested on one falls.
+        let field = Some(&self.gameplay.state.gravity);
+        self.props.soma.wake_floating(&self.grid, field, None);
+        on
     }
 
     /// `groups.follow_models()`: the carried or turning models' collision
@@ -2294,6 +2343,37 @@ mod tests {
         assert!((session.player.pitch - (pitch + 0.01)).abs() < 1e-12);
         assert!(session.drain_actions().is_empty());
         session.stop(&mut world);
+    }
+
+    /// F6: the player stands on a drum, falls through it once models are
+    /// not solid, and stands on one again after a second press.
+    #[test]
+    fn model_collision_is_switched_off_and_on() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"id":"f","pos":[0,-8,0],"size":[512,16,512],"type":"brush"}],"things":[{"type":"playerstart","pos":[0,300,0],"properties":{"name":"PlayerStart","primary":true,"angle":0}},{"type":"prop","pos":[0,60,0],"properties":{"id":"drum","name":"Drum","model_path":"assets/models/Oil_Drum.obj","scale":2.0}}]}"#,
+        )
+        .unwrap();
+        let mut world = World::from_level(&doc).unwrap();
+        let mut s = PlaySession::start(&mut world).unwrap();
+        let solid = (s.grid.scenery().len(), s.meshes.proxies.len());
+        assert!(solid.0 + solid.1 > 0, "the drum is solid");
+        let settle = |s: &mut PlaySession, world: &mut World| {
+            for _ in 0..240 {
+                s.tick(world, Held::default());
+            }
+            s.player.pos.y
+        };
+        let on_drum = settle(&mut s, &mut world);
+        assert!(!s.toggle_model_collision(&mut world));
+        assert_eq!((s.grid.scenery().len(), s.meshes.proxies.len()), (0, 0));
+        let on_floor = settle(&mut s, &mut world);
+        assert!(on_floor < on_drum - 20.0, "{on_drum} -> {on_floor}");
+        assert!(s.toggle_model_collision(&mut world));
+        assert_eq!((s.grid.scenery().len(), s.meshes.proxies.len()), solid);
+        s.player.pos.y = 300.0;
+        let again = settle(&mut s, &mut world);
+        assert!((again - on_drum).abs() < 0.5, "{on_drum} / {again}");
+        s.stop(&mut world);
     }
 
     #[test]

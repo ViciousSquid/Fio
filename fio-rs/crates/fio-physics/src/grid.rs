@@ -807,6 +807,12 @@ impl SpatialGrid {
         self.set_scenery(boxes);
     }
 
+    /// The scenery boxes, taken out (`toggle_model_collision` off) or put
+    /// back: what the grid holds changes at the next population.
+    pub fn swap_scenery(&mut self, boxes: Vec<Collider>) -> Vec<Collider> {
+        std::mem::replace(&mut self.scenery, boxes)
+    }
+
     /// The scenery boxes given by [`set_scenery`](Self::set_scenery).
     pub fn scenery(&self) -> &[Collider] {
         &self.scenery

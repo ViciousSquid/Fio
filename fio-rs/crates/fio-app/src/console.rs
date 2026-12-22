@@ -421,7 +421,7 @@ pub const ACCEPTED: &[&str] = &[
     // Collision (`collision_ui.rs`).
     "showcollision", "collisionvis", "collision", "collisions", "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
-    "bind", "missing", "pos", "r_presentation", "r_vsync", "vsync", "r_waterquality", "waterquality",
+    "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
     "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
 ];
 
@@ -433,7 +433,6 @@ pub const UNAVAILABLE: &[(&[&str], &str)] = &[
     (&["showglasses"], "there is no second player to show glasses on"),
     (&["botdebug"], "there is no bot debug window"),
     (&["monsterdebug"], "there is no monster debug window"),
-    (&["r_nativekiosk"], "there is no kiosk mode"),
     (&["r_wireframe", "wireframe"], "there is no wireframe display"),
 ];
 
@@ -561,7 +560,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["r_parallax"], "[scale] - Advanced: depth of parallax mapping, times each texture's own (0 off, 1 default, at most 4; saved to settings)"),
         (&["r_lodbias", "image_lodbias"], "[bias] - Advanced: texture mip bias, negative sharper, positive blurrier (-16..16, 0 default; saved to settings)"),
         (&["r_presentation"], "[reset] - Frame timings of Fio's window"),
-        (&["r_nativekiosk"], "[on|off|toggle] - Kiosk mode on a native window of its own"),
+        (&["r_nativekiosk"], "[on|off|toggle] - Python Fio's kiosk window of its own ([Kiosk] native_surface); this Fio always presents directly"),
         (&["r_wireframe", "wireframe"], "[on|off] - Wireframe display (the Display box); off returns to the previous mode"),
         (&["r_shadows", "shadows"], "- Toggle shadows"),
         (&["r_waterquality", "waterquality"], "[cheap|expensive] - Debug cap: cheap forces all water cheap; expensive lets each brush's High quality decide"),

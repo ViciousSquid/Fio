@@ -482,6 +482,20 @@ impl App {
         ui.ctx()
             .layer_painter(egui::LayerId::background())
             .rect_filled(screen, 0.0, crate::qt::p().backdrop);
+        if self.kiosk.on && self.playing() {
+            // The game has the window (`enter_kiosk_mode`): no bars, no
+            // docks, and none of the editor's work for them.
+            self.ui.hovered_view = None;
+            self.ui.pointer_world = None;
+            self.ui.scene_visible = true;
+            egui::CentralPanel::no_frame().show(ui, |ui| {
+                let all = ui.available_rect_before_wrap();
+                self.view3d(ui, all);
+            });
+            self.dialogs(ui.ctx());
+            self.pos_window(ui.ctx());
+            return;
+        }
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
         bar(egui::Panel::top("menu")).show(ui, |ui| self.menu_bar(ui));
         // Qt's order: the status bar spans the window; the tool strip runs
@@ -532,16 +546,7 @@ impl App {
         // in the editor and in Play; presses closer than half a second
         // apart are ignored.
         if k(Modifiers::NONE, Key::F11) {
-            let now = std::time::Instant::now();
-            if self
-                .ui
-                .renderer_cycled
-                .is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5)
-            {
-                self.ui.renderer_cycled = Some(now);
-                let next = self.renderer.next();
-                self.choose_renderer(next);
-            }
+            self.cycle_renderer();
         }
         if self.playing() {
             return;
@@ -637,6 +642,18 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    /// `cycle_renderer`: the next renderer; asked again within half a
+    /// second, it does nothing.
+    pub(crate) fn cycle_renderer(&mut self) {
+        let now = std::time::Instant::now();
+        let last = self.ui.renderer_cycled;
+        if last.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+            self.ui.renderer_cycled = Some(now);
+            let next = self.renderer.next();
+            self.choose_renderer(next);
         }
     }
 
