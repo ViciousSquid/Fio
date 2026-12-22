@@ -107,7 +107,9 @@ impl Switches {
     }
 
     pub fn on(&self, i: usize) -> bool {
-        self.chosen[i] || self.map[i]
+        // Big World is a part of Fio, with no menu to switch it: a map with
+        // no Big World Settings has none of it (owner).
+        i == BIG_WORLD || self.chosen[i] || self.map[i]
     }
 
     pub fn set(&mut self, i: usize, on: bool) {

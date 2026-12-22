@@ -201,6 +201,9 @@ pub(crate) struct UiState {
     tool_drag: Option<toolbar::GripDrag>,
     /// The buttons its menu took off it.
     pub(crate) hidden_buttons: toolbar::Hidden,
+    /// The start's grey this frame (1 to 0), and where Play is, which has none.
+    pub(crate) grey: f32,
+    pub(crate) play_at: Rect,
     pub(crate) native: menus::NativeMenus,
     /// The menu and status bars' height together, as last drawn.
     bars_height: f32,
@@ -316,6 +319,8 @@ impl UiState {
             icons: Default::default(),
             tool_drag: None,
             hidden_buttons: Default::default(),
+            grey: 0.0,
+            play_at: Rect::ZERO,
             native: Default::default(),
             bars_height: 0.0,
             bar_fields: 0.0,
@@ -796,6 +801,7 @@ impl App {
     }
 
     pub(crate) fn after_load(&mut self) {
+        self.grey.hurry(std::time::Instant::now());
         self.ui.generated = None;
         self.close_gui_editors();
         // They are the last map's.

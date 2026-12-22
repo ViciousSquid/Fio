@@ -25,6 +25,8 @@ pub struct FrameJob {
     pub ppp: f32,
     /// Read the presented frame back (`--frames` and `--screenshot`).
     pub capture: bool,
+    /// The start's grey, while there is any.
+    pub grey: Option<fio_app::grey_start::Grey>,
 }
 
 struct Job {
@@ -114,7 +116,7 @@ fn draw(gfx: &mut Gfx, f: FrameJob) -> Option<Capture> {
             gfx.view_texture(slot, w, h);
         }
     }
-    gfx.frame(&f.views, f.generation, &f.prims, f.textures, f.ppp, f.capture)
+    gfx.frame(&f.views, f.generation, &f.prims, f.textures, f.ppp, f.capture, f.grey)
 }
 
 fn panic_text(e: &Box<dyn std::any::Any + Send>) -> String {

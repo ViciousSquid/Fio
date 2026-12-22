@@ -288,6 +288,8 @@ pub(crate) struct App {
     big_world: Option<bigworld_ui::BigWorldView>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
+    /// The start in greys, Play alone in colour.
+    grey: fio_app::grey_start::GreyStart,
     /// The System Monitor (F3, `sysmon_ui.rs`).
     pub(crate) sysmon: sysmon_ui::SysMon,
     /// Save games being written and read (`savegame_ui`).
@@ -1123,6 +1125,18 @@ impl App {
             .take_egui_input(&window);
         let ui_span = fio_prof::Scope::new("ui");
         let mut full = ctx.run_ui(input, |ui| {
+            // (Its clock starts when the splash has gone.)
+            self.ui.grey = if self.playing() {
+                self.grey = Default::default();
+                0.0
+            } else if self.splash.is_some() {
+                f32::from(u8::from(self.grey != Default::default()))
+            } else {
+                self.grey.amount(now)
+            };
+            if let Some(next) = self.grey.next(now) {
+                ui.ctx().request_repaint_after(next);
+            }
             self.draw_ui(ui);
             self.loading_panel(ui.ctx());
         });
@@ -1207,6 +1221,10 @@ impl App {
                 textures: std::mem::take(&mut textures),
                 ppp: full.pixels_per_point,
                 capture: last,
+                grey: (self.ui.grey > 0.0).then(|| {
+                    let (r, k) = (self.ui.play_at, full.pixels_per_point);
+                    fio_app::grey_start::Grey { amount: self.ui.grey, keep: [r.left() * k, r.top() * k, r.right() * k, r.bottom() * k] }
+                }),
             };
             self.last_views.clone_from(&frame.views);
             self.frame_sent(now);
@@ -1902,6 +1920,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         inspectors: Default::default(),
         big_world: None,
         splash: None,
+        grey: Default::default(),
         sysmon: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
@@ -1962,6 +1981,7 @@ fn main() {
     let mut camera: Option<Vec<f32>> = None;
     let mut dt_export: Option<PathBuf> = None;
     let mut asked_for: Option<PathBuf> = None;
+    let mut map_given = false;
     let mut play_ticks = 0u64;
     let rss_start = bench_suite::mem_mb().0;
     let root = fio_sim::assets::default_project_root();
@@ -1988,7 +2008,10 @@ fn main() {
             }
             "--select-brush" => select_brush = Some(num(args.next(), "--select-brush") as usize),
             "--select-thing" => select_thing = Some(num(args.next(), "--select-thing") as usize),
-            "--map" => map = args.next().expect("--map needs a path"),
+            "--map" => {
+                map = args.next().expect("--map needs a path");
+                map_given = true;
+            }
             "--screenshot" => {
                 screenshot = Some(PathBuf::from(
                     args.next().expect("--screenshot needs a path"),
@@ -2381,6 +2404,7 @@ fn main() {
         inspectors: Default::default(),
         big_world: None,
         splash,
+        grey: Default::default(),
         sysmon,
         kiosk: Default::default(),
         saves: Default::default(),
@@ -2484,6 +2508,11 @@ fn main() {
         }
     }
     app.kiosk.at_start = kiosk;
+    // Fio opened by itself, by a person: a map or a game asked for has its
+    // colours from the start.
+    if !map_given && asked_for.is_none() && !kiosk && app.opts.max_frames.is_none() {
+        app.grey = fio_app::grey_start::GreyStart::Asked;
+    }
     if let Some(path) = asked_for {
         let path = std::path::absolute(&path).unwrap_or(path);
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {

@@ -6,7 +6,7 @@
 
 ## Opting in
 
-Place one **BigWorldSettings** entity (`bigworldsettings`):
+Right-click a 2D view and choose **Big World > Big World Settings**. That entity (`bigworldsettings`) is the switch: the map is a big world while it has one, and a map without one costs nothing extra.
 
 | Property | Default | Meaning |
 | --- | --- | --- |

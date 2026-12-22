@@ -203,7 +203,7 @@ Set with **Edit > Colours…**. Colours are `#rrggbb`; an invalid one falls back
 | Section | Key | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
 | `[History]` | `recent_files` | empty | Opening and saving maps | JSON list of the five most recent maps (**File > Recent**) |
-| `[Plugins]` | `disabled` | empty | | The plugins that are switched off (`bigworld`, `deathmatch`, `tidy`), separated by commas; one left out is on. Without this line all three are off. A map that uses one has it on while it is open |
+| `[Plugins]` | `disabled` | empty | | The plugins that are switched off (`deathmatch`, `tidy`), separated by commas; one left out is on. Without this line both are off. A map that uses one has it on while it is open. Big World is always there: its entity is its switch |
 | `[Visgroups]` | `always_on_top` | `False` | The lock button in the VisGroups window | Keep that window on top of everything. See [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups) |
 | `[TerrainEditor]` | `always_on_top` | `False` | The padlock in the Terrain Editor | *New in 4.0.* Keep that window on top of everything |
 | `[View]` | `layout_2d` | `radiant` | Settings > Editor > **Layout** | *New in 4.0.* `radiant`: one 2D view with tabs. `hammer`: Top, Side and Front each a window of their own |

@@ -1321,6 +1321,8 @@ impl GpuPool {
 
 pub struct Gfx {
     surface: wgpu::Surface<'static>,
+    /// The start's grey ([`Gfx::frame`]).
+    grey: Option<fio_app::grey_start::GreyPass>,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -2434,6 +2436,7 @@ impl Gfx {
             queue,
             config,
             egui,
+            grey: None,
             pipeline,
             pipeline_hd,
             hd_materials,
@@ -3831,6 +3834,7 @@ impl Gfx {
         textures: egui::TexturesDelta,
         ppp: f32,
         capture: bool,
+        grey: Option<fio_app::grey_start::Grey>,
     ) -> Option<Capture> {
         self.pending.append(textures);
         self.presented = None;
@@ -3860,7 +3864,15 @@ impl Gfx {
         let user = self
             .egui
             .update_buffers(&self.device, &self.queue, &mut enc, jobs, &sd);
-        let view = frame.texture.create_view(&Default::default());
+        let window = frame.texture.create_view(&Default::default());
+        // The start's grey: into a picture first, and that onto the window.
+        let view = if grey.is_some() {
+            let (d, c) = (&self.device, &self.config);
+            self.grey.get_or_insert_with(|| fio_app::grey_start::GreyPass::new(d, c.format)).target(d, c.format, c.width, c.height)
+        } else {
+            self.grey = None;
+            window.clone()
+        };
         {
             let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ui"),
@@ -3876,6 +3888,9 @@ impl Gfx {
                 ..Default::default()
             });
             self.egui.render(&mut pass.forget_lifetime(), jobs, &sd);
+        }
+        if let (Some(g), Some(p)) = (grey, &self.grey) {
+            p.draw(&self.queue, &mut enc, &window, g);
         }
         let mut out = None;
         let (w, h) = (self.config.width, self.config.height);

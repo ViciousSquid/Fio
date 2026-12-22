@@ -10,8 +10,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Texture Lock.** The padlock in the Asset Browser: off, textures stay where they are while a brush is moved or resized. [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock)
 - **Surface Inspector** has a button on the toolbar.
 - **The toolbar** is in coloured groups, with new buttons: **Rotate 90°**, **Drop to Floor**, **Merge**, **Snap to grid** and **Isolate**. Terrain and the level generator have a button each. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **Fio opens in grey**, with only **Play** in colour. The colour fades in after five seconds, or as soon as you open a map or play.
 - **Right-click the toolbar** to choose which buttons it has, and where it is.
-- **The Plugins menu** is gone. Big World and Tidy are part of Fio, and a map that uses one switches it on.
+- **The Plugins menu** is gone. Big World is switched on by its own entity, in the right-click menu of a 2D view, and Tidy by a map that uses it.
 - **A strip over the 3D view** has the buttons for the tool or object in hand: move, rotate, scale, vertex, edge, face, Room, Hollow, and the Clip tool's choices.
 - **Hidden objects** leave no icon behind in the 3D view.
 - **Cull distance.** A true distance: nothing past it is drawn, in the editor or in Play. Distance fog covers GUI screens too.

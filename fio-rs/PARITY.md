@@ -886,6 +886,12 @@ follows its entity by UUID through Stop.
 * **Rust only** (owner): right-clicking the toolbar anywhere gives Position (Top,
   Right) and a tick for every button (`Hidden`, `[Display] toolbar_hidden`), and
   Show All. A group with no button left goes, line and all.
+* **Rust only** (owner): Fio opens in greys with Play alone in colour, bright; after
+  5 seconds the colour comes in over 3 (`grey_start.rs`, one pass over the finished
+  window, gone afterwards). Opening a map starts that at once; Play ends it. Not
+  when a map or game is asked for on the command line, nor in scripted runs.
+* **Rust only** (owner): Big World is always on: a Big World Settings entity is its
+  only switch, and it is always in the 2D view's menu. A map with none pays nothing.
 * **Rust only** (owner): there is no Plugins menu. The code stays (`Item::Plugins`,
   `plugins_menu`); a map that uses a plugin switches it on, and settings.ini can.
   In the 2D view's menu each that is on is under its own name.

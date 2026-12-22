@@ -589,7 +589,9 @@ impl App {
         let resp = ui.interact(r, id, Sense::click());
         let ctx = ui.ctx().clone();
         let [dark, bright] = if playing { STOP_RED } else { PLAY_GREEN };
-        let lit = ctx.animate_bool_with_time(id, resp.hovered(), PLAY_FADE);
+        self.ui.play_at = r;
+        // Bright too while all else is grey (`fio_app::grey_start`).
+        let lit = ctx.animate_bool_with_time(id, resp.hovered(), PLAY_FADE).max(self.ui.grey);
         let ease = lit * lit * (3.0 - 2.0 * lit);
         ui.painter().rect_filled(r, 0.0, dark.lerp_to_gamma(bright, ease));
         // The light crosses once each time the pointer comes onto it.
