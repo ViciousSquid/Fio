@@ -15,7 +15,9 @@ use fio_json::Value;
 /// How the scalar query's arithmetic runs on a sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A `float32` array: its samples are `float32`.
+    /// A `float32` array: its samples are `float32`. A `float16` one is
+    /// read as this (Python's whole scalar height is then `float16`, steps
+    /// of a sixteenth of a unit and more).
     F32,
     /// `float64` or an integer type: samples are `float64`.
     F64,
@@ -42,8 +44,7 @@ pub enum Sample {
     F32(f32),
 }
 
-/// A blob NumPy reads that this port does not (big-endian, `float16`,
-/// Fortran order): the terrain is not loaded rather than loaded wrong.
+/// A blob NumPy reads that this port does not (`long double`): the terrain is not loaded rather than loaded wrong.
 #[derive(Debug)]
 pub struct Unsupported;
 
