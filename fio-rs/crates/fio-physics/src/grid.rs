@@ -1123,7 +1123,12 @@ impl SpatialGrid {
 
     /// [`sync`](Self::sync) inside a tick: a brush shown is filed when the
     /// tick ends (its `sync` then: Python's `rebuild_if_dirty`).
-    pub fn sync_in_tick(&mut self, world: &mut World, movers: &dyn MoverRuntime, solver: &dyn Solver) {
+    pub fn sync_in_tick(
+        &mut self,
+        world: &mut World,
+        movers: &dyn MoverRuntime,
+        solver: &dyn Solver,
+    ) {
         let Some(cursor) = self.cursor else {
             self.populate(world, movers, solver);
             return;

@@ -1615,7 +1615,8 @@ impl ApplicationHandler for App {
                             // Tab (leave a zoomed screen); right mouse handles use.
                         }
                         if play_look && !event.repeat && self.play_setting_key(k) {
-                            self.toggle_play();
+                            // (One of `[Shortcuts]`: done.)
+                            window.request_redraw();
                         } else if play_look && self.player2_key(k) {
                             self.keys.insert(k);
                         } else if play_look && !event.repeat && self.play_binding(k) {
@@ -1700,6 +1701,13 @@ impl App {
     /// `[Shortcuts]`: `play_setting_key`), whether the mouse
     /// is taken or not. True when the key was used.
     fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        // F11, or the key Settings > Shortcuts gives it.
+        if self.press_names(k).contains(&self.ui.settings.prefs.keys.cycle_renderer) {
+            if !repeat {
+                self.cycle_renderer();
+            }
+            return true;
+        }
         if !self.mods.is_empty() {
             return false;
         }

@@ -91,8 +91,7 @@ impl App {
                     let props = &w.things.props[r];
                     ModelPreview::start(props, h, || {
                         let path = props.get("model_path").and_then(Value::as_str)?;
-                        let mut assets = fio_sim::assets::Assets::new(root);
-                        fio_sim::obj_bounds::ModelBounds::default().get(&mut assets, path)
+                        fio_sim::model_cache::bounds(&mut fio_sim::assets::Assets::new(root), path)
                     })
                 });
             }

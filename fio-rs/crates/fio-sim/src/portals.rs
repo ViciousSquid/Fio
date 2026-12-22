@@ -835,6 +835,13 @@ impl Portals {
     /// opened or closed by `auto_open`, a carried portal's place and turn.
     pub fn flush(&mut self, world: &mut World, log: &mut WriteLog) {
         for r in &mut self.rows {
+            if !(r.dirty_active || r.dirty_frame) {
+                continue;
+            }
+            // What someone else wrote since (an input's Disable) is still
+            // to be read: only our own writes are known already.
+            let known = (world.things.row(r.handle))
+                .is_some_and(|row| r.revision == world.things.revision[row]);
             if r.dirty_active {
                 r.dirty_active = false;
                 let o = ObjectRef::Thing(r.handle);
@@ -863,7 +870,7 @@ impl Portals {
                 }
                 log.flush_one(world, o);
             }
-            if let Some(row) = world.things.row(r.handle) {
+            if let Some(row) = world.things.row(r.handle).filter(|_| known) {
                 r.revision = world.things.revision[row];
             }
         }
