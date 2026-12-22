@@ -320,7 +320,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             _ => &world,
         };
         if let Some(s) = session.as_ref() {
-            let p = &s.player;
+            let p = &s.players.body;
             for v in [
                 p.pos.x as f64,
                 p.pos.y as f64,
@@ -397,7 +397,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             }
         }
         if let (Some(w), Some(s)) = (want_player, session.as_ref()) {
-            let p = &s.player;
+            let p = &s.players.body;
             let got = [p.pos.x as f64, p.pos.y as f64, p.pos.z as f64];
             if (0..3).any(|k| !same(got[k], w[k])) {
                 track.fail("player_pos", t, || {

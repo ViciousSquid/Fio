@@ -333,7 +333,17 @@ pub struct Cells {
     thing_handles: Vec<Option<Handle>>,
     /// Persistent things' slots, in index order.
     pub persistent: Vec<u32>,
-    last_player_cell: Option<Cell>,
+    /// The cell each player was in when the active set was last worked out.
+    player_cells: Vec<Cell>,
+}
+
+/// Where the players are, in order.
+pub type Players<'a> = &'a [[f64; 3]];
+
+/// How far a cell is from the nearest of `players`, squared.
+fn nearest_sq(cell: Cell, players: Players, cell_size: f64) -> f64 {
+    let far = |p: &[f64; 3]| cell_distance_sq(cell.0, cell.1, p[0], p[2], cell_size);
+    players.iter().map(far).fold(f64::INFINITY, f64::min)
 }
 
 /// `brush_cells(brush, cell_size)`: the cell range of a brush's authored
@@ -389,7 +399,7 @@ impl Cells {
             brush_handles: Vec::new(),
             thing_handles: Vec::new(),
             persistent: Vec::new(),
-            last_player_cell: None,
+            player_cells: Vec::new(),
         }
     }
 
@@ -522,7 +532,7 @@ impl Cells {
     /// unfiled, and those not filed yet filed, each with the references its
     /// cells hold for it (an empty cell in reach is activated). Returns the
     /// slots filed; what they switched on is in `delta`.
-    pub fn sync_things(&mut self, world: &World, persistent_types: &[&str], px: f64, pz: f64, delta: &mut Delta) -> Vec<u32> {
+    pub fn sync_things(&mut self, world: &World, persistent_types: &[&str], players: Players, delta: &mut Delta) -> Vec<u32> {
         delta.clear();
         for s in 0..self.thing_handles.len() {
             if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
@@ -557,7 +567,7 @@ impl Cells {
                         _ => (&mut self.thing_ref, &mut self.active_things, &mut delta.things_entering),
                     };
                     Self::ref_up(&[slot], refs, Some(live), entering);
-                } else if cell_distance_sq(c.0, c.1, px, pz, cs) <= r2 {
+                } else if nearest_sq(c, players, cs) <= r2 {
                     self.activate_cell(c, delta);
                     delta.entering_cells.push(c);
                 }
@@ -590,7 +600,7 @@ impl Cells {
         let live = |refs: &[u32]| refs.iter().filter(|&&c| c > 0).count();
         let filed = |f: Filing| self.filing.iter().filter(|x| **x == f).count();
         Stats {
-            player_cell: self.last_player_cell,
+            player_cell: self.player_cells.first().copied(),
             loaded_cells: self.coords.len(),
             brushes: (live(&self.brush_ref), self.brush_handles.iter().flatten().count()),
             entities: (live(&self.thing_ref), filed(Filing::Point)),
@@ -724,19 +734,27 @@ impl Cells {
 
     /// `update(player_pos, force)`: recompute the active set when the player
     /// has crossed into another cell (or `force`), with hysteresis.
-    pub fn update(&mut self, px: f64, pz: f64, force: bool, delta: &mut Delta) {
+    /// Active is what is near any of the players.
+    pub fn update(&mut self, players: Players, force: bool, delta: &mut Delta) {
         delta.clear();
-        let player_cell = cell_of_point(px, pz, self.cell_size);
-        if !force && Some(player_cell) == self.last_player_cell {
+        if !force && !self.crossed(players) {
             return;
         }
-        self.last_player_cell = Some(player_cell);
+        let cs = self.cell_size;
+        self.player_cells.clear();
+        self.player_cells.extend(players.iter().map(|p| cell_of_point(p[0], p[2], cs)));
         // `_compute_active_with_hysteresis`.
-        let mut new_active =
-            cells_within(&self.ids, px, pz, self.activation_radius, self.cell_size);
-        for c in cells_within(&self.ids, px, pz, self.deactivation_radius, self.cell_size) {
-            if self.active.contains(&c) {
-                new_active.insert(c);
+        let mut new_active = HashSet::default();
+        for p in players {
+            let near = cells_within(&self.ids, p[0], p[2], self.activation_radius, cs);
+            match new_active.is_empty() {
+                true => new_active = near,
+                false => new_active.extend(near),
+            }
+            for c in cells_within(&self.ids, p[0], p[2], self.deactivation_radius, cs) {
+                if self.active.contains(&c) {
+                    new_active.insert(c);
+                }
             }
         }
         delta
@@ -761,13 +779,16 @@ impl Cells {
         }
     }
 
-    pub fn crossed(&self, px: f64, pz: f64) -> bool {
-        Some(cell_of_point(px, pz, self.cell_size)) != self.last_player_cell
+    /// Whether a player is in another cell than at the last update, or
+    /// there are more or fewer of them.
+    pub fn crossed(&self, players: Players) -> bool {
+        let now = players.iter().map(|p| cell_of_point(p[0], p[2], self.cell_size));
+        !now.eq(self.player_cells.iter().copied())
     }
 
     /// `_refile(uuid, thing, delta, px, pz, r2)`: one resident point
     /// thing's filing moved to the cell it now stands in.
-    fn refile(&mut self, world: &World, slot: u32, px: f64, pz: f64, r2: f64, delta: &mut Delta) {
+    fn refile(&mut self, world: &World, slot: u32, players: Players, r2: f64, delta: &mut Delta) {
         let cs = self.cell_size;
         let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
             return;
@@ -795,7 +816,7 @@ impl Cells {
         if self.active.contains(&new_coord) {
             let mut newly = Vec::new();
             Self::ref_up(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut newly);
-        } else if cell_distance_sq(new_coord.0, new_coord.1, px, pz, cs) <= r2 {
+        } else if nearest_sq((new_coord.0, new_coord.1), players, cs) <= r2 {
             self.activate_cell(new_coord, delta);
             delta.entering_cells.push(new_coord);
         }
@@ -809,7 +830,7 @@ impl Cells {
     /// cell on a step). Only resident point things this index filed are
     /// looked at; anything else (a global, a light, a parked thing, one
     /// not filed) is skipped. Costs what moved.
-    pub fn refile_things(&mut self, world: &World, things: &[Handle], px: f64, pz: f64, delta: &mut Delta) {
+    pub fn refile_things(&mut self, world: &World, things: &[Handle], players: Players, delta: &mut Delta) {
         delta.clear();
         let r2 = self.activation_radius * self.activation_radius;
         for &h in things {
@@ -818,7 +839,7 @@ impl Cells {
                 && self.thing_handle(slot) == Some(h)
                 && self.thing_ref[slot as usize] > 0;
             if filed {
-                self.refile(world, slot, px, pz, r2, delta);
+                self.refile(world, slot, players, r2, delta);
             }
         }
     }
@@ -827,14 +848,14 @@ impl Cells {
     /// into a different cell are filed there (and parked or brought in with
     /// it); a resident light that moved is filed in the cells it now
     /// reaches. Costs what is resident.
-    pub fn refile_moved_things(&mut self, world: &World, px: f64, pz: f64, delta: &mut Delta) {
+    pub fn refile_moved_things(&mut self, world: &World, players: Players, delta: &mut Delta) {
         delta.clear();
         let r2 = self.activation_radius * self.activation_radius;
         let cs = self.cell_size;
         // `list(self._active_thing_ids)`: a snapshot, as the walk changes it.
         let resident: Vec<u32> = self.active_things.clone();
         for slot in resident {
-            self.refile(world, slot, px, pz, r2, delta);
+            self.refile(world, slot, players, r2, delta);
         }
         let resident: Vec<u32> = self.active_lights.clone();
         for slot in resident {
@@ -868,7 +889,7 @@ impl Cells {
                         Some(&mut self.active_lights),
                         &mut newly,
                     );
-                } else if cell_distance_sq(coord.0, coord.1, px, pz, cs) <= r2 {
+                } else if nearest_sq((coord.0, coord.1), players, cs) <= r2 {
                     self.activate_cell(coord, delta);
                     delta.entering_cells.push(coord);
                 }
@@ -980,7 +1001,7 @@ impl Tiers {
 
     /// `update(manager, px, pz)`: re-tier the resident cells; the things of
     /// a cell whose tier changed are queued in `stamps`.
-    fn update(&mut self, cells: &Cells, px: f64, pz: f64) {
+    fn update(&mut self, cells: &Cells, players: Players) {
         self.stamps.clear();
         if self.cell_tier.len() < cells.coords.len() {
             self.cell_tier.resize(cells.coords.len(), NO_TIER);
@@ -998,7 +1019,7 @@ impl Tiers {
         for &coord in &cells.active {
             let id = cells.ids[&coord];
             let prev = self.cell_tier(id);
-            let d2 = cell_distance_sq(coord.0, coord.1, px, pz, cells.cell_size);
+            let d2 = nearest_sq((coord.0, coord.1), players, cells.cell_size);
             let tier = self.tier_for_distance_sq(d2, prev);
             if prev == Some(tier) {
                 continue;
@@ -1031,7 +1052,7 @@ pub fn resident_rows(world: &World, solver: &dyn Solver) -> Option<(Vec<usize>, 
     persistent.extend(["playerstart", SWITCH_TYPE, LEGACY_SWITCH_TYPE]);
     cells.index_world(world, solver, &persistent);
     let mut delta = Delta::default();
-    cells.update(position[0], position[2], true, &mut delta);
+    cells.update(&[position], true, &mut delta);
     let brushes = (0..world.brushes.len())
         .filter(|&r| cells.is_brush_active(world.brushes.handle(r).slot))
         .collect();
@@ -1141,7 +1162,7 @@ impl Streaming {
         world: &mut World,
         log: &mut WriteLog,
         solver: &dyn Solver,
-        player: [f64; 3],
+        players: Players,
     ) -> Option<Streaming> {
         let config = Config::of(world)?;
         if !config.enabled || world.streaming_off {
@@ -1170,8 +1191,8 @@ impl Streaming {
         // then gets its writes in Python's order, all objects at once on
         // every core, and the log and journal are filled in row order.
         let mut delta = std::mem::take(&mut s.delta);
-        s.cells.update(player[0], player[2], true, &mut delta);
-        s.tiers.update(&s.cells, player[0], player[2]);
+        s.cells.update(players, true, &mut delta);
+        s.tiers.update(&s.cells, players);
         let (cells, tiers) = (&s.cells, &s.tiers);
         let slots: Vec<u32> = (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect();
         log.write_rows(world, Store::Brushes, &Self::BRUSH_KEYS, false, |r, step, b| {
@@ -1328,8 +1349,8 @@ impl Streaming {
     }
 
     /// `tiers.update(manager, px, pz)`, the stamps written.
-    fn retier(&mut self, world: &mut World, log: &mut WriteLog, px: f64, pz: f64) {
-        self.tiers.update(&self.cells, px, pz);
+    fn retier(&mut self, world: &mut World, log: &mut WriteLog, players: Players) {
+        self.tiers.update(&self.cells, players);
         for i in 0..self.tiers.stamps.len() {
             let (slot, tier) = self.tiers.stamps[i];
             self.stamp(world, log, slot, tier);
@@ -1357,19 +1378,18 @@ impl Streaming {
     /// bodies that crossed a cell on the step just taken re-filed, parked
     /// when they left the live region and given the tier of the resident
     /// cell they rolled into. Returns whether any filing changed.
-    pub fn refile_things(&mut self, world: &mut World, log: &mut WriteLog, things: &[Handle], player: [f64; 3]) -> bool {
+    pub fn refile_things(&mut self, world: &mut World, log: &mut WriteLog, things: &[Handle], players: Players) -> bool {
         if things.is_empty() {
             return false;
         }
-        let (px, pz) = (player[0], player[2]);
         let mut moved = std::mem::take(&mut self.moved);
-        self.cells.refile_things(world, things, px, pz, &mut moved);
+        self.cells.refile_things(world, things, players, &mut moved);
         let changed = moved.changed;
         if changed {
             self.apply(world, log, &moved);
             if !moved.entering_cells.is_empty() {
                 // An empty cell in range was activated for it.
-                self.retier(world, log, px, pz);
+                self.retier(world, log, players);
             }
             self.place_refiled(world, log, &moved);
         }
@@ -1396,13 +1416,13 @@ impl Streaming {
     /// or kept live by its cell and stamped with its tier, as if it had been
     /// there from the start; what left it is forgotten. Returns whether
     /// anything changed.
-    fn sync_world(&mut self, world: &mut World, log: &mut WriteLog, px: f64, pz: f64) -> bool {
+    fn sync_world(&mut self, world: &mut World, log: &mut WriteLog, players: Players) -> bool {
         if self.epoch == world.epoch {
             return false;
         }
         self.epoch = world.epoch;
         let mut delta = std::mem::take(&mut self.moved);
-        let registered = self.cells.sync_things(world, &PERSISTENT_TYPES, px, pz, &mut delta);
+        let registered = self.cells.sync_things(world, &PERSISTENT_TYPES, players, &mut delta);
         let changed = delta.changed;
         for &slot in &registered {
             let Some(h) = self.cells.thing_handle(slot) else { continue };
@@ -1419,7 +1439,7 @@ impl Streaming {
         if changed {
             self.apply(world, log, &delta);
             if !delta.entering_cells.is_empty() {
-                self.retier(world, log, px, pz);
+                self.retier(world, log, players);
             }
             // `tiers.place(manager, entities)`.
             delta.things_refiled = registered;
@@ -1433,29 +1453,28 @@ impl Streaming {
     /// resident things that walked into another cell are re-filed, the
     /// active set is recomputed and only what entered or left is touched.
     /// Returns whether anything was switched.
-    pub fn tick(&mut self, world: &mut World, log: &mut WriteLog, player: [f64; 3]) -> bool {
-        let (px, pz) = (player[0], player[2]);
+    pub fn tick(&mut self, world: &mut World, log: &mut WriteLog, players: Players) -> bool {
         if let Some(paging) = self.paging.as_mut() {
             if paging.failed() {
                 paging.bring_all(world, log, &self.cells);
             }
-            paging.look(&self.cells, player);
+            paging.look(&self.cells, players);
         }
-        let synced = self.sync_world(world, log, px, pz);
-        if !self.cells.crossed(px, pz) {
+        let synced = self.sync_world(world, log, players);
+        if !self.cells.crossed(players) {
             return synced;
         }
         let mut moved = std::mem::take(&mut self.moved);
-        self.cells.refile_moved_things(world, px, pz, &mut moved);
+        self.cells.refile_moved_things(world, players, &mut moved);
         if moved.changed {
             self.apply(world, log, &moved);
         }
         let mut delta = std::mem::take(&mut self.delta);
-        self.cells.update(px, pz, false, &mut delta);
+        self.cells.update(players, false, &mut delta);
         if delta.changed {
             self.apply(world, log, &delta);
         }
-        self.retier(world, log, px, pz);
+        self.retier(world, log, players);
         self.place_refiled(world, log, &moved);
         let changed = synced || delta.changed || moved.changed;
         self.delta = delta;
@@ -1593,7 +1612,7 @@ mod tests {
         assert!(edit_view(&w).is_none());
         let before = fio_json::dumps_compact(&w.to_level());
         let mut log = WriteLog::default();
-        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).is_none());
+        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).is_none());
         assert_eq!(
             fio_json::dumps_compact(&w.to_level()),
             before,
@@ -1609,7 +1628,7 @@ mod tests {
         w.set_thing_property(h, "enabled", Value::Bool(false));
         assert!(edit_view(&w).is_none());
         let mut log = WriteLog::default();
-        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).is_none());
+        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).is_none());
     }
 
     #[test]
@@ -1623,7 +1642,7 @@ mod tests {
             let mut w = world(name);
             assert_eq!(switch_row(&w), Some(0), "{name}");
             let mut log = WriteLog::default();
-            let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]);
+            let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]);
             assert!(s.is_some(), "{name}");
             assert!(
                 hidden_brushes(&w).iter().any(|&h| h),
@@ -1638,7 +1657,7 @@ mod tests {
         let authored = fio_json::dumps_compact(&w.to_level());
         let mut log = WriteLog::default();
         let solver = GeoCache::new();
-        let mut s = Streaming::start(&mut w, &mut log, &solver, [100.0, 50.0, 0.0]).unwrap();
+        let mut s = Streaming::start(&mut w, &mut log, &solver, &[[100.0, 50.0, 0.0]]).unwrap();
         // Cells whose nearest edge is within 1024 of x=100: columns 0..=2
         // (cell 2 starts at 1024: 924 away; cell 3 at 1536: 1436 away).
         let h = hidden_brushes(&w);
@@ -1664,18 +1683,18 @@ mod tests {
         assert_eq!(prop(&w, "Switch", "hidden"), Some(&Value::Bool(true)));
 
         // Within the cell: nothing is recomputed.
-        assert!(!s.tick(&mut w, &mut log, [400.0, 50.0, 0.0]));
+        assert!(!s.tick(&mut w, &mut log, &[[400.0, 50.0, 0.0]]));
         // Into cell 1 (x = 600): cell 3 (starts 1536, 936 away) comes in.
-        assert!(s.tick(&mut w, &mut log, [600.0, 50.0, 0.0]));
+        assert!(s.tick(&mut w, &mut log, &[[600.0, 50.0, 0.0]]));
         assert_eq!(&hidden_brushes(&w)[..5], [false, false, false, false, true]);
         assert_eq!(prop(&w, "m3", "hidden"), Some(&Value::Bool(false)));
         assert_eq!(prop(&w, "m3", PARKED_HIDDEN_KEY), None);
         // Back into cell 0 at x = 500: cell 3 is 1036 away, past the
         // activation radius but inside the deactivation radius: kept.
-        s.tick(&mut w, &mut log, [500.0, 50.0, 0.0]);
+        s.tick(&mut w, &mut log, &[[500.0, 50.0, 0.0]]);
         assert!(!hidden_brushes(&w)[3], "hysteresis keeps the cell");
         // Far along: the start's cells are dropped, the far end is live.
-        assert!(s.tick(&mut w, &mut log, [5000.0, 50.0, 0.0]));
+        assert!(s.tick(&mut w, &mut log, &[[5000.0, 50.0, 0.0]]));
         let h = hidden_brushes(&w);
         assert!(h[0] && h[1] && !h[9] && !h[10]);
         assert_eq!(prop(&w, "m0", "disabled"), Some(&Value::Bool(true)));
@@ -1692,7 +1711,7 @@ mod tests {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
         let mut s =
-            Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
+            Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let m1 = (0..w.things.len())
             .find(|&r| &*w.things.names[r] == "m1")
             .unwrap();
@@ -1706,7 +1725,7 @@ mod tests {
             Some(&Value::Bool(false)),
             "not until a crossing"
         );
-        s.tick(&mut w, &mut log, [600.0, 50.0, 0.0]);
+        s.tick(&mut w, &mut log, &[[600.0, 50.0, 0.0]]);
         assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(true)));
         assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(3)));
         assert_eq!(prop(&w, "m2", "hidden"), Some(&Value::Bool(false)));
@@ -1721,7 +1740,7 @@ mod tests {
     fn bodies_that_crossed_a_cell_are_refiled_without_a_player_crossing() {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
-        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [100.0, 50.0, 0.0]).unwrap();
+        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let row = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).unwrap();
         let (m0, m1, m5) = (row(&w, "m0"), row(&w, "m1"), row(&w, "m5"));
         let (h0, h1, h5) = (w.things.handle(m0), w.things.handle(m1), w.things.handle(m5));
@@ -1729,8 +1748,8 @@ mod tests {
         w.set_thing_pos(h1, fio_math::DVec3::new(1100.0, 0.0, 10.0));
         let before = s.cells.thing_cell.clone();
         // Not crossed: nothing to do; the player stands where it stood.
-        assert!(!s.refile_things(&mut w, &mut log, &[], [100.0, 50.0, 0.0]));
-        assert!(s.refile_things(&mut w, &mut log, &[h0, h1, h5], [100.0, 50.0, 0.0]));
+        assert!(!s.refile_things(&mut w, &mut log, &[], &[[100.0, 50.0, 0.0]]));
+        assert!(s.refile_things(&mut w, &mut log, &[h0, h1, h5], &[[100.0, 50.0, 0.0]]));
         assert_eq!(prop(&w, "m0", "hidden"), Some(&Value::Bool(true)), "rolled out of the live region");
         assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(3)));
         assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)));
@@ -1741,7 +1760,7 @@ mod tests {
         // m5 is parked, so not resident: skipped, filed where it was.
         assert_eq!(s.cells.thing_cell[h5.slot as usize], before[h5.slot as usize]);
         // Asked again with nothing moved since: no change.
-        assert!(!s.refile_things(&mut w, &mut log, &[h1], [100.0, 50.0, 0.0]));
+        assert!(!s.refile_things(&mut w, &mut log, &[h1], &[[100.0, 50.0, 0.0]]));
     }
 
     #[test]
@@ -1800,16 +1819,16 @@ mod tests {
         let mut w = world("bigworld");
         let h = w.things.handle(0);
         let mut log = WriteLog::default();
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         assert_eq!(s.terrain_extent(), None);
         log.restore(&mut w, StopPolicy::RestoreAuthored);
         w.set_thing_property(h, "terrain_fill", Value::Bool(true));
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         // Cells 0..=17 in x (the switch at 9000), -1..=0 in z (the lamp's reach).
         assert_eq!(s.terrain_extent(), Some([0.0, -512.0, 9216.0, 512.0]));
         log.restore(&mut w, StopPolicy::RestoreAuthored);
         w.set_thing_property(h, "terrain_infinite", Value::Bool(true));
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), [0.0; 3]).unwrap();
+        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         assert_eq!(s.terrain_extent(), Some([-1.0e7, -1.0e7, 1.0e7, 1.0e7]));
     }
 
@@ -1847,7 +1866,7 @@ mod tests {
             }
         }
         let mut delta = std::mem::take(&mut s.delta);
-        s.cells.update(player[0], player[2], true, &mut delta);
+        s.cells.update(&[player], true, &mut delta);
         // `_apply_active_snapshot()`.
         for i in 0..delta.brushes_entering.len() {
             if let Some(h) = s.cells.brush_handle(delta.brushes_entering[i]) {
@@ -1865,7 +1884,7 @@ mod tests {
             }
         }
         s.delta = delta;
-        s.retier(world, log, player[0], player[2]);
+        s.retier(world, log, &[player]);
         s
     }
 
@@ -1939,7 +1958,7 @@ mod tests {
                 // Across a few cells and back: the crossings start from it.
                 let mut walked = Vec::new();
                 for x in [600.0, 2500.0, 6000.0, 100.0] {
-                    s.tick(&mut w, &mut log, [x, 0.0, at[2]]);
+                    s.tick(&mut w, &mut log, &[[x, 0.0, at[2]]]);
                     walked.push(state(&mut w, cursors));
                 }
                 log.restore(&mut w, StopPolicy::RestoreAuthored);
@@ -1951,7 +1970,7 @@ mod tests {
             for threads in [1, 4] {
                 let got = fio_par::with_threads(threads, || {
                     run(&|w: &mut World, log: &mut WriteLog| {
-                        Streaming::start(w, log, &GeoCache::new(), at).unwrap()
+                        Streaming::start(w, log, &GeoCache::new(), &[at]).unwrap()
                     })
                 });
                 assert!(got.0 == want.0, "{name}, {threads} threads: the world after the start");

@@ -563,7 +563,7 @@ impl App {
             self.play_cam = None;
             self.hud = None;
             self.underwater = None;
-            self.split.shown = None;
+            self.split.leave();
             self.lens.clear();
             return;
         };
@@ -576,7 +576,6 @@ impl App {
             elapsed
         };
         let run = !self.world_paused();
-        self.feed_player2(&mut s);
         let (mut dx, dy) = std::mem::take(&mut self.mouse);
         dx += self.opts.turn;
         if run {
@@ -592,44 +591,34 @@ impl App {
             }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
+        self.feed_second(&mut s, run);
         let away = run && self.grabbed;
         if run && !away {
             s.advance(&mut self.ed.world, dt, held);
         }
         // Where this frame is seen from.
-        s.place_camera(&self.ed.world);
+        for place in 0..s.players.len() {
+            s.place_camera_of(place, &self.ed.world);
+        }
         self.session = Some(s);
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
         let s = self.session.as_ref().unwrap();
-        // A zoomed GUI screen takes the camera.
-        let mut cam = camera_from_eye(&s.gui_camera().unwrap_or_else(|| s.view().eye));
-        if s.gui_camera().is_none() {
-            // A cinematic's shot, a dolly zoom.
-            cam.fov_y = s.view_fov() as f32;
-        }
-        let mode = s.play_camera.mode();
-        if mode == CameraMode::Overhead && !s.play_camera.changing() && !s.cutscene.active() {
-            // Nothing is near a camera so high: a further near plane tells
-            // surfaces at the ground apart (Python's `_near`).
-            cam.near = (fio_sim::play_camera::OVERHEAD_HEIGHT * 0.1) as f32;
-        }
+        let mode = s.players.camera.mode();
+        let mut cam = play_camera_of(s, 0);
         let ears = camera_from_eye(&s.render_eye());
         self.ui.camera_mode = mode;
         // A Shake wobbles the view and nothing else (`ShakeRuntime.apply`).
         let now = s.render_clock();
-        if let Some(w) = self.session.as_mut().unwrap().explosions.shake.wobble(now) {
-            cam = shaken_camera(cam, &w);
+        let wobble = self.session.as_mut().unwrap().explosions.shake.wobble(now);
+        if let Some(w) = &wobble {
+            cam = shaken_camera(cam, w);
         }
         let s = self.session.as_ref().unwrap();
         self.play_cam = Some(cam);
-        self.play_view = hud::View {
-            mode,
-            aim: s.view().aim.map(|p| p.map(|v| v as f32)),
-            player: s.render_eye().pos,
-        };
+        self.play_view = hud::View::of(s, 0);
         self.gui_play.read(s);
-        let interaction = &s.gameplay.state.interaction;
+        let interaction = &s.players.hud;
         self.key_hud.read(
             &interaction.hud_message,
             interaction.hud_key_name.as_deref(),
@@ -651,17 +640,18 @@ impl App {
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
         let player = !s.cutscene.active();
-        let under = player && s.player.eye_underwater;
-        self.underwater = under.then(|| water_tint(&s.player));
+        let under = player && s.players.body.eye_underwater;
+        self.underwater = under.then(|| water_tint(&s.players.body));
         // The lens it leaves wet; it stands still while the game does.
-        let wading = player && fio_app::lens_water::wets_bottom_half(s.player.water_depth_frac, under);
+        let wading = player && fio_app::lens_water::wets_bottom_half(s.players.body.water_depth_frac, under);
         let look = s.render_eye();
         self.lens.frame(if run { dt } else { 0.0 }, under, wading, [look.angle, look.pitch]);
-        self.read_player2();
+        self.read_second(wobble.as_ref(), if run { dt } else { 0.0 });
         // The ticks' sounds, heard where the player is (in First Person,
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
-        self.audio_frame(if first { cam } else { ears }, true);
+        let second = self.split.shown.as_ref().map(|two| two.ears);
+        self.audio_frame(if first { cam } else { ears }, second, true);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -737,7 +727,7 @@ impl App {
             self.plugins_to_play();
             if let Some(s) = self.session.as_mut() {
                 s.set_camera_mode(self.ui.camera_mode);
-                s.arms.set_gore_level(self.ui.settings.prefs.gore);
+                s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
             }
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
@@ -779,14 +769,17 @@ impl App {
     /// `_process_sound_queue`: the session's sounds (when `with_session`
     /// and it is here) played, loops mixed for `cam`; what went missing
     /// told to the console.
-    fn audio_frame(&mut self, cam: Camera, with_session: bool) {
-        let listener = fio_app::sound::listener(cam.pos, cam.forward());
+    /// The frame's sounds, each heard from the nearer of the players' ears.
+    fn audio_frame(&mut self, cam: Camera, second: Option<Camera>, with_session: bool) {
+        let ear = |c: Camera| fio_app::sound::listener(c.pos, c.forward());
+        let ears = [ear(cam), ear(second.unwrap_or(cam))];
+        let listeners = &ears[..1 + usize::from(second.is_some())];
         let session = if with_session {
             self.session.as_mut()
         } else {
             None
         };
-        self.audio.frame(session, &self.ed.world, &listener);
+        self.audio.frame(session, &self.ed.world, listeners);
         for (category, line) in self.audio.messages() {
             if category == "Notice" {
                 self.ui.status = line.clone();
@@ -914,9 +907,9 @@ impl App {
         if let Some(g) = self.gfx.as_mut() {
             g.last_cam = eye;
         }
-        // Split screen: the same for Player 2's.
-        let eye2 = self.session.as_ref().and_then(|s| s.player2_eye());
-        self.scene.eye2 = eye2.map(|e| e.pos);
+        // Split screen: the same for the second player's.
+        let second = self.session.as_ref().filter(|s| s.players.len() > 1);
+        self.scene.eye2 = second.map(|s| s.view_of(1).eye.pos);
         self.gui_screens.eye2 = self.scene.eye2;
         // Play's portals, as their views are drawn, and the mirrors it may
         // see; then the entities, as they are seen in them.
@@ -1109,7 +1102,7 @@ impl App {
             self.pruning_said();
             // Python processes the sound queue in Edit too: tracked loops
             // and the preview.
-            self.audio_frame(self.cam, false);
+            self.audio_frame(self.cam, None, false);
         }
         self.drain_scan(false);
         self.ui.jobs.clear();
@@ -1185,7 +1178,7 @@ impl App {
         let mut views = std::mem::take(&mut self.ui.jobs);
         if self.ui.scene_visible {
             views.push(ViewJob::D3(cam));
-            if let Some(two) = self.split.shown.filter(|_| self.playing()) {
+            if let Some(two) = self.split.shown.as_ref().filter(|_| self.playing()) {
                 views.push(ViewJob::Second(two.cam));
             }
         }
@@ -1194,8 +1187,10 @@ impl App {
         // Advanced's material maps still arriving: keep drawing.
         let mut materials_loading = false;
         if let Some(mut g) = self.gfx.take() {
-            g.lens_drops.clear();
-            g.lens_drops.extend(self.lens.rows());
+            for (drops, lens) in g.lens_drops.iter_mut().zip([&self.lens, &self.split.lens]) {
+                drops.clear();
+                drops.extend(lens.rows());
+            }
             // ... or its exposure easing toward the view's openness.
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
@@ -1584,8 +1579,8 @@ impl ApplicationHandler for App {
                         if play_look && !event.repeat && self.play_setting_key(k) {
                             // (One of `[Shortcuts]`: done.)
                             window.request_redraw();
-                        } else if play_look && self.player2_key(k) {
-                            self.keys.insert(k);
+                        } else if play_look && self.second_key(k, event.repeat) {
+                            window.request_redraw();
                         } else if play_look && !event.repeat && self.play_binding(k) {
                             // One of the user's own keys (`bind`).
                             window.request_redraw();
@@ -1712,6 +1707,23 @@ impl App {
     }
 }
 
+/// The camera the player at `place` sees through: a zoomed GUI screen's, or
+/// their own (a cinematic's shot, a dolly zoom).
+fn play_camera_of(s: &PlaySession, place: usize) -> Camera {
+    let zoomed = s.gui_camera_of(place);
+    let mut cam = camera_from_eye(&zoomed.unwrap_or_else(|| s.view_of(place).eye));
+    if zoomed.is_none() {
+        cam.fov_y = s.view_fov_of(place) as f32;
+    }
+    let camera = &s.players[place].camera;
+    if camera.mode() == CameraMode::Overhead && !camera.changing() && !s.cutscene.active() {
+        // Nothing is near a camera so high: a further near plane tells
+        // surfaces at the ground apart (Python's `_near`).
+        cam.near = (fio_sim::play_camera::OVERHEAD_HEIGHT * 0.1) as f32;
+    }
+    cam
+}
+
 /// The colour of the water `p`'s eye is under.
 fn water_tint(p: &fio_physics::Player) -> [f64; 3] {
     match p.water_tint[..] {
@@ -1721,7 +1733,7 @@ fn water_tint(p: &fio_physics::Player) -> [f64; 3] {
 }
 
 fn report(s: &PlaySession, label: &str) {
-    let p = &s.player;
+    let p = &s.players.body;
     println!(
         "fio-app: player {label}: tick {} pos ({:.2}, {:.2}, {:.2}) feet {:.2} vel ({:.2}, {:.2}, {:.2}) on_ground {} ducked {} in_water {} penetration {:.4}",
         s.ticks, p.pos.x, p.pos.y, p.pos.z, s.feet(), p.velocity.x, p.velocity.y, p.velocity.z, p.on_ground, p.ducked, p.in_water, s.penetration()
@@ -2383,9 +2395,9 @@ fn main() {
         app.toggle_play();
         // `--camera` in Play: the player there, looking that way.
         if let (Some(n), Some(s)) = (&camera, app.session.as_mut()) {
-            s.player.pos = fio_math::Vec3::new(n[0], n[1], n[2]);
-            s.player.angle = std::f64::consts::FRAC_PI_2 - f64::from(n[3]).to_radians();
-            s.player.pitch = f64::from(n[4]).to_radians();
+            s.players.body.pos = fio_math::Vec3::new(n[0], n[1], n[2]);
+            s.players.body.angle = std::f64::consts::FRAC_PI_2 - f64::from(n[3]).to_radians();
+            s.players.body.pitch = f64::from(n[4]).to_radians();
         }
         if let Some(s) = &app.session {
             report(s, "spawn");
@@ -2395,10 +2407,10 @@ fn main() {
                 .session
                 .as_mut()
                 .expect("--blood-demo needs a PlayerStart");
-            if s.arms.active_id() != Some("gun2") {
+            if s.players.arms.active_id() != Some("gun2") {
                 panic!("--blood-demo map must award the shotgun as starting_weapon");
             }
-            s.arms.set_gore_level(gore);
+            s.gunfire.set_gore_level(gore);
         }
         if let (Some(gore), false) = (blood_demo, app.opts.demo_shots) {
             let s = app.session.as_mut().expect("the demo's session");
@@ -2422,13 +2434,13 @@ fn main() {
                     },
                 );
             }
-            if gore > 0 && s.arms.blood.is_empty() {
+            if gore > 0 && s.gunfire.blood.is_empty() {
                 panic!("--blood-demo fired but produced no world blood decals");
             }
             println!(
                 "fio-app: blood demo fired {} shotgun shots and produced {} world decals",
-                s.arms.shots,
-                s.arms.blood.len()
+                s.players.arms.shots,
+                s.gunfire.blood.len()
             );
         }
         for line in &play_console {

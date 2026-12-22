@@ -84,7 +84,7 @@ use crate::gameplay::Gameplay;
 use crate::interact::Hint;
 use crate::io_host::Parts;
 use crate::items::{Effect, Item};
-use crate::monsters::Combat;
+use crate::players::{PlayerSlot, Players, Vitals};
 use crate::props::PropPhysics;
 use crate::writes::WriteLog;
 
@@ -420,10 +420,6 @@ pub struct RenderState {
 pub struct Cx<'a> {
     pub parts: Parts<'a>,
     pub gameplay: &'a mut Gameplay,
-    /// The player's health and armour.
-    pub combat: &'a mut Combat,
-    /// The player's weapons and ammunition.
-    pub arms: &'a mut Arms,
     pub grid: &'a SpatialGrid,
     /// `LogicPlayer.kill_height()`.
     pub kill_height: f64,
@@ -505,7 +501,7 @@ impl Cx<'_> {
             world: &mut *self.parts.world,
             index: &mut *self.parts.index,
             writes: &mut *self.parts.writes,
-            player: &mut *self.parts.player,
+            players: &mut *self.parts.players,
             solver: self.parts.solver,
             cutscene: &mut *self.parts.cutscene,
             root: self.parts.root,
@@ -535,7 +531,53 @@ pub(crate) fn set_property(
     log.flush_one(world, o);
 }
 
-/// `PropSession`: the session's Props and their interaction state.
+/// What one player's hands hold.
+#[derive(Debug, Default)]
+pub struct Hands {
+    /// `held`: a Prop, or a physics brush.
+    pub held: Option<ObjectRef>,
+    carry_turn: Option<CarryTurn>,
+    /// `_held_stuck`: seconds the held body has been kept from the hands.
+    held_stuck: f64,
+    /// From the eye to the hands, as far as they would reach with nothing in
+    /// the way ([`Pickups::reach`]).
+    hands_reach: [f64; 3],
+    /// What is held is stuck on the frame of a portal too small for it.
+    jammed: bool,
+    /// `_held_extent` of `_held_measured`.
+    held_extent: f64,
+    held_measured: Option<ObjectRef>,
+    /// `prop._hold_yaw`: the player's yaw when the held body was last
+    /// taken (`None`: not yet).
+    hold_yaw: Option<f64>,
+}
+
+impl Hands {
+    /// The Prop held, if what is held is a Prop.
+    pub fn held_thing(&self) -> Option<Handle> {
+        match self.held {
+            Some(ObjectRef::Thing(h)) => Some(h),
+            _ => None,
+        }
+    }
+
+    /// What the hands reach for: from the eye to the middle of what is held,
+    /// and how far its near side is short of that. `None`: nothing held.
+    pub fn reach(&self) -> Option<([f64; 3], f64)> {
+        self.held.map(|_| (self.hands_reach, self.held_extent))
+    }
+
+    /// `_carry_held_through`'s end: the held body's hold turns no further
+    /// for the view's turn through a portal (`prop._hold_yaw = player.angle`
+    /// when it is set).
+    pub fn hold_through_portal(&mut self, yaw: f64) {
+        if self.hold_yaw.is_some() {
+            self.hold_yaw = Some(yaw);
+        }
+    }
+}
+
+/// `PropSession`: the session's Props, whoever holds one.
 #[derive(Debug, Default)]
 pub struct Pickups {
     /// `props`: every Prop, in thing order.
@@ -545,8 +587,6 @@ pub struct Pickups {
     cells: PropCells,
     /// `_max_reach`.
     max_reach: f64,
-    /// `held`: a Prop, or a physics brush.
-    pub held: Option<ObjectRef>,
     /// `frozen`: the Props the console's `pick` holds where they are.
     pub frozen: crate::pick::Frozen,
     /// Tidy's receptacles and goals, while it is on (`crate::tidy`).
@@ -564,24 +604,10 @@ pub struct Pickups {
     render: Vec<RenderState>,
     /// Bumped whenever `render` changes.
     pub render_version: u64,
-    carry_turn: Option<CarryTurn>,
     /// `_reported_items`.
     reported: Vec<Handle>,
     /// `print` lines of `_report_unknown_item`.
     pub reports: Vec<String>,
-    /// `_held_stuck`: seconds the held body has been kept from the hands.
-    held_stuck: f64,
-    /// From the eye to the hands, as far as they would reach with nothing in
-    /// the way ([`Pickups::reach`]).
-    hands_reach: [f64; 3],
-    /// What is held is stuck on the frame of a portal too small for it.
-    jammed: bool,
-    /// `_held_extent` of `_held_measured`.
-    held_extent: f64,
-    held_measured: Option<ObjectRef>,
-    /// `prop._hold_yaw`: the player's yaw when the held body was last
-    /// taken (`None`: not yet).
-    hold_yaw: Option<f64>,
     found: Vec<Handle>,
 }
 
@@ -627,7 +653,7 @@ impl Pickups {
 
     /// `adopt_things` / `release_things`: follow the thing list when things
     /// came or went (a spawner, a projectile's light).
-    fn refresh(&mut self, world: &World) {
+    fn refresh(&mut self, world: &World, players: &mut Players) {
         let t = &world.things;
         if t.len() == self.thing_count && self.props.iter().all(|&h| t.row(h).is_some()) {
             return;
@@ -639,9 +665,7 @@ impl Pickups {
             if t.row(h).is_none() {
                 self.cells.unfile(h);
                 self.collected.retain(|c| *c != h);
-                if self.held == Some(ObjectRef::Thing(h)) {
-                    self.held = None;
-                }
+                forget_thing(players, h);
                 shrink = true; // its reach is unknown now: recalculate
             }
         }
@@ -682,13 +706,8 @@ impl Pickups {
 
     /// A saved game is about to be put back: nothing is held any more (what
     /// was, for its body to be let go of).
-    pub(crate) fn forget_held(&mut self) -> Option<ObjectRef> {
-        let held = self.held.take();
-        self.held_stuck = 0.0;
-        self.jammed = false;
-        self.held_measured = None;
-        self.carry_turn = None;
-        self.hold_yaw = None;
+    pub(crate) fn forget_held(&mut self, hands: &mut Hands) -> Option<ObjectRef> {
+        let held = std::mem::take(hands).held;
         if let Some(ObjectRef::Thing(h)) = held {
             self.set_fixed_yaw(h, None);
         }
@@ -729,14 +748,6 @@ impl Pickups {
                 self.set_alpha(h, (1.0 - left / RESPAWN_FADE_DURATION).clamp(0.0, 1.0));
                 self.respawn_fades.push((h, left));
             }
-        }
-    }
-
-    /// The Prop held, if what is held is a Prop.
-    pub fn held_thing(&self) -> Option<Handle> {
-        match self.held {
-            Some(ObjectRef::Thing(h)) => Some(h),
-            _ => None,
         }
     }
 
@@ -802,33 +813,50 @@ impl Pickups {
 
     // -- the tick -----------------------------------------------------------
 
-    /// `tick(delta, use_pressed)`.
-    pub fn tick(&mut self, cx: &mut Cx<'_>, delta: f64, use_pressed: bool) {
-        self.refresh(cx.parts.world);
+    /// `tick(delta, use_pressed)`: what no one holds, then each player's
+    /// hands, in order.
+    pub fn tick(&mut self, cx: &mut Cx<'_>, delta: f64) {
+        self.refresh(cx.parts.world, cx.parts.players);
         self.update_respawns(cx, delta);
         self.update_respawn_fades(cx, delta);
         self.update_falling(cx, delta);
+        // (Kept while there is no one alive to drop anything.)
+        let dropped = if cx.parts.players.all_dead() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut cx.gameplay.state.drop_requested)
+        };
+        for place in 0..cx.parts.players.len() {
+            cx.parts.players.act_as(place);
+            self.tick_hands(cx, delta, &dropped);
+        }
+        cx.parts.players.act_as(0);
+    }
+
+    /// One player's part of the tick: carrying, or collecting and taking.
+    fn tick_hands(&mut self, cx: &mut Cx<'_>, delta: f64, dropped: &[Handle]) {
         // A dead player collects and carries nothing; respawns and falling
         // pickups go on (the world keeps ticking after death: owner rule).
-        if cx.combat.dead {
+        if cx.parts.players.vitals.dead {
             // What they held falls from their hands.
-            if self.held.is_some() {
+            if cx.parts.players.hands.held.is_some() {
                 self.drop_held(cx);
             }
             return;
         }
 
-        let player = &*cx.parts.player;
+        let player = &cx.parts.players.body;
         let pos = [
             player.pos.x as f64,
             player.pos.y as f64,
             player.pos.z as f64,
         ];
         let (eye, forward) = view_of(player);
-        let dropped = std::mem::take(&mut cx.gameplay.state.drop_requested);
-        let use_pressed = use_pressed || self.held_thing().is_some_and(|h| dropped.contains(&h));
+        let me = &*cx.parts.players;
+        let use_pressed =
+            me.use_key || me.hands.held_thing().is_some_and(|h| dropped.contains(&h));
 
-        if self.held.is_some() {
+        if cx.parts.players.hands.held.is_some() {
             self.carry(cx, eye, forward, use_pressed, delta);
             return;
         }
@@ -853,7 +881,10 @@ impl Pickups {
         let mut done = false;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || activation_by_use(p, cx.arms) {
+            if !collectable(p) || activation_by_use(p, &cx.parts.players.arms) {
+                continue;
+            }
+            if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
                 continue;
             }
             let Some(q) = cx.pos(h) else { continue };
@@ -875,7 +906,10 @@ impl Pickups {
         let mut best: Option<(Handle, f64)> = None;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || !activation_by_use(p, cx.arms) {
+            if !collectable(p) || !activation_by_use(p, &cx.parts.players.arms) {
+                continue;
+            }
+            if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
                 continue;
             }
             let Some(q) = cx.pos(h) else { continue };
@@ -896,7 +930,7 @@ impl Pickups {
         let label = {
             let p = cx.props(best).expect("candidate");
             if p.get("collect_type").and_then(Value::as_str) == Some("item") {
-                match item_of(p, cx.arms) {
+                match item_of(p, &cx.parts.players.arms) {
                     Some(item) => item.name.clone(),
                     None => "Item".to_string(),
                 }
@@ -908,7 +942,7 @@ impl Pickups {
                 py_title(&kind.replace('_', " "))
             }
         };
-        let it = &mut cx.gameplay.state.interaction;
+        let it = &mut cx.parts.players.hud;
         it.hud_message.clear();
         it.hud_message.push_str("[RMB] Collect ");
         it.hud_message.push_str(&label);
@@ -929,19 +963,19 @@ impl Pickups {
         // A pickup item's definition says whether it comes back.
         let mut item_respawn: Option<(bool, f64)> = None;
         match kind {
-            Some("health") => give_health(cx.combat, value as f64),
+            Some("health") => give_health(&mut cx.parts.players.vitals, value as f64),
             Some("key") => {
                 let name = match p.get("collect_key_name") {
                     Some(v) if v.truthy() => Some(fio_logic::pystr::py_str(v)),
                     _ => None,
                 };
                 if let Some(name) = name {
-                    give_key(cx.gameplay, &name);
+                    give_key(cx.parts.players, &name);
                 }
             }
-            Some("ammo") => give_ammo(cx.arms, value),
+            Some("ammo") => give_ammo(&mut cx.parts.players.arms, value),
             Some("item") => {
-                let item = item_of(p, cx.arms).cloned();
+                let item = item_of(p, &cx.parts.players.arms).cloned();
                 let given = match &item {
                     Some(item) => give_item(cx, item),
                     None => false,
@@ -952,7 +986,7 @@ impl Pickups {
                     self.report_unknown_item(cx, h);
                     return false;
                 };
-                let it = &mut cx.gameplay.state.interaction;
+                let it = &mut cx.parts.players.hud;
                 it.hud_message.clear();
                 it.hud_message.push_str("Collected ");
                 it.hud_message.push_str(&item.name);
@@ -1014,7 +1048,7 @@ impl Pickups {
         let error = id
             .and_then(Value::as_str)
             .and_then(crate::items::slot_of)
-            .and_then(|slot| cx.arms.items.errors[slot].as_deref());
+            .and_then(|slot| cx.parts.players.arms.items.errors[slot].as_deref());
         let reason = match error {
             Some(e) => format!("its definition is invalid: {e}"),
             None => "there is no such item".to_string(),
@@ -1042,9 +1076,7 @@ impl Pickups {
         cx.set(h, "collect_collected", Value::Bool(false));
         self.start_respawn_fade(h);
         self.collected.retain(|c| *c != h);
-        if self.held == Some(ObjectRef::Thing(h)) {
-            self.held = None;
-        }
+        forget_thing(cx.parts.players, h);
         Self::set_kinematic(cx, h, false);
         cx.fire(h, "OnRespawn");
         true
@@ -1185,6 +1217,10 @@ impl Pickups {
             if matches!(o, ObjectRef::Thing(h) if self.frozen.things.contains(&h)) {
                 continue;
             }
+            // Nor what another player has in their hands.
+            if in_hands(cx.parts.players, o) {
+                continue;
+            }
             let Some(distance) = Self::reaches(cx, o, eye, forward) else {
                 continue;
             };
@@ -1194,11 +1230,11 @@ impl Pickups {
         }
         self.found = found;
         let Some((best, _)) = best else { return };
-        self.held = Some(best);
-        let yaw = cx.parts.player.angle;
-        self.held_stuck = 0.0;
-        self.jammed = false;
-        self.hold_yaw = None;
+        cx.parts.players.hands.held = Some(best);
+        let yaw = cx.parts.players.body.angle;
+        cx.parts.players.hands.held_stuck = 0.0;
+        cx.parts.players.hands.jammed = false;
+        cx.parts.players.hands.hold_yaw = None;
         let ObjectRef::Thing(h) = best else {
             // A physics brush is a body held as one, taken in the first
             // `_carry`; it has no facing, no carried turn and no I/O.
@@ -1215,7 +1251,7 @@ impl Pickups {
             Self::set_kinematic(cx, h, true);
         }
         let p = cx.props(h).expect("candidate");
-        self.carry_turn = is_model(p).then(|| CarryTurn {
+        cx.parts.players.hands.carry_turn = is_model(p).then(|| CarryTurn {
             yaw0: yaw,
             rotation0: match p.get("rotation") {
                 Some(Value::Array(a)) if !a.is_empty() => a.clone(),
@@ -1223,12 +1259,6 @@ impl Pickups {
             },
         });
         cx.fire(h, "OnCarried");
-    }
-
-    /// What the hands reach for: from the eye to the middle of what is held,
-    /// and how far its near side is short of that. `None`: nothing held.
-    pub fn reach(&self) -> Option<([f64; 3], f64)> {
-        self.held.map(|_| (self.hands_reach, self.held_extent))
     }
 
     /// `_carry(eye, forward, use_pressed, delta)`.
@@ -1240,9 +1270,9 @@ impl Pickups {
         use_pressed: bool,
         delta: f64,
     ) {
-        let Some(o) = self.held else { return };
+        let Some(o) = cx.parts.players.hands.held else { return };
         let Some(p) = cx.settings(o) else {
-            self.held = None;
+            cx.parts.players.hands.held = None;
             return;
         };
         let offset = match p.get("carry_offset").and_then(Value::as_array) {
@@ -1261,21 +1291,21 @@ impl Pickups {
             Some(v) => py_float(v).unwrap_or(55.0),
         };
         let holds = Self::holds(cx, o, p);
-        if self.held_measured != Some(o) {
-            self.held_extent = Self::carry_extent(cx, o);
-            self.held_measured = Some(o);
+        if cx.parts.players.hands.held_measured != Some(o) {
+            cx.parts.players.hands.held_extent = Self::carry_extent(cx, o);
+            cx.parts.players.hands.held_measured = Some(o);
         }
-        if self.held_extent > 0.0 {
+        if cx.parts.players.hands.held_extent > 0.0 {
             gap = gap.max(MIN_CARRY_GAP);
         }
-        let distance = gap + self.held_extent;
+        let distance = gap + cx.parts.players.hands.held_extent;
         let hands = [
             eye[0] + forward[0] * distance + offset[0],
             eye[1] + forward[1] * distance + offset[1],
             eye[2] + forward[2] * distance + offset[2],
         ];
-        self.hands_reach = std::array::from_fn(|k| hands[k] - eye[k]);
-        self.jammed = false;
+        cx.parts.players.hands.hands_reach = std::array::from_fn(|k| hands[k] - eye[k]);
+        cx.parts.players.hands.jammed = false;
         let (hands, yaw_through) = self.hands_through_portal(cx, eye, hands, o, holds);
         if holds {
             // A body in the hands: steered to them, never put there, so a
@@ -1285,20 +1315,20 @@ impl Pickups {
             }
             let row = cx.body(o).expect("held body");
             match cx.physics.soma.hold_gap(row) {
-                Some(gap) if gap > HOLD_BREAK => self.held_stuck += delta,
-                _ => self.held_stuck = 0.0,
+                Some(gap) if gap > HOLD_BREAK => cx.parts.players.hands.held_stuck += delta,
+                _ => cx.parts.players.hands.held_stuck = 0.0,
             }
-            if self.jammed {
-                self.held_stuck = 0.0;
+            if cx.parts.players.hands.jammed {
+                cx.parts.players.hands.held_stuck = 0.0;
             }
-            if self.held_stuck >= HOLD_BREAK_TIME {
+            if cx.parts.players.hands.held_stuck >= HOLD_BREAK_TIME {
                 self.let_go(cx, o, None);
                 return;
             }
             if !use_pressed {
-                cx.gameplay
-                    .state
-                    .interaction
+                cx.parts
+                    .players
+                    .hud
                     .hint(Hint::Drop, "[RMB] Drop", None);
                 return;
             }
@@ -1309,7 +1339,7 @@ impl Pickups {
         }
         let ObjectRef::Thing(h) = o else {
             // A brush whose body is gone: nothing left to carry.
-            self.held = None;
+            cx.parts.players.hands.held = None;
             return;
         };
         cx.parts
@@ -1319,9 +1349,9 @@ impl Pickups {
         self.turn_with_player(cx, h, yaw_through);
 
         if !use_pressed {
-            cx.gameplay
-                .state
-                .interaction
+            cx.parts
+                .players
+                .hud
                 .hint(Hint::Drop, "[RMB] Drop", None);
             return;
         }
@@ -1330,9 +1360,9 @@ impl Pickups {
         }
     }
 
-    /// The hands let go of Prop `h` where it is, without a drop.
+    /// The acting player's hands let go of Prop `h` where it is, without a drop.
     pub(crate) fn free_hands(&mut self, cx: &mut Cx<'_>, h: Handle) {
-        self.forget_held();
+        self.forget_held(&mut cx.parts.players.hands);
         if let Some(row) = cx.physics.row_of(h) {
             cx.physics.soma.let_go(row, Some([0.0; 3]));
         }
@@ -1409,8 +1439,8 @@ impl Pickups {
         if length <= 1e-6 {
             return (hands, 0.0);
         }
-        self.jammed = true;
-        let room = t * length - self.held_extent - 1.0;
+        cx.parts.players.hands.jammed = true;
+        let room = t * length - cx.parts.players.hands.held_extent - 1.0;
         let short = (if room > 1.0 { room } else { 1.0 }) / length;
         (
             [
@@ -1425,19 +1455,19 @@ impl Pickups {
     /// `_hold(prop, hands)`: `Soma.hold`, turned as far as the player has
     /// turned since taking it. True when it can no longer be held.
     fn hold(&mut self, cx: &mut Cx<'_>, o: ObjectRef, hands: [f64; 3]) -> bool {
-        let yaw = cx.parts.player.angle;
-        let turn = self.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
+        let yaw = cx.parts.players.body.angle;
+        let turn = cx.parts.players.hands.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
         let taken = cx
             .body(o)
             .and_then(|row| cx.physics.soma.hold(row, hands, turn));
         match taken {
             None => {
-                self.held = None;
+                cx.parts.players.hands.held = None;
                 true
             }
             Some(taken) => {
                 if taken {
-                    self.hold_yaw = Some(yaw);
+                    cx.parts.players.hands.hold_yaw = Some(yaw);
                 }
                 false
             }
@@ -1447,7 +1477,7 @@ impl Pickups {
     /// `throw()`: throw what the player holds as a body, along the view.
     /// False when nothing is held that way (the shot is then a shot).
     pub fn throw(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(o) = self.held else { return false };
+        let Some(o) = cx.parts.players.hands.held else { return false };
         let Some(p) = cx.settings(o) else {
             return false;
         };
@@ -1455,7 +1485,7 @@ impl Pickups {
             return false;
         }
         let speed = throw_speed(cx.mass(o, p).as_ref());
-        let player = &*cx.parts.player;
+        let player = &cx.parts.players.body;
         let (_, forward) = view_of(player);
         let moving = player.velocity;
         let velocity = [
@@ -1470,9 +1500,9 @@ impl Pickups {
     /// `_let_go(prop, velocity)`: a held body out of the hands (thrown at
     /// `velocity`).
     fn let_go(&mut self, cx: &mut Cx<'_>, o: ObjectRef, velocity: Option<[f64; 3]>) {
-        self.held = None;
-        self.held_stuck = 0.0;
-        self.jammed = false;
+        cx.parts.players.hands.held = None;
+        cx.parts.players.hands.held_stuck = 0.0;
+        cx.parts.players.hands.jammed = false;
         let row = cx.body(o);
         if let Some(row) = row {
             cx.physics.soma.let_go(row, velocity);
@@ -1490,8 +1520,8 @@ impl Pickups {
                 }
             }
         }
-        self.carry_turn = None;
-        self.hold_yaw = None;
+        cx.parts.players.hands.carry_turn = None;
+        cx.parts.players.hands.hold_yaw = None;
         if let ObjectRef::Thing(h) = o {
             self.set_fixed_yaw(h, None);
             cx.fire(h, "OnDropped");
@@ -1501,8 +1531,8 @@ impl Pickups {
     /// `_turn_with_player(prop, extra)`: `extra` radians more (the turn of
     /// a portal it is held through).
     fn turn_with_player(&mut self, cx: &mut Cx<'_>, h: Handle, extra: f64) {
-        let Some(turn) = &self.carry_turn else { return };
-        let delta = degrees(cx.parts.player.angle - turn.yaw0 + extra);
+        let Some(turn) = &cx.parts.players.hands.carry_turn else { return };
+        let delta = degrees(cx.parts.players.body.angle - turn.yaw0 + extra);
         let mut rotation = turn.rotation0.clone();
         while rotation.len() < 3 {
             rotation.push(Value::Float(0.0));
@@ -1517,31 +1547,22 @@ impl Pickups {
         }
     }
 
-    /// `_carry_held_through`'s end: the held body's hold turns no further
-    /// for the view's turn through a portal (`prop._hold_yaw = player.angle`
-    /// when it is set).
-    pub fn hold_through_portal(&mut self, yaw: f64) {
-        if self.hold_yaw.is_some() {
-            self.hold_yaw = Some(yaw);
-        }
-    }
-
     /// `drop_held()`.
     pub fn drop_held(&mut self, cx: &mut Cx<'_>) {
-        let Some(o) = self.held else { return };
+        let Some(o) = cx.parts.players.hands.held else { return };
         if cx.settings(o).is_some_and(|p| Self::holds(cx, o, p)) {
             self.let_go(cx, o, None);
             return;
         }
         match o {
             ObjectRef::Thing(h) => self.put_down(cx, h),
-            ObjectRef::Brush(_) => self.held = None,
+            ObjectRef::Brush(_) => cx.parts.players.hands.held = None,
         }
     }
 
     /// `_put_down(prop)`: it falls from where it is.
     fn put_down(&mut self, cx: &mut Cx<'_>, h: Handle) {
-        self.held = None;
+        cx.parts.players.hands.held = None;
         let velocity = cx
             .props(h)
             .and_then(|p| p.get("drop_velocity"))
@@ -1568,7 +1589,7 @@ impl Pickups {
             }
         }
         self.set_fixed_yaw(h, None);
-        self.carry_turn = None;
+        cx.parts.players.hands.carry_turn = None;
         cx.fire(h, "OnDropped");
     }
 
@@ -1744,6 +1765,20 @@ impl Pickups {
     }
 }
 
+/// Whether any player holds `o`.
+fn in_hands(players: &Players, o: ObjectRef) -> bool {
+    players.iter().any(|p| p.hands.held == Some(o))
+}
+
+/// `h` is gone, or back where it belongs: out of any hands.
+fn forget_thing(players: &mut Players, h: Handle) {
+    for p in players.iter_mut() {
+        if p.hands.held == Some(ObjectRef::Thing(h)) {
+            p.hands.held = None;
+        }
+    }
+}
+
 /// `_length(v)`: `math.sqrt(sum(x * x for x in v))`.
 fn length(v: [f64; 3]) -> f64 {
     (0.0 + v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
@@ -1842,8 +1877,8 @@ fn drop_half(p: &Map) -> f64 {
 }
 
 /// `_give_health(amount)`.
-fn give_health(combat: &mut Combat, amount: f64) {
-    combat.health = PLAYER_MAX_HEALTH.min(combat.health + amount);
+fn give_health(vitals: &mut Vitals, amount: f64) {
+    vitals.health = PLAYER_MAX_HEALTH.min(vitals.health + amount);
 }
 
 /// `_give_ammo(amount)`.
@@ -1852,39 +1887,40 @@ fn give_ammo(arms: &mut Arms, amount: i64) {
 }
 
 /// `_give_key(key_name)`.
-fn give_key(gameplay: &mut Gameplay, name: &str) {
+fn give_key(player: &mut PlayerSlot, name: &str) {
     if !name.is_empty() {
-        gameplay.state.collected_keys.insert(name.to_string());
-        gameplay.state.interaction.hud_key_name = Some(name.to_string());
+        player.keys.insert(name.to_string());
+        player.hud.hud_key_name = Some(name.to_string());
     }
 }
 
 /// `_give_item(item)`: false when there is nothing to give.
 fn give_item(cx: &mut Cx<'_>, item: &Item) -> bool {
     if item.weapon.is_some() {
-        cx.arms.give_weapon(item.slot, true);
+        cx.parts.players.arms.give_weapon(item.slot, true);
         return true;
     }
     let Some(pickup) = &item.pickup else {
         return true;
     };
     match pickup.effect {
-        Effect::Health => give_health(cx.combat, pickup.amount as f64),
-        Effect::Ammo => give_ammo(cx.arms, pickup.amount),
+        Effect::Health => give_health(&mut cx.parts.players.vitals, pickup.amount as f64),
+        Effect::Ammo => give_ammo(&mut cx.parts.players.arms, pickup.amount),
         Effect::Armor => {
             // `LogicPlayer.give_armor(amount)`.
-            cx.combat.armor = PLAYER_MAX_ARMOR.min(cx.combat.armor + pickup.amount.max(0) as f64);
+            let p = &mut cx.parts.players.vitals;
+            p.armor = PLAYER_MAX_ARMOR.min(p.armor + pickup.amount.max(0) as f64);
         }
-        Effect::Key => give_key(cx.gameplay, &pickup.key_name),
+        Effect::Key => give_key(cx.parts.players, &pickup.key_name),
         Effect::Weapon => {
             let weapon = cx
-                .arms
+                .parts.players.arms
                 .items
                 .resolve(&pickup.item_id)
                 .filter(|w| w.weapon.is_some())
                 .map(|w| w.slot);
             match weapon {
-                Some(slot) => cx.arms.give_weapon(slot, true),
+                Some(slot) => cx.parts.players.arms.give_weapon(slot, true),
                 None => return false,
             }
         }
@@ -2032,7 +2068,7 @@ mod tests {
             r#""collect_type":"health","collect_value":25"#,
         ));
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.monsters.combat.health = 90.0;
+        s.players.vitals.health = 90.0;
         step(&mut s, &mut w, false);
         assert_eq!(s.player_health(), 100.0);
         let h = w.things.handle(1);
@@ -2042,7 +2078,7 @@ mod tests {
             Some(&Value::Bool(true))
         );
         // Collected once.
-        s.monsters.combat.health = 50.0;
+        s.players.vitals.health = 50.0;
         step(&mut s, &mut w, false);
         assert_eq!(s.player_health(), 50.0);
         s.stop(&mut w);
@@ -2069,7 +2105,7 @@ mod tests {
         let mut w = world_of(&format!("{far},{off},{was}"));
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
-        assert_eq!(s.arms.ammo, 3, "only the un-collected one in reach");
+        assert_eq!(s.players.arms.ammo, 3, "only the un-collected one in reach");
         assert_eq!(s.pickups.collected(), [w.things.handle(3)]);
         s.stop(&mut w);
     }
@@ -2087,9 +2123,9 @@ mod tests {
         let mut w = world_of(&key);
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
-        assert!(s.gameplay.state.collected_keys.contains("red_key"));
+        assert!(s.players.keys.contains("red_key"));
         assert_eq!(
-            s.gameplay.state.interaction.hud_key_name.as_deref(),
+            s.players.hud.hud_key_name.as_deref(),
             Some("red_key")
         );
         s.stop(&mut w);
@@ -2099,14 +2135,14 @@ mod tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
         assert_eq!(
-            s.gameplay.state.interaction.hud_message,
+            s.players.hud.hud_message,
             "Collected Shotgun"
         );
-        assert_eq!(s.arms.active_id(), Some("gun2"));
-        assert_eq!(s.arms.ammo, 8);
-        assert!(s.arms.switching());
+        assert_eq!(s.players.arms.active_id(), Some("gun2"));
+        assert_eq!(s.players.arms.ammo, 8);
+        assert!(s.players.arms.switching());
         step(&mut s, &mut w, false);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "");
+        assert_eq!(s.players.hud.hud_message, "");
         s.stop(&mut w);
     }
 
@@ -2141,15 +2177,15 @@ mod tests {
         for _ in 0..30 {
             step(&mut s, &mut w, false); // settle on the floor
         }
-        assert_eq!(s.arms.ammo, 0);
+        assert_eq!(s.players.arms.ammo, 0);
         step(&mut s, &mut w, true);
-        assert_eq!(s.arms.ammo, 4);
+        assert_eq!(s.players.arms.ammo, 4);
         assert_eq!(
-            s.gameplay.state.interaction.hud_message,
+            s.players.hud.hud_message,
             "[RMB] Collect Ammo"
         );
         step(&mut s, &mut w, true);
-        assert_eq!(s.arms.ammo, 4, "the one behind is not in view");
+        assert_eq!(s.players.arms.ammo, 4, "the one behind is not in view");
         s.stop(&mut w);
     }
 
@@ -2167,7 +2203,7 @@ mod tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         // Hold the player in place: no input, standing on the floor.
         step(&mut s, &mut w, false);
-        assert_eq!(s.arms.ammo, 2);
+        assert_eq!(s.players.arms.ammo, 2);
         let h = w.things.handle(1);
         // 0.5 s is 30 ticks, but thirty sixtieths subtracted one by one
         // leave a little: the timer runs out on the 31st tick after.
@@ -2178,7 +2214,7 @@ mod tests {
         step(&mut s, &mut w, false);
         // Back -- and at once collected again (the player stands on it),
         // while its fade runs on.
-        assert_eq!(s.arms.ammo, 4);
+        assert_eq!(s.players.arms.ammo, 4);
         let state = s.pickups.render_states()[0];
         assert_eq!(state.handle, h);
         assert_eq!(state.alpha, (1.0 - (2.0 - 1.0 / 60.0) / 2.0) as f32);
@@ -2204,20 +2240,20 @@ mod tests {
         }
         let h = w.things.handle(1);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held_thing(), Some(h));
+        assert_eq!(s.players.hands.held_thing(), Some(h));
         assert_eq!(
             s.pickups.render_states()[0].fixed_yaw,
-            s.player.angle as f32
+            s.players.body.angle as f32
         );
         step(&mut s, &mut w, false);
-        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+        assert_eq!(s.players.hud.hud_message, "[RMB] Drop");
         let eye = s.eye_now();
         let at = w.things.pos[1].to_array();
         // carry_distance 55 along the view, carry_offset (0, -6, 0).
         assert!((at[2] - (eye.pos[2] - 55.0)).abs() < 1e-9);
         assert!((at[1] - (eye.pos[1] - 6.0)).abs() < 1e-9);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         assert!(s.pickups.render_states().is_empty());
         for _ in 0..120 {
             step(&mut s, &mut w, false);
@@ -2266,16 +2302,16 @@ mod tests {
         for _ in 0..30 {
             step(&mut s, &mut w, false);
         }
-        assert_eq!(s.pickups.held_thing(), Some(h));
+        assert_eq!(s.players.hands.held_thing(), Some(h));
         assert!(s.freeze_prop(&mut w, h));
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         let at = w.things.pos[1];
         for _ in 0..60 {
             step(&mut s, &mut w, false);
         }
         assert_eq!(w.things.pos[1], at, "it hangs where it was let go");
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, None, "never carried");
+        assert_eq!(s.players.hands.held, None, "never carried");
         step(&mut s, &mut w, false);
         assert!(s.unfreeze_prop(&mut w, h));
         for _ in 0..60 {
@@ -2302,7 +2338,7 @@ mod tests {
                 step(&mut s, &mut w, false);
             }
             step(&mut s, &mut w, true);
-            assert_eq!(s.pickups.held_thing(), Some(h));
+            assert_eq!(s.players.hands.held_thing(), Some(h));
             assert!(!s.props.soma.is_held(row), "taken in the next carry");
             assert!(
                 !s.props.soma.kinematic[row],
@@ -2311,7 +2347,7 @@ mod tests {
             step(&mut s, &mut w, false);
             assert!(s.props.soma.is_held(row));
             assert!(s.props.soma.rows.awake[row]);
-            assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+            assert_eq!(s.players.hud.hud_message, "[RMB] Drop");
             let gap = s.props.soma.hold_gap(row).unwrap();
             assert!(gap < HOLD_BREAK, "{gap}");
             if throw {
@@ -2322,7 +2358,7 @@ mod tests {
                         ..Default::default()
                     },
                 );
-                assert_eq!(s.pickups.held, None);
+                assert_eq!(s.players.hands.held, None);
                 assert!(!s.props.soma.is_held(row));
                 let v = s.props.soma.rows.velocity[row];
                 let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -2331,7 +2367,7 @@ mod tests {
                 assert!(v[2] < -0.9 * want, "thrown along the view: {v:?}");
             } else {
                 step(&mut s, &mut w, true);
-                assert_eq!(s.pickups.held, None);
+                assert_eq!(s.players.hands.held, None);
                 assert!(!s.props.soma.is_held(row));
                 let v = s.props.soma.rows.velocity[row];
                 assert!(
@@ -2358,22 +2394,22 @@ mod tests {
         for _ in 0..30 {
             step(&mut s, &mut w, false);
         }
-        assert!(s.arms.active_id().is_none());
+        assert!(s.players.arms.active_id().is_none());
         assert!(!s.click(), "nothing in hand, no screen: not queued");
         step(&mut s, &mut w, false);
-        assert_eq!(s.arms.shots, 0);
+        assert_eq!(s.players.arms.shots, 0);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held_thing(), Some(h));
+        assert_eq!(s.players.hands.held_thing(), Some(h));
         step(&mut s, &mut w, false);
         assert!(s.props.soma.is_held(row));
         assert!(s.click(), "holding a body: the click throws it");
         step(&mut s, &mut w, false);
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         let v = s.props.soma.rows.velocity[row];
         let want = throw_speed(Some(&Value::Float(20.0)));
         assert!(v[2] < -0.9 * want, "thrown along the view: {v:?}");
         assert!(!s.click(), "thrown: nothing held any more");
-        s.monsters.combat.dead = true;
+        s.players.vitals.dead = true;
         assert!(!s.click(), "a dead player's click does nothing");
         s.stop(&mut w);
     }
@@ -2394,11 +2430,11 @@ mod tests {
         for _ in 0..30 {
             step(&mut s, &mut w, false);
         }
-        assert_eq!(s.arms.active_id(), Some("gun2"));
+        assert_eq!(s.players.arms.active_id(), Some("gun2"));
         assert!(s.click(), "shot_ready: queued");
         step(&mut s, &mut w, false);
-        assert_eq!(s.arms.shots, 1);
-        let ammo = s.arms.ammo;
+        assert_eq!(s.players.arms.shots, 1);
+        let ammo = s.players.arms.ammo;
         // The cooldown: no click goes in until it has run out.
         let mut waited = 0;
         while !s.click() {
@@ -2407,17 +2443,17 @@ mod tests {
         }
         assert!((59..=61).contains(&waited), "{waited}");
         step(&mut s, &mut w, false);
-        assert_eq!((s.arms.shots, s.arms.ammo), (2, ammo - 1));
+        assert_eq!((s.players.arms.shots, s.players.arms.ammo), (2, ammo - 1));
         // Hold the drum: the weapon goes down, so it is not shot_ready, but
         // the click goes in and throws the drum.
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held_thing(), Some(h));
+        assert_eq!(s.players.hands.held_thing(), Some(h));
         step(&mut s, &mut w, false);
-        assert!(!s.arms.shot_ready(s.clock), "lowered for the held body");
+        assert!(!s.players.arms.shot_ready(s.clock), "lowered for the held body");
         assert!(s.click());
         step(&mut s, &mut w, false);
-        assert_eq!(s.pickups.held, None);
-        assert_eq!(s.arms.shots, 2, "the click threw the body: no shot");
+        assert_eq!(s.players.hands.held, None);
+        assert_eq!(s.players.arms.shots, 2, "the click threw the body: no shot");
         // Raising again after the throw: no click goes in until it is up.
         assert!(!s.click());
         s.stop(&mut w);
@@ -2451,14 +2487,14 @@ mod tests {
         let eye = s.eye_now().pos;
         let at = s.props.soma.origin[row];
         let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
-        s.player.pitch = det::atan2(d[1], (d[0] * d[0] + d[2] * d[2]).sqrt());
+        s.players.body.pitch = det::atan2(d[1], (d[0] * d[0] + d[2] * d[2]).sqrt());
     }
 
     /// Held in the hands looking straight ahead for a while, then thrown by
     /// a click: how far it went across the floor when it first came down
     /// on it.
     fn throw_and_land(s: &mut PlaySession, w: &mut World, row: usize) -> f64 {
-        s.player.pitch = 0.0;
+        s.players.body.pitch = 0.0;
         for _ in 0..40 {
             step(s, w, false);
         }
@@ -2466,7 +2502,7 @@ mod tests {
         let from = s.props.soma.rows.position[row];
         assert!(s.click(), "holding a body: the click throws it");
         step(s, w, false);
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         for _ in 0..600 {
             step(s, w, false);
             if s.props.soma.grounded(row) {
@@ -2505,21 +2541,21 @@ mod tests {
         }
         aim_at(&mut s, row);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
-        assert_eq!(s.pickups.held_thing(), None);
+        assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
+        assert_eq!(s.players.hands.held_thing(), None);
         assert!(!s.props.soma.is_held(row), "taken in the next carry");
         step(&mut s, &mut w, false);
         assert!(s.props.soma.is_held(row));
-        assert_eq!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+        assert_eq!(s.players.hud.hud_message, "[RMB] Drop");
         assert!(s.props.soma.hold_gap(row).unwrap() < HOLD_BREAK);
         // Thrown at its mass's speed (the lightest: the cap).
-        s.player.pitch = 0.0;
+        s.players.body.pitch = 0.0;
         for _ in 0..40 {
             step(&mut s, &mut w, false);
         }
         assert!(s.click());
         step(&mut s, &mut w, false);
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         assert!(!s.props.soma.is_held(row));
         let v = s.props.soma.rows.velocity[row];
         let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -2552,7 +2588,7 @@ mod tests {
         assert!(s.props.soma.grounded(row), "the drum stands on the floor");
         aim_at(&mut s, row);
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held_thing(), Some(w.things.handle(1)));
+        assert_eq!(s.players.hands.held_thing(), Some(w.things.handle(1)));
         let drum_went = throw_and_land(&mut s, &mut w, row);
         s.stop(&mut w);
         assert!(
@@ -2587,7 +2623,7 @@ mod tests {
             step(&mut s, &mut w, true);
             let want = taken.then_some(ObjectRef::Brush(h));
             assert_eq!(
-                s.pickups.held, want,
+                s.players.hands.held, want,
                 "{rest} ({} kg)",
                 s.props.soma.mass[row]
             );
@@ -2612,16 +2648,16 @@ mod tests {
             }
             aim_at(&mut s, row);
             step(&mut s, &mut w, true);
-            s.player.pitch = 0.0;
+            s.players.body.pitch = 0.0;
             for _ in 0..40 {
                 step(&mut s, &mut w, false);
             }
             assert!(s.props.soma.is_held(row));
             let at = s.props.soma.rows.position[row];
             step(&mut s, &mut w, true);
-            assert_eq!(s.pickups.held, None);
+            assert_eq!(s.players.hands.held, None);
             assert!(!s.props.soma.is_held(row));
-            assert_ne!(s.gameplay.state.interaction.hud_message, "[RMB] Drop");
+            assert_ne!(s.players.hud.hud_message, "[RMB] Drop");
             let v = s.props.soma.rows.velocity[row];
             let up = v[1] - drop;
             let speed = (v[0] * v[0] + up * up + v[2] * v[2]).sqrt();
@@ -2639,7 +2675,7 @@ mod tests {
             // And can be taken again.
             aim_at(&mut s, row);
             step(&mut s, &mut w, true);
-            assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+            assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
             s.stop(&mut w);
         }
     }
@@ -2678,8 +2714,8 @@ mod tests {
         }
         aim_at(s, row);
         step(s, w, true);
-        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
-        s.player.pitch = 0.0;
+        assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
+        s.players.body.pitch = 0.0;
         for _ in 0..40 {
             step(s, w, false);
         }
@@ -2709,12 +2745,12 @@ mod tests {
         let h = w.brushes.handle(1);
         let went = walk_holding(&mut s, &mut w, 150);
         assert_eq!(went, [ObjectRef::Brush(h)]);
-        assert!(s.player.pos.x > 600.0, "through: {:?}", s.player.pos);
-        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
+        assert!(s.players.body.pos.x > 600.0, "through: {:?}", s.players.body.pos);
+        assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
         let row = s.props.row_of_brush(h).unwrap();
         assert!(s.props.soma.is_held(row));
         let at = s.props.soma.rows.position[row];
-        let gap = at[0] - s.player.pos.x as f64;
+        let gap = at[0] - s.players.body.pos.x as f64;
         assert!((40.0..200.0).contains(&gap), "ahead of the player: {at:?}");
         // Drawn where its body is.
         let drawn = s.props.brush_poses.get(h).unwrap().centre;
@@ -2731,14 +2767,14 @@ mod tests {
         let h = w.brushes.handle(1);
         let went = walk_holding(&mut s, &mut w, 300);
         assert!(went.is_empty());
-        assert_eq!(s.pickups.held, Some(ObjectRef::Brush(h)));
-        let stopped = s.player.pos;
+        assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
+        let stopped = s.players.body.pos;
         assert!(stopped.x.abs() < 20.0 && stopped.z > -400.0, "{stopped:?}");
         let row = s.props.row_of_brush(h).unwrap();
         let at = s.props.soma.rows.position[row];
         assert!(at[0].abs() < 40.0 && at[2] > -400.0, "{at:?}");
         // Looking away from it does not let them by.
-        s.player.angle += std::f64::consts::FRAC_PI_2;
+        s.players.body.angle += std::f64::consts::FRAC_PI_2;
         for _ in 0..120 {
             s.step(
                 &mut w,
@@ -2748,12 +2784,12 @@ mod tests {
                 },
             );
         }
-        assert!(s.player.pos.x < 300.0 && s.player.pos.z > -400.0);
-        s.player.angle -= std::f64::consts::FRAC_PI_2;
-        s.player.pos = stopped;
+        assert!(s.players.body.pos.x < 300.0 && s.players.body.pos.z > -400.0);
+        s.players.body.angle -= std::f64::consts::FRAC_PI_2;
+        s.players.body.pos = stopped;
         // Let go of, and out of the way: through they go.
         step(&mut s, &mut w, true);
-        assert_eq!(s.pickups.held, None);
+        assert_eq!(s.players.hands.held, None);
         s.props.soma.rows.position[row][0] += 300.0;
         for _ in 0..200 {
             s.step(
@@ -2764,7 +2800,7 @@ mod tests {
                 },
             );
         }
-        assert!(s.player.pos.x > 500.0, "through: {:?}", s.player.pos);
+        assert!(s.players.body.pos.x > 500.0, "through: {:?}", s.players.body.pos);
         s.stop(&mut w);
     }
 

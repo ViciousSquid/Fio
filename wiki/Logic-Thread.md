@@ -2,7 +2,7 @@
 
 ## In Fio 4.0
 
-The Play tick still runs at 60 Hz and in the same order, so a map plays the same. It runs on the thread that owns the world, not beside others behind locks, and in the editor there is no tick at all. If a tick fails, the world comes back and the message is shown.
+The Play tick still runs at 60 Hz and in the same order, so a map plays the same. It runs on the thread that owns the world, not beside others behind locks, and in the editor there is no tick at all. The players are a list, and each step of the tick takes them in its order. If a tick fails, the world comes back and the message is shown.
 
 Code: `session.rs` and `runner.rs` in `fio-rs/crates/fio-sim/src`; the I/O in `fio-logic/src`.
 

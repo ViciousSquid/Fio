@@ -60,6 +60,7 @@ use fio_math::DVec3;
 use fio_physics::gravity_frame::carry_view_through;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_PLAYER};
 use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
+use crate::players::PlayerSlot;
 use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
 use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
@@ -527,12 +528,9 @@ struct AutoOpen {
 pub struct Portals {
     pub rows: Vec<PortalRow>,
     epoch: Option<u64>,
-    prev_player_pos: Option<P3>,
     /// The holes handed to this tick's physics (reused buffer).
     holes: Vec<PortalHole>,
     planes: Vec<(P3, P3)>,
-    /// `_last_holes`.
-    last_holes: Vec<(PortalHole, (P3, P3))>,
     scratch: Vec<(PortalHole, (P3, P3))>,
     next_hole_id: u64,
     carried: Vec<Carried>,
@@ -558,8 +556,6 @@ pub struct Portals {
     /// Held bodies the hands took through a pair this tick
     /// ([`Portals::take_held_through`]), for `portal_body_transit`.
     pub held_transits: Vec<BodyTransit>,
-    /// The body the player holds this tick ([`Portals::jammed`]).
-    pub held_body: Option<BodyState>,
     /// `_sight_signature`: the open entrances the AI's sight table was made
     /// of (`None`: it is to be made again).
     sight_signature: Option<Vec<Handle>>,
@@ -932,11 +928,6 @@ impl Portals {
         self.events.drain(..)
     }
 
-    /// `note_player_teleported()`.
-    pub fn note_player_teleported(&mut self) {
-        self.prev_player_pos = None;
-    }
-
     #[inline]
     fn pair_open(&self, i: usize) -> Option<usize> {
         let r = &self.rows[i];
@@ -988,11 +979,11 @@ impl Portals {
     }
 
     /// `_open_holes()` into the reused buffers.
-    fn open_holes(&mut self) {
+    fn open_holes(&mut self, held: Option<&BodyState>) {
         self.holes.clear();
         self.planes.clear();
         for i in 0..self.rows.len() {
-            if self.pair_open(i).is_none() || self.jammed(i) {
+            if self.pair_open(i).is_none() || self.jammed(i, held) {
                 continue;
             }
             let r = &mut self.rows[i];
@@ -1015,22 +1006,21 @@ impl Portals {
     /// Whether row `i` is shut to the player by what they hold: too big for
     /// its aperture, it sticks on the frame. Deviation: Python drops it there
     /// and lets the player go on.
-    fn jammed(&self, i: usize) -> bool {
-        self.held_body
-            .as_ref()
-            .is_some_and(|b| !self.fits_aperture(i, b))
+    fn jammed(&self, i: usize, held: Option<&BodyState>) -> bool {
+        held.is_some_and(|b| !self.fits_aperture(i, b))
     }
 
     /// The player, moved this tick from `before`, kept in front of every open
     /// portal that what they hold does not fit: `reach` and `extent` are
-    /// [`crate::pickups::Pickups::reach`]'s.
-    pub fn hold_player_back(&self, player: &mut Player, before: P3, reach_to: P3, extent: f64) {
-        if self.held_body.is_none() {
+    /// [`crate::pickups::Hands::reach`]'s.
+    pub fn hold_player_back(&self, slot: &mut PlayerSlot, before: P3, reach_to: P3, extent: f64) {
+        let Some(held) = slot.held_body.as_ref() else {
             return;
-        }
+        };
+        let player = &mut slot.body;
         let half = Self::player_half(player);
         for i in 0..self.rows.len() {
-            if self.pair_open(i).is_none() || !self.jammed(i) {
+            if self.pair_open(i).is_none() || !self.jammed(i, Some(held)) {
                 continue;
             }
             let r = &self.rows[i];
@@ -1075,12 +1065,6 @@ impl Portals {
         }
     }
 
-    /// `player_holes()`: the holes handed out by the last
-    /// [`Portals::release_player_from_closed_holes`].
-    pub fn player_holes(&self) -> &[PortalHole] {
-        &self.holes
-    }
-
     /// `_player_half(player)`: the hull's world half size, stood up in its
     /// gravity frame.
     pub fn player_half(player: &Player) -> P3 {
@@ -1095,46 +1079,31 @@ impl Portals {
         }
     }
 
-    /// `release_player_from_closed_holes()`: the holes open this tick, after
-    /// letting the player out of any hole handed to last tick's physics
-    /// that has gone since and left them inside a wall.
-    pub fn release_player_from_closed_holes<'s>(
-        &'s mut self,
+    /// `release_player_from_closed_holes()`: the holes open to this player
+    /// this tick ([`Self::holes`]), after letting them out of any hole handed
+    /// to their physics last tick that has gone since and left them inside a
+    /// wall.
+    pub fn release_player_from_closed_holes(
+        &mut self,
         world: &World,
-        player: &mut Player,
-        scene: &Scene<'_>,
-        meshes: Option<&MeshWorld>,
-    ) -> &'s [PortalHole] {
-        if self.rows.is_empty() && self.epoch == Some(world.epoch) {
-            return &self.holes;
-        }
-        self.refresh(world);
-        self.open_holes();
-        // last = self._last_holes; self._last_holes = opened
-        std::mem::swap(&mut self.last_holes, &mut self.scratch);
-        self.last_holes.clear();
-        self.last_holes
-            .extend(self.holes.iter().cloned().zip(self.planes.iter().copied()));
-        if self.scratch.is_empty() {
-            return &self.holes;
-        }
-        if self.pushed_out(player, scene, meshes) {
-            self.prev_player_pos = None;
-        }
-        &self.holes
-    }
-
-    /// [`Self::release_player_from_closed_holes`] for split screen's Player
-    /// 2, from what Player 1's this tick found; `prev` as [`Self::transit_second`]'s.
-    pub fn release_second(
-        &self,
-        player: &mut Player,
-        prev: &mut Option<P3>,
+        player: &mut PlayerSlot,
         scene: &Scene<'_>,
         meshes: Option<&MeshWorld>,
     ) {
-        if self.pushed_out(player, scene, meshes) {
-            *prev = None;
+        if self.rows.is_empty() && self.epoch == Some(world.epoch) && player.seen_holes.is_empty() {
+            self.holes.clear();
+            return;
+        }
+        self.refresh(world);
+        self.open_holes(player.held_body.as_ref());
+        // last = self._last_holes; self._last_holes = opened
+        std::mem::swap(&mut player.seen_holes, &mut self.scratch);
+        player.seen_holes.clear();
+        player
+            .seen_holes
+            .extend(self.holes.iter().cloned().zip(self.planes.iter().copied()));
+        if !self.scratch.is_empty() && self.pushed_out(&mut player.body, scene, meshes) {
+            player.portal_pos = None;
         }
     }
 
@@ -1180,9 +1149,8 @@ impl Portals {
         pushed
     }
 
-    /// The holes the portals cut this tick (what the latest
-    /// [`release_player_from_closed_holes`](Self::release_player_from_closed_holes)
-    /// answered).
+    /// The holes the portals cut for the player last asked of
+    /// ([`release_player_from_closed_holes`](Self::release_player_from_closed_holes)).
     pub fn holes(&self) -> &[PortalHole] {
         &self.holes
     }
@@ -1200,7 +1168,7 @@ impl Portals {
     /// False when there is no portal (the rest of the update is skipped).
     /// The session writes the groups back ([`Portals::flush`]) and fires
     /// the outputs before [`Portals::transit_player`].
-    pub fn begin_update(&mut self, world: &World, player_pos: P3, delta: f64) -> bool {
+    pub fn begin_update(&mut self, world: &World, players: &[P3], delta: f64) -> bool {
         if self.rows.is_empty() && self.epoch == Some(world.epoch) {
             return false;
         }
@@ -1209,7 +1177,7 @@ impl Portals {
             return false;
         }
         if !self.auto_open.is_empty() {
-            self.update_auto_open(player_pos);
+            self.update_auto_open(players);
         }
         // Portal.tick_fade(delta)
         let step = delta / FADE_DURATION.max(0.001);
@@ -1235,23 +1203,19 @@ impl Portals {
     pub fn transit_player(
         &mut self,
         world: &World,
-        player: &mut Player,
+        player: &mut PlayerSlot,
         scene: &Scene<'_>,
         meshes: Option<&MeshWorld>,
         gravity: &mut GravityVolumes,
         delta: f64,
     ) -> bool {
         self.refresh(world);
-        let cur = [
-            player.pos.x as f64,
-            player.pos.y as f64,
-            player.pos.z as f64,
-        ];
-        let prev = self.prev_player_pos.unwrap_or(cur);
+        let cur = player.pos();
+        let prev = player.portal_pos.unwrap_or(cur);
         let mut went = false;
         for i in 0..self.rows.len() {
             let Some(b) = self.pair_open(i) else { continue };
-            if self.jammed(i) {
+            if self.jammed(i, player.held_body.as_ref()) {
                 continue;
             }
             // Front to back across the aperture: moving into it.
@@ -1271,40 +1235,8 @@ impl Portals {
             went = true;
             break;
         }
-        self.prev_player_pos = Some([
-            player.pos.x as f64,
-            player.pos.y as f64,
-            player.pos.z as f64,
-        ]);
+        player.portal_pos = Some(player.pos());
         went
-    }
-
-    /// [`Self::transit_player`] for split screen's Player 2, last seen at
-    /// `prev`: what Player 1 holds stays where it is.
-    #[allow(clippy::too_many_arguments)]
-    pub fn transit_second(
-        &mut self,
-        world: &World,
-        player: &mut Player,
-        prev: &mut Option<P3>,
-        scene: &Scene<'_>,
-        meshes: Option<&MeshWorld>,
-        gravity: &mut GravityVolumes,
-        delta: f64,
-    ) {
-        if self.rows.is_empty() {
-            *prev = None;
-            return;
-        }
-        std::mem::swap(&mut self.prev_player_pos, prev);
-        gravity.swap_players();
-        let from = self.events.len();
-        self.transit_player(world, player, scene, meshes, gravity, delta);
-        let own = self.events.split_off(from);
-        self.events
-            .extend(own.into_iter().filter(|e| !matches!(e, PortalEvent::CarryHeld { .. })));
-        gravity.swap_players();
-        std::mem::swap(&mut self.prev_player_pos, prev);
     }
 
     /// The end of `update(delta)`, after the bodies (`_update_bodies`,
@@ -1318,8 +1250,8 @@ impl Portals {
         }
     }
 
-    /// `_update_auto_open(player_pos)`.
-    fn update_auto_open(&mut self, p: P3) {
+    /// `_update_auto_open(player_pos)`: open while any player is near.
+    fn update_auto_open(&mut self, players: &[P3]) {
         for k in 0..self.auto_open.len() {
             let (portal, distance) = (
                 self.auto_open[k].portal as usize,
@@ -1330,8 +1262,10 @@ impl Portals {
             let reach_sq = reach * reach;
             let near = self.auto_open[k].group.iter().any(|&m| {
                 let o = self.rows[m as usize].pos;
-                let (dx, dy, dz) = (p[0] - o[0], p[1] - o[1], p[2] - o[2]);
-                dx * dx + dy * dy + dz * dz <= reach_sq
+                players.iter().any(|p| {
+                    let (dx, dy, dz) = (p[0] - o[0], p[1] - o[1], p[2] - o[2]);
+                    dx * dx + dy * dy + dz * dz <= reach_sq
+                })
             });
             if near == active {
                 continue;
@@ -1462,11 +1396,12 @@ impl Portals {
         b: usize,
         hit: P3,
         delta: f64,
-        player: &mut Player,
+        slot: &mut PlayerSlot,
         scene: &Scene<'_>,
         meshes: Option<&MeshWorld>,
         gravity: &mut GravityVolumes,
     ) {
+        let player = &mut slot.body;
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
         let p = [
             player.pos.x as f64,
@@ -1497,17 +1432,17 @@ impl Portals {
         // exit unless it is stood up in the exit's gravity.
         let half = Self::player_half(player);
 
-        self.open_holes();
+        self.open_holes(slot.held_body.as_ref());
         mapped = self.safe_exit(b, mapped, &half, scene, meshes);
         // The hull may be left in one of these holes: kept for the next
         // release, as if handed to physics.
         for k in 0..self.holes.len() {
-            if !self
-                .last_holes
+            if !slot
+                .seen_holes
                 .iter()
                 .any(|(h, _)| h.id == self.holes[k].id)
             {
-                self.last_holes
+                slot.seen_holes
                     .push((self.holes[k].clone(), self.planes[k]));
             }
         }
@@ -1522,7 +1457,7 @@ impl Portals {
             let volume = gravity
                 .volume_at(grid, mapped[0], mapped[1], mapped[2], AFFECTS_PLAYER)
                 .map(|v| v.brush);
-            gravity.take_player(volume);
+            gravity.take_player(slot.id, volume);
         }
 
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
@@ -1929,10 +1864,10 @@ mod tests {
             vec![Some(1), Some(0), None]
         );
         assert_eq!(p.open_pairs().count(), 2);
-        p.open_holes();
+        p.open_holes(None);
         assert_eq!(p.holes.len(), 2);
         let ids: Vec<u64> = p.holes.iter().map(|h| h.id).collect();
-        p.open_holes();
+        p.open_holes(None);
         assert_eq!(
             p.holes.iter().map(|h| h.id).collect::<Vec<_>>(),
             ids,
@@ -1994,17 +1929,17 @@ mod tests {
         let mut p = Portals::default();
         p.start(&w);
         assert_eq!(p.auto_open.len(), 1);
-        p.update_auto_open([150.0, 0.0, 0.0]);
+        p.update_auto_open(&[[150.0, 0.0, 0.0]]);
         assert!(!p.rows[0].active);
-        p.update_auto_open([90.0, 0.0, 0.0]);
+        p.update_auto_open(&[[90.0, 0.0, 0.0]]);
         assert!(
             p.rows[0].active && p.rows[1].active,
             "the whole group opens"
         );
         assert_eq!(p.rows[0].fade_target, 1.0);
-        p.update_auto_open([110.0, 0.0, 0.0]);
+        p.update_auto_open(&[[110.0, 0.0, 0.0]]);
         assert!(p.rows[0].active, "inside the hysteresis band it stays open");
-        p.update_auto_open([120.0, 0.0, 0.0]);
+        p.update_auto_open(&[[120.0, 0.0, 0.0]]);
         assert!(!p.rows[0].active && !p.rows[1].active);
         let events: Vec<PortalEvent> = p.drain_events().collect();
         assert_eq!(events.len(), 2);

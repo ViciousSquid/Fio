@@ -59,8 +59,13 @@ pub struct Hud {
 impl Hud {
     /// Bring the fields up to date from `s`; true when any changed.
     pub fn read(&mut self, world: &World, s: &PlaySession) -> bool {
-        let combat = &s.monsters.combat;
-        let arms = &s.arms;
+        self.read_of(world, s, 0)
+    }
+
+    /// [`Self::read`] for the player at `place`.
+    pub fn read_of(&mut self, world: &World, s: &PlaySession, place: usize) -> bool {
+        let player = &s.players[place];
+        let (combat, arms) = (&player.vitals, &player.arms);
         let (shown, offset) = arms.shown_weapon();
         let mut changed = false;
         macro_rules! set {
@@ -83,13 +88,13 @@ impl Hud {
         set!(switch_serial, arms.weapon_switch_serial);
         set!(shots, arms.shots);
         set!(cinematic, s.cutscene.active());
-        let keys = &s.gameplay.state.collected_keys;
+        let keys = &player.keys;
         if !self.keys.iter().eq(keys.iter()) {
             self.keys.clear();
             self.keys.extend(keys.iter().cloned());
             changed = true;
         }
-        let lc = &s.gameplay.state.interaction.level_complete_ui;
+        let lc = &s.gameplay.state.level_complete_ui;
         if self.level_complete != *lc {
             self.level_complete = lc.clone();
             changed = true;

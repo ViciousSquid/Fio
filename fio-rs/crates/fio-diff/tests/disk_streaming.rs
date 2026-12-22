@@ -64,8 +64,8 @@ impl Play {
 
     fn step(&mut self, s: &Step) {
         if let Some(at) = s.put {
-            self.session.player.pos = at.into();
-            self.session.player.velocity = Default::default();
+            self.session.players.body.pos = at.into();
+            self.session.players.body.velocity = Default::default();
         }
         for (target, input, parameter) in &s.fire {
             self.session
@@ -165,8 +165,8 @@ fn same(at: &str, a: &mut Play, b: &mut Play) {
     }
     let (s, t) = (&mut a.session, &mut b.session);
     assert_eq!(
-        format!("{:?}", s.player),
-        format!("{:?}", t.player),
+        format!("{:?}", s.players.body),
+        format!("{:?}", t.players.body),
         "{at}: player"
     );
     assert_eq!(
@@ -826,7 +826,7 @@ fn given_maps_play_the_same_from_the_disk() {
             lo = [lo[0].min(p.x), lo[1].min(p.z)];
             hi = [hi[0].max(p.x), hi[1].max(p.z)];
         }
-        let y = Play::new(&world.to_level()).session.player.pos.y as f64 + 30.0;
+        let y = Play::new(&world.to_level()).session.players.body.pos.y as f64 + 30.0;
         let at = |x: f64, z: f64| [lo[0] + (hi[0] - lo[0]) * x, y, lo[1] + (hi[1] - lo[1]) * z];
         let path = vec![
             at(0.5, 0.5),

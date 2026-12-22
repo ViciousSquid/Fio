@@ -42,7 +42,7 @@ fn text(v: Option<&str>) -> Value {
 /// The session's combat state under the fixture's keys, as `(key, value)`.
 fn state(s: &PlaySession, world: &fio_world::World) -> Vec<(&'static str, Value)> {
     const IDS: [&str; 5] = fio_sim::items::ITEM_IDS;
-    let arms = &s.arms;
+    let arms = &s.players.arms;
     let weapons: Vec<Value> = (0..IDS.len())
         .filter(|&i| arms.weapons[i])
         .map(|i| Value::Str(IDS[i].into()))
@@ -94,11 +94,11 @@ fn state(s: &PlaySession, world: &fio_world::World) -> Vec<(&'static str, Value)
         ),
         ("hud_weapon", text(arms.hud_weapon.map(|i| IDS[i]))),
         ("offset", Value::Float(arms.weapon_offset)),
-        ("marks", Value::Int(arms.marks.len() as i64)),
-        ("marks_version", Value::Int(arms.marks_version as i64)),
+        ("marks", Value::Int(s.gunfire.marks.len() as i64)),
+        ("marks_version", Value::Int(s.gunfire.marks_version as i64)),
         (
             "last_mark",
-            arms.marks.last().map_or(Value::Null, |m| {
+            s.gunfire.marks.last().map_or(Value::Null, |m| {
                 floats(&[m.pos.x as f64, m.pos.y as f64, m.pos.z as f64])
             }),
         ),
@@ -107,14 +107,14 @@ fn state(s: &PlaySession, world: &fio_world::World) -> Vec<(&'static str, Value)
             "projectiles",
             Value::Int(s.monsters.combat.projectiles.len() as i64),
         ),
-        ("armor", Value::Float(s.monsters.combat.armor)),
+        ("armor", Value::Float(s.players.vitals.armor)),
         (
             "collected",
             Value::Array(collected.into_iter().map(Value::Int).collect()),
         ),
         (
             "hud",
-            Value::Str(s.gameplay.state.interaction.hud_message.as_str().into()),
+            Value::Str(s.players.hud.hud_message.as_str().into()),
         ),
         ("monsters", Value::Object(monsters)),
     ]
@@ -188,7 +188,7 @@ fn combat_fixtures_replay_exactly() {
                 &*world.things.kind[r] == "monster"
                     && world.things.props[r].get("dead").is_some_and(Value::truthy)
             });
-            shots_seen = session.arms.shots;
+            shots_seen = session.players.arms.shots;
         }
         assert!(killed, "{}: no monster was killed", path.display());
         assert!(shots_seen > 0);

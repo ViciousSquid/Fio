@@ -70,10 +70,48 @@ pub struct Cx<'a> {
     pub world: &'a mut World,
     pub grid: &'a SpatialGrid,
     pub host: &'a mut dyn MonsterHost,
+    /// The player: with several, whoever the monster at hand is after
+    /// ([`Cx::attend`]).
     pub player: PlayerView,
+    /// Everyone, in the session's order, when there are several (else
+    /// empty: `player` is all there is).
+    pub players: Vec<PlayerView>,
     /// `world_gravity(physics_world)`: signed, negative is down.
     pub gravity: f64,
 }
+
+impl Cx<'_> {
+    /// `player` is `players[place]` from now on, for the host too.
+    fn attend(&mut self, place: usize) {
+        if self.player.id != self.players[place].id {
+            self.player = self.players[place];
+            self.host.act_as_player(self.player.id);
+        }
+    }
+
+    /// Whether any player a monster may go for is within `range` of `at`.
+    pub(crate) fn player_within(&self, at: [f64; 3], range: f64) -> bool {
+        let near = |p: &PlayerView| {
+            let pp = p.pos64();
+            !p.notarget
+                && (at[0] - pp[0]) * (at[0] - pp[0])
+                    + (at[1] - pp[1]) * (at[1] - pp[1])
+                    + (at[2] - pp[2]) * (at[2] - pp[2])
+                    <= range * range
+        };
+        match &self.players[..] {
+            [] => near(&self.player),
+            all => all.iter().any(|p| !p.dead && near(p)),
+        }
+    }
+}
+
+/// How much nearer another player has to be for a monster to leave the one
+/// it is after.
+const QUARRY_MARGIN: f64 = 0.8;
+/// A monster looks about for a better one every so many ticks (at once when
+/// the one it is after dies or is `notarget`).
+const QUARRY_TICKS: u64 = 8;
 
 static EMPTY: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
 
@@ -199,6 +237,8 @@ pub struct MonsterAi {
     enemy_signature: Option<Signature>,
     /// This tick's monsters (`world_runtime.monster_things`).
     pub(crate) tick_monsters: Vec<Handle>,
+    /// With several players: the one each monster is after, by id.
+    quarry: HashMap<Handle, u32>,
     /// `_knockback`: monster, vx, vz (insertion order).
     pub(crate) knockback: Vec<(Handle, f64, f64)>,
     /// `_chase_stuck` (insertion order).
@@ -344,11 +384,20 @@ impl MonsterAi {
     /// `MonsterAI.update(delta)` over `monsters`
     /// (`world_runtime.monster_things`: every monster, in thing order).
     pub fn update(&mut self, cx: &mut Cx, delta: f64, monsters: &[Handle]) {
-        if cx.player.dead {
+        let several = cx.players.len() > 1;
+        if match several {
+            true => cx.players.iter().all(|p| p.dead),
+            false => cx.player.dead,
+        } {
             return;
         }
         self.tick_monsters.clear();
         self.tick_monsters.extend_from_slice(monsters);
+        if several {
+            self.choose_quarries(cx);
+        } else if !self.quarry.is_empty() {
+            self.quarry.clear();
+        }
         self.alerts_tick(cx, delta);
         if !self.knockback.is_empty() {
             self.apply_knockback(cx, delta);
@@ -392,9 +441,94 @@ impl MonsterAi {
         self.watch_sight(cx);
 
         // ---- Player death check (after all monsters processed) ----
+        if several {
+            for place in 0..cx.players.len() {
+                cx.attend(place);
+                if cx.host.player_health() <= 0.0 && !cx.player.dead {
+                    cx.players[place].dead = true;
+                    cx.player.dead = true;
+                    cx.host.player_died(cx.world);
+                }
+            }
+            return cx.attend(0);
+        }
         if cx.host.player_health() <= 0.0 && !cx.player.dead {
             cx.player.dead = true;
             cx.host.player_died(cx.world);
+        }
+    }
+
+    /// Who each monster goes for, of several players: the nearest it can see
+    /// (alive, and not `notarget`), or the nearest of all when it sees none;
+    /// it keeps the one it has unless another is a good deal better.
+    fn choose_quarries(&mut self, cx: &mut Cx) {
+        let fair = |p: &&PlayerView| !p.dead && !p.notarget;
+        // The one attended while nobody's monster is at hand decides whether
+        // the monsters hunt at all.
+        let first = cx.players.iter().position(|p| fair(&p));
+        let first = first.or_else(|| cx.players.iter().position(|p| !p.dead));
+        cx.attend(first.unwrap_or(0));
+        let tick = self.alerts.tick;
+        for (row, &h) in self.tick_monsters.iter().enumerate() {
+            let has = self.quarry.get(&h).copied();
+            let had = has.and_then(|id| cx.players.iter().filter(fair).find(|p| p.id == id));
+            if had.is_some() && (tick + row as u64) % QUARRY_TICKS != 0 {
+                continue;
+            }
+            let p = props(cx.world, h);
+            if truthy(p, "dead") || truthy(p, "hidden") {
+                continue;
+            }
+            let at = pos32(cx.world, h);
+            let eye = v3(at.x as f64, at.y as f64 + monster_eye_rise(p), at.z as f64);
+            let mut best: Option<(bool, f64, u32)> = None;
+            let several = cx.players.iter().filter(fair).count() > 1;
+            for p in cx.players.iter().filter(fair) {
+                let d = p.pos - at;
+                let mut far = (d.x as f64 * d.x as f64) + (d.y as f64 * d.y as f64) + (d.z as f64 * d.z as f64);
+                let head = v3(p.pos.x as f64, p.pos.y as f64 + p.camera_height, p.pos.z as f64);
+                let hid = several && (far > SIGHT_SQ || !cx.grid.has_line_of_sight(eye, head, true));
+                if Some(p.id) == has {
+                    far *= QUARRY_MARGIN * QUARRY_MARGIN;
+                }
+                if best.is_none_or(|b| (hid, far) < (b.0, b.1)) {
+                    best = Some((hid, far, p.id));
+                }
+            }
+            match best {
+                Some((_, _, id)) => self.quarry.insert(h, id),
+                None => self.quarry.remove(&h),
+            };
+        }
+    }
+
+    /// The id of the player `monster` is after, among several.
+    pub fn quarry(&self, monster: Handle) -> Option<u32> {
+        self.quarry.get(&monster).copied()
+    }
+
+    /// The place of the player `monster` goes for, among several; one it was
+    /// never asked about goes for whoever is attended.
+    fn quarry_place(&self, cx: &Cx, monster: Handle) -> usize {
+        let id = self.quarry.get(&monster).copied().unwrap_or(cx.player.id);
+        cx.players.iter().position(|p| p.id == id).unwrap_or(0)
+    }
+
+    /// The player `monster` goes for.
+    #[inline]
+    fn hunted<'c>(&self, cx: &'c Cx, monster: Handle) -> &'c PlayerView {
+        match cx.players.len() {
+            0 | 1 => &cx.player,
+            _ => &cx.players[self.quarry_place(cx, monster)],
+        }
+    }
+
+    /// `cx.player` is the one `monster` goes for from now on.
+    #[inline]
+    pub(crate) fn hunt_for(&self, cx: &mut Cx, monster: Handle) {
+        if cx.players.len() > 1 {
+            let place = self.quarry_place(cx, monster);
+            cx.attend(place);
         }
     }
 
@@ -495,7 +629,6 @@ impl MonsterAi {
             .iter()
             .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
             .collect();
-        let player32 = cx.player.pos;
         let mut nearest: Option<Vec<i32>> = None;
         let mut nearest_asked = false;
 
@@ -508,6 +641,7 @@ impl MonsterAi {
                         return false; // the player is no enemy of an ally
                     }
                     let p = pos32[row];
+                    let player32 = self.hunted(cx, self.table.monsters[row]).pos;
                     let d = [player32.x - p[0], player32.y - p[1], player32.z - p[2]];
                     ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]) <= SIGHT_SQ as f32
                 })
@@ -637,6 +771,7 @@ impl MonsterAi {
             if truthy(props(cx.world, thing), "dead") {
                 continue; // killed earlier in this tick
             }
+            self.hunt_for(cx, thing);
             let aggro_monster = if target_now[row] >= 0 {
                 Some(self.table.monsters[target_now[row] as usize])
             } else {
@@ -843,9 +978,11 @@ impl MonsterAi {
 
         // ---- Target: aggro monster, nearest enemy, else the player (an ally:
         // nobody) ----
-        let player32 = [cx.player.pos.x, cx.player.pos.y, cx.player.pos.z];
         let mut target = vec![TARGET_PLAYER; k];
-        let mut target_pos = vec![player32; k];
+        let mut target_pos: Vec<[f32; 3]> = rows
+            .iter()
+            .map(|&row| self.hunted(cx, self.table.monsters[row]).pos.to_array())
+            .collect();
         for (i, &row) in rows.iter().enumerate() {
             if aggro_row[row] >= 0 {
                 target[i] = aggro_row[row] as i32;
@@ -1177,7 +1314,7 @@ impl MonsterAi {
                     let rise = if target[i] >= 0 {
                         eye_rise(&self.table, target[i] as usize)
                     } else {
-                        cx.player.camera_height
+                        self.hunted(cx, self.table.monsters[row]).camera_height
                     };
                     let real = if portals { straight[i] } else { target_pos[i] };
                     let target_eye = v3(real[0] as f64, real[1] as f64 + rise, real[2] as f64);
@@ -1316,6 +1453,7 @@ impl MonsterAi {
 
     /// `_update_monster(thing, delta, player_pos)`.
     pub(crate) fn update_monster(&mut self, cx: &mut Cx, thing: Handle, delta: f64) {
+        self.hunt_for(cx, thing);
         let p = props(cx.world, thing);
         if truthy(p, "hidden") {
             pop_prop(cx.world, thing, "is_shooting");

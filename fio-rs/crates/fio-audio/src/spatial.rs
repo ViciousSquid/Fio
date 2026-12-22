@@ -16,6 +16,15 @@ pub struct Listener {
     pub front: [f32; 3],
 }
 
+/// The one of `listeners` (at least one) nearest to `position`; the first
+/// for a sound that is nowhere.
+pub fn nearest(listeners: &[Listener], position: Option<[f64; 3]>) -> &Listener {
+    let Some(at) = position.filter(|_| listeners.len() > 1) else { return &listeners[0] };
+    let far = |l: &Listener| (0..3).map(|k| (at[k] - f64::from(l.pos[k])).powi(2)).sum::<f64>();
+    let first = &listeners[0];
+    listeners[1..].iter().fold(first, |best, l| if far(l) < far(best) { l } else { best })
+}
+
 impl Default for Listener {
     fn default() -> Self {
         Listener { pos: [0.0; 3], front: [0.0, 0.0, -1.0] }

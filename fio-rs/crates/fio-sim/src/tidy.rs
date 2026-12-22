@@ -303,8 +303,13 @@ impl Pickups {
     /// started, out of its receptacle.
     pub(crate) fn tidy_reset(&mut self, cx: &mut Cx<'_>, h: Handle) {
         let Some(o) = self.tidy.objects.iter().position(|o| o.prop == h) else { return };
-        if self.held == Some(ObjectRef::Thing(h)) {
+        // Whoever holds it lets go.
+        let acting = cx.parts.players.acting_id();
+        let holds = |p: &crate::players::PlayerSlot| p.hands.held == Some(ObjectRef::Thing(h));
+        if let Some(id) = cx.parts.players.iter().find(|p| holds(p)).map(|p| p.id) {
+            cx.parts.players.act_as_id(id);
             self.free_hands(cx, h);
+            cx.parts.players.act_as_id(acting);
         }
         if let Some(i) = self.tidy.objects[o].inside.take() {
             let r = &mut self.tidy.receptacles[i];
@@ -333,15 +338,15 @@ impl Pickups {
         self.check_goals(cx);
     }
 
-    /// The tick (`TidySession.tick`), after the triggers: what the prompt
-    /// line is to say, if anything of Tidy's; `claimed`: something else is
+    /// The tick (`TidySession.tick`), after the triggers: what `player`'s
+    /// prompt line is to say, if anything of Tidy's; `claimed`: something else is
     /// on it, which only putting away takes the place of.
-    pub fn tidy_line(&self, world: &World, player: &fio_physics::Player, claimed: bool) -> Option<String> {
+    pub fn tidy_line(&self, world: &World, player: &crate::players::PlayerSlot, claimed: bool) -> Option<String> {
         if !self.tidy.running {
             return None;
         }
-        if let Some(o) = self.held_thing().and_then(|h| self.tidy.objects.iter().find(|o| o.prop == h)) {
-            let (eye, ahead) = crate::pickups::view_of(player);
+        if let Some(o) = player.hands.held_thing().and_then(|h| self.tidy.objects.iter().find(|o| o.prop == h)) {
+            let (eye, ahead) = crate::pickups::view_of(&player.body);
             if let Some(i) = self.tidy.in_view(world, &o.category, eye, ahead) {
                 let row = world.things.row(self.tidy.receptacles[i].thing)?;
                 let name = world.things.props[row].get("name").map_or_else(|| "shelf".to_string(), py_str);

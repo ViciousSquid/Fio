@@ -113,7 +113,7 @@ fn the_damage_fuse_catches_late_and_is_hurried() {
     assert!(!ex.damage_prop(&world, d, 10.0, 0.0, 100.0, None));
     assert!(ex.burning.is_empty());
     // 16 of 20: it catches, with (20 - 16) / 5 = 0.8 of its burn left.
-    assert!(ex.damage_prop(&world, d, 6.0, 0.0, 100.0, Some(Blame::Player)));
+    assert!(ex.damage_prop(&world, d, 6.0, 0.0, 100.0, Some(Blame::Player(1))));
     assert_eq!(ex.burning[0].when, 100.0 + 4.0 * 0.8);
     // Each hit takes its share of the health left off the burn.
     ex.damage_prop(&world, d, 2.0, 0.0, 101.0, None);
@@ -122,7 +122,7 @@ fn the_damage_fuse_catches_late_and_is_hurried() {
     ex.damage_prop(&world, d, 20.0, 0.0, 101.0, None);
     assert_eq!(ex.burning[0].when, 101.0);
     // The blame stays with the player (the hits since blamed no one).
-    assert_eq!(ex.blame, vec![(d, Blame::Player)]);
+    assert_eq!(ex.blame, vec![(d, Blame::Player(1))]);
     // A fixed fuse catches once its health is gone and is not hurried.
     assert!(!ex.damage_prop(&world, f, 19.0, 0.0, 100.0, None));
     assert!(ex.damage_prop(&world, f, 1.0, 0.0, 100.0, None));

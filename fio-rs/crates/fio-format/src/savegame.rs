@@ -11,6 +11,10 @@ use fio_json::{DumpOptions, Map, Value};
 use std::fmt;
 use std::path::Path;
 
+/// The list of every player, each whole (Rust-only; `player` and `player2`
+/// are still the first two's bodies, which is what Python reads).
+pub const PLAYERS: &str = "players";
+
 /// The save file format version.
 pub const SAVE_VERSION: i64 = 3;
 /// Marker key so a stray JSON file is never mistaken for a save.
@@ -520,6 +524,10 @@ pub fn with_mode(full: Map, mode: &str, base: Option<&Value>) -> Map {
     for k in ["player", "player2", "runtime"] {
         out.insert(k, take(k));
     }
+    let players = take(PLAYERS);
+    if players.truthy() {
+        out.insert(PLAYERS, players);
+    }
     if mode == SAVE_MODE_BOTH {
         out.insert("save_mode", Value::Str(SAVE_MODE_BOTH.into()));
         out.insert("level", take("level"));
@@ -613,6 +621,10 @@ pub fn bigworld_save(mut full: Map, base: &Value, mut identity: Map) -> Map {
     for k in ["player", "player2", "runtime"] {
         out.insert(k, take(k));
     }
+    let players = take(PLAYERS);
+    if players.truthy() {
+        out.insert(PLAYERS, players);
+    }
     out
 }
 
@@ -629,6 +641,8 @@ pub struct Plan {
     pub player: Option<Value>,
     /// Split screen's second player, when there was one.
     pub player2: Option<Value>,
+    /// Every player, when there was more than one ([`PLAYERS`]).
+    pub players: Vec<Value>,
     pub runtime: Map,
     /// The ids of the saved level's brushes, in its order (a save that has
     /// one): what the index a door's or mover's state is kept by meant.
@@ -686,6 +700,10 @@ pub fn plan_bigworld(mut data: Map, identity: &Map, force: bool) -> Result<Plan,
         rest_authored: !force,
         player: data.remove("player").filter(Value::truthy),
         player2: data.remove("player2").filter(Value::truthy),
+        players: match data.remove(PLAYERS) {
+            Some(Value::Array(all)) => all,
+            _ => Vec::new(),
+        },
         runtime: match data.remove("runtime") {
             Some(Value::Object(m)) => m,
             _ => Map::new(),
@@ -737,6 +755,10 @@ pub fn plan(mut data: Map, base: Option<&Value>, map_name: &str, force: bool) ->
         rest_authored: false,
         player: data.remove("player").filter(Value::truthy),
         player2: data.remove("player2").filter(Value::truthy),
+        players: match data.remove(PLAYERS) {
+            Some(Value::Array(all)) => all,
+            _ => Vec::new(),
+        },
         runtime: object(data.remove("runtime")),
         mode,
         warning,

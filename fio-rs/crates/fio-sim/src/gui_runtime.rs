@@ -47,7 +47,7 @@
 //! presses and outputs tick by tick (`diff/python/emit_gui_fixtures.py`).
 
 use fio_math::det;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -55,7 +55,7 @@ use fio_geometry::placement;
 use fio_geometry::GeoCache;
 use fio_json::{Map, Value};
 use fio_logic::StateValue;
-use fio_physics::{MeshWorld, MoverRuntime, Player};
+use fio_physics::{MeshWorld, MoverRuntime};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::cutscene::CutsceneRuntime;
@@ -65,8 +65,8 @@ use crate::gui_models::{self, ModelScreens};
 use crate::index::EntityIndex;
 use crate::io_host::{Host, Parts};
 use crate::model_rotate::Rotations;
-use crate::monsters::Combat;
 use crate::movers::MoverTable;
+use crate::players::{PlayerSlot, Players};
 use crate::portals::Portals;
 use crate::session::Eye;
 use crate::splitflap::{self, Board};
@@ -230,7 +230,7 @@ pub struct Cx<'a> {
     pub world: &'a mut World,
     pub index: &'a mut EntityIndex,
     pub writes: &'a mut WriteLog,
-    pub player: &'a mut Player,
+    pub players: &'a mut Players,
     pub solver: &'a GeoCache,
     pub cutscene: &'a mut CutsceneRuntime,
     pub root: &'a Path,
@@ -240,7 +240,6 @@ pub struct Cx<'a> {
     pub grid: &'a fio_physics::SpatialGrid,
     pub scenery: &'a [Handle],
     pub physics: &'a crate::props::PropPhysics,
-    pub combat: &'a Combat,
     /// The session clock.
     pub now: f64,
 }
@@ -266,9 +265,7 @@ impl Cx<'_> {
         let live = Live {
             movers: &self.gameplay.state.movers,
             portals: Some(self.portals),
-            combat: Some(self.combat),
-            keys: Some(&self.gameplay.state.collected_keys),
-            player: Some(&*self.player),
+            player: Some(self.players),
         };
         let lookup = WorldLookup {
             world: self.world,
@@ -288,7 +285,7 @@ impl Cx<'_> {
             world: &mut *self.world,
             index: &mut *self.index,
             writes: &mut *self.writes,
-            player: &mut *self.player,
+            players: &mut *self.players,
             solver: self.solver,
             cutscene: &mut *self.cutscene,
             root: self.root,
@@ -324,9 +321,8 @@ impl Cx<'_> {
 pub struct Live<'a> {
     pub movers: &'a MoverTable,
     pub portals: Option<&'a Portals>,
-    pub combat: Option<&'a Combat>,
-    pub keys: Option<&'a BTreeSet<String>>,
-    pub player: Option<&'a Player>,
+    /// Whose health and keys a screen shows.
+    pub player: Option<&'a PlayerSlot>,
 }
 
 /// `gui_bindings._number`.
@@ -364,9 +360,9 @@ impl LiveValues for Live<'_> {
     }
     /// `player_value(key)`.
     fn player(&self, key: &str) -> Option<StateValue> {
-        let combat = self.combat?;
+        let player = self.player?;
+        let (combat, keys) = (&player.vitals, &player.keys);
         let key = key.trim().to_lowercase();
-        let keys = self.keys;
         match key.as_str() {
             "health" => Some(number_value(combat.health)),
             // `player_max_health`: 100 from Play start; nothing changes it.
@@ -375,8 +371,7 @@ impl LiveValues for Live<'_> {
             "dead" => Some(StateValue::Bool(combat.dead)),
             "alive" => Some(StateValue::Bool(!combat.dead)),
             "keys" => {
-                let mut held: Vec<&String> = keys.map(|k| k.iter().collect()).unwrap_or_default();
-                held.sort();
+                let held: Vec<&String> = keys.iter().collect();
                 Some(StateValue::Str(
                     held.iter()
                         .map(|s| s.as_str())
@@ -384,9 +379,9 @@ impl LiveValues for Live<'_> {
                         .join(", "),
                 ))
             }
-            "key_count" => Some(StateValue::Int(keys.map_or(0, |k| k.len()) as i64)),
+            "key_count" => Some(StateValue::Int(keys.len() as i64)),
             "x" | "y" | "z" => {
-                let p = self.player?.pos;
+                let p = player.body.pos;
                 let v = match key.as_str() {
                     "x" => p.x,
                     "y" => p.y,
@@ -396,9 +391,9 @@ impl LiveValues for Live<'_> {
             }
             _ => {
                 let wanted = key.strip_prefix("has_")?;
-                Some(StateValue::Bool(keys.is_some_and(|k| {
-                    k.iter().any(|s| s.to_lowercase() == wanted)
-                })))
+                Some(StateValue::Bool(
+                    keys.iter().any(|s| s.to_lowercase() == wanted),
+                ))
             }
         }
     }
@@ -408,17 +403,12 @@ fn is_board(e: &Value) -> bool {
     e.get("type").and_then(Value::as_str) == Some("flapboard")
 }
 
-/// The GUI faces of one session.
-pub struct GuiRuntime {
-    /// `brushes()`: brushes and Props holding layouts, with the key they
-    /// were found for (the world's epoch and counts).
-    carriers: Vec<ObjectRef>,
-    carriers_key: Option<(u64, usize, usize)>,
+/// The screen one player aims at, presses, or is held by.
+#[derive(Clone, Debug, Default)]
+pub struct GuiHand {
     pub focus: Option<Focus>,
     pressed_until: f64,
     pressed_hit: Option<(ObjectRef, String, Option<Hit>)>,
-    screens: ModelScreens,
-    assets: crate::assets::Assets,
     /// A Zoom screen aimed at and not engaged, or a lock screen whose key
     /// the player has: the HUD's use prompt.
     prompt: Option<&'static str>,
@@ -426,6 +416,72 @@ pub struct GuiRuntime {
     pub view: ViewShape,
     leave_asked: bool,
     cursor_motion: (f64, f64),
+}
+
+impl GuiHand {
+    /// Mouse motion while a Zoom screen is engaged (the tick applies it to
+    /// the cursor instead of the view).
+    pub fn add_cursor_motion(&mut self, dx: f64, dy: f64) {
+        self.cursor_motion.0 += dx;
+        self.cursor_motion.1 += dy;
+    }
+
+    /// Tab: leave the engaged Zoom screen (at the next tick).
+    pub fn request_leave(&mut self) {
+        if self.zoom.as_ref().is_some_and(|z| !z.leaving) {
+            self.leave_asked = true;
+        }
+    }
+
+    /// Whether a Zoom screen holds the player (engaged, or easing in or out).
+    pub fn holds_player(&self) -> bool {
+        self.zoom.is_some()
+    }
+
+    /// Whether a Zoom screen is engaged and taking presses.
+    pub fn engaged(&self) -> bool {
+        self.zoom.as_ref().is_some_and(|z| !z.leaving)
+    }
+
+    /// The use prompt's text while a Zoom screen, or a lock screen the
+    /// player can open, is aimed at.
+    pub fn prompt(&self) -> Option<&'static str> {
+        self.prompt.filter(|_| self.zoom.is_none())
+    }
+
+    /// `published_focus()` at the session clock `now`.
+    pub fn published_focus(&self, now: f64) -> Option<Published> {
+        let f = self.focus.as_ref()?;
+        let pressed = now < self.pressed_until
+            && self.pressed_hit.as_ref() == Some(&(f.carrier, f.face.clone(), f.hit));
+        Some(Published {
+            carrier: f.carrier,
+            face: f.face.clone(),
+            u: f.u,
+            v: f.v,
+            hit: f.hit,
+            pressed,
+        })
+    }
+
+    /// The camera while a Zoom screen holds the player: `eye` (the player's
+    /// render eye) eased toward the pose; `frac` the unspent fraction of a
+    /// tick. `None` when no Zoom screen holds the player.
+    pub fn camera(&self, eye: Eye, frac: f64) -> Option<Eye> {
+        let z = self.zoom.as_ref()?;
+        let b = z.prev_blend + (z.blend - z.prev_blend) * frac.clamp(0.0, 1.0);
+        Some(blend_eye(eye, z.pose, smoothstep(b)))
+    }
+}
+
+/// The GUI faces of one session.
+pub struct GuiRuntime {
+    /// `brushes()`: brushes and Props holding layouts, with the key they
+    /// were found for (the world's epoch and counts).
+    carriers: Vec<ObjectRef>,
+    carriers_key: Option<(u64, usize, usize)>,
+    screens: ModelScreens,
+    assets: crate::assets::Assets,
     /// `board_carriers()`, with the key they were found for.
     board_carriers: Vec<ObjectRef>,
     board_key: Option<(u64, usize, usize)>,
@@ -439,16 +495,8 @@ impl GuiRuntime {
         GuiRuntime {
             carriers: Vec::new(),
             carriers_key: None,
-            focus: None,
-            pressed_until: 0.0,
-            pressed_hit: None,
             screens: ModelScreens::default(),
             assets: crate::assets::Assets::new(root),
-            prompt: None,
-            zoom: None,
-            view: ViewShape::default(),
-            leave_asked: false,
-            cursor_motion: (0.0, 0.0),
             board_carriers: Vec::new(),
             board_key: None,
             boards: HashMap::new(),
@@ -457,7 +505,7 @@ impl GuiRuntime {
 
     /// `_tick_boards()`: follow every split-flap board, and clatter while
     /// its flaps fall.
-    fn tick_boards(&mut self, cx: &mut Cx<'_>) {
+    pub fn tick_boards(&mut self, cx: &mut Cx<'_>) {
         let key = {
             self.carriers(cx.world);
             self.carriers_key
@@ -857,54 +905,23 @@ impl GuiRuntime {
         }
     }
 
-    /// Mouse motion while a Zoom screen is engaged (the tick applies it to
-    /// the cursor instead of the view).
-    pub fn add_cursor_motion(&mut self, dx: f64, dy: f64) {
-        self.cursor_motion.0 += dx;
-        self.cursor_motion.1 += dy;
-    }
-
-    /// Tab: leave the engaged Zoom screen (at the next tick).
-    pub fn request_leave(&mut self) {
-        if self.zoom.as_ref().is_some_and(|z| !z.leaving) {
-            self.leave_asked = true;
-        }
-    }
-
-    /// Whether a Zoom screen holds the player (engaged, or easing in or out).
-    pub fn holds_player(&self) -> bool {
-        self.zoom.is_some()
-    }
-
-    /// Whether a Zoom screen is engaged and taking presses.
-    pub fn engaged(&self) -> bool {
-        self.zoom.as_ref().is_some_and(|z| !z.leaving)
-    }
-
-    /// The use prompt's text while a Zoom screen, or a lock screen the
-    /// player can open, is aimed at.
-    pub fn prompt(&self) -> Option<&'static str> {
-        self.prompt.filter(|_| self.zoom.is_none())
-    }
-
     /// `tick(use_pressed)`: aim, hover, press, and the Zoom screen; returns
     /// whether the use key was the screen's (and so not the doors').
     pub fn tick(&mut self, cx: &mut Cx<'_>, use_pressed: bool) -> bool {
-        self.tick_boards(cx);
-        if self.zoom.is_some() {
+        if cx.players.gui.zoom.is_some() {
             return self.tick_zoom(cx, use_pressed);
         }
-        self.leave_asked = false;
-        self.cursor_motion = (0.0, 0.0);
-        let (o, d) = crate::combat::aim(cx.player);
+        cx.players.gui.leave_asked = false;
+        cx.players.gui.cursor_motion = (0.0, 0.0);
+        let (o, d) = crate::combat::aim(&cx.players.body);
         let origin = [o.x as f64, o.y as f64, o.z as f64];
         let dir = [d.x as f64, d.y as f64, d.z as f64];
         let found = {
             let scene = cx.scene();
             self.find_focus(&scene, origin, dir)
         };
-        let previous = self.focus.take();
-        self.prompt = None;
+        let previous = cx.players.gui.focus.take();
+        cx.players.gui.prompt = None;
         let mut aimed_zoom: Option<Found> = None;
         let mut aimed_lock: Option<(Found, bool)> = None;
         if let Some(f) = found {
@@ -912,17 +929,17 @@ impl GuiRuntime {
             match layout {
                 Some(l) if gui::key_needed(&l).is_some() && gui::full_image(&l).is_none() => {
                     let has = gui::key_needed(&l)
-                        .is_some_and(|k| cx.gameplay.state.collected_keys.contains(&k));
-                    self.prompt = has.then_some(UNLOCK_PROMPT);
+                        .is_some_and(|k| cx.players.keys.contains(&k));
+                    cx.players.gui.prompt = has.then_some(UNLOCK_PROMPT);
                     aimed_lock = Some((f, has));
                 }
                 Some(l) if gui::zoom_of(&l) => {
-                    self.prompt = Some(ZOOM_PROMPT);
+                    cx.players.gui.prompt = Some(ZOOM_PROMPT);
                     aimed_zoom = Some(f);
                 }
                 Some(l) => {
                     let hit = cx.with_lookup(|lk| gui::element_at(&l, f.u, f.v, lk));
-                    self.focus = Some(Focus {
+                    cx.players.gui.focus = Some(Focus {
                         carrier: f.carrier,
                         face: f.face,
                         u: f.u,
@@ -933,11 +950,11 @@ impl GuiRuntime {
                 None => {}
             }
         }
-        let current = self.focus.clone();
+        let current = cx.players.gui.focus.clone();
         Self::announce(cx, previous.as_ref(), current.as_ref());
         Self::beep_on_new_button(cx, previous.as_ref(), current.as_ref());
         if use_pressed {
-            if self.focus.is_some() {
+            if cx.players.gui.focus.is_some() {
                 self.press(cx);
                 return true;
             }
@@ -964,7 +981,7 @@ impl GuiRuntime {
         };
         layout.insert(gui::NEEDS_KEY, Value::Bool(false));
         cx.write_layout(found.carrier, &found.face, layout);
-        self.prompt = None;
+        cx.players.gui.prompt = None;
         use crate::sounds::{Play, SoundRequest, GUI_BEEP_SOUND, GUI_BEEP_VOLUME};
         cx.gameplay.state.sounds.push(SoundRequest::Play(Play::new(
             GUI_BEEP_SOUND,
@@ -983,10 +1000,10 @@ impl GuiRuntime {
         let Some(frame) = frame else {
             return;
         };
-        let distance = fit_distance(&frame, &self.view);
+        let distance = fit_distance(&frame, &cx.players.gui.view);
         let pose = pose_for(&frame, distance);
-        self.prompt = None;
-        self.zoom = Some(Zoom {
+        cx.players.gui.prompt = None;
+        cx.players.gui.zoom = Some(Zoom {
             carrier: found.carrier,
             face: found.face.clone(),
             distance,
@@ -997,27 +1014,27 @@ impl GuiRuntime {
             leaving: false,
             cursor: (found.u, found.v),
         });
-        self.leave_asked = false;
-        self.cursor_motion = (0.0, 0.0);
+        cx.players.gui.leave_asked = false;
+        cx.players.gui.cursor_motion = (0.0, 0.0);
         let layout = Self::layout(cx.world, found.carrier, &found.face)
             .cloned()
             .unwrap_or_default();
         let hit = cx.with_lookup(|lk| gui::element_at(&layout, found.u, found.v, lk));
-        self.focus = Some(Focus {
+        cx.players.gui.focus = Some(Focus {
             carrier: found.carrier,
             face: found.face,
             u: found.u,
             v: found.v,
             hit,
         });
-        let current = self.focus.clone();
+        let current = cx.players.gui.focus.clone();
         Self::announce(cx, None, current.as_ref());
     }
 
     /// Whether the engaged screen can still be used: its carrier is there
     /// and shown, its layout there and on, its frame worked out.
     fn usable(&mut self, cx: &Cx<'_>) -> Option<FaceFrame> {
-        let z = self.zoom.as_ref()?;
+        let z = cx.players.gui.zoom.as_ref()?;
         let (carrier, face) = (z.carrier, z.face.clone());
         let rec = Self::record(cx.world, carrier)?;
         if rec.get("hidden").is_some_and(Value::truthy) {
@@ -1036,55 +1053,56 @@ impl GuiRuntime {
     /// Start leaving the Zoom screen now: `OnGuiBlur`, the camera eases
     /// back.
     pub fn leave(&mut self, cx: &mut Cx<'_>) {
-        let Some(z) = self.zoom.as_mut() else {
+        let Some(z) = cx.players.gui.zoom.as_mut() else {
             return;
         };
         if z.leaving {
             return;
         }
         z.leaving = true;
-        self.leave_asked = false;
-        let previous = self.focus.take();
+        cx.players.gui.leave_asked = false;
+        let previous = cx.players.gui.focus.take();
         Self::announce(cx, previous.as_ref(), None);
     }
 
     /// A cinematic, death or the level-complete screen took the player:
     /// the Zoom screen is left at once (`OnGuiBlur` if it was engaged).
     pub fn drop_zoom(&mut self, cx: &mut Cx<'_>) {
-        if self.zoom.is_some() {
+        if cx.players.gui.zoom.is_some() {
             self.leave(cx);
-            self.zoom = None;
+            cx.players.gui.zoom = None;
         }
-        self.prompt = None;
+        cx.players.gui.prompt = None;
     }
 
     fn tick_zoom(&mut self, cx: &mut Cx<'_>, use_pressed: bool) -> bool {
         let step = crate::TICK_DT / ZOOM_EASE;
-        let leaving = self.zoom.as_ref().is_some_and(|z| z.leaving);
+        let leaving = cx.players.gui.zoom.as_ref().is_some_and(|z| z.leaving);
         if !leaving {
             match self.usable(cx) {
-                Some(frame) if !self.leave_asked => {
-                    let z = self.zoom.as_mut().expect("zoom");
+                Some(frame) if !cx.players.gui.leave_asked => {
+                    let z = cx.players.gui.zoom.as_mut().expect("zoom");
                     z.pose = pose_for(&frame, z.distance);
                     z.frame = frame;
                 }
                 _ => self.leave(cx),
             }
         }
-        let motion = std::mem::take(&mut self.cursor_motion);
-        let z = self.zoom.as_mut().expect("zoom");
+        let hand = &mut cx.players.me().gui;
+        let motion = std::mem::take(&mut hand.cursor_motion);
+        let z = hand.zoom.as_mut().expect("zoom");
         z.prev_blend = z.blend;
         if z.leaving {
             z.blend -= step;
             if z.blend <= 0.0 {
-                self.zoom = None;
+                hand.zoom = None;
             }
             return use_pressed;
         }
         z.blend = (z.blend + step).min(1.0);
         // The cursor follows the mouse at the rate the screen moves on the
         // view: a pixel of motion is a pixel across the screen's picture.
-        let (du, dv) = cursor_step(&z.frame, &z.pose, z.distance, &self.view, motion);
+        let (du, dv) = cursor_step(&z.frame, &z.pose, z.distance, &hand.view, motion);
         z.cursor.0 = (z.cursor.0 + du).clamp(0.0, 1.0);
         z.cursor.1 = (z.cursor.1 + dv).clamp(0.0, 1.0);
         let (carrier, face, (u, v)) = (z.carrier, z.face.clone(), z.cursor);
@@ -1092,7 +1110,7 @@ impl GuiRuntime {
             .cloned()
             .unwrap_or_default();
         let hit = cx.with_lookup(|lk| gui::element_at(&layout, u, v, lk));
-        self.focus = Some(Focus {
+        cx.players.gui.focus = Some(Focus {
             carrier,
             face,
             u,
@@ -1109,11 +1127,11 @@ impl GuiRuntime {
     /// `press()`: press what the cursor is on, if a screen is focused;
     /// returns whether one was (the press is then the screen's).
     pub fn press(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(f) = self.focus.clone() else {
+        let Some(f) = cx.players.gui.focus.clone() else {
             return false;
         };
-        self.pressed_until = cx.now + PRESS_SHOW;
-        self.pressed_hit = Some((f.carrier, f.face.clone(), f.hit));
+        cx.players.gui.pressed_until = cx.now + PRESS_SHOW;
+        cx.players.gui.pressed_hit = Some((f.carrier, f.face.clone(), f.hit));
         let Some((index, row)) = f.hit else {
             return true;
         };
@@ -1133,29 +1151,6 @@ impl GuiRuntime {
         true
     }
 
-    /// `published_focus()` at the session clock `now`.
-    pub fn published_focus(&self, now: f64) -> Option<Published> {
-        let f = self.focus.as_ref()?;
-        let pressed = now < self.pressed_until
-            && self.pressed_hit.as_ref() == Some(&(f.carrier, f.face.clone(), f.hit));
-        Some(Published {
-            carrier: f.carrier,
-            face: f.face.clone(),
-            u: f.u,
-            v: f.v,
-            hit: f.hit,
-            pressed,
-        })
-    }
-
-    /// The camera while a Zoom screen holds the player: `eye` (the player's
-    /// render eye) eased toward the pose; `frac` the unspent fraction of a
-    /// tick. `None` when no Zoom screen holds the player.
-    pub fn camera(&self, eye: Eye, frac: f64) -> Option<Eye> {
-        let z = self.zoom.as_ref()?;
-        let b = z.prev_blend + (z.blend - z.prev_blend) * frac.clamp(0.0, 1.0);
-        Some(blend_eye(eye, z.pose, smoothstep(b)))
-    }
 }
 
 /// `eye` moved toward `pose` by `s` (0..1), the turn the short way round.
@@ -1658,8 +1653,8 @@ mod play_tests {
     fn aim_at(s: &mut PlaySession, target: V3) {
         let e = s.eye_now();
         let d = sub(target, e.pos);
-        s.player.angle = det::atan2(d[0], d[2]);
-        s.player.pitch = det::asin(d[1] / norm(d));
+        s.players.body.angle = det::atan2(d[0], d[2]);
+        s.players.body.pitch = det::asin(d[1] / norm(d));
     }
 
     /// The middle of the Door button: rect [16, 300, 236, 64] of 512 x 384
@@ -1705,16 +1700,16 @@ mod play_tests {
             step(&mut s, &mut w, TickInput::default());
             aim_at(&mut s, DOOR_BUTTON);
             // Without its key, or with another, it stays locked.
-            s.gameplay.state.collected_keys.insert("blue_key".into());
+            s.players.keys.insert("blue_key".into());
             for _ in 0..3 {
                 step(&mut s, &mut w, use_key());
                 step(&mut s, &mut w, TickInput::default());
-                assert_eq!((s.gui.focus.clone(), s.gui_prompt()), (None, None));
+                assert_eq!((s.players.gui.focus.clone(), s.gui_prompt()), (None, None));
                 assert!(gui::key_needed(&layout(&w)).is_some() && !s.gui_holds_player());
             }
             assert_eq!(door(&s, &w, "Door_A"), CLOSED);
             // With it, a use opens it and presses nothing.
-            s.gameplay.state.collected_keys.insert("red_key".into());
+            s.players.keys.insert("red_key".into());
             step(&mut s, &mut w, TickInput::default());
             assert_eq!(s.gui_prompt(), Some(UNLOCK_PROMPT));
             step(&mut s, &mut w, use_key());
@@ -1736,10 +1731,10 @@ mod play_tests {
         let mut w = world(false);
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, TickInput::default());
-        assert_eq!(s.gui.focus, None);
+        assert_eq!(s.players.gui.focus, None);
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
-        let f = s.gui.focus.clone().expect("focused");
+        let f = s.players.gui.focus.clone().expect("focused");
         // element_at(layout, u, v): the Door button, (2, -1).
         assert_eq!(f.hit, Some((2, -1)));
         assert!(
@@ -1775,9 +1770,9 @@ mod play_tests {
         );
         assert_eq!(door(&s, &w, "Door_A"), CLOSING);
         // Looking away blurs it: OnGuiBlur closes Door_B.
-        s.player.angle += 1.5;
+        s.players.body.angle += 1.5;
         step(&mut s, &mut w, TickInput::default());
-        assert_eq!(s.gui.focus, None);
+        assert_eq!(s.players.gui.focus, None);
         assert_eq!(door(&s, &w, "Door_B"), CLOSING);
         s.stop(&mut w);
     }
@@ -1845,6 +1840,7 @@ mod play_tests {
             aim_at(s, at);
             step(s, w, TickInput::default());
             let f = s
+                .players
                 .gui
                 .focus
                 .clone()
@@ -1957,7 +1953,7 @@ mod play_tests {
     fn the_fire_button_on_a_screen_presses_it_and_fires_no_shot() {
         let mut w = world(false);
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.arms.give_weapon(0, false);
+        s.players.arms.give_weapon(0, false);
         let shoot = TickInput {
             shoot: true,
             ..Default::default()
@@ -1967,19 +1963,19 @@ mod play_tests {
         }
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
-        assert!(s.gui.focus.is_some());
+        assert!(s.players.gui.focus.is_some());
         step(&mut s, &mut w, shoot.clone());
         assert_eq!(door(&s, &w, "Door_A"), OPENING, "the press is the screen's");
         assert!(s.gui_focus().unwrap().pressed);
-        assert_eq!(s.arms.shots, 0, "no shot while a screen takes the click");
-        s.player.angle += 1.5;
+        assert_eq!(s.players.arms.shots, 0, "no shot while a screen takes the click");
+        s.players.body.angle += 1.5;
         for _ in 0..40 {
             step(&mut s, &mut w, TickInput::default());
         }
-        assert_eq!(s.gui.focus, None);
-        assert!(s.arms.shot_ready(s.clock), "the weapon is back up");
+        assert_eq!(s.players.gui.focus, None);
+        assert!(s.players.arms.shot_ready(s.clock), "the weapon is back up");
         step(&mut s, &mut w, shoot);
-        assert_eq!(s.arms.shots, 1, "off the screen, the weapon fires");
+        assert_eq!(s.players.arms.shots, 1, "off the screen, the weapon fires");
         s.stop(&mut w);
     }
 
@@ -1993,11 +1989,11 @@ mod play_tests {
         for _ in 0..30 {
             step(&mut s, &mut w, TickInput::default());
         }
-        assert!(s.arms.active_id().is_none());
+        assert!(s.players.arms.active_id().is_none());
         assert!(!s.click(), "no screen, nothing in hand: not queued");
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
-        assert!(s.gui.focus.is_some());
+        assert!(s.players.gui.focus.is_some());
         assert!(s.click());
         step(&mut s, &mut w, TickInput::default());
         assert_eq!(door(&s, &w, "Door_A"), OPENING, "the click pressed it");
@@ -2016,7 +2012,7 @@ mod play_tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
-        assert_eq!(s.gui.focus, None, "the wall is in the way");
+        assert_eq!(s.players.gui.focus, None, "the wall is in the way");
         step(&mut s, &mut w, use_key());
         assert_eq!(door(&s, &w, "Door_A"), CLOSED, "nothing pressed");
         s.stop(&mut w);
@@ -2030,14 +2026,14 @@ mod play_tests {
         aim_at(&mut s, DOOR_BUTTON);
         s.fire_input(&mut w, "Control_Panel", "GuiOff", "");
         step(&mut s, &mut w, use_key());
-        assert_eq!(s.gui.focus, None);
+        assert_eq!(s.players.gui.focus, None);
         assert_eq!(door(&s, &w, "Door_A"), CLOSED);
         s.fire_input(&mut w, "Control_Panel", "GuiOn", "");
         // An image over the whole screen: nothing under it to press.
         s.fire_input(&mut w, "Control_Panel", "ShowGuiImage", "effects/fire01.gif");
         step(&mut s, &mut w, TickInput::default());
         step(&mut s, &mut w, use_key());
-        assert_eq!(s.gui.focus.as_ref().map(|f| f.hit), Some(None));
+        assert_eq!(s.players.gui.focus.as_ref().map(|f| f.hit), Some(None));
         assert_eq!(door(&s, &w, "Door_A"), CLOSED);
         s.fire_input(&mut w, "Control_Panel", "HideGuiImage", "");
         // PressElement presses by name and fires what the press fires.
@@ -2063,7 +2059,7 @@ mod play_tests {
     fn a_zoom_screen_asks_to_be_used_then_holds_the_player_until_tab() {
         let mut w = world(true);
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.set_gui_view(ViewShape {
+        s.set_gui_view(0, ViewShape {
             aspect: 16.0 / 9.0,
             fov_y: std::f64::consts::FRAC_PI_2,
             height_px: 720.0,
@@ -2073,7 +2069,7 @@ mod play_tests {
         step(&mut s, &mut w, TickInput::default());
         // Aimed at: a prompt, no focus, no cursor, no OnGuiFocus.
         assert_eq!(s.gui_prompt(), Some(ZOOM_PROMPT));
-        assert_eq!((s.gui.focus.clone(), s.gui_focus()), (None, None));
+        assert_eq!((s.players.gui.focus.clone(), s.gui_focus()), (None, None));
         assert_eq!(door(&s, &w, "Door_B"), CLOSED);
         assert!(s.gui_camera().is_none());
         // Use engages: OnGuiFocus, nothing pressed, the cursor where the
@@ -2085,7 +2081,7 @@ mod play_tests {
             (door(&s, &w, "Door_B"), door(&s, &w, "Door_A")),
             (OPENING, CLOSED)
         );
-        assert_eq!(s.gui.focus.as_ref().unwrap().hit, Some((2, -1)));
+        assert_eq!(s.players.gui.focus.as_ref().unwrap().hit, Some((2, -1)));
         let eye = s.eye_now();
         // The camera eases in over ZOOM_EASE seconds to the pose.
         let ticks = (ZOOM_EASE / crate::TICK_DT).ceil() as usize;
@@ -2097,7 +2093,7 @@ mod play_tests {
         for _ in 0..ticks + 1 {
             s.tick(&mut w, held);
         }
-        let z = s.gui.zoom.clone().unwrap();
+        let z = s.players.gui.zoom.clone().unwrap();
         assert_eq!(z.blend, 1.0);
         let cam = s.gui_camera().unwrap();
         // Square on to the face (looking -z) at the fitted distance: the
@@ -2117,7 +2113,7 @@ mod play_tests {
         // The mouse moves the cursor: up 200 px from the Door button is
         // 200 * 129.6 / 720 = 36 units, 0.3 of the panel: onto nothing.
         let before = z.cursor;
-        let angle = s.player.angle;
+        let angle = s.players.body.angle;
         step(
             &mut s,
             &mut w,
@@ -2126,12 +2122,12 @@ mod play_tests {
                 ..Default::default()
             },
         );
-        let after = s.gui.zoom.as_ref().unwrap().cursor;
+        let after = s.players.gui.zoom.as_ref().unwrap().cursor;
         assert!(
             (after.1 - (before.1 - 0.3)).abs() < 1e-9 && (after.0 - before.0).abs() < 1e-9,
             "{before:?} {after:?}"
         );
-        assert_eq!(s.player.angle, angle);
+        assert_eq!(s.players.body.angle, angle);
         step(
             &mut s,
             &mut w,
@@ -2159,7 +2155,7 @@ mod play_tests {
         s.leave_gui();
         step(&mut s, &mut w, TickInput::default());
         assert_eq!(door(&s, &w, "Door_B"), CLOSING);
-        assert!(s.gui_holds_player() && s.gui.focus.is_none());
+        assert!(s.gui_holds_player() && s.players.gui.focus.is_none());
         for _ in 0..ticks {
             step(&mut s, &mut w, TickInput::default());
         }
@@ -2185,10 +2181,10 @@ mod play_tests {
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());
         step(&mut s, &mut w, use_key());
-        assert!(s.gui.engaged());
+        assert!(s.players.gui.engaged());
         s.fire_input(&mut w, "Control_Panel", "GuiOff", "");
         step(&mut s, &mut w, TickInput::default());
-        assert!(!s.gui.engaged());
+        assert!(!s.players.gui.engaged());
         assert_eq!(door(&s, &w, "Door_B"), CLOSING);
         s.stop(&mut w);
     }
@@ -2217,7 +2213,7 @@ mod play_tests {
         ];
         aim_at(&mut s, target);
         step(&mut s, &mut w, use_key());
-        let f = s.gui.focus.clone().expect("focused");
+        let f = s.players.gui.focus.clone().expect("focused");
         assert!(matches!(f.carrier, ObjectRef::Thing(_)) && f.face == "screen");
         assert!((f.u - u).abs() < 1e-3 && (f.v - v).abs() < 1e-3, "{f:?}");
         assert_eq!(f.hit, Some((0, -1)));

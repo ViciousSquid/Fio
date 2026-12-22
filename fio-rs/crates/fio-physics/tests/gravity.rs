@@ -209,13 +209,14 @@ fn a_vast_gravity_volume_is_left_out_not_filed_under_every_cell() {
 }
 
 #[test]
-fn a_new_player_two_takes_no_grace_from_the_last_one() {
+fn each_player_has_its_own_grace() {
     let (_w, g, mut f) = field(vec![vol_brush("V", [0.0, 400.0, 0.0], [800.0, 800.0, 800.0], &[("gravity_direction", s("east"))])]);
     let me = f.volumes[0].brush;
     let (inside, outside) = ([0.0, 400.0, 0.0], [2000.0, 400.0, 0.0]);
-    assert_eq!(f.player2_gravity(&g, inside, DT, 1).volume, Some(me));
-    assert_eq!(f.player2_gravity(&g, outside, DT, 1).volume, Some(me), "grace");
-    assert_eq!(f.player2_gravity(&g, outside, DT, 2).volume, None, "no grace from the last one");
+    assert_eq!(f.player_gravity(1, &g, inside, DT).0.volume, Some(me));
+    assert_eq!(f.player_gravity(1, &g, outside, DT).0.volume, Some(me), "grace");
+    assert_eq!(f.player_gravity(2, &g, outside, DT).0.volume, None, "no grace from the other's");
+    assert_eq!(f.player_gravity(1, &g, outside, DT).0.volume, Some(me), "which goes on");
 }
 
 // -- test_gravity_affects.py -----------------------------------------------------------
@@ -244,7 +245,7 @@ fn a_physics_only_volume_is_not_there_for_the_player() {
     assert!(f.volume_at(&g, 0.0, 400.0, 0.0, AFFECTS_MONSTERS).is_none());
     assert!(f.volume_at(&g, 0.0, 400.0, 0.0, AFFECTS_PHYSICS).is_some());
     assert_eq!(f.gravity_at(&g, 0.0, 400.0, 0.0, AFFECTS_PLAYER), GravityState::WORLD);
-    assert_eq!(f.player_gravity(&g, [0.0, 400.0, 0.0], DT).0, GravityState::WORLD);
+    assert_eq!(f.player_gravity(1, &g, [0.0, 400.0, 0.0], DT).0, GravityState::WORLD);
 }
 
 #[test]

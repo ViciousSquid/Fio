@@ -892,6 +892,10 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("Shift+5", "Fit the textures"),
     ("Arrows, Shift+Arrows", "Nudge, rotate the Surface Inspector's face"),
     ("Right drag + WASD/QE", "Fly the 3D view"),
+    ("F9, in Play", "Split screen: a second player in, or out"),
+    ("Arrows, Right Ctrl, End", "The second player: walk and turn, jump, crouch"),
+    ("Right Shift, Enter, Page Up / Page Down", "The second player: fire, use, previous / next weapon"),
+    ("Gamepad", "The second player: A jump, B crouch, X use, right trigger fire, bumpers weapon, left stick in: run"),
 ];
 
 #[cfg(test)]

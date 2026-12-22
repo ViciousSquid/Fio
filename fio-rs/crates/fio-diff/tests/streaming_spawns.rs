@@ -20,7 +20,7 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
     let mut log = WriteLog::default();
     let solver = fio_geometry::brush::GeoCache::default();
     let mut at = [0.0; 3];
-    let mut s = Streaming::start(&mut world, &mut log, &solver, at).unwrap();
+    let mut s = Streaming::start(&mut world, &mut log, &solver, &[at]).unwrap();
     let row = |w: &World, id: &str| (0..w.things.len()).find(|&r| &*w.things.ids[r] == id);
     let steps = list(&doc, "steps");
     for (n, step) in steps.iter().enumerate() {
@@ -44,7 +44,7 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
                 at = [p[0].as_f64().unwrap(), 0.0, p[1].as_f64().unwrap()];
             }
             let (added, removed) = (list(step, "add").len(), list(step, "remove").len());
-            let switched = s.tick(&mut world, &mut log, at);
+            let switched = s.tick(&mut world, &mut log, &[at]);
             assert!(switched || added + removed == 0, "step {n}");
             log.flush(&mut world);
         }

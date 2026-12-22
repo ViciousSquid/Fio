@@ -57,8 +57,8 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
     let mut s = PlaySession::start(&mut world).ok_or("Rust did not start Play")?;
     if let Some(p) = want.get("player").filter(|v| !v.is_null()) {
         let p = floats(p);
-        s.player.pos = fio_math::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
-        s.player.velocity = fio_math::Vec3::new(0.0, 0.0, 0.0);
+        s.players.body.pos = fio_math::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        s.players.body.velocity = fio_math::Vec3::new(0.0, 0.0, 0.0);
     }
     let fires: Vec<(u64, String, String, String)> = want
         .get("fires")
@@ -200,7 +200,7 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
                 ),
             )));
         }
-        let p = s.player.pos;
+        let p = s.players.body.pos;
         let got = bits(&[f64::from(p.x), f64::from(p.y), f64::from(p.z)]);
         if got != want_p {
             return Ok(Some((
@@ -214,7 +214,7 @@ fn first_divergence(case: &str) -> Result<Option<(u64, String)>, String> {
                 ),
             )));
         }
-        let ground = match s.player.ground_object {
+        let ground = match s.players.body.ground_object {
             None => -1,
             Some(Ground::Terrain | Ground::Body(_)) => -2,
             Some(Ground::Brush(h)) => world.brushes.row(h).map_or(-2, |r| r as i64),

@@ -218,7 +218,7 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
         false => foe,
     });
     let away = session.map(|s| {
-        let q = s.player.pos;
+        let q = s.players.body.pos;
         let d = [q.x, q.y, q.z].map(f64::from);
         ((0..3).map(|k| (d[k] - pos[k]).powi(2)).sum::<f64>()).sqrt()
     });

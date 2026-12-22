@@ -371,7 +371,7 @@ fn cam_picks_a_camera_or_steps_to_the_next() {
     // The Cam box's choice while editing is what Play starts with.
     a.set_camera_mode(ThirdPerson);
     a.toggle_play();
-    let mode = |a: &App| a.session.as_ref().unwrap().play_camera.mode();
+    let mode = |a: &App| a.session.as_ref().unwrap().players.camera.mode();
     assert_eq!(mode(&a), ThirdPerson);
     assert_eq!(run(&mut a, "cam 1"), ["[Info] Camera tweening to First Person over 1s"]);
     for (line, want, said) in [
@@ -398,10 +398,10 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     a.toggle_play();
     assert!(a.session.is_some(), "the map has a PlayerStart");
     assert_eq!(run(&mut a, "noclip"), ["[Info] Noclip set to OFF"]);
-    assert!(!a.session.as_ref().unwrap().player.physics_enabled);
+    assert!(!a.session.as_ref().unwrap().players.body.physics_enabled);
     assert_eq!(run(&mut a, "physics on"), ["[Info] Physics set to ON"]);
     assert_eq!(run(&mut a, "physics"), ["[Info] Physics set to OFF"]);
-    assert!(!a.session.as_ref().unwrap().player.physics_enabled);
+    assert!(!a.session.as_ref().unwrap().players.body.physics_enabled);
     // What is deleted in Play comes back at Stop.
     assert_eq!(run(&mut a, "delete lamp"), ["[Info] Deleted entity: lamp"]);
     a.toggle_play();

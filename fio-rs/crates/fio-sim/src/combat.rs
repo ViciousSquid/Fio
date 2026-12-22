@@ -68,7 +68,7 @@
 
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
-use fio_ai::projectile::{owner_handle, PLAYER_PROJECTILE_OWNER};
+use fio_ai::projectile::{owner_handle, owner_player, player_key};
 use fio_ai::props::{py_int, radians, TEAM_PLAYER};
 use fio_geometry::kinds::{self, PASS_SHOTS};
 use fio_geometry::placement::world_box;
@@ -236,11 +236,11 @@ pub struct Loadout {
     pub ammo: i64,
 }
 
-/// The player's weapons (`LogicCombat`'s own state).
-#[derive(Debug)]
+/// One player's weapons (`LogicCombat`'s own state).
+#[derive(Clone, Debug)]
 pub struct Arms {
-    /// `items`: the session's compiled registry.
-    pub items: ItemRegistry,
+    /// `items`: the session's compiled registry, every player's.
+    pub items: std::sync::Arc<ItemRegistry>,
     /// Weapon switches started since the session last queued their sound
     /// (`WEAPON_SWITCH_SOUND`, once as each switch starts):
     /// [`Arms::take_switch_sounds`].
@@ -263,6 +263,38 @@ pub struct Arms {
     pub gui_lower: f64,
     /// `weapon_switch_serial`.
     pub weapon_switch_serial: u64,
+    /// `muzzle_flash_active`.
+    pub muzzle_flash_active: bool,
+    /// Shots that went off this session.
+    pub shots: u64,
+}
+
+impl Default for Arms {
+    fn default() -> Self {
+        Arms {
+            items: Default::default(),
+            active: None,
+            weapons: [false; 5],
+            ammo: 0,
+            last_shot: f64::NEG_INFINITY,
+            switch: None,
+            hud_weapon: None,
+            weapon_offset: 0.0,
+            gui_lower: 0.0,
+            weapon_switch_serial: 0,
+            switch_sounds: 0,
+            muzzle_flash_active: false,
+            shots: 0,
+        }
+    }
+}
+
+/// What the players' shots leave in the world, and the projectiles in it:
+/// the part of `LogicCombat` that is no one player's.
+#[derive(Debug)]
+pub struct Gunfire {
+    /// Whether a player's shots and blasts hurt the other players.
+    pub friendly_fire: bool,
     /// `bullet_marks`, oldest first.
     pub marks: Vec<Mark>,
     /// `bullet_marks_version`.
@@ -273,12 +305,8 @@ pub struct Arms {
     blood_serial: u64,
     /// Blood in the air (gore level [`VERHOEVEN`]), oldest first.
     pub spurts: Vec<BloodSpurt>,
-    /// `muzzle_flash_active`.
-    pub muzzle_flash_active: bool,
     /// `gore_level`.
     pub gore_level: usize,
-    /// Shots that went off this session.
-    pub shots: u64,
     /// `projectile_sweeps`.
     pub projectile_sweeps: u64,
     /// Each armed row of the projectile store, by row (shorter than the
@@ -299,29 +327,17 @@ pub struct Arms {
     survivors: Vec<usize>,
 }
 
-impl Default for Arms {
+impl Default for Gunfire {
     fn default() -> Self {
-        Arms {
-            items: ItemRegistry::default(),
-            active: None,
-            weapons: [false; 5],
-            ammo: 0,
-            last_shot: f64::NEG_INFINITY,
-            switch: None,
-            hud_weapon: None,
-            weapon_offset: 0.0,
-            gui_lower: 0.0,
-            weapon_switch_serial: 0,
-            switch_sounds: 0,
+        Gunfire {
+            friendly_fire: false,
             marks: Vec::new(),
             marks_version: 0,
             blood: Vec::new(),
             blood_version: 0,
             blood_serial: 0,
             spurts: Vec::new(),
-            muzzle_flash_active: false,
             gore_level: 1,
-            shots: 0,
             projectile_sweeps: 0,
             blasts: Vec::new(),
             projectile_blasts: 0,
@@ -361,7 +377,7 @@ pub struct Cx<'a> {
 
 impl Cx<'_> {
     /// The explosions and what they touch, for one call.
-    pub fn blast<'b>(&'b mut self, arms: &'b mut Arms) -> (&'b mut Explosions, explosions::Cx<'b>) {
+    pub fn blast(&mut self) -> (&mut Explosions, explosions::Cx<'_>) {
         (
             &mut *self.explosions,
             explosions::Cx {
@@ -371,7 +387,6 @@ impl Cx<'_> {
                 grid: self.grid,
                 physics: &mut *self.physics,
                 pickups: &mut *self.pickups,
-                arms,
                 kill_height: self.kill_height,
                 now: self.now,
             },
@@ -398,8 +413,8 @@ macro_rules! walls {
 /// `_blame(owner_id)`: the player, the monster that fired it, or `None`
 /// when that monster is gone.
 pub fn blame(world: &World, owner_id: i64) -> Option<Blame> {
-    if owner_id == PLAYER_PROJECTILE_OWNER {
-        return Some(Blame::Player);
+    if let Some(id) = owner_player(owner_id) {
+        return Some(Blame::Player(id));
     }
     let m = owner_handle(owner_id)?;
     let r = world.things.row(m)?;
@@ -412,7 +427,7 @@ impl Arms {
     /// (`award_starting_weapon(spawn_start)`).
     pub fn start(world: &World, start_row: usize) -> Arms {
         let mut arms = Arms {
-            items: ItemRegistry::from_level(world.level_value("items")),
+            items: std::sync::Arc::new(ItemRegistry::from_level(world.level_value("items"))),
             ..Default::default()
         };
         arms.award_starting_weapon(world.things.props.get(start_row));
@@ -529,6 +544,19 @@ impl Arms {
         }
     }
 
+    /// The next weapon the player has (`by` 1) or the one before (-1), round
+    /// the slots; with none in hand, the first or the last.
+    pub fn step_slot(&mut self, by: i32) {
+        let n = ITEM_IDS.len() as i32;
+        let from = self.active.map_or(if by > 0 { -1 } else { n }, |a| a as i32);
+        let next = (1..=n).map(|k| (from + by * k).rem_euclid(n) as usize);
+        if let Some(slot) = next.into_iter().find(|&s| self.weapons[s]) {
+            if self.active != Some(slot) {
+                self.select_slot(slot as u8 + 1);
+            }
+        }
+    }
+
     /// `_take(item_id)`.
     fn take(&mut self, slot: usize) {
         let previous = self.active;
@@ -638,21 +666,43 @@ impl Arms {
         })
     }
 
+}
+
+/// Where the unit ray from `o` along `d` first enters the box `lo..hi`
+/// (0: it starts inside).
+fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> Option<f64> {
+    let (mut near, mut far) = (0.0f64, f64::INFINITY);
+    for k in 0..3 {
+        if d[k].abs() < 1e-12 {
+            if o[k] < lo[k] || o[k] > hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[k] - o[k]) / d[k], (hi[k] - o[k]) / d[k]);
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+    }
+    (near <= far).then_some(near)
+}
+
+impl Gunfire {
     /// `_handle_shooting()`: fire the weapon in hand, as its definition
     /// says. Returns whether a shot went off.
     pub fn handle_shooting(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(weapon) = self.held_weapon().filter(|w| w.fires()) else {
+        let now = cx.now;
+        let arms = &mut cx.parts.players.arms;
+        let Some(weapon) = arms.held_weapon().filter(|w| w.fires()) else {
             return false;
         };
-        let now = cx.now;
-        if !self.shot_ready(now) {
+        if !arms.shot_ready(now) {
             return false;
         }
         let weapon = weapon.clone();
-        self.ammo -= weapon.ammo_per_shot;
-        self.last_shot = now;
-        self.muzzle_flash_active = true;
-        self.shots += 1;
+        arms.ammo -= weapon.ammo_per_shot;
+        arms.last_shot = now;
+        arms.muzzle_flash_active = true;
+        arms.shots += 1;
         if !weapon.sound.is_empty() {
             cx.gameplay
                 .state
@@ -662,10 +712,11 @@ impl Arms {
                     1.0,
                 )));
         }
-        let (origin, dir) = aim(cx.parts.player);
+        let (origin, dir) = aim(&cx.parts.players.body);
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         if weapon.mode == Mode::Projectile {
-            self.launch_projectile(cx, &weapon, origin, dir, PLAYER_PROJECTILE_OWNER);
+            let owner = player_key(cx.parts.players.id);
+            self.launch_projectile(cx, &weapon, origin, dir, owner);
             cx.monsters
                 .combat
                 .noise
@@ -781,6 +832,30 @@ impl Arms {
                 }
             }
         }
+        // The other players in the way, where players hurt each other.
+        let shooter = cx.parts.players.id;
+        let mut struck: Vec<Option<u32>> = vec![None; rays.len()];
+        if self.friendly_fire && cx.parts.players.len() > 1 {
+            let o = [origin.x as f64, origin.y as f64, origin.z as f64];
+            for (k, ray) in rays.iter_mut().enumerate() {
+                let d = [ray.0.x as f64, ray.0.y as f64, ray.0.z as f64];
+                for p in cx.parts.players.iter() {
+                    if p.id == shooter || p.vitals.dead {
+                        continue;
+                    }
+                    let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
+                    let lo = std::array::from_fn(|k| at[k] - half[k]);
+                    let hi = std::array::from_fn(|k| at[k] + half[k]);
+                    let hit = ray_box(o, d, lo, hi).filter(|t| *t < ray.1.min(reach));
+                    if let Some(t) = hit {
+                        (ray.1, ray.2) = (t, None);
+                        struck[k] = Some(p.id);
+                        barrels[k] = None;
+                    }
+                }
+            }
+        }
+        let mut wounded: Vec<u32> = Vec::new();
         // `_hitscan_monster_snapshot()`: the shootable monsters, in things
         // order, with their hit spheres.
         self.monsters.clear();
@@ -810,7 +885,7 @@ impl Arms {
         }
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         let player_at = {
-            let p = cx.parts.player.pos;
+            let p = cx.parts.players.body.pos;
             [p.x as f64, p.y as f64, p.z as f64]
         };
         let hitscan = weapon.mode == Mode::Hitscan;
@@ -821,7 +896,7 @@ impl Arms {
         let mut burst: Vec<([f64; 3], Vec3)> = Vec::new();
         self.killed.clear();
         self.landed.clear();
-        let Arms {
+        let Gunfire {
             monsters,
             centres,
             radii,
@@ -840,7 +915,7 @@ impl Arms {
             world: &mut *cx.parts.world,
             index: &mut *cx.parts.index,
             writes: &mut *cx.parts.writes,
-            player: &mut *cx.parts.player,
+            players: &mut *cx.parts.players,
             solver: cx.parts.solver,
             cutscene: &mut *cx.parts.cutscene,
             root: cx.parts.root,
@@ -892,6 +967,10 @@ impl Arms {
                         }
                         continue;
                     }
+                    if let Some(id) = struck[k] {
+                        wounded.push(id);
+                        continue;
+                    }
                     any_miss = true;
                     if let Some(barrel) = barrels[k] {
                         let damage = weapon.damage as f64;
@@ -901,7 +980,7 @@ impl Arms {
                             damage,
                             0.0,
                             now,
-                            Some(Blame::Player),
+                            Some(Blame::Player(shooter)),
                         );
                         if barrels_hit.physics_enabled {
                             jolt(ax.world, physics, barrel, d, damage);
@@ -928,6 +1007,17 @@ impl Arms {
                     ai.shot_landed(ax, origin64, landed);
                 }
             });
+        for id in wounded {
+            let Some(place) = cx.parts.players.place(id) else {
+                continue;
+            };
+            cx.parts.players[place].hurt(
+                weapon.damage as f64,
+                Some(player_at),
+                &mut cx.monsters.combat.rng,
+                &mut cx.gameplay.state.sounds,
+            );
+        }
         // Project decals only after the monster/AI lock has been released.
         if gore != 0 && !bleeding.is_empty() {
             spawn_blood(
@@ -954,7 +1044,7 @@ impl Arms {
             }
         }
         // The fire a barrel the shot set burning catches (`_ignite`).
-        let (barrels, mut ecx) = cx.blast(self);
+        let (barrels, mut ecx) = cx.blast();
         barrels.light_fires(&mut ecx);
         any_miss
     }
@@ -1022,9 +1112,16 @@ impl Arms {
             self.blasts.clear();
             return;
         }
-        let player = cx.parts.player.pos;
-        let player_at = [player.x as f64, player.y as f64, player.z as f64];
-        let player_can_be_hit = !cx.monsters.combat.god_mode && !cx.monsters.combat.dead;
+        // The players as they stand now: where each is, and who it is.
+        let mut targets = [([0.0; 3], 0u32); crate::players::MAX_PLAYERS];
+        let mut n_targets = 0;
+        for p in cx.parts.players.iter() {
+            if !p.vitals.god_mode && !p.vitals.dead {
+                targets[n_targets] = (p.pos(), p.id);
+                n_targets += 1;
+            }
+        }
+        let targets = &targets[..n_targets];
         let player_radius_sq = PROJECTILE_PLAYER_RADIUS * PROJECTILE_PLAYER_RADIUS;
         let radius_sq = PROJECTILE_MONSTER_RADIUS * PROJECTILE_MONSTER_RADIUS;
         let sweep_sq = if delta > 0.0 {
@@ -1065,7 +1162,7 @@ impl Arms {
                 }
             }
             if fast {
-                self.sweep_projectile(cx, i, prev, delta, player_at, player_can_be_hit);
+                self.sweep_projectile(cx, i, prev, delta, targets);
             }
             let (at, stopped);
             {
@@ -1084,23 +1181,21 @@ impl Arms {
             if stopped {
                 continue;
             }
-            if player_can_be_hit && hits_player(cx.parts.world, owner_id) {
-                let d = [
-                    at[0] - player_at[0],
-                    at[1] - player_at[1],
-                    at[2] - player_at[2],
-                ];
-                if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq {
-                    let player_pos = crate::sounds::player_at(cx.parts.player);
-                    // `damage_source = at`: the side the hit came from.
-                    cx.monsters.combat.hurt_player(
-                        damage,
-                        Some(at),
-                        player_pos,
-                        &mut cx.gameplay.state.sounds,
-                    );
-                    continue;
-                }
+            let friendly = self.friendly_fire;
+            let struck = targets.iter().find(|(p, id)| {
+                let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
+                    && hits_player(cx.parts.world, owner_id, *id, friendly)
+            });
+            if let Some(place) = struck.and_then(|&(_, id)| cx.parts.players.place(id)) {
+                // `damage_source = at`: the side the hit came from.
+                cx.parts.players[place].hurt(
+                    damage,
+                    Some(at),
+                    &mut cx.monsters.combat.rng,
+                    &mut cx.gameplay.state.sounds,
+                );
+                continue;
             }
             // The first live monster, in things order, the point is
             // inside: not the owner, not the owner's team.
@@ -1134,7 +1229,7 @@ impl Arms {
                     world: &mut *cx.parts.world,
                     index: &mut *cx.parts.index,
                     writes: &mut *cx.parts.writes,
-                    player: &mut *cx.parts.player,
+                    players: &mut *cx.parts.players,
                     solver: cx.parts.solver,
                     cutscene: &mut *cx.parts.cutscene,
                     root: cx.parts.root,
@@ -1152,7 +1247,7 @@ impl Arms {
                     let source = blame(world, owner_id);
                     cx.explosions
                         .damage_prop(world, barrel, damage, 0.0, cx.now, source);
-                    let (barrels, mut ecx) = cx.blast(self);
+                    let (barrels, mut ecx) = cx.blast();
                     barrels.light_fires(&mut ecx);
                     continue;
                 }
@@ -1232,8 +1327,13 @@ impl Arms {
             let previous = cx.monsters.combat.projectile_owner;
             cx.monsters.combat.projectile_owner = owner_handle(owner_id);
             let source = blame(cx.parts.world, owner_id);
-            let (barrels, mut ecx) = cx.blast(self);
+            // A player's own blast hurts that player; the others only where
+            // players hurt each other.
+            let only = owner_player(owner_id).filter(|_| !self.friendly_fire);
+            let (barrels, mut ecx) = cx.blast();
+            barrels.only_player = only;
             barrels.explode_at(&mut ecx, centre, damage, radius, force, source);
+            barrels.only_player = None;
             cx.monsters.combat.projectile_owner = previous;
         }
     }
@@ -1246,8 +1346,7 @@ impl Arms {
         i: usize,
         prev: [f64; 3],
         delta: f64,
-        player_at: [f64; 3],
-        player_can_be_hit: bool,
+        targets: &[([f64; 3], u32)],
     ) -> bool {
         let store = &cx.monsters.combat.projectiles;
         let pos = store.pos[i];
@@ -1276,8 +1375,11 @@ impl Arms {
         let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
         let owner_team = team_of(cx.parts.world, owner_id);
-        if player_can_be_hit && hits_player(cx.parts.world, owner_id) {
-            if let Some(t) = ray_sphere(prev, u, player_at, PROJECTILE_PLAYER_RADIUS) {
+        for &(at, id) in targets {
+            if !hits_player(cx.parts.world, owner_id, id, self.friendly_fire) {
+                continue;
+            }
+            if let Some(t) = ray_sphere(prev, u, at, PROJECTILE_PLAYER_RADIUS) {
                 if t < best {
                     best = t;
                 }
@@ -1334,19 +1436,23 @@ impl Arms {
     }
 }
 
-/// The team of whoever a projectile belongs to; the player's own is
+/// The team of whoever a projectile belongs to; a player's own is
 /// [`TEAM_PLAYER`] (Rust only).
 fn team_of(world: &World, owner_id: i64) -> Option<&str> {
-    if owner_id == PLAYER_PROJECTILE_OWNER {
+    if owner_player(owner_id).is_some() {
         return Some(TEAM_PLAYER);
     }
     let row = world.things.row(owner_handle(owner_id)?)?;
     fio_ai::props::team(&world.things.props[row])
 }
 
-/// Whether a projectile hurts the player: not theirs, nor an ally's.
-fn hits_player(world: &World, owner_id: i64) -> bool {
-    team_of(world, owner_id) != Some(TEAM_PLAYER)
+/// Whether a projectile of `owner_id`'s hurts player `id`: never its own
+/// shooter, another player only where they hurt each other, nor an ally's.
+fn hits_player(world: &World, owner_id: i64, id: u32, friendly_fire: bool) -> bool {
+    match owner_player(owner_id) {
+        Some(by) => by != id && friendly_fire,
+        None => team_of(world, owner_id) != Some(TEAM_PLAYER),
+    }
 }
 
 fn truthy(p: &Map, key: &str) -> bool {
@@ -2299,7 +2405,7 @@ mod tests {
         let mut w = arena(r#"{"type":"light","pos":[0,200,0],"properties":{}}"#, "");
         let mut s = PlaySession::start(&mut w).unwrap();
         shoot(&mut s, &mut w);
-        assert_eq!((s.arms.shots, s.arms.marks.len()), (0, 0));
+        assert_eq!((s.players.arms.shots, s.gunfire.marks.len()), (0, 0));
         s.stop(&mut w);
 
         let mut w = arena(
@@ -2307,16 +2413,16 @@ mod tests {
             r#","starting_weapon":"gun1""#,
         );
         let mut s = PlaySession::start(&mut w).unwrap();
-        assert_eq!(s.arms.active_id(), Some("gun1"));
+        assert_eq!(s.players.arms.active_id(), Some("gun1"));
         for _ in 0..30 {
             s.step(&mut w, &TickInput::default());
         }
         shoot(&mut s, &mut w);
-        assert_eq!(s.arms.shots, 1);
-        let mark = s.arms.marks[0];
+        assert_eq!(s.players.arms.shots, 1);
+        let mark = s.gunfire.marks[0];
         // The start faces -z: the wall's near face is at z = -992.
         assert_eq!(mark.pos.z, -992.0);
-        assert!((mark.pos.x - s.player.pos.x).abs() < 1e-6);
+        assert!((mark.pos.x - s.players.body.pos.x).abs() < 1e-6);
         let noise = &s.monsters.combat.noise.events;
         assert_eq!(noise.len(), 1);
         assert_eq!(noise[0].source, "gunfire");
@@ -2333,9 +2439,9 @@ mod tests {
         for _ in 0..(20 * 60 - 181) {
             s.step(&mut w, &TickInput::default());
         }
-        assert_eq!(s.arms.marks.len(), 1);
+        assert_eq!(s.gunfire.marks.len(), 1);
         s.step(&mut w, &TickInput::default());
-        assert!(s.arms.marks.is_empty());
+        assert!(s.gunfire.marks.is_empty());
         s.stop(&mut w);
     }
 
@@ -2348,7 +2454,7 @@ mod tests {
     /// a shot that hits makes no noise.
     #[test]
     fn disabling_gore_clears_existing_decals() {
-        let mut arms = Arms::default();
+        let mut arms = Gunfire::default();
         arms.blood.push(BloodDecal {
             centre: [0.0; 3],
             forward: [0.0, -1.0, 0.0],
@@ -2372,13 +2478,13 @@ mod tests {
     fn blood_lies_square_on_what_it_hits() {
         let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.arms.set_gore_level(3);
+        s.gunfire.set_gore_level(3);
         for _ in 0..30 {
             s.step(&mut w, &TickInput::default());
         }
         shoot(&mut s, &mut w);
-        assert!(!s.arms.blood.is_empty());
-        for m in &s.arms.blood {
+        assert!(!s.gunfire.blood.is_empty());
+        for m in &s.gunfire.blood {
             let along = m.forward.iter().filter(|v| v.abs() == 1.0).count();
             assert_eq!(along, 1, "{:?}", m.forward);
             assert_eq!(m.kind == BloodKind::Wall, m.forward[1] == 0.0);
@@ -2393,13 +2499,13 @@ mod tests {
         let blood = |level: usize| {
             let mut w = arena(MONSTER, r#","starting_weapon":"gun2""#);
             let mut s = PlaySession::start(&mut w).unwrap();
-            s.arms.set_gore_level(level);
+            s.gunfire.set_gore_level(level);
             for _ in 0..30 {
                 s.step(&mut w, &TickInput::default());
             }
             shoot(&mut s, &mut w);
             assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
-            let made = (s.arms.blood.clone(), s.arms.spurts.clone());
+            let made = (s.gunfire.blood.clone(), s.gunfire.spurts.clone());
             s.stop(&mut w);
             made
         };
@@ -2426,7 +2532,7 @@ mod tests {
         for (level, spurts) in [(2, 0), (VERHOEVEN, 4)] {
             let mut w = arena(MONSTER, r#","starting_weapon":"gun3""#);
             let mut s = PlaySession::start(&mut w).unwrap();
-            s.arms.set_gore_level(level);
+            s.gunfire.set_gore_level(level);
             for _ in 0..30 {
                 s.step(&mut w, &TickInput::default());
             }
@@ -2435,7 +2541,7 @@ mod tests {
                 s.step(&mut w, &TickInput::default());
             }
             assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
-            assert_eq!(s.arms.spurts.len(), spurts);
+            assert_eq!(s.gunfire.spurts.len(), spurts);
             assert!(s.explosions.gibbed.is_empty());
             s.stop(&mut w);
         }
@@ -2456,10 +2562,10 @@ mod tests {
             Some(2)
         );
         assert!(
-            !s.arms.blood.is_empty(),
+            !s.gunfire.blood.is_empty(),
             "a hit should project blood onto nearby world geometry"
         );
-        assert!(s.arms.marks.is_empty());
+        assert!(s.gunfire.marks.is_empty());
         assert!(s.monsters.combat.noise.events.is_empty());
         shoot(&mut s, &mut w);
         shoot(&mut s, &mut w);
@@ -2467,7 +2573,7 @@ mod tests {
         assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
         shoot(&mut s, &mut w);
         assert_eq!(health(&w), Some(-15));
-        assert_eq!(s.arms.marks.len(), 1);
+        assert_eq!(s.gunfire.marks.len(), 1);
         assert_eq!(s.monsters.combat.noise.events.len(), 1);
         s.stop(&mut w);
         assert_eq!(health(&w), Some(60), "Stop puts the monster back");
@@ -2483,7 +2589,7 @@ mod tests {
             s.step(&mut w, &TickInput::default());
         }
         shoot(&mut s, &mut w);
-        assert_eq!((s.arms.shots, s.arms.ammo), (1, 7));
+        assert_eq!((s.players.arms.shots, s.players.arms.ammo), (1, 7));
         assert_eq!(w.things.props[1].get("dead"), Some(&Value::Bool(true)));
         assert_eq!(
             w.things.props[1].get("_wounds").and_then(Value::as_i64),
@@ -2494,9 +2600,9 @@ mod tests {
         for _ in 0..60 {
             shoot(&mut s, &mut w);
         }
-        assert_eq!(s.arms.shots, 1);
+        assert_eq!(s.players.arms.shots, 1);
         shoot(&mut s, &mut w);
-        assert_eq!((s.arms.shots, s.arms.ammo), (2, 6));
+        assert_eq!((s.players.arms.shots, s.players.arms.ammo), (2, 6));
         s.stop(&mut w);
     }
 
@@ -2515,15 +2621,15 @@ mod tests {
             s.step(&mut w, &TickInput::default());
         }
         shoot(&mut s, &mut w);
-        assert_eq!(s.arms.ammo, 9);
+        assert_eq!(s.players.arms.ammo, 9);
         let store = &s.monsters.combat.projectiles;
         assert_eq!(store.len(), 1);
-        assert_eq!(store.owner_id[0], PLAYER_PROJECTILE_OWNER);
+        assert_eq!(store.owner_id[0], fio_ai::projectile::PLAYER_PROJECTILE_OWNER);
         assert_eq!(store.vel[0][2], -950.0);
         // Launched and stepped once in the same tick.
         assert_eq!(
             store.pos[0][2],
-            s.player.pos.z + -950.0f32 * (TICK_DT as f32)
+            s.players.body.pos.z + -950.0f32 * (TICK_DT as f32)
         );
         assert_eq!(s.monsters.combat.noise.events.len(), 1);
         let mut ticks = 0;
@@ -2535,7 +2641,7 @@ mod tests {
         // 992 units at 15.83 a tick.
         assert_eq!(ticks, 62);
         // It explodes where it stopped: a fireball, heard by the monsters.
-        assert_eq!(s.arms.projectile_blasts, 1);
+        assert_eq!(s.gunfire.projectile_blasts, 1);
         assert_eq!(s.explosions.transient.len(), 1);
         assert_eq!(
             s.monsters.combat.noise.events.last().unwrap().source,

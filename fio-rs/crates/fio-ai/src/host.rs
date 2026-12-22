@@ -21,6 +21,8 @@ use crate::rng::{pain_sound_index, PyRandom, DEATH_SOUND, PAIN_SOUNDS};
 /// The player as the AI sees it this tick (`player_runtime`).
 #[derive(Clone, Copy, Debug)]
 pub struct PlayerView {
+    /// Who it is, among several; never 0 there.
+    pub id: u32,
     /// `player.pos`: a PyGLM vector, so `f32`.
     pub pos: Vec3,
     /// `player.camera_height` (a Python float).
@@ -37,6 +39,7 @@ pub struct PlayerView {
 impl PlayerView {
     pub fn at(pos: [f64; 3]) -> Self {
         PlayerView {
+            id: 0,
             pos: Vec3::new(pos[0] as f32, pos[1] as f32, pos[2] as f32),
             camera_height: 64.0,
             notarget: false,
@@ -197,6 +200,9 @@ pub trait MonsterHost {
     fn player_projectiles(&self) -> Vec<InFlight> {
         Vec::new()
     }
+    /// From now on what is done to the player is done to player `id`, and
+    /// outputs carry them.
+    fn act_as_player(&mut self, _id: u32) {}
     /// `player_runtime.player_health`, read after every monster has acted.
     fn player_health(&self) -> f64 {
         1.0

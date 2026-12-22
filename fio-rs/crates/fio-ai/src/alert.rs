@@ -40,8 +40,9 @@ pub struct Alerts {
     /// Whether a sound reached a listener: noise time -> listener -> bool.
     carries: Vec<(f64, Vec<(Handle, bool)>)>,
     pub tick: u64,
-    player_before: Option<[f64; 3]>,
-    player_now: Option<[f64; 3]>,
+    /// Where each player (by id) was a tick ago, and is.
+    player_before: Vec<(u32, [f64; 3])>,
+    player_now: Vec<(u32, [f64; 3])>,
     /// Line tests made for sound.
     pub sound_line_tests: u64,
     /// `_awake_near`'s result, reused.
@@ -199,7 +200,9 @@ impl MonsterAi {
             let st = self.states.get_mut(&monster).expect("state");
             st.seen_icon = None;
             if pos.is_none() {
-                pos = self.alerts.player_before.or(self.alerts.player_now);
+                let a = &self.alerts;
+                let of = |list: &[(u32, [f64; 3])]| list.iter().find(|p| p.0 == cx.player.id).map(|p| p.1);
+                pos = of(&a.player_before).or_else(|| of(&a.player_now));
             }
             let Some(at) = pos else { return false };
             self.start_investigation(cx, monster, Kind::Lost, at, Phase::Investigate);
@@ -437,7 +440,6 @@ impl MonsterAi {
         let at = pos64(cx.world, shouter);
         self.awake_near(cx, at, widest, Some(shouter));
         let near = std::mem::take(&mut self.alerts.near);
-        let pp = cx.player.pos64();
         for &(listener, dist_sq) in &near {
             let p = props(cx.world, listener);
             if !truthy(p, "can_hear") {
@@ -447,15 +449,8 @@ impl MonsterAi {
             if st.is_some_and(|s| s.certain()) {
                 continue; // it sees the player itself
             }
-            if !cx.player.notarget {
-                let lp = pos64(cx.world, listener);
-                if (lp[0] - pp[0]) * (lp[0] - pp[0])
-                    + (lp[1] - pp[1]) * (lp[1] - pp[1])
-                    + (lp[2] - pp[2]) * (lp[2] - pp[2])
-                    <= MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE
-                {
-                    continue;
-                }
+            if cx.player_within(pos64(cx.world, listener), MONSTER_SIGHT_RANGE) {
+                continue;
             }
             let reach = hearing_range(p, st);
             if dist_sq > reach * reach {
@@ -566,8 +561,13 @@ impl MonsterAi {
     /// `tick(delta)`.
     pub(crate) fn alerts_tick(&mut self, cx: &mut Cx, delta: f64) {
         self.alerts.tick += 1;
-        self.alerts.player_before = self.alerts.player_now;
-        self.alerts.player_now = Some(cx.player.pos64());
+        let a = &mut self.alerts;
+        std::mem::swap(&mut a.player_before, &mut a.player_now);
+        a.player_now.clear();
+        match &cx.players[..] {
+            [] => a.player_now.push((cx.player.id, cx.player.pos64())),
+            all => a.player_now.extend(all.iter().map(|p| (p.id, p.pos64()))),
+        }
         if self.alerts.rebuild {
             self.alerts_rebuild(cx);
         }

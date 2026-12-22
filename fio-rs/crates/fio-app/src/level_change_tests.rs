@@ -34,7 +34,7 @@ fn to(map: &str, spawn: &str) -> LevelChange {
 }
 
 fn at(a: &App) -> [f64; 3] {
-    let p = &a.session.as_ref().expect("in Play").player.pos;
+    let p = &a.session.as_ref().expect("in Play").players.body.pos;
     [p[0], p[1], p[2]].map(Into::into)
 }
 
@@ -43,14 +43,14 @@ fn play_goes_on_in_the_next_level_with_the_players_weapons() {
     let (mut a, dir) = app("on");
     a.toggle_play();
     let s = a.session.as_mut().unwrap();
-    s.arms.weapons = [true, false, true, false, false];
-    s.arms.active = Some(2);
-    s.arms.ammo = 17;
+    s.players.arms.weapons = [true, false, true, false, false];
+    s.players.arms.active = Some(2);
+    s.players.arms.ammo = 17;
     a.follow_level_change(to("next", "back"));
     assert!(a.ed.path.as_ref().unwrap().ends_with("maps/next.json"));
     let p = at(&a);
     assert_eq!((p[0], p[2]), (-300.0, 50.0));
-    let arms = &a.session.as_ref().unwrap().arms;
+    let arms = &a.session.as_ref().unwrap().players.arms;
     assert_eq!((arms.weapons, arms.active, arms.ammo), ([true, false, true, false, false], Some(2), 17));
     // The start named is for that change alone.
     a.toggle_play();

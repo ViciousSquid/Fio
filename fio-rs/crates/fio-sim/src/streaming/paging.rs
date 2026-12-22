@@ -46,7 +46,7 @@ use fio_world::spatial::{cells_within, Cell, PARKED_DISABLED_KEY, PARKED_HIDDEN_
 use fio_world::{Handle, ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
-use super::{park_brush, park_light, park_thing, Cells, Filing, Streaming, NONE};
+use super::{park_brush, park_light, park_thing, Cells, Filing, Players, Streaming, NONE};
 use crate::entity_table::SPRITE_INPUTS;
 use crate::monsters::Monsters;
 use crate::writes::{ObjectWrites, WriteLog};
@@ -137,8 +137,8 @@ pub(crate) struct Paging {
     near: f64,
     far: f64,
     /// Where `wanted` was worked out for.
-    at: Option<[i64; 4]>,
-    last: Option<[f64; 2]>,
+    at: Vec<[i64; 4]>,
+    last: Vec<[f64; 2]>,
     /// Objects that may be ready to go.
     queue: VecDeque<ObjectRef>,
     arrived: FastMap<ObjectRef, Paged>,
@@ -346,14 +346,14 @@ fn add_cutscenes(names: &mut Names, root: &Path) {
 }
 
 impl Paging {
-    /// Every parked object far from `player` is set to go over the coming
+    /// Every parked object far from the players is set to go over the coming
     /// ticks. An error when no file can be made.
     pub fn new(
         world: &World,
         cells: &Cells,
         root: &Path,
         options: &PagingOptions,
-        player: [f64; 3],
+        players: Players,
     ) -> std::io::Result<Paging> {
         fio_prof::scope!("paging start");
         let store = PageStore::new(&options.store)?;
@@ -371,8 +371,8 @@ impl Paging {
             wanted: FastSet::default(),
             near: 0.0,
             far: 0.0,
-            at: None,
-            last: None,
+            at: Vec::new(),
+            last: Vec::new(),
             queue: VecDeque::new(),
             arrived: FastMap::default(),
             changed: FastSet::default(),
@@ -384,7 +384,7 @@ impl Paging {
         p.near = cells.deactivation_radius.max(0.0) + AHEAD;
         p.far = p.near + SLACK;
         p.gather_names(world, root);
-        p.look(cells, player);
+        p.look(cells, players);
         p.queue_all(cells);
         Ok(p)
     }
@@ -538,41 +538,50 @@ impl Paging {
         }
     }
 
-    /// Once a tick: when the player has moved, work out again which cells
+    /// Once a tick: when a player has moved, work out again which cells
     /// are wanted; what comes into them is asked for, what leaves is queued.
-    pub fn look(&mut self, cells: &Cells, player: [f64; 3]) {
+    pub fn look(&mut self, cells: &Cells, players: Players) {
         while let Some(reply) = self.store.poll() {
             self.take(reply);
         }
-        let (px, pz) = (player[0], player[2]);
-        // Where a fast player will be in a second.
-        let (mut ax, mut az) = (px, pz);
-        if let Some([x, z]) = self.last.replace([px, pz]) {
+        // Where each is, and where a fast one will be in a second.
+        let mut ahead = [[0.0f64; 4]; crate::players::MAX_PLAYERS];
+        let ahead = &mut ahead[..players.len()];
+        for (i, (to, p)) in ahead.iter_mut().zip(players).enumerate() {
+            let (px, pz) = (p[0], p[2]);
+            *to = [px, pz, px, pz];
+            let Some([x, z]) = self.last.get(i) else { continue };
             let (vx, vz) = (
                 (px - x) / crate::session::TICK_DT,
                 (pz - z) / crate::session::TICK_DT,
             );
             let speed = fio_physics::num::py_hypot(vx, vz);
             if speed > FAST && speed < TELEPORT {
-                (ax, az) = (px + vx, pz + vz);
+                *to = [px, pz, px + vx, pz + vz];
             }
         }
+        self.last.clear();
+        self.last.extend(players.iter().map(|p| [p[0], p[2]]));
         let step = |v: f64| (v / STRIDE).floor() as i64;
-        let at = [step(px), step(pz), step(ax), step(az)];
-        if self.at == Some(at) || self.failed {
+        let at = ahead.iter().map(|a| a.map(step));
+        if at.clone().eq(self.at.iter().copied()) || self.failed {
             return;
         }
-        self.at = Some(at);
+        self.at.clear();
+        self.at.extend(at);
         let within = |x, z, r| cells_within(&cells.ids, x, z, r, cells.cell_size);
-        let mut now = within(px, pz, self.near);
-        if (ax, az) != (px, pz) {
-            now.extend(within(ax, az, self.near));
+        let mut now = FastSet::default();
+        for &[px, pz, ax, az] in ahead.iter() {
+            now.extend(within(px, pz, self.near));
+            if (ax, az) != (px, pz) {
+                now.extend(within(ax, az, self.near));
+            }
+            now.extend(
+                within(px, pz, self.far)
+                    .into_iter()
+                    .filter(|c| self.wanted.contains(c)),
+            );
         }
-        now.extend(
-            within(px, pz, self.far)
-                .into_iter()
-                .filter(|c| self.wanted.contains(c)),
-        );
         let mut coming: Vec<Cell> = now.difference(&self.wanted).copied().collect();
         let mut going: Vec<Cell> = self.wanted.difference(&now).copied().collect();
         coming.sort_unstable();

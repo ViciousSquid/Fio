@@ -31,7 +31,7 @@ use crate::decode::{decode, Pcm, MIX_RATE};
 use crate::library::Library;
 use crate::mixer::{mixer, Mixer, MixerHandle, VoiceId};
 use crate::output::Output;
-use crate::spatial::{channel_volume, Listener};
+use crate::spatial::{channel_volume, nearest, Listener};
 
 /// `_spatial_sound_mix`'s default radius (a request without one).
 pub const DEFAULT_RADIUS: f64 = 512.0;
@@ -169,6 +169,12 @@ impl AudioView {
     /// `_process_sound_queue()`, once a render frame, with the listener
     /// (the Play camera) where it is this frame.
     pub fn frame(&mut self, requests: impl IntoIterator<Item = Request>, listener: &Listener) {
+        self.frame_at(requests, std::slice::from_ref(listener));
+    }
+
+    /// [`Self::frame`] with several listeners (split screen's players): each
+    /// sound is heard by the one it is nearest to. There is at least one.
+    pub fn frame_at(&mut self, requests: impl IntoIterator<Item = Request>, listeners: &[Listener]) {
         self.library.poll();
         for request in requests {
             match request {
@@ -177,14 +183,14 @@ impl AudioView {
                         self.mixer.stop(t.voice);
                     }
                 }
-                Request::Play(p) => self.play(p, listener),
+                Request::Play(p) => self.play(p, listeners),
             }
         }
         let (sound, music) = (self.sound_volume, self.music_volume);
         for t in self.tracked.values_mut() {
             let m = &t.meta;
             let kind = if m.music { music } else { sound };
-            let gains = channel_volume(listener, m.position, m.radius, m.global, m.volume, kind).gains();
+            let gains = channel_volume(nearest(listeners, m.position), m.position, m.radius, m.global, m.volume, kind).gains();
             if gains != t.gains {
                 t.gains = gains;
                 self.mixer.set_gains(t.voice, gains);
@@ -193,7 +199,7 @@ impl AudioView {
         self.poll_preview();
     }
 
-    fn play(&mut self, p: Play, listener: &Listener) {
+    fn play(&mut self, p: Play, listeners: &[Listener]) {
         if p.file.is_empty() {
             return;
         }
@@ -217,7 +223,7 @@ impl AudioView {
             music: is_music(&p.file),
         };
         let kind = if meta.music { self.music_volume } else { self.sound_volume };
-        let gains = channel_volume(listener, meta.position, meta.radius, meta.global, meta.volume, kind).gains();
+        let gains = channel_volume(nearest(listeners, meta.position), meta.position, meta.radius, meta.global, meta.volume, kind).gains();
         let Some(voice) = self.mixer.play(pcm, p.looping, gains) else { return };
         match p.owner {
             Some(owner) if p.looping => {

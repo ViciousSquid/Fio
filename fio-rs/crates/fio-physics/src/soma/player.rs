@@ -780,6 +780,16 @@ pub static BALL_FACES: [[f64; 3]; 128] = [
     [-0.03805444503926856, -0.9921875, 0.11881003348414332],
 ];
 
+/// A player in one fixed step ([`Soma::fixed_step`]).
+#[derive(Debug)]
+pub struct SteppedPlayer<'a> {
+    pub body: &'a mut Player,
+    /// The row whose proxy the player stands on.
+    pub ground: Option<usize>,
+    /// Set when a heavy body crushed them ([`Soma::player_crushed`]).
+    pub crushed: bool,
+}
+
 impl Soma {
     /// `_set_player_axes(frame)`: the player stands in `frame` now (`None`:
     /// the world's): its up axis, for the passes below.

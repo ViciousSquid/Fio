@@ -46,9 +46,13 @@ pub struct MockHost {
     // trigger world
     pub player: Option<PlayerView>,
     /// Split screen's Player 2 (while it acts, Player 1).
-    pub second: Option<PlayerView>,
+    /// The players after `player`, and who acts (0: `player`).
+    pub others: Vec<PlayerView>,
+    pub acting: u32,
     pub trigger_events: Vec<(String, ActorTag)>,
     pub damage: Vec<i64>,
+    /// Whom each of `damage` was done to.
+    pub hurt: Vec<u32>,
     pub prompts: Vec<(String, bool)>,
     pub monster_spawn_health: Vec<(String, i64)>,
     pub player_inside: Option<bool>,
@@ -309,6 +313,13 @@ impl IoHost for MockHost {
     fn count_incoming_connections(&self, target_name: &str, target_id: &str, input_name: &str) -> usize {
         self.target_index().count_incoming_connections(target_name, target_id, input_name)
     }
+    fn acting_player(&self) -> u32 {
+        self.acting
+    }
+    fn act_as_player(&mut self, id: u32) -> bool {
+        self.acting = id;
+        id == 0 || self.player.iter().chain(&self.others).any(|p| p.id == id)
+    }
     fn player_inside_trigger(&self, _e: EntityRef) -> Option<bool> {
         self.player_inside
     }
@@ -324,14 +335,13 @@ impl IoHost for MockHost {
 
 impl TriggerHost for MockHost {
     fn player(&self) -> Option<PlayerView> {
-        self.player.clone()
-    }
-    fn act_as_player2(&mut self, _on: bool) -> bool {
-        if self.second.is_none() {
-            return false;
+        if self.acting == 0 {
+            return self.player.clone();
         }
-        std::mem::swap(&mut self.player, &mut self.second);
-        true
+        self.player.iter().chain(&self.others).find(|p| p.id == self.acting).cloned()
+    }
+    fn player_ids(&self) -> Vec<u32> {
+        self.player.iter().chain(&self.others).map(|p| p.id).collect()
     }
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
         self.live()
@@ -367,6 +377,7 @@ impl TriggerHost for MockHost {
     }
     fn apply_player_damage(&mut self, damage: i64) {
         self.damage.push(damage);
+        self.hurt.push(self.player().map_or(0, |p| p.id));
     }
     fn trigger_event(&mut self, event: TriggerEvent) {
         match event {

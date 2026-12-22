@@ -44,7 +44,7 @@ impl Side {
     fn step(&mut self, t: u64, at: [f32; 3]) {
         let session = self.session.as_mut().unwrap();
         if t % 5 == 0 {
-            session.player.pos = at.into();
+            session.players.body.pos = at.into();
         }
         let input = TickInput {
             keys: Keys::W,

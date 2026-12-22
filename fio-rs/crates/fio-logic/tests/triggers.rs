@@ -22,8 +22,11 @@ fn vec3(v: [f64; 3]) -> Value {
     Value::Array(v.iter().map(|x| Value::Float(*x)).collect())
 }
 
+fn another(id: u32, pos: [f64; 3]) -> PlayerView {
+    PlayerView { id, ..player_at(pos, 0.0) }
+}
 fn player_at(pos: [f64; 3], angle: f64) -> PlayerView {
-    PlayerView { entity: None, pos, angle, flat_forward: None }
+    PlayerView { id: 1, used: false, entity: None, pos, angle, flat_forward: None }
 }
 
 fn rebuild(io: &mut IoManager, host: &MockHost) {
@@ -148,22 +151,47 @@ fn scheduler_polls_each_trigger_at_its_own_rate() {
     }
 }
 
-/// Split screen's Player 2 enters, leaves and is hurt in its own right.
+/// Each player enters, leaves and is hurt in their own right.
 #[test]
 fn either_player_sets_a_trigger_off() {
     let (mut io, mut host, _) = filters_logic([500.0; 3], &[], &[], &[("trigger_action", s("hurt")), ("hurt_amount", Value::Int(7))]);
-    host.second = Some(player_at([5.0; 3], 0.0));
+    host.others = vec![another(2, [5.0; 3])];
     let run = |io: &mut IoManager, host: &mut MockHost, ticks: usize| (0..ticks).for_each(|_| io.handle_triggers(host, false, TICK));
     run(&mut io, &mut host, 60);
     assert_eq!(events(&host), [("enter".to_string(), "player")]);
-    assert!(io.triggers.player_in_triggers.is_empty(), "Player 1 is not in it");
-    assert_eq!(host.second.as_ref().unwrap().pos, [5.0; 3], "each its own body again");
+    assert_eq!(io.triggers.contacts(&key1()), [Contact::player(2)], "the first is not in it");
+    assert_eq!(host.acting, 0, "the first acts again");
     // Player 1 joins, Player 2 leaves, Player 1 stays in.
     host.player = Some(player_at([5.0; 3], 0.0));
-    host.second = Some(player_at([500.0; 3], 0.0));
+    host.others = vec![another(2, [500.0; 3])];
     run(&mut io, &mut host, 60);
     assert_eq!(events(&host).len(), 3);
     assert_eq!(io.triggers.player_in_triggers.len(), 1);
+}
+
+#[test]
+fn a_hurt_trigger_hurts_each_player_in_it_on_their_own_time() {
+    let (mut io, mut host, _) = once_logic(Some("Multiple"), &[("trigger_action", s("hurt")), ("hurt_amount", Value::Int(10))]);
+    let at = |x: f64| [x, 0.0, 0.0];
+    host.player = Some(player_at(at(OUT), 0.0));
+    host.others = vec![another(2, at(IN)), another(3, at(OUT))];
+    io.poll_triggers(&mut host, false, None);
+    assert_eq!(host.hurt, [2, 2]);
+    // The third comes in as the second stays: both are hurt; the first never.
+    host.others[1].pos = at(IN);
+    io.poll_triggers(&mut host, false, None);
+    assert_eq!(host.hurt, [2, 2, 3, 2, 3]);
+    // The second goes out of the session: the third's time goes on.
+    host.others.remove(0);
+    io.poll_triggers(&mut host, false, None);
+    assert_eq!(host.hurt[5..], [3]);
+    assert_eq!(io.triggers.hurt_timers.len(), 1);
+    // It is all in a save, each with who it is of.
+    let saved = io.triggers.to_saved(|_| String::new());
+    let mut again = IoManager::new();
+    again.triggers.restore_saved(&saved, |_| None);
+    assert_eq!(again.triggers.hurt_timers, io.triggers.hurt_timers);
+    assert_eq!(again.triggers.contacts(&TriggerKey::Str("trig".into())), io.triggers.contacts(&TriggerKey::Str("trig".into())));
 }
 
 #[test]
@@ -440,7 +468,7 @@ fn hurt_triggers() {
     assert_eq!(host.damage, [10]);
     let (mut io, mut host, _) = once_logic(Some("Multiple"), &[("trigger_action", s("hurt")), ("hurt_amount", Value::Int(10))]);
     walk(&mut io, &mut host, &[IN]);
-    assert_eq!(io.triggers.hurt_timers, vec![(TriggerKey::Str("trig".into()), 0.5)]);
+    assert_eq!(io.triggers.hurt_timers, vec![((TriggerKey::Str("trig".into()), 1), 0.5)]);
     // Faithful to the Python: the poll that records the entry also runs the
     // cadence for the triggers it sampled, and a 1 s poll interval is more
     // than HURT_INTERVAL, so the entry poll hurts twice.

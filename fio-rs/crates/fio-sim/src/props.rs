@@ -39,12 +39,14 @@ use fio_logic::pystr::py_float_of;
 use fio_math::DVec3;
 use fio_physics::gravity_volumes::GravityVolumes;
 use fio_physics::player::Player;
+use fio_physics::soma::player::SteppedPlayer;
 use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
 use fio_world::journal::{Cursor, Drained, STATE, TURNED, VISIBILITY};
 use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
 use fio_world::{Handle, ObjectRef, World};
 
+use crate::players::{PlayerSlot, Players};
 use crate::assets::Assets;
 use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
@@ -470,15 +472,18 @@ impl PropPhysics {
     /// The tick's `physics_world.step(delta, player)` (`Soma.step`; the
     /// order is `fio_physics::soma::fixed`'s): the bodies stepped as the
     /// clock says, their poses written back to their things (journalled),
-    /// the player shoved, carried or crushed (`soma.player_crushed`: the
+    /// the players shoved, carried or crushed (`PlayerSlot::crushed`: the
     /// caller applies `CRUSH_DAMAGE` and clears it).
+    ///
+    /// A player whose own physics is off (noclip, a spectator's free
+    /// camera) touches no body: it pushes nothing and is pushed by nothing.
     pub fn step(
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
         grid: &SpatialGrid,
         field: Option<&GravityVolumes>,
-        mut player: Option<&mut Player>,
+        players: &mut Players,
         delta: f64,
     ) {
         if self.soma.is_empty() && self.stowed.is_empty() {
@@ -486,11 +491,15 @@ impl PropPhysics {
         }
         let mut writes = std::mem::take(&mut self.writes);
         self.soma.step_head(grid, field);
-        if let Some(p) = player.as_deref_mut() {
+        let touching = |p: &&mut PlayerSlot| p.body.physics_enabled;
+        for (i, slot) in players.iter_mut().filter(touching).enumerate() {
+            let p = &slot.body;
             if !self.soma.is_empty() {
                 self.soma.set_player_axes(p.gravity_frame.as_ref());
                 // Shown or enabled this tick, it is in the player's way now.
-                self.refresh_flags(world);
+                if i == 0 {
+                    self.refresh_flags(world);
+                }
                 self.soma.player_push(p);
                 {
                     // The body the player stands on (`_proxy_row[id(ground)]`).
@@ -504,6 +513,11 @@ impl PropPhysics {
         }
         let mut audit = std::mem::take(&mut self.audit);
         let mut found = Vec::new();
+        let mut stepped: Vec<SteppedPlayer<'_>> = players
+            .iter_mut()
+            .filter(touching)
+            .map(|p| SteppedPlayer { body: &mut p.body, ground: None, crushed: false })
+            .collect();
         for _ in 0..self.soma.fixed_steps_due(delta) {
             if !self.soma.fixed_step_open() {
                 continue;
@@ -514,14 +528,13 @@ impl PropPhysics {
                 let w: &World = world;
                 let placement = |row: usize| Self::placement(w, things[row]);
                 let intact = Self::intact(w, things, &self.written);
-                let ground = player
-                    .as_deref()
-                    .and_then(|p| self.soma.ground_row(p.ground_object));
+                for p in &mut stepped {
+                    p.ground = self.soma.ground_row(p.body.ground_object);
+                }
                 self.soma.fixed_step(
                     grid,
                     field,
-                    player.as_deref_mut(),
-                    ground,
+                    &mut stepped,
                     placement,
                     intact,
                     &mut writes,
@@ -532,6 +545,12 @@ impl PropPhysics {
             if !audit.is_empty() {
                 self.audit_flags(world, &audit, &mut found);
             }
+        }
+        let crushed = stepped.iter().map(|p| p.crushed).fold(0u32, |m, c| m << 1 | u32::from(c));
+        let n = stepped.len();
+        drop(stepped);
+        for (i, p) in players.iter_mut().filter(touching).enumerate() {
+            p.crushed |= crushed >> (n - 1 - i) & 1 != 0;
         }
         self.audit = audit;
         self.writes = writes;

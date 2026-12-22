@@ -16,6 +16,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Water** that touches is one surface, round corners too. [Water](https://github.com/ViciousSquid/Fio/wiki/Water)
 - **Scene Hierarchy** is a tree, and tags can be given to several rows at once. [Scene Hierarchy](https://github.com/ViciousSquid/Fio/wiki/Scene-Hierarchy)
 - **Pickups** are spinning coins unless you choose neon tiles. [Items](https://github.com/ViciousSquid/Fio/wiki/Items)
+- **Split-screen** gives the second player everything the first has: weapons, pickups, keys, a HUD, and monsters after them. [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen)
 - **Generated levels** start the player facing the longest open view, never a wall. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Terrain:** every change can be undone, and dragging sculpts. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Tool windows** open beside the 3D view, not over it.

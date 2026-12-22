@@ -144,6 +144,16 @@ pub trait IoHost {
     fn player_inside_trigger(&self, _e: EntityRef) -> Option<bool> {
         None
     }
+    /// The player whose doing the chain in progress is (its id, from 1; what
+    /// is done to "the player" is done to that one), or 0 for the first.
+    fn acting_player(&self) -> u32 {
+        0
+    }
+    /// From now on it is player `id` (0: the first). False, and the first
+    /// acts, when there is no such player.
+    fn act_as_player(&mut self, _id: u32) -> bool {
+        true
+    }
     /// `world_runtime.monster_spawn_health[id]` (`Respawn`).
     fn monster_spawn_health(&self, _entity_id: &str) -> Option<i64> {
         None
@@ -190,6 +200,8 @@ pub struct PendingEvent {
     pub target_id: String,
     pub source_id: String,
     pub activator_id: String,
+    /// [`IoHost::acting_player`] when it was sent.
+    pub player: u32,
 }
 
 /// An output fired off the tick thread, delivered at the next update.
@@ -211,6 +223,15 @@ pub struct ChainContext {
     activator_id: String,
     depth: usize,
     trail: Vec<String>,
+    /// Set by the host's side of it: whose doing the chain is.
+    player: u32,
+}
+
+impl ChainContext {
+    /// [`IoHost::acting_player`] of the chain.
+    pub fn player(&self) -> u32 {
+        self.player
+    }
 }
 
 /// The rest of an interrupted chain: see [`IoManager::interrupt`].
@@ -408,6 +429,9 @@ pub struct IoManager {
     chain_depth: usize,
     chain_aborted: bool,
     chain_trail: Vec<String>,
+    /// [`IoHost::acting_player`] as the last delivery found it (what
+    /// [`ChainContext`] takes, which is made without the host).
+    player: u32,
     /// An input that cannot run inside the manager waits for its host, and
     /// what follows it waits in `deferred`: see [`IoManager::interrupt`].
     interrupted: bool,
@@ -451,6 +475,7 @@ impl IoManager {
             chain_depth: 0,
             chain_aborted: false,
             chain_trail: Vec::new(),
+            player: 0,
             interrupted: false,
             deferred: Vec::new(),
             registry: IoRegistry::with_defaults(),
@@ -530,6 +555,7 @@ impl IoManager {
             activator_id: self.activator_id.clone(),
             depth: self.chain_depth,
             trail: self.chain_trail.clone(),
+            player: self.player,
         }
     }
 
@@ -542,6 +568,7 @@ impl IoManager {
             activator_id: std::mem::replace(&mut self.activator_id, context.activator_id),
             depth: std::mem::replace(&mut self.chain_depth, context.depth),
             trail: std::mem::replace(&mut self.chain_trail, context.trail),
+            player: std::mem::replace(&mut self.player, context.player),
         };
         before
     }
@@ -566,6 +593,8 @@ impl IoManager {
     /// Carry on with one kept piece of an interrupted chain. It may
     /// interrupt again.
     pub fn replay(&mut self, host: &mut dyn IoHost, rest: Deferred) {
+        let acting = host.acting_player();
+        host.act_as_player(rest.context.player);
         let before = self.swap_context(rest.context);
         // Back at the top: whatever loop was stopped has unwound.
         self.end_chain();
@@ -607,6 +636,7 @@ impl IoManager {
                 ),
         }
         self.swap_context(before);
+        host.act_as_player(acting);
     }
 
     fn defer(&mut self, work: Work) {
@@ -658,6 +688,7 @@ impl IoManager {
         self.chain_depth = 0;
         self.chain_aborted = false;
         self.chain_trail.clear();
+        self.player = 0;
     }
 
     fn io_log(&self, host: &mut dyn IoHost, message: &str) {
@@ -739,6 +770,7 @@ impl IoManager {
         value: Option<&str>,
         activator: Option<EntityRef>,
     ) {
+        self.player = host.acting_player();
         if self.interrupted {
             self.defer(Work::Output {
                 source,
@@ -877,6 +909,7 @@ impl IoManager {
                     target_id: conn.target_id.clone(),
                     source_id: source_id.clone(),
                     activator_id: activator_id.clone(),
+                    player: host.acting_player(),
                 });
             } else {
                 self.execute_input(
@@ -936,6 +969,7 @@ impl IoManager {
                         more
                     ),
                 );
+                host.act_as_player(event.player);
                 self.execute_input(
                     host,
                     &event.target_name,
@@ -947,6 +981,7 @@ impl IoManager {
                     &event.source_id,
                     &event.activator_id,
                 );
+                host.act_as_player(0);
             } else {
                 still.push(event);
             }
@@ -972,6 +1007,7 @@ impl IoManager {
         source_id: &str,
         activator_id: &str,
     ) {
+        self.player = host.acting_player();
         if self.interrupted {
             self.defer(Work::Input {
                 target_name: target_name.to_string(),
@@ -1044,6 +1080,7 @@ impl IoManager {
         source_id: &str,
         activator_id: &str,
     ) {
+        self.player = host.acting_player();
         if self.interrupted {
             self.defer(Work::Deliver {
                 target,

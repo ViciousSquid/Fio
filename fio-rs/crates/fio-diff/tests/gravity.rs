@@ -33,7 +33,7 @@ fn floats(v: &[f64]) -> Value {
 
 /// The fixture's record of one tick, from the session.
 fn state(s: &PlaySession, fired: Vec<String>) -> Vec<(&'static str, Value)> {
-    let p = &s.player;
+    let p = &s.players.body;
     let mut out = vec![
         ("pos", vec(p.pos)),
         ("vel", vec(p.velocity)),
