@@ -72,6 +72,7 @@ mod key_hud;
 mod level_change;
 mod marks_gfx;
 mod marks_ui;
+mod kiosk;
 mod mirror_gfx;
 mod mirror_ui;
 mod csg_ui;
@@ -241,6 +242,8 @@ pub(crate) struct App {
     /// Play's pause menu (Esc), open while `Some`; the world waits.
     pub(crate) pause: Option<fio_app::pause_menu::PauseMenu>,
     pub(crate) pause_fx: play_ui::PauseFx,
+    /// The game alone in the window (`kiosk.rs`).
+    pub(crate) kiosk: kiosk::Kiosk,
     /// Save games being written and read (`savegame_ui`).
     pub(crate) saves: savegame_ui::Saves,
     /// The autosave thread and when the next is due (`autosave_ui`).
@@ -1047,6 +1050,7 @@ impl App {
         if self.looking() {
             self.editor_look_move(elapsed.min(0.1) as f32);
         }
+        self.settle_kiosk();
         // A scripted run waits for its saves, to be the same every time.
         self.poll_saves(self.opts.max_frames.is_some());
         // Play (the pause menu stops the world and banks none of its time)
@@ -1307,6 +1311,9 @@ impl ApplicationHandler for App {
         window.request_redraw();
         self.window = Some(window);
         self.last = Instant::now();
+        if std::mem::take(&mut self.kiosk.at_start) {
+            self.enter_kiosk();
+        }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, ev: DeviceEvent) {
@@ -1383,6 +1390,11 @@ impl ApplicationHandler for App {
             }
         }
         match ev {
+            // Closing the game's window asks, as the pause menu's Quit does.
+            WindowEvent::CloseRequested if self.kiosk.on && self.playing() => {
+                self.ask_quit_game();
+                window.request_redraw();
+            }
             WindowEvent::CloseRequested => {
                 // As Python's closeEvent: unsaved changes ask first; the
                 // layout is saved when the frame sees `quit`.
@@ -1512,7 +1524,7 @@ impl App {
                 self.request_redraw();
                 return true;
             }
-            return self.hud_key(k, repeat) || self.pause_key(k, repeat);
+            return self.hud_key(k, repeat) || self.pause_key(k, repeat) || self.play_function_key(k, repeat);
         }
         if self.looking() && k == KeyCode::Escape {
             self.stop_look();
@@ -1529,6 +1541,43 @@ impl App {
             }
         }
         false
+    }
+}
+
+impl App {
+    /// Play's function keys (`QtGameView.keyPressEvent`), whether the mouse
+    /// is taken or not. True when the key was used.
+    fn play_function_key(&mut self, k: KeyCode, repeat: bool) -> bool {
+        if !self.mods.is_empty() {
+            return false;
+        }
+        match k {
+            KeyCode::F1 if !repeat => self.toggle_kiosk(),
+            KeyCode::F6 if !repeat => self.toggle_model_collision(),
+            KeyCode::F11 if !repeat => self.cycle_renderer(),
+            KeyCode::F1 | KeyCode::F6 | KeyCode::F11 => {}
+            _ => return false,
+        }
+        self.request_redraw();
+        true
+    }
+
+    /// F6: the scenery models are solid, or not (`toggle_model_collision`).
+    fn toggle_model_collision(&mut self) {
+        self.whole_world();
+        let Some(s) = self.session.as_mut() else { return };
+        let on = s.toggle_model_collision(&mut self.ed.world);
+        let text = format!("Model Collision: {}", if on { "ON" } else { "OFF" });
+        self.play_toast(text);
+    }
+
+    /// `show_toast` in Play: the console, and the view's message line (the
+    /// status bar is out of sight in kiosk mode).
+    pub(crate) fn play_toast(&mut self, text: String) {
+        self.ui.console.toast(ToastLevel::Info, text.clone(), Some("Play"));
+        let now = self.play_hud.now();
+        self.play_hud.messages.show(1, &text, now);
+        self.ui.status = text;
     }
 }
 
@@ -1671,6 +1720,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -1703,6 +1753,7 @@ fn main() {
     let mut ticks = None;
     let mut walk = false;
     let mut play = false;
+    let mut kiosk = false;
     let mut blood_demo: Option<usize> = None;
     let mut screenshot = None;
     let mut view_shot = None;
@@ -1857,6 +1908,8 @@ fn main() {
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
             "--play" => play = true,
+            // Straight into kiosk mode, as a shipped game starts.
+            "--kiosk" => kiosk = true,
             "--blood-demo" => blood_demo = Some(3),
             a if a.starts_with("--blood-demo=") => {
                 blood_demo = Some(a["--blood-demo=".len()..].parse().expect("--blood-demo=0..3"))
@@ -2075,6 +2128,7 @@ fn main() {
         want_grab: false,
         pause: None,
         pause_fx: Default::default(),
+        kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -2169,6 +2223,7 @@ fn main() {
             app.console_command(line, false);
         }
     }
+    app.kiosk.at_start = kiosk;
     el.run_app(&mut app).expect("run");
 }
 

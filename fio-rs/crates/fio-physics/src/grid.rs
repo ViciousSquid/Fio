@@ -943,6 +943,13 @@ impl SpatialGrid {
         self.set_scenery(boxes, meshes);
     }
 
+    /// The scenery proxies, taken out (`toggle_model_collision` off) or put
+    /// back: what the grid holds changes at the next population. A mesh's
+    /// triangles stay, for when its box is back.
+    pub fn swap_scenery(&mut self, boxes: Vec<Collider>) -> Vec<Collider> {
+        std::mem::replace(&mut self.scenery, boxes)
+    }
+
     /// The scenery boxes (not the mesh proxies) filed in the cells a ray or
     /// a point is over, each once: their rows, where they are now.
     pub fn scenery_along(&self, start: [f64; 3], dir: [f64; 3], reach: f64) -> Vec<u32> {
