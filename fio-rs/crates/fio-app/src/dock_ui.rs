@@ -468,3 +468,7 @@ pub(crate) fn menu_check(ui: &mut egui::Ui, on: &mut bool, label: &str, key: &st
     })
     .inner
 }
+
+#[cfg(test)]
+#[path = "edge_dock_tests.rs"]
+mod edge_dock_tests;
