@@ -62,6 +62,7 @@ pub mod page_data;
 pub mod pause_menu;
 pub use fio_sim::pil_resize;
 pub mod placed_decals;
+pub mod platform;
 pub mod play;
 pub mod mirror_views;
 pub mod portal_views;

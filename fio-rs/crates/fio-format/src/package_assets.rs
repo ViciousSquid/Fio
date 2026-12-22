@@ -1,0 +1,280 @@
+//! The assets a map uses, for a package (`engine/package_assets.py`).
+//!
+//! Python reference: `map_assets`, `companion_assets`, `ProjectAssets`.
+
+use crate::asset_archive::{self, Kind};
+use crate::pycompat::{dirname, join, normpath, py_strip, splitext, str_of};
+use crate::zip::{ZipArchive, ZipEntry};
+use fio_json::Value;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+/// `ASSET_KEYS`: the properties naming an asset.
+pub const ASSET_KEYS: [&str; 21] = [
+    "texture",
+    "texture_path",
+    "sprite_2d",
+    "custom_idle",
+    "custom_shoot",
+    "custom_dead",
+    "model_path",
+    "mesh",
+    "sound_file",
+    "sound",
+    "audio",
+    "sprite_path",
+    "collect_custom_sprite",
+    "world_sprite",
+    "hud_sprite",
+    "muzzle_flash",
+    "fire_texture",
+    "orb_texture",
+    "custom_gif",
+    "sky_image",
+    "cookie_texture",
+];
+/// The one of them added last (`colour_from_texture`).
+const COLOUR_FROM_TEXTURE: &str = "colour_from_texture";
+/// `COMPANION_SUFFIXES`: the files that name other files.
+pub const COMPANION_SUFFIXES: [&str; 4] = [".obj", ".mtl", ".glb", ".gltf"];
+const MTL_MAP_KEYWORDS: [&str; 4] = ["bump", "disp", "decal", "norm"];
+
+/// `map_assets(node)`: every asset a map (or part of one) names. `font_file`
+/// gives a decal font's file under `assets/fonts`.
+pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) -> BTreeSet<String> {
+    fn visit(v: &Value, key: &str, fonts: &dyn Fn(Option<&Value>) -> String, out: &mut BTreeSet<String>) {
+        match v {
+            Value::Object(m) => {
+                if let (Some(Value::Str(t)), Some(Value::Str(text))) = (m.get("type"), m.get("text")) {
+                    if &**t == "decal" && !py_strip(text).is_empty() {
+                        out.insert(format!("fonts/{}", fonts(m.get("font"))));
+                    }
+                }
+                for (k, v) in m {
+                    if &**k == "textures" {
+                        if let Value::Object(faces) = v {
+                            out.extend(faces.values().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(String::from));
+                        }
+                    }
+                    visit(v, k, fonts, out);
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|v| visit(v, key, fonts, out)),
+            Value::Str(s) if !s.is_empty() && (ASSET_KEYS.contains(&key) || key == COLOUR_FROM_TEXTURE) && !s.starts_with("data:") => {
+                out.insert(s.to_string());
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    visit(node, "", font_file, &mut out);
+    out
+}
+
+/// `OBJLoader._parse_texture_map`: the file name after any map options.
+fn texture_map(parts: &[&str]) -> Option<String> {
+    let mut i = 0;
+    while i < parts.len() {
+        if !parts[i].starts_with('-') {
+            let name = parts[i..].join(" ");
+            let name = py_strip(&name).trim_matches('"').replace('\\', "/");
+            return (!name.is_empty()).then_some(name);
+        }
+        i += 1 + match parts[i].to_lowercase().as_str() {
+            "-blendu" | "-blendv" | "-boost" | "-texres" | "-clamp" | "-bm" | "-imfchan" | "-type" => 1,
+            "-mm" => 2,
+            "-o" | "-s" | "-t" => 3,
+            _ => 0,
+        };
+    }
+    None
+}
+
+/// `companion_assets(path, data, errors)`: an OBJ's materials, an MTL's
+/// maps, a glTF's external buffers and images, by project path.
+pub fn companion_assets(path: &str, data: &[u8], errors: &mut Vec<String>) -> Vec<String> {
+    let mut refs: Vec<String> = Vec::new();
+    let text = || String::from_utf8_lossy(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)).into_owned();
+    match splitext(path).1.to_lowercase().as_str() {
+        ".obj" => {
+            let text = text();
+            for line in text.lines().filter(|l| l.contains("mtllib")) {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.first() == Some(&"mtllib") && parts.len() > 1 {
+                    refs.push(parts[1..].join(" "));
+                }
+            }
+        }
+        ".mtl" => {
+            for line in text().lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                let Some(&keyword) = parts.first().filter(|p| !p.starts_with('#')) else { continue };
+                if keyword.starts_with("map_") || MTL_MAP_KEYWORDS.contains(&keyword) {
+                    refs.extend(texture_map(&parts[1..]));
+                }
+            }
+        }
+        suffix @ (".glb" | ".gltf") => {
+            let json = if suffix == ".glb" {
+                let word = |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+                if data.len() < 20 || &data[..4] != b"glTF" {
+                    errors.push(format!("Invalid GLB: {path}"));
+                    return Vec::new();
+                }
+                match data[20..].get(..word(12) as usize) {
+                    Some(json) if word(16) == 0x4E4F_534A => json,
+                    _ => {
+                        errors.push(format!("Invalid GLB JSON chunk: {path}"));
+                        return Vec::new();
+                    }
+                }
+            } else {
+                data
+            };
+            let doc = match fio_json::parse_bytes(json) {
+                Ok(Value::Object(m)) => m,
+                Ok(_) => {
+                    errors.push(format!("Invalid glTF: {path}: not a JSON object"));
+                    return Vec::new();
+                }
+                Err(e) => {
+                    errors.push(format!("Invalid glTF: {path}: {e}"));
+                    return Vec::new();
+                }
+            };
+            for group in ["buffers", "images"] {
+                for item in doc.get(group).and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(uri) = item.get("uri").and_then(Value::as_str).filter(|u| !u.is_empty() && !u.starts_with("data:")) {
+                        refs.push(uri.to_string());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut out = Vec::new();
+    for r in refs {
+        let r = r.replace('\\', "/");
+        if r.starts_with('/') || r.contains(':') {
+            errors.push(format!("Model companion must be project-relative: {r} (in {path})"));
+            continue;
+        }
+        out.push(normpath(&join(&dirname(path), &r)));
+    }
+    out
+}
+
+/// Where a project asset comes from.
+#[derive(Clone, Debug)]
+pub enum Source {
+    File(PathBuf),
+    /// Archive and entry, by place in [`ProjectAssets`].
+    Member(usize, Box<ZipEntry>),
+}
+
+/// `ProjectAssets`: the project's loose files over its category archives
+/// over its user packs. Nothing is extracted.
+pub struct ProjectAssets {
+    pub sources: BTreeMap<String, Source>,
+    archives: Vec<ZipArchive<std::io::BufReader<std::fs::File>>>,
+    by_name: HashMap<String, Vec<String>>,
+}
+
+fn walk(dir: &Path, rel: &str, depth: usize, out: &mut BTreeMap<String, Source>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Some(name) = e.file_name().to_str().map(String::from) else { continue };
+        let (path, rel) = (e.path(), format!("{rel}/{name}"));
+        // A link is followed only for a file, and `resolve` never leaves
+        // `assets/`: a folder linked in could lead anywhere, or round.
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            if depth < 64 {
+                walk(&path, &rel, depth + 1, out);
+            }
+        } else if kind.is_file() && !matches!(asset_archive::suffix(&name).as_str(), ".py" | ".pyc" | ".fiopak") {
+            out.insert(rel, Source::File(path));
+        }
+    }
+}
+
+impl ProjectAssets {
+    /// The assets of the project at `root`. A bad archive is reported in
+    /// `errors` and left out.
+    pub fn new(root: &Path, errors: &mut Vec<String>) -> ProjectAssets {
+        let mut sources = BTreeMap::new();
+        let mut archives = Vec::new();
+        // Later sources win: user packs (the later-named one), then the
+        // category archives, then loose files.
+        let mut mounted: Vec<(Kind, PathBuf)> = asset_archive::mounted(root);
+        mounted.retain(|(k, _)| *k != Kind::Package);
+        mounted.sort_by_key(|(k, _)| *k != Kind::Pack);
+        for (kind, path) in mounted {
+            let read = std::fs::File::open(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| e.to_string()))
+                .and_then(|z| asset_archive::admit(z.entries(), kind).map(|a| (z, a)));
+            match read {
+                Ok((zip, admitted)) => {
+                    for (name, i) in admitted.members {
+                        sources.insert(name, Source::Member(archives.len(), Box::new(zip.entries()[i].clone())));
+                    }
+                    archives.push(zip);
+                }
+                Err(e) => errors.push(format!("Cannot read {}: {e}", path.file_name().unwrap_or_default().to_string_lossy())),
+            }
+        }
+        walk(&root.join("assets"), "assets", 0, &mut sources);
+        let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+        for name in sources.keys() {
+            by_name.entry(name.rsplit('/').next().unwrap_or(name).to_string()).or_default().push(name.clone());
+        }
+        ProjectAssets { sources, archives, by_name }
+    }
+
+    /// `resolve(reference)`: the asset a map's words mean.
+    pub fn resolve(&self, reference: &str) -> Option<String> {
+        let name = reference.replace('\\', "/");
+        if name.starts_with('/') || name.contains(':') || name.split('/').any(|p| p == "..") {
+            return None;
+        }
+        let name = normpath(&name);
+        let folders = ["textures", "models", "sounds", "music", "sprites", "fonts", "materials", "backgrounds"];
+        [name.clone(), format!("assets/{name}")]
+            .into_iter()
+            .chain(folders.iter().map(|f| format!("assets/{f}/{name}")))
+            .find(|c| self.sources.contains_key(c))
+            .or_else(|| match self.by_name.get(name.rsplit('/').next().unwrap_or(&name)).map(Vec::as_slice) {
+                Some([only]) => Some(only.clone()),
+                _ => None,
+            })
+    }
+
+    /// The stored bytes of `name`: a file read whole, a member still to be
+    /// inflated.
+    pub fn raw(&mut self, name: &str) -> Result<Raw, String> {
+        match self.sources.get(name) {
+            Some(Source::File(p)) => std::fs::read(p).map(Raw::Bytes).map_err(|e| e.to_string()),
+            Some(Source::Member(a, e)) => self.archives[*a].read_raw(e).map(|m| Raw::Member(Box::new(m))).map_err(|e| e.to_string()),
+            None => Err(format!("no such asset: {}", str_of(&Value::Str(name.into())))),
+        }
+    }
+
+    pub fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
+        self.raw(name)?.finish()
+    }
+}
+
+/// See [`ProjectAssets::raw`].
+pub enum Raw {
+    Bytes(Vec<u8>),
+    Member(Box<crate::zip::RawMember>),
+}
+
+impl Raw {
+    pub fn finish(self) -> Result<Vec<u8>, String> {
+        match self {
+            Raw::Bytes(b) => Ok(b),
+            Raw::Member(m) => m.finish().map_err(|e| e.to_string()),
+        }
+    }
+}

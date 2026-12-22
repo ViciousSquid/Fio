@@ -320,7 +320,7 @@ impl App {
         if entries.is_empty() {
             return self.log("Warning", "condump: the console history is empty; nothing written.");
         }
-        let dir = self.root.join("logs");
+        let dir = fio_app::user_paths::writable_dir(&self.root, "logs");
         match console::write_dump(&dir, &entries) {
             Err(e) => self.log("Error", format!("condump: could not write the console log: {e}")),
             Ok(path) => {

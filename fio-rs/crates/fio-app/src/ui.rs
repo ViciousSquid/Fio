@@ -7,6 +7,7 @@ use crate::gfx::{View2DUniform, ViewJob};
 use crate::qt::ShowDialog;
 use crate::{new_context, start_camera, App};
 use egui::{pos2, vec2, Color32, Key, Modifiers, PointerButton, Rect, Sense, Stroke, StrokeKind};
+use fio_app::console::ToastLevel;
 use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
 use fio_editor::{Arrow, Command, Editor, Gesture2D, Mods, Tool, ViewKind};
@@ -623,20 +624,38 @@ impl App {
 
     pub(crate) fn save(&mut self) {
         self.sim_home();
-        if self.ed.path.is_none() {
-            self.ui.dialog = Dialog::SaveAs {
-                path: self
-                    .root
-                    .join("maps/untitled.json")
-                    .to_string_lossy()
-                    .into(),
-                minified: self.ed.minified,
-            };
-            return;
+        let Some(path) = &self.ed.path else {
+            return self.save_as();
+        };
+        if fio_app::user_paths::shipped(&self.root, path) {
+            // Saving it in place would write inside the install, which the
+            // next build replaces (and break a signed Fio.app's signature).
+            let text = "Shipped maps are saved as a copy in your maps folder";
+            self.ui.console.toast(ToastLevel::Info, text, None);
+            return self.save_as();
         }
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
+    }
+
+    /// Save As...: where the user's maps are, under the map's name.
+    pub(crate) fn save_as(&mut self) {
+        let current = self.ed.path.as_deref();
+        let folder = fio_app::user_paths::map_dialog_dir(&self.root, current, true);
+        let name = current.and_then(|p| p.file_name()).unwrap_or("untitled.json".as_ref());
+        self.ui.dialog = Dialog::SaveAs { path: folder.join(name).to_string_lossy().into(), minified: self.ed.minified };
+    }
+
+    /// A map (or a game package) asked for from outside: on the command
+    /// line, from Finder, or dropped on the window.
+    pub(crate) fn open_asked(&mut self, path: std::path::PathBuf) {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+            self.guard_unsaved(Pending::Open(path));
+        } else {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json)"), None);
+        }
     }
 
     /// Open the map at `path`; whether it loaded (a failure leaves the
@@ -1650,7 +1669,7 @@ impl App {
                                         ui.end_row();
                                     }
                                     for (key, what) in menus::OTHER_KEYS {
-                                        ui.monospace(*key);
+                                        ui.monospace(fio_app::platform::shown_keys(key));
                                         ui.label(*what);
                                         ui.end_row();
                                     }
@@ -1660,9 +1679,7 @@ impl App {
                 close = !open_;
             }
             Dialog::About => {
-                let version = std::fs::read_to_string(self.root.join("editor/version.txt"))
-                    .map(|v| v.trim().to_string())
-                    .unwrap_or_else(|_| "Version not found".into());
+                let version = fio_app::user_paths::version(&self.root);
                 egui::Window::new("About Fio")
                     .collapsible(false)
                     .resizable(false)

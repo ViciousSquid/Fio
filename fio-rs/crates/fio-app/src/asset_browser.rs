@@ -87,14 +87,7 @@ pub const GAMEPLAY_SOUNDS: [&str; 17] = [
 ];
 
 /// Python's `str.casefold` for the names Fio has (lower case, `ß` as `ss`).
-pub fn casefold(s: &str) -> String {
-    let lower = s.to_lowercase();
-    if lower.contains('ß') {
-        lower.replace('ß', "ss")
-    } else {
-        lower
-    }
-}
+pub use fio_format::asset_archive::casefold;
 
 /// `os.path.splitext(name)[1].lower()`.
 pub fn ext_of(name: &str) -> String {

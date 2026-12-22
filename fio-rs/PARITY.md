@@ -164,6 +164,7 @@ keep running after Python is gone.
 | Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | `fio_app::procedural`, `procedural_ui`, `level_change` | done | the generator to the last value for a seed (`tests/procedural.rs`), with `Rules::Fixed` for the maps the app makes; its window beside the 3D view (Tools menu, toolbar). Rust-only (owner, 2026-12-22): the player starts facing the longest open view, never a wall (Python: always angle 0) |
 | Procedural buildings/foliage (owner request) | — (new) | — | missing | |
 | macOS native menu bar | Qt | — | missing | the one platform difference allowed |
+| A built Fio's own files | `user_paths.py`, `main_window._map_dialog_dir`, `save_level` | `fio-app::user_paths`, `fio-format::user_files` | done | nothing is written inside the install; see "A built Fio, and macOS" |
 
 ## Object identity (UUIDs)
 
@@ -607,3 +608,25 @@ says `neon` keeps Neon.
 
 The interface says "colour" throughout (the owner is British). Keys in files
 keep Python's spelling, and so do inputs (`SetColor`).
+
+## A built Fio, and macOS
+
+A built Fio (`--features fio-app/packaged`) writes nothing in its own folder,
+so a signed `Fio.app` stays whole and an update loses nothing. Checked by
+running one laid out as `Fio.app/Contents/{MacOS,Resources}` from `/` through
+Save, Play and quit: no file in it changed.
+
+* Settings, saves, autosaves and logs: the per-user folder, as Python's.
+  Saving a map that came with Fio says so and opens Save As in
+  `Documents/Fio/maps`, as Python's.
+* **Deviation, cutscenes, `.fiogui` files and model collision settings**:
+  Python writes these into the install. A built Fio keeps the user's in the
+  per-user folder (`fio-format::user_files`), where they are read before the
+  shipped ones; a source checkout keeps its own.
+* **Deviation, macOS**: the application menu's Quit (Cmd+Q), the Dock's and a
+  log-out ask about unsaved changes (`fio-app::platform`), and a map opened
+  from Finder or dropped on the Dock icon or the window is opened. The bundle
+  must name the document types in `Info.plist` for Finder to offer Fio.
+* Shortcuts are Cmd on a Mac as Qt's are, and written so (⇧⌘S); console
+  key binds take Cmd for `Ctrl` and Control for `Meta`, as Qt does.
+* **Deviation**: a map named on the command line without `--map` is opened.

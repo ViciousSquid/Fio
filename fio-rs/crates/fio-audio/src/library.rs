@@ -6,8 +6,10 @@
 //!
 //! * A path naming `assets/sounds/...` or `assets/music/...` (any spelling
 //!   `fio_format::audio_paths::speaker_sound_path` accepts, with a slash) is
-//!   read from `assets/<folder>.fiopak` when that archive exists (it is
-//!   authoritative), else the loose file, else an end user's pack.
+//!   read from `assets/<folder>.fiopak`, else the loose file, else an end
+//!   user's pack or the game package being played. (In Python the folder's
+//!   own archive, once it exists, is the only place looked in: a package's
+//!   or a pack's sounds were then silent.)
 //! * Anything else is a bare name in `assets/sounds` (its base name).
 //! * A name not found is remembered (at most [`MISSING_SOUNDS_KEPT`]) and not
 //!   looked for again until the next level starts; each miss is reported
@@ -30,6 +32,8 @@ use crate::decode::{decode, Pcm};
 
 /// Most missing names remembered; past it the set starts again.
 pub const MISSING_SOUNDS_KEPT: usize = 1024;
+/// The largest audio member read (`audio_archives.MAX_AUDIO_BYTES`).
+const MAX_AUDIO_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A sound file not found: one line in the Debug Console's Missing list
 /// (`engine.missing_files.report_missing(rel, kind, wanted_by)`).
@@ -306,11 +310,9 @@ impl Library {
             let folder = rel.split('/').nth(1).unwrap_or("sounds").to_string();
             let archive = self.root.join("assets").join(format!("{folder}.fiopak"));
             if archive.is_file() {
-                let data = read_member(&archive, &rel, &format!("assets/{folder}"));
-                if data.is_none() {
-                    self.report(&rel);
+                if let Some(d) = read_member(&archive, &rel, &format!("assets/{folder}")) {
+                    return Some((vec![rel], d));
                 }
-                return data.map(|d| (vec![rel], d));
             }
             let path = self.root.join(&rel);
             if path.is_file() {
@@ -326,11 +328,9 @@ impl Library {
         let member = format!("assets/sounds/{clean}");
         let archive = self.root.join("assets").join("sounds.fiopak");
         if archive.is_file() {
-            let data = read_member(&archive, &member, "assets/sounds");
-            if data.is_none() {
-                self.report(&member);
+            if let Some(d) = read_member(&archive, &member, "assets/sounds") {
+                return Some((vec![clean, member], d));
             }
-            return data.map(|d| (vec![clean, member], d));
         }
         let path = self.root.join("assets").join("sounds").join(&clean);
         if path.is_file() {
@@ -434,6 +434,6 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
     }
     let file = std::fs::File::open(archive).ok()?;
     let mut zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
-    zip.entry(member)?;
-    zip.read(member).ok()
+    let entry = zip.entry(member).filter(|e| e.file_size <= MAX_AUDIO_BYTES)?.clone();
+    zip.read_entry(&entry).ok()
 }
