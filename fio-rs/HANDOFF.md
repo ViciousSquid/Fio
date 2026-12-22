@@ -62,7 +62,7 @@ rewritten in Rust under `fio-rs/`, on branch `4.0-RUST-REWRITE` of
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: about 1471 tests, all passing at handoff.
+Portable maths: about 1484 tests, all passing at handoff.
 
 ```bash
 cd fio-rs && CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases -- --include-ignored
@@ -164,6 +164,13 @@ fails under platform-libm by design.
   more command names, `pick`'s words. `console_tools.rs` holds the new
   commands; `console_text.rs` the words, colours and fades.
 
+* **Terrain is drawn** in both renderers, in the editor and Play (STATUS.md,
+  last section; ARCHITECTURE.md, "Drawn terrain"). For the Terrain Editor:
+  change the terrain records in the World and the view follows, rebuilding the
+  chunks that differ (`Ground::adopt`); nothing else has to be told.
+  `emit_terrain_mesh_fixtures.py` writes its fixture and `capture_view.py`
+  takes `--camera` and `--no-grid`.
+
 ## Next candidates
 
 1. **F5 (Play start), what is left** of about 120 ms warm: writing the
@@ -182,7 +189,9 @@ fails under platform-libm by design.
    and `phys_mode` (Play always runs Soma). `console::UNAVAILABLE` holds the
    list and the reasons. Also `pick`'s clone, save, debug and I/O wires, and
    map-changing commands in Play.
-5. **Others:** split-flap clatter, player glasses, the terrain renderer,
-   plugin bots under gravity.
+5. **The Terrain Editor** (`terrain_editor.py`, `terrain_brush_*.py`): the
+   drawing side is ready for it.
+6. **Others:** split-flap clatter, player glasses, curve drawing, caustic
+   lights (then on terrain too), plugin bots under gravity.
 
 PARITY.md's "partial" and "missing" rows are the full backlog.

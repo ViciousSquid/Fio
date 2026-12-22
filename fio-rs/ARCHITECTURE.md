@@ -219,6 +219,14 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   sculpt offsets, CSG cutters) answers the player's ground queries through
   `fio_physics::Terrain`. `terrain_fill` + `terrain_infinite` on the switch
   widen its bounds as Python's `set_world_extent` does.
+* **Drawn terrain** (`fio-sim/src/terrain/table.rs`, `fio-app/src/terrain.rs`,
+  `passes/terrain.rs`). `Ground` holds the chunks of every terrain and says
+  what is due (`Job`); `build` makes a job from immutable data on any thread;
+  `Ground::store` takes it in. Each product has an id never used again, and
+  the renderer uploads the ids it has not seen. `Ground::adopt` is how an edit
+  arrives: it compares the terrains with those it holds and marks the chunks
+  that differ. The editor and Play share one parsed `TerrainSet`
+  (`TerrainSet::shared`), so F5 and Stop mark nothing.
 
 ## Verification
 
