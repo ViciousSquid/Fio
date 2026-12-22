@@ -52,6 +52,12 @@
 //! `table` (which chunks exist, at what detail, and what an edit makes
 //! stale). `fio-app::terrain` runs it for the 3D view.
 //!
+//! # Editing
+//!
+//! `edit` is what the Terrain Editor does to a terrain's record, `sculpt`
+//! and `stamps` its brushes, [`TerrainSet::sculpted`] a stroke's ground
+//! before the stroke is in the map.
+//!
 //! # Not ported
 //!
 //! * The built surface (`TerrainTable.height_at`): where a renderer has
@@ -65,8 +71,8 @@
 //! * A heightmap NumPy reads and this port does not (big-endian, `float16`,
 //!   Fortran order): [`TerrainSet::from_level`] returns `None` for such a
 //!   map rather than a wrong height.
-//! * Editing (the Terrain Editor's brushes), and with it the re-baking of
-//!   paint stamps saved without their tiles.
+//! * Paint stamps saved without their tiles are baked again when their
+//!   terrain is next painted, not as the map loads.
 
 use fio_math::det;
 use std::collections::HashMap;
@@ -76,14 +82,16 @@ pub use self::svml::svml_powf;
 use fio_json::{Map, Value};
 use std::sync::Arc;
 
+pub mod edit;
 pub mod frame;
 pub mod grass;
 mod heightmap;
 pub mod look;
 pub mod mesh;
 pub mod paint;
-mod sculpt;
+pub mod sculpt;
 mod set;
+pub mod stamps;
 mod style;
 pub mod table;
 mod weld;
@@ -888,6 +896,11 @@ impl Terrain {
             look: Arc::new(look::Look::from_dict(data)),
             features: Features::new(seed),
         })
+    }
+
+    /// The sculpt itself.
+    pub fn sculpt_cells(&self) -> &Arc<sculpt::Cells> {
+        &self.sculpt_offsets
     }
 
     /// `set_world_extent(min_wx, min_wz, max_wx, max_wz)`: the bounds that

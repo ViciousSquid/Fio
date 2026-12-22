@@ -290,24 +290,7 @@ impl Ground {
                     c.grass_edits += 1;
                 }
             } else {
-                let (po, pn) = (&o.paint[k], &new.paint[i]);
-                for (coord, c) in &mut table.chunks {
-                    // A blade may stand a tuft's radius over the edge.
-                    let near = |p: &Paint| {
-                        let mut found = Vec::new();
-                        for dx in -1..=1 {
-                            for dz in -1..=1 {
-                                if let Some(t) = p.tiles.get(&(coord.0 + dx, coord.1 + dz)) {
-                                    found.push((dx, dz, Arc::as_ptr(t)));
-                                }
-                            }
-                        }
-                        found
-                    };
-                    if near(po) != near(pn) {
-                        c.grass_edits += 1;
-                    }
-                }
+                table.mark_painted(&o.paint[k], &new.paint[i]);
             }
             // The Blocks look's colours are in its mesh.
             if t.shape.mode == TerraceMode::Blocks
@@ -325,6 +308,33 @@ impl Ground {
             self.tables.push(table);
         }
         self.source = Some(new);
+    }
+
+    /// The terrains while one of them is sculpted or painted: what is drawn
+    /// as it was (the ranges the look is spread over with it), but for the
+    /// ground inside `rects` and the grass on the painted tiles that
+    /// changed. A stroke costs what it touches, whatever the map's size.
+    pub fn retouch(&mut self, set: Arc<TerrainSet>, paint: Option<Vec<Paint>>, rects: &[[f64; 4]]) {
+        let Some(src) = &mut self.source else {
+            return;
+        };
+        if set.terrains.len() != src.set.terrains.len() {
+            return;
+        }
+        self.version += 1;
+        let paint = paint.map_or_else(|| src.paint.clone(), Arc::new);
+        let dirty = match rects {
+            [] => Dirty::None,
+            r => Dirty::Rects(r.to_vec()),
+        };
+        for (i, (t, table)) in set.terrains.iter().zip(&mut self.tables).enumerate() {
+            table.mark(&dirty, t);
+            if !Arc::ptr_eq(&paint, &src.paint) {
+                table.mark_painted(&src.paint[i], &paint[i]);
+            }
+        }
+        src.set = set;
+        src.paint = paint;
     }
 
     /// Bring the chunks up to date for a camera at `(x, z)`: which exist
@@ -388,8 +398,10 @@ impl Ground {
             .any(|t| t.chunks.values().any(|c| c.held > 0))
     }
 
-    /// Take in what `job` made. Dropped when its chunk has gone or its
-    /// ground changed since (its new build is due already).
+    /// Take in what `job` made. Dropped when its chunk has gone. Where the
+    /// chunk has changed since, its new build is due already: what came is
+    /// shown until then if it is newer than what is there, so that ground
+    /// that changes every frame (a stroke, a slider) is seen to change.
     pub fn store(&mut self, job: &Job, made: Product) {
         let Some(chunk) = self
             .tables
@@ -402,10 +414,11 @@ impl Ground {
         let id = self.next_id;
         match (made, job.what) {
             (Product::Grass(blades), _) => {
-                if chunk.grass_asked != Some(job.edits) {
+                if chunk.grass_asked == Some(job.edits) {
+                    chunk.grass_asked = None;
+                } else if !newer(job.edits, chunk.grass_at, chunk.grass_edits) {
                     return;
                 }
-                chunk.grass_asked = None;
                 chunk.grass_at = Some(job.edits);
                 chunk.grass = Some(Built {
                     id,
@@ -413,10 +426,11 @@ impl Ground {
                 });
             }
             (ground, What::Ground { res }) => {
-                if chunk.asked != Some((res, job.edits)) {
+                if chunk.asked == Some((res, job.edits)) {
+                    chunk.asked = None;
+                } else if !newer(job.edits, chunk.built_at, chunk.edits) {
                     return;
                 }
-                chunk.asked = None;
                 chunk.built_at = Some(job.edits);
                 chunk.res = res;
                 match ground {
@@ -451,6 +465,12 @@ impl Ground {
             c.grass_asked = None;
         }
     }
+}
+
+/// Whether a build of the chunk's edit `made` is worth showing where `held`
+/// is shown and `now` is due.
+fn newer(made: u32, held: Option<u32>, now: u32) -> bool {
+    made < now && held.is_none_or(|h| h < made)
 }
 
 /// `schedule`'s `lexsort`: ground before grass, changed before new, seen
@@ -636,6 +656,27 @@ impl Table {
                     },
                 ));
                 c.grass_asked = Some(c.grass_edits);
+            }
+        }
+    }
+
+    /// Mark the grass of the chunks whose painted tiles differ.
+    fn mark_painted(&mut self, before: &Paint, after: &Paint) {
+        for (coord, c) in &mut self.chunks {
+            // A blade may stand a tuft's radius over the edge.
+            let near = |p: &Paint| {
+                let mut found = Vec::new();
+                for dx in -1..=1 {
+                    for dz in -1..=1 {
+                        if let Some(t) = p.tiles.get(&(coord.0 + dx, coord.1 + dz)) {
+                            found.push((dx, dz, Arc::as_ptr(t)));
+                        }
+                    }
+                }
+                found
+            };
+            if near(before) != near(after) {
+                c.grass_edits += 1;
             }
         }
     }

@@ -4,12 +4,13 @@
 //!
 //! A chunk's paint is [`SIDE`] texels a side, `[ix][iz]`, RGBA8, saved as
 //! base64 of its zlib stream. Stamps (`paint_stamps`) are the terrain
-//! editor's: what they baked is already in the saved paint. A map from
-//! before [`SIDE`] was the resolution has its paint resampled.
+//! editor's (`stamps.rs`): what they baked is already in the saved paint. A
+//! map from before [`SIDE`] was the resolution has its paint resampled.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use fio_json::{Map, Value};
@@ -24,12 +25,41 @@ const MAX_TILES: usize = 4096;
 pub const MIP_LEVELS: usize = 3;
 
 /// One chunk's paint.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Tile {
-    /// What it was decoded from: the same text is the same paint.
-    source: u64,
+    /// What it was decoded from, or last saved as: the same text is the
+    /// same paint. 0: painted, and not saved yet.
+    source: AtomicU64,
     /// [`SIDE`]² RGBA8 texels, then each smaller level's.
     pub rgba: Vec<u8>,
+}
+
+impl PartialEq for Tile {
+    fn eq(&self, other: &Tile) -> bool {
+        self.rgba == other.rgba
+    }
+}
+
+/// What names a tile's saved text.
+fn text_hash(side: usize, text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    (side, text).hash(&mut h);
+    h.finish().max(1)
+}
+
+impl Tile {
+    /// A tile just painted, from its [`SIDE`]² texels.
+    pub(super) fn live(texels: Vec<u8>) -> Tile {
+        Tile {
+            source: AtomicU64::new(0),
+            rgba: with_levels(texels),
+        }
+    }
+
+    /// It is in the map as `text` now: read back, it is this tile.
+    pub(super) fn saved_as(&self, text: &str) {
+        self.source.store(text_hash(SIDE, text), Ordering::Relaxed);
+    }
 }
 
 /// A terrain's painted chunks.
@@ -43,7 +73,13 @@ impl Paint {
     /// Tiles `held` already has (an edit leaves most as they are) are kept,
     /// not decoded again; the others decode on every core.
     pub fn from_dict(data: &Map, held: Option<&Paint>) -> Paint {
-        let Some(entries) = data.get("texture_paint").and_then(Value::as_array) else {
+        Paint::entries(data, "texture_paint", held)
+    }
+
+    /// [`Paint::from_dict`] of the tiles kept as `key` (`texture_paint_base`
+    /// is what no stamp made).
+    pub(super) fn entries(data: &Map, key: &str, held: Option<&Paint>) -> Paint {
+        let Some(entries) = data.get(key).and_then(Value::as_array) else {
             return Paint::default();
         };
         let side = match data.get("texture_paint_resolution") {
@@ -68,16 +104,14 @@ impl Paint {
             })
             .collect();
         let decoded = fio_par::map(&entries, 2, |(coord, text)| {
-            let mut h = DefaultHasher::new();
-            (side, text).hash(&mut h);
-            let source = h.finish();
+            let source = text_hash(side, text);
             if let Some(t) = held.and_then(|p| p.tiles.get(coord)) {
-                if t.source == source {
+                if t.source.load(Ordering::Relaxed) == source {
                     return Some(t.clone());
                 }
             }
             Some(Arc::new(Tile {
-                source,
+                source: AtomicU64::new(source),
                 rgba: decode(text, side)?,
             }))
         });
@@ -103,11 +137,15 @@ fn decode(text: &str, side: usize) -> Option<Vec<u8>> {
     if raw.len() != expected {
         return None;
     }
-    let mut rgba = if side == SIDE {
+    Some(with_levels(if side == SIDE {
         raw
     } else {
         resample(&raw, side)
-    };
+    }))
+}
+
+/// A tile's texels with its smaller levels after them.
+fn with_levels(mut rgba: Vec<u8>) -> Vec<u8> {
     let mut from = 0;
     let mut n = SIDE;
     for _ in 0..MIP_LEVELS {
@@ -116,7 +154,7 @@ fn decode(text: &str, side: usize) -> Option<Vec<u8>> {
         rgba.extend(next);
         n /= 2;
     }
-    Some(rgba)
+    rgba
 }
 
 /// `_resample_paint(paint, SIDE)`: bilinear, colour weighted by alpha.
