@@ -868,7 +868,7 @@ follows its entity by UUID through Stop.
   shrink to fit, never below the default size; where default buttons do not fit
   from top to bottom, the strip lies along the top until they do. The setting
   itself is not changed.
-* **Rust only** (owner): Play is at the right end of the bottom bar, not on the
+* **Rust only** (owner): Play is in the bottom bar, right of its fields, not on the
   tool strip (`toolbar.rs` `play_button`); the bar has no message line. What
   Python writes there goes to the Debug Console (`report_status`), a failure as
   a card that brings the console to the front. The

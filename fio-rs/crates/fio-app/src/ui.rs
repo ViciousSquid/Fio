@@ -863,10 +863,8 @@ impl App {
     /// The controls the native editor does not drive yet are shown disabled
     /// at Python's defaults; the frame counters are in Debug Tables.
     fn status_bar(&mut self, ui: &mut egui::Ui) {
-        // Play has the bar's right end, whatever room the rest has.
         let bar = ui.max_rect();
-        let play = Rect::from_min_max(pos2(bar.right() - toolbar::PLAY_WIDTH, bar.top()), bar.max);
-        ui.horizontal(|ui| {
+        let fields = ui.horizontal(|ui| {
             ui.add_space(8.0);
             ui.label("Grid Size:");
             egui::ComboBox::from_id_salt("bar-grid-size")
@@ -929,9 +927,9 @@ impl App {
             if pick != now {
                 self.set_camera_mode(pick);
             }
-            ui.add_space(8.0);
+            ui.min_rect().right()
         });
-        self.play_button(ui, play);
+        self.play_button(ui, toolbar::play_rect(bar, fields.inner));
     }
 
     /// Play is seen in `mode` from now on.

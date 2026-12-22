@@ -3,7 +3,7 @@
 //! and the component modes, the editing actions, the procedural and view
 //! tools. Each button is the icon over a 3 px strip, sized from
 //! `[Display] big_toolbar_buttons` (`TOOLBAR_ICON_SIZES`). Play is not on it,
-//! but at the right end of the bottom bar ([`App::play_button`]). In the editor's one look, a toggled tool's strip
+//! but in the bottom bar ([`App::play_button`]). In the editor's one look, a toggled tool's strip
 //! is the accent and every other strip is neutral, rather than Python's
 //! three group colours. Buttons whose tool the native editor does not have
 //! yet are drawn dimmed and say so.
@@ -22,8 +22,18 @@ pub(super) fn icon_size(big: bool) -> f32 {
     if big { 40.0 } else { 26.0 }
 }
 
-/// The Play button's width, at the end of the bottom bar.
-pub(super) const PLAY_WIDTH: f32 = 110.0;
+/// The Play button's width, and the least it shrinks to in a narrow window.
+const PLAY_WIDTH: f32 = 310.0;
+const PLAY_LEAST: f32 = 110.0;
+
+/// Where Play is in the bottom bar: in the middle of the room right of its
+/// fields, which end at `fields`; whole, at the bar's end, where there is none.
+pub(super) fn play_rect(bar: Rect, fields: f32) -> Rect {
+    let room = bar.right() - fields;
+    let width = PLAY_WIDTH.min(room - 24.0).max(PLAY_LEAST);
+    let left = (bar.right() - (room + width) / 2.0).round().min(bar.right() - width);
+    Rect::from_min_max(pos2(left, bar.top()), pos2(left + width, bar.bottom()))
+}
 
 /// Qt toolbar spacing between items, and a separator's extent.
 const GAP: f32 = 4.0;
@@ -424,8 +434,7 @@ impl App {
         }
     }
 
-    /// Play (Stop, while it runs), filling `r`: the right end of the bottom
-    /// bar.
+    /// Play (Stop, while it runs), filling `r` of the bottom bar.
     pub(super) fn play_button(&mut self, ui: &mut egui::Ui, r: Rect) {
         const ICON: f32 = 20.0;
         const GAP: f32 = 6.0;
@@ -522,6 +531,17 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn play_is_centred_in_its_room_and_never_off_the_bar() {
+        let bar = |w: f32| Rect::from_min_size(pos2(10.0, 0.0), vec2(w, 30.0));
+        let r = play_rect(bar(1260.0), 676.0);
+        assert_eq!((r.width(), r.center().x), (310.0, (676.0 + 1270.0) / 2.0));
+        for w in 300..2000 {
+            let (b, r) = (bar(w as f32), play_rect(bar(w as f32), 676.0));
+            assert!(r.width() >= PLAY_LEAST && b.contains_rect(r), "{w}: {r:?}");
         }
     }
 

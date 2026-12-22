@@ -739,7 +739,7 @@ without embedding a developer machine's absolute checkout path.
   where it will land (within 48 px of the right, top or bottom edge of the
   dock area it docks there, otherwise it floats). Docked at the top or
   bottom it runs horizontally. **Rust only** (owner): Play is not on it, but
-  at the right end of the bottom bar (`play_button`), which is always there. The place is kept in
+  in the bottom bar (`play_button`), which is always there. The place is kept in
   `[Layout] toolbar` (`right`, `top`, `bottom` or `float,x,y,v|h`), saved
   with the layout and on quit; Reset Layout puts it back on the right
   (`docks::ToolbarPlace`, unit-tested). Owner request: right-clicking the

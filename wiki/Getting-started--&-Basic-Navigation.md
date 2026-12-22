@@ -21,7 +21,7 @@ This page walks you through the editor window, the toolbar and the right-click m
 | **Properties / Debug Console** | The selected object's settings ([Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor)), and the console ([Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console)). |
 | **Menu bar** | File, Edit, Select, View, Filter, Curve, Tools, Debug, Plugins and Help.  |
 | **Toolbar** (right edge) | The editing tools — see below. |
-| **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384), **Cull Dist** (how far you can see, 500 to 20000), **Display** (Wireframe, Solid Lit, Textured or Overlay) and **Cam** (Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it). The snap step is not on the bar: **[** and **]** change it. **Play** is at its right end. Messages are in the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console). |
+| **Bottom bar** | **Grid Size** (how far the 3D view's ground grid reaches, 512 to 16384), **Cull Dist** (how far you can see, 500 to 20000), **Display** (Wireframe, Solid Lit, Textured or Overlay) and **Cam** (Play's [camera](https://github.com/ViciousSquid/Fio/wiki/Camera): First Person, Third Person or Overhead). The renderer, Classic or Advanced, is chosen in **View > Renderer** (**F11** changes it). The snap step is not on the bar: **[** and **]** change it. **Play** is on its right. Messages are in the [Debug console](https://github.com/ViciousSquid/Fio/wiki/Debug-console). |
 
 Every panel can be resized, closed, or floated in its own window. A floating panel stays where you put it; hold **Shift** while dragging it to dock it again. **View > Reset Layout** puts everything back. See [Docking, Layouts and Menus](https://github.com/ViciousSquid/Fio/wiki/Docking-Layouts-and-Menus) for the menus and saved layouts.
 
@@ -61,7 +61,7 @@ The picture is of an older version, without the **Curves** button (between **Pro
 | 14 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
 | 15 | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
 
-**Play** (F5) is the green button in the bottom right corner of the window (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
+**Play** (F5) is the green button at the bottom right of the window (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
 
 The number keys **1** and **2** pick the Select and Brush tools. Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
 

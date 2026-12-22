@@ -20,7 +20,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Generated levels** start the player facing the longest open view, never a wall. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Terrain:** every change can be undone, and dragging sculpts. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Renderer** is now a submenu at the top of the View menu, no longer a box on the bottom bar.
-- **Play** is in the bottom right corner of the window, no longer on the toolbar. The messages that were there are in the Debug Console, which comes to the front when something fails.
+- **Play** is at the bottom right of the window, no longer on the toolbar. The messages that were there are in the Debug Console, which comes to the front when something fails.
 - **Tool windows** open beside the 3D view, not over it.
 - **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Monsters and pickups.** A monster can have limited ammo, collect health and ammo, and go looking for them when it runs low. All off by default. A pickup that respawns comes back where it was placed. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
