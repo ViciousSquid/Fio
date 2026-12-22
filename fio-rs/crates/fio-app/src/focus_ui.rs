@@ -190,20 +190,20 @@ mod tests {
 
     #[test]
     fn an_inspector_lists_public_properties_and_focus_knows_sizes() {
-        let mut ed = fio_editor::Editor::default();
-        let fio_editor::Outcome::Placed(Ok(o)) = ed.apply(&fio_editor::Command::PlaceEntity {
+        let cx = fio_entities::EntityContext::deterministic();
+        let mut ed = fio_editor::Editor::new_map(fio_editor::default_registry(None), cx).unwrap();
+        let fio_editor::Outcome::Placed(Ok(h)) = ed.apply(&fio_editor::Command::PlaceEntity {
             class: "Light".into(),
             view: ViewKind::Top,
             at: [64.0, 32.0],
         }) else {
             panic!("placed")
         };
-        let ObjectRef::Thing(h) = o else { panic!("an entity") };
         let d = document(&ed.world, h).unwrap();
         assert_eq!((d.pos[0], d.pos[2]), (64.0, 32.0));
         assert!(d.rows.iter().any(|r| r.0 == "intensity"));
         assert!(!d.rows.iter().any(|r| r.0 == "name" || r.0.starts_with('_')));
         assert!(d.rows.windows(2).all(|w| w[0].0 <= w[1].0));
-        assert_eq!(target(&ed.world, o).unwrap().1, 512.0);
+        assert_eq!(target(&ed.world, ObjectRef::Thing(h)).unwrap().1, 512.0);
     }
 }

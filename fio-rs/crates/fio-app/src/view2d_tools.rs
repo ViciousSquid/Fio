@@ -130,6 +130,7 @@ impl App {
                 resize_handles(&mut s, lo, hi, 8.0, Color32::WHITE, Color32::WHITE, false);
             }
             self.wire_2d(&mut s);
+            self.terrain_handles_2d(&mut s);
         }
         painter.extend(s.out);
     }
@@ -416,7 +417,10 @@ impl App {
     /// The cursor over a 2D view: what a press there would take.
     pub(crate) fn tool_cursor(&self, ui: &egui::Ui, view: ViewKind, at: Option<[f64; 2]>, zoom: f64) {
         use egui::CursorIcon as I;
-        let handle = at.and_then(|p| self.ed.handle_at_2d(view, p, zoom));
+        let handle = at.and_then(|p| {
+            let t = self.terrain_handle_at(view, p, zoom).map(|(a, b)| ((a as i8, b as i8), false));
+            t.or_else(|| self.ed.handle_at_2d(view, p, zoom))
+        });
         let icon = if self.ed.manip.clip.is_some() || self.ed.rotate_mode {
             I::Crosshair
         } else {
@@ -447,7 +451,7 @@ impl App {
         let (p, q) = (corner(s.rect.min), corner(s.rect.max));
         let seen: [Span; 2] = std::array::from_fn(|k| [p[k].min(q[k]), p[k].max(q[k])]);
         let meet = |a: Span, b: Span| [a[0].max(b[0]), a[1].min(b[1])];
-        for (i, t) in src.set.terrains.iter().enumerate() {
+        for t in src.set.terrains.iter() {
             if !t.enabled {
                 continue;
             }
@@ -508,9 +512,6 @@ impl App {
                     s.line(w[0], w[1], pen, rgba(brown, 180));
                 }
             }
-            if self.ui.terrain.selected && self.active_terrain() == Some(i) && s.v.kind == ViewKind::Top {
-                s.frame(s.box_at([x[0], z[0]], [x[1], z[1]]), Pen::Dash(1.0), rgb([255, 200, 80]));
-            }
         }
     }
 
@@ -533,4 +534,124 @@ impl App {
         self.select_terrain(i);
         true
     }
+
+    /// The selected terrain, if its handles show, and its span along the
+    /// view's axes: its bounds across the ground, its surface's lowest and
+    /// highest point up Y.
+    fn handled_terrain(&self, view: ViewKind) -> Option<(usize, [Span; 2])> {
+        if !self.ui.terrain.selected || !self.ed.selection.is_empty() || self.playing() || self.owner.away() {
+            return None;
+        }
+        let i = self.active_terrain().filter(|_| !self.terrain_locked())?;
+        let src = self.scene.terrain.ground.source()?;
+        let t = src.set.terrains.get(i).filter(|t| t.rect() == t.authored_rect())?;
+        let [x, z] = ground(t);
+        let (a1, a2) = view.axes();
+        let mut seen = self.ui.terrain_range.borrow_mut();
+        let key = std::sync::Arc::as_ptr(&src.set) as usize;
+        let mut span = |axis: usize| match axis {
+            0 => x,
+            2 => z,
+            // Its surface is measured once, not every frame.
+            _ => match *seen {
+                Some((k, n, r)) if (k, n) == (key, i) => r,
+                _ => {
+                    let r = t.own_range();
+                    *seen = Some((key, i, r));
+                    r
+                }
+            },
+        };
+        Some((i, [span(a1), span(a2)]))
+    }
+
+    /// The handle of the selected terrain within 10 pixels of `p`.
+    fn terrain_handle_at(&self, view: ViewKind, p: [f64; 2], zoom: f64) -> Option<(i32, i32)> {
+        let (_, [u, v]) = self.handled_terrain(view)?;
+        let on = |s: Span, side: i32| match side {
+            -1 => s[0],
+            0 => (s[0] + s[1]) / 2.0,
+            _ => s[1],
+        };
+        let mut best: Option<(f64, (i32, i32))> = None;
+        for side in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))).filter(|s| *s != (0, 0)) {
+            let d = ((on(u, side.0) - p[0]).abs() + (on(v, side.1) - p[1]).abs()) * zoom;
+            if d < 10.0 && best.is_none_or(|b| d < b.0) {
+                best = Some((d, side));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// `draw_terrain_handles`: outline and handles; while one is dragged,
+    /// the size.
+    fn terrain_handles_2d(&self, s: &mut Sheet<'_>) {
+        let Some((i, [u, v])) = self.handled_terrain(s.v.kind) else { return };
+        let (lo, hi) = ([u[0], v[0]], [u[1], v[1]]);
+        let r = s.box_at(lo, hi);
+        s.frame(r, Pen::Dash(1.0), rgb([255, 200, 80]));
+        resize_handles(s, lo, hi, 8.0, Color32::WHITE, Color32::WHITE, false);
+        if self.ui.terrain_pull.is_none() {
+            return;
+        }
+        let Some(t) = self.scene.terrain.ground.source().and_then(|g| g.set.terrains.get(i)) else { return };
+        let [x, z] = ground(t).map(|s| s[1] - s[0]);
+        let high = t.own_range();
+        let cs = t.chunk_size;
+        let text = format!("{x} x {z}  ({} x {} chunks)  height {:.0}", (x / cs).round(), (z / cs).round(), high[1] - high[0]);
+        let at = r.left_top() - vec2(0.0, 6.0);
+        s.text(at + vec2(1.0, 1.0), &text, 9.0, true, Color32::from_black_alpha(160));
+        s.text(at, &text, 9.0, true, rgb([255, 230, 160]));
+    }
+
+    /// A press on one of the selected terrain's handles, and the drag of
+    /// it (`_begin_terrain_resize` and the rest); one undo step. True while
+    /// the handle has the mouse.
+    pub(crate) fn pull_terrain(&mut self, ui: &egui::Ui, view: ViewKind, at: Option<[f64; 2]>, pressed: bool, down: bool, zoom: f64) -> bool {
+        if pressed && self.ui.terrain_pull.is_none() {
+            let sides = at.and_then(|p| self.terrain_handle_at(view, p, zoom));
+            let held = sides.zip(self.active_terrain()).and_then(|(sides, terrain)| {
+                let from = fio_sim::terrain::edit::Resizing::begin(&self.ed.world, terrain)?;
+                let run = ui.input(|i| i.time).to_bits() | 1;
+                Some(TerrainPull { view, terrain, sides, from, run, last: ([0; 4], None) })
+            });
+            self.ui.terrain_pull = held;
+            return self.ui.terrain_pull.is_some();
+        }
+        let Some(mut pull) = self.ui.terrain_pull.take_if(|p| p.view == view) else { return false };
+        if !down {
+            return true;
+        }
+        if let Some(p) = at {
+            let (a1, a2) = view.axes();
+            let grid = self.ed.grid.snap.then_some(self.ed.grid.size as f64);
+            let next = pull.from.aim([(a1, pull.sides.0, p[0]), (a2, pull.sides.1, p[1])], grid);
+            // Only a new size is work.
+            if next != pull.last {
+                pull.last = next;
+                let rec = pull.from.record(next.0, next.1);
+                self.edit_terrain(pull.terrain, "Terrain Size", pull.run, |r| *r = rec);
+            }
+        }
+        self.ui.terrain_pull = Some(pull);
+        true
+    }
+
+    /// Esc: the terrain as it was. Whether one was being pulled.
+    pub(crate) fn drop_terrain_pull(&mut self) -> bool {
+        let Some(pull) = self.ui.terrain_pull.take() else { return false };
+        let was = pull.from.start().clone();
+        self.edit_terrain(pull.terrain, "Terrain Size", pull.run, |r| *r = was);
+        true
+    }
+}
+
+/// A terrain's handle in hand.
+pub(crate) struct TerrainPull {
+    view: ViewKind,
+    terrain: usize,
+    sides: (i32, i32),
+    from: fio_sim::terrain::edit::Resizing,
+    run: u64,
+    last: ([i64; 4], Option<(i32, f64)>),
 }

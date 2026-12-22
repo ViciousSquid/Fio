@@ -149,6 +149,10 @@ pub(crate) struct UiState {
     pub(crate) view2d_least: [f32; 3],
     /// The right click under way is not for the menu.
     pub(crate) menu_skip: bool,
+    /// The terrain's handle being dragged in a 2D view.
+    pub(crate) terrain_pull: Option<crate::view2d_tools::TerrainPull>,
+    /// The selected terrain's height range: (terrains, index, range).
+    pub(crate) terrain_range: std::cell::RefCell<Option<(usize, usize, [f64; 2])>>,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -235,6 +239,8 @@ impl UiState {
             inspectors: Vec::new(),
             view2d_least: [0.0; 3],
             menu_skip: false,
+            terrain_pull: None,
+            terrain_range: Default::default(),
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -573,6 +579,10 @@ impl App {
             }
         }
         if self.playing() {
+            return;
+        }
+        // An open menu takes the Esc that closes it.
+        if ui.input(|i| i.key_pressed(Key::Escape)) && egui::Popup::is_any_open(ui.ctx()) {
             return;
         }
         // The Decal tool's keys and the Surface Inspector's face come first.
@@ -1382,6 +1392,8 @@ impl App {
         }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
+        let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !self.carrying();
+        let resizing = resizing || self.pull_terrain(ui, kind, ptr.map(to_w), fresh, down, zoom);
         if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));

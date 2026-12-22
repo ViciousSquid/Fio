@@ -98,7 +98,7 @@ impl App {
         if !esc || self.looking() {
             return;
         }
-        let used = if self.ui.link.take().is_some() {
+        let used = if self.ui.link.take().is_some() || self.drop_terrain_pull() {
             true
         } else if self.ed.held().is_some() {
             self.edit(Command::CancelHeld);

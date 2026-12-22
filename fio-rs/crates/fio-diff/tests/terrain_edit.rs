@@ -346,3 +346,60 @@ fn a_terrain_fits_a_box_and_meets_its_neighbour() {
         assert_eq!(by, [f(&want[0]), f(&want[1])], "{o:?}");
     }
 }
+
+/// The 2D views' handles: whole chunks on a side, the sculpt carried out
+/// over what grows, heights scaled and raised.
+#[test]
+fn a_resized_terrain_is_the_one_python_resizes() {
+    let doc = fixture();
+    let steps = list(&doc, "resizes");
+    let mut rec = steps[0].get("record").unwrap().as_object().unwrap().clone();
+    for (i, s) in steps[1..].iter().enumerate() {
+        let a: Vec<f64> = list(s, "args").iter().map(f).collect();
+        let did = match text(s, "op") {
+            "chunks" => edit::resize_chunks(&mut rec, std::array::from_fn(|k| a[k] as i64)),
+            "scale" => edit::scale_heights(&mut rec, a[0], a[1]),
+            _ => edit::raise_heights(&mut rec, a[0]),
+        };
+        assert_eq!(Some(did), s.get("did").and_then(Value::as_bool), "step {i}");
+        let t = Terrain::from_dict(&rec).unwrap();
+        let cells = t.sculpt_cells();
+        assert_eq!(cells.len() as f64, f(s.get("cells").unwrap()), "step {i}");
+        for c in list(s, "some") {
+            let c = c.as_array().unwrap();
+            let key = (c[0].as_i64().unwrap(), c[1].as_i64().unwrap());
+            assert_eq!(cells.get(&key), Some(&f(&c[2])), "step {i} {key:?}");
+        }
+        let mut plain = rec.clone();
+        plain.remove("sculpt_tiles");
+        let d = differ("", &Value::Object(plain), s.get("record").unwrap());
+        assert_eq!(d, None, "step {i}");
+    }
+}
+
+/// A drag over and back leaves the ground as it was, and an edge stops at
+/// a neighbour's.
+#[test]
+fn a_terrains_edge_stops_at_its_neighbours() {
+    let doc = fixture();
+    let one = list(&doc, "resizes")[0].get("record").unwrap().as_object().unwrap().clone();
+    let own = Terrain::from_dict(&one).unwrap();
+    let mut two = edit::new_terrain("b");
+    edit::set_bounds(&mut two, [0, 0, -1, 0]);
+    two.insert("offset_x", Value::Float(own.rect()[1] + 2.0 * own.chunk_size));
+    let mut level = Map::new();
+    level.insert("brushes", Value::Array(vec![]));
+    level.insert("things", Value::Array(vec![]));
+    level.insert("terrain_data", Value::Object(one.clone()));
+    level.insert("additional_terrains", Value::Array(vec![Value::Object(two)]));
+    let world = fio_world::World::from_level(&Value::Object(level)).unwrap();
+    let r = edit::Resizing::begin(&world, 0).unwrap();
+    let pull = |x: f64| r.aim([(0, 1, x), (2, 0, 0.0)], None);
+    assert_eq!(pull(1e5), ([0, 2, 0, 0], None));
+    let small = pull(-1e5);
+    assert_eq!(small.0, [0, -2, 0, 0]);
+    assert!(r.record(small.0, None) != one);
+    let back = pull(own.rect()[1]);
+    assert_eq!(back.0, [0; 4]);
+    assert!(r.record(back.0, None) == one);
+}
