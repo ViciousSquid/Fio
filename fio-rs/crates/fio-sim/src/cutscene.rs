@@ -534,10 +534,14 @@ pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
         return None;
     }
     let root = std::fs::canonicalize(root).ok()?;
-    let dir =
-        std::fs::canonicalize(root.join("cutscenes")).unwrap_or_else(|_| root.join("cutscenes"));
-    let candidate = std::fs::canonicalize(root.join(&raw)).ok()?;
-    (candidate.starts_with(&dir) && candidate.is_file()).then_some(candidate)
+    // The user's own (`user_files`), then the project's.
+    let user = fio_format::user_files::dir(&root);
+    user.into_iter().chain([root]).find_map(|root| {
+        let dir = std::fs::canonicalize(root.join("cutscenes"))
+            .unwrap_or_else(|_| root.join("cutscenes"));
+        let candidate = std::fs::canonicalize(root.join(&raw)).ok()?;
+        (candidate.starts_with(&dir) && candidate.is_file()).then_some(candidate)
+    })
 }
 
 /// `_load_cutscene_file`: the document, when it is a dict with a `camera`

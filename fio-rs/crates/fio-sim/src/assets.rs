@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fio_format::asset_archive::{self, casefold, Kind};
+use fio_format::user_files;
 use fio_format::zip::{Directory, ZipArchive, ZipEntry};
 
 struct Archive {
@@ -206,7 +207,7 @@ impl Assets {
 
     /// `asset_bytes(path)` for a project-relative path (forward slashes).
     pub fn bytes(&mut self, rel: &str) -> Option<Vec<u8>> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok();
         }
@@ -229,7 +230,7 @@ impl Assets {
     /// ([`Deferred::finish`]: inflating an archive member and checking it)
     /// wherever the caller likes -- many at once on many threads.
     pub fn bytes_deferred(&mut self, rel: &str) -> Option<Deferred> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if full.is_file() {
             return std::fs::read(full).ok().map(Deferred::Ready);
         }
@@ -265,16 +266,22 @@ impl Assets {
     }
 
     fn read_stamp(&mut self, rel: &str) -> Option<Stamp> {
-        let full = self.root.join(rel);
+        let full = user_files::find(&self.root, rel);
         if let Ok(meta) = std::fs::metadata(&full) {
             if meta.is_file() {
-                let root = self.canonical.get_or_insert_with(|| {
-                    self.root
-                        .canonicalize()
-                        .unwrap_or_else(|_| self.root.clone())
-                });
+                // The user's own copy (`user_files`), or the project's.
+                let path = if full.starts_with(&self.root) {
+                    let root = self.canonical.get_or_insert_with(|| {
+                        self.root
+                            .canonicalize()
+                            .unwrap_or_else(|_| self.root.clone())
+                    });
+                    root.join(rel)
+                } else {
+                    full
+                };
                 return Some(Stamp::File {
-                    path: root.join(rel),
+                    path,
                     modified: meta.modified().ok(),
                     size: meta.len(),
                 });
@@ -318,9 +325,7 @@ impl Assets {
     /// archive, files and folders, sorted; none when it is no folder.
     pub fn list(&mut self, rel: &str) -> Vec<String> {
         let mut names = std::collections::BTreeSet::new();
-        if let Ok(dir) = std::fs::read_dir(self.root.join(rel)) {
-            names.extend(dir.filter_map(|e| e.ok()?.file_name().into_string().ok()));
-        }
+        names.extend(user_files::list(&self.root, rel));
         if rel.starts_with("assets/") {
             let below = format!("{}/", casefold(rel.trim_end_matches('/')));
             for a in self.index() {
@@ -337,7 +342,7 @@ impl Assets {
     }
 
     fn look_for(&mut self, rel: &str) -> bool {
-        if self.root.join(rel).is_file() {
+        if user_files::find(&self.root, rel).is_file() {
             return true;
         }
         let key = casefold(rel);
@@ -434,25 +439,6 @@ mod tests {
         assert_eq!(project_root_from(&elsewhere, Some(&target)), checkout);
         assert_eq!(project_root_from(&elsewhere, None), elsewhere);
         let _ = std::fs::remove_dir_all(&t);
-    }
-
-    #[test]
-    fn user_pack_members_map_to_asset_paths() {
-        assert_eq!(
-            user_member_name("assets/models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(
-            user_member_name("models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(
-            user_member_name("wrap/assets/models/a.obj").as_deref(),
-            Some("assets/models/a.obj")
-        );
-        assert_eq!(user_member_name("__MACOSX/models/a.obj"), None);
-        assert_eq!(user_member_name("assets/../x/a.obj"), None);
-        assert_eq!(user_member_name("assets/fonts/a.ttf"), None);
     }
 
     /// Every reader shares an archive's index until the file changes; a

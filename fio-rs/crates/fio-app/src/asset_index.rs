@@ -163,7 +163,7 @@ impl AssetIndex {
     }
 
     fn full(&self, rel: &str) -> PathBuf {
-        self.root.join(rel)
+        fio_format::user_files::find(&self.root, rel)
     }
 
     /// `_find(member)`: the archive holding `rel` and its member.
@@ -255,9 +255,7 @@ impl AssetIndex {
     /// `asset_listdir`: names in folder `rel`, loose and archived, sorted.
     pub fn list_dir(&self, rel: &str) -> Vec<String> {
         let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        if let Ok(rd) = std::fs::read_dir(self.full(rel)) {
-            names.extend(rd.flatten().filter_map(|e| e.file_name().to_str().map(str::to_string)));
-        }
+        names.extend(fio_format::user_files::list(&self.root, rel));
         if rel.starts_with("assets/") || rel == "assets" {
             let prefix = format!("{}/", rel.trim_end_matches('/'));
             for a in &self.archives {

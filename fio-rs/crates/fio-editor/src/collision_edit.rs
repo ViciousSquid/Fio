@@ -177,7 +177,7 @@ impl Editor {
             return Note::Error("The collision pieces enclose nothing: not saved".into());
         };
         let text = cf::pieces_text(model_name, &pieces);
-        if let Err(e) = write_atomic(&root.join(rel), &text) {
+        if let Err(e) = write_atomic(&fio_format::user_files::to_write(root, rel), &text) {
             return Note::Error(format!("Could not save the collision file: {e}"));
         }
         self.remove_pieces(thing, &brushes, "Save Collision");

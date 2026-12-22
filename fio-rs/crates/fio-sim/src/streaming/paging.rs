@@ -331,7 +331,8 @@ fn add_cutscenes(names: &mut Names, root: &Path) {
         .collect();
     for f in files {
         let packed = fio_format::package_session::cutscene(root, &f);
-        let loose = [root.join(&*f), root.join("cutscenes").join(&*f)];
+        let own = |f: &str| fio_format::user_files::find(root, f);
+        let loose = [own(&f), own(&format!("cutscenes/{f}"))];
         let loose = loose
             .iter()
             .filter_map(|p| fio_json::parse_bytes(&std::fs::read(p).ok()?).ok());

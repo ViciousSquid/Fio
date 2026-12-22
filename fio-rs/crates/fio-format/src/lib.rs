@@ -34,6 +34,7 @@ pub mod pycompat;
 pub mod savegame;
 pub mod terrain_set;
 pub mod terrain_stamp;
+pub mod user_files;
 pub mod validation;
 pub mod zip;
 
