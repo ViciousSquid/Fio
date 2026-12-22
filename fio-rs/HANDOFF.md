@@ -218,16 +218,20 @@ Agreed 2026-12-22; nothing of it is built except where said.
   after; opening a game's `.fiopak` in the editor unpacks it into one.
 * **"Export Game" is the package manager grown up** (`fio-format::{package,
   package_assets, package_export}`, Tools > Export Game Package): the same
-  gathering, manifest and layout, plus the game's entities, rules, scripts,
-  controls, HUD, icon and the Fio version it needs. Old packages stay valid.
-* **What a game may replace:** movement (a player's body as data), what named
-  actions do, HUD and menus, rules (teams, rounds, win), data tables. With no
-  game open, Fio is the plain editor with today's rules.
+  gathering, manifest and layout, plus the game's title screen, icon and the
+  Fio version it needs; also a standalone game (Fio's player with the
+  package inside, no Fio to install). Old packages stay valid.
+* **No scripts, no game code, no new kinds of entity.** A game is maps, assets
+  and settings: existing entities, I/O and the Logic Graph. Where a wire
+  cannot reach something yet, an existing entity gets inputs, outputs and
+  properties, off by default: Player Start (speed, grip, jump, turning,
+  bounce, team; action outputs), GUI (shown as the HUD), Monster (go to,
+  guard, fetch, with pathfinding). Entities wired together can be saved as a
+  template and placed again; one box in the Logic Graph.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
-* **Scripts:** Luau was proposed, not yet decided.
-* **First proof:** Levitate rebuilt as a game without touching the engine;
+* **First proof:** Levitate rebuilt by wiring alone;
   then Deathmatch for multiplayer; then one town and one quest of MiniWind.
 
 ## Next candidates
