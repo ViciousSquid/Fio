@@ -260,8 +260,16 @@ Agreed 2026-12-22; nothing of it is built except where said.
   skill, vision and hearing, getting unstuck. On Monster and PathNode as
   properties, off by default: a monster without them stays bit-identical to
   Python. One monster table, batched, results independent of core count.
-  Bots move with the player's own body and controls. Its files say
-  GPL-2.0-or-later and Fio is MIT: ask the owner before porting from them.
+  Bots move with the player's own body and controls.
+  **Licence** (owner): Deathmatch's code may be reused under Fio's MIT, except
+  what came from Quake 3 (GPL), which is reimplemented. The code does not say
+  which lines those are, so the seven files marked GPL-2.0-or-later (`teams`,
+  `fuzzy`, `supplies`, `spawning`, `lan`, `lobby`, `network_game`) are all
+  treated so: one agent writes down what they do, without code; another, that
+  has not read them or Quake's source, writes the Rust from that. The rest
+  (`navigation`, `moving_navigation`, `runtime`, ...) may be ported.
+  To check before a release: the player's movement (`fio-physics::player`,
+  "Quake 2's pmove rules"), curves and fog brushes for the same question.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
