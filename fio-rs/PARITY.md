@@ -14,7 +14,7 @@ proves it. Line counts are the Python source (tests and tools excluded).
 * **Out of scope:** the standalone player, Python plugins, and multiplayer
   (2026-12-15). Their rows stay below, marked out of scope. Packages and
   export were too, until the owner asked for every remaining feature.
-* **Version:** Rust Fio says its own (`fio-rs/version.txt`, 4.0.0.0), not
+* **Version:** Rust Fio says its own (`fio-rs/version.txt`, 4.0.0.2212), not
   `editor/version.txt`, which is the Python Fio's.
 * **Priorities:** the asset browser, weapons and the HUD, audio, and
   finishing the renderers (both of them).
@@ -436,6 +436,40 @@ toward the camera. A monster with pictures of the mapper's own keeps those, as
 does one standing along another up (a gravity volume). A picture is as wide as
 the sprite is tall. They load when Overhead first shows them.
 
+## The player's team, and "Wake when sees enemy" (Rust-only)
+
+A monster of team `player` is the player's ally. In Python it is a team like
+1, 2 and 3: it fights the others and, with none in sight range, the player.
+Every monster of another team, or of none, does as in Python.
+
+* `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
+  the monsters of every other team and of none, never one that is
+  `non_hostile`. The nearest-enemy batch builds its lists by it
+  (`nearest_enemy_rows`: the allies a list of their own).
+* It never targets, chases, shoots at, hunts or shouts about the player, and
+  fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
+  player's own noises (shots, splashes, portals) or shots that land near it;
+  a blast, which may be anybody's, it does.
+* The player's shots, strikes and projectiles pass it by, and its projectiles
+  pass the player by. Explosions, and bodies the player throws, hurt it still;
+  it does not turn on him.
+* With nobody left to fight it patrols, or walks back to its post. It does not
+  follow the player.
+* `SetTarget` naming a monster: it fights that one until it is dead, whoever it
+  is. Naming anything else: it walks there. (Python's rule, kept for all other
+  monsters, walks there and shoots at the player.)
+* The neutral NPC is Python's `non_hostile` with no team, unchanged; only its
+  tip says so now.
+* The form's "Wake when sees player" (`wake_on_sight`) reads "Wake when sees
+  enemy": the player, or a monster of an enemy team, as it always was; for an
+  ally a hostile monster only.
+* Monster Debug and Bot Debug name as Target the monster it is after. Python
+  says "Player" for a team's enemy that has not hurt it yet. Bot Debug has a row
+  "Attacks the player".
+
+Tests: `fio-sim/tests/player_team.rs`, `who_is_whose_enemy` and the
+`nearest_enemy` ones in `fio-ai`.
+
 ## Mirrors (Rust-only)
 
 A brush face in `tools/mirror.jpg` (in `editor_tools.fiopak`) is a mirror, in
@@ -619,6 +653,13 @@ says `neon` keeps Neon.
 
 The interface says "colour" throughout (the owner is British). Keys in files
 keep Python's spelling, and so do inputs (`SetColor`).
+
+## Small differences (Rust-only)
+
+* The asset browser's button strip has one size; Python's right-click menu
+  for Small and Large is not there.
+* A cutscene takes the whole view in split screen.
+* While a corner or an edge is dragged in the 2D views, its mark follows it.
 
 ## Files: maps, packages, loading
 

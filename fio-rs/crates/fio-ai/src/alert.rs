@@ -22,7 +22,7 @@ use crate::ai::{
 use crate::constants::*;
 use crate::doors;
 use crate::facing::{face_direction, set_angle};
-use crate::props::{get_f64_or, radians, truthy};
+use crate::props::{get_f64_or, hunts_player, radians, truthy};
 use crate::state::{Chasing, Investigation, Kind, MonsterState, Phase};
 
 /// The perceptions and investigations of one [`MonsterAi`].
@@ -327,6 +327,7 @@ impl MonsterAi {
         if !cx.host.has_noise(NOISE_HEARD_SECONDS) {
             return None;
         }
+        let ally = !hunts_player(p);
         let events = cx.host.noise_events(NOISE_HEARD_SECONDS);
         let st = self.states.get(&monster);
         let heard = st.and_then(|s| s.heard_noise);
@@ -336,6 +337,9 @@ impl MonsterAi {
         for (i, event) in events.iter().enumerate() {
             if heard.is_some_and(|h| event.time <= h) {
                 continue;
+            }
+            if ally && event.of_the_player() {
+                continue; // it knows who that is
             }
             let [ex, ey, ez] = event.pos;
             let dist_sq = (mx - ex) * (mx - ex) + (my - ey) * (my - ey) + (mz - ez) * (mz - ez);
@@ -515,6 +519,9 @@ impl MonsterAi {
 
     /// `_shot_near(monster, origin)`.
     fn shot_near(&mut self, cx: &mut Cx, monster: Handle, origin: [f64; 3]) -> bool {
+        if !hunts_player(props(cx.world, monster)) {
+            return false; // its own side's shots
+        }
         let tick = self.alerts.tick;
         let st = self.state_for(cx.world, monster);
         if st.investigation.as_ref().is_some_and(|i| {
@@ -665,6 +672,20 @@ impl MonsterAi {
             if st.investigation.take().is_some() {
                 show(cx.world, monster, st);
             }
+        }
+    }
+
+    /// An ally with nobody left to fight goes back to its post, unless it
+    /// has a patrol to take up again (Rust only).
+    pub(crate) fn back_to_post(&mut self, cx: &mut Cx, monster: Handle) {
+        let p = props(cx.world, monster);
+        if truthy(p, "patrol") && truthy(p, "patrol_target") {
+            return;
+        }
+        let st = self.state_for(cx.world, monster);
+        if st.home.is_some() && st.investigation.is_none() {
+            st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Return, false));
+            show(cx.world, monster, st);
         }
     }
 
@@ -1057,7 +1078,7 @@ impl MonsterAi {
 
     /// `_sees_player(monster, player_pos, cone)`.
     fn sees_player(&self, cx: &Cx, monster: Handle, cone: bool) -> bool {
-        if cx.player.notarget {
+        if cx.player.notarget || !hunts_player(props(cx.world, monster)) {
             return false;
         }
         let pos = pos64(cx.world, monster);

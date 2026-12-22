@@ -2,7 +2,7 @@
 
 ## In Fio 4.0
 
-*Not in 4.0 yet.* The Android player is still 3.6's, in Python. Its worlds are exported from 3.6 as well: 4.0 cannot [export packages](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) yet.
+*Not in 4.0 yet.* The Android player is still 3.6's, in Python. 4.0 [exports packages](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) in the layout and map version that player reads. A world using something new in 4.0 (mirrors, neon coins, the third person camera) has not been tried in it.
 
 ---
 
