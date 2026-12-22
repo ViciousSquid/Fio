@@ -235,6 +235,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   People add their own entities as templates (approved): these live in the project, are
   placed from the Asset Browser, and only a project that has some shows one
   extra submenu for them. New powers go into existing entities' properties.
+* **A project can extend the editor, as data** (owner: "the property editor,
+  etc can be extended when needed by games"): property rows and tabs for its
+  templates, extra rows on Fio's own entities, item and monster kinds, I/O
+  lists, Logic Graph boxes, Asset Browser and hierarchy icons, map checks.
+  `fio-app::forms` already describes pages as lists of `Field`s, but of
+  `&'static str` compiled in: they must also come from a project's files. Any
+  added key round-trips through maps, saves and packages, and a map opened
+  without its project keeps what it does not know. No project: no change.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
