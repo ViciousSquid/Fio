@@ -221,13 +221,16 @@ Agreed 2026-12-22; nothing of it is built except where said.
   gathering, manifest and layout, plus the game's title screen, icon and the
   Fio version it needs; also a standalone game (Fio's player with the
   package inside, no Fio to install). Old packages stay valid.
-* **No scripts, no game code, no new kinds of entity.** A game is maps, assets
+* **No scripts, no game code, no new kinds of entity** (approved, with the
+  additions below). A game is maps, assets
   and settings: existing entities, I/O and the Logic Graph. Where a wire
   cannot reach something yet, an existing entity gets inputs, outputs and
   properties, off by default: Player Start (speed, grip, jump, turning,
   bounce, team; action outputs), GUI (shown as the HUD), Monster (go to,
   guard, fetch, with pathfinding). Entities wired together can be saved as a
-  template and placed again; one box in the Logic Graph.
+  template and placed again, linked as Hammer's instances are (values per
+  copy, "Break Link" makes a prefab of it); one box in the Logic Graph.
+  Every copy's objects have UUIDs of their own, its wires staying inside it.
 * **Players are a list of equals** (being built), then multiplayer in the
   engine: one machine in charge, the others show copies; off unless a game
   asks for it.
