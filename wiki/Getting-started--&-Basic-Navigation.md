@@ -60,6 +60,7 @@ The picture is of an older version, without the **Curves** button (between **Pro
 | 13 | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
 | 14 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
 | 15 | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
+| 16 | **Surface Inspector** (T) | Opens and closes the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). |
 
 **Play** (F5) is the green button at the bottom right of the window (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
 

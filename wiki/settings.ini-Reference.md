@@ -155,6 +155,7 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `property_editor_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Property Editor** | Tooltips on the Property Editor. |
 | `toolbar_tooltips` | bool | `True` | `True` | Settings > Editor > Tooltips > **Toolbar** | Tooltips on the toolbar. |
+| `texture_lock` | bool | `True` | absent | Asset Browser > Textures > the padlock | On, textures go with their brush and stretch as it is resized; off, they stay where they are. |
 | `autosave_enabled` | bool | | `True` | Settings > Editor > **Enable Autosave** | Autosave the open map on a timer |
 | `autosave_interval` | int, minutes | | `10` | Settings > Editor > **Interval (min)** (5–60) | Autosave interval. The Settings window shows (and saves) one below 5 as 5 |
 | `cache_limit_mb` | int, MB | | `1024` | Settings > Editor > Cache > **Max size** | How large the disk caches may be. The least recently used files go first |

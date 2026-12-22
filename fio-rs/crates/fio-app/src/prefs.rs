@@ -120,6 +120,8 @@ pub struct Prefs {
     /// Leaving Play puts the world back as authored; off, what Play changed
     /// stays. (Python's fallback is off; this editor has always restored.)
     pub restore_world: bool,
+    /// `[Editor] texture_lock` (Rust only): textures go with their brush.
+    pub texture_lock: bool,
     pub editor_tooltips: bool,
     pub toolbar_tooltips: bool,
     /// `[Editor] cache_limit_mb`, in bytes.
@@ -153,6 +155,7 @@ impl Prefs {
             gore: gore_level(text),
             physics: physics_on(text),
             restore_world: flag(text, "Settings", "restore_world_on_stop", true),
+            texture_lock: flag(text, "Editor", "texture_lock", true),
             editor_tooltips: flag(text, "Editor", "property_editor_tooltips", true),
             toolbar_tooltips: flag(text, "Editor", "toolbar_tooltips", true),
             cache_limit: (mb.clamp(32.0, 65536.0) as u64) << 20,

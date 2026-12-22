@@ -691,11 +691,14 @@ impl Editor {
 
     /// Every object of the drag as `f` makes it from what it was.
     fn regroup(&mut self, g: &GizmoDrag, f: impl Fn(&mut Map, &Map, bool)) {
+        // (Turned, a brush takes its textures along, locked or not.)
+        let turning = matches!(g.way, Way::Turn { .. } | Way::Ball { .. });
         for (o, before) in &g.group {
             let mut rec = before.clone();
             f(&mut rec, before, matches!(o, ObjectRef::Brush(_)));
             match *o {
-                ObjectRef::Brush(h) => self.edit_brush(h, |r| *r = rec),
+                ObjectRef::Brush(h) if turning => self.edit_brush(h, |r| *r = rec),
+                ObjectRef::Brush(h) => self.reshape_brush(h, |r| *r = rec),
                 ObjectRef::Thing(h) => self.edit_thing(h, |r| *r = rec),
             };
         }

@@ -584,7 +584,7 @@ impl Editor {
                 };
             if ok {
                 settle(&e.before, &mut rec);
-                changed |= self.edit_brush(e.brush, |r| *r = rec);
+                changed |= self.reshape_brush(e.brush, |r| *r = rec);
             } else {
                 d.rejected = true;
             }

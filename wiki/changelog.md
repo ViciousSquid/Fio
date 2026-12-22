@@ -7,6 +7,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 - **Mirrors.** Any flat face with the `tools/mirror.jpg` texture reflects the world, and the player. [Mirrors](https://github.com/ViciousSquid/Fio/wiki/Mirrors)
 - **Fog.** A fog brush can be **Volumetric**: it drifts and lamps glow in it. **Opaque Distance** sets how far one sees into it. The standard look is plainer and quieter. [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)
+- **Texture Lock.** The padlock in the Asset Browser: off, textures stay where they are while a brush is moved or resized. [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock)
+- **Surface Inspector** has a button on the toolbar.
 - **Cull distance.** A true distance: nothing past it is drawn, in the editor or in Play. Distance fog covers GUI screens too.
 - **Third-person camera.** `cam 2` in the console shows the player from behind; `cam 1` is first person and `cam 3` overhead. [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)
 - **GUI screens** can need a key and show a lock screen, show pictures and GIFs, be told to show or hide a picture (`ShowGuiImage`, `HideGuiImage`), and go dark with `GuiOff`. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)

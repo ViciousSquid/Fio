@@ -457,7 +457,7 @@ impl Editor {
                 }
                 let mut rec = before.clone();
                 fit(&mut rec, lo, hi, [a, b]);
-                self.edit_brush(*brush, |r| *r = rec);
+                self.reshape_brush(*brush, |r| *r = rec);
             }
             Held::Group { objects, lo, hi, view, sides } => {
                 let to = self.grid.snap2(p);
@@ -502,7 +502,7 @@ impl Editor {
                                     set_axis(&mut rec, "size", i, if v > min { Value::Float(v) } else { grid.clone() });
                                 }
                             }
-                            self.edit_brush(b_, |r| *r = rec);
+                            self.reshape_brush(b_, |r| *r = rec);
                         }
                         ObjectRef::Thing(t) => {
                             set_axis(&mut rec, "pos", a, Value::Float(at(0, a)));

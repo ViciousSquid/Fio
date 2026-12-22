@@ -25,9 +25,18 @@ This texturing Face Mode is not **Select > Face Mode (geometry)**, which is for 
 
 Applying a texture checks the brush. If every face is now the clip or nodraw tool texture, the brush becomes a plain solid clip or nodraw brush, and loses any behaviour, shader, colour, tint or subtraction it had. A toast says so, and it is part of the same undo step. See [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures).
 
+## Texture Lock
+
+The padlock in the Asset Browser's Textures tab. It is on to begin with, and Fio remembers it.
+
+- **On:** a brush's textures go with it. They move with the brush, and stretch as it is resized.
+- **Off:** the textures keep their place in the world while you move or resize a brush. Making a wall longer shows more bricks, not wider ones.
+
+Turning a brush always turns its textures with it. Curves and tool textures are not affected.
+
 ## Opening the Surface Inspector
 
-Press `T` or `Shift+S`, or use **Select > Surface Inspector…** or **View > Surface Inspector**. The same keys close it. It cannot be opened in Play.
+Press `T` or `Shift+S`, or its button on the toolbar (the orange magnifier), or use **Select > Surface Inspector…** or **View > Surface Inspector**. The same keys close it. It cannot be opened in Play.
 
 When it opens, it edits the first of these that exists:
 

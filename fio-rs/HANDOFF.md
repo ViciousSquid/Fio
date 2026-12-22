@@ -211,6 +211,10 @@ fails under platform-libm by design.
 * **A GUI can need a key**; **tool windows open beside the 3D view**: a new
   tool window takes its place from `App::beside_3d` (not the GUI Editor);
   **gore level 3** (PARITY.md, at the end; all Rust-only).
+- Surface Inspector button on the toolbar; Texture Lock in the Asset Browser's
+  strip (`fio-editor::texture_lock`, tests `fio-app/tests/texture_lock.rs`: the
+  same texel at the same place before and after). Play narrows with the window,
+  whose least width is measured from the bottom bar's fields.
 
 ## Owner's plan: Fio as a toolkit for many games (after the port)
 

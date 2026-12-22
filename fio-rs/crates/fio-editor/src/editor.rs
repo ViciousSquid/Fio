@@ -157,6 +157,10 @@ pub struct Editor {
     /// The map file's entities with no type: no part of the world, kept so
     /// that a save does not lose them (Python drops them).
     untyped: Vec<Value>,
+    /// Textures go with their brush (`texture_lock.rs`).
+    pub texture_lock: bool,
+    /// The pixels of [`Editor::natural_textures`], from the app.
+    pub texture_sizes: crate::texture_lock::Sizes,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
     pub(crate) gui_burst: Option<(u64, u64)>,
     pub(crate) saved_serial: u64,
@@ -225,6 +229,8 @@ impl Editor {
             burst_step: None,
             refused: None,
             untyped: Vec::new(),
+            texture_lock: true,
+            texture_sizes: Default::default(),
             gui_burst: None,
             level_dirty: false,
             minified: false,
@@ -1236,7 +1242,7 @@ impl Editor {
     fn translate_2d(&mut self, o: ObjectRef, d1: &Value, d2: &Value, i1: usize, i2: usize) {
         match o {
             ObjectRef::Brush(h) => {
-                self.edit_brush(h, |rec| {
+                self.reshape_brush(h, |rec| {
                     if fio_geometry::brush::brush_has_geometry(rec) {
                         let mut d = DVec3::ZERO;
                         d[i1] = float(d1).unwrap_or(0.0);
@@ -1270,7 +1276,7 @@ impl Editor {
     pub(crate) fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
         match o {
             ObjectRef::Brush(h) => {
-                self.edit_brush(h, |rec| {
+                self.reshape_brush(h, |rec| {
                     if fio_geometry::brush::brush_has_geometry(rec) {
                         let d = DVec3::new(
                             float(&delta[0]).unwrap_or(0.0),
@@ -2085,9 +2091,13 @@ impl Editor {
     /// Set one brush field (the inspector), as one step.
     pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
         self.begin(&format!("Set {key}"));
-        let changed = self.edit_brush(h, |r| {
+        let set = |r: &mut Map| {
             r.insert(key, value);
-        });
+        };
+        let changed = match crate::texture_lock::reshapes(key) {
+            true => self.reshape_brush(h, set),
+            false => self.edit_brush(h, set),
+        };
         self.commit();
         changed
     }

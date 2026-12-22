@@ -868,6 +868,15 @@ follows its entity by UUID through Stop.
   shrink to fit, never below the default size; where default buttons do not fit
   from top to bottom, the strip lies along the top until they do. The setting
   itself is not changed.
+* **Rust only** (owner): the Surface Inspector is a toolbar button. Its place in
+  the Asset Browser's strip is Texture Lock (`fio-editor::texture_lock`,
+  `[Editor] texture_lock`): on, the default, is Python's behaviour to the byte;
+  off, moves and resizes (handles, gizmo, arrows, components, `pos`/`size`)
+  rewrite each face's mapping so that it stays put in the world. Turning is
+  never held; tool faces, curves, and faces that come to lie another way keep
+  their own mapping.
+* **Rust only** (owner): the window is never narrower than the bottom bar's
+  fields, as drawn, and Play at its least width (`toolbar::least_bar`).
 * **Rust only** (owner): Play is in the bottom bar, right of its fields, not on the
   tool strip (`toolbar.rs` `play_button`); the bar has no message line. What
   Python writes there goes to the Debug Console (`report_status`), a failure as

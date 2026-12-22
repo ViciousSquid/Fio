@@ -14,7 +14,7 @@ Click a texture to select it. The strip holds:
 
 | Control | What it does |
 | --- | --- |
-| **Inspector** (a magnifier) | Opens or closes the Surface Inspector (also **T**) |
+| **Texture Lock** (a padlock) | On (shut, orange): textures go with their brush, and stretch as it is resized. Off (open): they stay where they are while the brush is moved or resized. See [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock) |
 | **FACE** (a cube) | Turns Face Mode on and off (also **F**). In Face Mode, click a face in the 3D view to put the selected texture on it and open the Surface Inspector on that face. **Esc** leaves Face Mode |
 | **FIT** (four arrows) | Fits the texture to the face, or to the selected brush's faces |
 | **Tint** | Opens the colour picker for the selected brush. The brush takes the colour as you let go of the mouse. On a textured brush it tints the textures |

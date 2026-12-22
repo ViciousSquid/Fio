@@ -26,11 +26,19 @@ pub(super) fn icon_size(big: bool) -> f32 {
 const PLAY_WIDTH: f32 = 310.0;
 const PLAY_LEAST: f32 = 110.0;
 
+/// The least room on either side of it.
+const PLAY_GAP: f32 = 12.0;
+
+/// The bar's length that has the fields and Play whole, one clear of the other.
+pub(super) fn least_bar(fields: f32) -> f32 {
+    fields + 2.0 * PLAY_GAP + PLAY_LEAST
+}
+
 /// Where Play is in the bottom bar: in the middle of the room right of its
 /// fields, which end at `fields`; whole, at the bar's end, where there is none.
 pub(super) fn play_rect(bar: Rect, fields: f32) -> Rect {
     let room = bar.right() - fields;
-    let width = PLAY_WIDTH.min(room - 24.0).max(PLAY_LEAST);
+    let width = PLAY_WIDTH.min(room - 2.0 * PLAY_GAP).max(PLAY_LEAST);
     let left = (bar.right() - (room + width) / 2.0).round().min(bar.right() - width);
     Rect::from_min_max(pos2(left, bar.top()), pos2(left + width, bar.bottom()))
 }
@@ -56,6 +64,7 @@ enum T {
     Curves,
     Visgroups,
     Grid3D,
+    Surface,
 }
 
 enum Slot {
@@ -102,6 +111,9 @@ const SLOTS: &[Slot] = &[
     Slot::Button("assets/curves.png", "Curves\nMake and edit curved surfaces (patches)", T::Curves, false),
     Slot::Button("assets/eye.png", "Visgroups & Cordon", T::Visgroups, true),
     Slot::Button("assets/b_grid.png", "Toggle 3D Grid (G)", T::Grid3D, true),
+    Slot::Sep,
+    // (Its icon is drawn, as the Asset Browser's are.)
+    Slot::Button("", "Surface Inspector (T)\nPlace, scale and turn the textures of a face or a brush", T::Surface, true),
 ];
 
 const PLAY_ICON: &str = "assets/b_test.png";
@@ -249,13 +261,14 @@ impl App {
             T::Grid3D => self.ui.ground_grid,
             T::Cutscenes => self.ui.cutscene.open,
             T::Curves => self.ui.curves.open,
+            T::Surface => self.ui.surface.open,
             _ => false,
         }
     }
 
     /// Whether the native editor has this tool yet.
     fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves)
+        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves | T::Surface)
     }
 
     fn tool_click(&mut self, t: T) {
@@ -274,6 +287,7 @@ impl App {
             T::Visgroups => self.toggle_visgroups(),
             T::Cutscenes => self.open_cutscene_wizard(),
             T::Curves => self.set_curves_panel(true),
+            T::Surface => self.toggle_surface_inspector(),
             _ => {}
         }
     }
@@ -407,7 +421,12 @@ impl App {
                     p.rect_filled(r, 0.0, fill);
                     let strip = if toggles && on { q.accent } else { q.off_border };
                     p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), 0.0, strip);
-                    if let Some(tex) = self.ui.icons.get(&ctx, &self.root, path) {
+                    if t == T::Surface {
+                        let c = pos2(r.center().x, r.top() + 1.0 + icon / 2.0);
+                        let mut p = ui.painter().with_clip_rect(r);
+                        p.multiply_opacity(if works { 1.0 } else { 0.35 });
+                        crate::ui::asset_browser_ui::magnifier(&p, c, icon * 0.32);
+                    } else if let Some(tex) = self.ui.icons.get(&ctx, &self.root, path) {
                         let ir = Rect::from_min_size(pos2(r.center().x - icon / 2.0, r.top() + 1.0), vec2(icon, icon));
                         let tint = if works { Color32::WHITE } else { Color32::from_white_alpha(90) };
                         ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
@@ -542,6 +561,8 @@ mod tests {
         for w in 300..2000 {
             let (b, r) = (bar(w as f32), play_rect(bar(w as f32), 676.0));
             assert!(r.width() >= PLAY_LEAST && b.contains_rect(r), "{w}: {r:?}");
+            // Never over the fields, in a window as wide as it has to be.
+            assert!(b.right() < least_bar(676.0) || r.left() >= 676.0 + PLAY_GAP - 1.0, "{w}: {r:?}");
         }
     }
 

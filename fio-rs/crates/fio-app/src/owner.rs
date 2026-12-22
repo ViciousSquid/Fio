@@ -102,12 +102,26 @@ impl App {
         self.last_outcome.take().unwrap_or(Outcome::Done)
     }
 
+    /// This frame's commands, the editor told what Texture Lock needs.
+    fn take_commands(&mut self) -> Vec<Command> {
+        self.ed.texture_lock = self.ui.settings.prefs.texture_lock;
+        if !self.ed.texture_lock {
+            for name in self.ed.natural_textures() {
+                if !self.ed.texture_sizes.contains_key(&name) {
+                    let size = crate::ui::surface_inspector_ui::texture_size(self.scene.textures.as_mut(), Some(&name));
+                    self.ed.texture_sizes.insert(name, size);
+                }
+            }
+        }
+        std::mem::take(&mut self.cmds)
+    }
+
     /// Hand the editor and this frame's commands to the owner thread.
     pub(crate) fn send_edits(&mut self) {
         if self.cmds.is_empty() || self.owner.away() || self.session.is_some() {
             return;
         }
-        let commands = std::mem::take(&mut self.cmds);
+        let commands = self.take_commands();
         let spare = self
             .spare
             .take()
@@ -125,12 +139,12 @@ impl App {
 
     /// Hand the editor and the session to the owner thread to advance Play.
     pub(crate) fn send_ticks(&mut self, session: PlaySession, elapsed: f64, held: Held) {
+        let commands = self.take_commands();
         let spare = self
             .spare
             .take()
             .expect("a spare editor while the editor is home");
         let ed = std::mem::replace(&mut self.ed, spare);
-        let commands = std::mem::take(&mut self.cmds);
         self.away_play = true;
         self.owner.send(
             Owned {
@@ -172,7 +186,7 @@ impl App {
             self.away_play = false;
         }
         if !self.cmds.is_empty() {
-            let commands = std::mem::take(&mut self.cmds);
+            let commands = self.take_commands();
             let outcomes = apply(&mut self.ed, self.session.as_mut(), commands);
             self.report(outcomes);
         }

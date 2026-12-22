@@ -200,6 +200,8 @@ pub(crate) struct UiState {
     pub(crate) native: menus::NativeMenus,
     /// The menu and status bars' height together, as last drawn.
     bars_height: f32,
+    /// Where the bottom bar's fields end, as last drawn.
+    bar_fields: f32,
     /// The smallest window asked for (pixels), so it is asked for once.
     least_window: Option<(u32, u32)>,
     /// The scene's `filtered_version` the editor's pick set was copied at.
@@ -310,6 +312,7 @@ impl UiState {
             tool_drag: None,
             native: Default::default(),
             bars_height: 0.0,
+            bar_fields: 0.0,
             least_window: None,
             filtered_seen: None,
             console: Default::default(),
@@ -536,9 +539,10 @@ impl App {
                 h = tall;
             }
         }
-        // (The bottom bar needs the more: its fields and Play.)
-        const BOTTOM_BAR: f32 = 820.0;
-        let w = px(toolbar::least_run(false).max(BOTTOM_BAR)).min(screen.map_or(u32::MAX, |s| s.width));
+        // The bottom bar needs the more: its fields, as they are drawn, and
+        // Play. (Its right margin is its left one.)
+        let bar = toolbar::least_bar(self.ui.bar_fields) + f32::from(crate::qt::bar_frame().inner_margin.right);
+        let w = px(toolbar::least_run(false).max(bar)).min(screen.map_or(u32::MAX, |s| s.width));
         if self.ui.least_window == Some((w, h)) {
             return;
         }
@@ -929,6 +933,7 @@ impl App {
             }
             ui.min_rect().right()
         });
+        self.ui.bar_fields = fields.inner;
         self.play_button(ui, toolbar::play_rect(bar, fields.inner));
     }
 

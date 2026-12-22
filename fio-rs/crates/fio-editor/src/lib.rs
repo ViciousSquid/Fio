@@ -43,6 +43,7 @@ pub mod placement;
 pub mod pynum;
 pub mod rotate;
 pub mod temporary;
+pub mod texture_lock;
 
 pub use component::{ComponentMode, ComponentRef};
 pub use command::{Command, NewEntity, Outcome};

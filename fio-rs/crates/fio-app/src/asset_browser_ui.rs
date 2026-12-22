@@ -600,7 +600,7 @@ impl App {
     }
 
     /// The toolbar strip, top to bottom: the folder panel's toggle, then
-    /// the tab's own buttons (Textures: FACE, FIT, Inspector, Tint, DECAL;
+    /// the tab's own buttons (Textures: Texture Lock, FACE, FIT, Tint, DECAL;
     /// Models: add; Audio: Sounds / Music, Give to Speaker).
     /// Returns the width it takes.
     fn action_strip(&mut self, ui: &mut egui::Ui, strip: Rect) {
@@ -631,14 +631,18 @@ impl App {
         let playing = self.playing();
         match t {
             0 => {
-                // The Inspector first (owner's order), then FACE and FIT:
+                // Texture Lock first (owner's order), then FACE and FIT:
                 // square icons, their names in the tooltips.
                 let r = next(ui, "", 3.0);
-                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("insp"), "", self.ui.surface.open, !playing, INSPECTOR_TIP);
+                let locked = self.ui.settings.prefs.texture_lock;
+                let (resp, _) = crate::qt::vertical_button(ui, r, id.with("lock"), "", locked, !playing, LOCK_TIP);
                 if resp.clicked() {
-                    self.toggle_surface_inspector();
+                    self.ui.status = match self.ui.settings.save_texture_lock(!locked) {
+                        Ok(()) => format!("Texture Lock: {}", if locked { "OFF" } else { "ON" }),
+                        Err(e) => format!("Texture Lock not saved: {e}"),
+                    };
                 }
-                magnifier(ui.painter(), r.center(), w * 0.28);
+                padlock(ui.painter(), r.center(), w * 0.3, locked);
                 let on = self.ui.assets.face_mode;
                 let r = next(ui, "", 3.0);
                 if icon_button(ui, r, id.with("face"), None, on, !playing, FACE_TIP, face_icon).clicked() {
@@ -1569,7 +1573,24 @@ fn play_badge(p: &egui::Painter, r: Rect, playing: bool) {
     p.add(egui::Shape::convex_polygon(vec![c + vec2(-s * 0.75, -s), c + vec2(-s * 0.75, s), c + vec2(s, 0.0)], ORANGE, Stroke::NONE));
 }
 
-fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
+fn padlock(p: &egui::Painter, c: egui::Pos2, r: f32, shut: bool) {
+    let col = if shut { ORANGE } else { crate::qt::p().dim };
+    let body = Rect::from_min_max(c + vec2(-r * 0.8, -r * 0.05), c + vec2(r * 0.8, r));
+    p.rect_filled(body, 1.0, col);
+    // The shackle: both feet in, or one out.
+    let (w, top) = (r * 0.5, if shut { -r * 0.45 } else { -r * 0.7 });
+    let left = if shut { r * 0.05 } else { -r * 0.35 };
+    let mut arch = vec![c + vec2(-w, left)];
+    arch.extend((0..=8).map(|k| {
+        let a = std::f32::consts::PI * (1.0 + k as f32 / 8.0);
+        c + vec2(a.cos() * w, top + a.sin() * w)
+    }));
+    arch.push(c + vec2(w, 0.0));
+    p.add(egui::Shape::line(arch, Stroke::new(r * 0.26, col)));
+    p.circle_filled(body.center(), r * 0.2, crate::qt::p().window);
+}
+
+pub(super) fn magnifier(p: &egui::Painter, c: egui::Pos2, r: f32) {
     let o = c - vec2(r * 0.25, r * 0.25);
     p.circle_stroke(o, r * 0.75, Stroke::new(r * 0.3, ORANGE));
     p.line_segment([o + vec2(r * 0.55, r * 0.55), o + vec2(r * 1.35, r * 1.35)], Stroke::new(r * 0.38, ORANGE));
@@ -1656,7 +1677,7 @@ fn house(p: &egui::Painter, c: egui::Pos2, col: Color32) {
 
 const FACE_TIP: &str = "Toggle Face Selection Mode\nClick a face in the 3D view to texture it\n(F); a middle click picks a face for the next texture clicked\nShift+arrows or Page Up / Page Down rotate its texture";
 const FIT_TIP: &str = "Fit (Shift+5)\nStretch the texture to span the face exactly -- the Surface\nInspector's face, or every face of the selected brushes.";
-const INSPECTOR_TIP: &str = "Open the Surface Inspector (T)";
+const LOCK_TIP: &str = "Texture Lock\nOn: textures go with their brush, and stretch as it is resized\nOff: they stay where they are while the brush is moved or resized";
 const DECAL_TIP: &str = "Decal Tool\nShows textures/decals: click a surface in the 3D view to place the\nselected image. Click again to go back to the folder you were in.";
 const ADD_TIP: &str = "Add the selected model to the scene\n(double-clicking a model does the same)";
 const SPEAKER_ADD_TIP: &str = "Add a Speaker playing the selected sound\nahead of the 3D view, where it looks";
