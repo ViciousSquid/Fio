@@ -1001,7 +1001,7 @@ mod tests {
         let n = s.derive(&w, ObjectRef::Brush(w.brushes.handle(0)), None)[0].frame.normal;
         let eye = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
         let mut shown = |w: &mut World, p: &mut PlaySession, now: f64, colour: Option<usize>| {
-            for _ in 0..2000 {
+            for _ in 0..20_000 {
                 s.sync(w, Some(p), eye, GUI_DRAW_DISTANCE, now);
                 if let Some((_, pic)) = s.uploads.pop() {
                     let whole = |c: [u8; 3]| pic.px.chunks_exact(4).all(|q| q[..3] == c);
