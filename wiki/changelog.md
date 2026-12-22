@@ -30,8 +30,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NOT IN 4.0 YET
 
-- Python plugins, Deathmatch and Tidy
-- Exporting and playing game packages, and the Android player
+- Deathmatch's matches, bots and LAN play
+- Plugins of your own
+- The Android player, which is still 3.6's
 
 # Fio 3.6.0.0
 > _December 2026_

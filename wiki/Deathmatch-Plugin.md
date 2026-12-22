@@ -2,7 +2,7 @@
 
 ## In Fio 4.0
 
-*Not in 4.0 yet.* Its entities are known, so maps that use them open and save unharmed, but the game modes, bots and LAN play do not run.
+*Not in 4.0 yet:* the matches, bots and LAN play do not run. Its entities can be placed (**Plugins > Deathmatch > Add entity**, or the right-click menu of a 2D view), edited, wired and saved, a navigation node is linked to its neighbours when you place it, and the three demo maps open from the menu.
 
 ---
 

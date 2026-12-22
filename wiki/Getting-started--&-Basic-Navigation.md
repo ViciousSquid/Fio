@@ -2,7 +2,7 @@
 
 # Getting started & Basic Navigation
 
-Fio 4.0 is Fio rewritten in Rust. The editor looks and works as 3.6 did, with a few tools still to come: those are marked *not in 4.0 yet* here, and are dimmed in the toolbar and the menus. The pictures on this page are of 3.6.
+Fio 4.0 is Fio rewritten in Rust. The editor looks and works as 3.6 did. The pictures on this page are of 3.6.
 
 Fio is a world editor and the engine that runs the world. You build with **brushes** (boxes of geometry) and **things** (lights, monsters, props, logic), press **Play**, and the world you are editing runs — no compile or bake step. To run Fio from source, see [Building and Running from Source](https://github.com/ViciousSquid/Fio/wiki/Building-and-Running-from-Source).
 
@@ -37,7 +37,7 @@ Every panel can be resized, closed, or floated in its own window. A floating pan
 
 ## The toolbar
 
-The toolbar sits down the right-hand edge of the window. The tools and modes come first, then the editing actions, then the procedural and view tools, and **Play** last. The strip under a button lights up while its tool or window is active. A tool that 4.0 does not have yet is dimmed. Hovering over any button shows its name and shortcut.
+The toolbar sits down the right-hand edge of the window. The tools and modes come first, then the editing actions, then the procedural and view tools, and **Play** last. The strip under a button lights up while its tool or window is active. Hovering over any button shows its name and shortcut.
 
 <img src="images/getting-started/toolbar-labelled.png" width="420" alt="The toolbar with every button labelled">
 

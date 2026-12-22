@@ -107,7 +107,7 @@ Shows how much the thumbnail and material caches take on disk. **Clear Cache** e
 
 Music is what plays from `assets/music`; everything else is sound. The pause menu's **Options** set the same two values.
 
-**Launch packages in editor mode** (`[Kiosk] launch_in_editor`) is *saved only*: 4.0 does not open packages.
+**Launch packages in editor mode** (`[Kiosk] launch_in_editor`): a [package](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) that is opened stays in the editor instead of starting as a game.
 
 ## Mouse tab
 
@@ -120,7 +120,7 @@ Music is what plays from `assets/music`; everything else is sound. The pause men
 
 ### Glasses (Player 1)
 
-**Show glasses** (`[Display] show_glasses`) and the six styles: Classic, Pink Cat-Eye, Pixel Shades, Yellow Sunnies, Pink Sunnies and Green Sunnies (`[Appearance] glasses`). *Saved only:* 4.0 draws no player glasses yet.
+**Show glasses** (`[Display] show_glasses`) and the six styles: Classic, Pink Cat-Eye, Pixel Shades, Yellow Sunnies, Pink Sunnies and Green Sunnies (`[Appearance] glasses`). Others see them on you in split-screen, and you see them in mirrors and portals.
 
 ### Pickups
 
@@ -133,7 +133,7 @@ How weapon pickups look in the world.
 
 ### Player 2 (Split-Screen)
 
-**Turn Sensitivity:** (30–500 °/s, `[Controls] p2_turn_sensitivity`) is *saved only*: 4.0 has no [split-screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen).
+**Turn Sensitivity:** (30–500 °/s, `[Controls] p2_turn_sensitivity`): how fast player 2 turns in [split-screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). 30 counts as 150.
 
 ## Advanced tab
 

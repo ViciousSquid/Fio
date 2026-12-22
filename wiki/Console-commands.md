@@ -4,16 +4,16 @@
 
 This page is the complete reference for every console command in Fio: what each does and what it accepts. Commands are typed into the [Debug Console](https://github.com/ViciousSquid/Fio/wiki/Debug-console), into the in-play command line, bound to a key with `bind`, or queued by map logic through a [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entity.
 
-Fio 4.0 runs 133 of the 141 command names of Fio 3.6, and some of its own, marked *new in 4.0*. The eight that are left out are listed under [Commands of 3.6 that 4.0 does not run](#commands-of-36-that-40-does-not-run); typed, they say why.
+Fio 4.0 runs every command name of Fio 3.6's console, and some of its own, marked *new in 4.0*.
 
 Fio has no separate cvar system. Every setting reachable from the console is a command; a command that takes a value usually prints the current value when run with no argument.
 
 ## How a command line is parsed
 
 1. The line is trimmed and split once on whitespace. The first word, lower-cased, is the command name; the rest is passed to the command as one string. There is no `;` chaining and no variable expansion; each command splits its own arguments.
-2. While a [`pick`](#pick) has something selected, one of its words typed alone (`kill`, `unkill`, `open`, `close`, `fire`, `freeze`, `unfreeze`) is kept for the picked object instead of running as a command.
+2. While a [`pick`](#pick) has something selected, one of its words typed alone (`kill`, `unkill`, `clone`, `save`, `debug`, `open`, `close`, `fire`, `freeze`, `unfreeze`) is kept for the picked object instead of running as a command.
 3. Command names are case-insensitive. **Entity names are case-sensitive** and must match exactly; brushes are searched before things.
-4. A name that is not a command prints `Unknown command`. A command of 3.6 that 4.0 does not have says so, with the reason.
+4. A name that is not a command prints `Unknown command`.
 
 A command that changes a running Play takes effect between two ticks.
 
@@ -107,14 +107,14 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 
 | Target | Words |
 | --- | --- |
-| Monster | `kill`, `unkill` |
+| Monster | `kill`, `unkill`, `clone`, `debug`: opens the Monster Debug window on it |
 | Door | `open`, `close` |
 | Mover | `fire` |
-| Physics Prop | `freeze`, `unfreeze` |
+| Physics Prop | `freeze`, `unfreeze`, `clone`, `save` |
 
 A frozen body stays where it is and cannot be carried. Clicking another target selects it instead. `pick` again, **Esc**, or a click on empty space ends the pick and the world goes on.
 
-The words `clone`, `save` and `debug` of 3.6 are not in 4.0; each says so when typed.
+`clone` puts a copy, with a UUID of its own, 32 units away; it is gone when Play stops. `save` keeps where the Prop is now as its place in the map, which then has unsaved changes. Point at something and the view names it; once it is picked, its connections are drawn over the view, orange going out and blue coming in.
 
 ## Player and play session
 
@@ -126,6 +126,10 @@ The words `clone`, `save` and `debug` of 3.6 are not in 4.0; each says so when t
 | `physics` | | `[on\|off]` | Play only. Sets the same thing by name: `on` walks, `off` flies. No argument toggles. |
 | `setpos` | `teleport` | `<x> <y> <z>` | Play only. Moves the player to a finite world position, zeroes velocity and tells the portal runtime the player teleported. |
 | `cam` | `camera` | `[1\|2\|3] [seconds]` | Play's camera: `1` first person, `2` third person (*new in 4.0*), `3` overhead; alone, the next one. The time comes after the camera (`cam 3 0.5`; default `1` second, `0` at once). A lone number that is none of the three is a time: `cam 0` steps to the next camera at once. The names of 3.6 still work: `overhead top topdown top-down td down`, `fp first firstperson first-person fps person`. See [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera). |
+| `ss` | | none | Play only. Turns split-screen on or off, as **F9** does. See [Split-Screen](https://github.com/ViciousSquid/Fio/wiki/Split‐Screen). |
+| `showglasses` | | `[on\|off\|toggle]` | Play only. Shows or hides the players' glasses. |
+| `monsterdebug` | | `[on\|off]` | Opens or closes the Monster Debug window: overview, inspector, perception, combat and patrol. **F7** in Play. User-only. |
+| `botdebug` | | `[on\|off]` | Opens or closes the bots' window. Bots do not run in 4.0 yet. User-only. |
 | `message` | | `"text"` | Play only. Shows a transient message on the first play-view message line. |
 | `message2` | | `"text"` | Play only. The same on the second line. |
 | `message3` | | `"text"` | Play only. The same on the third line, drawn in the Rushford font. |
@@ -229,20 +233,11 @@ All portal commands address a [Portal](https://github.com/ViciousSquid/Fio/wiki/
 
 ## Plugin commands
 
-Fio 4.0 has no plugin host, so there are no plugin commands: `addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belong to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
+There are no plugin commands in 4.0: `addbot`, `removebot`, `fraglimit`, `dflaglight` and `spectate` belong to the [Deathmatch Plugin](https://github.com/ViciousSquid/Fio/wiki/Deathmatch-Plugin) of Fio 3.6.
 
 ## Names that are not commands
 
 `r_fog`, `r_water`, `r_glass`, `r_lighting`, `r_deferred` and `fog`, `water`, `glass`, `lighting`, `deferred` are not commands. Typing one prints the unknown-command message. *In 4.0* `r_fogvolumetric` and `toolbarzoom` are not commands either: volumetric fog is a setting of each [fog brush](https://github.com/ViciousSquid/Fio/wiki/Fog).
-
-## Commands of 3.6 that 4.0 does not run
-
-| Command | Why |
-| --- | --- |
-| `ss` | There is no split-screen. |
-| `showglasses` | There is no second player to show glasses on. |
-| `botdebug` | There is no bot debug window. |
-| `monsterdebug` | There is no monster debug window. |
 
 ## Extending and testing
 

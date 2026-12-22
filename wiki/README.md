@@ -27,7 +27,7 @@ git push
 
 | Page | What changed |
 |---|---|
-| `.fiopak-archive.md` | replaced: note: asset packs work, game packages not yet |
+| `.fiopak-archive.md` | replaced: what 4.0 does with packs and packages |
 | `_Footer.md` | replaced: version line |
 | `_Sidebar.md` | replaced: Fog and Mirrors added, Advanced renamed |
 | `Algebra-and-Verbs.md` | replaced: version line only; the text still holds |
@@ -44,7 +44,7 @@ git push
 | `Collision-and-Tool-Textures.md` | replaced: mirror texture, source files, corner editing not yet |
 | `Console-commands.md` | replaced: every command checked; new, removed and unavailable ones marked |
 | `Curves.md` | replaced: 4.0 tools, no mirrors on curves |
-| `Cutscenes.md` | replaced: image events, HUD fade, no packaging |
+| `Cutscenes.md` | replaced: image events, HUD fade |
 | `Deathmatch-Plugin.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
 | `Debug-console.md` | replaced: 4.0 console; Python developer part removed |
 | `Debug-Tables.md` | replaced: rewritten for 4.0's window and export |
@@ -73,7 +73,7 @@ git push
 | `LogicCommand.md` | replaced: allowed commands |
 | `LogicState.md` | replaced: checked against 4.0 |
 | `LogicTimer.md` | replaced: inputs added |
-| `Map-format-(.json).md` | replaced: new keys in 4.0; package export not yet |
+| `Map-format-(.json).md` | replaced: new keys in 4.0 |
 | `Material-Maps.md` | replaced: how 4.0 makes maps, limit, `r_parallax` |
 | `Mirrors.md` | new: mirrors, how to make them, what shows |
 | `Missing-Files.md` | replaced: no scan at load yet |

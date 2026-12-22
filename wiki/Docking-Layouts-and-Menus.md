@@ -48,7 +48,7 @@ The layout is also saved when Fio closes, so the editor opens as you left it. It
 
 The menus are, in order: **File**, **Edit**, **Select**, **View**, **Filter**, **Curve**, **Tools**, **Debug**, **Plugins** and **Help**.
 
-An entry that is dimmed and says "Not in the native editor yet" when you point at it is one 4.0 does not have yet; those are marked *Not in 4.0 yet.* below.
+An entry is dimmed while there is nothing for it to act on.
 
 ### File
 
@@ -155,7 +155,7 @@ See [Curves](https://github.com/ViciousSquid/Fio/wiki/Curves).
 
 ### Plugins
 
-Big World, Deathmatch and Tidy, each with **About…** only. Fio 4.0 has no plugin host: what it has of them is built in. See [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API).
+Big World, Deathmatch and Tidy, each with **Enabled**, **Add entity** (placed at the middle of the world) and **About…**. Deathmatch and Tidy also have their demo maps. They are built into 4.0, which loads no others. See [Plugin API](https://github.com/ViciousSquid/Fio/wiki/Plugin-API).
 
 ### Help
 

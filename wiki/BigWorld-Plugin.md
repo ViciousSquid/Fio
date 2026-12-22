@@ -15,7 +15,7 @@ Place one **BigWorldSettings** entity (`bigworldsettings`):
 | `deactivation_radius` | 2304 | Cells beyond this are released; the gap is the hysteresis that stops thrashing at a boundary. |
 | `sim_near_radius` | 1024 | Inside this, simulation is full. |
 | `editor_streaming` | true | Fio 3.6's: stream cells around the 3D camera while editing. The 4.0 editor always holds the whole map. |
-| `show_cell_debug` | false | Fio 3.6's debug panel and minimap. *Not in 4.0 yet.* |
+| `show_cell_debug` | false | Shows the debug panel (counts, and what is on disk) and a small map of the cells round the player, in Play. |
 | `terrain_stream`, `terrain_stream_radius`, `terrain_fill`, `terrain_infinite` | false, 0, false, false | Terrain streaming and procedural terrain. |
 | `keep_in_memory` | false | *New in 4.0.* **Keep Whole World In Memory In Play**: turns disk streaming off for this map (see below). |
 | `disk_streaming` | false | Fio 3.6's switch for its experimental version. 4.0 does not read it. |
@@ -49,6 +49,8 @@ Place one **BigWorldSettings** entity (`bigworldsettings`):
 
 The 4.0 editor always holds and draws the whole map, so **View > Show whole world** is ticked and cannot be changed. The **Cull Dist** box on the bottom bar limits how far you see.
 
-## Not in 4.0 yet
+Things that appear, move or go during Play are filed into cells like the rest of the map.
 
-Lowering the Overhead camera to fit what is loaded, and filing things made during Play into cells.
+## Different from 3.6
+
+The Overhead camera is not lowered to fit what is loaded.

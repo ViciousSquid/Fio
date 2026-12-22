@@ -55,7 +55,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | `hudopacity` | float 0–100 | `100` | `100` | Console `hudopacity` | HUD opacity in percent |
 | `hudfade` | bool | `True` | `True` | Console `hudfade 0\|1` | The health HUD fades in when you take damage |
 | `damage_indicators` | bool | `True` | `True` | By hand | Marks at the edge of player one's view pointing towards where damage came from |
-| `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views). *Not read in 4.0*: there are no player glasses yet |
+| `show_glasses` | bool | `True` | `True` | Settings > Play Modes > **Show glasses** | Draw the player's glasses in Play (split-screen and portal views). |
 | `show_whole_world` | bool | | `True` | **View > Show whole world** | Big World maps: load every editor cell. Off, cells stream around the 3D camera ([BigWorld Plugin](https://github.com/ViciousSquid/Fio/wiki/BigWorld-Plugin)). *Not read in 4.0*: the editor always holds the whole map |
 | `show_model_collision` | bool | | `False` | Property Editor > a model's **Collision** section > **Show** | Draw the selected model's collision shape in the views |
 | `prompt` | `top` / `bottom` / `off` | `top` | `top` | By hand | Where Play's opening key hints stand |
@@ -78,7 +78,7 @@ In the tables, **Shipped** is the value in the repository's `settings.ini` (blan
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `middle_click_drag` | bool | `True` | value of `MiddleClickDrag`, else `True` | Settings > Mouse > **Middle Click to Drag in 2D Views** | Middle mouse button pans the 2D views. `MiddleClickDrag` (written `middleclickdrag` in the shipped file) is the older name, used only when `middle_click_drag` is missing |
 | `invert_mouse` | bool | `False` | `False` | Settings > Mouse > **Invert Mouse Look** | Moving the mouse forward looks down, in Play and in the editor's right-mouse look |
-| `p2_turn_sensitivity` | int, °/s | `30` | `10` | Settings > Split Screen > **Turn Sensitivity** (30–500) | How fast player 2 turns with the arrow keys or the right stick. *Not read in 4.0*: there is no split-screen |
+| `p2_turn_sensitivity` | int, °/s | `30` | `10` | Settings > Split Screen > **Turn Sensitivity** (30–500) | How fast player 2 turns with the arrow keys or the right stick. *In 4.0* 30 and below, or no value, counts as 150 |
 | `save_layout` | key sequence | | `Ctrl+Shift+S` | By hand | Shortcut of **View > Save Layout**. *Not read in 4.0* |
 | `restore_layout` | key sequence | | `Ctrl+Shift+L` | By hand | Shortcut of **View > Restore Layout**. *Not read in 4.0* |
 | `reset_layout` | key sequence | | `Ctrl+Shift+R` | By hand | Shortcut of **View > Reset Layout**. *Not read in 4.0* |
@@ -94,7 +94,7 @@ The keys of a few commands can be moved here, by hand; a key is written as `F5`,
 | `key_play_mode` | `F5` | Play / Stop |
 | `key_cycle_renderer` | `F11` | Next renderer |
 | `key_console` | `` ` `` | Play's console. The key below Escape opens it too |
-| `key_toggle_wireframe` | `F2` | Read, but it does nothing in 4.0 yet: use the bottom bar's **Display**, or `r_wireframe` |
+| `key_toggle_wireframe` | `F2` | Wireframe on or off, as `r_wireframe` does |
 
 ## [KeyBindings]
 
@@ -131,7 +131,7 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 | `res_width` | int 640–7680 | `1280` | `1280` | Settings > Advanced > **Resolution (Windowed Only)** | Window width in Windowed mode (no larger than the screen) |
 | `res_height` | int 480–4320 | `720` | `720` | Same | Window height in Windowed mode |
 | `native_surface` | bool | `True` | `False` | Settings > Advanced > **Native Surface**; console `r_nativekiosk` | Present kiosk frames on a native window of their own. See [Native Kiosk Presentation](https://github.com/ViciousSquid/Fio/wiki/Native-Kiosk-Presentation). *Not read in 4.0*: 4.0 always presents straight to its window |
-| `launch_in_editor` | bool | `False` | `False` | Settings > Play Modes > **Launch packages in editor mode** | Opening a [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) loads its start map in the editor instead of starting kiosk mode. *Not read in 4.0*: 4.0 does not open packages |
+| `launch_in_editor` | bool | `False` | `False` | Settings > Play Modes > **Launch packages in editor mode** | Opening a [`.fiopak`](https://github.com/ViciousSquid/Fio/wiki/.fiopak-archive) loads its start map in the editor instead of starting kiosk mode. |
 
 ## [Audio]
 
@@ -144,7 +144,7 @@ Kiosk mode is Play with the whole window to itself and the editor hidden (`F1` i
 
 | Key | Type | Shipped | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `glasses` | style | | `classic` | Settings > Appearance > **Glasses (Player 1)** | Player one's glasses as others see them: `classic`, `cateye_pink`, `pixel_shades`, `sunnies_yellow`, `sunnies_pink`, `sunnies_green`. Player 2 always wears `classic`. *Not read in 4.0* |
+| `glasses` | style | | `classic` | Settings > Appearance > **Glasses (Player 1)** | Player one's glasses as others see them: `classic`, `cateye_pink`, `pixel_shades`, `sunnies_yellow`, `sunnies_pink`, `sunnies_green`. Player 2 always wears `classic`. |
 | `pickup_style` | `flat` / `neon` | | `flat` | Settings > Appearance > **Pickup style** | Weapon pickups as round coins (`flat`, **Coins** in Settings and the default *in 4.0*) or square glowing tiles (`neon`) |
 | `pickup_rotates` | bool | | `True` | Settings > Appearance > **Rotates** | Weapon pickups spin during Play |
 
@@ -199,7 +199,7 @@ Set with **Edit > Colours…**. Colours are `#rrggbb`; an invalid one falls back
 | Section | Key | Default | Set in | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
 | `[History]` | `recent_files` | empty | Opening and saving maps | JSON list of the five most recent maps (**File > Recent**) |
-| `[Plugins]` | `disabled` | empty | | Fio 3.6's plugins that are switched off. *Not read in 4.0*, which has no plugin host |
+| `[Plugins]` | `disabled` | empty | | The plugins that are switched off (`bigworld`, `deathmatch`, `tidy`) |
 | `[Visgroups]` | `always_on_top` | `False` | The lock button in the VisGroups window | Keep that window on top of everything. See [View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups) |
 | `[TerrainEditor]` | `always_on_top` | `False` | The padlock in the Terrain Editor | *New in 4.0.* Keep that window on top of everything |
 | `[View]` | `layout_2d` | `radiant` | Settings > Editor > **Layout** | *New in 4.0.* `radiant`: one 2D view with tabs. `hammer`: Top, Side and Front each a window of their own |

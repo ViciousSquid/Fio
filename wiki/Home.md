@@ -3,7 +3,7 @@
 #### Latest release is [3.6.0.0](https://github.com/ViciousSquid/Fio/releases/tag/3.6.0.0) for Windows, macOS, Linux and Android | [changelog](https://github.com/ViciousSquid/Fio/wiki/changelog)
 
 
-**These pages describe Fio 4.0**, the version now being rewritten in Rust. It opens the same maps as 3.6. What it cannot do yet is marked *Not in 4.0 yet*, and pages about 3.6's Python code say so at the top. What is new: see the [changelog](https://github.com/ViciousSquid/Fio/wiki/changelog).
+**These pages describe Fio 4.0**, the version now being rewritten in Rust. It opens the same maps as 3.6. Deathmatch, plugins of your own and the Android player are *not in 4.0 yet*. Pages about 3.6's Python code say so at the top. What is new: see the [changelog](https://github.com/ViciousSquid/Fio/wiki/changelog).
 
 ## Start here
 

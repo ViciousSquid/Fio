@@ -45,7 +45,7 @@ Every message has a category, shown as a `[Category]` prefix and used for colour
 | `Timer` | pink | Logic timers |
 | `MonsterAI` | deep orange | Monster combat, sight and attack decisions |
 | `Pathfinding` | teal | Monster patrol and navigation |
-| `Plugins` | blue | Kept from 3.6; 4.0 has no plugins |
+| `Plugins` | blue | What the built-in plugins report |
 | `Cutscene` | green; red when the message starts with `[CUTSCENE] FAILED:` | Cutscene loading |
 | `Error` | red | Errors, including unhandled exceptions |
 | `Warning` | yellow | Warnings |

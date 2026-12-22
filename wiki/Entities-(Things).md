@@ -69,7 +69,7 @@ A plain brush accepts `Enable`, `Disable`, `Toggle`, `Kill`, `Hide`, `Show`, `To
 
 ## Plugin entities
 
-These belong to 3.6's shipped plugins. Fio 4.0 has no plugins yet: Deathmatch's and Tidy's entities are kept, shown and can be wired, but do nothing in Play. **BigWorldSettings** works, since Big World is part of Fio 4.0 itself.
+These belong to 3.6's shipped plugins. In 4.0 Big World and Tidy are built in and work in Play. Deathmatch's entities can be placed, edited and wired, but do nothing in Play yet.
 
 | Entity | Plugin |
 | --- | --- |
