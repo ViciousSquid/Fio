@@ -2415,8 +2415,13 @@ impl PlaySession {
             solver: &self.solver,
         };
         self.gui_views.refresh(world, &faces, &lookup);
-        self.gui.show_boards(world, &mut self.gui_views, self.clock);
         &self.gui_views
+    }
+
+    /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),
+    /// by [`render_clock`](Self::render_clock).
+    pub fn gui_board(&self, carrier: ObjectRef, face: &str, index: usize) -> Option<&crate::splitflap::BoardMotion> {
+        self.gui.board(carrier, face, index)
     }
 
     /// Feet height (bottom of the hull).

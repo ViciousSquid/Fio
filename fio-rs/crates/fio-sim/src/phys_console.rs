@@ -147,6 +147,7 @@ mod tests {
             inactive: false,
             tier: 0,
             mesh: None,
+            faces: None,
         });
         s
     }

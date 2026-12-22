@@ -1,0 +1,826 @@
+{
+ "brushes": [
+  {
+   "id": "slab",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ]
+  },
+  {
+   "id": "away",
+   "pos": [
+    6000.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    64.0,
+    64.0
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "bigworld",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "type": "bigworld",
+    "id": "switch",
+    "name": "switch",
+    "activation_radius": 1024.0,
+    "deactivation_radius": 1152.0,
+    "sim_near_radius": 512.0
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    100.0,
+    0.0,
+    100.0
+   ],
+   "properties": {
+    "type": "prop",
+    "id": "near",
+    "name": "near"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    900.0,
+    0.0,
+    100.0
+   ],
+   "properties": {
+    "type": "prop",
+    "id": "mid",
+    "name": "mid"
+   }
+  },
+  {
+   "type": "prop",
+   "pos": [
+    5000.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop",
+    "id": "far",
+    "name": "far"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "keys": {
+    "near": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "mid": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    }
+   },
+   "brushes": [
+    false,
+    true
+   ]
+  },
+  {
+   "add": [
+    {
+     "type": "prop",
+     "pos": [
+      60.0,
+      0.0,
+      60.0
+     ],
+     "properties": {
+      "type": "prop",
+      "id": "a",
+      "name": "a"
+     }
+    },
+    {
+     "type": "monster",
+     "pos": [
+      950.0,
+      0.0,
+      120.0
+     ],
+     "properties": {
+      "type": "monster",
+      "id": "b",
+      "name": "b"
+     }
+    },
+    {
+     "type": "prop",
+     "pos": [
+      -700.0,
+      0.0,
+      -700.0
+     ],
+     "properties": {
+      "type": "prop",
+      "id": "c",
+      "name": "c"
+     }
+    },
+    {
+     "type": "monster",
+     "pos": [
+      5100.0,
+      0.0,
+      40.0
+     ],
+     "properties": {
+      "type": "monster",
+      "id": "d",
+      "name": "d",
+      "hidden": true
+     }
+    },
+    {
+     "type": "light",
+     "pos": [
+      1500.0,
+      0.0,
+      0.0
+     ],
+     "properties": {
+      "type": "light",
+      "id": "e",
+      "name": "e",
+      "radius": 600.0
+     }
+    },
+    {
+     "type": "light",
+     "pos": [
+      5200.0,
+      0.0,
+      0.0
+     ],
+     "properties": {
+      "type": "light",
+      "id": "f",
+      "name": "f",
+      "radius": 300.0
+     }
+    },
+    {
+     "type": "logic_relay",
+     "pos": [
+      9000.0,
+      0.0,
+      0.0
+     ],
+     "properties": {
+      "type": "logic_relay",
+      "id": "g",
+      "name": "g"
+     }
+    },
+    {
+     "type": "prop",
+     "pos": [
+      7000.0,
+      0.0,
+      700.0
+     ],
+     "properties": {
+      "type": "prop",
+      "id": "h",
+      "name": "h",
+      "disabled": true
+     }
+    }
+   ],
+   "keys": {
+    "near": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "mid": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "a": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "b": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "c": {
+     "bw_active": true,
+     "_sim_tier": 1
+    },
+    "d": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": true,
+     "_bw_parked_disabled": false
+    },
+    "e": {
+     "bw_active": true
+    },
+    "f": {
+     "hidden": true,
+     "bw_active": false,
+     "_bw_parked_hidden": false
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    }
+   },
+   "brushes": [
+    false,
+    true
+   ]
+  },
+  {
+   "keys": {
+    "near": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "mid": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "a": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "b": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "c": {
+     "bw_active": true,
+     "_sim_tier": 1
+    },
+    "d": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": true,
+     "_bw_parked_disabled": false
+    },
+    "e": {
+     "bw_active": true
+    },
+    "f": {
+     "hidden": true,
+     "bw_active": false,
+     "_bw_parked_hidden": false
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    }
+   },
+   "brushes": [
+    false,
+    true
+   ]
+  },
+  {
+   "remove": [
+    "c",
+    "f",
+    "near"
+   ],
+   "keys": {
+    "mid": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "a": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "b": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "d": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": true,
+     "_bw_parked_disabled": false
+    },
+    "e": {
+     "bw_active": true
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    }
+   },
+   "brushes": [
+    false,
+    true
+   ]
+  },
+  {
+   "player": [
+    5000.0,
+    0.0
+   ],
+   "keys": {
+    "mid": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "far": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "a": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "b": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "d": {
+     "hidden": true,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "e": {
+     "hidden": true,
+     "bw_active": false,
+     "_bw_parked_hidden": false
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    }
+   },
+   "brushes": [
+    true,
+    false
+   ]
+  },
+  {
+   "move": {
+    "d": [
+     6100.0,
+     0.0
+    ]
+   },
+   "keys": {
+    "mid": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "far": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "a": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "b": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "d": {
+     "hidden": true,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "e": {
+     "hidden": true,
+     "bw_active": false,
+     "_bw_parked_hidden": false
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    }
+   },
+   "brushes": [
+    true,
+    false
+   ]
+  },
+  {
+   "player": [
+    5600.0,
+    0.0
+   ],
+   "add": [
+    {
+     "type": "prop",
+     "pos": [
+      5600.0,
+      0.0,
+      10.0
+     ],
+     "properties": {
+      "type": "prop",
+      "id": "i",
+      "name": "i"
+     }
+    },
+    {
+     "type": "prop",
+     "pos": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "properties": {
+      "type": "prop",
+      "id": "j",
+      "name": "j"
+     }
+    }
+   ],
+   "keys": {
+    "mid": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "far": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "a": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "b": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "d": {
+     "hidden": true,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "e": {
+     "hidden": true,
+     "bw_active": false,
+     "_bw_parked_hidden": false
+    },
+    "g": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    },
+    "i": {
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "j": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    }
+   },
+   "brushes": [
+    true,
+    false
+   ]
+  },
+  {
+   "remove": [
+    "d",
+    "g",
+    "e",
+    "j"
+   ],
+   "keys": {
+    "mid": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "far": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "a": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "b": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    },
+    "i": {
+     "bw_active": true,
+     "_sim_tier": 0
+    }
+   },
+   "brushes": [
+    true,
+    false
+   ]
+  },
+  {
+   "player": [
+    0.0,
+    0.0
+   ],
+   "keys": {
+    "mid": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "a": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "b": {
+     "hidden": false,
+     "disabled": false,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "h": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": true
+    },
+    "i": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    }
+   },
+   "brushes": [
+    false,
+    true
+   ]
+  },
+  {
+   "player": [
+    7000.0,
+    600.0
+   ],
+   "keys": {
+    "mid": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "far": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "a": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "b": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    },
+    "h": {
+     "hidden": false,
+     "disabled": true,
+     "bw_active": true,
+     "_sim_tier": 0
+    },
+    "i": {
+     "hidden": true,
+     "disabled": true,
+     "bw_active": false,
+     "_sim_tier": 3,
+     "_bw_parked_hidden": false,
+     "_bw_parked_disabled": false
+    }
+   },
+   "brushes": [
+    true,
+    false
+   ]
+  }
+ ]
+}

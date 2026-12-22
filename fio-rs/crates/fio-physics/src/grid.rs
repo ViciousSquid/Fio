@@ -1487,6 +1487,11 @@ impl SpatialGrid {
     pub fn is_baked(&self, h: Handle) -> bool {
         self.baked.contains_key(&h)
     }
+    /// A baked brush's prepared triangles (`mesh_columns.prepare`'s, in the
+    /// world as placed), if it was baked and any is usable.
+    pub fn baked_columns(&self, h: Handle) -> Option<Arc<MeshColumns>> {
+        self.baked.get(&h).cloned().flatten()
+    }
     /// The brushes made `prop_physics` this session: Soma's bodies, left out
     /// of the grid from the next [`populate`](Self::populate) on (Python
     /// marks them `_physics_body` before it populates).

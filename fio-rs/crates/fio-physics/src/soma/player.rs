@@ -53,11 +53,11 @@
 //! Python's own, left to right, and are dispatched on the same counts
 //! ([`PLAYER_VECTOR_FROM`], `rigid::pairs::OVERLAP_VECTOR_FROM`).
 //!
-//! # Not ported
+//! # Notes
 //!
-//! A Collision Shape Mesh's faces on the proxy (`proxy['geometry']`, a
-//! clipped brush made `prop_physics`): the player meets its box. A
-//! brush body's own pose (`body._brush`) is queued by [`Soma::publish`]
+//! A clipped brush made `prop_physics` with Collision Shape Mesh keeps its
+//! shape ([`Soma::faces`], `proxy['geometry']`): the player meets its faces,
+//! turned with it. A brush body's own pose (`body._brush`) is queued by [`Soma::publish`]
 //! for the glue, which draws the brush there. A proxy is
 //! recreated when its size or ballness changes, as in Python; the stale
 //! one's runtime entry, which Python leaves in `runtime_entries`, is not
@@ -76,6 +76,7 @@ use crate::rigid::pairs::{self, PairScratch};
 use crate::rigid::world::{self as rworld, WorldContacts};
 use crate::rigid::{self, Mat3, Quat, CYLINDER, SPHERE};
 use crate::rules::{self, py_max, py_min};
+use fio_geometry::convex::ConvexGeometry;
 use fio_geometry::kinds::PASS_PLAYER;
 use fio_math::Vec3;
 
@@ -166,10 +167,16 @@ pub struct ProxyCache {
 /// it (`constants.mover_box`: `world_box_at` widened by `turned_half` while
 /// turned, the AABB in GLM float32), and its solid shape -- a ball's faces
 /// (`collision_shape_at`'s `_ball_planes` branch), a turned box's six planes
-/// in its own frame -- or none (an unturned box: the AABB passes).
-pub fn proxy_collider(p: &Proxy, t: &Transform) -> Collider {
+/// in its own frame -- or none (an unturned box: the AABB passes). With
+/// `faces` (a clipped brush's shape, `proxy['geometry']`) and no ball, its
+/// faces, turned with it.
+pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) -> Collider {
     use fio_geometry::placement::{rotation_matrix, turned_half, Frame};
-    let half = [p.size[0] * 0.5, p.size[1] * 0.5, p.size[2] * 0.5];
+    let faces = faces.filter(|f| p.ball.is_none() && f.is_valid());
+    let half = match faces.map(ConvexGeometry::shape_box) {
+        Some(b) => [b[3], b[4], b[5]],
+        None => [p.size[0] * 0.5, p.size[1] * 0.5, p.size[2] * 0.5],
+    };
     let (centre, axis, angle) = ([t[0], t[1], t[2]], [t[3], t[4], t[5]], t[6]);
     let h = if angle != 0.0 {
         turned_half(half[0], half[1], half[2], axis, angle)
@@ -190,6 +197,15 @@ pub fn proxy_collider(p: &Proxy, t: &Transform) -> Collider {
             planes: (0..BALL_FACES.len()).map(|k| ball_plane(key, k)).collect(),
             bounds: Some(([0.0 - key; 3], [0.0 + key; 3])),
             frame: Some(Frame::new([0.0; 3], centre, None)),
+        }),
+        None if faces.is_some() => faces.map(|convex| {
+            let (b, cs) = (convex.shape_box(), convex.collision_shape());
+            let turn = if angle != 0.0 { rotation_matrix(axis, angle) } else { None };
+            Shape {
+                planes: cs.planes.clone(),
+                bounds: Some((cs.bounds.0.to_array(), cs.bounds.1.to_array())),
+                frame: Some(Frame::new([b[0], b[1], b[2]], centre, turn)),
+            }
         }),
         None if angle != 0.0 => rotation_matrix(axis, angle).map(|rotation| {
             let [cx, cy, cz] = [0.0f64; 3];
@@ -215,7 +231,8 @@ pub fn proxy_collider(p: &Proxy, t: &Transform) -> Collider {
         bounds,
         shape: shape.map(Arc::new),
         // `kind_of` of a brush with `is_mover`: a mover, moving, shaped.
-        kind: kind::MOVER | kind::MOVING | kind::MOVER_KEY | kind::SHAPED,
+        // One with `geometry` also says so (the headroom test's bounds).
+        kind: kind::MOVER | kind::MOVING | kind::MOVER_KEY | kind::SHAPED | if faces.is_some() { kind::GEOMETRY } else { 0 },
         // `_blocks_player`: a solid, enabled, non-trigger box.
         blocks_player: true,
     }
@@ -958,11 +975,11 @@ impl Soma {
                     k
                 }
                 Some(k) => {
-                    cache.made[k] = (p.serial, t, proxy_collider(&p, &t));
+                    cache.made[k] = (p.serial, t, proxy_collider(&p, self.faces[i].as_deref(), &t));
                     k
                 }
                 None => {
-                    cache.made.push((p.serial, t, proxy_collider(&p, &t)));
+                    cache.made.push((p.serial, t, proxy_collider(&p, self.faces[i].as_deref(), &t)));
                     cache.used.push(false);
                     cache.made.len() - 1
                 }

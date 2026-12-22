@@ -67,6 +67,10 @@ pub struct BodyDesc {
     /// triangles prepared (`body._mesh`,
     /// `mesh_columns.prepare(mesh_columns.proxy_triangles(brush))`).
     pub mesh: Option<std::sync::Arc<crate::mesh_columns::MeshColumns>>,
+    /// `body._geometry` (`_body_geometry`): a clipped brush made
+    /// `prop_physics` with Collision Shape Mesh, its shape in its own
+    /// frame: the player meets its faces, turned with it.
+    pub faces: Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>>,
 }
 
 /// One pose handed back to an entity by [`Soma::sync`].
@@ -148,6 +152,8 @@ pub struct Soma {
     /// `body.proxy`: what the player's collision meets of each body (`None`:
     /// never handed to it).
     pub proxy: Vec<Option<player::Proxy>>,
+    /// `body._geometry` per row ([`BodyDesc::faces`]).
+    pub faces: Vec<Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>>>,
     /// `_paxes`: the player's up axis.
     pub player_axes: player::PlayerAxes,
     /// `player_crushed`: a heavy body crushed the player; the logic applies
@@ -394,6 +400,7 @@ impl Soma {
         self.synced_turn.push([f64::NAN; 3]);
         // -- the player (soma::player) --
         self.proxy.push(None);
+        self.faces.push(d.faces.clone());
         // -- after the step and gravity (soma::after, soma::gravity) --
         self.gravity_known.push(false);
         self.gravity_grace.push(0.0);
@@ -725,6 +732,7 @@ mod tests {
             inactive: false,
             tier: TIER_NEAR,
             mesh: None,
+            faces: None,
         }
     }
 

@@ -1,5 +1,8 @@
 //! A split-flap cell at rest: its two flaps, the split, the axle's ends and
-//! the character in the board's own stroke font.
+//! the character in the board's own stroke font; and a board's cells as the
+//! 3D view draws them, the falling flaps turning on their axles
+//! ([`board_quads`], `gui_surface_gl._board_vertices`) with the characters
+//! from one [`atlas`].
 //!
 //! Python reference: `engine/splitflap.py` (`GLYPHS`, `arc`, `bez`, `_o`,
 //! `_draw_glyph`, `glyph_tile`). Python draws the tile four times over and
@@ -8,6 +11,125 @@
 //! a touch softer.
 
 use crate::gui_bake::Picture;
+use crate::gui_screens::{GuiVertex, LIFT};
+use fio_json::Map;
+use fio_sim::gui::{self, FaceFrame};
+use fio_sim::splitflap::{self, BoardMotion, CELL_GAP, DRUM};
+
+/// `TILE`, `ATLAS_PAD`: a character's size in the atlas, and the clear
+/// pixels round it.
+const TILE: (u32, u32) = (72, 112);
+const ATLAS_PAD: u32 = 4;
+const SLOT: (u32, u32) = (TILE.0 + 2 * ATLAS_PAD, TILE.1 + 2 * ATLAS_PAD);
+
+/// `splitflap.atlas(flap, ink)`: every drum character, in [`DRUM`] order.
+pub fn atlas(flap: [u8; 3], ink: [u8; 3]) -> Picture {
+    let mut out = Picture::new(SLOT.0 * DRUM.len() as u32, SLOT.1, [0, 0, 0, 0]);
+    for (i, c) in DRUM.chars().enumerate() {
+        let tile = glyph_tile(c, flap, ink, TILE.0, TILE.1);
+        out.composite(&tile, (i as u32 * SLOT.0 + ATLAS_PAD) as i32, ATLAS_PAD as i32);
+    }
+    out
+}
+
+/// `splitflap.atlas_uv(char)` of a place on the drum.
+fn atlas_uv(c: u8) -> [f64; 4] {
+    let (w, h) = (f64::from(SLOT.0) * DRUM.len() as f64, f64::from(SLOT.1));
+    let x = f64::from(u32::from(c) * SLOT.0 + ATLAS_PAD);
+    let y = f64::from(ATLAS_PAD);
+    [x / w, y / h, (x + f64::from(TILE.0)) / w, (y + f64::from(TILE.1)) / h]
+}
+
+type V3 = [f64; 3];
+
+fn sum(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn times(a: V3, k: f64) -> V3 {
+    a.map(|v| v * k)
+}
+
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// `_quad(out, corners, uv, shade)`.
+fn quad(out: &mut Vec<GuiVertex>, c: [V3; 4], [u0, v0, u1, v1]: [f64; 4], shade: f64) {
+    let at = |i: usize, u: f64, v: f64| GuiVertex {
+        pos: c[i].map(|v| v as f32),
+        uv: [u as f32, v as f32],
+        shade: shade as f32,
+    };
+    let q = [at(0, u0, v0), at(1, u1, v0), at(2, u1, v1), at(3, u0, v1)];
+    out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+}
+
+/// `_board_vertices`: the board `e` of `layout` on `frame` at `now`. Python
+/// has the flaps write depth among themselves; the view's depth is only
+/// read here, so what lies flat comes first and then the falling flaps, the
+/// rows furthest from `eye`'s height before the nearer, which hide them.
+pub fn board_quads(out: &mut Vec<GuiVertex>, frame: &FaceFrame, layout: &Map, e: &Map, motion: &BoardMotion, now: f64, eye: V3) {
+    let (rows, cols, _, _) = splitflap::board_shape(e);
+    if motion.target.len() != rows * cols {
+        return;
+    }
+    let (cw, ch) = gui::canvas_size(layout);
+    let (cw, ch) = (cw as f64, ch as f64);
+    let (x, y, w, h) = gui::element_rect(e);
+    let (w, h) = (w / cols as f64, h / rows as f64);
+    let (gx, gy) = (w * CELL_GAP.0, h * CELL_GAP.1);
+    let normal = frame.normal;
+    let lift = times(normal, LIFT * 3.0);
+    let at = |u: f64, v: f64| sum(frame.point(u / cw, v / ch), lift);
+    // Every cell's flaps are as long, and turn from the same way up.
+    let half = times(frame.down, -(h - 2.0 * gy) / 2.0 / ch);
+    let length = dot(half, half).sqrt();
+    if length <= 1e-9 {
+        return;
+    }
+    let up = times(half, 1.0 / length);
+    let light = sum(times(normal, 0.35), times(up, 0.94));
+    let light = times(light, 1.0 / dot(light, light).sqrt());
+    let lit = |n: V3| 0.5 + 0.5 * dot(n, light).max(0.0);
+    let rest = lit(normal);
+    let mut falling = Vec::new();
+    for (i, (shown, coming, phase)) in motion.cells(now).enumerate() {
+        let (x0, y0) = (x + (i % cols) as f64 * w + gx, y + (i / cols) as f64 * h + gy);
+        let (x1, y1) = (x0 + w - 2.0 * gx, y0 + h - 2.0 * gy);
+        let ym = (y0 + y1) / 2.0;
+        let top = [at(x0, y0), at(x1, y0), at(x1, ym), at(x0, ym)];
+        let bottom = [top[3], top[2], at(x1, y1), at(x0, y1)];
+        let upper = |[u0, v0, u1, v1]: [f64; 4]| [u0, v0, u1, (v0 + v1) / 2.0];
+        let lower = |[u0, v0, u1, v1]: [f64; 4]| [u0, (v0 + v1) / 2.0, u1, v1];
+        let (s, n) = (atlas_uv(shown), atlas_uv(coming));
+        let Some(phase) = phase else {
+            quad(out, top, upper(s), 1.0);
+            quad(out, bottom, lower(s), 1.0);
+            continue;
+        };
+        let (sin, cos) = splitflap::flap_angle(phase).to_radians().sin_cos();
+        // Behind the flap the coming character's top half, in its shadow at
+        // first; below it the shown one's bottom half, until it lands.
+        quad(out, top, upper(n), 1.0 - 0.45 * cos.max(0.0));
+        quad(out, bottom, lower(s), 1.0 - 0.4 * sin);
+        let edge = times(sum(times(up, cos), times(normal, sin)), length);
+        let (ml, mr) = (top[3], top[2]);
+        let (fl, fr) = (sum(ml, edge), sum(mr, edge));
+        let facing = sum(times(normal, cos), times(up, -sin));
+        let flap = if cos >= 0.0 {
+            ([fl, fr, mr, ml], upper(s), lit(facing))
+        } else {
+            ([ml, mr, fr, fl], lower(n), lit(times(facing, -1.0)))
+        };
+        let away = dot(sum(eye, times(ml, -1.0)), up).abs();
+        falling.push((away, flap));
+    }
+    falling.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, (corners, uv, shade)) in falling {
+        quad(out, corners, uv, (shade / rest).min(1.6));
+    }
+}
 
 /// `splitflap.STROKE`: stroke width in glyph units (cap height 14).
 const STROKE: f32 = 1.55;

@@ -26,11 +26,14 @@
 //! With Settings > Physics off (`World::physics_off`, Python's
 //! `session_runtime.physics_enabled`) a physics brush stays scenery.
 
-use fio_geometry::brush::{brush_has_geometry, get_convex, Solver};
+use std::sync::Arc;
+
+use fio_geometry::brush::{brush_has_geometry, get_convex, local_convex, Solver};
 use fio_geometry::kinds;
 use fio_geometry::placement::{self, Runtime};
 use fio_json::{Map, Value};
 use fio_physics::brush_body;
+use fio_physics::mesh_columns::MeshColumns;
 use fio_physics::soma::player::Transform;
 use fio_physics::soma::{BodyDesc, TIER_NEAR};
 use fio_physics::MoverRuntime;
@@ -64,8 +67,9 @@ fn seq3(rec: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 
 /// The body `prepare` + `register_body` make of one brush made
 /// `prop_physics`. `baked`: the brush was baked to Mesh collision at Play
-/// start (`_collision_mode == 'mesh'`, [`fio_physics::SpatialGrid::is_baked`]).
-pub fn body_of(rec: &Map, solver: &dyn Solver, baked: bool) -> BodyDesc {
+/// start (`_collision_mode == 'mesh'`, [`fio_physics::SpatialGrid::is_baked`]),
+/// with its prepared triangles if any is usable.
+pub fn body_of(rec: &Map, solver: &dyn Solver, baked: Option<Option<Arc<MeshColumns>>>) -> BodyDesc {
     // `body_properties`, read straight from the brush's settings (no
     // properties map is built): `setting` gives the default when unset.
     let num = |k: &str, d: f64| match fio_geometry::py::py_float(&brush_body::setting(rec, k)) {
@@ -77,7 +81,7 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: bool) -> BodyDesc {
     // Shape says (the common case: nothing is solved for it); a clipped
     // one with Mesh keeps its baked faces' bounds.
     let mesh = brush_has_geometry(rec)
-        && baked
+        && baked.is_some()
         && fio_geometry::py::py_str(&brush_body::setting(rec, "physics_collision")).to_lowercase() != "aabb";
     // `BrushBody.pos`: the brush's centre (`world_box`, no runtime yet).
     let wb = placement::authored_box(rec, solver);
@@ -133,10 +137,10 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: bool) -> BodyDesc {
         // `BrushBody.properties` has no `disabled`, `hidden` or tier.
         inactive: false,
         tier: TIER_NEAR,
-        // A clipped brush with Mesh collision (`mesh`) still meets bodies
-        // as its box: its triangles (`mesh_columns.proxy_triangles(brush)`)
-        // are not built for it yet.
-        mesh: None,
+        // A clipped brush with Mesh collision meets bodies as its faces
+        // while it stands as placed, and the player as them always.
+        mesh: if mesh { baked.flatten() } else { None },
+        faces: if mesh { local_convex(rec, solver) } else { None },
     }
 }
 
@@ -224,7 +228,7 @@ mod tests {
         let w = world(
             r#"[{"id":"a","pos":[1,32,-2],"size":[96,80,72],"is_physics":true,"physics_topples":true,"physics_density":2.0,"physics_friction":0.2}]"#,
         );
-        let d = body_of(&w.brushes.records[0], &Solve, false);
+        let d = body_of(&w.brushes.records[0], &Solve, None);
         assert_eq!(d.origin, [1.0, 32.0, -2.0]);
         assert_eq!(d.local_centre, [0.0; 3]);
         assert_eq!(d.local_half, [48.0, 40.0, 36.0]);
@@ -243,8 +247,8 @@ mod tests {
             r#"[{"id":"a","pos":[0,32,0],"size":[64,64,64],"is_physics":true,"drop_angular_velocity":[0,90,0]},
                 {"id":"b","pos":[0,32,0],"size":[64,64,64],"is_physics":true}]"#,
         );
-        assert_eq!(body_of(&w.brushes.records[0], &Solve, false).drop_spin, [0.0, 90.0, 0.0]);
-        assert_eq!(body_of(&w.brushes.records[1], &Solve, false).drop_spin, [0.0; 3]);
+        assert_eq!(body_of(&w.brushes.records[0], &Solve, None).drop_spin, [0.0, 90.0, 0.0]);
+        assert_eq!(body_of(&w.brushes.records[1], &Solve, None).drop_spin, [0.0; 3]);
     }
 
     #[test]
