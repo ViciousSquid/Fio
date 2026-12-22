@@ -925,7 +925,7 @@ impl GuiRuntime {
         if let Some(f) = found {
             let layout = Self::layout(cx.world, f.carrier, &f.face).cloned();
             match layout {
-                Some(l) if gui::key_needed(&l).is_some() => {
+                Some(l) if gui::key_needed(&l).is_some() && gui::full_image(&l).is_none() => {
                     let has = gui::key_needed(&l)
                         .is_some_and(|k| cx.gameplay.state.collected_keys.contains(&k));
                     self.prompt = has.then_some(UNLOCK_PROMPT);
@@ -2021,6 +2021,13 @@ mod play_tests {
         assert_eq!(s.gui.focus, None);
         assert_eq!(door(&s, &w, "Door_A"), CLOSED);
         s.fire_input(&mut w, "Control_Panel", "GuiOn", "");
+        // An image over the whole screen: nothing under it to press.
+        s.fire_input(&mut w, "Control_Panel", "ShowGuiImage", "effects/fire01.gif");
+        step(&mut s, &mut w, TickInput::default());
+        step(&mut s, &mut w, use_key());
+        assert_eq!(s.gui.focus.as_ref().map(|f| f.hit), Some(None));
+        assert_eq!(door(&s, &w, "Door_A"), CLOSED);
+        s.fire_input(&mut w, "Control_Panel", "HideGuiImage", "");
         // PressElement presses by name and fires what the press fires.
         s.fire_input(&mut w, "Control_Panel", "PressElement", "Door");
         assert_eq!(door(&s, &w, "Door_A"), OPENING);

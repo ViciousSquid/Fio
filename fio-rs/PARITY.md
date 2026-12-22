@@ -463,6 +463,14 @@ the screen with that key in hand it shows a lock screen, the key's picture and
 "needed", and takes no presses. `OnUnlocked` and `OnLockedUse` fire. Only in
 Play: the editor shows the GUI itself.
 
+## An image over a whole GUI (Rust-only)
+
+`ShowGuiImage` (parameter: a texture, e.g. `effects/fire01.gif`) fills a GUI
+from edge to edge with an image or a GIF, over everything on it, its lock
+screen, border and terminal look too; a GIF starts at its first frame each
+time. Nothing on the GUI can be pressed until `HideGuiImage`. Play only: Stop
+brings the GUI back as authored.
+
 ## Tool windows open beside the 3D view (Rust-only)
 
 `App::beside_3d` (`window_place.rs`): Surface Inspector, Decal, Visgroups,

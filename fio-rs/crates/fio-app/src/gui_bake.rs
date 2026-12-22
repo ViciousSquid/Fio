@@ -397,8 +397,8 @@ impl Baker {
     }
 
     /// The GIFs `layout` shows.
-    pub fn films(&mut self, layout: &Map) -> Vec<Arc<Playing>> {
-        let names = crate::gui_film::names(layout);
+    pub fn films(&mut self, layout: &Map, views: &[ElementView]) -> Vec<Arc<Playing>> {
+        let names = crate::gui_film::names(layout, views);
         names.iter().filter_map(|n| self.entry(n)?.film).collect()
     }
 

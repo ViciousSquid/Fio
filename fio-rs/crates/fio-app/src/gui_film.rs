@@ -108,12 +108,15 @@ pub struct Playing {
 pub type Images = Arc<Mutex<HashMap<String, Option<Entry>>>>;
 
 /// The names of the images `layout` shows (the background too).
-pub fn names(layout: &Map) -> Vec<String> {
+pub fn names(layout: &Map, views: &[ElementView]) -> Vec<String> {
     fn of(v: Option<&Value>) -> Option<&str> {
         v.and_then(Value::as_str)
             .filter(|n| !n.is_empty() && !n.starts_with('@'))
     }
-    let elements = gui::elements(layout).iter().filter_map(Value::as_object);
+    let elements = gui::elements(layout).iter().zip(views);
+    let elements = elements
+        .filter(|(_, v)| v.shown)
+        .filter_map(|(e, _)| e.as_object());
     let shown = elements
         .filter(|e| gui::kind_of(e) == "image")
         .map(|e| of(e.get("image")));
@@ -260,6 +263,14 @@ impl Films {
             .is_some_and(|s| s.films.iter().any(may))
     }
 
+    /// Whether a GIF of `key`'s is still to be decoded.
+    pub fn decoding(&self, key: &PictureKey) -> bool {
+        let waits = |p: &Arc<Playing>| p.film.get().is_none();
+        self.screens
+            .get(key)
+            .is_some_and(|s| s.films.iter().any(waits))
+    }
+
     /// Take what the thread has drawn.
     pub fn collect(&mut self) {
         while let Ok((key, content, now, picture, cost)) = self.made.try_recv() {
@@ -323,11 +334,11 @@ impl Films {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A GIF of one colour a frame, `ms` each.
-    fn gif(colours: &[[u8; 3]], ms: u32, side: u32) -> Vec<u8> {
+    pub(crate) fn gif(colours: &[[u8; 3]], ms: u32, side: u32) -> Vec<u8> {
         let mut out = Vec::new();
         let mut e = image::codecs::gif::GifEncoder::new(&mut out);
         for c in colours {
@@ -340,7 +351,7 @@ mod tests {
         out
     }
 
-    const COLOURS: [[u8; 3]; 3] = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+    pub(crate) const COLOURS: [[u8; 3]; 3] = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
 
     #[test]
     fn a_gif_plays_over_and_over() {
@@ -386,7 +397,7 @@ mod tests {
         films.baked(
             &key,
             (layout.clone(), views.clone()),
-            baker.films(&layout),
+            baker.films(&layout, &views),
             0.0,
         );
         assert!(films.plays(&key));

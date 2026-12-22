@@ -167,6 +167,8 @@ pub struct GuiScreens {
     /// The screens with GIFs on them, and whether one in view plays.
     films: Films,
     pub animating: bool,
+    /// Which showing of a full image each screen is at, and when it began.
+    began: HashMap<PictureKey, (i64, f64)>,
     /// Pictures no screen shows any more, for the renderer to free.
     pub forget: Vec<PictureKey>,
     /// This frame's screens.
@@ -181,6 +183,7 @@ impl GuiScreens {
         GuiScreens {
             films: Films::new(baker.sharing()),
             animating: false,
+            began: HashMap::new(),
             brush_cursor: None,
             thing_cursor: None,
             play: false,
@@ -557,7 +560,9 @@ impl GuiScreens {
                         let Some(layout) = f.layout.clone() else {
                             continue;
                         };
-                        let v = if play && gui::key_needed(&layout).is_some() {
+                        let v = if play && gui::full_image(&layout).is_some() {
+                            self.empty.clone()
+                        } else if play && gui::key_needed(&layout).is_some() {
                             self.lock_views.clone()
                         } else {
                             views
@@ -593,9 +598,28 @@ impl GuiScreens {
         let mut baked_any = false;
         self.films.collect();
         self.animating = false;
-        self.baker.now = now;
         for i in order {
             let w = &list[i];
+            // A full image's GIF plays from when it was shown (or from when
+            // it is decoded: it is the first frame until then).
+            let showing = play
+                .then(|| gui::full_image(&w.layout))
+                .flatten()
+                .and_then(|_| w.layout.get(gui::FULL_IMAGE_SERIAL)?.as_i64());
+            let now = match showing {
+                Some(n) => {
+                    let at = self.began.entry(w.key.clone()).or_insert((n, now));
+                    if at.0 != n || self.films.decoding(&w.key) {
+                        *at = (n, now);
+                    }
+                    now - at.1
+                }
+                None => {
+                    self.began.remove(&w.key);
+                    now
+                }
+            };
+            self.baker.now = now;
             let fresh = self
                 .baked
                 .get(&w.key)
@@ -615,7 +639,7 @@ impl GuiScreens {
             let picture = self.baker.bake(&w.layout, &w.views);
             self.uploads.retain(|(k, _)| *k != w.key);
             self.uploads.push((w.key.clone(), Arc::new(picture)));
-            let films = self.baker.films(&w.layout);
+            let films = self.baker.films(&w.layout, &w.views);
             self.films.baked(&w.key, (w.layout.clone(), w.views.clone()), films, now);
             self.animating |= self.films.plays(&w.key);
             self.baked
@@ -652,6 +676,7 @@ impl GuiScreens {
         for k in gone {
             self.baked.remove(&k);
             self.films.forget(&k);
+            self.began.remove(&k);
             self.uploads.retain(|(u, _)| *u != k);
             self.forget.push(k);
         }
@@ -662,9 +687,12 @@ impl GuiScreens {
     }
 }
 
-/// What a face with `layout` shows: in Play a locked one shows its lock
-/// screen (the editor shows the GUI itself, to be worked on).
+/// What a face with `layout` shows: in Play the image filling it, else a
+/// locked one its lock screen (the editor shows the GUI itself, to be worked on).
 fn shown_layout(layout: &Map, play: bool) -> Arc<Map> {
+    if let Some(image) = gui::full_image(layout).filter(|_| play) {
+        return Arc::new(gui::full_image_screen(layout, image));
+    }
     Arc::new(match gui::key_needed(layout) {
         Some(key) if play => gui::lock_screen(layout, &key),
         _ => layout.clone(),
@@ -815,6 +843,57 @@ mod tests {
          "gui_faces": {"north": {"size": [512, 384], "elements": [
             {"type": "button", "name": "Go", "rect": [100, 100, 200, 100], "text": "Go"}]}}}
     ], "things": []}"#;
+
+    /// `ShowGuiImage` in Play: the image from edge to edge, a GIF from its
+    /// first frame each time it is shown; `HideGuiImage`: the GUI again.
+    #[test]
+    fn an_input_fills_the_gui_with_a_gif_from_its_start() {
+        let dir = std::env::temp_dir().join(format!("fio-full-image-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets/textures")).unwrap();
+        let gif = crate::gui_film::tests::gif(&crate::gui_film::tests::COLOURS, 100, 8);
+        std::fs::write(dir.join("assets/textures/three.gif"), gif).unwrap();
+        let text = PANEL
+            .replace(r#""id": "panel""#, r#""id": "panel", "name": "Panel""#)
+            .replace(r#""size": [512, 384],"#, r#""size": [512, 384], "border_width": 8, "style": "terminal","#)
+            .replace(
+                r#""things": []"#,
+                r#""things": [{"type": "playerstart", "pos": [0, 48, 230], "properties": {"name": "PlayerStart", "primary": true, "angle": 0}}]"#,
+            );
+        let mut w = world(&text);
+        let mut p = PlaySession::start(&mut w).unwrap();
+        let mut s = GuiScreens::new(&dir);
+        let n = s.derive(&w, ObjectRef::Brush(w.brushes.handle(0)), None)[0].frame.normal;
+        let eye = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
+        let mut shown = |w: &mut World, p: &mut PlaySession, now: f64, colour: Option<usize>| {
+            for _ in 0..2000 {
+                s.sync(w, Some(p), eye, GUI_DRAW_DISTANCE, now);
+                if let Some((_, pic)) = s.uploads.pop() {
+                    let whole = |c: [u8; 3]| pic.px.chunks_exact(4).all(|q| q[..3] == c);
+                    match colour {
+                        Some(c) if whole(crate::gui_film::tests::COLOURS[c]) => return,
+                        None if !crate::gui_film::tests::COLOURS.iter().any(|c| whole(*c)) => return,
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            panic!("{colour:?} never shown at {now}");
+        };
+        shown(&mut w, &mut p, 50.0, None);
+        p.fire_input(&mut w, "Panel", "ShowGuiImage", "three.gif");
+        shown(&mut w, &mut p, 50.25, Some(0));
+        // (Its frames are decoded meanwhile, and it starts then.)
+        shown(&mut w, &mut p, 50.25 + 0.15, Some(1));
+        shown(&mut w, &mut p, 50.25 + 0.25, Some(2));
+        shown(&mut w, &mut p, 50.25 + 0.35, Some(0));
+        p.fire_input(&mut w, "Panel", "ShowGuiImage", "three.gif");
+        shown(&mut w, &mut p, 60.0, Some(0));
+        shown(&mut w, &mut p, 60.15, Some(1));
+        p.fire_input(&mut w, "Panel", "HideGuiImage", "");
+        shown(&mut w, &mut p, 60.2, None);
+        p.stop(&mut w);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_screen_is_drawn_facing_the_eye_and_baked_once() {

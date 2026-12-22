@@ -38,7 +38,7 @@ pub struct Baked {
 pub fn bake(baker: &mut Baker, scene: Scene) -> Baked {
     let Scene { layout, views, now } = &scene;
     baker.now = *now;
-    let films = baker.films(layout);
+    let films = baker.films(layout, views);
     let next = films
         .iter()
         .filter_map(|p| p.film.get_or_init(|| crate::gui_film::decode(&p.bytes)).as_ref())

@@ -65,13 +65,15 @@ pub const TERMINAL_LINE: f64 = 1.0;
 pub const STYLES: [&str; 2] = ["modern", "terminal"];
 
 /// `GUI_INPUTS`: `(name, description, takes a parameter)`.
-pub const GUI_INPUTS: [(&str, &str, bool); 17] = [
+pub const GUI_INPUTS: [(&str, &str, bool); 19] = [
     ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line)", true),
     ("ShowElement", "Show an element (param: element name)", true),
     ("HideElement", "Hide an element (param: element name)", true),
     ("EnableElement", "Let a button or list be used (param: element name)", true),
     ("DisableElement", "Grey out a button or list (param: element name)", true),
     ("SetGuiBackground", "Show this image behind the GUI (param: a texture; empty for none)", true),
+    ("ShowGuiImage", "Fill the whole GUI with an image or a GIF, which plays from its start (param: a texture; empty: the GUI again)", true),
+    ("HideGuiImage", "Show the GUI again in place of ShowGuiImage's image", false),
     ("SelectListItem", "Select a list row (param: \"list,row\"; row from 0, or the item's text)", true),
     ("SetGuiParam", "Set a parameter its text shows as {param.name} (param: \"name=value\")", true),
     ("SetGuiPage", "Show another page of the GUI (param: the page's name)", true),
@@ -287,6 +289,36 @@ pub fn lock_screen(layout: &Map, key_name: &str) -> Map {
     }
     out
 }
+
+/// The image `ShowGuiImage` filled the GUI with, and how many times one has
+/// been shown (each time a GIF starts again). Only Play sets them.
+pub const FULL_IMAGE: &str = "full_image";
+pub const FULL_IMAGE_SERIAL: &str = "full_image_serial";
+
+/// The image over the whole of `layout`, if one is shown.
+pub fn full_image(layout: &Map) -> Option<&str> {
+    layout.get(FULL_IMAGE).and_then(Value::as_str).filter(|n| !n.is_empty())
+}
+
+/// What `layout` shows while `image` fills it: the image from edge to edge,
+/// in its own colours whatever the style.
+pub fn full_image_screen(layout: &Map, image: &str) -> Map {
+    let mut out = layout.clone();
+    for (k, v) in [
+        ("style", Value::Str("modern".into())),
+        ("elements", Value::Array(Vec::new())),
+        ("pages", Value::Array(Vec::new())),
+        ("page", Value::Str("".into())),
+        ("background", Value::Str(image.into())),
+        ("background_colour", Value::Array(vec![Value::Int(0); 3])),
+        ("border_width", Value::Int(0)),
+        ("cursor", Value::Bool(false)),
+    ] {
+        out.insert(k, v);
+    }
+    out
+}
+
 /// On an image a terminal must not tint (a key is told by its colour).
 pub const OWN_COLOURS: &str = "own_colours";
 
@@ -856,6 +888,9 @@ fn in_cut_corner(element: &Map, x: f64, y: f64) -> bool {
 /// `element_at(layout, u, v, lookup)`: the topmost button or list (row) at
 /// GUI `(u, v)`.
 pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<Hit> {
+    if full_image(layout).is_some() {
+        return None;
+    }
     if !flag(layout, "enabled", true) {
         return None;
     }
@@ -1080,6 +1115,17 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
         "setguibackground" => {
             layout.insert("background", Value::Str(param.trim().to_string()));
             changed = true;
+        }
+        "showguiimage" | "hideguiimage" => {
+            let image = if input_lower == "showguiimage" { param.trim() } else { "" };
+            if !image.is_empty() {
+                let shown = layout.get(FULL_IMAGE_SERIAL).and_then(Value::as_i64).unwrap_or(0);
+                layout.insert(FULL_IMAGE, Value::Str(image.into()));
+                layout.insert(FULL_IMAGE_SERIAL, Value::Int(shown.wrapping_add(1)));
+                changed = true;
+            } else {
+                changed |= layout.remove(FULL_IMAGE).is_some();
+            }
         }
         "setguitext" => {
             let (target, text) = split_param(param);
