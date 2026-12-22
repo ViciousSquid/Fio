@@ -157,7 +157,7 @@ pub fn portal_size(props: &Map) -> (f64, f64, f64) {
 fn portal_hit(q: DVec3, props: &Map, view: ViewKind, p: [f64; 2], px: f64) -> bool {
     let (i1, i2) = view.axes();
     let d = [p[0] - q[i1], p[1] - q[i2]];
-    if d[0] * d[0] + d[1] * d[1] <= (PORTAL_HANDLE_PX * px).powi(2) {
+    if d[0] * d[0] + d[1] * d[1] <= det::powi(PORTAL_HANDLE_PX * px, 2) {
         return true;
     }
     let (yaw, w, h) = portal_size(props);

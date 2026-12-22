@@ -48,7 +48,7 @@ Section headers have no menu. What a row's menu offers depends on what is select
 | **Lock All**, **Unlock All**, **Hide All**, **Show All** | several brushes, or several things | Applies to every selected row. |
 | **Lock** / **Unlock**, **Hide** / **Show** | a single brush or thing | |
 | **Tag** submenu | anything | None, Red, Orange, Yellow, Green, Blue, Pink, White. *New in 4.0:* it tags every selected brush, or every selected thing, at once; a tick shows the tag they all have. |
-| **Inspect** | a single thing | Opens a live, read-only view of the entity. *Not in 4.0 yet.* |
+| **Inspect** | a single thing | Opens a live, read-only view of the entity. |
 | **Properties** | a single brush or thing | Shows it in the [Property editor](https://github.com/ViciousSquid/Fio/wiki/Property-editor). |
 
 ### Terrain rows
