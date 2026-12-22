@@ -64,6 +64,7 @@ pub use fio_sim::pil_resize;
 pub mod placed_decals;
 pub mod play;
 pub mod mirror_views;
+pub mod plugins;
 pub mod portal_views;
 pub mod prefs;
 pub mod present_stats;

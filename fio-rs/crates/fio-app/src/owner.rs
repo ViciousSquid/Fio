@@ -214,6 +214,10 @@ impl App {
         use Command as C;
         use Outcome as O;
         for (c, o) in outcomes {
+            if matches!(c, C::Clone { .. } | C::Paste) && self.ed.copies_refused > 0 {
+                let said = "Only one of this entity is allowed per map - not copied.";
+                self.ui.console.toast(fio_app::console::ToastLevel::Error, said, None);
+            }
             let status = match (&c, &o) {
                 (C::Delete, O::Count(n)) => Some(format!("Deleted {n}")),
                 (C::Copy, O::Count(n)) => Some(format!("Copied {n}")),
@@ -236,6 +240,10 @@ impl App {
                 )),
                 (C::PlaceEntity { class, .. }, O::Placed(r)) => Some(match r {
                     Ok(_) => format!("Placed {class}"),
+                    Err(e) if e == fio_editor::editor::ONLY_ONE => {
+                        self.ui.console.toast(fio_app::console::ToastLevel::Error, e, None);
+                        e.clone()
+                    }
                     Err(e) => format!("Place {class} failed: {e}"),
                 }),
                 // View2D's Convert To toasts (nothing said when nothing changed).

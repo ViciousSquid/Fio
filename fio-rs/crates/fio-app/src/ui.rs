@@ -707,6 +707,7 @@ impl App {
         self.ui.windows = Default::default();
         self.ui.csg = Default::default();
         self.autosave.map_changed();
+        self.plugins_for_map();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -998,6 +999,9 @@ impl App {
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
             // Fullscreen` and plain messages of `key_hud` in it; damage
             // indicators, the death and level-complete screens, messages.
+            let point = resp.interact_pointer_pos().or(resp.hover_pos());
+            let mut clicked = resp.clicked();
+            self.console_pick_frame(&painter, rect, point);
             if let Some(cam) = self.play_cam {
                 self.play_hud
                     .draw(&painter, rect, &self.root, &cam, self.play_view, &mut self.key_hud);
@@ -1005,12 +1009,11 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
-            if self.pause.is_none() && !self.ui.console_overlay && resp.clicked() {
+            clicked &= !self.console_pick_tip(&painter, rect, point, clicked);
+            if self.pause.is_none() && clicked {
                 if self.console_pick.is_some() {
-                    if let Some(point) = resp.interact_pointer_pos() {
-                        self.console_pick_at(point, rect);
-                    }
-                } else {
+                    self.console_pick_click(point, rect);
+                } else if !self.ui.console_overlay {
                     // The mouse was freed (focus went elsewhere): take it back.
                     self.want_grab = true;
                 }
@@ -1491,6 +1494,31 @@ impl App {
                         crate::qt::menu(ui);
                         for (label, class) in rows.iter().copied() {
                             item(ui, label, class, &mut place);
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                }
+                // The plugins that are on: one that makes a kind of map of
+                // its own (Deathmatch) in this menu, the rest under Plugins.
+                use fio_app::plugins::{Plugin, PLUGINS};
+                let on: Vec<&Plugin> = (0..PLUGINS.len()).filter(|&i| self.ui.settings.plugins.on(i)).map(|i| &PLUGINS[i]).collect();
+                let mut offer = |ui: &mut egui::Ui, p: &Plugin| {
+                    ui.menu_button(p.name, |ui| {
+                        crate::qt::menu(ui);
+                        for (label, class) in p.entities {
+                            item(ui, label, Some(class), &mut place);
+                        }
+                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
+                    });
+                };
+                for p in on.iter().filter(|p| p.top_level) {
+                    offer(ui, p);
+                }
+                if on.iter().any(|p| !p.top_level) {
+                    ui.menu_button("Plugins", |ui| {
+                        crate::qt::menu(ui);
+                        for p in on.iter().filter(|p| !p.top_level) {
+                            offer(ui, p);
                         }
                         crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                     });

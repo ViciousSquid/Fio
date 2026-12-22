@@ -140,3 +140,32 @@ fn time_the_big_map() {
     world.brush_record_mut(of_brush).unwrap().insert("name", Value::Str("renamed".into()));
     pass(&mut world, "one brush renamed");
 }
+
+/// Play's `pick`: every object's wires, their words too, as Python has them
+/// (`diff/python/emit_pick_wire_fixtures.py`).
+#[test]
+fn a_picked_objects_wires_are_pythons() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read(format!("{root}/diff/fixtures/pick_wires.json")).unwrap();
+    let fixture = fio_json::parse_bytes(&text).unwrap();
+    let mut seen = 0;
+    for (map, want) in fixture.as_object().unwrap().iter() {
+        let w = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
+        let id = |o: ObjectRef| match o {
+            ObjectRef::Brush(h) => w.brushes.ids[w.brushes.row(h).unwrap()].to_string(),
+            ObjectRef::Thing(h) => w.things.ids[w.things.row(h).unwrap()].to_string(),
+        };
+        let brushes = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r)));
+        let things = (0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)));
+        for o in brushes.chain(things) {
+            let wires = fio_app::view_links::wires_of(&w, o);
+            let mut got: Vec<[String; 3]> = wires.into_iter().map(|l| [id(l.from), id(l.to), l.text]).collect();
+            got.sort();
+            let list = want.get(&id(o)).and_then(Value::as_array).map_or(&[][..], |l| l);
+            let want: Vec<[String; 3]> = list.iter().map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into())).collect();
+            assert_eq!(got, want, "{map} {}", id(o));
+            seen += got.len();
+        }
+    }
+    assert!(seen > 400, "{seen}");
+}
