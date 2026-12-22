@@ -500,6 +500,19 @@ pub struct CarriedModels {
 }
 
 impl CarriedModels {
+    /// The things that left the world are carried no more; the mesh proxies
+    /// now are `meshes`, the first of them at `base` in the mesh world.
+    pub fn forget(&mut self, gone: impl Fn(Handle) -> bool, meshes: &[fio_physics::MeshProxy], base: usize) {
+        self.items.retain(|i| !gone(i.thing));
+        for item in &mut self.items {
+            if let Some((at, _)) = &mut item.mesh {
+                if let Some(now) = meshes.iter().position(|m| m.source == item.handle) {
+                    *at = base + now;
+                }
+            }
+        }
+    }
+
     /// `follow(player, ground)`: place each proxy where its model is drawn
     /// now (its thing's position; its Rotate angle, `angle_of`); a player
     /// standing on one goes with the surface under them. Whether any moved.

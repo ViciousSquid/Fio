@@ -61,15 +61,17 @@ fn f0(x: f64) -> String {
 }
 
 impl App {
-    /// Commands that take from the map or relink it run while editing only:
-    /// Stop puts the map back as it was, and these would be lost. (In Python
-    /// they run in Play too, and stay.)
-    fn edit_only(&mut self, cmd: &str) -> bool {
+    /// `set_connections(o, io)`: a step of the editor's, or in Play a change
+    /// of the session's, which Stop takes back (in Python it stays).
+    fn set_connections(&mut self, o: ObjectRef, label: &str, io: Vec<Value>) {
         if self.playing() {
-            self.log("Warning", format!("'{cmd}' changes the map: stop Play first"));
-            return false;
+            self.whole_world();
+            if let Some(s) = self.session.as_mut() {
+                s.rewire(&mut self.ed.world, o, io);
+            }
+            return;
         }
-        true
+        self.edit_now(Command::SetConnections { object: o, label: label.into(), io });
     }
 
     /// `get_connections(entity)`: the connection records `o` carries.
@@ -174,9 +176,6 @@ impl App {
         if target.is_none() {
             self.log("Warning", format!("Target '{tgt}' not found (connection will still be created)"));
         }
-        if !self.edit_only("connect") {
-            return;
-        }
         let target_id = target.map(|t| self.uuid_of(t)).unwrap_or_default();
         // `OutputConnection(...).to_dict()`.
         let mut c = Map::new();
@@ -191,7 +190,7 @@ impl App {
         }
         let mut io = self.connection_records(source);
         io.push(Value::Object(c));
-        self.edit_now(Command::SetConnections { object: source, label: "Connect".into(), io });
+        self.set_connections(source, "Connect", io);
         let mut msg = format!("Connected {src}.{outp} → {tgt}.{inp}");
         // `if delay`: NaN is truthy.
         if delay != 0.0 {
@@ -231,10 +230,7 @@ impl App {
         if removed == 0 {
             return self.log("Warning", format!("No matching connections on '{src}'"));
         }
-        if !self.edit_only("disconnect") {
-            return;
-        }
-        self.edit_now(Command::SetConnections { object: source, label: "Disconnect".into(), io: remaining });
+        self.set_connections(source, "Disconnect", remaining);
         self.log("Info", format!("Removed {removed} connection(s) from '{src}'"));
     }
 
@@ -294,7 +290,7 @@ impl App {
                     _ => {}
                 }
                 let e = NewEntity { class: "Prop".into(), pos: ints([0, 0, 0]), ctor: Some(ctor), props };
-                if self.spawn(vec![e], false) {
+                if self.spawn("Spawn", vec![e], false) {
                     self.log("Info", format!("Spawned Prop collection: {item} (value={value}) named '{name}'"));
                 }
             }
@@ -303,7 +299,7 @@ impl App {
                 let mut props = Map::new();
                 props.insert("name", str_(&name));
                 let e = NewEntity { class: "Light".into(), pos: ints([0, 100, 0]), ctor: None, props };
-                if self.spawn(vec![e], false) {
+                if self.spawn("Spawn", vec![e], false) {
                     self.log("Info", format!("Spawned light at [0, 100, 0] named '{name}'"));
                 }
             }
@@ -313,7 +309,7 @@ impl App {
                 props.insert("name", str_(&name));
                 props.insert("target_map", str_("Simple_Map_Test.json"));
                 let e = NewEntity { class: "LevelChanger".into(), pos: ints([0, 40, 0]), ctor: None, props };
-                if self.spawn(vec![e], false) {
+                if self.spawn("Spawn", vec![e], false) {
                     self.log("Info", format!("Spawned LevelChanger at [0, 40, 0] named '{name}'"));
                 }
             }
@@ -325,7 +321,7 @@ impl App {
     /// Add `entities` as one step; false (and why, logged) when the
     /// registry could not make one. In Play they are the session's: Stop
     /// takes them out again (in Python they stay in the map).
-    fn spawn(&mut self, entities: Vec<NewEntity>, select: bool) -> bool {
+    fn spawn(&mut self, label: &str, entities: Vec<NewEntity>, select: bool) -> bool {
         if self.playing() {
             self.whole_world();
             let Some(s) = self.session.as_mut() else { return false };
@@ -343,7 +339,7 @@ impl App {
             }
             return true;
         }
-        match self.edit_now(Command::AddEntities { label: "Spawn".into(), entities, select }) {
+        match self.edit_now(Command::AddEntities { label: label.into(), entities, select }) {
             Outcome::Made(_) => true,
             Outcome::Placed(Err(e)) => {
                 self.log("Error", format!("spawn failed: {e}"));
@@ -442,9 +438,6 @@ impl App {
             if objects.is_empty() {
                 return self.log("Info", format!("No entities of type '{type_name}' found"));
             }
-            if !self.edit_only("delete") {
-                return;
-            }
             // `_confirm_bulk_delete`: asked in a dialog; the answer runs
             // `delete_all_answered`.
             let norm = normalise_type(type_name);
@@ -459,9 +452,6 @@ impl App {
         let Some(o) = find_by_name(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
-        if !self.edit_only("delete") {
-            return;
-        }
         if self.remove_objects(vec![o]) > 0 {
             self.log("Info", format!("Deleted entity: {name}"));
         }
@@ -477,8 +467,14 @@ impl App {
         self.log("Info", format!("Deleted {count} {type_name} entity(s)"));
     }
 
-    /// `_remove_entities`: those that still exist, as one step.
+    /// `_remove_entities`: those that still exist, as one step. In Play they
+    /// are gone until Stop, which puts them back (in Python they stay gone).
     fn remove_objects(&mut self, objects: Vec<ObjectRef>) -> usize {
+        if self.playing() {
+            self.whole_world();
+            let Some(s) = self.session.as_mut() else { return 0 };
+            return s.remove_objects(&mut self.ed.world, &objects);
+        }
         match self.edit_now(Command::RemoveObjects { label: "Delete".into(), objects }) {
             Outcome::Count(n) => n,
             _ => 0,
@@ -622,9 +618,6 @@ impl App {
         } else {
             self.cam.pos.map(f64::from)
         };
-        if !self.edit_only("portal_create") {
-            return;
-        }
         let portal = |name: &str, target: &str, x: f64| {
             let mut props = Map::new();
             props.insert("name", Value::Str(name.into()));
@@ -633,7 +626,7 @@ impl App {
             NewEntity { class: "Portal".into(), pos: Value::vec3([x, pos[1], pos[2]]), ctor: None, props }
         };
         let entities = vec![portal(n1, n2, pos[0] - 64.0), portal(n2, n1, pos[0] + 64.0)];
-        if let Outcome::Made(_) = self.edit_now(Command::AddEntities { label: "Create portals".into(), entities, select: false }) {
+        if self.spawn("Create portals", entities, false) {
             self.log("Info", format!("Created portal pair: '{n1}' ↔ '{n2}' at ({}, {}, {})", f0(pos[0]), f0(pos[1]), f0(pos[2])));
         }
     }
@@ -747,9 +740,6 @@ impl App {
         let Some(row) = self.portal_named(name) else {
             return self.log("Error", format!("Portal '{name}' not found"));
         };
-        if !self.edit_only("portal_delete") {
-            return;
-        }
         let t = &self.ed.world.things;
         let target = t.props[row].get("portal_target").filter(|v| v.truthy()).map(py_str);
         let mut objects = vec![ObjectRef::Thing(t.handle(row))];

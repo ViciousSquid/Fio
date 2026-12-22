@@ -407,6 +407,12 @@ impl Explosions {
         }
     }
 
+    /// Things left the world at the console's word: the standing explosives
+    /// are read again.
+    pub(crate) fn things_removed(&mut self) {
+        self.standing = None;
+    }
+
     /// `_drop_explosive(prop)`.
     fn drop_explosive(&mut self, h: Handle) {
         if let Some(s) = self.standing.as_mut() {

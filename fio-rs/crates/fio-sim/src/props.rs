@@ -965,11 +965,7 @@ impl PropPhysics {
     /// (`things` and `written` follow). Whether it had one.
     pub fn remove_thing(&mut self, h: Handle) -> bool {
         let cleared = if let Some(row) = self.row_of(h) {
-            let cleared = self.soma.remove_body(row);
-            self.soma.follow_rows(&mut self.things);
-            self.soma.follow_rows(&mut self.brushes);
-            self.soma.follow_rows(&mut self.written);
-            cleared
+            self.remove_row(row)
         } else if let Some(k) = self.stowed.iter().position(|t| *t == h) {
             self.stowed.remove(k);
             self.soma.remove_stowed(k)
@@ -977,15 +973,36 @@ impl PropPhysics {
             return false;
         };
         if cleared {
-            // `clear()`: nothing is left to report crossing a cell.
-            self.things.clear();
-            self.brushes.clear();
-            self.written.clear();
-            self.stowed.clear();
-            self.reported_cell.clear();
-            self.reported_at.clear();
+            self.clear_rows();
         }
         true
+    }
+
+    /// [`remove_thing`](Self::remove_thing) for a brush made prop_physics.
+    pub fn remove_brush(&mut self, h: Handle) -> bool {
+        let Some(row) = self.row_of_brush(h) else { return false };
+        if self.remove_row(row) {
+            self.clear_rows();
+        }
+        true
+    }
+
+    fn remove_row(&mut self, row: usize) -> bool {
+        let cleared = self.soma.remove_body(row);
+        self.soma.follow_rows(&mut self.things);
+        self.soma.follow_rows(&mut self.brushes);
+        self.soma.follow_rows(&mut self.written);
+        cleared
+    }
+
+    /// `clear()`: nothing is left to report crossing a cell.
+    fn clear_rows(&mut self) {
+        self.things.clear();
+        self.brushes.clear();
+        self.written.clear();
+        self.stowed.clear();
+        self.reported_cell.clear();
+        self.reported_at.clear();
     }
 
     /// `sync_entity_position(entity, wake)`: the engine moved the thing (a

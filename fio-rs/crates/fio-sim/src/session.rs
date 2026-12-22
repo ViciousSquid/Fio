@@ -310,6 +310,9 @@ pub struct PlaySession {
     pub scenery: Vec<Handle>,
     /// While model collision is off (F6): what it took out of the world.
     models_off: Option<ModelsOff>,
+    /// What this session took out of the map or wired anew
+    /// ([`crate::map_edits`]).
+    pub(crate) map_edits: crate::map_edits::MapEdits,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
@@ -555,6 +558,7 @@ impl PlaySession {
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             models_off: None,
+            map_edits: Default::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
             disk_notice: None,
@@ -877,6 +881,22 @@ impl PlaySession {
         on
     }
 
+    /// The proxies of things taken out of the map, where F6 set them aside.
+    /// `curves`: how many proxies stay in the session's meshes.
+    pub(crate) fn forget_models_off(
+        &mut self,
+        proxies: &std::collections::HashSet<Handle>,
+        curves: usize,
+        gone: impl Fn(Handle) -> bool,
+    ) {
+        let Some(off) = self.models_off.as_mut() else { return };
+        off.boxes.retain(|c| !proxies.contains(&c.handle));
+        off.meshes.retain(|m| !proxies.contains(&m.source));
+        let mut models = crate::groups::CarriedModels { items: std::mem::take(&mut off.carried) };
+        models.forget(gone, &off.meshes, curves);
+        off.carried = models.items;
+    }
+
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
     pub(crate) fn follow_models(&mut self, world: &World) {
@@ -926,6 +946,21 @@ impl PlaySession {
         world: &mut World,
         policy: StopPolicy,
     ) -> Option<fio_physics::grid_prep::BrushPrep> {
+        self.stop_keeping(world, policy).0
+    }
+
+    /// [`PlaySession::stop_with_policy`], and with
+    /// [`StopPolicy::KeepPlayChanges`] what the console took out of the map
+    /// and put into it. The world is back without those: whoever holds the
+    /// map does them again, as edits.
+    pub fn stop_keeping(
+        &mut self,
+        world: &mut World,
+        policy: StopPolicy,
+    ) -> (
+        Option<fio_physics::grid_prep::BrushPrep>,
+        crate::map_edits::Kept,
+    ) {
         self.input.clear();
         self.pending_actions.clear();
         // Commit any in-place mutation whose caller has opened a write-log
@@ -938,15 +973,19 @@ impl PlaySession {
         self.explosions.stop();
         self.gameplay.stop(world);
         self.write_log.restore(world, policy);
+        let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
         for h in std::mem::take(&mut self.gameplay.state.session_things) {
             world.remove_thing(h);
         }
+        let keep = policy == StopPolicy::KeepPlayChanges;
+        let removed = self.map_edits.undo(world, keep);
+        let kept = if keep { crate::map_edits::Kept { removed, made } } else { Default::default() };
         world.mode = Mode::Edit;
         // The session's own journal cursors go with it.
         self.grid.detach(world);
         self.props.detach(world);
-        self.grid.take_prep()
+        (self.grid.take_prep(), kept)
     }
 
     /// The write log used by systems before mutating authored world records.
@@ -2137,7 +2176,7 @@ impl PlaySession {
         props: fio_json::Map,
     ) -> Result<Handle, String> {
         match self.spawn_factory().build(class, pos, props)? {
-            Some(rec) => Ok(self.add_session_record(world, &rec)),
+            Some(rec) => Ok(self.add_map_record(world, &rec)),
             None => Err(format!("unknown type '{class}'")),
         }
     }
@@ -2146,6 +2185,18 @@ impl PlaySession {
         let root = &self.root;
         let made = &mut self.gameplay.state.spawn_factory;
         made.get_or_insert_with(|| Box::new(crate::io_world_inputs::SpawnFactory::new(root)))
+    }
+
+    /// A thing the console adds to the map for as long as this session goes
+    /// on, with a body if it is a physics model.
+    fn add_map_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
+        let h = self.add_session_record(world, rec);
+        self.map_edits.made.push(h);
+        if !world.physics_off {
+            let mut parts = parts!(self, world);
+            crate::explosions::BlastPush::sync_bodies(&mut self.props, &mut parts, &self.grid, &[h], &[], &[]);
+        }
+        h
     }
 
     fn add_session_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
@@ -2192,7 +2243,7 @@ impl PlaySession {
             props.insert("name", Value::Str(name.clone()));
         }
         let rec = world.thing_record_with(row, pos, props);
-        self.add_session_record(world, &rec);
+        self.add_map_record(world, &rec);
         Some((name, id))
     }
 
