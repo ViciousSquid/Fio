@@ -11,7 +11,6 @@ use fio_app::settings::{Settings, ViewLayout};
 use fio_app::view2d::View2D;
 use fio_editor::{Arrow, Command, Editor, Gesture2D, Mods, Tool, ViewKind};
 use fio_json::Value;
-use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::ObjectRef;
 
 #[path = "asset_browser_ui.rs"]
@@ -23,11 +22,14 @@ mod dock_ui;
 pub(crate) use dock_ui::menu_check;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
+#[path = "hierarchy_tree_ui.rs"]
+mod hierarchy_tree_ui;
+use hierarchy_tree_ui::Outline;
 #[path = "menus.rs"]
 mod menus;
 pub(crate) use menus::Pending;
 #[path = "surface_inspector_ui.rs"]
-mod surface_inspector_ui;
+pub(crate) mod surface_inspector_ui;
 #[cfg(test)]
 #[path = "surface_tests.rs"]
 mod surface_tests;
@@ -117,6 +119,9 @@ pub(crate) struct UiState {
     pub profiler: crate::profiler::Profiler,
     /// View > Visgroups / Cordon (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
+    pub procedural: crate::procedural_ui::ProceduralWin,
+    /// The newest undo step of a level the generator made, when it opened.
+    pub generated: Option<u64>,
     /// The Surface Inspector (T) and the face it is on.
     surface: surface_inspector_ui::SurfaceWin,
     /// The Decal tool.
@@ -131,6 +136,21 @@ pub(crate) struct UiState {
     pub logic_wizard: crate::logic_wizard_ui::LogicWizard,
     /// Tools > Cutscenes....
     pub cutscene: crate::cutscene_wizard_ui::CutsceneWin,
+    /// Tools > Custom Items..., and the reports, Colours and About a
+    /// plugin (`windows_ui`).
+    pub items: Option<crate::items_ui::ItemsWin>,
+    pub windows: crate::windows_ui::Windows,
+    /// The System Monitor (`crate::sysmon_ui`).
+    pub sysmon: crate::sysmon_ui::SysMon,
+    /// The 3D view's ground grid is drawn (G), this far each way
+    /// (`set_world_size`).
+    pub ground_grid: bool,
+    pub world_size: i64,
+    /// View > HD preview: Advanced draws the editor's 3D view too.
+    pub hd_preview: bool,
+    /// Hollow and Room (`crate::csg_ui`).
+    pub csg: crate::csg_ui::Csg,
+    pub previews: crate::preview_ui::Previews,
     pub outline: Outline,
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
@@ -207,6 +227,8 @@ impl UiState {
             tables: Default::default(),
             profiler: Default::default(),
             visgroups: Default::default(),
+            procedural: Default::default(),
+            generated: None,
             surface: Default::default(),
             decal: Default::default(),
             gui_editor: Default::default(),
@@ -214,6 +236,14 @@ impl UiState {
             logic_graph: Default::default(),
             logic_wizard: Default::default(),
             cutscene: Default::default(),
+            items: None,
+            windows: Default::default(),
+            csg: Default::default(),
+            previews: Default::default(),
+            sysmon: Default::default(),
+            ground_grid: true,
+            world_size: 2048,
+            hd_preview: true,
             outline: Outline::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
@@ -269,21 +299,16 @@ fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
     ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)).then_some(false)
 }
 
-/// The 2D tab bar: height, labels, and the view each tab shows (indices
+/// The 2D tab bar: its labels, and the view each tab shows (indices
 /// into `ViewKind::ALL`: Top, Front, Side).
-const TAB_H: f32 = 35.0;
 const TAB_LABELS: [&str; 3] = ["Top (XZ)", "Side (YZ)", "Front (XY)"];
 const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
-/// The 2D views' grid: the Python editor's steps (background, minor,
-/// major; the origin lines green) on the editor's slate background.
-const fn hex(r: u8, g: u8, b: u8) -> [f32; 4] {
-    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+/// The 2D views' grid colours (Edit > Colours...; the origin lines green).
+const fn hex(c: fio_app::colours::Rgb) -> [f32; 4] {
+    [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
 }
-const GRID_BG: [f32; 4] = hex(0x1b, 0x21, 0x2b);
-const GRID_MINOR: [f32; 4] = hex(0x29, 0x31, 0x3e);
-const GRID_MAJOR: [f32; 4] = hex(0x3a, 0x44, 0x55);
-const GRID_ORIGIN: [f32; 4] = hex(0, 255, 0);
+const GRID_ORIGIN: [f32; 4] = hex([0, 255, 0]);
 
 /// Cull Dist's tooltip (`editor/ui.py`).
 const CULL_TIP: &str = "Maximum render distance. Nothing is drawn beyond it, and the fog \
@@ -302,152 +327,6 @@ any other renderer added to Fio is listed here too.\n\
 Changes at once; a renderer that cannot start or draw leaves the \
 current one drawing.\nLow-power Mode always draws with Classic.\n\
 F11 switches to the next one.";
-
-/// The outliner's rows and labels, rebuilt only when the journals report a
-/// structural or naming change (STATE: adds, removes, field writes) or the
-/// filter changes; movement (Play) and idle frames cost nothing.
-#[derive(Default)]
-pub(crate) struct Outline {
-    cursors: Option<(Cursor, Cursor)>,
-    filter: String,
-    pub rows: Vec<(ObjectRef, String)>,
-    pub rebuilt: usize,
-}
-
-impl Outline {
-    fn refresh(&mut self, ed: &mut Editor, filter: &str) {
-        let mut stale = self.filter != filter;
-        match self.cursors {
-            None => {
-                self.cursors = Some((
-                    ed.world.subscribe_things(STATE),
-                    ed.world.subscribe_brushes(STATE),
-                ));
-                stale = true;
-            }
-            Some((t, b)) => {
-                for d in [ed.world.drain_things(t), ed.world.drain_brushes(b)] {
-                    stale |= !matches!(d, Drained::Rows(r) if r.is_empty());
-                }
-            }
-        }
-        if !stale {
-            return;
-        }
-        self.filter = filter.to_string();
-        let f = filter.to_lowercase();
-        let w = &ed.world;
-        self.rows = (0..w.things.len())
-            .map(|r| ObjectRef::Thing(w.things.handle(r)))
-            .chain((0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r))))
-            .map(|o| (o, object_label(ed, o)))
-            .filter(|(_, l)| f.is_empty() || l.to_lowercase().contains(&f))
-            .collect();
-        self.rebuilt += 1;
-    }
-}
-
-fn outline_tag_colour(name: &str) -> Option<Color32> {
-    Some(match name {
-        "red" => Color32::from_rgb(200, 55, 55),
-        "orange" => Color32::from_rgb(224, 130, 35),
-        "yellow" => Color32::from_rgb(225, 210, 65),
-        "green" => Color32::from_rgb(80, 185, 100),
-        "blue" => Color32::from_rgb(75, 135, 220),
-        "pink" => Color32::from_rgb(220, 130, 175),
-        "white" => Color32::from_rgb(230, 230, 230),
-        _ => return None,
-    })
-}
-
-/// Python's hierarchy row indicators: hidden takes precedence over locked;
-/// an optional tag-colour circle sits beside the status indicator.
-fn outline_status(ed: &Editor, o: ObjectRef) -> (bool, bool, Option<Color32>) {
-    let record = match o {
-        ObjectRef::Brush(h) => ed
-            .world
-            .brushes
-            .row(h)
-            .map(|r| &ed.world.brushes.records[r]),
-        ObjectRef::Thing(h) => ed.world.things.row(h).map(|r| &ed.world.things.props[r]),
-    };
-    let Some(record) = record else {
-        return (false, false, None);
-    };
-    let hidden = record.get("hidden").is_some_and(Value::truthy);
-    let locked = record.get("lock").is_some_and(Value::truthy);
-    let tag = record
-        .get("color")
-        .and_then(Value::as_str)
-        .and_then(outline_tag_colour);
-    (hidden, locked, tag)
-}
-
-pub(crate) fn paint_outline_status(
-    painter: &egui::Painter,
-    rect: Rect,
-    hidden: bool,
-    locked: bool,
-    tag: Option<Color32>,
-) {
-    let status = if hidden {
-        Some(Color32::from_rgb(255, 172, 28))
-    } else if locked {
-        Some(Color32::from_rgb(190, 198, 210))
-    } else {
-        None
-    };
-    let centre = pos2(rect.left() + 12.0, rect.center().y);
-    if let Some(colour) = status {
-        if hidden {
-            // A crossed-out eye.
-            painter.add(egui::Shape::line(
-                vec![
-                    centre + vec2(-8.0, 0.0),
-                    centre + vec2(-4.0, -5.0),
-                    centre + vec2(0.0, -6.5),
-                    centre + vec2(4.0, -5.0),
-                    centre + vec2(8.0, 0.0),
-                    centre + vec2(4.0, 5.0),
-                    centre + vec2(0.0, 6.5),
-                    centre + vec2(-4.0, 5.0),
-                    centre + vec2(-8.0, 0.0),
-                ],
-                Stroke::new(1.5, colour),
-            ));
-            painter.circle_filled(centre, 2.2, colour);
-            painter.line_segment(
-                [centre + vec2(-7.0, 7.0), centre + vec2(7.0, -7.0)],
-                Stroke::new(1.6, colour),
-            );
-        } else {
-            // A compact padlock: shackle and body.
-            painter.add(egui::Shape::line(
-                vec![
-                    centre + vec2(-4.0, 2.0),
-                    centre + vec2(-4.0, -2.0),
-                    centre + vec2(-2.0, -5.0),
-                    centre + vec2(2.0, -5.0),
-                    centre + vec2(4.0, -2.0),
-                    centre + vec2(4.0, 2.0),
-                ],
-                Stroke::new(1.6, colour),
-            ));
-            let body = Rect::from_center_size(centre + vec2(0.0, 4.0), vec2(12.0, 9.0));
-            painter.rect_filled(body, 1.0, colour);
-            painter.circle_filled(centre + vec2(0.0, 3.0), 1.2, Color32::from_gray(35));
-        }
-    }
-    if let Some(colour) = tag {
-        let at = if status.is_some() {
-            centre + vec2(20.0, 0.0)
-        } else {
-            centre
-        };
-        painter.circle_filled(at, 6.0, colour);
-        painter.circle_stroke(at, 6.0, Stroke::new(1.0, Color32::from_black_alpha(170)));
-    }
-}
 
 pub(crate) fn object_label(ed: &Editor, o: ObjectRef) -> String {
     match o {
@@ -511,6 +390,7 @@ impl App {
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
+        self.procedural_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());
         self.decal_window(ui.ctx());
         self.gui_editor_windows(ui.ctx());
@@ -518,6 +398,10 @@ impl App {
         self.logic_graph_window(ui.ctx());
         self.logic_wizard_window(ui.ctx());
         self.cutscene_window(ui.ctx());
+        self.tool_windows(ui.ctx());
+        self.walls_window(ui.ctx());
+        self.items_window(ui.ctx());
+        self.autosave_frame(ui.ctx());
     }
 
     fn shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -608,6 +492,9 @@ impl App {
             } else {
                 self.edit(Command::SetRotateMode(false));
             }
+        }
+        if k(Modifiers::NONE, Key::G) {
+            self.ui.ground_grid = !self.ui.ground_grid;
         }
         if k(Modifiers::NONE, Key::OpenBracket) {
             self.edit(Command::GridHalve);
@@ -740,8 +627,14 @@ impl App {
         self.ui.view_filters_written = self.ui.view_filters.level_version;
     }
 
-    fn after_load(&mut self) {
+    pub(crate) fn after_load(&mut self) {
+        self.ui.generated = None;
         self.close_gui_editors();
+        // They are the last map's.
+        self.ui.items = None;
+        self.ui.windows = Default::default();
+        self.ui.csg = Default::default();
+        self.autosave.map_changed();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -773,6 +666,8 @@ impl App {
             self.root.clone(),
             fio_sim::model_cache::Want::of_world(&self.ed.world),
         );
+        // So are the pictures its lights take their colours from.
+        fio_sim::texture_light::warm(self.root.clone(), &self.ed.world);
     }
 
     /// The status bar as Python's (`create_status_bar`): Grid Size (the
@@ -782,15 +677,18 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            let not_yet = "Not in the native editor yet";
-            let spin = |ui: &mut egui::Ui, label: &str, v: i64, tip: &str| {
-                ui.label(label);
-                let mut v = v;
-                ui.add_enabled(false, egui::DragValue::new(&mut v))
-                    .on_disabled_hover_text(format!("{tip}\n\n{not_yet}"));
-                ui.add_space(8.0);
-            };
-            spin(ui, "Grid Size:", 1024, "The 2D views' world size");
+            ui.label("Grid Size:");
+            egui::ComboBox::from_id_salt("bar-grid-size")
+                .width(70.0)
+                .selected_text(self.ui.world_size.to_string())
+                .show_ui(ui, |ui| {
+                    for n in (9..=14).map(|k| 1i64 << k) {
+                        ui.selectable_value(&mut self.ui.world_size, n, n.to_string());
+                    }
+                })
+                .response
+                .on_hover_text("How far the 3D view's ground grid (G) reaches from the middle of the world, in units");
+            ui.add_space(8.0);
             // The view distance (`set_cull_distance`), live; the console's
             // `r_viewdistance` moves the same one. Not saved, as Python's.
             ui.label("Cull Dist:");
@@ -886,90 +784,8 @@ impl App {
         }
     }
 
-    fn outliner(&mut self, ui: &mut egui::Ui) {
-        ui.add(egui::TextEdit::singleline(&mut self.ui.filter).hint_text("Filter"));
-        ui.separator();
-        self.terrain_rows(ui);
-        self.ui.outline.refresh(&mut self.ed, &self.ui.filter);
-        let rows = &self.ui.outline.rows;
-        let h = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
-        let mut clicked = None;
-        // The right-click menu (`open_menu`): the row under the cursor is
-        // selected if it is not; the menu is for the selected rows.
-        let mut opened: Option<Vec<ObjectRef>> = None;
-        let mut chosen = None;
-        egui::ScrollArea::vertical().auto_shrink(false).show_rows(
-            ui,
-            h,
-            rows.len(),
-            |ui, range| {
-                for (o, text) in &rows[range] {
-                    let sel = self.ed.is_selected(*o);
-                    let (hidden, locked, tag) = outline_status(&self.ed, *o);
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let (icon_rect, icon_resp) =
-                        ui.allocate_exact_size(vec2(44.0, h), Sense::click());
-                    let palette = crate::qt::p();
-                    if sel {
-                        ui.painter().rect_filled(icon_rect, 0.0, palette.select);
-                    } else if icon_resp.hovered() {
-                        ui.painter()
-                            .rect_filled(icon_rect, 0.0, palette.field_hover);
-                    }
-                    paint_outline_status(ui.painter(), icon_rect, hidden, locked, tag);
-                    let text_resp = ui.add_sized(
-                        vec2(ui.available_width(), h),
-                        egui::Button::selectable(sel, text.as_str()).truncate(),
-                    );
-                    let resp = icon_resp.union(text_resp);
-                    if resp.clicked() {
-                        clicked = Some(*o);
-                    }
-                    if resp.secondary_clicked() {
-                        opened = Some(if sel {
-                            rows.iter()
-                                .map(|(r, _)| *r)
-                                .filter(|r| self.ed.is_selected(*r))
-                                .collect()
-                        } else {
-                            vec![*o]
-                        });
-                    }
-                    let targets = opened.as_ref().unwrap_or(&self.ui.hierarchy_targets);
-                    resp.context_menu(|ui| {
-                        let entries = fio_app::hierarchy_menu::build(
-                            &self.ed.world,
-                            &self.ui.view_filters,
-                            targets,
-                        );
-                        if let Some(c) = hierarchy_ui::draw(ui, &entries) {
-                            chosen = Some(c);
-                        }
-                    });
-                }
-            },
-        );
-        if let Some(t) = opened {
-            if !t.iter().all(|o| self.ed.is_selected(*o)) {
-                self.edit(Command::Select(t.clone()));
-            }
-            self.ui.hierarchy_targets = t;
-        }
-        if let Some((a, checked)) = chosen {
-            let targets = self.ui.hierarchy_targets.clone();
-            self.run_hierarchy_act(targets, a, checked);
-        }
-        if let Some(o) = clicked {
-            if ui.input(|i| i.modifiers.command || i.modifiers.shift) {
-                self.edit(Command::ToggleSelected(o));
-            } else {
-                self.edit(Command::Select(vec![o]));
-            }
-        }
-    }
-
     /// The "2D Views" tab bar (the Python editor's `right_tabs`: Top, Side,
-    /// Front; 35 px high): tabs on the view's card, the current one the
+    /// Front): tabs on the view's card, the current one the
     /// accent with white bold text.
     fn tab_strip(&mut self, ui: &mut egui::Ui, strip: Rect) {
         let look = crate::qt::p();
@@ -1090,6 +906,7 @@ impl App {
                 egui::FontId::proportional(13.0),
             );
             self.play_hud.edit_fps(&painter, rect);
+            self.sysmon_overlay(ui, rect);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
@@ -1123,6 +940,7 @@ impl App {
                     self.want_grab = true;
                 }
             }
+            self.sysmon_overlay(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;
@@ -1178,11 +996,12 @@ impl App {
         View2DUniform {
             center: [v.center[0] as f32, v.center[1] as f32],
             zoom: (v.zoom * ppp as f64) as f32,
+            ppp,
             ysign: if kind.y_up() { -1.0 } else { 1.0 },
             grid,
-            background: GRID_BG,
-            minor: GRID_MINOR,
-            major: GRID_MAJOR,
+            background: hex(self.ui.settings.colours.background),
+            minor: hex(self.ui.settings.colours.minor),
+            major: hex(self.ui.settings.colours.major),
             origin: GRID_ORIGIN,
         }
     }
@@ -1233,7 +1052,10 @@ impl App {
         // The brushes' descriptions (TRIGGER / MOVER / DOOR / PHYSICS ...)
         // inside them, over the image.
         let font = crate::qt::font(ui).family;
-        type_labels_2d(&painter, self.scene.labels_2d(), idx, &v, c, rect, font);
+        crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
+        let (labels, _) = self.scene.labels_2d();
+        type_labels_2d(&painter, labels, idx, &v, c, rect, font);
+        self.draw_reaches(&painter, kind, &v, c, rect);
         // The selected models' collision while the Properties' Show is on.
         crate::collision_ui::draw_2d(&painter, &self.scene.collision.show, kind, |w| {
             v.to_screen(c, w)
@@ -1281,6 +1103,8 @@ impl App {
             egui::FontId::proportional(13.0),
         );
         self.draw_decal_handles(&painter, kind, to_s);
+        // The tags last: over every brush, entity and handle.
+        tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
         // angle turned so far.
         if self.ed.rotate_mode {
@@ -1461,6 +1285,7 @@ impl App {
             }
         };
         resp.context_menu(|ui| {
+            crate::qt::menu(ui);
             // The object menu first (`contextMenuEvent`): what the selected
             // brush under the cursor, the selected brushes and the Props
             // can become, in one "Convert To:" submenu; back to a plain
@@ -1478,6 +1303,7 @@ impl App {
             let has_convert = t.brush.is_some() || t.selected_brushes || t.any_plain || t.any_physics;
             if has_convert {
                 ui.menu_button("Convert To:", |ui| {
+                    crate::qt::menu(ui);
                     if let Some(b) = t.brush {
                         conv(ui, "Light Volume", None, "Replace this brush with a light that lights exactly its box");
                         if !t.brush_locked {
@@ -1540,6 +1366,7 @@ impl App {
                 ui.separator();
                 for (title, rows) in SUBMENUS {
                     ui.menu_button(title, |ui| {
+                        crate::qt::menu(ui);
                         for (label, class) in rows.iter().copied() {
                             item(ui, label, class, &mut place);
                         }
@@ -1822,6 +1649,33 @@ impl App {
         if close {
             self.ui.dialog = Dialog::None;
         }
+    }
+}
+
+/// A tag's circle.
+pub(crate) fn ui_tag(p: &egui::Painter, at: egui::Pos2, radius: f32, colour: Color32) {
+    p.circle(at, radius, colour, Stroke::new(1.0, Color32::from_black_alpha(190)));
+}
+
+/// The tags' circles in one 2D view (`draw_brush_color_tag`,
+/// `draw_thing_color_tag`): in the object's bottom right corner; on a brush
+/// too small for that, on its middle.
+fn tags_2d(painter: &egui::Painter, tags: &[fio_app::scene::Tag2D], v: &View2D, c: [f64; 2], rect: Rect) {
+    let (a, b) = v.kind.axes();
+    for t in tags {
+        let at = |p: &[f64; 3]| {
+            let s = v.to_screen(c, [p[a], p[b]]);
+            pos2(s[0] as f32, s[1] as f32)
+        };
+        let r = Rect::from_two_pos(at(&t.lo), at(&t.hi));
+        let r = if t.thing { r.expand(10.0) } else { r };
+        if !r.intersects(rect) {
+            continue;
+        }
+        let [red, green, blue] = t.colour;
+        let place = |lo: f32, hi: f32| if hi - lo < 18.0 { (lo + hi) * 0.5 } else { hi - 9.0 };
+        let place = pos2(place(r.min.x, r.max.x), place(r.min.y, r.max.y));
+        ui_tag(painter, place, 7.0, Color32::from_rgb(red, green, blue));
     }
 }
 

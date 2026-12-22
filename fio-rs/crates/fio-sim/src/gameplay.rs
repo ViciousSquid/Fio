@@ -287,6 +287,15 @@ impl Gameplay {
         host.flush();
     }
 
+    /// Carry on with a chain of connections an explosions input held up
+    /// (`IoManager::interrupt`).
+    pub fn replay(&mut self, parts: Parts<'_>, rest: fio_logic::manager::Deferred) {
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        io.replay(&mut host, rest);
+        host.flush();
+    }
+
     /// Play stops: the table's cursor is returned and every row is at rest.
     pub fn stop(&mut self, world: &mut World) {
         if let Some(c) = self.state.brush_cursor.take() {

@@ -260,6 +260,13 @@ fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
     let lod = log2(max(px / texel, 1.0)) + 3.0 * clamp(dist / max(lights.l[6 * k + 1].w, 1.0), 0.0, 1.0);
     return textureSampleLevel(cookie_maps, env_samp, uv, i32(floor(code)) - 1, lod).rgb;
 }
+// fioSourceFade: a light whose source has a size (a tube, a screen) fades in
+// over it, `to` the fragment's offset to the light.
+fn source_fade(k: i32, to: vec3<f32>) -> f32 {
+    let size = lights.l[6 * k + 5].w;
+    if (size <= 0.0) { return 1.0; }
+    return smoothstep(0.0, size, length(to));
+}
 // fioCookieShadow: a cookie light's own shadow leaves `floor` of it lit.
 fn cookie_lit(k: i32, lit: f32) -> f32 {
     let code = lights.l[6 * k + 2].w;
@@ -465,7 +472,7 @@ fn shade_classic(i: VO) -> vec4<f32> {
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
         var to = light_from(k, i.wp);
-        var colour = b.rgb * cookie_tint(k, i.wp, cookie_px);
+        var colour = b.rgb * cookie_tint(k, i.wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
             // A light volume (fioToLight, fioVolumeFalloff): lit from its
             // source with no fall-off, as bright as the fragment's place
@@ -775,7 +782,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
             }
             let sd = length(to);
             l = select(vec3<f32>(0.0, 1.0, 0.0), to / sd, sd > 0.0);
-            radiance = lin.rgb * fade;
+            radiance = lin.rgb * fade * pow(source_fade(k, to), 2.2);
         } else {
             let d2 = dot(to, to);
             if (d2 >= fit.w) { continue; }
@@ -785,7 +792,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
             att = att * att;
             // A lamp's level is a display quantity in classic Fio: decoded
             // like a colour.
-            radiance = lin.rgb * pow(max(a.w * att, 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
+            radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
         // The shadow lookup's slope bias goes by the face, not the
@@ -854,7 +861,9 @@ pub(crate) fn shader_3d(subgroups: bool) -> String {
 /// the radius squared (as the shader would round them); Advanced's decoded
 /// colour times POINT_LIGHT_GAIN, and for a volume also its constant level
 /// `(intensity * (1 - 0.001 / radius)^2)^2.2` (it is lit from 0.001 away).
-pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
+///
+/// `size`: how big its source is (0: a point).
+pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
     let mut o = [0.0; 24];
     o[..16].copy_from_slice(r);
     for a in 0..3 {
@@ -869,6 +878,7 @@ pub fn gpu_light_row(r: &[f32; 16]) -> [f32; 24] {
     for a in 0..3 {
         o[20 + a] = r[4 + a].max(0.0).powf(2.2) * gain;
     }
+    o[23] = size;
     o
 }
 
@@ -957,6 +967,8 @@ pub struct View2DUniform {
     pub center: [f32; 2],
     /// Pixels per world unit (physical pixels).
     pub zoom: f32,
+    /// Physical pixels a point (the marks' sizes).
+    pub ppp: f32,
     /// -1 when world up is screen up.
     pub ysign: f32,
     /// Grid spacing in world units; 0 hides the grid.
@@ -1203,9 +1215,9 @@ const PROBE_SLOT: usize = MIRROR_SLOT + MAX_MIRRORS;
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A GPU copy of one scene pool.
-struct GpuPool {
-    buf: wgpu::Buffer,
-    len: u32,
+pub(crate) struct GpuPool {
+    pub(crate) buf: wgpu::Buffer,
+    pub(crate) len: u32,
     usage: wgpu::BufferUsages,
     /// The element ranges the last sync wrote (the whole pool on a full
     /// upload).
@@ -1213,7 +1225,7 @@ struct GpuPool {
 }
 
 impl GpuPool {
-    fn new(device: &wgpu::Device, usage: wgpu::BufferUsages) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, usage: wgpu::BufferUsages) -> Self {
         GpuPool {
             buf: buffer(device, 4, usage),
             len: 0,
@@ -1225,7 +1237,7 @@ impl GpuPool {
     /// Upload what changed: the dirty ranges, or everything when the pool
     /// was rebuilt or outgrew the buffer (which grows geometrically).
     /// Returns the bytes written.
-    fn sync<T: bytemuck::Pod>(
+    pub(crate) fn sync<T: bytemuck::Pod>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1280,6 +1292,8 @@ pub struct Gfx {
     hd_materials: crate::hd_material_gpu::HdMaterials,
     /// The GUI screens' pass (gui_gfx.rs).
     gui: crate::gui_gfx::GuiPass,
+    /// The 2D views' icons, wireframes and links (marks_gfx.rs).
+    pub marks: crate::marks_gfx::Marks2D,
     /// The scene passes (passes.rs), in draw order within each stage.
     passes: Vec<Box<dyn crate::passes::ScenePass>>,
     /// The shadow maps (passes/shadows.rs): held here, since the world's
@@ -1380,7 +1394,7 @@ pub struct Gfx {
     /// fire changes its intensity alone).
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
-    fx_lights_seen: Option<(u64, u64, u64, usize, u64)>,
+    fx_lights_seen: Option<(u64, (u64, u64), (u64, u64, u64), usize)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
     /// The water's clock, seconds: its waves' and its caustics'.
@@ -1949,7 +1963,7 @@ impl Gfx {
         let mut binds = Vec::new();
         // The 3D view, the 2D views, then the portal and mirror views (3D).
         let u3d = 224u64 + (crate::hd_env::U_FLOATS * 4) as u64;
-        let sizes = [u3d, 80, 80, 80].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS + 1));
+        let sizes = [u3d, 96, 96, 96].into_iter().chain(std::iter::repeat_n(u3d, MAX_PORTALS + MAX_MIRRORS + 1));
         for size in sizes {
             let ub = buffer(&device, size, wgpu::BufferUsages::UNIFORM);
             binds.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2342,6 +2356,7 @@ impl Gfx {
             })],
         );
         let grid_pipe = pipe2("grid2d", "grid_vs", &[]);
+        let marks = crate::marks_gfx::Marks2D::new(&device, [&bgl, &tex_layout], SCENE_FORMAT);
         let egui = egui_wgpu::Renderer::new(
             &device,
             config.format,
@@ -2353,6 +2368,7 @@ impl Gfx {
         let segs = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let overlay = std::array::from_fn(|_| GpuPool::new(&device, vtx));
         let mut g = Self {
+            marks,
             passes,
             surface,
             device,
@@ -2530,12 +2546,18 @@ impl Gfx {
         let rockets = &scene.sprites.rocket_lights;
         // What the water casts: lights that are no entity's, after the rest.
         let caustics = &scene.caustics.lights;
-        let fx_seen = (scene.effects.lights_version, scene.effects.lamps_version, scene.sprites.rocket_lights_version, rockets.len(), scene.caustics.version);
+        let aux = &scene.aux_lights;
+        let fx_seen = (
+            scene.effects.lights_version,
+            (scene.effects.lamps_version, aux.lamps_version),
+            (scene.sprites.rocket_lights_version, aux.version, scene.caustics.version),
+            rockets.len(),
+        );
         if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
             // A rocket's light is a lamp while it flies (Python's session
             // Light thing is a row of `light_slots`).
             let lamps_moved = self.lights_seen != Some(scene.lights_version)
-                || self.fx_lights_seen.map(|f| (f.1, f.3, f.4)) != Some((fx_seen.1, fx_seen.3, fx_seen.4));
+                || self.fx_lights_seen.map(|f| (f.1, f.2 .2, f.3)) != Some((fx_seen.1, fx_seen.2 .2, fx_seen.3));
             self.lights_seen = Some(scene.lights_version);
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
@@ -2554,7 +2576,18 @@ impl Gfx {
             rows.extend(fx.map(|(_, r)| r));
             // The armed projectiles' lights: session things, after the map's.
             rows.extend(rockets.iter());
-            rows.extend(caustics.iter());
+            // Then the emissive brushes' and the screens' (aux_lights.rs), the
+            // only ones whose source has a size; between them the light the
+            // water casts.
+            let mut sizes = vec![0.0; rows.len()];
+            let (brushes, screens) = aux.rows.split_at(aux.brushes);
+            let (brush_sizes, screen_sizes) = aux.sizes.split_at(aux.brushes);
+            rows.extend(brushes);
+            sizes.extend(brush_sizes);
+            rows.extend(caustics);
+            sizes.resize(rows.len(), 0.0);
+            rows.extend(screens);
+            sizes.extend(screen_sizes);
             let packed: Vec<f32> = rows.iter().take(MAX_LIGHTS).flat_map(|r| r.iter()).copied().collect();
             self.light_count = packed.len() / 16;
             if lamps_moved {
@@ -2565,7 +2598,7 @@ impl Gfx {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
-                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().chain(caustics.iter()).map(|r| {
+                let lamps = lamps.chain(scene.effects.lamps.iter().copied()).chain(rockets.iter().chain(&aux.rows).chain(caustics).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 }));
@@ -2608,7 +2641,8 @@ impl Gfx {
             if !packed.is_empty() {
                 let rows: Vec<f32> = packed
                     .chunks_exact(16)
-                    .flat_map(|r| gpu_light_row(r.try_into().expect("16 floats")))
+                    .zip(&sizes)
+                    .flat_map(|(r, size)| gpu_light_row(r.try_into().expect("16 floats"), *size))
                     .collect();
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
@@ -2621,6 +2655,7 @@ impl Gfx {
         }
         self.probes.ready = !scene.arriving();
         self.probes.sync(d, &scene.probes, self.playing, scene.epoch);
+        n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
         let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, uploaded: 0 };
         for pass in &mut self.passes {
@@ -2968,7 +3003,7 @@ impl Gfx {
                     (u, clear)
                 }
                 ViewJob::D2 { u, pool, .. } => {
-                    pool.hash(&mut h);
+                    (pool, self.marks.key(), self.textures.map_seen).hash(&mut h);
                     let s = [size[0] as f32, size[1] as f32];
                     let mut f = vec![
                         u.center[0],
@@ -2983,6 +3018,7 @@ impl Gfx {
                     f.extend(u.minor);
                     f.extend(u.major);
                     f.extend(u.origin);
+                    f.extend([*pool as f32, u.ppp, 0.0, 0.0]);
                     let b = u.background;
                     (
                         f,
@@ -3049,6 +3085,7 @@ impl Gfx {
                     pass.draw(0..6, 0..s.len);
                 }
             }
+            self.marks.draw(&self.device, &self.queue, &mut pass, &self.textures.bind, *pool, u, size);
         }
     }
 

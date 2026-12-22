@@ -11,7 +11,7 @@
 use crate::World;
 use fio_entities::io::{legacy_model_input, LegacyModelTargets};
 use fio_entities::pyval::py_eq;
-use fio_entities::{EntityContext, Registry};
+use fio_entities::{EntityContext, OutputConnection, Registry};
 use fio_format::level::{
     load_level_data_owned, BrushMigrator, LayoutFlags, LoadError as FormatError,
 };
@@ -163,6 +163,16 @@ pub fn load_map_owned(
         for b in loaded.brushes.iter_mut() {
             report.retargeted_connections +=
                 retarget_brush_connections(&models, &mut b.io_connections);
+        }
+    }
+    // A brush's connections as Python writes them back (`from_dict` then
+    // `to_dict`; an entity's go through its class). One it could not read
+    // (a delay that is no number) stays as it is: Python refuses the map.
+    for b in loaded.brushes.iter_mut() {
+        for c in b.io_connections.iter_mut() {
+            if let Ok(read) = OutputConnection::from_value(c) {
+                *c = Value::Object(read.to_dict());
+            }
         }
     }
     let mut things = Vec::with_capacity(built.len());

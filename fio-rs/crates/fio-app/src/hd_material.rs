@@ -40,12 +40,12 @@ pub const LOD_BIAS_MAX: f32 = 16.0;
 /// `material_maps.IMAGE_EXTENSIONS`.
 const IMAGE_EXTENSIONS: [&str; 8] = [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".ppm", ".gif"];
 /// The companions' extensions, in the order they are looked for.
-const COMPANION_EXTENSIONS: [&str; 3] = [".png", ".webp", ".jpg"];
-const SIDECAR_SUFFIX: &str = ".mat.json";
+pub(crate) const COMPANION_EXTENSIONS: [&str; 3] = [".png", ".webp", ".jpg"];
+pub(crate) const SIDECAR_SUFFIX: &str = ".mat.json";
 
 /// `os.path.splitext`: (stem, extension) of the last path component
 /// (leading dots are not an extension).
-fn splitext(path: &str) -> (&str, &str) {
+pub(crate) fn splitext(path: &str) -> (&str, &str) {
     let name_at = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
     let name = &path[name_at..];
     let lead = name.len() - name.trim_start_matches('.').len();

@@ -39,7 +39,7 @@ pub type Fill = [f32; 6];
 pub type Seg = [f32; 9];
 
 #[derive(Clone, Copy, Debug)]
-struct Span {
+pub(crate) struct Span {
     start: u32,
     cap: u32,
 }
@@ -62,7 +62,7 @@ pub enum Uploads {
 }
 
 impl<T: Copy> Pool<T> {
-    fn new(null: T) -> Self {
+    pub(crate) fn new(null: T) -> Self {
         Pool {
             data: Vec::new(),
             dirty: Vec::new(),
@@ -72,7 +72,7 @@ impl<T: Copy> Pool<T> {
         }
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.data.clear();
         self.dirty.clear();
         self.retired = 0;
@@ -85,7 +85,7 @@ impl<T: Copy> Pool<T> {
         }
     }
 
-    fn retire(&mut self, s: Span) {
+    pub(crate) fn retire(&mut self, s: Span) {
         let r = s.start as usize..(s.start + s.cap) as usize;
         let null = self.null;
         self.data[r.clone()].fill(null);
@@ -94,7 +94,7 @@ impl<T: Copy> Pool<T> {
     }
 
     /// Write `src` (mapped) into `span` if it fits, else into a new span.
-    fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
+    pub(crate) fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
         let n = src.len();
         if n == 0 {
             if let Some(s) = span {
@@ -154,10 +154,6 @@ impl<T: Copy> Pool<T> {
 enum Role {
     /// A brush outline: the highlighted pen when selected.
     Outline,
-    /// An entity marker: unchanged.
-    Marker,
-    /// Shown only when selected.
-    Ring,
 }
 
 /// A brush's 2D description (`type_labels`): its text, its silhouette in
@@ -168,6 +164,21 @@ pub struct Label2D {
     pub text: Box<str>,
     pub hulls: [Vec<[f32; 2]>; VIEWS],
     pub motion: [Option<f32>; VIEWS],
+}
+
+/// A tagged object, for the circle the 2D views draw on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tag2D {
+    /// A brush's bounds; an entity's place, twice.
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+    pub colour: [u8; 3],
+    pub thing: bool,
+}
+
+/// The colour of the tag a record keeps under `key`.
+pub fn tag_of(rec: &Map, key: &str) -> Option<[u8; 3]> {
+    rec.get(key).and_then(Value::as_str).and_then(crate::hierarchy_menu::tag_colour)
 }
 
 const VIEWS: usize = 3;
@@ -197,6 +208,8 @@ struct Item {
     /// A door's, mover's, trigger's (...) description for the 2D views
     /// (`type_labels`), derived with the brush.
     label: Option<Box<Label2D>>,
+    /// Its tag's colour (`hierarchy_menu::TAG_KEY`), while it is drawn.
+    tag: Option<[u8; 3]>,
     /// A brush Play may move (a mover, a door, a brush made prop_physics:
     /// `brush_table`'s dynamic rows): the authored centre its runtime
     /// transform carries it from (`placed_box`); `tris` stay authored.
@@ -364,6 +377,8 @@ pub struct Scene {
     /// Each thing slot's shadow (`shadow_maps::light_shadow`) while it is a
     /// lit light that casts shadows; journalled with `lights_version`.
     pub light_shadows: Vec<Option<[f32; 3]>>,
+    /// The emissive brushes' and screens' lights, after all the others.
+    pub aux_lights: crate::aux_lights::AuxLights,
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
     /// index + 1, written into a light's row (`cookie_code`). Only grows.
     pub cookies: Vec<String>,
@@ -386,7 +401,7 @@ pub struct Scene {
     /// The lights the weapon pickups are lit by, the key they were gathered
     /// under and a version bumped with it.
     pickup_lights: Vec<crate::sprites::PickupLight>,
-    pickup_lights_key: Option<(u64, u64, u64, Option<u64>)>,
+    pickup_lights_key: Option<(u64, u64, (u64, u64), Option<u64>)>,
     pickup_lights_version: u64,
     /// The model pass's data (`crate::models`): None draws no models (tests
     /// without a project).
@@ -408,6 +423,9 @@ pub struct Scene {
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
     pub debug: crate::debug_draw::DebugDraw,
+    /// The entities' icons, wireframes, radii and names, the portals, the
+    /// light volumes and the links, for the editor's views.
+    pub marks: crate::view_marks::ViewMarks,
     /// `waterquality cheap`: every water draws cheap, its brush's High
     /// quality or not.
     pub water_cheap: bool,
@@ -462,6 +480,7 @@ pub struct Scene {
     /// The drawn brushes' 2D descriptions, gathered again only when the
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
+    tags: Vec<Tag2D>,
     labels_gen: Option<u64>,
     /// Brush slots drawn away from where they were authored (Play's
     /// runtime transforms), and the (runtime generation, scene generation)
@@ -487,13 +506,9 @@ fn tint(v: &Vertex, sel: bool) -> Vertex {
 }
 
 fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
-    match (role, sel) {
-        (Role::Outline, true) => {
-            s[4..8].copy_from_slice(&SELECTED_2D);
-            s[8] = 2.0;
-        }
-        (Role::Ring, false) => s[8] = 0.0,
-        _ => {}
+    if sel && role == Role::Outline {
+        s[4..8].copy_from_slice(&SELECTED_2D);
+        s[8] = 2.0;
     }
     s
 }
@@ -522,6 +537,7 @@ impl Scene {
             lights: Vec::new(),
             lights_version: 0,
             light_shadows: Vec::new(),
+            aux_lights: Default::default(),
             cookies: Vec::new(),
             effects: Default::default(),
             placed: Default::default(),
@@ -539,6 +555,7 @@ impl Scene {
             mirrors: Default::default(),
             mirror_slots: Default::default(),
             collision: Default::default(),
+            marks: Default::default(),
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
@@ -564,6 +581,7 @@ impl Scene {
             restyle: false,
             sky_map: (None, String::new()),
             labels: Vec::new(),
+            tags: Vec::new(),
             labels_gen: None,
             posed: HashSet::new(),
             pose_seen: None,
@@ -1016,19 +1034,20 @@ impl Scene {
                     let (group, bits) = self.thing_class(kind, &world.things.props[row]);
                     // The sprite and model passes draw it from the entity
                     // table, the Effects pass an Effect (`effects`), the
-                    // decals' pass a Decal (`placed`); a row of a pass not
-                    // ported yet (path nodes, portals) is still a marker
-                    // box.
+                    // decals' pass a Decal (`placed`), the marks' a Portal
+                    // (its outline); a path node is a cube.
                     let sprite = fio_sim::entity_rows::render_kind(bits, false, true)
                         & (fio_sim::entity_rows::KIND_SPRITE | fio_sim::entity_rows::KIND_MODEL)
                         != 0
                         || &**kind == fio_sim::explosions::effects::EFFECT_KIND
-                        || &**kind == fio_editor::decal_edit::KIND;
+                        || &**kind == fio_editor::decal_edit::KIND
+                        || &**kind == "portal";
                     // What Play would draw it with: nothing makes its
                     // marker an editor-only one, hidden while playing.
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
                     let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite, editor_only);
                     it.group = group;
+                    it.tag = tag_of(&world.things.props[row], crate::hierarchy_menu::THING_TAG_KEY);
                     it
                 }
             };
@@ -1109,6 +1128,24 @@ impl Scene {
         (crate::filters::entity_group(&class, bits), bits)
     }
 
+    /// Bring the views' marks up to date (after [`Scene::sync_entities_picked`],
+    /// whose table says where the models are). `groups` moves when the
+    /// visgroups change.
+    pub fn sync_marks(&mut self, world: &mut World, selection: &[ObjectRef], groups: u64) -> bool {
+        self.marks.sync(
+            world,
+            crate::view_marks::Sources {
+                table: &self.entities,
+                models: self.models.as_ref(),
+                textures: self.textures.as_mut(),
+                selection,
+                filtered: &self.filtered,
+                filtered_version: self.filtered_version,
+                groups_version: groups,
+            },
+        )
+    }
+
     /// Refresh entity rendering without a console-picked target.
     pub fn sync_entities(
         &mut self,
@@ -1174,7 +1211,7 @@ impl Scene {
         let key = (
             self.lights_version,
             self.effects.lights_version,
-            self.sprites.rocket_lights_version,
+            (self.sprites.rocket_lights_version, self.aux_lights.version),
             if play {
                 Some(self.entities.version())
             } else {
@@ -1208,6 +1245,7 @@ impl Scene {
                 self.sprites
                     .rocket_lights
                     .iter()
+                    .chain(&self.aux_lights.rows)
                     .map(|r| crate::sprites::PickupLight::of_row(r, false)),
             );
             self.pickup_lights = lights;
@@ -1522,7 +1560,7 @@ impl Scene {
     /// The drawn brushes' 2D descriptions (the filters' hidden left out),
     /// gathered again only after the scene changed: a view places them
     /// each frame, it does not derive them.
-    pub fn labels_2d(&mut self) -> &[Label2D] {
+    pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
         if self.labels_gen != Some(self.generation) {
             self.labels_gen = Some(self.generation);
             self.labels = self
@@ -1532,8 +1570,13 @@ impl Scene {
                 .filter(|it| !it.filtered)
                 .filter_map(|it| it.label.as_deref().cloned())
                 .collect();
+            let tag = |it: &Item, thing| it.tag.map(|colour| Tag2D { lo: it.lo, hi: it.hi, colour, thing });
+            let drawn = |i: &&Item| !i.filtered;
+            self.tags = (self.brushes.iter().flatten().filter(drawn).filter_map(|i| tag(i, false)))
+                .chain(self.things.iter().flatten().filter(drawn).filter_map(|i| tag(i, true)))
+                .collect();
         }
-        &self.labels
+        (&self.labels, &self.tags)
     }
 
     /// One 2D view's live fill triangles and segments, overlay included
@@ -1792,6 +1835,7 @@ fn empty_item() -> Item {
         fill: Default::default(),
         segs: Default::default(),
         label: None,
+        tag: None,
         home: None,
         spans: [None; SPANS],
         caster: None,
@@ -1836,6 +1880,7 @@ fn derive_brush(
     if flags & bf::HIDDEN != 0 || brush::is_curve(rec) {
         return it;
     }
+    it.tag = tag_of(rec, crate::hierarchy_menu::TAG_KEY);
     let (pen, fill) = brush_style_2d(rec);
     // A trigger's, fog's or gravity volume's pen is dashed while unselected
     // (a negative width; the selected pen is solid); a mover door is filled
@@ -1946,13 +1991,7 @@ fn derive_thing(kind: &str, p: [f64; 3], marker_box: bool, editor_only: bool) ->
         }
     }
     it.tris = idx.iter().map(|&i| local[i as usize]).collect();
-    let y = SELECTED_2D;
-    for (v, view) in ViewKind::ALL.into_iter().enumerate() {
-        let (a1, a2) = view.axes();
-        let (px, py) = (p[a1] as f32, p[a2] as f32);
-        it.segs[v].push(([px, py, px, py, y[0], y[1], y[2], y[3], 15.0], Role::Ring));
-        it.segs[v].push(([px, py, px, py, c[0], c[1], c[2], 1.0, 9.0], Role::Marker));
-    }
+    // (The 2D views' icon, wireframe and name: `view_marks`.)
     it
 }
 
@@ -1970,6 +2009,8 @@ pub fn thing_half(kind: &str) -> [f64; 3] {
 pub fn thing_colour(kind: &str) -> [f32; 3] {
     match kind {
         "playerstart" => [0.2, 0.9, 0.3],
+        // Python's cubes (`draw_path_node_cubes`).
+        "pathnode" => [1.0, 0.5, 0.0],
         "monster" => [0.9, 0.25, 0.25],
         "light" | "dlight" | "spotlight" => [1.0, 0.95, 0.5],
         _ => {

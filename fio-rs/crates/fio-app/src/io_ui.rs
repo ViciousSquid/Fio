@@ -1157,6 +1157,7 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
     let mut open = None;
     let mut action: Option<IoEdit> = None;
     resp.context_menu(|ui| {
+        crate::qt::menu(ui);
         if ui.button("Add Connection...").clicked() {
             open = Some(None);
             ui.close();
@@ -1176,6 +1177,7 @@ fn table(ui: &mut egui::Ui, tab: &mut IoTab, w: &World, edits: &mut Vec<IoEdit>)
                 ui.close();
             }
         }
+        crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
     });
     if let Some(editing) = open {
         tab.dialog = Some(Dialog::open(w, tab, editing));
