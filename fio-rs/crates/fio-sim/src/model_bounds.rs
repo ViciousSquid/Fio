@@ -1,87 +1,15 @@
-//! A model file's vertex bounds, for the one thing Play's entity columns
-//! need of a model: which of its own axes is thinnest (the Rotate
-//! animation's `auto` axis, [`crate::model_rotate`]).
+//! A binary glTF's vertex bounds (`engine/logic_collision.py::
+//! _read_model_bounds` for a `.glb`, which is `engine/glb_loader.py::
+//! GLBLoader`'s `get_flattened_vertices`).
 //!
-//! Python reference: `engine/logic_collision.py::LogicCollision.
-//! compute_model_bounds` / `_read_model_bounds` for `.glb`, which is
-//! `engine/glb_loader.py::GLBLoader` (`_parse_glb`, `_read_accessor`,
-//! `_parse_primitive`, `_apply_scale_tag`, `get_flattened_vertices`) read
-//! through `engine/asset_archives.py` (a loose file wins, else the member
-//! of an `assets/*.fiopak`).
-//!
-//! Ported: binary glTF (`.glb`) whose POSITION accessors read from the
-//! embedded BIN chunk. Not ported: `.obj` bounds (`obj_vertices` with its
-//! up-axis / scale tags and recentring), `.gltf`, external or data-URI
-//! buffers — [`model_bounds`] returns `None` for those, where Python would
-//! have bounds.
+//! Positions that are floats of the embedded buffer are read where they
+//! lie; any other model (integer positions, `data:` buffers) through the
+//! whole reader, [`fio_format::gltf::load`]. Not read: buffers in files of
+//! their own, whose primitives have no geometry here as in
+//! `fio_physics::model_mesh`. [`crate::model_cache::bounds`] keeps the
+//! answer per file; `crate::obj_bounds` has the OBJ's.
 
-use std::path::{Path, PathBuf};
-
-use fio_format::zip::ZipArchive;
 use fio_json::Value;
-
-/// `MAX_GLB_FILE_BYTES`-style guard: nothing larger is read.
-const MAX_MODEL_BYTES: u64 = 256 * 1024 * 1024;
-
-/// The project root: `$FIO_ROOT`, else the nearest ancestor of the working
-/// directory that has both `assets/` and `maps/` (Python resolves asset
-/// paths against the working directory, the repository root).
-pub fn project_root() -> Option<PathBuf> {
-    if let Some(root) = std::env::var_os("FIO_ROOT") {
-        return Some(PathBuf::from(root));
-    }
-    let cwd = std::env::current_dir().ok()?;
-    cwd.ancestors()
-        .find(|dir| dir.join("assets").is_dir() && dir.join("maps").is_dir())
-        .map(Path::to_path_buf)
-}
-
-/// The bytes of asset `rel` (`assets/...`, forward slashes) under `root`:
-/// the loose file, else the member of an `assets/*.fiopak`.
-fn asset_bytes(root: &Path, rel: &str) -> Option<Vec<u8>> {
-    let loose = root.join(rel);
-    if loose.is_file() {
-        if loose.metadata().ok()?.len() > MAX_MODEL_BYTES {
-            return None;
-        }
-        return std::fs::read(loose).ok();
-    }
-    if !rel.starts_with("assets/") {
-        return None;
-    }
-    let mut packs: Vec<PathBuf> = std::fs::read_dir(root.join("assets"))
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "fiopak"))
-        .collect();
-    packs.sort();
-    for pack in packs {
-        let Ok(file) = std::fs::File::open(&pack) else {
-            continue;
-        };
-        let Ok(mut archive) = ZipArchive::new(std::io::BufReader::new(file)) else {
-            continue;
-        };
-        if archive.entry(rel).is_some() {
-            return archive.read(rel).ok();
-        }
-    }
-    None
-}
-
-/// `compute_model_bounds(model_path)`: `(min, max)` over every vertex of
-/// the model file, or `None` when it cannot be read (see the module notes
-/// for what is not ported).
-pub fn model_bounds(root: &Path, model_path: &str) -> Option<([f64; 3], [f64; 3])> {
-    let model_path = model_path.replace('\\', "/");
-    if model_path.is_empty() || !model_path.to_lowercase().ends_with(".glb") {
-        return None;
-    }
-    // `assets/models/<path>` when that exists, else the path as authored.
-    let data = asset_bytes(root, &format!("assets/models/{model_path}"))
-        .or_else(|| asset_bytes(root, &model_path))?;
-    glb_bounds(&data)
-}
 
 fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
@@ -105,6 +33,33 @@ fn index_or_zero(map: &Value, key: &str) -> Option<usize> {
 
 /// The bounds of every primitive's POSITION accessor in a `.glb`.
 pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
+    match embedded_bounds(data)? {
+        Read::Done(bounds) => bounds,
+        Read::Whole => {
+            let model = fio_format::gltf::load(data, "", &mut fio_format::gltf::NoExternal).ok()?;
+            let mut span = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for v in model.primitives().flat_map(|p| &p.positions) {
+                for (axis, v) in v.iter().enumerate() {
+                    if !v.is_finite() {
+                        return None;
+                    }
+                    span.0[axis] = span.0[axis].min(f64::from(*v));
+                    span.1[axis] = span.1[axis].max(f64::from(*v));
+                }
+            }
+            (span.0[0] <= span.1[0]).then_some(span)
+        }
+    }
+}
+
+enum Read {
+    Done(Option<([f64; 3], [f64; 3])>),
+    /// Not all of it is floats of the embedded buffer.
+    Whole,
+}
+
+/// `None`: no `.glb`.
+fn embedded_bounds(data: &[u8]) -> Option<Read> {
     const JSON: u32 = 0x4E4F_534A;
     const BIN: u32 = 0x004E_4942;
     let total = u32_at(data, 8)? as usize;
@@ -162,7 +117,7 @@ pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
                 .unwrap_or(5126);
             let is_vec3 = matches!(acc.get("type"), Some(Value::Str(s)) if s == "VEC3");
             if component != 5126 || !is_vec3 {
-                return None; // not ported: integer or non-VEC3 positions
+                return Some(Read::Whole);
             }
             let Some(view) = index(acc.get("bufferView")).and_then(|i| views.get(i)) else {
                 continue;
@@ -173,7 +128,7 @@ pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
                 continue;
             };
             if buffer.0 != 0 || buffer.1.get("uri").is_some() {
-                return None; // not ported: external buffers
+                return Some(Read::Whole);
             }
             let (Some(view_offset), Some(view_len), Some(acc_offset), Some(count), Some(stride)) = (
                 index_or_zero(view, "byteOffset"),
@@ -202,7 +157,7 @@ pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
                         f32::from_le_bytes(blob[at + axis * 4..at + axis * 4 + 4].try_into().ok()?);
                     let v = if scale == 1.0 { raw } else { raw * scale32 };
                     if !v.is_finite() {
-                        return None;
+                        return Some(Read::Done(None));
                     }
                     lo[axis] = lo[axis].min(v);
                     hi[axis] = hi[axis].max(v);
@@ -211,7 +166,9 @@ pub fn glb_bounds(data: &[u8]) -> Option<([f64; 3], [f64; 3])> {
             any = true;
         }
     }
-    any.then(|| (lo.map(f64::from), hi.map(f64::from)))
+    Some(Read::Done(
+        any.then(|| (lo.map(f64::from), hi.map(f64::from))),
+    ))
 }
 
 #[cfg(test)]
@@ -261,11 +218,37 @@ mod tests {
         assert_eq!(glb_bounds(b"not a glb"), None);
     }
 
+    /// `KHR_mesh_quantization`: 16-bit positions, padded to 8 bytes.
+    #[test]
+    fn integer_positions_are_read() {
+        let json = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":16}],"bufferViews":[{"buffer":0,"byteLength":16,"byteStride":8}],"accessors":[{"bufferView":0,"componentType":5122,"count":2,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}  "#;
+        let json = &json[..json.len() / 4 * 4];
+        let bin: Vec<u8> = [-3i16, 0, 7, 0, 5, -9, 1, 0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let mut out = b"glTF".to_vec();
+        for v in [
+            2,
+            (28 + json.len() + bin.len()) as u32,
+            json.len() as u32,
+            0x4E4F_534A,
+        ] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(json);
+        out.extend((bin.len() as u32).to_le_bytes());
+        out.extend(0x004E_4942u32.to_le_bytes());
+        out.extend(bin);
+        assert_eq!(glb_bounds(&out), Some(([-3.0, -9.0, 1.0], [5.0, 0.0, 7.0])));
+    }
+
     /// The shipped tape reel is a disc in its X-Y plane: thinnest along Z.
     #[test]
     fn shipped_reel_is_thinnest_along_z() {
-        let Some(root) = project_root() else { return };
-        let Some((lo, hi)) = model_bounds(&root, "assets/models/tape_reel_cream.glb") else {
+        let mut assets = crate::assets::Assets::new(&crate::assets::default_project_root());
+        let reel = "assets/models/tape_reel_cream.glb";
+        let Some((lo, hi)) = crate::model_cache::bounds(&mut assets, reel) else {
             return;
         };
         let extent = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];

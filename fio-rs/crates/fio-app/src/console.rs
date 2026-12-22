@@ -442,8 +442,6 @@ pub fn unavailable(cmd: &str) -> Option<&'static str> {
 
 /// The words Python's `pick` takes that this one does not, and why.
 pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
-    ("clone", "Play cannot copy an object while it runs"),
-    ("save", "a place reached in Play cannot be kept in the map"),
     ("debug", "there is no monster debug window"),
 ];
 

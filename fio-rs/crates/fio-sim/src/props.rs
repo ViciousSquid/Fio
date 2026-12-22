@@ -32,8 +32,7 @@
 //!
 //! The scenery models (not bodies) are `crate::model_collision::scenery`,
 //! filed in the grid before the bodies are registered and settled.
-//!
-//! Not ported: `update_rotations`.
+//! `update_rotations` is `crate::model_rotate`.
 
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;

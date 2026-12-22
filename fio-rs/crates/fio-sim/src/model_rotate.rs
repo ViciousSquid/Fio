@@ -20,16 +20,15 @@
 //! game carries every motion's progress.
 
 use fio_math::det;
-use std::path::PathBuf;
 
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::IoManager;
 use fio_world::{Handle, World};
 
+use crate::assets::Assets;
 use crate::entity_rows::ModelTurn;
 use crate::io_host::Host;
-use crate::model_bounds;
 
 const MAX_ROTATE_SPEED: f64 = 36000.0;
 const MAX_ROTATE_ANGLE: f64 = 3600.0;
@@ -442,10 +441,9 @@ pub struct Rotations {
 
 impl Rotations {
     /// `PropSession._start_rotations` over the world's Props.
-    pub fn start(world: &World) -> Self {
+    pub fn start(world: &World, assets: &mut Assets) -> Self {
         let things = &world.things;
         let mut items = Vec::new();
-        let mut root: Option<Option<PathBuf>> = None;
         for row in 0..things.len() {
             // Props only (`prop`, `prop_physics`); the cheap test first.
             let props = &things.props[row];
@@ -459,11 +457,9 @@ impl Rotations {
             let bounds = if named {
                 None
             } else {
-                let root = root.get_or_insert_with(model_bounds::project_root);
-                match (root, props.get("model_path")) {
-                    (Some(root), Some(path)) => model_bounds::model_bounds(root, &py_str(path)),
-                    _ => None,
-                }
+                props
+                    .get("model_path")
+                    .and_then(|path| crate::model_cache::bounds(assets, &py_str(path)))
             };
             items.push(Rotation {
                 handle: things.handle(row),

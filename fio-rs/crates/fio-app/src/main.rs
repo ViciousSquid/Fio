@@ -81,6 +81,7 @@ mod kiosk;
 mod mirror_gfx;
 mod mirror_ui;
 mod csg_ui;
+mod cutscene_images_ui;
 mod cutscene_wizard_ui;
 #[cfg(test)]
 mod cutscene_wizard_tests;
@@ -694,6 +695,7 @@ impl App {
             s.gui_prompt(),
         );
         self.play_hud.read(&self.ed.world, s);
+        self.play_hud.images.read(s, &self.root);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
         let now = self.play_hud.now();
@@ -766,6 +768,9 @@ impl App {
             self.ed.end_bend(true);
             self.freelook = false;
             self.rmb_look = false;
+            // Every file the world and the engine name, looked for now: some
+            // are asked for only later (a weapon-switch sound).
+            self.scan_missing_files();
             // The level's speaker sounds and music, decoded as Play starts.
             self.audio.begin_level(&self.ed.world);
             self.session =
@@ -1133,6 +1138,7 @@ impl App {
             // and the preview.
             self.audio_frame(self.cam, false);
         }
+        self.drain_scan(false);
         self.ui.jobs.clear();
         self.ui.dt = elapsed.min(0.1) as f32;
         let ctx = self.egui_ctx.clone();
@@ -2235,6 +2241,10 @@ fn main() {
     };
     app.load_view_filters();
     app.read_autosave_settings();
+    // What the map names and the project lacks, told in the console.
+    if app.opts.bench.is_none() && app.suite.is_none() {
+        app.scan_missing_files();
+    }
     // The HUD's `[Display]` settings (the FPS counter shows in Edit too).
     app.ui.display = display.unwrap_or_default();
     let shown = fio_app::settings::get_ini(&app.ui.settings.read_text(), "Display", "always_show_sysmon");
