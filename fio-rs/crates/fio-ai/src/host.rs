@@ -60,6 +60,14 @@ pub struct NoiseEvent {
     pub loudness: f64,
 }
 
+impl NoiseEvent {
+    /// Made by the player for certain: a shot, a splash, a step through a
+    /// portal (a blast may be anybody's).
+    pub fn of_the_player(&self) -> bool {
+        self.source != "explosion"
+    }
+}
+
 /// The shared player-noise list (`LogicCombat._gunfire_events` with
 /// `_emit_noise_event`, `prune_noise_events`, `get_recent_noise_events`).
 #[derive(Clone, Debug, Default)]

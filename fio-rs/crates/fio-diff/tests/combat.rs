@@ -188,7 +188,7 @@ fn combat_fixtures_replay_exactly() {
                 &*world.things.kind[r] == "monster"
                     && world.things.props[r].get("dead").is_some_and(Value::truthy)
             });
-            shots_seen = session.arms.shots;
+            shots_seen = session.players.arms.shots;
         }
         assert!(killed, "{}: no monster was killed", path.display());
         assert!(shots_seen > 0);

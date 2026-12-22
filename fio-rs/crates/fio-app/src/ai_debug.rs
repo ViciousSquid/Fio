@@ -10,10 +10,10 @@ use fio_ai::constants::{
     monster_body_rise, monster_eye_rise, AWARENESS_NAMES, BODY_CAP_EXTRA_SECONDS,
     INVESTIGATE_MAX_SECONDS, MONSTER_SIGHT_RANGE,
 };
-use fio_ai::props::{py_float, py_int, truthy, truthy_or};
+use fio_ai::props::{hunts_player, py_float, py_int, truthy, truthy_or};
 use fio_ai::state::{Kind, MonsterState, Phase};
 use fio_geometry::py::py_str;
-use fio_json::Map;
+use fio_json::{Map, Value};
 use fio_sim::session::PlaySession;
 use fio_world::{Handle, World};
 
@@ -203,7 +203,20 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
         .and_then(fio_ai::projectile::owner_handle)
         .and_then(named);
     let in_sight = st.is_some_and(|s| s.in_sight);
-    let target = or_none(foe.or_else(|| in_sight.then(|| "Player".into())));
+    // Whom it is after, by the AI's own rule (Python: the monster that hurt
+    // it, else "Player", whoever it is).
+    let after = || {
+        if let Some(Value::Str(to)) = p.get("target_name").filter(|v| v.truthy()) {
+            return Some(to.to_string()); // sent there by `SetTarget`
+        }
+        let enemy = || ai.and_then(|a| a.enemy_of(world, thing)).and_then(named);
+        foe.clone().or_else(enemy).or_else(|| hunts_player(p).then(|| "Player".into()))
+    };
+    let target = or_none(match truthy(p, "non_hostile") {
+        true => None,
+        false if in_sight => after(),
+        false => foe,
+    });
     let away = session.map(|s| {
         let q = s.players.body.pos;
         let d = [q.x, q.y, q.z].map(f64::from);
@@ -309,7 +322,8 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             ("Attack timer (s)", shot),
             // What Bot Debug leaves to Monster Debug: here, in one place.
             ("Team", or_none(Some(text(p, "team", "")))),
-            ("Wakes on sight", yes(truthy_or(p, "wake_on_sight", true))),
+            ("Attacks the player", yes(hunts_player(p) && !truthy(p, "non_hostile"))),
+            ("Wakes on seeing an enemy", yes(truthy_or(p, "wake_on_sight", true))),
             ("Sight range", format!("{MONSTER_SIGHT_RANGE:.0}")),
             ("Hearing range", format!("{:.0}", num("sight", MONSTER_SIGHT_RANGE))),
             ("Body height", format!("{:.1}", pos[1] + monster_body_rise(p))),
@@ -486,6 +500,32 @@ mod tests {
             assert!(seen.log.iter().any(|l| l == "Mo spotted the player" || l.contains("engaging")));
             assert_eq!(run(wall, false).1, row);
         }
+    }
+
+    /// The target shown is the one the AI goes for: an ally's enemy, not the
+    /// player; and a non-hostile one has none.
+    #[test]
+    fn the_target_is_whom_it_is_after() {
+        let mo = |name: &str, x: i32, more: &str| {
+            format!(r#"{{"type":"monster","pos":[{x},96,0],"properties":{{"id":"{name}","name":"{name}","health":900,"wake_on_sight":false,"sprite_width":128,"sprite_height":192{more}}}}}"#)
+        };
+        let things = [
+            mo("Ally", 200, r#","team":"player""#),
+            mo("Foe", 500, ""),
+            mo("Npc", -300, r#","non_hostile":true"#),
+        ];
+        let doc = format!(
+            r#"{{"version":5,"brushes":[{{"id":"f","pos":[0,-8,0],"size":[4096,16,4096],"type":"brush"}}],"things":[{{"type":"playerstart","pos":[0,50,0],"properties":{{"name":"P","primary":true,"angle":0}}}},{}]}}"#,
+            things.join(",")
+        );
+        let mut world = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut world).unwrap();
+        for _ in 0..10 {
+            s.tick(&mut world, Default::default());
+        }
+        let shown: Vec<_> = sample(&world, Some(&s), false).rows.into_iter().map(|r| (r.name, r.event[1].clone())).collect();
+        let want = [("Ally", "Foe"), ("Foe", "Player"), ("Npc", NONE)];
+        assert_eq!(shown, want.map(|(n, t)| (n.to_string(), t.to_string())));
     }
 
     #[test]

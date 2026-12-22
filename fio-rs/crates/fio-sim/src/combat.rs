@@ -69,7 +69,7 @@
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
-use fio_ai::props::{py_int, radians};
+use fio_ai::props::{py_int, radians, TEAM_PLAYER};
 use fio_geometry::kinds::{self, PASS_SHOTS};
 use fio_geometry::placement::world_box;
 use fio_geometry::GeoCache;
@@ -455,7 +455,11 @@ impl Arms {
 
     /// `carried_loadout()`: what the player takes through a level change.
     pub fn loadout(&self) -> Loadout {
-        Loadout { active: self.active, weapons: self.weapons, ammo: self.ammo }
+        Loadout {
+            active: self.active,
+            weapons: self.weapons,
+            ammo: self.ammo,
+        }
     }
 
     /// `restore_loadout(loadout)`, once Play has started on the new level.
@@ -664,12 +668,6 @@ impl Arms {
 
 }
 
-/// Whether a projectile of `owner`'s strikes player `id`: never its own
-/// shooter, and another player only where they hurt each other.
-fn may_strike(owner: i64, id: u32, friendly_fire: bool) -> bool {
-    owner_player(owner).is_none_or(|by| by != id && friendly_fire)
-}
-
 /// Where the unit ray from `o` along `d` first enters the box `lo..hi`
 /// (0: it starts inside).
 fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> Option<f64> {
@@ -871,6 +869,11 @@ impl Gunfire {
                 }
                 let p = &t.props[r];
                 if truthy(p, "dead") || truthy(p, "hidden") {
+                    continue;
+                }
+                // The player's allies: a shot passes them by, as a
+                // monster's does its own team (Rust only).
+                if !fio_ai::props::hunts_player(p) {
                     continue;
                 }
                 let (centre, radius) = hit_sphere(t.pos[r].to_array(), p);
@@ -1181,8 +1184,8 @@ impl Gunfire {
             let friendly = self.friendly_fire;
             let struck = targets.iter().find(|(p, id)| {
                 let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
-                may_strike(owner_id, *id, friendly)
-                    && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
+                    && hits_player(cx.parts.world, owner_id, *id, friendly)
             });
             if let Some(place) = struck.and_then(|&(_, id)| cx.parts.players.place(id)) {
                 // `damage_source = at`: the side the hit came from.
@@ -1199,9 +1202,7 @@ impl Gunfire {
             let owner = owner_handle(owner_id);
             let hit = {
                 let t = &cx.parts.world.things;
-                let owner_team = owner
-                    .and_then(|o| t.row(o))
-                    .and_then(|r| fio_ai::props::team(&t.props[r]));
+                let owner_team = team_of(cx.parts.world, owner_id);
                 cx.monsters.handles().iter().copied().find(|&m| {
                     if Some(m) == owner {
                         return false;
@@ -1373,8 +1374,9 @@ impl Gunfire {
         }
         let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
+        let owner_team = team_of(cx.parts.world, owner_id);
         for &(at, id) in targets {
-            if !may_strike(owner_id, id, self.friendly_fire) {
+            if !hits_player(cx.parts.world, owner_id, id, self.friendly_fire) {
                 continue;
             }
             if let Some(t) = ray_sphere(prev, u, at, PROJECTILE_PLAYER_RADIUS) {
@@ -1385,9 +1387,6 @@ impl Gunfire {
         }
         let owner = owner_handle(owner_id);
         let t = &cx.parts.world.things;
-        let owner_team = owner
-            .and_then(|o| t.row(o))
-            .and_then(|r| fio_ai::props::team(&t.props[r]));
         let radius = PROJECTILE_MONSTER_RADIUS;
         let (lo_x, hi_x) = (sx.min(ex) - radius, sx.max(ex) + radius);
         let (lo_z, hi_z) = (sz.min(ez) - radius, sz.max(ez) + radius);
@@ -1434,6 +1433,25 @@ impl Gunfire {
             (sz + u[2] * at) as f32,
         ];
         true
+    }
+}
+
+/// The team of whoever a projectile belongs to; a player's own is
+/// [`TEAM_PLAYER`] (Rust only).
+fn team_of(world: &World, owner_id: i64) -> Option<&str> {
+    if owner_player(owner_id).is_some() {
+        return Some(TEAM_PLAYER);
+    }
+    let row = world.things.row(owner_handle(owner_id)?)?;
+    fio_ai::props::team(&world.things.props[row])
+}
+
+/// Whether a projectile of `owner_id`'s hurts player `id`: never its own
+/// shooter, another player only where they hurt each other, nor an ally's.
+fn hits_player(world: &World, owner_id: i64, id: u32, friendly_fire: bool) -> bool {
+    match owner_player(owner_id) {
+        Some(by) => by != id && friendly_fire,
+        None => team_of(world, owner_id) != Some(TEAM_PLAYER),
     }
 }
 

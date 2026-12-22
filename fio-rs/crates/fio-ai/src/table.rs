@@ -19,7 +19,7 @@ use fio_json::Value;
 use fio_world::{Handle, World};
 
 use crate::constants::{monster_mass, MONSTER_BODY_RISE};
-use crate::props::{py_float, truthy};
+use crate::props::{py_float, truthy, Side, TEAM_PLAYER};
 
 pub const MODE_SKIPPED: u8 = 0;
 pub const MODE_DEAD: u8 = 1;
@@ -98,6 +98,8 @@ pub struct MonsterTable {
     /// `properties['id'] -> row`.
     pub slot_of_id: HashMap<String, usize>,
     pub team_names: Vec<String>,
+    /// The code of the player's own team, if a monster is of it.
+    ally_code: Option<i32>,
     pub rows_read: usize,
     pub rays_cast: usize,
     pub python_rows: usize,
@@ -115,6 +117,7 @@ pub struct MonsterTable {
     pub triggered: Vec<bool>,
     pub wake_on_sight: Vec<bool>,
     pub can_hear: Vec<bool>,
+    pub non_hostile: Vec<bool>,
     pub flying: Vec<bool>,
     pub sprite_height: Vec<f64>,
     pub mass: Vec<f64>,
@@ -159,6 +162,7 @@ impl MonsterTable {
         self.triggered.resize(cap, false);
         self.wake_on_sight.resize(cap, true);
         self.can_hear.resize(cap, false);
+        self.non_hostile.resize(cap, false);
         self.flying.resize(cap, false);
         self.sprite_height.resize(cap, 128.0);
         self.mass.resize(cap, 85.0);
@@ -252,6 +256,7 @@ impl MonsterTable {
                     "triggered" => f.triggered = Some(v),
                     "wake_on_sight" => f.wake_on_sight = Some(v),
                     "can_hear" => f.can_hear = Some(v),
+                    "non_hostile" => f.non_hostile = Some(v),
                     "monster_type" => f.monster_type = Some(v),
                     "sprite_height" => f.sprite_height = Some(v),
                     "team" => f.team = Some(v),
@@ -266,6 +271,7 @@ impl MonsterTable {
             self.triggered[row] = t(f.triggered);
             self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
             self.can_hear[row] = t(f.can_hear);
+            self.non_hostile[row] = t(f.non_hostile);
             // `monster_type(p) == "flying"`.
             self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
             self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
@@ -282,6 +288,8 @@ impl MonsterTable {
                 _ => -1,
             };
         }
+        let ally = names.iter().position(|n| n == TEAM_PLAYER);
+        self.ally_code = ally.map(|i| i as i32);
         self.team_names = names;
         for row in 0..n {
             self.target[row] = TARGET_NONE;
@@ -294,6 +302,15 @@ impl MonsterTable {
         self.rays_cast = 0;
         self.python_rows = 0;
         self.live = None;
+    }
+
+    /// The side the row's monster is on.
+    pub fn side(&self, row: usize) -> Side<i32> {
+        match self.team[row] {
+            -1 => Side::None,
+            code if self.ally_code == Some(code) => Side::Player,
+            code => Side::Team(code),
+        }
     }
 
     /// `gather_states(rows, states)`: the numeric AI state of `rows`.
@@ -611,6 +628,7 @@ struct Fields<'a> {
     triggered: Option<&'a Value>,
     wake_on_sight: Option<&'a Value>,
     can_hear: Option<&'a Value>,
+    non_hostile: Option<&'a Value>,
     monster_type: Option<&'a Value>,
     sprite_height: Option<&'a Value>,
     team: Option<&'a Value>,

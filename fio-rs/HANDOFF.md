@@ -204,6 +204,62 @@ fails under platform-libm by design.
   tool window takes its place from `App::beside_3d` (not the GUI Editor);
   **gore level 3** (PARITY.md, at the end; all Rust-only).
 
+## Owner's plan: Fio as a toolkit for many games (after the port)
+
+Agreed 2026-12-22; nothing of it is built except where said.
+
+* **Priority:** Fio 4 stays as generic as possible, "a world editor for many
+  different games": able to make games such as MiniWind and Levitate (both
+  forks of Fio 3.5 with a `game/` package), and optionally to edit them.
+  The test for a feature: two different games need it -> Fio; one does -> the
+  game. No genre word in the engine or the editor.
+* **One Fio, many games.** A game is played and shared as one `.fiopak`, and
+  in no other form. While it is made it is a project folder that Fio looks
+  after; opening a game's `.fiopak` in the editor unpacks it into one.
+* **"Export Game" is the package manager grown up** (`fio-format::{package,
+  package_assets, package_export}`, Tools > Export Game Package): the same
+  gathering, manifest and layout, plus the game's title screen, icon and the
+  Fio version it needs; also a standalone game (Fio's player with the
+  package inside, no Fio to install). Old packages stay valid.
+* **No scripts, no game code, no new kinds of entity** (approved, with the
+  additions below). A game is maps, assets
+  and settings: existing entities, I/O and the Logic Graph. Where a wire
+  cannot reach something yet, an existing entity gets inputs, outputs and
+  properties, off by default: Player Start (speed, grip, jump, turning,
+  bounce, team; action outputs), GUI (shown as the HUD), Monster (go to,
+  guard, fetch, with pathfinding). Entities wired together can be saved as a
+  template and placed again, linked as Hammer's instances are (values per
+  copy, "Break Link" makes a prefab of it); one box in the Logic Graph.
+  Every copy's objects have UUIDs of their own, its wires staying inside it.
+* **The 2D views' right-click menu gets no more built-in entries** (owner),
+  but a game adds a submenu of its own, named after it, with its entities, as
+  Python's plugins do (`FioPlugin.category`, `top_level_menu`); shown only
+  while that game's project is open. People add their own entities as
+  templates (approved): these live in the project and are placed from that
+  submenu or the Asset Browser. New powers go into existing entities'
+  properties.
+* **A project can extend the editor, as data** (approved; owner: "the property editor,
+  etc can be extended when needed by games"): property rows and tabs for its
+  templates, extra rows on Fio's own entities, item and monster kinds, I/O
+  lists, Logic Graph boxes, Asset Browser and hierarchy icons, map checks.
+  `fio-app::forms` already describes pages as lists of `Field`s, but of
+  `&'static str` compiled in: they must also come from a project's files. Any
+  added key round-trips through maps, saves and packages, and a map opened
+  without its project keeps what it does not know. No project: no change.
+  MiniWind (`game/host.py` `register`, `game/editor_ui.py`) shows what is
+  needed. As data already: rows with type, default, range, choices from a
+  list, group, help; extra rows on a Fio entity; one-per-map types; LogicState
+  key suggestions; an Inspect page. Hand-drawn there, to be field types here:
+  a table of rows (inventory, loot, schedule, spells), a picker from a data
+  table with icons, a reference to an entity picked in the view (UUID), a
+  branching tree with conditions and actions (dialogue), rows that hold rows
+  (quests), a row's choices filtered by another's.
+* **Players are a list of equals** (being built), then multiplayer in the
+  engine: one machine in charge, the others show copies; off unless a game
+  asks for it.
+* **First proof:** Levitate rebuilt by wiring alone;
+  then Deathmatch for multiplayer; then one town and one quest of MiniWind.
+
 ## Next candidates
 
 1. **F5 (Play start), what is left** of about 120 ms warm: writing the
