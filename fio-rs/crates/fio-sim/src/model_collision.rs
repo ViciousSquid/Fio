@@ -291,7 +291,8 @@ pub fn scenery(
         if !props.get("model_path").is_some_and(Value::truthy) {
             return None;
         }
-        if &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
+        let physics = !world.physics_off;
+        if physics && &*t.kind[r] == "propphysics" && truthy(props, "physics_enabled", true) {
             return None; // a body (crate::props)
         }
         if truthy(props, "no_collision", false) {

@@ -57,6 +57,7 @@ pub(super) enum A {
     Autocaulk,
     HdPreview,
     SysMon,
+    ConnectionLinks,
     WholeWorld,
     DecalTool,
     /// Curve > Curves Panel...
@@ -292,7 +293,7 @@ const TOOLS: &[Item] = &[
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
-    check("Sysmon (F3)", "F3", A::SysMon, "Frame times, and what is in the map, over the 3D view"),
+    check("Sysmon (F3)", "", A::SysMon, "Frame times, and what is in the map, over the 3D view"),
     todo("Position (Ctrl+P)", "Ctrl+P"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
@@ -459,7 +460,7 @@ impl App {
         match a {
             A::Todo | A::WholeWorld => false,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
-            A::SysMon => true,
+            A::SysMon | A::ConnectionLinks => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play | A::DebugTables | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
@@ -477,9 +478,9 @@ impl App {
             A::ObjectMode | A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
             A::SysMon => self.ui.sysmon.on,
+            A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
-            A::ConnectionLinks => self.ui.settings.show_connections,
             A::SurfaceInspector => self.ui.surface.open,
             A::DecalTool => self.ui.decal.active,
             A::OpaqueTriggers => self.ui.opaque_triggers,
@@ -520,13 +521,14 @@ impl App {
         match a {
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
+            A::ConnectionLinks => self.toggle_connection_links(),
             A::WholeWorld => {}
             A::NewMap => self.guard_unsaved(Pending::New),
             A::Open => self.ui.dialog = Dialog::Open { filter: String::new() },
             A::Save => self.save(),
             A::SaveAs => {
                 let p = self.ed.path.clone().unwrap_or_else(|| self.root.join("maps/untitled.json"));
-                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into() };
+                self.ui.dialog = Dialog::SaveAs { path: p.to_string_lossy().into(), minified: self.ed.minified };
             }
             A::Settings => self.open_settings(),
             A::Procedural => self.toggle_procedural(),
@@ -559,14 +561,6 @@ impl App {
             A::DebugTables => self.ui.show_tables = true,
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
-            A::ConnectionLinks => {
-                let on = !self.ui.settings.show_connections;
-                let saved = self.ui.settings.set_show_connections(on);
-                self.ui.status = match saved {
-                    Ok(()) => format!("Connection Links: {}", if on { "ON" } else { "OFF" }),
-                    Err(e) => format!("Connection Links: not saved ({e})"),
-                };
-            }
             A::GuiEditor => self.open_gui_editor_from_tools(),
             A::Terrain => self.open_terrain_editor(),
             A::LogicGraph => self.open_logic_graph(),
@@ -713,7 +707,8 @@ pub(crate) enum Pending {
 
 /// Help > Keys: the shortcuts the native editor answers to.
 pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
-    ("F5", "Play / Stop"),
+    ("Shift+click in the 3D view", "Select (Settings can let a plain click select too)"),
+    ("Shift+Alt+click", "Select the next object behind it"),
     ("P", "Show or hide Properties"),
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),

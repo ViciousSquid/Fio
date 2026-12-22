@@ -141,6 +141,7 @@ impl App {
             "cam" | "camera" => self.cmd_cam(a),
             "noclip" => self.cmd_noclip(),
             "physics" => self.cmd_physics(a),
+            "phys_mode" => self.cmd_phys_mode(a),
             "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
             | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
             "save" | "savegame" => {
@@ -259,6 +260,26 @@ impl App {
             self.log("Info", "pick: click a monster, door, mover or physics Prop (Esc cancels)");
         }
         self.request_redraw();
+    }
+
+    /// `cmd_phys_mode`: the Physics setting, saved as the Settings window
+    /// saves it and taken from the next Play.
+    fn cmd_phys_mode(&mut self, a: &str) {
+        let wanted = a.split_whitespace().next().unwrap_or("").to_lowercase();
+        let label = |on: bool| if on { "Soma" } else { "Off" };
+        let on = match wanted.as_str() {
+            "" => {
+                let now = label(self.ui.settings.prefs.physics);
+                return self.log("Info", format!("Physics: {now} (phys_mode off | soma)"));
+            }
+            "off" => false,
+            "soma" => true,
+            _ => return self.log("Warning", format!("No physics setting '{wanted}': off or soma")),
+        };
+        match self.ui.settings.set_physics(on) {
+            Ok(()) => self.log("Info", format!("Physics: {} (from the next Play)", label(on))),
+            Err(e) => self.log("Error", format!("Settings not saved: {e}")),
+        }
     }
 
     /// `cmd_phys_*` (`phys` is `phys_info`): Soma's controls in Play.

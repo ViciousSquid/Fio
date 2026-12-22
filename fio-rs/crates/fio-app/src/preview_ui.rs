@@ -8,6 +8,7 @@ use fio_app::forms::{Flames, Preview};
 use fio_app::preview::{BrushPreview, ModelPreview};
 use fio_editor::Command;
 use fio_json::Value;
+use fio_sim::explosions::ShakeRuntime;
 use fio_world::{Handle, ObjectRef};
 
 const EXPLOSION_SOUND: &str = "assets/sounds/explode.mp3";
@@ -19,6 +20,8 @@ pub(crate) struct Previews {
     model: Option<ModelPreview>,
     /// The clock at the last step.
     last: Option<std::time::Instant>,
+    /// A LogicShake tested while editing (the view alone moves).
+    shake: ShakeRuntime,
     /// Whose reach the eye shows.
     pub eye: Option<Handle>,
 }
@@ -26,6 +29,10 @@ pub(crate) struct Previews {
 impl Previews {
     /// Whether the picture moves.
     pub(crate) fn running(&self) -> bool {
+        self.moving() || !self.shake.shakes.is_empty()
+    }
+
+    fn moving(&self) -> bool {
         self.brush.is_some() || self.model.is_some()
     }
 
@@ -48,6 +55,7 @@ impl Previews {
     /// `stop_rotate_preview`).
     pub(crate) fn stop(&mut self) {
         (self.brush, self.model, self.last) = (None, None, None);
+        self.shake.stop();
     }
 }
 
@@ -56,6 +64,9 @@ impl App {
     pub(crate) fn toggle_preview(&mut self, o: ObjectRef, what: Preview) {
         if what == Preview::Explosion {
             return self.play_explosion(o);
+        }
+        if let (Preview::Shake, ObjectRef::Thing(h)) = (what, o) {
+            return self.test_shake(h);
         }
         let was = self.ui.previews.of(o);
         self.ui.previews.stop();
@@ -85,7 +96,7 @@ impl App {
                 });
             }
         }
-        p.last = p.running().then(std::time::Instant::now);
+        p.last = p.moving().then(std::time::Instant::now);
     }
 
     /// Before each frame's scene: the preview a step on. It ends when its
@@ -146,6 +157,32 @@ impl App {
                 // No sound device: the picture alone.
                 let _ = self.audio.view.preview_bytes_at(EXPLOSION_SOUND, &bytes, volume);
             }
+        }
+    }
+
+    /// The editor's camera, shaken while a LogicShake is tested.
+    pub(crate) fn preview_camera(&mut self, cam: crate::gfx::Camera) -> crate::gfx::Camera {
+        if self.ui.previews.shake.shakes.is_empty() {
+            return cam;
+        }
+        let now = self.scene.effects.editor_clock();
+        match self.ui.previews.shake.wobble(now) {
+            Some(w) => crate::shaken_camera(cam, &w),
+            None => cam,
+        }
+    }
+
+    /// `_test_shake`: the view shaken once, as the entity is set.
+    fn test_shake(&mut self, h: Handle) {
+        self.sim_home();
+        let Some(r) = self.ed.world.things.row(h) else { return };
+        let (intensity, duration) = fio_app::preview::shake_settings(&self.ed.world.things.props[r]);
+        if let Some(s) = self.session.as_mut() {
+            let now = s.render_clock();
+            s.explosions.shake.start(intensity, duration, now);
+        } else {
+            let now = self.scene.effects.editor_clock();
+            self.ui.previews.shake.start(intensity, duration, now);
         }
     }
 

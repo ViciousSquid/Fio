@@ -1,9 +1,11 @@
 //! What the 2D views write and draw over their pictures: the entities'
-//! names and radii (`View2D._draw_entity_label` and the others' labels).
+//! names and radii (`View2D._draw_entity_label` and the others' labels),
+//! and the arrows that travel along the I/O links.
 
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect};
 use fio_app::view2d::View2D;
-use fio_app::view_marks::ViewMarks;
+use fio_app::view_links::Kind;
+use fio_app::view_marks::{look, ViewMarks};
 
 /// Qt's 8 point text at 96 dpi.
 const SMALL: f32 = 8.0 * 4.0 / 3.0;

@@ -540,6 +540,7 @@ impl PlaySession {
         // `shake_runtime.stop()`: each Effect's row afresh (one draw of
         // `random` each, in thing order).
         s.explosions.start(world, &mut s.monsters.combat.rng);
+        s.explosions.physics_enabled = !world.physics_off;
         drop(stage);
         let stage = fio_prof::Scope::new("curves, gravity, portals");
         s.meshes = fio_physics::MeshWorld::from_curves(world, s.grid.cell_size);
@@ -2376,6 +2377,26 @@ mod tests {
         session.stop(&mut world);
         assert_eq!(world.mode, Mode::Edit);
         assert_eq!(world.to_level(), authored);
+    }
+
+    #[test]
+    fn with_physics_off_nothing_is_simulated() {
+        let doc = fio_json::parse(
+            r#"{"version":5,"brushes":[{"id":"crate","pos":[200,300,0],"size":[64,64,64],"is_physics":true}],"things":[{"type":"playerstart","pos":[0,128,0],"properties":{"name":"PlayerStart"}},{"type":"prop_physics","pos":[0,300,200],"properties":{"name":"box","id":"box","model_path":"m.obj","physics_enabled":true,"collision_size":[8,8,8]}}]}"#,
+        )
+        .unwrap();
+        for off in [false, true] {
+            let mut world = World::from_level(&doc).unwrap();
+            world.physics_off = off;
+            let mut session = PlaySession::start(&mut world).unwrap();
+            // The prop_physics and the brush, or neither is a body (one loads
+            // asleep, so nothing need move).
+            assert_eq!(session.props.things.len(), if off { 0 } else { 2 });
+            for _ in 0..5 {
+                session.tick(&mut world, Held::default());
+            }
+            session.stop(&mut world);
+        }
     }
 
     #[test]

@@ -55,6 +55,8 @@ pub(crate) struct Page {
     kinds: Vec<BrushTab>,
     form: crate::forms_ui::FormState,
     curve: bool,
+    /// "Light volume" was ticked: the brush is to be replaced by one.
+    to_light_volume: bool,
     /// The type token of an entity.
     kind: String,
     tabs: Vec<&'static str>,
@@ -131,10 +133,18 @@ impl App {
             }
         }
         self.page.form.previewing = self.ui.previews.of(o);
+        // Only while a key door is on show: the first Prop that opens it.
+        self.page.form.key = match o {
+            ObjectRef::Brush(h) if tab == "Door" => self.key_of_door(h).map(|(_, said)| said),
+            _ => None,
+        };
         self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
+                if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.to_light_volume), o) {
+                    return self.light_volume_from_brush(h);
+                }
                 self.mirror_rows(ui, o);
                 self.gui_rows(ui, o);
             }
@@ -218,6 +228,11 @@ impl App {
         if let Some(what) = self.page.form.preview.take() {
             self.toggle_preview(o, what);
         }
+        if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.form.key_action), o) {
+            if let Some((prop, _)) = self.key_of_door(h) {
+                self.edit(Command::Select(vec![ObjectRef::Thing(prop)]));
+            }
+        }
         if let ObjectRef::Thing(h) = o {
             if let Some(on) = self.page.form.eye_action.take() {
                 self.ui.previews.eye = on.then_some(h);
@@ -254,8 +269,11 @@ impl App {
         if idle {
             if let (Some(w), Some(base)) = (&self.page.brush, &self.page.base) {
                 if w != base {
+                    // Several keys of an entity at once (an Effect's Type sets
+                    // its size too) go to the rest of the selection key by key.
+                    let several = matches!(changes(base, w), Edit::Record(..));
                     let prop = matches!(o, ObjectRef::Thing(_))
-                        && matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics);
+                        && (several || matches!(props::class_of(&self.page.kind), props::Class::Prop | props::Class::PropPhysics));
                     let e = if prop {
                         let changed: Vec<String> =
                             w.iter().filter(|(k, v)| base.get(k.as_str()) != Some(*v)).map(|(k, _)| k.to_string()).collect();
@@ -388,6 +406,7 @@ impl App {
                 page.form.root = self.root.clone();
                 if keep_tab {
                     page.form.revealed = std::mem::take(&mut self.page.form.revealed);
+                    page.form.customise = self.page.form.customise.take();
                 }
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
@@ -602,7 +621,10 @@ impl App {
                 for (i, (key, label, tip)) in props::BEHAVIOURS.iter().enumerate() {
                     let on = props::behaviour_on(&b, key);
                     let enabled = props::behaviour_enabled(&b, key);
-                    if check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled {
+                    let hit = check(ui, label, on, enabled).on_hover_text(*tip).clicked() && enabled;
+                    if hit && *key == "is_light_volume" {
+                        self.page.to_light_volume = true;
+                    } else if hit {
                         match props::set_behaviour(&b, key, !on) {
                             Ok(rec) => {
                                 let to = match (*key, !on) {
@@ -648,6 +670,13 @@ impl App {
                             ObjectRef::Brush(brush) => Command::SetBrushField { brush, key, value },
                             ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value },
                         });
+                    }
+                    if key == "water_high_quality" {
+                        let waters: Vec<_> = cmds.iter().filter_map(|c| match c {
+                            Command::SetBrushField { brush, .. } => Some(ObjectRef::Brush(*brush)),
+                            _ => None,
+                        }).collect();
+                        cmds.extend(waters.into_iter().filter_map(|w| self.goes_with(w, &key, &value)));
                     }
                     cmds.extend(self.portal_sync(o, &key, &value));
                     // One step, as Python's one save_state for the panel edit.

@@ -50,11 +50,6 @@ pub struct Settings {
     /// fallback False): locked objects are left out of 2D picking, the
     /// marquee and the area selections.
     pub locked_not_selectable_2d: bool,
-    /// `[Display] show_connections` (fallback True): the links between
-    /// objects in the editor's views (F12); `animate_connections` (fallback
-    /// False): arrows travel along the I/O ones.
-    pub show_connections: bool,
-    pub animate_connections: bool,
     /// `[Display] big_toolbar_buttons` (fallback False): the tool strip's
     /// icon size and Play length.
     pub big_toolbar_buttons: bool,
@@ -77,6 +72,8 @@ pub struct Settings {
     /// scale and texture LOD bias (`hd_material`).
     pub parallax: f32,
     pub lod_bias: f32,
+    /// What the editor and Play read as they go.
+    pub prefs: crate::prefs::Prefs,
     /// Edit > Colours... (`[GridColours]`, `[WindowColours]`).
     pub colours: crate::colours::Colours,
 }
@@ -125,11 +122,6 @@ pub fn tool_opacity(text: &str) -> f32 {
 /// `config.getboolean('Display', key, fallback=False)`.
 pub fn display_bool(text: &str, key: &str) -> bool {
     get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(false)
-}
-
-/// `[Display] show_connections`, on when absent.
-fn show_connections(text: &str) -> bool {
-    get_ini(text, "Display", "show_connections").and_then(|v| parse_bool(&v)).unwrap_or(true)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -278,8 +270,6 @@ impl Settings {
             layout,
             font_size,
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
-            show_connections: show_connections(&text),
-            animate_connections: display_bool(&text, "animate_connections"),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             show_model_collision: display_bool(&text, "show_model_collision"),
             anisotropy: read_anisotropy(&text),
@@ -289,6 +279,7 @@ impl Settings {
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
+            prefs: crate::prefs::Prefs::load(&text),
             colours: crate::colours::Colours::from_ini(&text),
         }
     }
@@ -328,10 +319,12 @@ impl Settings {
         self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
     }
 
-    /// Connection Links on or off (`_set_connection_links`), saved.
-    pub fn set_show_connections(&mut self, on: bool) -> std::io::Result<()> {
-        self.show_connections = on;
-        self.save_key("Display", "show_connections", if on { "True" } else { "False" })
+    /// `phys_mode`: Settings > Physics, with the old switch beside it.
+    pub fn set_physics(&mut self, on: bool) -> std::io::Result<()> {
+        self.save_key("Settings", "physics_mode", if on { "soma" } else { "off" })?;
+        self.save_key("Settings", "physics", if on { "True" } else { "False" })?;
+        self.prefs.physics = on;
+        Ok(())
     }
 
     /// `[Display] vsync` as Python's console reads it (on when absent).
@@ -571,7 +564,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         "Click to select in 3D view",
                         "Display",
                         "click_select_3d",
-                        false,
+                        true,
                     ),
                     check(
                         "Hidden lights give no light",
@@ -649,7 +642,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     "Enable High DPI Scaling",
                     "Display",
                     "high_dpi_scaling",
-                    false,
+                    true,
                 ),
                 check(
                     "Large Toolbar Buttons",
@@ -728,7 +721,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         "Restore the world when leaving Play",
                         "Settings",
                         "restore_world_on_stop",
-                        false,
+                        true,
                     ),
                 ],
             ),
@@ -780,7 +773,7 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     "Middle Click to Drag in 2D Views",
                     "Controls",
                     "middle_click_drag",
-                    false,
+                    true,
                 ),
             ],
         )],
@@ -1039,6 +1032,14 @@ impl Form {
             };
             values.push((sk, v));
         }
+        // The old `physics` switch, off, is Physics: Off (`physics_mode_from`).
+        if !crate::prefs::physics_on(text) {
+            for ((s, k), v) in &mut values {
+                if (*s, *k) == ("Settings", "physics_mode") {
+                    *v = "off".into();
+                }
+            }
+        }
         let b = |k: &str| {
             get_ini(text, "Editor", k)
                 .and_then(|v| parse_bool(&v))
@@ -1143,13 +1144,15 @@ impl Settings {
         std::fs::rename(&tmp, &self.path)?;
         self.layout = form.layout;
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
-        self.show_connections = show_connections(&out);
-        self.animate_connections = display_bool(&out, "animate_connections");
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
         self.anisotropy = read_anisotropy(&out);
         self.tool_opacity = tool_opacity(&out);
         self.renderer = crate::renderers::from_settings(&out);
+        self.invert_mouse = get_ini(&out, "Controls", "invert_mouse").and_then(|v| parse_bool(&v)).unwrap_or(false);
+        self.parallax = crate::hd_material::parallax_from_settings(&out);
+        self.lod_bias = crate::hd_material::lod_bias_from_settings(&out);
+        self.prefs = crate::prefs::Prefs::load(&out);
         Ok(())
     }
 }
@@ -1229,6 +1232,58 @@ pub fn clear_caches() -> u64 {
         .filter(|(p, _)| std::fs::remove_file(p).is_ok())
         .map(|f| f.1)
         .sum()
+}
+
+/// `prune`: hold `folders` together under `limit` bytes. Past it, the files
+/// used longest ago go until three quarters of it is left; and so do writes
+/// a crash left behind over a day ago. `on_full(total)` as the limit is met.
+/// The bytes freed.
+pub fn prune(folders: &[PathBuf], limit: u64, mut on_full: impl FnMut(u64)) -> u64 {
+    use std::time::{Duration, SystemTime};
+    fn walk(dir: &Path, files: &mut Vec<(SystemTime, u64, PathBuf)>, freed: &mut u64) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let path = e.path();
+            let Ok(info) = e.metadata() else { continue };
+            if info.is_dir() {
+                walk(&path, files, freed);
+                continue;
+            }
+            let when = info.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            if path.extension().is_some_and(|x| x == "tmp") {
+                let old = when.elapsed().is_ok_and(|t| t > Duration::from_secs(24 * 3600));
+                if old && std::fs::remove_file(&path).is_ok() {
+                    *freed += info.len();
+                }
+                continue;
+            }
+            files.push((when, info.len(), path));
+        }
+    }
+    let (mut files, mut freed) = (Vec::new(), 0);
+    for dir in folders {
+        walk(dir, &mut files, &mut freed);
+    }
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total > limit {
+        on_full(total);
+        files.sort();
+        for (_, size, path) in files {
+            if total <= limit / 4 * 3 {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total -= size;
+                freed += size;
+            }
+        }
+    }
+    freed
+}
+
+/// `full_message`.
+pub fn full_message(total: u64, limit: u64) -> String {
+    format!("Cache full ({} of {}): deleting the oldest files.", size_text(total), size_text(limit))
 }
 
 /// `size_text`: `0 B`, `12 KB`, `3.4 MB`.
@@ -1456,6 +1511,31 @@ mod tests {
         assert_eq!(low_power_rule("0", true, false, ""), (false, "disabled by FIO_ARM_MODE"));
         let info = "processor\t: 0\nmodel name\t: Neoverse-N1\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n";
         assert_eq!(cpuinfo_name(info), "Neoverse-N1 0x41 0xd0c");
+    }
+
+    #[test]
+    fn pruning_drops_the_oldest_files_first() {
+        let dir = std::env::temp_dir().join(format!("fio-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let day = std::time::Duration::from_secs(24 * 3600);
+        let put = |name: &str, days: u32| {
+            let f = std::fs::File::create(dir.join(name)).unwrap();
+            f.set_len(100).unwrap();
+            f.set_modified(std::time::SystemTime::now() - day * days).unwrap();
+        };
+        for (name, days) in [("a", 4), ("sub/b", 3), ("c", 2), ("d", 1), ("old.tmp", 2), ("new.tmp", 0)] {
+            put(name, days);
+        }
+        let folders = [dir.clone()];
+        let mut full = None;
+        assert_eq!(prune(&folders, 400, |t| full = Some(t)), 100, "the stale write only");
+        assert_eq!(full, None);
+        assert_eq!(prune(&folders, 300, |t| full = Some(t)), 200);
+        assert_eq!(full, Some(400));
+        let left = |n: &str| dir.join(n).exists();
+        assert!(!left("a") && !left("sub/b") && left("c") && left("d") && left("new.tmp"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

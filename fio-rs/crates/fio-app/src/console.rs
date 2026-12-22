@@ -410,7 +410,7 @@ pub const ACCEPTED: &[&str] = &[
     "save", "savegame", "load", "loadgame", "quicksave", "qs", "quickload", "ql",
     // Soma's controls (`fio_sim::phys_console`).
     "phys_gravity", "phys_timescale", "phys_friction", "phys_damping", "phys_sleep", "phys_info", "phys",
-    "phys_reset",
+    "phys_reset", "phys_mode",
     "r_viewdistance", "r_culldistance", "r_cullfogdist", "r_cullfogdistance", "viewdistance", "culldistance",
     "cullfogdist", "cullfogdistance", "farplane", "r_distancefog", "distancefog", "r_fogdistance", "fogdistance",
     "fogdist", "r_fogstart", "fogstart", "r_fogend", "fogend", "r_fogdensity", "fogdensity", "r_fogcolor",
@@ -428,7 +428,6 @@ pub const ACCEPTED: &[&str] = &[
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-    (&["phys_mode"], "Play always runs Soma"),
     (&["ss"], "there is no split screen"),
     (&["showglasses"], "there is no second player to show glasses on"),
     (&["botdebug"], "there is no bot debug window"),
