@@ -144,7 +144,7 @@ pub(super) struct Strip {
 
 /// A strip's length along its run.
 fn run_length(icon: f32, play_len: f32, vertical: bool) -> f32 {
-    let mut n = GAP + GRIP;
+    let mut n = GAP / 2.0 + GRIP;
     for slot in SLOTS {
         n += match slot {
             Slot::Sep => SEPARATOR,
@@ -152,7 +152,7 @@ fn run_length(icon: f32, play_len: f32, vertical: bool) -> f32 {
             Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
         };
     }
-    n + play_len + GAP
+    n + play_len
 }
 
 /// The least room, along its run, a strip needs with default-size buttons.
@@ -525,6 +525,8 @@ mod tests {
         let mid = at(true, 900.0);
         assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
         let least = least_run(true);
+        // Fio's own window as it opens, 800 high, between its two bars.
+        assert!(least <= 716.0, "{least}");
         assert_eq!(at(true, least), at(false, least));
         assert_eq!(at(false, least).place, RIGHT);
         assert_eq!(at(false, least - 1.0).place, ToolbarPlace::Top);

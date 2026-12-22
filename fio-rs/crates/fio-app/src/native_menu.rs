@@ -89,19 +89,11 @@ pub use mac::{chosen, install, sync};
 mod mac {
     use super::*;
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject, Sel};
-    use objc2::{define_class, msg_send, sel, DefinedClass, Encoding, MainThreadMarker, MainThreadOnly, RefEncode};
-    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem};
+    use objc2::runtime::{NSObject, NSObjectProtocol, Sel};
+    use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSMenu, NSMenuItem};
     use objc2_foundation::NSString;
     use std::cell::RefCell;
-
-    /// Where the system would have a key's action written (`SEL *`).
-    #[repr(transparent)]
-    struct SelSlot(#[allow(dead_code)] Sel);
-    // SAFETY: a Sel, transparently.
-    unsafe impl RefEncode for SelSlot {
-        const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Sel);
-    }
 
     struct State {
         chosen: RefCell<Vec<usize>>,
@@ -118,16 +110,7 @@ mod mac {
 
         unsafe impl NSObjectProtocol for Target {}
 
-        unsafe impl NSMenuDelegate for Target {}
-
         impl Target {
-            /// NSMenuDelegate's (objc2-app-kit leaves it out). No key is a
-            /// menu's: the window's own handler has them all.
-            #[unsafe(method(menuHasKeyEquivalent:forEvent:target:action:))]
-            unsafe fn has_key(&self, _: &NSMenu, _: &NSEvent, _: *mut *mut AnyObject, _: *mut SelSlot) -> bool {
-                false
-            }
-
             #[unsafe(method(fioChosen:))]
             fn fio_chosen(&self, item: &NSMenuItem) {
                 self.ivars().chosen.borrow_mut().push(item.tag() as usize);
@@ -135,6 +118,35 @@ mod mac {
             }
         }
     );
+
+    define_class!(
+        // SAFETY: NSMenu is made to be subclassed, `performKeyEquivalent:`
+        // to be overridden, and there is no Drop.
+        /// The bar. The system asks it about every key before the window
+        /// sees it; only the menus in here may answer. The rest show their
+        /// keys, and the window's own handler has them.
+        #[unsafe(super(NSMenu))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "FioMenuBar"]
+        #[ivars = RefCell<Vec<Retained<NSMenu>>>]
+        struct MenuBar;
+
+        impl MenuBar {
+            #[unsafe(method(performKeyEquivalent:))]
+            fn perform_key(&self, event: &NSEvent) -> bool {
+                let menus = self.ivars().borrow().clone();
+                menus.iter().any(|m| m.performKeyEquivalent(event))
+            }
+        }
+    );
+
+    impl MenuBar {
+        fn new(mtm: MainThreadMarker) -> Retained<MenuBar> {
+            let this = Self::alloc(mtm).set_ivars(RefCell::default());
+            // SAFETY: NSMenu's designated init.
+            unsafe { msg_send![super(this), initWithTitle: &*text("")] }
+        }
+    }
 
     impl Target {
         fn new(mtm: MainThreadMarker, wake: Box<dyn Fn()>) -> Retained<Target> {
@@ -195,7 +207,6 @@ mod mac {
     }
 
     fn fill(menu: &NSMenu, target: &Target, items: &[Node]) {
-        menu.setDelegate(Some(ProtocolObject::from_ref(target)));
         menu.removeAllItems();
         let mtm = MainThreadMarker::from(menu);
         for n in items {
@@ -247,7 +258,7 @@ mod mac {
         let Some(mtm) = MainThreadMarker::new() else { return false };
         let app = NSApplication::sharedApplication(mtm);
         let target = Target::new(mtm, wake);
-        let main = new_menu(mtm, "");
+        let main = MenuBar::new(mtm);
 
         let fio = new_menu(mtm, "Fio");
         let sep = || fio.addItem(&NSMenuItem::separatorItem(mtm));
@@ -265,11 +276,11 @@ mod mac {
         sep();
         fio.addItem(&ours(&target, "Quit Fio", "Ctrl+Q", app_tags.quit));
         hang(&main, &fio);
+        main.ivars().borrow_mut().push(fio);
 
         let mut menus = Vec::new();
         for title in titles {
             let m = new_menu(mtm, title);
-            m.setDelegate(Some(ProtocolObject::from_ref(&*target)));
             if *title == "Help" {
                 // The system's Window menu goes just before Help.
                 let window = new_menu(mtm, "Window");
@@ -277,6 +288,7 @@ mod mac {
                 window.addItem(&new_item(mtm, "Zoom", Some(sel!(performZoom:)), ""));
                 hang(&main, &window);
                 app.setWindowsMenu(Some(&window));
+                main.ivars().borrow_mut().push(window);
                 app.setHelpMenu(Some(&m));
             }
             hang(&main, &m);
