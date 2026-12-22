@@ -15,12 +15,13 @@ git clone https://github.com/ViciousSquid/Fio.wiki.git
 cd Fio.wiki
 cp /path/to/Fio/wiki/*.md /path/to/Fio/wiki/.fiopak-archive.md .
 rm README.md
+mv Basic-concept--Brushes.md 'Basic-concept:--Brushes.md'
 git add -A
 git commit -m "Pages for Fio 4.0"
 git push
 ```
 
-`README.md` is not a wiki page: leave it out. The pictures in the wiki's `images` folder stay as they are.
+`README.md` is not a wiki page: leave it out. The brushes page is called `Basic-concept:--Brushes.md` in the wiki; Windows allows no colon in a file's name, so it has none here. The `mv` puts it back; on Windows, paste that page's text into the wiki's own editor instead. The pictures in the wiki's `images` folder stay as they are.
 
 ## Pages
 
@@ -32,7 +33,7 @@ git push
 | `Algebra-and-Verbs.md` | replaced: version line only; the text still holds |
 | `Asset-Browser.md` | replaced: 4.0 browser, mirror texture |
 | `Autocaulk.md` | replaced: checked against 4.0, source files |
-| `Basic-concept:--Brushes.md` | replaced: mirrors, fog, carryable brushes; what cannot be edited yet |
+| `Basic-concept--Brushes.md` | replaced: mirrors, fog, carryable brushes; what cannot be edited yet |
 | `BigWorld-Plugin.md` | replaced: part of Fio, streams from disk, cull distance |
 | `Brush-Groups.md` | replaced: checked against 4.0, tree |
 | `Building-and-Running-from-Source.md` | replaced: "In Fio 4.0" added at the top; the 3.6 text below is as it was |
