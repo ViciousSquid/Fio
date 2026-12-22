@@ -144,7 +144,7 @@ fn apply(ed: &mut Editor, op: &Value) {
             let v = view(op.get("view").unwrap());
             let m = Mods {
                 shift: op.get("shift").is_some_and(Value::truthy),
-                alt: op.get("alt").is_some_and(Value::truthy),
+                alt: op.get("alt").is_some_and(Value::truthy), ..Default::default()
             };
             ed.press_2d(v, Tool::Select, pt(op.get("at").unwrap()), m, 1.0);
             ed.release_2d(m, 1.0);
@@ -153,7 +153,7 @@ fn apply(ed: &mut Editor, op: &Value) {
             let v = view(op.get("view").unwrap());
             let m = Mods {
                 shift: false,
-                alt: op.get("alt").is_some_and(Value::truthy),
+                alt: op.get("alt").is_some_and(Value::truthy), ..Default::default()
             };
             ed.press_2d(
                 v,

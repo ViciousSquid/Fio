@@ -20,6 +20,7 @@ pub enum Tool {
 pub struct Mods {
     pub shift: bool,
     pub alt: bool,
+    pub ctrl: bool,
 }
 
 /// A 2D gesture in progress (besides an object drag, see `Editor::dragging`).
@@ -84,8 +85,12 @@ impl Editor {
         }
         match clicked {
             Some(o) if mods.shift => self.toggle_selected(o),
-            Some(o) if self.is_selected(o) && self.selection.len() > 1 => {} // keep the group
-            other => self.set_selection(other),
+            // Keep the group; a click that drags nothing flips its handles.
+            Some(o) if self.is_selected(o) && self.selection.len() > 1 => self.manip.maybe_toggle = true,
+            other => {
+                self.set_selection(other);
+                self.manip.group_rotate = false;
+            }
         }
         match clicked {
             Some(o) if !mods.shift => {
@@ -161,6 +166,7 @@ impl Editor {
                     });
                     self.bounds = idx;
                     self.set_selection(hits);
+                    self.manip.group_rotate = false;
                 }
                 false
             }

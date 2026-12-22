@@ -1340,7 +1340,7 @@ impl App {
         });
         let mods = Mods {
             shift: m.shift,
-            alt: m.alt,
+            alt: m.alt, ..Default::default()
         };
         let hovered = resp.hovered() || resp.contains_pointer();
         if hovered {

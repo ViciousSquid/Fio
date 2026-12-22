@@ -301,6 +301,18 @@ fn vec3_prop(props: &fio_json::Map, key: &str, default: [f64; 3]) -> [f64; 3] {
     }
 }
 
+/// `LightVolume.get_bounds()`: each extent at least MIN_SIZE (8).
+pub fn light_volume_box(pos: [f64; 3], props: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
+    let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
+    (std::array::from_fn(|k| pos[k] - size[k] / 2.0), std::array::from_fn(|k| pos[k] + size[k] / 2.0))
+}
+
+/// `LightVolume.get_source_position()`.
+pub fn light_volume_source(pos: [f64; 3], props: &fio_json::Map) -> [f64; 3] {
+    let off = vec3_prop(props, "source_offset", [0.0; 3]);
+    std::array::from_fn(|k| pos[k] + off[k])
+}
+
 /// Whether a 2D click at `p` (view axes `ax`) hits entity row `r`.
 /// A LightVolume is hit by its box outline or its light source, never its
 /// inside (`View2D._light_volume_hit_test`), so a brush within the box
@@ -315,16 +327,14 @@ fn thing_hit_2d(world: &World, r: usize, ax: (usize, usize), p: [f64; 2], tol: f
     }
     let px = tol / THING_HALF_PX;
     let props = &world.things.props[r];
-    let off = vec3_prop(props, "source_offset", [0.0; 3]);
-    let src = [q[i1] + off[i1], q[i2] + off[i2]];
+    let src = light_volume_source(q.into(), props);
+    let src = [src[i1], src[i2]];
     let marker = LIGHT_SOURCE_MARKER_PX * 0.75 * px;
     if (src[0] - p[0]).abs() <= marker && (src[1] - p[1]).abs() <= marker {
         return true;
     }
-    // `get_volume_size`: each extent at least MIN_SIZE (8).
-    let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
-    let (u0, u1) = (q[i1] - size[i1] / 2.0, q[i1] + size[i1] / 2.0);
-    let (v0, v1) = (q[i2] - size[i2] / 2.0, q[i2] + size[i2] / 2.0);
+    let (lo, hi) = light_volume_box(q.into(), props);
+    let (u0, u1, v0, v1) = (lo[i1], hi[i1], lo[i2], hi[i2]);
     let pad = LIGHT_VOLUME_PICK_PX * px;
     let within = |lo: f64, hi: f64, x: f64| lo <= x && x <= hi;
     let outer = within(u0 - pad, u1 + pad, p[0]) && within(v0 - pad, v1 + pad, p[1]);
