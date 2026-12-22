@@ -235,7 +235,7 @@ Agreed 2026-12-22; nothing of it is built except where said.
   People add their own entities as templates (approved): these live in the project, are
   placed from the Asset Browser, and only a project that has some shows one
   extra submenu for them. New powers go into existing entities' properties.
-* **A project can extend the editor, as data** (owner: "the property editor,
+* **A project can extend the editor, as data** (approved; owner: "the property editor,
   etc can be extended when needed by games"): property rows and tabs for its
   templates, extra rows on Fio's own entities, item and monster kinds, I/O
   lists, Logic Graph boxes, Asset Browser and hierarchy icons, map checks.
