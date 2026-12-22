@@ -134,6 +134,10 @@ pub struct Editor {
     pub(crate) rotate: Option<crate::rotate::RotateDrag>,
     /// The free-rotate tool is on (`MainWindow.rotate_mode`, Shift+R).
     pub rotate_mode: bool,
+    /// Handles, components and the clip tool (`handles.rs`).
+    pub manip: crate::handles::Manip,
+    /// The icons and models the app has decoded, for the hit tests.
+    pub shapes: crate::marks::Shapes,
     /// The bend in progress (`curve_bend.rs`).
     pub(crate) bend: Option<crate::curve_bend::Bend>,
     /// The control points chosen in the views (`curves.rs`).
@@ -197,6 +201,8 @@ impl Editor {
             gesture: None,
             rotate: None,
             rotate_mode: false,
+            manip: Default::default(),
+            shapes: Default::default(),
             bend: None,
             points: Default::default(),
             saved_serial: 0,
@@ -569,6 +575,18 @@ impl Editor {
         self.history.push(step);
     }
 
+    /// [`Editor::commit`] for a drag worked out from its start: rows it
+    /// left as they were are not in the step. Whether there is a step.
+    pub(crate) fn commit_net(&mut self) -> bool {
+        if let Some(t) = self.txn.as_mut().filter(|t| t.depth <= 1) {
+            t.changes.retain(|c| !matches!(c, Change::Edit { patch: Patch::Whole { before, after }, .. } if before == after));
+            t.open_edits.clear();
+        }
+        let top = self.history.top_serial();
+        self.commit();
+        self.history.top_serial() != top
+    }
+
     /// Apply a write Python makes outside any checkpoint (just before one is
     /// taken, or after an operation, e.g. by the property panel). The change
     /// is folded into the newest undo step, which reproduces Python's whole-
@@ -740,7 +758,7 @@ impl Editor {
         h
     }
 
-    fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
+    pub(crate) fn insert_thing(&mut self, row: usize, rec: Map) -> Handle {
         let row = row.min(self.world.things.len());
         let h = self.world.insert_thing_record_at(row, &rec);
         self.log(Change::Insert {
@@ -851,6 +869,7 @@ impl Editor {
         self.selection.clear();
         self.restore_selection(&step.sel_before);
         self.history.redo.push(step);
+        self.prune_components();
         true
     }
 
@@ -866,6 +885,7 @@ impl Editor {
         }
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);
+        self.prune_components();
         true
     }
 
@@ -1141,7 +1161,7 @@ impl Editor {
     }
 
     /// `MainWindow._translate_object(obj, delta)`: a world delta.
-    fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
+    pub(crate) fn translate_world(&mut self, o: ObjectRef, delta: &[Value; 3]) {
         match o {
             ObjectRef::Brush(h) => {
                 self.edit_brush(h, |rec| {

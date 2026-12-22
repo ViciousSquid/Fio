@@ -18,6 +18,8 @@ pub struct Wire {
     pub lengths: Vec<f32>,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
+    /// Its corners, for the editor's hit tests.
+    pub shape: std::sync::Arc<fio_editor::marks::ModelShape>,
 }
 
 impl Wire {
@@ -68,6 +70,7 @@ impl Wire {
             lengths: edges.iter().map(|e| e.0).collect(),
             lo,
             hi,
+            shape: std::sync::Arc::new(fio_editor::marks::ModelShape { points }),
         })
     }
 

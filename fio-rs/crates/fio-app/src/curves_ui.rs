@@ -12,6 +12,7 @@ use crate::qt::{self, ShowDialog};
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, Sense, Shape, Stroke, StrokeKind};
 use fio_app::console::ToastLevel;
+use fio_editor::component::ComponentMode;
 use fio_editor::curves::PointRef;
 use fio_editor::{BendCommand, BendPart, BendSettings, Command, CurveCommand, PointCommand, ViewKind};
 use fio_geometry::patch;
@@ -416,9 +417,9 @@ impl App {
                 self.run_curve_command(CurveCommand::Resize { rows: by, cols: 0, at });
             }
         }
-        if self.ed.points.on && k(Modifiers::NONE, Key::Escape) {
-            let c = if self.ed.points.dragging() { PointCommand::Cancel } else { PointCommand::Edit(false) };
-            self.curve(CurveCommand::Points(c));
+        // Esc with no point in hand leaves Vertex Mode (`tool_keys`).
+        if self.ed.points.dragging() && k(Modifiers::NONE, Key::Escape) {
+            self.curve(CurveCommand::Points(PointCommand::Cancel));
         }
     }
 
@@ -552,7 +553,9 @@ impl App {
             // brush too: in a room a wall is under everything.
             let any = !self.ed.point_curves().is_empty();
             let thing = any && matches!(self.ed.object_at_2d(kind, at, zoom), Some(ObjectRef::Thing(_)));
-            (any && !thing).then_some(Held::Box(idx, at))
+            // A corner of a brush selected with them is the brush's.
+            let corner = self.ed.manip.hover.is_some();
+            (any && !thing && !corner).then_some(Held::Box(idx, at))
         };
         (self.ui.curves.held.is_some(), wheel)
     }
@@ -828,7 +831,7 @@ impl App {
         let on = self.ed.points.on;
         let text = if on { "Leave the Points (Esc)" } else { "Edit Points in Views (Vertex mode)" };
         if button(ui, r[0], text, "Drag the control points in the 2D and 3D views; drag a box round several to move them together") {
-            self.curve(CurveCommand::Points(PointCommand::Edit(!on)));
+            self.set_component_mode(if on { ComponentMode::Object } else { ComponentMode::Vertex });
             if !on {
                 self.curve(CurveCommand::Points(PointCommand::Choose(vec![(*h, index)])));
             }

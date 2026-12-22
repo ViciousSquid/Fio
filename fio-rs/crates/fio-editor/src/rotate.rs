@@ -57,6 +57,8 @@ pub struct RotateDrag {
     pub applied: f64,
     /// `rotate_dragging`.
     pub dragging: bool,
+    /// Where the cursor was last (`_rotate_last_world`).
+    last: [f64; 2],
 }
 
 /// `numpy.minimum` / `maximum`: NaN wins.
@@ -203,6 +205,12 @@ impl Editor {
         let Some(centre) = self.selection_centre() else {
             return false;
         };
+        self.begin_rotate_about(view, world, centre);
+        true
+    }
+
+    /// Start a drag about `centre`.
+    pub(crate) fn begin_rotate_about(&mut self, view: ViewKind, world: [f64; 2], centre: [f64; 3]) {
         let (a1, a2) = view.axes();
         let pivot = [centre[a1], centre[a2]];
         self.rotate = Some(RotateDrag {
@@ -212,9 +220,9 @@ impl Editor {
             start_ang: det::atan2(world[1] - pivot[1], world[0] - pivot[0]),
             applied: 0.0,
             dragging: true,
+            last: world,
         });
         self.begin("Rotate");
-        true
     }
 
     /// `update_rotate(world_pos)`: turn by what reaches the cursor's angle
@@ -223,6 +231,9 @@ impl Editor {
         let Some(d) = self.rotate.filter(|d| d.dragging) else {
             return false;
         };
+        if let Some(r) = self.rotate.as_mut() {
+            r.last = world;
+        }
         let ang = det::atan2(world[1] - d.pivot[1], world[0] - d.pivot[0]);
         let mut total = (ang - d.start_ang).to_degrees();
         let step = self.rotate_snap_deg();
@@ -240,6 +251,13 @@ impl Editor {
             return true;
         }
         false
+    }
+
+    /// The grid changed: a drag snaps to its new step at once.
+    pub(crate) fn rotate_grid_changed(&mut self) {
+        if let Some(d) = self.rotate.filter(|d| d.dragging) {
+            self.update_rotate(d.last);
+        }
     }
 
     /// `commit_rotate()`: finish the drag; the degrees applied (`None`:

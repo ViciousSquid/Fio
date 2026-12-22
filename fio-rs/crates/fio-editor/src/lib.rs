@@ -12,8 +12,10 @@
 
 pub mod area;
 pub mod bounds;
+pub mod clip;
 pub mod collision_edit;
 pub mod command;
+pub mod component;
 pub mod convert;
 pub mod curve_bend;
 pub mod curves;
@@ -24,17 +26,23 @@ pub mod delta;
 pub mod editor;
 pub mod face_texture;
 pub mod gesture;
+pub mod gizmo;
 pub mod grid;
 pub mod gui_edit;
+pub mod handles;
 pub mod history;
 pub mod io_edit;
 pub mod level_delta;
+pub mod link;
+pub mod make;
+pub mod marks;
 pub mod pick;
 pub mod placement;
 pub mod pynum;
 pub mod rotate;
 pub mod temporary;
 
+pub use component::{ComponentMode, ComponentRef};
 pub use command::{Command, NewEntity, Outcome};
 pub use curve_bend::{BendCommand, BendPart, BendSettings};
 pub use curves::{CurveCommand, PointCommand};

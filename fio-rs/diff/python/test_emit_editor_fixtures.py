@@ -23,6 +23,10 @@ Writes ``fio-rs/diff/fixtures/editor/<scenario>.json``::
 byte for byte). ``level`` itself is kept only for maps under
 :data:`FULL_LEVEL_LIMIT` bytes, so a large map's fixture stays small.
 
+A scenario marked ``near`` re-cuts brushes: its levels are compared by value,
+numbers to 1e-9 (the plane solver's last bits, and a brush Python only rewrote
+-- key order, ``128`` as ``128.0`` -- where Rust leaves it alone).
+
 Step 0 is the load itself (``{"op": "load"}``).
 
 Normalisation (applied here, and identically by the Rust test):
@@ -79,6 +83,7 @@ MENU_LABEL = {
     'LogicGate': 'LogicGate', 'LogicCommand': 'LogicCommand',
     'LogicState': 'State Store', 'LogicCamera': '_Camera',
     'PathNode': 'PathNode', 'Portal': 'Portal (single)',
+    'PropPhysics': 'Prop Physics', 'PortalPair': 'Portal Pair (linked)',
 }
 
 # Each scenario: a map and a list of steps. World points are in the view's
@@ -257,6 +262,114 @@ SCENARIOS = {
             {'op': 'area', 'kind': 'touching', 'view': 'top'},
         ],
     },
+    'resize_brush': {
+        # The lone selected brush's white squares, each view, and past the
+        # smallest size.
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -544]},
+            {'op': 'gesture', 'view': 'top', 'from': [-480, -576], 'path': [[-440, -570], [-400, -560]]},
+            {'op': 'gesture', 'view': 'top', 'from': [-608, -608], 'path': [[-700, -650]]},
+            {'op': 'gesture', 'view': 'front', 'from': [-552, 64], 'path': [[-552, 133]]},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'redo'},
+            {'op': 'gesture', 'view': 'side', 'from': [-544, 0], 'path': [[-530, 40]]},
+        ],
+    },
+    'component_edit': {
+        'map': 'maps/Simple_Map_Test.json',
+        'near': True,
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -480]},
+            {'op': 'cmode', 'mode': 'vertex'},
+            {'op': 'gesture', 'view': 'top', 'from': [-480, -480], 'path': [[-448, -448]]},
+            {'op': 'undo'},
+            {'op': 'gesture', 'view': 'top', 'from': [-544, -608], 'path': [[-544, -640]], 'ctrl': True},
+            {'op': 'cmode', 'mode': 'edge'},
+            {'op': 'gesture', 'view': 'top', 'from': [-608, -480], 'path': [[-640, -480]]},
+            {'op': 'cmode', 'mode': 'face'},
+            {'op': 'gesture', 'view': 'top', 'from': [-480, -544], 'path': [[-416, -544]]},
+            {'op': 'cmode', 'mode': 'object'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'undo'},
+        ],
+    },
+    'delete_corner': {
+        'map': 'maps/Simple_Map_Test.json',
+        'near': True,
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -480]},
+            {'op': 'cmode', 'mode': 'vertex'},
+            {'op': 'gesture', 'view': 'top', 'from': [-480, -480], 'path': [[-480, -480]]},
+            {'op': 'delete'},
+            {'op': 'undo'},
+        ],
+    },
+    'clip_and_split': {
+        'map': 'maps/Simple_Map_Test.json',
+        'near': True,
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -480]},
+            {'op': 'clip', 'view': 'top', 'a': [-608, -608], 'b': [-480, -480], 'keep': [-600, -500]},
+            {'op': 'undo'},
+            {'op': 'clip', 'view': 'top', 'a': [-544, -640], 'b': [-544, -400], 'keep': [-500, -500]},
+            {'op': 'clip', 'view': 'front', 'a': [-700, 32], 'b': [-400, 32], 'keep': [-500, 50], 'split': True},
+            {'op': 'undo'},
+        ],
+    },
+    'conversions': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'draw', 'view': 'top', 'a': [-608, -608], 'b': [-480, -480]},
+            {'op': 'tool', 'mode': 'select'},
+            {'op': 'gravity', 'brushes': [9, 1]},
+            {'op': 'gravity', 'brushes': [9, 1]},
+            {'op': 'undo'},
+            {'op': 'gravity', 'brushes': [9, 2]},
+            {'op': 'undo'},
+            {'op': 'undo'},
+            {'op': 'light_volume', 'brush': 9},
+            {'op': 'gesture', 'view': 'top', 'from': [-480, -544], 'path': [[-448, -544]]},
+            {'op': 'gesture', 'view': 'top', 'from': [-544, -544], 'path': [[-560, -560]]},
+            {'op': 'undo'},
+            {'op': 'draw', 'view': 'top', 'a': [-1200, -1200], 'b': [1200, 1200]},
+            {'op': 'inside', 'view': 'top', 'brush': 9},
+            {'op': 'undo'},
+            {'op': 'inside', 'view': 'front', 'brush': 9},
+        ],
+    },
+    'place_pair_and_physics': {
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'place', 'class': 'PropPhysics', 'view': 'top', 'at': [-700, -700]},
+            {'op': 'place', 'class': 'PortalPair', 'view': 'top', 'at': [-1300, -700]},
+            {'op': 'place', 'class': 'PortalPair', 'view': 'front', 'at': [-1300, 300]},
+        ],
+    },
+    'link_entities': {
+        # Ctrl+K: a use button to a light, a relay to a brush, nodes, portals.
+        'map': 'maps/Simple_Map_Test.json',
+        'ops': [
+            {'op': 'place', 'class': 'LogicRelay', 'view': 'top', 'at': [-700, -700]},
+            {'op': 'place', 'class': 'Light', 'view': 'top', 'at': [-800, -700]},
+            {'op': 'place', 'class': 'PathNode', 'view': 'top', 'at': [-900, -700]},
+            {'op': 'place', 'class': 'PathNode', 'view': 'top', 'at': [-1000, -700]},
+            {'op': 'place', 'class': 'Portal', 'view': 'top', 'at': [-1100, -700]},
+            {'op': 'place', 'class': 'Portal', 'view': 'top', 'at': [-1500, -700]},
+            {'op': 'place', 'class': 'Monster', 'view': 'top', 'at': [-1700, -700]},
+            {'op': 'link', 'from': ['thing', -7], 'to': ['thing', -6]},
+            {'op': 'link', 'from': ['thing', -7], 'to': ['thing', -6]},
+            {'op': 'link', 'from': ['thing', -7], 'to': ['brush', 0]},
+            {'op': 'link', 'from': ['brush', 1], 'to': ['thing', -6]},
+            {'op': 'link', 'from': ['thing', -5], 'to': ['thing', -4]},
+            {'op': 'link', 'from': ['thing', -3], 'to': ['thing', -2]},
+            {'op': 'link', 'from': ['thing', -1], 'to': ['thing', -5]},
+            {'op': 'undo'},
+            {'op': 'undo'},
+        ],
+    },
     # UUIDs and I/O (diff/maps/io_identity.json: connections by id, by name,
     # to a group and a visgroup, to themselves; shared, missing and empty ids;
     # hand-written connection records; an old Model wired by its old inputs;
@@ -387,6 +500,8 @@ def modifiers(op):
         mods |= Qt.ShiftModifier
     if op.get('alt'):
         mods |= Qt.AltModifier
+    if op.get('ctrl'):
+        mods |= Qt.ControlModifier
     return mods
 
 
@@ -459,6 +574,48 @@ def run_op(mw, op, monkeypatch):
             last = s
         mouse(view, 'release', last)
         rec['from'], rec['path'] = w0, path
+    elif kind == 'gesture':
+        # A drag with the modes left as they are (handles, components).
+        view = view_of(mw, op['view'])
+        s0, w0 = seen(view, op['from'])
+        mouse(view, 'press', s0, mods=modifiers(op))
+        path = []
+        last = s0
+        for p in op['path']:
+            last, w = seen(view, p)
+            mouse(view, 'move', last, mods=modifiers(op))
+            path.append(w)
+        mouse(view, 'release', last, mods=modifiers(op))
+        rec['from'], rec['path'] = w0, path
+    elif kind == 'cmode':
+        mw.set_component_mode(op['mode'])
+    elif kind == 'clip':
+        view = view_of(mw, op['view'])
+        mw.set_clip_mode(True)
+        for k in ('a', 'b'):
+            s, rec[k] = seen(view, op[k])
+            mouse(view, 'press', s)
+            mouse(view, 'release', s)
+        s, rec['keep'] = seen(view, op['keep'])
+        mouse(view, 'move', s, buttons=Qt.NoButton)
+        view.apply_clip(split=bool(op.get('split')))
+        mw.set_clip_mode(False)
+    elif kind == 'gravity':
+        view_of(mw, 'top').set_brush_gravity_volume([mw.state.brushes[i] for i in op['brushes']])
+    elif kind == 'light_volume':
+        view_of(mw, 'top').create_light_volume_from_brush(mw.state.brushes[op['brush']])
+    elif kind == 'inside':
+        view_of(mw, op['view']).select_brushes_inside(mw.state.brushes[op['brush']])
+    elif kind == 'link':
+        from editor.entity_linking import connect_entities
+        st = mw.state
+        a, b = ((st.brushes if k == 'brush' else st.things) for k, _ in (op['from'], op['to']))
+        rec['from'] = [op['from'][0], op['from'][1] % len(a)]
+        rec['to'] = [op['to'][0], op['to'][1] % len(b)]
+        try:
+            connect_entities(mw, a[rec['from'][1]], b[rec['to'][1]])
+        except ValueError:
+            pass    # refused: a toast in the editor
     elif kind == 'nudge':
         view = view_of(mw, op['view'])
         key = {'up': Qt.Key_Up, 'down': Qt.Key_Down, 'left': Qt.Key_Left,
@@ -550,4 +707,5 @@ def test_emit(name, main_window, monkeypatch):
         steps.append(step(rec))
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, name + '.json'), 'w', encoding='utf-8') as f:
-        json.dump({'map': scenario['map'], 'steps': steps}, f, separators=(',', ':'))
+        json.dump(dict({'near': True} if scenario.get('near') else {},
+                       map=scenario['map'], steps=steps), f, separators=(',', ':'))

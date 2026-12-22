@@ -53,8 +53,8 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
             let p = [at(rng, i1), at(rng, i2)];
             let tol = 1.0 + rng.f() * 40.0;
             assert_eq!(
-                pick::candidates_2d(&ed.world, view, p, tol),
-                pick::candidates_2d_indexed(&ed.world, &mut ed.bounds, view, p, tol, |_| false),
+                pick::candidates_2d(&ed.world, &ed.shapes, view, p, tol),
+                pick::candidates_2d_indexed(&ed.world, &ed.shapes, &mut ed.bounds, view, p, tol, |_| false),
                 "candidates {view:?} {p:?}"
             );
             let q = [at(rng, i1), at(rng, i2)];
