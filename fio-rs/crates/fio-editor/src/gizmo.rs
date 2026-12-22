@@ -8,13 +8,13 @@
 //! but for the trackball, whose turns follow one another.
 
 use fio_entities::prop::{is_physics_prop, scaled_mass, STANDARD_MASS};
-use fio_geometry::brush::{box_to_geometry, fit_brush_to_bounds, rotate_brush, translate_brush, brush_has_geometry};
+use fio_geometry::brush::{fit_brush_to_bounds, rotate_brush, translate_brush, brush_has_geometry};
 use fio_geometry::kernel::rotation_matrix_rows;
 use fio_json::{Map, Value};
 use fio_math::{det, DVec3};
 use fio_world::ObjectRef;
 
-use crate::component::{self, settle, ComponentDrag, ComponentMode};
+use crate::component::{self, ComponentDrag, ComponentMode};
 use crate::handles::Held;
 use crate::pick::light_volume_box;
 use crate::pynum::{self, float};
@@ -490,9 +490,14 @@ fn scaled(rec: &mut Map, before: &Map, f: [f64; 3], pivot: DVec3, brush: bool) {
         let size = arr3(before.get("size")).unwrap_or([64.0; 3]);
         let lo = std::array::from_fn(|k| pos[k] - size[k] / 2.0);
         let hi = std::array::from_fn(|k| pos[k] + size[k] / 2.0);
-        box_to_geometry(rec);
-        fit_brush_to_bounds(rec, about(lo), about(hi));
-        settle(before, rec);
+        let (lo, hi) = (about(lo), about(hi));
+        if brush_has_geometry(before) {
+            fit_brush_to_bounds(rec, lo, hi);
+        } else {
+            // A box stays one, on the numbers themselves.
+            rec.insert("pos", Value::vec3(((lo + hi) * 0.5).to_array()));
+            rec.insert("size", Value::vec3((hi - lo).to_array()));
+        }
         return;
     }
     rec.insert("pos", Value::vec3(about(pos).to_array()));
