@@ -214,18 +214,21 @@ impl App {
         use Command as C;
         use Outcome as O;
         for (c, o) in outcomes {
-            if let (C::Clone { .. } | C::Paste, O::Made(v)) = (&c, &o) {
-                let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
-                self.ui.flash = Some((v.clone(), until));
-            }
             let status = match (&c, &o) {
                 (C::Delete, O::Count(n)) => Some(format!("Deleted {n}")),
                 (C::Copy, O::Count(n)) => Some(format!("Copied {n}")),
-                (C::Clone { .. }, O::Made(v)) => Some(format!("Cloned {}", v.len())),
-                (C::Paste, O::Made(v)) => Some(format!("Pasted {}", v.len())),
+                (C::Clone { .. }, O::Made(v)) => {
+                    self.ui.flash_brushes(v);
+                    Some(format!("Cloned {}", v.len()))
+                }
+                (C::CloneCarry { .. }, O::Made(v)) => (!v.is_empty()).then(|| "Cloned — move the cursor and click to place (Esc cancels)".into()),
+                (C::Paste, O::Made(v)) => {
+                    self.ui.flash_brushes(v);
+                    Some(format!("Pasted {}", v.len()))
+                }
                 (C::Undo, O::Stepped(Some(l))) => Some(format!("Undo {l}")),
                 (C::Redo, O::Stepped(Some(l))) => Some(format!("Redo {l}")),
-                (C::Release2d { .. }, O::Changed(Some(l))) => Some(l.clone()),
+                (C::Release2d { .. } | C::Release3d, O::Changed(Some(l))) => Some(l.clone()),
                 (_, O::Toast(m)) => {
                     // `show_toast(..., is_error=True)`: a card in the console.
                     if let (C::Curve(_), Err(m)) = (&c, m) {
@@ -234,7 +237,7 @@ impl App {
                     Some(m.as_ref().unwrap_or_else(|e| e).clone())
                 }
                 (C::Curve(_), O::Changed(Some(l))) => Some(l.clone()),
-                (C::Click3d { .. } | C::Cycle3d { .. }, O::Picked(Some(h))) => Some(format!(
+                (C::Pick3d { .. }, O::Picked(Some(h))) => Some(format!(
                     "Selected {}",
                     crate::ui::object_label(&self.ed, *h)
                 )),
@@ -242,8 +245,12 @@ impl App {
                     Ok(_) => format!("Placed {class}"),
                     Err(e) => format!("Place {class} failed: {e}"),
                 }),
+                (C::PlacePortalPair { .. }, O::Placed(r)) => Some(match r {
+                    Ok(_) => "Placed a linked portal pair".into(),
+                    Err(e) => format!("Portal pair: {e}"),
+                }),
                 // View2D's Convert To toasts (nothing said when nothing changed).
-                (C::ConvertProps { .. } | C::SetBrushPhysics { .. }, O::Converted(r)) => match r {
+                (_, O::Converted(r)) => match r {
                     Ok(m) if m.is_empty() => None,
                     Ok(m) | Err(m) => Some(m.clone()),
                 },

@@ -148,6 +148,24 @@ fn scheduler_polls_each_trigger_at_its_own_rate() {
     }
 }
 
+/// Split screen's Player 2 enters, leaves and is hurt in its own right.
+#[test]
+fn either_player_sets_a_trigger_off() {
+    let (mut io, mut host, _) = filters_logic([500.0; 3], &[], &[], &[("trigger_action", s("hurt")), ("hurt_amount", Value::Int(7))]);
+    host.second = Some(player_at([5.0; 3], 0.0));
+    let run = |io: &mut IoManager, host: &mut MockHost, ticks: usize| (0..ticks).for_each(|_| io.handle_triggers(host, false, TICK));
+    run(&mut io, &mut host, 60);
+    assert_eq!(events(&host), [("enter".to_string(), "player")]);
+    assert!(io.triggers.player_in_triggers.is_empty(), "Player 1 is not in it");
+    assert_eq!(host.second.as_ref().unwrap().pos, [5.0; 3], "each its own body again");
+    // Player 1 joins, Player 2 leaves, Player 1 stays in.
+    host.player = Some(player_at([5.0; 3], 0.0));
+    host.second = Some(player_at([500.0; 3], 0.0));
+    run(&mut io, &mut host, 60);
+    assert_eq!(events(&host).len(), 3);
+    assert_eq!(io.triggers.player_in_triggers.len(), 1);
+}
+
 #[test]
 fn reset_clears_occupancy() {
     let (mut io, mut host, _) = filters_logic([5.0; 3], &[], &[], &[]);

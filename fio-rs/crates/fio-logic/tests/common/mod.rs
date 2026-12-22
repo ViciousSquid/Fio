@@ -45,6 +45,8 @@ pub struct MockHost {
     pub no_id_finder: bool,
     // trigger world
     pub player: Option<PlayerView>,
+    /// Split screen's Player 2 (while it acts, Player 1).
+    pub second: Option<PlayerView>,
     pub trigger_events: Vec<(String, ActorTag)>,
     pub damage: Vec<i64>,
     pub prompts: Vec<(String, bool)>,
@@ -323,6 +325,13 @@ impl IoHost for MockHost {
 impl TriggerHost for MockHost {
     fn player(&self) -> Option<PlayerView> {
         self.player.clone()
+    }
+    fn act_as_player2(&mut self, _on: bool) -> bool {
+        if self.second.is_none() {
+            return false;
+        }
+        std::mem::swap(&mut self.player, &mut self.second);
+        true
     }
     fn physics_props(&self) -> Vec<(EntityRef, [f64; 3])> {
         self.live()

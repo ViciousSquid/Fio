@@ -718,6 +718,12 @@ impl GravityVolumes {
         state
     }
 
+    /// Player 1's tracking and Player 2's change places (Player 2 does
+    /// what is written for "the player").
+    pub fn swap_players(&mut self) {
+        std::mem::swap(&mut self.player, &mut self.player2);
+    }
+
     /// `take_player(volume)`: the player was put into `volume` (a portal
     /// transit): its gravity from now on, no grace from where it came from.
     pub fn take_player(&mut self, volume: Option<Handle>) {

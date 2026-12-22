@@ -101,7 +101,7 @@ jobs:
       # rigid/svml.rs), so the committed fixtures need no regenerating.
       - name: Run every workspace test (Python parity with glibc's rounding)
         working-directory: fio-rs
-        run: cargo test --workspace --all-targets --features fio-diff/platform-libm
+        run: cargo test --workspace --all-targets --no-fail-fast --features fio-diff/platform-libm
 
       # The shipped maths (fio_math::det, correctly rounded): the same
       # digests here as on the macOS and Windows runners below.

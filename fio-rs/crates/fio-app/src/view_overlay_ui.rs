@@ -177,41 +177,6 @@ impl Over<'_> {
         }
     }
 
-    /// Brushes just pasted or cloned, in hot pink over any other look
-    /// (`View2D.draw_brushes`, 'flash'); entities do not flash.
-    pub fn flash(&self, world: &World, copies: &[ObjectRef], selection: &[ObjectRef]) {
-        let (a1, a2) = self.view.kind.axes();
-        let chosen: std::collections::HashSet<&ObjectRef> = selection.iter().collect();
-        for o in copies {
-            let ObjectRef::Brush(h) = o else { continue };
-            let Some(rec) = world.brushes.record(*h).filter(|r| !r.get("hidden").is_some_and(fio_json::Value::truthy)) else { continue };
-            let (lo, hi) = brush_bounds(rec);
-            let r = Rect::from_two_pos(self.at(self.on_axes(lo)), self.at(self.on_axes(hi)));
-            if !r.intersects(self.rect) {
-                continue;
-            }
-            let pen = Stroke::new(if chosen.contains(o) { 2.0 } else { 1.0 }, rgba(255, 105, 180, 255));
-            if fio_geometry::brush::is_curve(rec) {
-                if let Some(w) = fio_geometry::patch_mesh::wire_grid(rec) {
-                    fio_app::curve_mesh::wire(&w, a1, a2, |a, b| {
-                        let at = |p: [f32; 2]| self.at([p[0] as f64, p[1] as f64]);
-                        self.painter.line_segment([at(a), at(b)], pen);
-                    });
-                }
-                continue;
-            }
-            let shape = fio_geometry::brush::brush_has_geometry(rec)
-                .then(|| fio_geometry::brush::get_shape(rec, &fio_geometry::brush::Solve))
-                .flatten()
-                .filter(|s| s.is_valid());
-            let hull = match &shape {
-                Some(s) => s.silhouette(a1, a2).into_iter().map(|(x, y)| self.at([x, y])).collect(),
-                None => vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()],
-            };
-            self.painter.add(Shape::convex_polygon(hull, rgba(255, 105, 180, 60), pen));
-        }
-    }
-
     /// `draw_marquee`: the box being drawn, over the objects it will catch.
     pub fn marquee(&self, world: &World, hits: &[ObjectRef], from: [f64; 2], to: [f64; 2]) {
         for o in hits {

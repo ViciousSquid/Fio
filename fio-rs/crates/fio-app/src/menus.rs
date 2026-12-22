@@ -26,12 +26,16 @@ pub(super) enum A {
     Paste,
     Hide,
     Unhide,
-    ObjectMode,
+    Component(fio_editor::component::ComponentMode),
+    CycleTool,
+    Position,
     SaveLayout,
     RestoreLayout,
     ResetLayout,
     Play,
     DebugTables,
+    MonsterDebug,
+    BotDebug,
     Profiler,
     Visgroups,
     /// Tools > GUI Editor.
@@ -106,12 +110,6 @@ const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) 
 const fn check(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
     Item::Act { label, key, act, tip, check: true }
 }
-const fn todo(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: false }
-}
-const fn todo_check(label: &'static str, key: &'static str) -> Item {
-    Item::Act { label, key, act: A::Todo, tip: "", check: true }
-}
 
 const FILE: &[Item] = &[
     act("New Map", "Ctrl+N", A::NewMap, ""),
@@ -139,6 +137,7 @@ const EDIT: &[Item] = &[
 ];
 
 use fio_editor::area::AreaSelect;
+use fio_editor::component::ComponentMode as CM;
 use fio_editor::CurveCommand;
 use fio_geometry::patch_tools::Along;
 
@@ -148,14 +147,14 @@ const TIP_PARTIAL: &str = "Select everything crossing the brush's column in the 
 const TIP_COMPLETE: &str = "Select everything wholly within the brush's column in the active 2D view";
 
 const SELECT: &[Item] = &[
-    check("Object Mode", "Shift+O", A::ObjectMode, ""),
-    todo_check("Vertex Mode", "Shift+V"),
-    todo_check("Edge Mode", "Shift+E"),
-    todo_check("Face Mode (geometry)", "Shift+F"),
+    check("Object Mode", "Shift+O", A::Component(CM::Object), ""),
+    check("Vertex Mode", "Shift+V", A::Component(CM::Vertex), ""),
+    check("Edge Mode", "Shift+E", A::Component(CM::Edge), ""),
+    check("Face Mode (geometry)", "Shift+F", A::Component(CM::Face), ""),
     Item::Sep,
     act("Surface Inspector…", "T", A::SurfaceInspector, "Texture the hovered face, or the selected brush (T)"),
     Item::Sep,
-    todo("Cycle Tool / Component Mode", "Q"),
+    act("Cycle Tool / Component Mode", "Q", A::CycleTool, "Select, Brush, Vertex, Edge, Face"),
     Item::Sep,
     act("Select Touching", "Ctrl+T", A::Area(AreaSelect::Touching), TIP_TOUCHING),
     act("Select Inside", "Ctrl+I", A::Area(AreaSelect::Inside), TIP_INSIDE),
@@ -296,12 +295,14 @@ const TOOLS: &[Item] = &[
 const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
-    check("Sysmon (F3)", "", A::SysMon, "Frame times, and what is in the map, over the 3D view"),
-    todo("Position (Ctrl+P)", "Ctrl+P"),
+    check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
+    act("Position (Ctrl+P)", "Ctrl+P", A::Position, "Open the live camera-position window (Ctrl+P, or the console's pos)"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
     Item::Sep,
     act("Debug Tables", "", A::DebugTables, "Live RenderTable / EntityTable numerical instrument panel"),
+    check("Monster Debug", "", A::MonsterDebug, "What every monster sees, hears and does, with sight lines in Play (F7 while playing)"),
+    check("Bot Debug", "", A::BotDebug, "Each monster's decisions, and its last changes of mind"),
     act("Profiler", "", A::Profiler, "Every thread's work on one timeline: the editor, Play, the renderer and the workers"),
 ];
 
@@ -466,11 +467,11 @@ impl App {
             A::SysMon | A::ConnectionLinks => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
-            A::Play | A::DebugTables | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
+            A::Play | A::DebugTables | A::MonsterDebug | A::BotDebug | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
-            A::AssetBrowser | A::Thumb(_) => true,
+            A::AssetBrowser | A::Thumb(_) | A::Position => true,
             A::Colours | A::Readiness | A::Overview | A::Validate | A::AboutPlugin(_) => true,
             _ => !playing,
         }
@@ -478,13 +479,16 @@ impl App {
 
     fn checked(&self, a: A) -> bool {
         match a {
-            A::ObjectMode | A::WholeWorld => true,
+            A::Component(m) => self.ed.manip.mode == m,
+            A::WholeWorld => true,
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
-            A::SysMon => self.ui.sysmon.on,
             A::ConnectionLinks => self.ui.settings.prefs.show_connections,
             A::Filter(g) => self.ui.view_filters.shows(g),
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
+            A::SysMon => self.sysmon.on,
+            A::MonsterDebug => self.ai_debug.monsters,
+            A::BotDebug => self.ai_debug.bots,
             A::DecalTool => self.ui.decal.active,
             A::OpaqueTriggers => self.ui.opaque_triggers,
             A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
@@ -541,7 +545,9 @@ impl App {
             A::Paste => self.edit(fio_editor::Command::Paste),
             A::Hide => self.edit(fio_editor::Command::Hide),
             A::Unhide => self.edit(fio_editor::Command::UnhideAll),
-            A::ObjectMode => {}
+            A::Component(m) => self.set_component_mode(m),
+            A::CycleTool => self.cycle_tool(),
+            A::Position => self.cmd_pos(),
             A::SaveLayout => {
                 self.save_layout();
                 self.ui.status = "Layout saved.".into();
@@ -561,6 +567,9 @@ impl App {
             A::ResetLayout => self.ui.dialog = Dialog::ResetLayout,
             A::Play => self.toggle_play(),
             A::DebugTables => self.ui.show_tables = true,
+            A::MonsterDebug if self.ai_debug.monsters => self.hide_monster_debug(),
+            A::MonsterDebug => self.show_monster_debug(None),
+            A::BotDebug => self.cmd_bot_debug(if self.ai_debug.bots { "off" } else { "on" }),
             A::Profiler => self.ui.profiler.set_open(true),
             A::Visgroups => self.toggle_visgroups(),
             A::GuiEditor => self.open_gui_editor_from_tools(),
@@ -723,9 +732,17 @@ pub(super) const OTHER_KEYS: &[(&str, &str)] = &[
     ("P", "Show or hide Properties"),
     ("Ctrl+Tab", "Next 2D view"),
     ("Delete / Backspace", "Delete the selection"),
-    ("Shift+Space", "Clone the selection"),
+    ("Shift+Space", "Clone the selection: the copies follow the cursor until a click (Esc puts them away)"),
     ("[ / ]", "Grid smaller / larger; the terrain brush's size while it is out (Shift: its strength)"),
     ("1 / 2", "Select tool / Brush tool"),
+    ("3 / 4 / 5", "Edit the selected brushes' vertices / edges / faces (Ctrl on an edge in Vertex mode adds a corner)"),
+    ("R", "The 3D gizmo: Move, Rotate, Scale (Ctrl while dragging: the grid the other way)"),
+    ("Shift+R", "Rotate the selection in a 2D view"),
+    ("X, then Enter / Shift+Enter", "Clip: two points in a 2D view, then cut / split"),
+    ("Ctrl+K", "Link the selected entity: drag to another"),
+    ("Esc", "Back out of a drag, a tool, a mode, then the selection"),
+    ("Shift+Click, Alt+Shift+Click in 3D", "Select, or what is behind"),
+    ("Shift / Ctrl + wheel in 2D", "The selected light's radius / intensity"),
     ("Arrows (Shift: by more)", "Nudge in the 2D view under the pointer"),
     ("Shift+S", "Surface Inspector (as T)"),
     ("F", "Face Mode: click a face to texture it"),

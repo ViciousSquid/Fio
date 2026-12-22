@@ -30,7 +30,8 @@ pub fn shown_keys(keys: &str) -> Cow<'_, str> {
     }
 }
 
-/// [`shown_keys`] for a Mac (Qt's `NativeText`): ⌃ ⌥ ⇧ ⌘, in that order.
+/// [`shown_keys`] for a Mac, in Qt's order (`NativeText`), but in words:
+/// Fio's fonts have no ⌃ and ⌥.
 fn mac_keys(keys: &str) -> String {
     let mut rest = keys;
     let mut held = [false; 4];
@@ -43,7 +44,7 @@ fn mac_keys(keys: &str) -> String {
         }
         break;
     }
-    let mods = ["⌃", "⌥", "⇧", "⌘"].iter().zip(held).filter(|(_, h)| *h).map(|(s, _)| *s);
+    let mods = ["Control+", "Option+", "Shift+", "Cmd+"].iter().zip(held).filter(|(_, h)| *h).map(|(s, _)| *s);
     mods.chain([rest]).collect()
 }
 
@@ -172,12 +173,12 @@ mod tests {
     #[test]
     fn shortcuts_as_a_mac_writes_them() {
         for (keys, mac) in [
-            ("Ctrl+S", "⌘S"),
-            ("Ctrl+Shift+S", "⇧⌘S"),
-            ("Ctrl+Alt+Del", "⌥⌘Del"),
-            ("Meta+Ctrl+Alt+Shift+X", "⌃⌥⇧⌘X"),
-            ("Ctrl++", "⌘+"),
-            ("Shift+6", "⇧6"),
+            ("Ctrl+S", "Cmd+S"),
+            ("Ctrl+Shift+S", "Shift+Cmd+S"),
+            ("Ctrl+Alt+Del", "Option+Cmd+Del"),
+            ("Meta+Ctrl+Alt+Shift+X", "Control+Option+Shift+Cmd+X"),
+            ("Ctrl++", "Cmd++"),
+            ("Shift+6", "Shift+6"),
             ("F5", "F5"),
             ("", ""),
         ] {

@@ -28,6 +28,9 @@ PARITY.md's sections, in short:
 * **Play:** level changes keep the weapons, cutscene images, lights on paths,
   parents, dolly zoom, F1 / F6 / F11, `spawn` and `pick clone / save`, the
   scan for missing files; pickup badges are spinning coins by default.
+* **Terrain paint was lost:** a map's `.paint` file was written and never
+  read back, so opening and saving a painted map blanked it. Read now, and
+  kept as `.paint.bak` (`fio-editor/tests/paint_file.rs`).
 * A bug found by the suite after the merges: `Portals::flush` took another
   writer's change as read, so a portal's Disable did nothing while any
   portal rode a mover (`monster_play`, tick 101).

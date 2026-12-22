@@ -64,7 +64,7 @@ const PICK_CLONE_OFFSET: f64 = 32.0;
 /// this Fio cannot do: `console::PICK_UNAVAILABLE`).
 fn pick_verbs(kind: &str) -> &'static [&'static str] {
     match kind {
-        "monster" => &["kill", "unkill", "clone"],
+        "monster" => &["kill", "unkill", "debug", "clone"],
         "door" => &["open", "close"],
         "mover" => &["fire"],
         _ => &["freeze", "unfreeze", "save", "clone"],
@@ -558,6 +558,24 @@ impl App {
         self.request_redraw();
     }
 
+    /// `cmd_show_glasses`: `showglasses [on|off|1|0|toggle]`.
+    pub(crate) fn cmd_show_glasses(&mut self, a: &str) {
+        if !self.require_play("showglasses") {
+            return;
+        }
+        let on = match a.trim().to_lowercase().as_str() {
+            "" | "toggle" => self.scene.glasses.is_none(),
+            "on" | "1" | "true" => true,
+            "off" | "0" | "false" => false,
+            _ => return self.log("Error", "Usage: showglasses [on|off|1|0|toggle]"),
+        };
+        let style = fio_app::settings::get_ini(&self.ui.settings.read_text(), "Appearance", "glasses");
+        self.scene.glasses = on.then(|| fio_app::sprites::glasses_path(&style.unwrap_or_default()));
+        self.play_toast(format!("Player glasses: {}", on_off(on)));
+        self.log("Info", format!("Player glasses display set to {}", on_off(on)));
+        self.request_redraw();
+    }
+
     /// `cmd_debugsounds`: `debugsounds [on|off]`.
     pub(crate) fn cmd_debug_sounds(&mut self, a: &str) {
         let on = match a.trim().to_lowercase().as_str() {
@@ -577,19 +595,24 @@ impl App {
         self.tools.grid = false;
         self.tools.hitboxes = false;
         self.tools.reach.clear();
+        self.end_ai_watch();
     }
 
     /// The scene's debug drawing as the World (home here) now is. Off,
     /// or out of Play: nothing, a few checks.
     pub(crate) fn sync_debug_draw(&mut self) {
+        let mut over = Vec::new();
+        self.sync_ai_debug(&mut over);
+        self.count_for_sysmon();
         let t = &mut self.tools;
-        let Some(s) = self.session.as_ref().filter(|_| t.grid || t.hitboxes || t.sounds) else {
+        let watching = self.ai_debug.watching();
+        let Some(s) = self.session.as_ref().filter(|_| t.grid || t.hitboxes || t.sounds || watching) else {
             if !self.scene.debug.is_empty() {
                 self.scene.debug.set(Vec::new(), Vec::new(), Vec::new());
             }
             return;
         };
-        let (mut lines, mut over, mut fills) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut lines, mut fills) = (Vec::new(), Vec::new());
         if t.grid {
             debug_draw::grid_lines(s.grid.cells().keys().copied(), s.grid.cell_size, &mut lines);
         }
@@ -686,6 +709,10 @@ impl App {
                 ("unkill", ObjectRef::Thing(h)) => {
                     self.revive(h);
                     format!("unkill '{name}'")
+                }
+                ("debug", ObjectRef::Thing(h)) => {
+                    self.show_monster_debug(Some(h));
+                    format!("debug '{name}'")
                 }
                 ("clone", ObjectRef::Thing(h)) => {
                     let Some(s) = self.session.as_mut() else { return };

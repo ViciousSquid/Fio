@@ -252,6 +252,12 @@ impl ModelCache {
         self.loading > 0
     }
 
+    /// Every model read: its path and, unless it has too much of one, its
+    /// wireframe.
+    pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
+        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
+    }
+
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
         self.models[id as usize] = match mesh {
             Some(mesh) => {

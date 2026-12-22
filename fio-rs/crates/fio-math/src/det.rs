@@ -412,12 +412,34 @@ mod tests {
             s ^= s >> 7;
             s ^= s << 17;
             let x = (s >> 11) as f64 / (1u64 << 53) as f64 * 20.0 - 10.0;
-            for n in -5..=7 {
-                assert_eq!(powi(x, n).to_bits(), x.powi(n).to_bits(), "{x:e}^{n}");
+            // The products in the order they are rounded, on every machine.
+            let (x2, x4) = (x * x, (x * x) * (x * x));
+            let powers = [1.0, x, x2, x * x2, x4, x * x4, x2 * x4, (x * x2) * x4];
+            for (n, want) in powers.iter().enumerate() {
+                let n = n as i32;
+                assert_eq!(powi(x, n).to_bits(), want.to_bits(), "{x:e}^{n}");
+                assert_eq!(powi(x, -n).to_bits(), (1.0 / want).to_bits(), "{x:e}^-{n}");
             }
             let xf = x as f32;
-            for n in -3..=4 {
-                assert_eq!(powi(xf, n).to_bits(), xf.powi(n).to_bits(), "{xf:e}^{n}");
+            let powers = [1.0, xf, xf * xf, xf * (xf * xf), (xf * xf) * (xf * xf)];
+            for (n, want) in powers.iter().enumerate() {
+                let n = n as i32;
+                assert_eq!(powi(xf, n).to_bits(), want.to_bits(), "{xf:e}^{n}");
+                assert_eq!(
+                    powi(xf, -n).to_bits(),
+                    (1.0 / want).to_bits(),
+                    "{xf:e}^-{n}"
+                );
+            }
+            // So does the standard library, but where it calls Windows' own
+            // `pow`, which rounds otherwise.
+            if cfg!(not(windows)) {
+                for n in -5..=7 {
+                    assert_eq!(powi(x, n).to_bits(), x.powi(n).to_bits(), "{x:e}^{n}");
+                }
+                for n in -3..=4 {
+                    assert_eq!(powi(xf, n).to_bits(), xf.powi(n).to_bits(), "{xf:e}^{n}");
+                }
             }
         }
     }

@@ -423,15 +423,15 @@ pub const ACCEPTED: &[&str] = &[
     // The program itself, and the debug drawing (`console_tools.rs`).
     "bind", "missing", "pos", "r_presentation", "r_nativekiosk", "r_vsync", "vsync", "r_waterquality", "waterquality",
     "reflections", "decalfade", "sg", "hitboxes", "debugsounds",
+    // The players.
+    "showglasses", "ss",
+    // The AI (`ai_debug_ui.rs`).
+    "monsterdebug", "botdebug",
 ];
 
 /// Python's commands this console does not run, and why: each works on a
 /// part of Fio the Rust version does not have. Typed, they say so.
 pub const UNAVAILABLE: &[(&[&str], &str)] = &[
-    (&["ss"], "there is no split screen"),
-    (&["showglasses"], "there is no second player to show glasses on"),
-    (&["botdebug"], "there is no bot debug window"),
-    (&["monsterdebug"], "there is no monster debug window"),
 ];
 
 /// Why Python's `cmd` does not run here (`None`: it does, or is not one).
@@ -441,7 +441,6 @@ pub fn unavailable(cmd: &str) -> Option<&'static str> {
 
 /// The words Python's `pick` takes that this one does not, and why.
 pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[
-    ("debug", "there is no monster debug window"),
 ];
 
 /// Commands this console has that Python's does not: features of Rust Fio
@@ -540,7 +539,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["monster_kill", "kill_monster"], "<name> - Instantly kill a named monster"),
         (&["monster_revive"], "<name> - Restore a named monster to full health"),
         (&["monster_revive_all"], "- Restore every monster in the level"),
-        (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
+        (&["pick"], "- Play: pause the world and select a monster, door, mover or physics Prop; show its name and UUID in the view. Then type what to do to it (monster: kill, unkill, debug; door: open, close; mover: fire; Prop: freeze, unfreeze): it happens when the console closes"),
     ]),
     (Some("Visibility & Tint"), None, &[
         (&["hide"], "<name> - Hide a brush or entity"),

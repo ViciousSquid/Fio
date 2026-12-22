@@ -1090,7 +1090,7 @@ impl App {
 
     /// `apply_texture_to_specific_face`: the selected texture (or `path`)
     /// on the face, one undo step.
-    pub(super) fn apply_texture_to_face(&mut self, h: fio_world::Handle, face: &str, path: Option<String>) {
+    pub(crate) fn apply_texture_to_face(&mut self, h: fio_world::Handle, face: &str, path: Option<String>) {
         let Some(path) = path.or_else(|| self.ui.assets.selected_texture()) else {
             self.ui.status = "Select a texture first".into();
             return;
@@ -1302,12 +1302,10 @@ impl App {
     }
 
     /// Face Mode in the 3D view: the face under the cursor outlined in
-    /// orange; a click textures it. A middle click (any mode) picks the face
-    /// the next texture clicked goes on. The Surface Inspector's face stays
-    /// outlined whatever the cursor is over. `clicks`: whether the left
-    /// button is Face Mode's. Returns whether the view's own click handling
-    /// is to be skipped.
-    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response, clicks: bool) -> bool {
+    /// orange (its press is `view3d_tools`'). A middle click (any mode)
+    /// picks the face the next texture clicked goes on. The Surface
+    /// Inspector's face stays outlined whatever the cursor is over.
+    pub(super) fn view3d_faces(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response) {
         self.ui.assets.view3d_rect = rect;
         if resp.clicked_by(PointerButton::Middle) {
             if let Some(p) = resp.interact_pointer_pos() {
@@ -1318,22 +1316,14 @@ impl App {
         }
         if !self.ui.assets.face_mode {
             self.draw_face_highlights(&ui.painter_at(rect), rect, None);
-            return false;
+            return;
         }
         let hover = resp.hover_pos().and_then(|p| {
             let (o, d) = self.ray_3d(rect, p);
             fio_editor::pick::pick_face(&self.ed.world, o, d, |_| false)
         });
         self.draw_face_highlights(&ui.painter_at(rect), rect, hover.as_ref());
-        self.ui.assets.hover_face = hover.clone();
-        if clicks && resp.clicked() {
-            if let Some((h, key)) = hover {
-                self.apply_texture_to_face(h, &key, None);
-                self.show_surface_inspector(h, &key);
-            }
-            return true;
-        }
-        false
+        self.ui.assets.hover_face = hover;
     }
 
     /// A world point on the 3D view at `rect`, or None behind the camera.

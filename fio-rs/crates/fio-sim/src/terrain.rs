@@ -908,6 +908,14 @@ impl Terrain {
         &self.sculpt_offsets
     }
 
+    /// This terrain with other sculpt.
+    pub(crate) fn with_cells(&self, cells: sculpt::Cells) -> Terrain {
+        let mut t = self.clone();
+        t.sculpt_dense = dense_sculpt(&cells);
+        t.sculpt_offsets = Arc::new(cells);
+        t
+    }
+
     /// `set_world_extent(min_wx, min_wz, max_wx, max_wz)`: the bounds that
     /// cover a world rectangle (its max edge exclusive).
     pub fn set_world_extent(&mut self, min_wx: f64, min_wz: f64, max_wx: f64, max_wz: f64) {

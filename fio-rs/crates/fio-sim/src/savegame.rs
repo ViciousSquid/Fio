@@ -333,8 +333,11 @@ impl PlaySession {
         let added = self.added_things(world);
         let things = world.things.ids.iter().enumerate();
         let things = things.filter(|(r, _)| !added.contains(r));
-        let brushes = world.brushes.ids.iter().map(|i| &**i).collect();
-        doc::identity_of_ids(things.map(|(_, i)| &**i).collect(), brushes, map)
+        // What play took out of the map is still the map's.
+        let brushes = world.brushes.ids.iter().map(|i| &**i);
+        let brushes = brushes.chain(self.map_edits.removed_ids(true)).collect();
+        let things = things.map(|(_, i)| &**i).chain(self.map_edits.removed_ids(false));
+        doc::identity_of_ids(things.collect(), brushes, map)
     }
 
     /// A Big World save in two halves, for [`doc::bigworld_save`]: the
@@ -418,7 +421,8 @@ impl PlaySession {
         out.insert("map", Value::Str(map.into()));
         out.insert("level", level);
         out.insert("player", capture_player(&self.player));
-        out.insert("player2", Value::Null);
+        let two = self.player2().map_or(Value::Null, |p| capture_player(&p.body));
+        out.insert("player2", two);
         out.insert("runtime", Value::Object(self.capture_runtime(world)));
         out
     }
@@ -465,9 +469,10 @@ impl PlaySession {
         out.insert("player_max_health", Value::Int(100));
         out.insert("player_armor", whole(combat.armor));
         out.insert("player_dead", Value::Bool(combat.dead));
-        out.insert("player2_health", Value::Int(100));
-        out.insert("player2_max_health", Value::Int(100));
-        out.insert("player2_dead", Value::Bool(false));
+        let two = self.player2().map_or((100.0, 100.0, false), |p| (p.health, p.max_health, p.dead));
+        out.insert("player2_health", whole(two.0));
+        out.insert("player2_max_health", whole(two.1));
+        out.insert("player2_dead", Value::Bool(two.2));
         out.insert(
             "collected_keys",
             strings(state.collected_keys.iter().cloned().collect()),
@@ -783,6 +788,7 @@ impl PlaySession {
         let Plan {
             levels,
             player,
+            player2,
             runtime,
             brush_ids,
             rest_authored,
@@ -805,6 +811,13 @@ impl PlaySession {
             self.portals.note_player_teleported();
             self.was_in_water = self.player.in_water;
             self.waterwalk_timer = 0.0;
+        }
+        if let (Some(two), Some(data)) = (
+            self.player2_mut(),
+            player2.as_ref().and_then(Value::as_object),
+        ) {
+            apply_player(&mut two.body, data);
+            two.put_there();
         }
         self.restore_runtime(world, &runtime, brush_ids.as_deref());
         self.write_log.flush(world);
@@ -839,6 +852,7 @@ impl PlaySession {
         state.level_change = None;
         state.explosion_requests.clear();
         state.pending_player_damage.clear();
+        state.pending_player2_damage = 0;
         let combat = &mut self.monsters.combat;
         combat.projectiles = Default::default();
         combat.projectile_sprites.clear();
@@ -978,6 +992,11 @@ impl PlaySession {
             }
         }
         combat.health = number(runtime, "player_health").unwrap_or(combat.health);
+        if let Some(two) = self.gameplay.state.player2.as_deref_mut() {
+            two.health = number(runtime, "player2_health").unwrap_or(two.health);
+            two.max_health = number(runtime, "player2_max_health").unwrap_or(two.max_health);
+            two.dead = runtime.get("player2_dead").map_or(two.dead, Value::truthy);
+        }
         combat.armor = number(runtime, "player_armor")
             .unwrap_or(combat.armor)
             .max(0.0);

@@ -11,7 +11,9 @@
 //! contain the point; a plain click takes the first.
 
 use crate::bounds::BoundsIndex;
+use crate::gizmo::Camera;
 use crate::grid::ViewKind;
+use crate::marks::Shapes;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
 use fio_geometry::patch::FACE_KEY;
 use fio_geometry::patch_mesh::{wire_grid, world_hit};
@@ -84,7 +86,7 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3) -> Option<(ObjectRef, f64)> {
         if hidden_thing(world, r) {
             continue;
         }
-        if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
+        if let Some(t) = crate::marks::hit_3d(world, r, o, d, None) {
             consider(ObjectRef::Thing(world.things.handle(r)), t);
         }
     }
@@ -182,14 +184,19 @@ pub fn face_outline(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
 
 /// A brush's derived world bounds `[lo, hi]`.
 pub fn brush_bounds(rec: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
-    let b = world_bounds(rec, &Solve, None);
+    brush_bounds_at(rec, None)
+}
+
+/// [`brush_bounds`] of a brush a mover has moved.
+pub fn brush_bounds_at(rec: &fio_json::Map, at: Option<&fio_geometry::placement::Runtime>) -> ([f64; 3], [f64; 3]) {
+    let b = world_bounds(rec, &Solve, at);
     ([b[0], b[1], b[2]], [b[3], b[4], b[5]])
 }
 
 /// 2D candidates under `p` (view axes): entities within `tol` (world units:
 /// the screen square's half size over the zoom), last first; then brushes
 /// whose bounds contain `p`, last first.
-pub fn candidates_2d(world: &World, view: ViewKind, p: [f64; 2], tol: f64) -> Vec<ObjectRef> {
+pub fn candidates_2d(world: &World, shapes: &Shapes, view: ViewKind, p: [f64; 2], tol: f64) -> Vec<ObjectRef> {
     let (i1, i2) = view.axes();
     let mut out = Vec::new();
     for r in (0..world.things.len()).rev() {
@@ -199,7 +206,7 @@ pub fn candidates_2d(world: &World, view: ViewKind, p: [f64; 2], tol: f64) -> Ve
         {
             continue;
         }
-        if thing_hit_2d(world, r, (i1, i2), p, tol) {
+        if thing_hit_2d(world, shapes, r, view, p, tol) {
             out.push(ObjectRef::Thing(world.things.handle(r)));
         }
     }
@@ -319,30 +326,38 @@ fn vec3_prop(props: &fio_json::Map, key: &str, default: [f64; 3]) -> [f64; 3] {
     }
 }
 
+/// `LightVolume.get_bounds()`: each extent at least MIN_SIZE (8).
+pub fn light_volume_box(pos: [f64; 3], props: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
+    let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
+    (std::array::from_fn(|k| pos[k] - size[k] / 2.0), std::array::from_fn(|k| pos[k] + size[k] / 2.0))
+}
+
+/// `LightVolume.get_source_position()`.
+pub fn light_volume_source(pos: [f64; 3], props: &fio_json::Map) -> [f64; 3] {
+    let off = vec3_prop(props, "source_offset", [0.0; 3]);
+    std::array::from_fn(|k| pos[k] + off[k])
+}
+
 /// Whether a 2D click at `p` (view axes `ax`) hits entity row `r`.
 /// A LightVolume is hit by its box outline or its light source, never its
 /// inside (`View2D._light_volume_hit_test`), so a brush within the box
-/// stays clickable; anything else by its icon square.
-fn thing_hit_2d(world: &World, r: usize, ax: (usize, usize), p: [f64; 2], tol: f64) -> bool {
-    let (i1, i2) = ax;
+/// stays clickable; anything else by what it shows (`marks`).
+fn thing_hit_2d(world: &World, shapes: &Shapes, r: usize, view: ViewKind, p: [f64; 2], tol: f64) -> bool {
+    let (i1, i2) = view.axes();
     let q = world.things.pos[r];
-    if &*world.things.kind[r] != "lightvolume" {
-        // A PathNode draws as a 20 px square (half 10); the rest 12.
-        let half = if &*world.things.kind[r] == "pathnode" { tol * 10.0 / THING_HALF_PX } else { tol };
-        return (q[i1] - p[0]).abs() <= half && (q[i2] - p[1]).abs() <= half;
-    }
     let px = tol / THING_HALF_PX;
+    if &*world.things.kind[r] != "lightvolume" {
+        return crate::marks::hit_2d(world, shapes, r, view, p, px);
+    }
     let props = &world.things.props[r];
-    let off = vec3_prop(props, "source_offset", [0.0; 3]);
-    let src = [q[i1] + off[i1], q[i2] + off[i2]];
+    let src = light_volume_source(q.into(), props);
+    let src = [src[i1], src[i2]];
     let marker = LIGHT_SOURCE_MARKER_PX * 0.75 * px;
     if (src[0] - p[0]).abs() <= marker && (src[1] - p[1]).abs() <= marker {
         return true;
     }
-    // `get_volume_size`: each extent at least MIN_SIZE (8).
-    let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
-    let (u0, u1) = (q[i1] - size[i1] / 2.0, q[i1] + size[i1] / 2.0);
-    let (v0, v1) = (q[i2] - size[i2] / 2.0, q[i2] + size[i2] / 2.0);
+    let (lo, hi) = light_volume_box(q.into(), props);
+    let (u0, u1, v0, v1) = (lo[i1], hi[i1], lo[i2], hi[i2]);
     let pad = LIGHT_VOLUME_PICK_PX * px;
     let within = |lo: f64, hi: f64, x: f64| lo <= x && x <= hi;
     let outer = within(u0 - pad, u1 + pad, p[0]) && within(v0 - pad, v1 + pad, p[1]);
@@ -363,11 +378,36 @@ pub fn pick_ray_indexed(
     skip: impl Fn(ObjectRef) -> bool,
 ) -> Option<(ObjectRef, f64)> {
     let mut best: Option<(ObjectRef, f64)> = None;
-    let mut consider = |obj: ObjectRef, t: f64| {
+    ray_hits(world, idx, o, d, None, skip, |obj, t| {
         if best.is_none_or(|(_, bt)| t < bt) {
             best = Some((obj, t));
         }
-    };
+    });
+    best
+}
+
+/// Everything a click in the 3D view goes through, nearest first, then the
+/// brushes the eye is inside: what Alt+click walks (`get_object_at_3d` with
+/// `cycle`).
+pub fn drill_ray(world: &World, idx: &BoundsIndex, o: DVec3, d: DVec3, eye: Option<(&Camera, [f64; 2])>, skip: impl Fn(ObjectRef) -> bool) -> Vec<ObjectRef> {
+    let mut hits = Vec::new();
+    let around = ray_hits(world, idx, o, d, eye, skip, |obj, t| hits.push((t, obj)));
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    hits.into_iter().map(|(_, o)| o).chain(around).collect()
+}
+
+/// Every hit of a ray, in row order, brushes first; the brushes it starts
+/// inside are returned.
+pub fn ray_hits(
+    world: &World,
+    idx: &BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+    eye: Option<(&Camera, [f64; 2])>,
+    skip: impl Fn(ObjectRef) -> bool,
+    mut hit: impl FnMut(ObjectRef, f64),
+) -> Vec<ObjectRef> {
+    let mut around = Vec::new();
     for (r, rec) in world.brushes.records.iter().enumerate() {
         if hidden_brush(rec) {
             continue;
@@ -376,81 +416,42 @@ pub fn pick_ray_indexed(
         if skip(ObjectRef::Brush(h)) {
             continue;
         }
+        let mut inside = false;
         if let Some((lo, hi)) = idx.bounds(h) {
             if !ray_meets_box(o, d, lo, hi, 0.01) {
                 continue;
             }
+            inside = (0..3).all(|k| lo[k] <= o[k] && o[k] <= hi[k]);
         }
         if let Some(t) = brush_ray_entry(rec, o, d) {
-            consider(ObjectRef::Brush(h), t);
+            hit(ObjectRef::Brush(h), t);
+        } else if inside && !is_curve(rec) && holds(rec, o) {
+            around.push(ObjectRef::Brush(h));
         }
     }
     for r in 0..world.things.len() {
         if hidden_thing(world, r) || skip(ObjectRef::Thing(world.things.handle(r))) {
             continue;
         }
-        if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
-            consider(ObjectRef::Thing(world.things.handle(r)), t);
+        if let Some(t) = crate::marks::hit_3d(world, r, o, d, eye) {
+            hit(ObjectRef::Thing(world.things.handle(r)), t);
         }
     }
-    best
+    around
 }
 
-/// Every object along a ray, nearest first, then the brushes the ray
-/// starts inside: what Shift+Alt+click steps through
-/// (`get_object_at_3d(cycle=True)`).
-pub fn along_ray(
-    world: &World,
-    idx: &BoundsIndex,
-    o: DVec3,
-    d: DVec3,
-    skip: impl Fn(ObjectRef) -> bool,
-) -> Vec<ObjectRef> {
-    let mut hits: Vec<(f64, ObjectRef)> = Vec::new();
-    let mut around = Vec::new();
-    for (r, rec) in world.brushes.records.iter().enumerate() {
-        let obj = ObjectRef::Brush(world.brushes.handle(r));
-        if hidden_brush(rec) || skip(obj) {
-            continue;
-        }
-        let bounds = idx.bounds(world.brushes.handle(r));
-        if bounds.is_some_and(|(lo, hi)| !ray_meets_box(o, d, lo, hi, 0.01)) {
-            continue;
-        }
-        if let Some(t) = brush_ray_entry(rec, o, d) {
-            hits.push((t, obj));
-        } else if !is_curve(rec) {
-            // Not entered: missed, or the ray starts inside it, which a ray
-            // from behind the start enters.
-            let back = 1e5 / d.length().max(1e-9);
-            if brush_ray_entry(rec, o - d * back, d).is_some_and(|t| t < back) && inside(rec, o, d) {
-                around.push(obj);
-            }
-        }
+/// Whether a point within a brush's bounds is inside its shape.
+fn holds(rec: &fio_json::Map, p: DVec3) -> bool {
+    if !brush_has_geometry(rec) {
+        return true;
     }
-    for r in 0..world.things.len() {
-        let obj = ObjectRef::Thing(world.things.handle(r));
-        if hidden_thing(world, r) || skip(obj) {
-            continue;
-        }
-        if let Some(t) = ray_sphere(o, d, world.things.pos[r], THING_PICK_RADIUS) {
-            hits.push((t, obj));
-        }
-    }
-    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-    hits.into_iter().map(|h| h.1).chain(around).collect()
-}
-
-/// Whether the solid `rec` is ahead of `o` as well as behind it along `d`:
-/// `o` is in it (it is convex).
-fn inside(rec: &fio_json::Map, o: DVec3, d: DVec3) -> bool {
-    let back = 1e5 / d.length().max(1e-9);
-    brush_ray_entry(rec, o + d * back, -d).is_some_and(|t| t < back)
+    get_convex(rec, &Solve).is_some_and(|c| c.is_valid() && c.faces().all(|f| (p - c.mesh.verts[f.indices[0] as usize]).dot(f.normal) <= 1e-6))
 }
 
 /// [`candidates_2d`] through the bounds index (same candidates, same order).
 pub fn candidates_2d_indexed(
     world: &World,
+    shapes: &Shapes,
     idx: &mut BoundsIndex,
     view: ViewKind,
     p: [f64; 2],
@@ -467,7 +468,7 @@ pub fn candidates_2d_indexed(
         {
             continue;
         }
-        if thing_hit_2d(world, r, (i1, i2), p, tol) {
+        if thing_hit_2d(world, shapes, r, view, p, tol) {
             out.push(ObjectRef::Thing(world.things.handle(r)));
         }
     }

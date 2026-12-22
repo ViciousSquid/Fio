@@ -88,19 +88,6 @@ impl App {
     /// step. A locked brush is left alone.
     pub(crate) fn light_volume_from_brush(&mut self, brush: Handle) {
         self.sim_home();
-        let Some(rec) = self.ed.world.brushes.record(brush) else { return };
-        if rec.get("lock").is_some_and(Value::truthy) {
-            self.ui.console.toast(ToastLevel::Error, "Cannot replace a locked brush", None);
-            return;
-        }
-        let entity = page_data::light_volume_filling(rec);
-        self.edit_now(Command::Together {
-            label: "Convert to Light Volume".into(),
-            commands: vec![
-                Command::RemoveObjects { label: "Convert to Light Volume".into(), objects: vec![ObjectRef::Brush(brush)] },
-                Command::AddEntities { label: "Convert to Light Volume".into(), entities: vec![entity], select: true },
-            ],
-        });
-        self.ui.console.toast(ToastLevel::Info, "Light Volume created from the brush", None);
+        self.edit_now(Command::LightVolumeFromBrush(brush));
     }
 }

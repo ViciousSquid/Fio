@@ -251,6 +251,10 @@ pub struct PropPhysics {
     /// Console toasts for the app ([`PropPhysics::take_notices`]): a body
     /// registered without a usable `mass`, once per thing per session.
     notices: Vec<String>,
+    /// The Props whose bodies came to rest in the step just made, for their
+    /// `OnRest` (`PropSession._on_rest`), as [`PropPhysics::take_impacts`]
+    /// found them.
+    pub rested: Vec<Handle>,
     noted: std::collections::HashSet<Handle>,
 }
 
@@ -336,7 +340,8 @@ impl PropPhysics {
         );
         for (r, (mut desc, placed)) in bodies {
             desc.mesh = placed.and_then(|e| e.columns());
-            p.soma.register(&desc);
+            let row = p.soma.register(&desc);
+            p.soma.set_rest_callback(row, true);
             p.note_mass(&world.things, r);
             p.things.push(world.things.handle(r));
             p.brushes.push(None);
@@ -581,13 +586,15 @@ impl PropPhysics {
         if self.soma.notices.is_empty() {
             return Vec::new();
         }
-        let told = std::mem::take(&mut self.soma.notices);
-        told.iter()
-            .filter_map(|n| match *n {
-                Notice::Impact { row, speed, .. } => Some((self.things[row], speed)),
-                _ => None,
-            })
-            .collect()
+        let mut hard = Vec::new();
+        for n in self.soma.notices.drain(..) {
+            match n {
+                Notice::Impact { row, speed, .. } => hard.push((self.things[row], speed)),
+                Notice::RestCallback { row } => self.rested.push(self.things[row]),
+                _ => {}
+            }
+        }
+        hard
     }
 
     /// `get_body(thing)`: the row of the thing's body.
@@ -845,6 +852,7 @@ impl PropPhysics {
         )?;
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
+        self.soma.set_rest_callback(row, true);
         self.note_mass(&world.things, r);
         self.things.push(h);
         self.brushes.push(None);
@@ -888,6 +896,9 @@ impl PropPhysics {
         let mut writes = std::mem::take(&mut self.writes);
         let mut rows = std::mem::take(&mut self.rows);
         self.soma.add_bodies(&descs, grid, &mut writes, &mut rows);
+        for &row in &rows {
+            self.soma.set_rest_callback(row, true);
+        }
         self.apply(world, log, &mut writes);
         self.writes = writes;
         self.rows = rows;
@@ -954,11 +965,7 @@ impl PropPhysics {
     /// (`things` and `written` follow). Whether it had one.
     pub fn remove_thing(&mut self, h: Handle) -> bool {
         let cleared = if let Some(row) = self.row_of(h) {
-            let cleared = self.soma.remove_body(row);
-            self.soma.follow_rows(&mut self.things);
-            self.soma.follow_rows(&mut self.brushes);
-            self.soma.follow_rows(&mut self.written);
-            cleared
+            self.remove_row(row)
         } else if let Some(k) = self.stowed.iter().position(|t| *t == h) {
             self.stowed.remove(k);
             self.soma.remove_stowed(k)
@@ -966,15 +973,36 @@ impl PropPhysics {
             return false;
         };
         if cleared {
-            // `clear()`: nothing is left to report crossing a cell.
-            self.things.clear();
-            self.brushes.clear();
-            self.written.clear();
-            self.stowed.clear();
-            self.reported_cell.clear();
-            self.reported_at.clear();
+            self.clear_rows();
         }
         true
+    }
+
+    /// [`remove_thing`](Self::remove_thing) for a brush made prop_physics.
+    pub fn remove_brush(&mut self, h: Handle) -> bool {
+        let Some(row) = self.row_of_brush(h) else { return false };
+        if self.remove_row(row) {
+            self.clear_rows();
+        }
+        true
+    }
+
+    fn remove_row(&mut self, row: usize) -> bool {
+        let cleared = self.soma.remove_body(row);
+        self.soma.follow_rows(&mut self.things);
+        self.soma.follow_rows(&mut self.brushes);
+        self.soma.follow_rows(&mut self.written);
+        cleared
+    }
+
+    /// `clear()`: nothing is left to report crossing a cell.
+    fn clear_rows(&mut self) {
+        self.things.clear();
+        self.brushes.clear();
+        self.written.clear();
+        self.stowed.clear();
+        self.reported_cell.clear();
+        self.reported_at.clear();
     }
 
     /// `sync_entity_position(entity, wake)`: the engine moved the thing (a

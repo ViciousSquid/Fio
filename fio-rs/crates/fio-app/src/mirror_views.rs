@@ -243,13 +243,14 @@ pub fn plan(mirrors: &[Mirror], eye: P3, far: f64) -> Vec<Node> {
     found
 }
 
-/// Of `nodes`, those the view shows: each seen through the glass it is seen
+/// Of `nodes[range]` (one eye's), those the view shows: each seen through the glass it is seen
 /// in, at most [`MAX_MIRRORS`], with the part of its picture that shows
 /// (`x0, y0, x1, y1`, -1..1, y up). `view(eye, forward, up, clip)` is the
 /// view-projection of a view (`clip`: `None` for the frame's own).
 pub fn in_view(
     mirrors: &[Mirror],
     nodes: &[Node],
+    range: std::ops::Range<usize>,
     [eye, forward, up]: [P3; 3],
     view: impl Fn([P3; 3], Option<[f64; 4]>) -> [f64; 16],
 ) -> Vec<Shown> {
@@ -257,7 +258,7 @@ pub fn in_view(
     let main = ([eye, forward, up], view([eye, forward, up], None), whole);
     let mut shown: Vec<Shown> = Vec::new();
     let mut views = Vec::new();
-    for (i, n) in nodes.iter().enumerate() {
+    for (i, n) in nodes.iter().enumerate().take(range.end).skip(range.start) {
         if shown.len() == MAX_MIRRORS {
             break;
         }
@@ -314,7 +315,9 @@ pub struct Mirrors {
     pub all: Vec<Mirror>,
     /// Those the view may show, and the reflections in them ([`plan`]).
     pub near: Vec<Mirror>,
+    /// (Split screen: Player 2's, from `second` on.)
     pub nodes: Vec<Node>,
+    pub second: usize,
     /// Moves when `near` or `nodes` change.
     pub version: u64,
     /// The scene generation `all` was read at.
@@ -324,6 +327,7 @@ pub struct Mirrors {
 impl Scene {
     /// The mirrors for a view from `eye` that reaches `far`. After
     /// [`Scene::sync`] and [`Scene::sync_brush_poses`], before the entities.
+    /// With split screen's second eye (`Scene::eye2`), its own follow.
     pub fn sync_mirrors(&mut self, eye: P3, far: f64) {
         if self.mirrors.seen != Some(self.generation) {
             self.mirrors.seen = Some(self.generation);
@@ -334,6 +338,13 @@ impl Scene {
             return;
         }
         let mut nodes = plan(all, eye, far);
+        let second = nodes.len();
+        for n in self.eye2.iter().flat_map(|&eye| plan(all, eye, far)) {
+            nodes.push(Node {
+                parent: n.parent.map(|p| second + p),
+                ..n
+            });
+        }
         let mut used: Vec<usize> = Vec::new();
         for n in &mut nodes {
             n.mirror = used.iter().position(|&u| u == n.mirror).unwrap_or_else(|| {
@@ -342,7 +353,8 @@ impl Scene {
             });
         }
         let near: Vec<Mirror> = used.into_iter().map(|i| all[i].clone()).collect();
-        if near != self.mirrors.near || nodes != self.mirrors.nodes {
+        if near != self.mirrors.near || nodes != self.mirrors.nodes || second != self.mirrors.second {
+            self.mirrors.second = second;
             self.mirrors.near = near;
             self.mirrors.nodes = nodes;
             self.mirrors.version += 1;
@@ -480,7 +492,7 @@ mod tests {
             m
         };
         let look = [[0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
-        let shown = in_view(&m, &nodes, look, view);
+        let shown = in_view(&m, &nodes, 0..nodes.len(), look, view);
         // Straight down it: each reflection holds the next, and is smaller.
         assert_eq!(shown.len(), MAX_MIRRORS.min(nodes.len() / 2));
         for (i, s) in shown.iter().enumerate() {
@@ -491,6 +503,6 @@ mod tests {
             assert!(w[1].part[2] < w[0].part[2]);
         }
         let away = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        assert!(in_view(&m, &nodes, away, view).is_empty());
+        assert!(in_view(&m, &nodes, 0..nodes.len(), away, view).is_empty());
     }
 }

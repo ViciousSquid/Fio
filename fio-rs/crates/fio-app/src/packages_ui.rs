@@ -32,6 +32,8 @@ struct Job {
 #[derive(Default)]
 pub(crate) struct ExportUi {
     pub open: bool,
+    /// Just opened: the title is what is typed first.
+    fresh: bool,
     title: String,
     author: String,
     version: String,
@@ -56,6 +58,7 @@ impl App {
     pub(crate) fn open_export(&mut self) {
         let e = &mut self.ui.export;
         e.open = true;
+        e.fresh = true;
         if e.version.is_empty() {
             e.version = "1.0.0".into();
         }
@@ -84,7 +87,10 @@ impl App {
                     ("Version:", &mut e.version, ""),
                 ] {
                     ui.label(name);
-                    ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(280.0));
+                    let field = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(280.0));
+                    if std::mem::take(&mut e.fresh) {
+                        field.request_focus();
+                    }
                     ui.end_row();
                 }
                 ui.label("Description:");

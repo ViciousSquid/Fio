@@ -377,6 +377,8 @@ impl FileDialog {
         ui.horizontal(|ui| {
             let shown: Vec<String> = self.kinds.iter().map(FileKind::shown).collect();
             egui::ComboBox::from_id_salt("kind")
+                .width(190.0)
+                .truncate()
                 .selected_text(shown.get(self.kind).map_or("", |s| s))
                 .show_ui(ui, |ui| {
                     for (i, s) in shown.iter().enumerate() {

@@ -58,6 +58,9 @@ enum Look {
     Group,
 }
 
+/// How the start-up banner begins.
+const BANNER: &str = "Fio version ";
+
 /// One message, laid out.
 struct Block {
     look: Look,
@@ -196,7 +199,13 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
         }
         Entry::Group { category, title, lines } => {
             let colour = rgb(fio_app::console::category_color(category));
-            job.append(title, 0.0, plain(colour));
+            // The start-up banner's version is large (`VERSION_BANNER_PX`).
+            let head = if title.starts_with(BANNER) {
+                TextFormat { font_id: mono_bold(px.max(18.0)), color: Color32::WHITE, ..Default::default() }
+            } else {
+                plain(colour)
+            };
+            job.append(title, 0.0, head);
             for l in lines {
                 job.append("\n", 0.0, plain(colour));
                 rich(&mut job, l, colour);
