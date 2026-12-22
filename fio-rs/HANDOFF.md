@@ -384,6 +384,16 @@ Agreed 2026-12-22; nothing of it is built except where said.
   10. one-line formulas.
   No loops and no functions: it is not to become a scripting language.
   Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
+- **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
+  tick box, once part of the brainstorm below, were approved and are built.)
+  - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node
+    and link has its own UUID.
+  - A bar over the 3D view (Record, Select, Add node, Add link, Delete, Test route, mesh tabs, suggestion
+    counter) plus a Navigation tab docked beside Properties and Console. The owner chose this docked layout,
+    with an Expand button that widens the tab over the Asset Browser; how Expand works awaits approval.
+  - Suggestions point at the actual problem in the 3D and 2D views (owner: "yes good").
+  - Nodes and links can be added, moved and deleted in either view, with undo.
+  - Portal links (proposed, awaiting approval): follow the portal pair by UUID, its direction and on/off state.
 * **Brainstorm only, NOT approved (owner, 2026-12-22): "Advanced AI", a tick
   box per monster, off by default.** (The inventory and the weapons were
   approved later that day and are done: `fio_ai::inventory`.) PathNodes as a
