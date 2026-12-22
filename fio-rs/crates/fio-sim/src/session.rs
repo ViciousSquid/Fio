@@ -1346,6 +1346,8 @@ impl PlaySession {
     fn run_tick(&mut self, world: &mut World) {
         fio_prof::scope!("tick");
         self.play_tick(world);
+        self.grid
+            .sync(world, &self.gameplay.state.movers, &self.solver);
         // What the streaming has parked far away goes to the disk.
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -1445,7 +1447,7 @@ impl PlaySession {
             return;
         }
         self.grid
-            .sync(world, &self.gameplay.state.movers, &self.solver);
+            .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
         let _span = fio_prof::Scope::new("player");
         let dead = self.monsters.combat.dead;
         if dead {
