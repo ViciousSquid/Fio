@@ -4,7 +4,7 @@
 
 The **Procedural Map Generator** builds a complete, playable level -- rooms, corridors, a Player Start, monsters and health -- as an ordinary Fio map that can be played at once or edited like any other.
 
-Open it from **Tools > Procedural Map Generator…**, or from the **Procedural Tools** menu on the toolbar. *In 4.0* it opens as a window beside the 3D view. Each generated map loads straight away, untitled and not saved yet, and the panel stays open so you can generate again. Generating again replaces the previous generated map without asking, as long as you have not changed it; anything else unsaved gets the usual prompt. The **Steps** box adds upper floors. The first view is chosen for you (*new in 4.0*): the player starts facing the longest open view from the Player Start, not a wall.
+Open it from **Tools > Procedural Map Generator…**, or with the die on the toolbar. *In 4.0* it opens as a window beside the 3D view. Each generated map loads straight away, untitled and not saved yet, and the panel stays open so you can generate again. Generating again replaces the previous generated map without asking, as long as you have not changed it; anything else unsaved gets the usual prompt. The **Steps** box adds upper floors. The first view is chosen for you (*new in 4.0*): the player starts facing the longest open view from the Player Start, not a wall.
 
 <img src="https://github.com/user-attachments/assets/41fe367d-34dc-4ae6-89ac-35d794f80385" width="850">
 

@@ -62,6 +62,10 @@ pub struct ClipTool {
     pub(crate) raw: Option<[f64; 2]>,
     /// The half on the cut's `+n` side is the one kept.
     pub keep_positive: bool,
+    /// The strip chose what is kept: the cursor no longer does.
+    pub(crate) fixed: bool,
+    /// Both halves are.
+    pub both: bool,
 }
 
 /// What is in hand.

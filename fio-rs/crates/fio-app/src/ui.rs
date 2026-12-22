@@ -36,7 +36,7 @@ pub(crate) use surface_inspector_ui::texture_size;
 #[path = "surface_tests.rs"]
 mod surface_tests;
 #[path = "toolbar.rs"]
-mod toolbar;
+pub(crate) mod toolbar;
 
 pub(crate) enum Dialog {
     None,
@@ -82,6 +82,8 @@ pub(crate) struct UiState {
     pub(crate) pressing: Option<usize>,
     /// The 2D view under the pointer (arrow-key nudges go there).
     hovered_view: Option<usize>,
+    /// The 2D view last under the pointer.
+    last_view: usize,
     /// Snapped right-click point per view (the add-entity menu).
     menu_at: [[f64; 2]; 3],
     /// What the last right-click may convert (the menu's "Convert To:").
@@ -194,7 +196,7 @@ pub(crate) struct UiState {
     /// The `view_filters.level_version` last written into the map.
     pub view_filters_written: u64,
     /// The tool strip's icons, decoded once.
-    icons: toolbar::Icons,
+    pub(crate) icons: toolbar::Icons,
     /// The tool strip being moved by its grip.
     tool_drag: Option<toolbar::GripDrag>,
     pub(crate) native: menus::NativeMenus,
@@ -241,6 +243,7 @@ impl UiState {
             framed: [false; 3],
             pressing: None,
             hovered_view: None,
+            last_view: 0,
             menu_at: [[0.0; 2]; 3],
             menu_targets: Default::default(),
             status: String::new(),
@@ -796,6 +799,7 @@ impl App {
         self.ui.items = None;
         self.ui.windows = Default::default();
         self.ui.csg = Default::default();
+        self.ui.view_filters.isolate(None);
         self.autosave.map_changed();
         self.plugins_for_map();
         // `reset_camera_mode`: a map that wants another switches to it.
@@ -1046,7 +1050,10 @@ impl App {
             let tex = self.view_texture(crate::gfx::SECOND_SLOT, size[0], size[1]);
             crate::qt::paint_view(&painter, tex, half);
         }
-        let resp = ui.interact(rect, ui.scope_id().with("view3d"), Sense::click_and_drag());
+        // The strip of tools across the top has its own presses.
+        let strip = self.strip_rect(rect);
+        let below = Rect::from_min_max(pos2(rect.left(), strip.map_or(rect.top(), |s| s.bottom())), rect.max);
+        let resp = ui.interact(below, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
         // Play shows the game alone, as Python's.
         if !playing {
@@ -1054,13 +1061,13 @@ impl App {
             if self.looking() {
                 crate::qt::view_label(
                     &painter,
-                    rect.min + vec2(8.0, 6.0),
+                    below.min + vec2(8.0, 6.0),
                     "Looking: WASD, Space, C · Shift runs · Z or Esc ends",
                     egui::FontId::proportional(13.0),
                 );
             }
-            self.play_hud.edit_fps(&painter, rect);
-            self.draw_sysmon(ui, rect);
+            self.play_hud.edit_fps(&painter, below);
+            self.draw_sysmon(ui, below);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
@@ -1140,15 +1147,22 @@ impl App {
             },
             |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
         );
+        self.view3d_edit(ui, rect, &resp, linking);
+        if let Some(strip) = strip {
+            self.view_strip(ui, strip);
+        }
+    }
+
+    fn view3d_edit(&mut self, ui: &mut egui::Ui, rect: Rect, resp: &egui::Response, linking: bool) {
         // Face Mode and the middle click's face pick (the Asset Browser);
         // the Decal tool takes the left button first.
-        if self.view3d_curves(ui, rect, &resp) {
+        if self.view3d_curves(ui, rect, resp) {
             return;
         }
-        let decals = self.view3d_decals(ui, rect, &resp);
-        self.view3d_faces(ui, rect, &resp);
-        let sculpting = !decals && self.view3d_terrain(ui, rect, &resp);
-        self.view3d_tools(ui, rect, &resp, !(linking || decals || sculpting));
+        let decals = self.view3d_decals(ui, rect, resp);
+        self.view3d_faces(ui, rect, resp);
+        let sculpting = !decals && self.view3d_terrain(ui, rect, resp);
+        self.view3d_tools(ui, rect, resp, !(linking || decals || sculpting));
     }
 
     /// What the GPU draws a 2D view with: its camera at `ppp` physical
@@ -1336,6 +1350,7 @@ impl App {
         let (curves_press, curves_wheel) = self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
         if hovered {
             self.ui.hovered_view = Some(idx);
+            self.ui.last_view = idx;
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
                 if notches != 0.0 && !curves_wheel {

@@ -1,19 +1,19 @@
 //! The tool strip down the right of the window, as the Python editor's
-//! (`editor/ui.py` `create_tool_toolbar`): the base tools (Select, Brush)
-//! and the component modes, the editing actions, the procedural and view
-//! tools. Each button is the icon over a 3 px strip, sized from
+//! (`editor/ui.py` `create_tool_toolbar`), in the owner's six groups, each
+//! with a colour that the strip over the 3D view (`view_strip`) has too:
+//! what is always of use is here, what needs a selection there. Each button
+//! is the icon over a 3 px strip, sized from
 //! `[Display] big_toolbar_buttons` (`TOOLBAR_ICON_SIZES`). Play is not on it,
 //! but in the bottom bar ([`App::play_button`]). In the editor's one look, a toggled tool's strip
-//! is the accent and every other strip is neutral, rather than Python's
-//! three group colours. Buttons whose tool the native editor does not have
-//! yet are drawn dimmed and say so.
+//! is the accent and every other strip is neutral.
 //!
-//! Icons come from `assets/*.png` (loose or in `editor.fiopak`) and are
+//! Icons are drawn (`tool_icons`) or come from `assets/*.png` (loose or in `editor.fiopak`) and are
 //! decoded once, on first draw.
 
 use super::*;
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke};
 use std::collections::HashMap;
+use crate::tool_icons::{self, Pen};
 use fio_app::docks::ToolbarPlace;
 use fio_editor::component::ComponentMode as CM;
 
@@ -22,8 +22,7 @@ pub(super) fn icon_size(big: bool) -> f32 {
     if big { 40.0 } else { 26.0 }
 }
 
-/// The Play button's width, and the least it shrinks to in a narrow window.
-const PLAY_WIDTH: f32 = 310.0;
+/// The least width the Play button shrinks to in a narrow window.
 const PLAY_LEAST: f32 = 110.0;
 
 /// The least room between it and the fields.
@@ -34,84 +33,120 @@ pub(super) fn least_bar(fields: f32) -> f32 {
     fields + PLAY_GAP + PLAY_LEAST
 }
 
-/// Where Play is in the bottom bar: at its right end, clear of the fields,
-/// which end at `fields`.
+/// Where Play is in the bottom bar: all of it right of the fields, which end
+/// at `fields`.
 pub(super) fn play_rect(bar: Rect, fields: f32) -> Rect {
-    let width = PLAY_WIDTH.min(bar.right() - fields - PLAY_GAP).max(PLAY_LEAST);
+    let width = (bar.right() - fields - PLAY_GAP).max(PLAY_LEAST);
     Rect::from_min_max(pos2((bar.right() - width).round(), bar.top()), bar.max)
 }
 
-/// Qt toolbar spacing between items, and a separator's extent.
+/// Between buttons; between groups, with a line down the middle of it.
 const GAP: f32 = 4.0;
 const SEPARATOR: f32 = 8.0;
+pub(crate) const SEPARATOR_LINE: Color32 = Color32::from_rgb(0x56, 0x60, 0x78);
+
+/// The groups' colours, which the 3D view's strip has too.
+pub(crate) const TOOLS: Color32 = Color32::from_rgb(0x5b, 0x9b, 0xff);
+pub(crate) const ARRANGE: Color32 = Color32::from_rgb(0x2f, 0xc4, 0xb2);
+pub(crate) const SHAPE: Color32 = Color32::from_rgb(0xb0, 0x7c, 0xff);
+const CREATE: Color32 = Color32::from_rgb(0xe6, 0xc8, 0x4a);
+const EDITORS: Color32 = Color32::from_rgb(0xff, 0x7f, 0xb0);
+pub(crate) const VIEW: Color32 = Color32::from_rgb(0x9f, 0xb0, 0xc8);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum T {
     Select,
     Brush,
-    Vertex,
-    Edge,
-    Face,
-    Room,
-    Hollow,
     Clone,
+    Quarter,
+    Drop,
+    Merge,
     Subtract,
     Scissor,
-    Cutscenes,
-    Procedural,
     Curves,
-    Visgroups,
-    Grid3D,
+    Terrain,
+    Generator,
     Surface,
+    Cutscenes,
+    Snap,
+    Grid3D,
+    Visgroups,
+    Isolate,
 }
 
-enum Slot {
-    /// icon, tooltip, what, toggles (a strip that lights when on)
-    Button(&'static str, &'static str, T, bool),
-    Sep,
+enum Icon {
+    /// A picture in `assets/`.
+    File(&'static str),
+    Drawn(fn(&Pen)),
+    Paintbrush,
 }
 
-const SLOTS: &[Slot] = &[
-    Slot::Button(
-        "assets/select.png",
-        "Select tool (1 or Shift+A)\nDrag a box to marquee-select; click empty space to deselect",
-        T::Select,
-        true,
+struct Tile {
+    icon: Icon,
+    tip: &'static str,
+    t: T,
+    /// A strip that lights when it is on.
+    toggles: bool,
+}
+
+const fn tile(icon: Icon, tip: &'static str, t: T, toggles: bool) -> Tile {
+    Tile { icon, tip, t, toggles }
+}
+
+const GROUPS: [(&str, Color32, &[Tile]); 6] = [
+    (
+        "Tools",
+        TOOLS,
+        &[
+            tile(Icon::File("assets/select.png"), "Select tool (1 or Shift+A)\nDrag a box to marquee-select; click empty space to deselect", T::Select, true),
+            tile(Icon::File("assets/box.png"), "Brush tool (2 or Shift+B)\nDrag in a 2D view to create geometry\n(Shift+click selects a brush)", T::Brush, true),
+        ],
     ),
-    Slot::Button(
-        "assets/box.png",
-        "Brush tool (2 or Shift+B)\nDrag in a 2D view to create geometry\n(Shift+click selects a brush)",
-        T::Brush,
-        true,
+    (
+        "Arrange",
+        ARRANGE,
+        &[
+            tile(Icon::File("assets/clone.png"), "Clone (Shift+Space)\nThe copy follows the pointer until you click", T::Clone, false),
+            tile(Icon::Drawn(tool_icons::quarter), "Rotate 90°\nA quarter turn clockwise, as the 2D view last used shows it\nShift+click turns the other way", T::Quarter, false),
+            tile(Icon::Drawn(tool_icons::drop), "Drop to floor\nLowers what is selected until it rests on what is below it", T::Drop, false),
+        ],
     ),
-    Slot::Button("assets/comp_vertex.png", "Vertex mode (3 or Shift+V)\nDrag a corner of the selected brush", T::Vertex, true),
-    Slot::Button("assets/comp_edge.png", "Edge mode (4 or Shift+E)\nDrag an edge of the selected brush", T::Edge, true),
-    Slot::Button(
-        "assets/comp_face.png",
-        "Face mode (5 or Shift+F)\nDrag a face to move its plane; Ctrl-drag shears it",
-        T::Face,
-        true,
+    (
+        "Shape",
+        SHAPE,
+        &[
+            tile(Icon::Drawn(tool_icons::merge), "Merge brushes\nJoins the selected brushes into one, where together they make one solid with no dents", T::Merge, false),
+            tile(Icon::File("assets/subtract.png"), "Subtract\nCuts the selected brush out of the brushes it meets", T::Subtract, false),
+            tile(Icon::File("assets/scissor.png"), "Clip (X)\nClick two points in a 2D view, then choose what to keep above the 3D view", T::Scissor, true),
+        ],
     ),
-    Slot::Sep,
-    Slot::Button("assets/room.png", "Room (Hollow + Lights)", T::Room, false),
-    Slot::Button("assets/hollow.png", "Hollow", T::Hollow, false),
-    Slot::Button("assets/clone.png", "Clone", T::Clone, false),
-    Slot::Button("assets/subtract.png", "Subtract", T::Subtract, false),
-    Slot::Button(
-        "assets/scissor.png",
-        "Scissor / Clip (X)\nClick two points, Enter cuts and keeps one side\nShift+Enter splits the brush in two, keeping both",
-        T::Scissor,
-        true,
+    (
+        "Create",
+        CREATE,
+        &[
+            tile(Icon::File("assets/curves.png"), "Curves\nMake and edit curved surfaces (patches)", T::Curves, true),
+            tile(Icon::File("assets/terrain.png"), "Terrain\nMake a terrain, or sculpt and paint the one there is", T::Terrain, true),
+            tile(Icon::Drawn(tool_icons::die), "Level generator\nMakes a whole level by chance, from the settings you give", T::Generator, true),
+        ],
     ),
-    Slot::Sep,
-    Slot::Button("assets/sprites/logic_camera.png", "Cutscenes", T::Cutscenes, true),
-    Slot::Button("assets/terrain.png", "Procedural Tools", T::Procedural, true),
-    Slot::Button("assets/curves.png", "Curves\nMake and edit curved surfaces (patches)", T::Curves, false),
-    Slot::Button("assets/eye.png", "Visgroups & Cordon", T::Visgroups, true),
-    Slot::Button("assets/b_grid.png", "Toggle 3D Grid (G)", T::Grid3D, true),
-    Slot::Sep,
-    // (Its icon is drawn, as the Asset Browser's are.)
-    Slot::Button("", "Surface Inspector (T)\nPlace, scale and turn the textures of a face or a brush", T::Surface, true),
+    (
+        "Editors",
+        EDITORS,
+        &[
+            tile(Icon::Paintbrush, "Surface Inspector (T)\nPlace, scale and turn the textures of a face or a brush", T::Surface, true),
+            tile(Icon::File("assets/sprites/logic_camera.png"), "Cutscenes", T::Cutscenes, true),
+        ],
+    ),
+    (
+        "View",
+        VIEW,
+        &[
+            tile(Icon::Drawn(tool_icons::snap), "Snap to grid\nOff, what you drag goes anywhere (Ctrl turns it round while you drag in the 3D view)", T::Snap, true),
+            tile(Icon::File("assets/b_grid.png"), "3D grid (G)", T::Grid3D, true),
+            tile(Icon::File("assets/eye.png"), "Visgroups & Cordon", T::Visgroups, true),
+            tile(Icon::Drawn(tool_icons::isolate), "Isolate\nHides everything but what is selected, while you edit; click again to show it\nNothing in the map is changed", T::Isolate, true),
+        ],
+    ),
 ];
 
 const PLAY_ICON: &str = "assets/b_test.png";
@@ -181,15 +216,10 @@ pub(super) struct Strip {
 
 /// A strip's length along its run.
 fn run_length(icon: f32, vertical: bool) -> f32 {
-    let mut n = GAP / 2.0 + GRIP;
-    for slot in SLOTS {
-        n += match slot {
-            Slot::Sep => SEPARATOR,
-            // A button is icon + 8 tall and icon + 4 wide.
-            Slot::Button(..) => icon + if vertical { 8.0 } else { 4.0 } + GAP,
-        };
-    }
-    n
+    // A button is icon + 8 tall and icon + 4 wide.
+    let button = icon + if vertical { 8.0 } else { 4.0 } + GAP;
+    let buttons: usize = GROUPS.iter().map(|g| g.2.len()).sum();
+    GAP / 2.0 + GRIP + buttons as f32 * button + (GROUPS.len() - 1) as f32 * SEPARATOR
 }
 
 /// The least room, along its run, a strip needs with default-size buttons.
@@ -246,47 +276,42 @@ impl App {
 
     fn tool_on(&self, t: T) -> bool {
         match t {
-            // Of the first five one is lit: a component mode takes the light
-            // off the base tool.
-            T::Select => self.ed.manip.mode == CM::Object && self.ui.tool == Tool::Select,
-            T::Brush => self.ed.manip.mode == CM::Object && self.ui.tool == Tool::Brush,
-            T::Vertex => self.ed.manip.mode == CM::Vertex,
-            T::Edge => self.ed.manip.mode == CM::Edge,
-            T::Face => self.ed.manip.mode == CM::Face,
+            // A brush's corners, edges and faces are worked on with Select.
+            T::Select => self.ed.manip.clip.is_none() && (self.ed.manip.mode != CM::Object || self.ui.tool == Tool::Select),
+            T::Brush => self.ed.manip.clip.is_none() && self.ed.manip.mode == CM::Object && self.ui.tool == Tool::Brush,
             T::Scissor => self.ed.manip.clip.is_some(),
-            T::Visgroups => self.ui.visgroups.open,
-            T::Procedural => self.ui.terrain.open || self.ui.procedural.open,
-            T::Grid3D => self.ui.ground_grid,
-            T::Cutscenes => self.ui.cutscene.open,
             T::Curves => self.ui.curves.open,
+            T::Terrain => self.ui.terrain.open,
+            T::Generator => self.ui.procedural.open,
             T::Surface => self.ui.surface.open,
-            _ => false,
+            T::Cutscenes => self.ui.cutscene.open,
+            T::Snap => self.ed.grid.snap,
+            T::Grid3D => self.ui.ground_grid,
+            T::Visgroups => self.ui.visgroups.open,
+            T::Isolate => self.ui.view_filters.isolating(),
+            T::Clone | T::Quarter | T::Drop | T::Merge | T::Subtract => false,
         }
     }
 
-    /// Whether the native editor has this tool yet.
-    fn tool_works(t: T) -> bool {
-        matches!(t, T::Select | T::Brush | T::Vertex | T::Edge | T::Face | T::Scissor | T::Room | T::Hollow | T::Grid3D | T::Subtract | T::Clone | T::Cutscenes | T::Visgroups | T::Procedural | T::Curves | T::Surface)
-    }
-
-    fn tool_click(&mut self, t: T) {
+    fn tool_click(&mut self, t: T, shift: bool) {
         match t {
             T::Select => self.set_tool(Tool::Select),
             T::Brush => self.set_tool(Tool::Brush),
-            T::Vertex => self.set_component_mode(CM::Vertex),
-            T::Edge => self.set_component_mode(CM::Edge),
-            T::Face => self.set_component_mode(CM::Face),
-            T::Scissor => self.toggle_clip(),
             T::Clone => self.clone_sel(),
-            T::Grid3D => self.ui.ground_grid = !self.ui.ground_grid,
-            T::Room => self.ask_walls(true),
-            T::Hollow => self.ask_walls(false),
+            T::Quarter => self.quarter_turn(shift),
+            T::Drop => self.drop_to_floor(),
+            T::Merge => self.merge_brushes(),
             T::Subtract => self.subtract_brush(),
-            T::Visgroups => self.toggle_visgroups(),
-            T::Cutscenes => self.open_cutscene_wizard(),
-            T::Curves => self.set_curves_panel(true),
+            T::Scissor => self.toggle_clip(),
+            T::Curves => self.set_curves_panel(!self.ui.curves.open),
+            T::Terrain => self.toggle_terrain_editor(),
+            T::Generator => self.toggle_procedural(),
             T::Surface => self.toggle_surface_inspector(),
-            _ => {}
+            T::Cutscenes => self.open_cutscene_wizard(),
+            T::Snap => self.edit(Command::ToggleSnap),
+            T::Grid3D => self.ui.ground_grid = !self.ui.ground_grid,
+            T::Visgroups => self.toggle_visgroups(),
+            T::Isolate => self.toggle_isolate(),
         }
     }
 
@@ -389,63 +414,57 @@ impl App {
             }
         }
 
-        for (i, slot) in SLOTS.iter().enumerate() {
-            match *slot {
-                Slot::Sep => {
-                    let m = a + SEPARATOR / 2.0 - GAP / 2.0;
-                    let st = Stroke::new(1.0, q.popup_border);
-                    if vertical {
-                        ui.painter().hline(c_mid - bw / 2.0..=c_mid + bw / 2.0, m, st);
-                    } else {
-                        ui.painter().vline(m, c_mid - bh / 2.0..=c_mid + bh / 2.0, st);
-                    }
-                    a += SEPARATOR;
+        let step = if vertical { bh } else { bw } + GAP;
+        for (g, (group, colour, tiles)) in GROUPS.iter().enumerate() {
+            if g > 0 {
+                let m = a + SEPARATOR / 2.0 - GAP / 2.0;
+                let st = Stroke::new(1.0, SEPARATOR_LINE);
+                if vertical {
+                    ui.painter().hline(c_mid - bw / 2.0 - 3.0..=c_mid + bw / 2.0 + 3.0, m, st);
+                } else {
+                    ui.painter().vline(m, c_mid - bh / 2.0 - 3.0..=c_mid + bh / 2.0 + 3.0, st);
                 }
-                Slot::Button(path, tip, t, toggles) => {
-                    let r = if vertical { at(a, c_mid, bh, bw) } else { at(a, c_mid, bw, bh) };
-                    a += if vertical { bh } else { bw } + GAP;
-                    let works = Self::tool_works(t) && !playing;
-                    let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", i)));
-                    let resp = ui.interact(r, id, if works { Sense::click() } else { Sense::hover() });
-                    let on = self.tool_on(t);
-                    let fill = if works && resp.hovered() {
-                        q.field_hover
-                    } else if on {
-                        q.field_down
-                    } else {
-                        q.field
-                    };
-                    let p = ui.painter();
-                    p.rect_filled(r, 0.0, fill);
-                    let strip = if toggles && on { q.accent } else { q.off_border };
-                    p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), 0.0, strip);
-                    if t == T::Surface {
-                        let c = pos2(r.center().x, r.top() + 1.0 + icon / 2.0);
-                        let mut p = ui.painter().with_clip_rect(r);
-                        p.multiply_opacity(if works { 1.0 } else { 0.35 });
-                        crate::ui::asset_browser_ui::paintbrush(&p, c, icon * 0.42);
-                    } else if let Some(tex) = self.ui.icons.get(&ctx, &self.root, path) {
-                        let ir = Rect::from_min_size(pos2(r.center().x - icon / 2.0, r.top() + 1.0), vec2(icon, icon));
-                        let tint = if works { Color32::WHITE } else { Color32::from_white_alpha(90) };
-                        ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+                a += SEPARATOR;
+            }
+            // The group's ground, and its colour down one side of it.
+            let thick = if vertical { bw } else { bh } + 8.0;
+            let back = at(a - 2.0, c_mid, tiles.len() as f32 * step, thick);
+            ui.painter().rect_filled(back, 3.0, colour.gamma_multiply(0.18));
+            let edge = if vertical { vec2(3.0, back.height()) } else { vec2(back.width(), 3.0) };
+            ui.painter().rect_filled(Rect::from_min_size(back.min, edge), 0.0, *colour);
+            for (i, tile) in tiles.iter().enumerate() {
+                let r = if vertical { at(a, c_mid, bh, bw) } else { at(a, c_mid, bw, bh) };
+                a += step;
+                let works = !playing;
+                let id = egui::Id::NULL.with(egui::IdSalt::new(("tool", g, i)));
+                let resp = ui.interact(r, id, if works { Sense::click() } else { Sense::hover() });
+                let on = self.tool_on(tile.t);
+                let fill = if works && resp.hovered() {
+                    q.field_hover
+                } else if on {
+                    q.field_down
+                } else {
+                    q.field
+                };
+                ui.painter().rect_filled(r, 0.0, fill);
+                let lit = if tile.toggles && on { q.accent } else { q.off_border };
+                ui.painter().rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), 0.0, lit);
+                let c = pos2(r.center().x, r.top() + 1.0 + icon / 2.0);
+                let dim = if works { 1.0 } else { 0.35 };
+                let mut p = ui.painter().with_clip_rect(r);
+                p.multiply_opacity(dim);
+                match tile.icon {
+                    Icon::Paintbrush => crate::ui::asset_browser_ui::paintbrush(&p, c, icon * 0.42),
+                    Icon::Drawn(draw) => draw(&Pen::new(&p, c, icon)),
+                    Icon::File(path) => {
+                        if let Some(tex) = self.ui.icons.get(&ctx, &self.root, path) {
+                            let ir = Rect::from_center_size(c, vec2(icon, icon));
+                            p.image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                        }
                     }
-                    let tip = if works { tip.to_string() } else { format!("{tip}\n\n{NOT_YET_TOOL}") };
-                    let resp = resp.on_hover_text(tip);
-                    if t == T::Procedural {
-                        // Two tools behind one button, as Python's.
-                        egui::Popup::menu(&resp).show(|ui| {
-                            crate::qt::menu(ui);
-                            if ui.button("Terrain Editor").clicked() {
-                                self.toggle_terrain_editor();
-                            }
-                            if ui.button("Procedural Map Generator").clicked() {
-                                self.toggle_procedural();
-                            }
-                            crate::qt::menu_strip(ui, crate::qt::MENU_STRIP);
-                        });
-                    } else if resp.clicked() {
-                        self.tool_click(t);
-                    }
+                }
+                if resp.on_hover_text(format!("{group}: {}", tile.tip)).clicked() {
+                    self.tool_click(tile.t, ctx.input(|i| i.modifiers.shift));
                 }
             }
         }
@@ -521,8 +540,6 @@ impl App {
     }
 }
 
-const NOT_YET_TOOL: &str = "Not in the native editor yet";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,7 +558,8 @@ mod tests {
     fn a_strip_always_fits_its_room() {
         for big in [false, true] {
             for place in [RIGHT, ToolbarPlace::Top, ToolbarPlace::Bottom, ToolbarPlace::Floating { x: 0.0, y: 0.0, vertical: true }] {
-                for w in (600..2600).step_by(37) {
+                // (The window is never narrower: `App::keep_strip_room`.)
+                for w in (least_run(false).ceil() as u32..2600).step_by(37) {
                     for h in (300..1600).step_by(31) {
                         let room = vec2(w as f32, h as f32);
                         all_in(Strip::fitted(place, big, room), room);
@@ -552,10 +570,10 @@ mod tests {
     }
 
     #[test]
-    fn play_is_at_the_right_and_never_over_the_fields() {
+    fn play_fills_the_bar_beside_the_fields() {
         let bar = |w: f32| Rect::from_min_size(pos2(10.0, 0.0), vec2(w, 30.0));
         let r = play_rect(bar(1260.0), 676.0);
-        assert_eq!((r.width(), r.right()), (310.0, 1270.0));
+        assert_eq!((r.left(), r.right()), (688.0, 1270.0));
         for w in 300..2000 {
             let (b, r) = (bar(w as f32), play_rect(bar(w as f32), 676.0));
             assert!(r.width() >= PLAY_LEAST && b.contains_rect(r), "{w}: {r:?}");
@@ -568,7 +586,7 @@ mod tests {
     fn large_buttons_shrink_then_the_strip_lies_down() {
         let at = |big, h: f32| Strip::fitted(RIGHT, big, vec2(1280.0, h));
         assert_eq!(at(true, 1200.0).icon, icon_size(true));
-        let mid = at(true, 700.0);
+        let mid = at(true, 760.0);
         assert!(mid.place == RIGHT && mid.icon > 26.0 && mid.icon < 40.0, "{mid:?}");
         let least = least_run(true);
         // Fio's own window as it opens, 800 high, between its two bars.

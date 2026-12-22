@@ -878,7 +878,24 @@ follows its entity by UUID through Stop.
   never held; tool faces, curves, and faces that come to lie another way keep
   their own mapping.
 * **Rust only** (owner): the window is never narrower than the bottom bar's
-  fields, as drawn, and Play at its least width (`toolbar::least_bar`).
+  fields, as drawn, and Play at its least width (`toolbar::least_bar`). Play
+  fills the bar right of Cull Dist and narrows with the window.
+* **Rust only** (owner): the toolbar is six coloured groups with lines between
+  (`toolbar.rs` `GROUPS`). New on it: Rotate 90° (Shift: the other way), Drop to
+  Floor, Merge, Snap, Isolate, and the level generator (a die) apart from
+  Terrain. Vertex, Edge, Face, Room and Hollow moved to the 3D view's strip.
+* **Rust only** (owner): a dark strip along the top of the 3D view
+  (`view_strip.rs`) has the buttons for the tool or selection: move, rotate,
+  scale, vertex, edge, face, Room and Hollow for a brush; which side to keep,
+  Cut and Start again for Clip. It lies over the picture, which keeps its size.
+* **Rust only**: `fio-editor::arrange`: a quarter turn as seen in the 2D view last
+  used, textures and all; a drop by the exact gap between hulls (a brush group as
+  one body, entities each alone; out of the floor if sunk in it); a merge of
+  brushes that together are one convex shape, keeping the wired one's UUID and
+  refusing, with the reason in the console, gaps, curves, special brushes and
+  two wired ones. Isolate (`filters.rs`) is of the views alone, never saved.
+* **Rust only**: what the Filter menu, a visgroup or the cordon hides is left out
+  of the 3D view's sprites, models and decals too, as of the 2D views.
 * **Rust only** (owner): the 3D view has no "3D" label, only the keys while flying.
 * **Rust only** (owner): Display (Wireframe, Solid Lit, Textured, Overlay) is View >
   Display and Cam is View > Camera, not boxes on the bottom bar.

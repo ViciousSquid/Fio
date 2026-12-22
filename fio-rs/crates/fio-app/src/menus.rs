@@ -655,7 +655,7 @@ impl App {
     pub(crate) fn active_2d_view(&self) -> ViewKind {
         match self.ui.settings.layout {
             fio_app::settings::ViewLayout::Radiant => ViewKind::ALL[TAB_VIEWS[self.ui.tab]],
-            fio_app::settings::ViewLayout::Hammer => ViewKind::ALL[self.ui.hovered_view.unwrap_or(0)],
+            fio_app::settings::ViewLayout::Hammer => ViewKind::ALL[self.ui.last_view],
         }
     }
 

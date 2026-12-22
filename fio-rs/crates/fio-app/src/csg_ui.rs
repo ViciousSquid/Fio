@@ -8,7 +8,7 @@ use crate::ui::surface_inspector_ui::{spin, Spin};
 use crate::windows_ui::{button, note, sid};
 use egui::{vec2, Align2, Sense};
 use fio_app::console::ToastLevel;
-use fio_editor::Command;
+use fio_editor::{Command, Outcome};
 use fio_sim::terrain::{edit, records};
 use fio_world::{Handle, ObjectRef};
 
@@ -84,6 +84,64 @@ impl App {
         } else if cut_ground {
             self.csg_say(ToastLevel::Info, "Subtracted AABB from terrain".into());
         }
+    }
+
+    /// The selected brushes into one, or why not.
+    pub(crate) fn merge_brushes(&mut self) {
+        if self.playing() {
+            return;
+        }
+        self.sim_home();
+        self.whole_world();
+        if let Outcome::Toast(Err(why)) = self.edit_now(Command::Merge) {
+            self.csg_say(ToastLevel::Error, why);
+        }
+    }
+
+    /// Rotate 90°, as the 2D view last used shows it.
+    pub(crate) fn quarter_turn(&mut self, back: bool) {
+        let view = self.active_2d_view();
+        if self.ed.selection.is_empty() {
+            return self.csg_say(ToastLevel::Error, "Rotate 90°: select something first".into());
+        }
+        self.edit(Command::QuarterTurn { view, back });
+    }
+
+    /// The selection down onto what is below it: brushes, curves or terrain.
+    pub(crate) fn drop_to_floor(&mut self) {
+        if self.playing() {
+            return;
+        }
+        self.sim_home();
+        self.whole_world();
+        let set = self.scene.terrain.ground.source().map(|s| &s.set);
+        let ground = |x: f64, z: f64| {
+            let each = set.into_iter().flat_map(|s| &s.terrains).filter(|t| t.enabled);
+            each.filter_map(|t| t.height_at_safe(x, z)).reduce(f64::max)
+        };
+        match self.ed.drops(&ground) {
+            Err(why) => self.csg_say(ToastLevel::Error, why),
+            Ok(by) if by.is_empty() => self.csg_say(ToastLevel::Info, "Drop to Floor: it is resting on something already".into()),
+            Ok(by) => self.edit(Command::Lower(by)),
+        }
+    }
+
+    /// Isolate: only what is selected shows, or everything again.
+    pub(crate) fn toggle_isolate(&mut self) {
+        if self.ui.view_filters.isolating() {
+            return self.ui.view_filters.isolate(None);
+        }
+        if self.ed.selection.is_empty() {
+            return self.csg_say(ToastLevel::Error, "Isolate: select what to keep in view first".into());
+        }
+        let w = &self.ed.world;
+        let brushes = w.brushes.records.iter().enumerate().filter_map(|(r, rec)| {
+            let id = rec.get("id").and_then(fio_json::Value::as_str)?;
+            Some((ObjectRef::Brush(w.brushes.handle(r)), id.to_string()))
+        });
+        let things = (0..w.things.len()).map(|r| (ObjectRef::Thing(w.things.handle(r)), w.things.ids[r].to_string()));
+        let apart = brushes.chain(things).filter(|(o, _)| !self.ed.selection.contains(o)).map(|(_, id)| id).collect();
+        self.ui.view_filters.isolate(Some(apart));
     }
 
     /// Hollow, or Room (`room`): asks how thick the walls are.

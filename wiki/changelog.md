@@ -9,6 +9,9 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Fog.** A fog brush can be **Volumetric**: it drifts and lamps glow in it. **Opaque Distance** sets how far one sees into it. The standard look is plainer and quieter. [Fog](https://github.com/ViciousSquid/Fio/wiki/Fog)
 - **Texture Lock.** The padlock in the Asset Browser: off, textures stay where they are while a brush is moved or resized. [Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing#texture-lock)
 - **Surface Inspector** has a button on the toolbar.
+- **The toolbar** is in coloured groups, with new buttons: **Rotate 90°**, **Drop to Floor**, **Merge**, **Snap to grid** and **Isolate**. Terrain and the level generator have a button each. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **A strip over the 3D view** has the buttons for the tool or object in hand: move, rotate, scale, vertex, edge, face, Room, Hollow, and the Clip tool's choices.
+- **Hidden objects** leave no icon behind in the 3D view.
 - **Cull distance.** A true distance: nothing past it is drawn, in the editor or in Play. Distance fog covers GUI screens too.
 - **Third-person camera.** `cam 2` in the console shows the player from behind; `cam 1` is first person and `cam 3` overhead. [Camera](https://github.com/ViciousSquid/Fio/wiki/Camera) From above, every monster is the size of the player.
 - **GUI screens** can need a key and show a lock screen, show pictures and GIFs, be told to show or hide a picture (`ShowGuiImage`, `HideGuiImage`), and go dark with `GuiOff`. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor)
@@ -22,7 +25,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Generated levels** start the player facing the longest open view, never a wall. [Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)
 - **Terrain:** every change can be undone, and dragging sculpts. [Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)
 - **Renderer**, **Display** and **Camera** are now submenus at the top of the View menu, no longer boxes on the bottom bar.
-- **Play** is at the bottom right of the window, no longer on the toolbar. The messages that were there are in the Debug Console, which comes to the front when something fails.
+- **Play** fills the bottom right of the window, no longer on the toolbar. The messages that were there are in the Debug Console, which comes to the front when something fails.
 - **Tool windows** open beside the 3D view, not over it.
 - **Human monsters** come in a hazmat suit, or a suit of any colour you pick, and each can wear a helmet, a hazmat hood or neither. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
 - **Monsters and pickups.** A monster can have limited ammo, collect health and ammo, and go looking for them when it runs low. All off by default. A pickup that respawns comes back where it was placed. [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)

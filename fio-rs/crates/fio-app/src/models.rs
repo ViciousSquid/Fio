@@ -485,6 +485,8 @@ pub struct Models {
     /// The table version, Edit/Play and cache version the plan was made
     /// at; the editor models the eye was inside of.
     seen: Option<(u64, bool, u64, Option<u32>)>,
+    /// Rows the editor's view filters leave out ([`Self::leave_out`]).
+    left_out: std::collections::HashSet<u32>,
     inside: Vec<u32>,
     /// The editor-model rows (the only ones the eye can hide), and the eye
     /// `inside` was found from.
@@ -521,6 +523,7 @@ impl Models {
             materials: Vec::new(),
             materials_version: 0,
             seen: None,
+            left_out: Default::default(),
             inside: Vec::new(),
             editor_rows: Vec::new(),
             eye: [f64::NAN; 3],
@@ -666,6 +669,14 @@ impl Models {
 
     /// `_entity_visible`'s class of one visible row: not a model row
     /// (`classify_slots`), no recipe, or fading / editor / opaque.
+    /// Draw none of `rows`: what the editor's view filters hide.
+    pub fn leave_out(&mut self, rows: &std::collections::HashSet<u32>) {
+        if self.left_out != *rows {
+            self.left_out.clone_from(rows);
+            self.seen = None;
+        }
+    }
+
     fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
         if !self.visible.get(row).copied().unwrap_or(false) {
             return NONE;
@@ -845,7 +856,7 @@ impl Models {
         self.visible.clear();
         self.visible.resize(n, false);
         for slot in table.visible_slots() {
-            if slot < n {
+            if slot < n && !self.left_out.contains(&(slot as u32)) {
                 self.visible[slot] = true;
             }
         }

@@ -207,17 +207,10 @@ impl App {
         }
     }
 
-    /// `draw_clip_overlay`.
+    /// `draw_clip_overlay`, less its words, which are on the 3D view's strip.
     fn clip_2d(&self, s: &mut Sheet<'_>, shift: bool) {
         let Some(clip) = self.ed.manip.clip.as_ref() else { return };
-        let split = shift && clip.b.is_some();
-        let (say, c) = match (clip.a, clip.b) {
-            (None, _) => ("CLIP MODE — click two points to set the cut  (X to exit)", [255, 200, 0]),
-            (_, None) => ("CLIP MODE — click the second point", [255, 200, 0]),
-            _ if split => ("SPLIT — Enter cuts the brush in two, keeping BOTH halves", [80, 200, 255]),
-            _ => ("CLIP MODE — move to pick the side to KEEP, Enter to cut, Shift+Enter to split  (Esc cancels)", [255, 200, 0]),
-        };
-        s.text(s.rect.min + vec2(10.0, 44.0), say, 10.0, true, rgb(c));
+        let split = shift || clip.both;
         if clip.view.is_some_and(|v| v != s.v.kind) {
             return;
         }

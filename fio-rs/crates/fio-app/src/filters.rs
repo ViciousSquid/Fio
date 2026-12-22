@@ -307,25 +307,49 @@ pub struct ViewFilters {
     pub cordon: Cordon,
     /// Ids of every member of a hidden visgroup.
     hidden_ids: std::collections::HashSet<String>,
+    /// Isolate: what was in the map and not selected as it was turned on.
+    /// Never saved.
+    apart: Option<std::collections::HashSet<String>>,
 }
 
 impl ViewFilters {
     /// The hidden groups as a bit mask (bit `i` = group `i`).
     pub fn mask(&self) -> u32 {
-        self.hidden
+        // (A terrain is not in the selection.)
+        self.hidden | if self.apart.is_some() { 1 << group::TERRAIN } else { 0 }
     }
 
     /// Whether anything is filtered out.
     pub fn active(&self) -> bool {
-        self.hidden != 0 || !self.hidden_ids.is_empty() || self.cordon.enabled
+        self.mask() != 0 || !self.hidden_ids.is_empty() || self.cordon.enabled
     }
 
     // -- user visgroups ---------------------------------------------------
 
     fn changed(&mut self) {
-        self.hidden_ids = self.visgroups.iter().filter(|g| !g.visible).flat_map(|g| g.ids.iter().cloned()).collect();
-        self.version += 1;
+        self.gather();
         self.level_version += 1;
+    }
+
+    fn gather(&mut self) {
+        let groups = self.visgroups.iter().filter(|g| !g.visible).flat_map(|g| &g.ids);
+        self.hidden_ids = groups.chain(self.apart.iter().flatten()).cloned().collect();
+        self.version += 1;
+    }
+
+    // -- Isolate ------------------------------------------------------------
+
+    /// Leave `ids` out of the editor's views as well, or (`None`) no longer.
+    /// The map does not change.
+    pub fn isolate(&mut self, ids: Option<std::collections::HashSet<String>>) {
+        if ids != self.apart {
+            self.apart = ids;
+            self.gather();
+        }
+    }
+
+    pub fn isolating(&self) -> bool {
+        self.apart.is_some()
     }
 
     /// The ids of every member of a hidden visgroup.
@@ -558,6 +582,22 @@ mod tests {
         assert!(!f.show_all());
         assert_eq!((f.mask(), f.version), (0, 2));
         assert_eq!(key_index("entities"), Some(group::ENTITIES));
+    }
+
+    #[test]
+    fn isolate_hides_beside_the_visgroups_and_saves_nothing() {
+        let mut f = ViewFilters::default();
+        let g = f.add_visgroup("V", ["a".to_string()]);
+        f.set_visgroup_visible(g, false);
+        let (saved, was) = (f.level_version, f.version);
+        f.isolate(Some(["b".to_string()].into()));
+        assert!(f.isolating() && f.version > was && hides(f.mask(), group::TERRAIN) && f.shows(group::TERRAIN));
+        assert!(f.hidden_ids().contains("a") && f.hidden_ids().contains("b"));
+        assert_eq!(f.level_version, saved);
+        // What a visgroup hid is hidden still.
+        f.isolate(None);
+        assert!(!f.isolating() && f.hidden_ids().contains("a") && !f.hidden_ids().contains("b"));
+        assert_eq!((f.mask(), f.level_version), (0, saved));
     }
 
     #[test]

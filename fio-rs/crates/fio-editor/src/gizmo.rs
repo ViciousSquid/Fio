@@ -462,7 +462,7 @@ fn moved(rec: &mut Map, d: DVec3, brush: bool) {
 
 /// `_rotate` on a record: the object turned about the pivot, with a model's
 /// rotation and an entity's heading.
-fn turned(rec: &mut Map, angle: f64, axis: DVec3, pivot: DVec3, brush: bool) {
+pub(crate) fn turned(rec: &mut Map, angle: f64, axis: DVec3, pivot: DVec3, brush: bool) {
     if brush {
         rotate_brush(rec, angle, axis, Some(pivot));
         return;

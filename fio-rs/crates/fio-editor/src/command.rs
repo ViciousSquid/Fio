@@ -62,6 +62,19 @@ pub enum Command {
     },
     /// Esc with clip points placed: they go.
     ClearClip,
+    /// The strip's Keep: a side of the cut whatever the cursor does, or both.
+    KeepClip(crate::clip::Keep),
+    /// Drags land on the grid, or go freely.
+    ToggleSnap,
+    /// Rotate 90° ([`Editor::quarter_turn`]).
+    QuarterTurn {
+        view: ViewKind,
+        back: bool,
+    },
+    /// Drop to Floor, by [`Editor::drops`].
+    Lower(Vec<(ObjectRef, f64)>),
+    /// The selected brushes into one ([`Editor::merge`]).
+    Merge,
     /// The pointer moved over a 2D view with no button down
     /// ([`Editor::hover_2d`]).
     Hover2d {
@@ -472,6 +485,18 @@ impl Editor {
                 }
                 Outcome::Done
             }
+            C::KeepClip(keep) => {
+                self.keep_clip(*keep);
+                Outcome::Done
+            }
+            C::ToggleSnap => {
+                self.grid.snap = !self.grid.snap;
+                self.clip_grid_changed();
+                Outcome::Done
+            }
+            C::QuarterTurn { view, back } => Outcome::Changed((self.quarter_turn(*view, *back) > 0).then(String::new)),
+            C::Lower(by) => Outcome::Changed((self.lower(by) > 0).then(String::new)),
+            C::Merge => Outcome::Toast(self.merge().map(|n| format!("Merged {n} brushes into one"))),
             C::Hover2d { view, at, zoom } => {
                 self.hover_2d(*view, *at, *zoom);
                 Outcome::Done
@@ -758,7 +783,7 @@ impl Editor {
             C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } | C::Hover2d { .. } | C::CancelHeld | C::Undo | C::Redo
                 | C::Press3d { .. } | C::PressFace { .. } | C::Drag3d { .. } | C::Release3d | C::ShowInPanel | C::GridHalve
                 | C::GridDouble | C::PruneSelection | C::SetGizmoMode(_) | C::SetComponentMode(_) | C::SetClipMode(_)
-                | C::SetRotateMode(_) | C::CancelRotate | C::ClearClip
+                | C::SetRotateMode(_) | C::CancelRotate | C::ClearClip | C::KeepClip(_) | C::ToggleSnap
         );
         if !part && self.held().is_some() {
             self.finish_held();

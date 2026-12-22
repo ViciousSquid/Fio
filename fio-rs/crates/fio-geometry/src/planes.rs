@@ -12,7 +12,8 @@ use std::collections::HashSet;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 
-use crate::kernel::{cross, dot, normalize, plane_nd, rotation_matrix_rows, weld, EPS};
+pub use crate::kernel::plane_nd;
+use crate::kernel::{cross, dot, normalize, rotation_matrix_rows, weld, EPS};
 use crate::py::{get_some, key_bits, list_copy, num, pair, pval, py_float, py_round, vec3, vval};
 
 /// Box face tags with their outward normals, in `box_planes` order.

@@ -555,3 +555,32 @@ fn glass_and_shadows_follow_the_runtime_transform() {
     assert_eq!(caster(&s).0, [200.0, 16.0, 0.0]);
     assert!(!s.sync_brush_poses(&ed.world, None));
 }
+
+/// The Filter menu, the visgroups and Isolate leave entities out of the 3D
+/// view's sprites and models too, not of the 2D views alone.
+#[test]
+fn filtered_entities_are_not_drawn_in_the_3d_view() {
+    use fio_app::filters::{group, ViewFilters};
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &ed.selection);
+    s.sync_entities(&ed.world, None, [0.0; 3]);
+    let lights: Vec<u32> = (0..ed.world.things.len()).filter(|&r| &*ed.world.things.kind[r] == "light").map(|r| r as u32).collect();
+    let drawn = |s: &mut Scene| {
+        s.sprites.update(&s.entities, false, [0.0; 3], |_| Some(1));
+        s.sprites.instances.len()
+    };
+    let all = drawn(&mut s);
+    assert!(!lights.is_empty() && lights.iter().all(|r| s.sprites.sprite_rows.contains(r)));
+    let mut f = ViewFilters::default();
+    f.set_shown(group::LIGHTS, false);
+    s.set_filters(Some(&f));
+    s.sync_entities(&ed.world, None, [0.0; 3]);
+    let without = drawn(&mut s);
+    assert!(!lights.iter().any(|r| s.sprites.sprite_rows.contains(r)));
+    assert_eq!(without, all - lights.len());
+    f.show_all();
+    s.set_filters(Some(&f));
+    s.sync_entities(&ed.world, None, [0.0; 3]);
+    assert_eq!(drawn(&mut s), all);
+}

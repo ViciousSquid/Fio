@@ -383,6 +383,11 @@ pub struct Scene {
     /// set changes (the editor's picking copies it then, not per frame).
     pub filtered: HashSet<ObjectRef>,
     pub filtered_version: u64,
+    /// The versions of it and of the entity table that the sprites and models
+    /// last took.
+    left_out_seen: (u64, u64),
+    /// The same for the decals.
+    placed_seen: u64,
     /// Each thing slot's point light (`light_color`, `light_params` and
     /// position) when it is an enabled Light; journalled by
     /// `lights_version`, so the renderer packs them only on a change.
@@ -558,6 +563,8 @@ impl Scene {
             hidden_out: false,
             filtered: HashSet::new(),
             filtered_version: 0,
+            left_out_seen: (0, 0),
+            placed_seen: 0,
             textures: None,
             lights: Vec::new(),
             lights_version: 0,
@@ -1274,11 +1281,16 @@ impl Scene {
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
         self.placed
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
-        let selected = &self.selected;
+        if self.placed_seen != self.filtered_version {
+            self.placed_seen = self.filtered_version;
+            self.placed.note_changes(None);
+        }
+        let (selected, filtered) = (&self.selected, &self.filtered);
         self.placed.sync(
             world,
             play,
             |o| selected.contains(&o),
+            |o| !filtered.contains(&o),
             self.textures.as_mut(),
         );
         self.things_full = false;
@@ -1423,6 +1435,17 @@ impl Scene {
             views.push((eye, view_of(1)));
         }
         self.sprites.set_views(&views, now, textures.as_mut());
+        // (By row, which another object's going changes.)
+        let key = (self.filtered_version, self.entities.version());
+        if self.left_out_seen != key {
+            self.left_out_seen = key;
+            let row = |o: &ObjectRef| if let ObjectRef::Thing(h) = o { world.things.row(*h) } else { None };
+            let rows = self.filtered.iter().filter_map(row).map(|r| r as u32).collect();
+            self.sprites.leave_out(&rows);
+            if let Some(m) = self.models.as_mut() {
+                m.leave_out(&rows);
+            }
+        }
         let sprites = self.sprites.update_with_pick(
             &self.entities,
             play,

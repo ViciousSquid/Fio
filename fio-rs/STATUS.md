@@ -3250,3 +3250,11 @@ Advanced's sky light that follows the view. Whole workspace: 167 test
 programs, 1815 tests, none failing (Ubuntu, 4 cores). Left: see HANDOFF.md
 "Next candidates" and the "partial" rows of PARITY.md; frame times are to be
 measured on a real GPU.
+
+## The toolbar in groups, the 3D view's strip (2026-12-22)
+
+Six coloured groups, with Rotate 90°, Drop to Floor, Merge, Snap and Isolate
+(`toolbar.rs`, `tool_icons.rs`, `fio-editor::arrange`, tests
+`fio-editor/tests/arrange.rs`); the tool's own buttons along the top of the 3D
+view (`view_strip.rs`); Play fills the bottom bar. What is hidden no longer
+leaves its icon in the 3D view (`tests/scene.rs`).

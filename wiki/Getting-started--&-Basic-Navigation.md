@@ -37,32 +37,47 @@ Every panel can be resized, closed, or floated in its own window. A floating pan
 
 ## The toolbar
 
-The toolbar sits down the right-hand edge of the window. The tools and modes come first, then the editing actions, then the procedural and view tools. The strip under a button lights up while its tool or window is active. Hovering over any button shows its name and shortcut.
+The toolbar sits down the right-hand edge of the window. The strip under a button lights up while its tool or window is active. Hovering over any button shows its name and shortcut.
 
 <img src="images/getting-started/toolbar-labelled.png" width="420" alt="The toolbar with every button labelled">
 
-The picture is of an older version, without the **Curves** button (between **Procedural Tools** and **Visgroups & Cordon**) and with **Play** at the end; the table below is current.
+The picture is of version 3.6. In 4.0 the buttons are in coloured groups with a line between them, as in the table.
 
-| # | Button | What it does |
+| Group | Button | What it does |
 | --- | --- | --- |
-| 1 | **Select tool** (1 or Shift+A) | Click to select; drag a box in a 2D view to marquee-select; click empty space to deselect. |
-| 2 | **Brush tool** (2 or Shift+B) | Drag in a 2D view to draw a new box brush. A plain click always starts a new brush; **Shift+click** selects one instead. |
-| 3 | **Vertex mode** (3 or Shift+V) | Drag a corner of the selected brush. |
-| 4 | **Edge mode** (4 or Shift+E) | Drag an edge of the selected brush. |
-| 5 | **Face mode** (5 or Shift+F) | Drag a face to move its plane; Ctrl-drag shears it. |
-| 6 | **Room** | Turns the selected brush into a room: asks for a wall thickness, hollows it into six walls, and hangs lights from the ceiling (one for every 1024 × 1024 units of floor). |
-| 7 | **Hollow** | Turns the selected brush into a hollow shell of the thickness you choose, without lights. |
-| 8 | **Clone** (Shift+Space) | Copies the selection, and selects the copy. |
-| 9 | **Subtract** | Cuts the selected brush out of the brushes it overlaps — for doorways, windows and alcoves — and out of the terrain. |
-| 10 | **Scissor / Clip** (X) | Click two points to draw a cutting line; **Enter** cuts and keeps one side, **Shift+Enter** splits the brush in two. |
-| 11 | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
-| 12 | **Procedural Tools** | A menu with the terrain editor ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)) and the level generator ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
-| 13 | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
-| 14 | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
-| 15 | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
-| 16 | **Surface Inspector** (T) | Opens and closes the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). |
+| Tools | **Select tool** (1 or Shift+A) | Click to select; drag a box in a 2D view to marquee-select; click empty space to deselect. |
+| Tools | **Brush tool** (2 or Shift+B) | Drag in a 2D view to draw a new box brush. A plain click always starts a new brush; **Shift+click** selects one instead. |
+| Arrange | **Clone** (Shift+Space) | Copies the selection, and selects the copy. |
+| Arrange | **Rotate 90°** | Turns the selection a quarter turn clockwise, as seen in the 2D view you used last. **Shift+click** turns it the other way. Textures turn with the brush. |
+| Arrange | **Drop to Floor** | Lowers the selection until it rests on whatever is beneath it. Something sunk in the floor is lifted out. |
+| Shape | **Merge** | Joins the selected brushes into one, where together they make one solid shape without gaps or dents. If they cannot be joined, the Debug Console says why. |
+| Shape | **Subtract** | Cuts the selected brush out of the brushes it overlaps — for doorways, windows and alcoves — and out of the terrain. |
+| Shape | **Scissor / Clip** (X) | Click two points in a 2D view to draw a cutting line, then choose what to keep in the strip over the 3D view. **Enter** cuts, **Shift+Enter** splits the brush in two. |
+| Build | **Curves** | Opens the Curves panel, for curved surfaces (patches) ([Curves](https://github.com/ViciousSquid/Fio/wiki/Curves)). |
+| Build | **Terrain** | Opens the terrain editor ([Terrain](https://github.com/ViciousSquid/Fio/wiki/Terrain)). |
+| Build | **Level generator** (the die) | Opens the level generator ([Procedural level generator](https://github.com/ViciousSquid/Fio/wiki/Procedural-level-generator)). |
+| Windows | **Surface Inspector** (T) | Opens and closes the Surface Inspector ([Surface Inspector and Texturing](https://github.com/ViciousSquid/Fio/wiki/Surface-Inspector-and-Texturing)). |
+| Windows | **Cutscenes** | Opens the cutscene wizard ([Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)). |
+| View | **Snap to grid** | Turns snapping to the grid on and off. |
+| View | **Toggle 3D grid** (G) | Shows or hides the 3D view's ground grid. **[** and **]** halve and double the grid step. |
+| View | **Visgroups & Cordon** | Shows and hides groups of objects, and limits the view to a box ([View Filters and VisGroups](https://github.com/ViciousSquid/Fio/wiki/View-Filters-and-VisGroups)). |
+| View | **Isolate** | Shows only what is selected. Press it again to bring everything back. The map itself is not changed. |
 
-**Play** (F5) is the green button at the bottom right of the window (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
+### The strip over the 3D view
+
+*New in 4.0.* A dark strip appears along the top of the 3D view with the buttons for what you are doing. It goes away when there is nothing to show.
+
+| When | What it has |
+| --- | --- |
+| **A brush is selected** | **Move**, **Rotate** and **Scale**; vertex (3 or Shift+V), edge (4 or Shift+E) and face (5 or Shift+F) editing; **Room** and **Hollow**. |
+| **Something else is selected** | **Move**, **Rotate** and **Scale**. |
+| **The Clip tool is on** | Which side to keep (**This side**, **Other side** or **Both**), **Cut** and **Start again**. The side that stays is marked in the 2D view. |
+
+- **Vertex, edge and face editing:** drag a corner, an edge or a face of the selected brush. Ctrl-drag shears a face.
+- **Room** asks for a wall thickness, hollows the brush into six walls, and hangs lights from the ceiling (one for every 1024 × 1024 units of floor).
+- **Hollow** makes a hollow shell of the thickness you choose, without lights.
+
+**Play** (F5) is the green button that fills the bottom of the window, right of **Cull Dist** (*in 4.0*; it was on the toolbar in 3.6). It lights up under the pointer. It drops you into the world and plays it, and turns into a red **Stop**. Press it again, or F5, to return to the editor. **Debug > PLAY** does the same.
 
 The number keys **1** and **2** pick the Select and Brush tools. Rotating has no button: **Shift+R** turns rotate mode on and off (hold and drag in a 2D view to spin the selection).
 

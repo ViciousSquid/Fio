@@ -121,23 +121,8 @@ impl Glass {
 impl App {
     /// Whether the gizmo may show: not in Face Mode, sculpting, or with
     /// the Decal tool.
-    fn gizmo_free(&self) -> bool {
+    pub(crate) fn gizmo_free(&self) -> bool {
         !self.playing() && !self.ui.assets.face_mode && !self.ui.terrain.brush.on && !self.ui.decal.active
-    }
-
-    /// The gizmo's mode buttons under the view's label: none for components,
-    /// which only move.
-    fn gizmo_chips(&self, ctx: &egui::Context, rect: Rect) -> Option<[(Rect, GizmoMode); 3]> {
-        if !self.gizmo_free() || self.ed.manip.mode != ComponentMode::Object || self.ed.gizmo_centre().is_none() {
-            return None;
-        }
-        let mut x = rect.min.x + 8.0;
-        Some(GizmoMode::ALL.map(|m| {
-            let size = text(ctx, &mut Vec::new(), Pos2::ZERO, m.name(), 9.0, true, Color32::WHITE).size();
-            let r = Rect::from_min_size(pos2(x, rect.min.y + 26.0), size + vec2(18.0, 8.0));
-            x = r.max.x + 3.0;
-            (r, m)
-        }))
     }
 
     /// Everything but Play's own over the 3D view, and the left button's
@@ -146,13 +131,11 @@ impl App {
     pub(crate) fn view3d_tools(&mut self, ui: &egui::Ui, rect: Rect, resp: &egui::Response, free: bool) {
         let ctx = ui.ctx();
         let cam = camera(&self.cam, rect);
-        let chips = self.gizmo_chips(ctx, rect);
         let (at, pressed, down, right, m) = ui.input(|i| {
             (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.secondary_pressed(), i.modifiers)
         });
         let over = resp.contains_pointer() && !self.looking();
         let local = at.map(|p| [f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y)]);
-        let chip = at.filter(|_| over).and_then(|p| chips?.into_iter().find(|c| c.0.contains(p)).map(|c| c.1));
         let taking = self.ui.press3.is_some();
         let gizmo_free = self.gizmo_free();
 
@@ -196,7 +179,7 @@ impl App {
                 self.ui.press3 = None;
             }
             if pressed && over && free && !taking {
-                self.press_3d(cam, q, p, m, chip);
+                self.press_3d(cam, q, p, m);
             }
         }
 
@@ -209,28 +192,11 @@ impl App {
         if gizmo_free {
             self.gizmo_3d(ctx, &mut g, hover);
         }
-        if let Some(chips) = chips {
-            let mut x = rect.min.x;
-            for (r, mode) in chips {
-                let on = mode == self.ed.gizmo_mode();
-                let bg = if on {
-                    [71, 114, 179]
-                } else if chip == Some(mode) {
-                    [70; 3]
-                } else {
-                    [38; 3]
-                };
-                g.out.push(Shape::rect_filled(r, 0.0, rgba(bg, 235)));
-                text(ctx, &mut g.out, r.min + vec2(9.0, r.height() * 0.5 + 4.5), mode.name(), 9.0, true, if on { Color32::WHITE } else { Color32::from_gray(205) });
-                x = r.max.x;
-            }
-            text(ctx, &mut g.out, pos2(x + 7.0, chips[0].0.center().y + 4.5), "R", 9.0, false, Color32::from_gray(170));
-        }
         ui.painter_at(rect).extend(g.out);
     }
 
     /// The left button went down (`mousePressEvent`'s order).
-    fn press_3d(&mut self, cam: Camera, q: [f64; 2], p: Pos2, m: egui::Modifiers, chip: Option<GizmoMode>) {
+    fn press_3d(&mut self, cam: Camera, q: [f64; 2], p: Pos2, m: egui::Modifiers) {
         let ctrl = m.command || m.ctrl;
         if matches!(self.ed.held(), Some(fio_editor::handles::Held::Carry { .. })) {
             // Copies carried in a 2D view are put down from here too.
@@ -241,10 +207,6 @@ impl App {
             if let Some((brush, face)) = self.ui.assets.hover_face.clone() {
                 self.ui.press3 = Some(Press3::Face { brush, face, from: p, shear: ctrl, dragging: false });
             }
-            return;
-        }
-        if let Some(mode) = chip {
-            self.edit(Command::SetGizmoMode(mode));
             return;
         }
         if self.gizmo_free() && self.ed.takes_press_3d(&cam, q, ctrl) {

@@ -390,13 +390,14 @@ Agreed 2026-12-22; nothing of it is built except where said.
   Needed by: Deathmatch 1, 3, 4, 7; MiniWind 1, 2, 6, 7; Levitate 3, 8, 9.
 - **A monster's picture does NOT show the weapon it holds** (owner, 2026-12-22: tried, disliked, dropped).
   Do not draw pistol frames or pick pictures by weapon.
-- **Bottom bar** (owner, 2026-12-22): only Grid Size, Cull Dist and, at the right end, Play. Renderer,
+- **Bottom bar** (owner, 2026-12-22): only Grid Size, Cull Dist and Play, which fills the rest. Renderer,
   Display and Camera are View submenus.
 - **The original dark-haired player does not become a character** (owner, 2026-12-22: scrapped).
 - **The main toolbar stays** (owner, 2026-12-22): useful all the time, as in GtkRadiant and Hammer. A strip at
-  the top of the 3D view for the tool in use is liked as an addition, never a replacement. Still being talked
-  over; nothing approved to build. It is to be a solid dark bar (owner: see-through tried in a
-  drawing, not liked), the FPS counter moving below it while it shows.
+  the top of the 3D view for the tool in use is an addition, never a replacement. Both are built as drawn
+  (`toolbar.rs`, `view_strip.rs`, `fio-editor::arrange`). The strip is a solid dark bar (see-through was
+  drawn, not liked), the FPS counter below it while it shows. A grey start screen with only Play green
+  is an idea, shown as a picture; NOT approved to build.
 - **Navigation Editor: design agreed so far, NOT approved to build.** (Monster inventory and the Weapons
   tick box, once part of the brainstorm below, were approved and are built.)
   - One navigation file per map in `navigation/`, holding several named, coloured meshes; every mesh, node

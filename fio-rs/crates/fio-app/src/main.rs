@@ -55,6 +55,8 @@ mod page_tests;
 mod console_tools;
 mod console_ui;
 mod edit_tools;
+mod tool_icons;
+mod view_strip;
 mod focus_ui;
 #[cfg(test)]
 mod console_ui_tests;

@@ -32,7 +32,7 @@ In the map file the first terrain is `terrain_data`, as it always was, and the o
 
 | Action | How |
 |---|---|
-| **Make the first terrain, or open the editor** | **Tools > Terrain Generator…**, or the **Procedural Tools** toolbar button > **Terrain Generator…**. With no terrain, one is made with seed 42. The editor opens as an overlay in the Properties dock; the button at its top left pops it out into a window of its own and back |
+| **Make the first terrain, or open the editor** | **Tools > Terrain Generator…**, or the **Terrain** button on the toolbar. With no terrain, one is made with seed 42. The editor opens as an overlay in the Properties dock; the button at its top left pops it out into a window of its own and back |
 | **Make a terrain from a brush** | Right-click a brush in a 2D view > **Convert To > Terrain**. The new terrain covers the brush's XZ footprint in whole chunks, centred on the brush, with its lowest point on the brush's floor; the brush is removed. One undo step. Not offered for a locked brush |
 | **Add a terrain beside another** | Scene Hierarchy, right-click a terrain > **Add Terrain Beside** > **West (-X)**, **East (+X)**, **North (-Z)** or **South (+Z)**. The new terrain has the same size and look (not its sculpt, paint, cuts, heightmap or name) and is welded to the first. One undo step |
 | **Select a terrain** | Click its row in the Scene Hierarchy; **Shift+click** it in the 3D view (when it is what the ray meets first) or in the Top view |

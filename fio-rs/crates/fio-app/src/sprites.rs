@@ -589,6 +589,8 @@ pub struct Sprites {
     play_tex: std::collections::HashMap<String, Option<u32>>,
     /// (table version, play) the split was made for.
     split_for: Option<(u64, bool)>,
+    /// Rows the editor's view filters leave out ([`Sprites::leave_out`]).
+    left_out: std::collections::HashSet<u32>,
     /// Rows of the sprite pass, and of the model pass.
     pub sprite_rows: Vec<u32>,
     pub model_rows: Vec<u32>,
@@ -1384,12 +1386,23 @@ impl Sprites {
         }
     }
 
+    /// Draw none of `rows`: what the editor's view filters hide.
+    pub fn leave_out(&mut self, rows: &std::collections::HashSet<u32>) {
+        if self.left_out != *rows {
+            self.left_out.clone_from(rows);
+            (self.split_for, self.built_for) = (None, None);
+        }
+    }
+
     /// `classify_slots` over the visible rows.
     fn split(&mut self, table: &EntityTable, play: bool) {
         self.sprite_rows.clear();
         self.model_rows.clear();
         let show_ordinary = !play;
         for slot in table.visible_slots() {
+            if self.left_out.contains(&(slot as u32)) {
+                continue;
+            }
             let kind = render_kind(table.class_bits(slot), table.hidden(slot), show_ordinary);
             if kind & KIND_MODEL != 0 {
                 self.model_rows.push(slot as u32);

@@ -212,6 +212,7 @@ impl PlacedDecals {
         world: &World,
         play: bool,
         selected: impl Fn(ObjectRef) -> bool,
+        shown: impl Fn(ObjectRef) -> bool,
         textures: Option<&mut Textures>,
     ) {
         self.rows_made = 0;
@@ -242,7 +243,8 @@ impl PlacedDecals {
             let row = world
                 .things
                 .slot_row(slot)
-                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND);
+                .filter(|&r| &*world.things.kind[r] == fio_editor::decal_edit::KIND)
+                .filter(|&r| shown(ObjectRef::Thing(world.things.handle(r))));
             let new = row.map(|r| {
                 let h = world.things.handle(r);
                 let p = world.things.pos[r];

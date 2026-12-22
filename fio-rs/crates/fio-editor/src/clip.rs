@@ -18,9 +18,24 @@ pub struct Cut {
     pub keep_positive: bool,
 }
 
+/// What a cut keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// The half on the cut's `+n` side (`true`), or the other.
+    Side(bool),
+    Both,
+}
+
 impl ClipTool {
+    pub fn keeps(&self) -> Keep {
+        if self.both { Keep::Both } else { Keep::Side(self.keep_positive) }
+    }
+
     /// Which half the cursor asks to keep (`_update_clip_keep_side`).
     fn settle_side(&mut self) {
+        if self.fixed {
+            return;
+        }
         if let (Some(a), Some(b), Some(h)) = (self.a, self.b, self.hover) {
             let (nx, ny) = (b[1] - a[1], -(b[0] - a[0]));
             self.keep_positive = nx * (h[0] - a[0]) + ny * (h[1] - a[1]) > 0.0;
@@ -65,6 +80,7 @@ impl Editor {
         // A third click, or one in another view, starts afresh.
         if t.b.is_some() || t.view != Some(view) {
             (t.a, t.b) = (None, None);
+            (t.fixed, t.both) = (false, false);
         }
         t.view = Some(view);
         if t.a.is_none() {
@@ -81,6 +97,17 @@ impl Editor {
         if let Some(t) = self.manip.clip.as_mut().filter(|t| t.a.is_none() || t.view == Some(view)) {
             (t.hover, t.raw, t.view) = (Some(q), Some(p), Some(view));
             t.settle_side();
+        }
+    }
+
+    /// The strip's Keep: held to until the points are placed anew.
+    pub(crate) fn keep_clip(&mut self, keep: Keep) {
+        if let Some(t) = self.manip.clip.as_mut() {
+            t.fixed = true;
+            t.both = keep == Keep::Both;
+            if let Keep::Side(positive) = keep {
+                t.keep_positive = positive;
+            }
         }
     }
 
@@ -101,6 +128,7 @@ impl Editor {
         let Some(cut) = self.manip.clip.as_ref().and_then(ClipTool::cut) else {
             return Err("Clip: place two points first".into());
         };
+        let split = split || self.manip.clip.as_ref().is_some_and(|t| t.both);
         let n = self.clip_selection(cut, split);
         self.manip.clip = Some(ClipTool::default());
         match n {
