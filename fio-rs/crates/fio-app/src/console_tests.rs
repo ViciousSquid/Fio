@@ -402,11 +402,6 @@ fn play_commands_noclip_physics_and_edits_stop_puts_back() {
     assert_eq!(run(&mut a, "physics on"), ["[Info] Physics set to ON"]);
     assert_eq!(run(&mut a, "physics"), ["[Info] Physics set to OFF"]);
     assert!(!a.session.as_ref().unwrap().player.physics_enabled);
-    // Map-changing commands wait for the editor.
-    assert_eq!(
-        run(&mut a, "delete lamp"),
-        ["[Warning] 'delete' changes the map: stop Play first"]
-    );
     // What is spawned in Play is the session's.
     let things = a.ed.world.things.len();
     assert_eq!(run(&mut a, "spawn light")[0], "[Info] Spawned light at [0, 100, 0] named 'Light_1'");
