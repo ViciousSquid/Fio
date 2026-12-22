@@ -300,6 +300,13 @@ impl Explosions {
     /// Prop not yet blown up goes now) and `prop_damage` (`damage_prop`);
     /// after each, what its chain of connections had still to do.
     pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
+        if !cx.gameplay.state.explosion_requests.is_empty() {
+            self.take_requests(cx);
+            cx.gameplay.io.end_chain();
+        }
+    }
+
+    fn take_requests(&mut self, cx: &mut Cx<'_>) {
         while !cx.gameplay.state.explosion_requests.is_empty() {
             let request = cx.gameplay.state.explosion_requests.remove(0);
             let rest = cx.gameplay.io.resume();
@@ -308,7 +315,7 @@ impl Explosions {
             cx.gameplay.io.swap_context(before);
             for piece in rest {
                 cx.gameplay.replay(cx.parts.reborrow(), piece);
-                self.run_requests(cx);
+                self.take_requests(cx);
             }
         }
     }

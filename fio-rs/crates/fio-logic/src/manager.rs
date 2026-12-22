@@ -539,10 +539,15 @@ impl IoManager {
             depth: std::mem::replace(&mut self.chain_depth, context.depth),
             trail: std::mem::replace(&mut self.chain_trail, context.trail),
         };
+        before
+    }
+
+    /// The interrupted chain is over, with all that was kept of it: one
+    /// stopped as a loop holds up nothing further.
+    pub fn end_chain(&mut self) {
         if self.chain_depth == 0 {
             self.chain_aborted = false;
         }
-        before
     }
 
     /// The interruption is dealt with: deliveries are made again. Returns
@@ -558,6 +563,8 @@ impl IoManager {
     /// interrupt again.
     pub fn replay(&mut self, host: &mut dyn IoHost, rest: Deferred) {
         let before = self.swap_context(rest.context);
+        // Back at the top: whatever loop was stopped has unwound.
+        self.end_chain();
         match rest.work {
             Work::Output { source, output, value, activator } => {
                 self.fire_output(host, source, &output, value.as_deref(), activator)
