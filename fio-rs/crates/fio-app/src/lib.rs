@@ -33,6 +33,7 @@ pub mod key_bindings;
 pub mod lightgrid;
 pub mod local_time;
 pub mod cutscene_wizard;
+pub mod hierarchy;
 pub mod logic_graph;
 pub mod logic_wizard;
 pub mod mapview;
