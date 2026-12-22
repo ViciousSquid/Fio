@@ -30,6 +30,16 @@ from PyQt5.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
 
+from engine import gui_surface  # noqa: E402
+
+# The two GUI inputs only the Rust engine has (PARITY.md, "An image over a
+# whole GUI"), where it lists them.
+_at = [i[0] for i in gui_surface.GUI_INPUTS].index('SetGuiBackground') + 1
+gui_surface.GUI_INPUTS = (
+    tuple(gui_surface.GUI_INPUTS[:_at])
+    + (('ShowGuiImage', '', True), ('HideGuiImage', '', False))
+    + tuple(gui_surface.GUI_INPUTS[_at:]))
+
 from editor import logic_graph_widget as lg  # noqa: E402
 from editor.editor_state import EditorState  # noqa: E402
 

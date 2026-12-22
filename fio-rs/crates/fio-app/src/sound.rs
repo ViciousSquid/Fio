@@ -123,11 +123,6 @@ impl GameAudio {
         self.view.frame(requests, listener);
     }
 
-    /// Requests made outside a session (the editor's explosion preview).
-    pub fn play(&mut self, requests: Vec<SoundRequest>) {
-        self.queue.extend(requests);
-    }
-
     /// `stop_all_sounds()`: the game's sounds stop and the requests still
     /// queued are dropped.
     pub fn stop_all(&mut self, session: Option<&mut PlaySession>) {

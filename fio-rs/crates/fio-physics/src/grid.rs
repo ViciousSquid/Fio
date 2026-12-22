@@ -344,6 +344,9 @@ enum Change {
     Nothing,
     /// The grid is to be filed again.
     Repopulate,
+    /// The same, for a brush I/O showed (or a gravity volume it hid): in
+    /// Python the tick that did it ends first (`rebuild_if_dirty`).
+    RepopulateAfter,
     /// A filed row's live bits.
     Live(usize, u8),
     /// A water volume's `hidden` and tint.
@@ -382,6 +385,8 @@ pub struct SpatialGrid {
     gravity_handles: Vec<Handle>,
     gravity_index: CellIndex<u32>,
     pub gravity_epoch: u64,
+    /// The grid is to be filed again when the tick ends.
+    refile_after: bool,
     pub populations: u64,
     terrain: Option<Arc<dyn Terrain>>,
     /// The solid curves' collision meshes: Python's rows flagged `curves`
@@ -575,6 +580,7 @@ impl SpatialGrid {
         prep: Option<&BrushPrep>,
     ) {
         self.clear();
+        self.refile_after = false;
         self.gravity_handles.clear();
         self.gravity_index.clear();
         self.gravity_epoch += 1;
@@ -937,6 +943,15 @@ impl SpatialGrid {
     /// changed rows, repopulating on structural or placement edits) and
     /// re-derive the movers' rows when their runtime generation moved.
     pub fn sync(&mut self, world: &mut World, movers: &dyn MoverRuntime, solver: &dyn Solver) {
+        self.sync_in_tick(world, movers, solver);
+        if self.refile_after {
+            self.repopulate(world, movers, solver);
+        }
+    }
+
+    /// [`sync`](Self::sync) inside a tick: a brush shown is filed when the
+    /// tick ends (its `sync` then: Python's `rebuild_if_dirty`).
+    pub fn sync_in_tick(&mut self, world: &mut World, movers: &dyn MoverRuntime, solver: &dyn Solver) {
         let Some(cursor) = self.cursor else {
             self.populate(world, movers, solver);
             return;
@@ -963,6 +978,7 @@ impl SpatialGrid {
                             repopulate = true;
                             break;
                         }
+                        Change::RepopulateAfter => self.refile_after = true,
                         Change::Live(r, bits) => self.live[r] = bits,
                         Change::Water(w, hidden, tint) => {
                             self.water[w].hidden = hidden;
@@ -1015,11 +1031,16 @@ impl SpatialGrid {
             .slot_row(slot)
             .filter(|&r| !self.bodies.contains(&world.brushes.handle(r)))
         {
-            // Not filed (skipped: hidden at authoring, a trigger, fog, ...):
-            // one the grid would now file as a solid -- a hidden wall shown
-            // by I/O (Python's `mark_collision_dirty` rebuild) -- refiles.
+            // Not filed as a solid (skipped: hidden at authoring, a trigger,
+            // fog, ...): one the grid would now file -- a hidden wall or
+            // water shown by I/O (Python's `mark_collision_dirty` rebuild) --
+            // refiles;
+            // so does a gravity volume hidden, shown, moved or resized.
+            let pulls = self.gravity_handles.contains(&world.brushes.handle(r));
             match classify::filing(&world.brushes.records[r], self.opts.physics_bodies) {
-                Filing::Static | Filing::Moving => Change::Repopulate,
+                Filing::Static | Filing::Moving | Filing::Water => Change::RepopulateAfter,
+                Filing::Gravity if refile || !pulls => Change::RepopulateAfter,
+                Filing::Skip if pulls => Change::RepopulateAfter,
                 _ => Change::Nothing,
             }
         } else {

@@ -297,26 +297,38 @@ impl Explosions {
 
     /// Run the explosions inputs the I/O host took, in the order they came:
     /// `effect_explode` (`explode_effect`), `prop_explode` (an explosive
-    /// Prop not yet blown up goes now) and `prop_damage` (`damage_prop`).
+    /// Prop not yet blown up goes now) and `prop_damage` (`damage_prop`);
+    /// after each, what its chain of connections had still to do.
     pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
         while !cx.gameplay.state.explosion_requests.is_empty() {
             let request = cx.gameplay.state.explosion_requests.remove(0);
-            match request {
-                Request::ExplodeEffect(h) => {
-                    if cx.parts.world.things.row(h).is_some() {
-                        self.explode_effect(cx, h, None);
-                    }
+            let rest = cx.gameplay.io.resume();
+            let before = cx.gameplay.io.swap_context(request.context);
+            self.run_request(cx, request.what);
+            cx.gameplay.io.swap_context(before);
+            for piece in rest {
+                cx.gameplay.replay(cx.parts.reborrow(), piece);
+                self.run_requests(cx);
+            }
+        }
+    }
+
+    fn run_request(&mut self, cx: &mut Cx<'_>, what: Asked) {
+        match what {
+            Asked::ExplodeEffect(h) => {
+                if cx.parts.world.things.row(h).is_some() {
+                    self.explode_effect(cx, h, None);
                 }
-                Request::ExplodeProp(h) => {
-                    if thing_is_explosive(cx.parts.world, h) && !self.is_exploded(h) {
-                        self.explode_prop(cx, h);
-                    }
+            }
+            Asked::ExplodeProp(h) => {
+                if thing_is_explosive(cx.parts.world, h) && !self.is_exploded(h) {
+                    self.explode_prop(cx, h);
                 }
-                Request::DamageProp(h, amount) => {
-                    let now = cx.now;
-                    self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);
-                    self.light_fires(cx);
-                }
+            }
+            Asked::DamageProp(h, amount) => {
+                let now = cx.now;
+                self.damage_prop(cx.parts.world, h, amount, 0.0, now, None);
+                self.light_fires(cx);
             }
         }
     }

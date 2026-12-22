@@ -72,6 +72,8 @@ pub struct Settings {
     pub lod_bias: f32,
     /// What the editor and Play read as they go.
     pub prefs: crate::prefs::Prefs,
+    /// Edit > Colours... (`[GridColours]`, `[WindowColours]`).
+    pub colours: crate::colours::Colours,
 }
 
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
@@ -264,6 +266,7 @@ impl Settings {
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
+            colours: crate::colours::Colours::from_ini(&text),
         }
     }
 
@@ -791,8 +794,9 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         label: "Pickup style:",
                         section: "Appearance",
                         key: "pickup_style",
-                        default: "neon",
-                        options: &[("neon", "Neon"), ("flat", "Flat")],
+                        // The owner's choice (Python: Neon first, and "Flat").
+                        default: "flat",
+                        options: &[("flat", "Coins"), ("neon", "Neon")],
                     },
                     check("Rotates", "Appearance", "pickup_rotates", true),
                 ],

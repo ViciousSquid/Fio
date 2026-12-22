@@ -227,8 +227,15 @@ impl App {
         self.drain_missing();
         let Some(s) = self.session.as_mut() else { return };
         let queued = std::mem::take(&mut s.gameplay.state.console_commands);
+        self.map_command = true;
         for line in queued {
             self.console_command(&line, true);
+        }
+        self.map_command = false;
+        // A LevelChanger's ChangeLevel or Trigger input.
+        let change = self.session.as_mut().and_then(|s| s.gameplay.state.level_change.take());
+        if let Some(change) = change {
+            self.follow_level_change(change);
         }
     }
 
@@ -349,10 +356,14 @@ impl App {
             }
             return self.log("Error", format!("map: '{name}' not found"));
         }
+        self.sim_home();
         if self.playing() {
-            self.toggle_play();
+            // Play goes on in it (`open_level_file`), a map's own command's
+            // only where there is a PlayerStart.
+            self.change_level(crate::level_change::To::File(path), "", self.map_command);
+        } else {
+            self.guard_unsaved(crate::ui::Pending::Open(path));
         }
-        self.open(&path);
     }
 
     fn cmd_list(&mut self) {

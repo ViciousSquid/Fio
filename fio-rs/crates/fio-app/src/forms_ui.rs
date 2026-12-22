@@ -44,6 +44,9 @@ pub(crate) struct FormState {
     pub select: Option<String>,
     /// The page is the level's primary PlayerStart.
     pub primary_start: bool,
+    /// The map's `hd_*` values (`hd_sky_properties_from_map`) and sky image,
+    /// on the primary start's page; `None` elsewhere.
+    pub hd_sky: Option<(Map, String)>,
     /// Its Primary box was ticked.
     pub make_primary: bool,
     /// The Sky cycle dialog's text, while it is open.
@@ -66,14 +69,21 @@ pub(crate) struct FormState {
     /// What the Collision rows show (`_refresh_collision_status`), set by
     /// the page each frame.
     pub collision: fio_app::collision::Rows,
-    /// What the rows know of the world around the object, and what they
-    /// asked for (`crate::forms_extra_ui`).
-    pub around: crate::forms_extra_ui::Around,
-    /// The edits applied when `around` was last read.
-    pub around_at: Option<u64>,
-    pub wants: crate::forms_extra_ui::Wants,
+    /// The object is being previewed, and a preview button was pressed.
+    pub previewing: bool,
+    /// A key door's key ("Linked to: ..."), or none in the map; and "Select
+    /// Key Prop" was pressed.
+    pub key: Option<String>,
+    pub key_action: bool,
     /// The Customise Sprites window, while it is open.
-    pub customise: Option<crate::forms_extra_ui::Customise>,
+    pub customise: Option<crate::customise_ui::Customise>,
+    pub preview: Option<forms::Preview>,
+    /// The eye beside a reach is on, and it was pressed.
+    pub eye: bool,
+    pub eye_action: Option<bool>,
+    /// The fire spawner's name and its fire, and what a flames row asked for.
+    pub flames: Option<(String, String)>,
+    pub flames_action: Option<forms::Flames>,
     /// What a Collision row asked for (Show, Edit, Save, Discard).
     pub collision_action: Option<fio_app::collision::Action>,
 }
@@ -84,7 +94,9 @@ enum Item<'a> {
     Group(&'a Field, bool),
     Section(&'a Field, bool),
     /// A field as wide as the page, outside the form's two columns.
-    Wide(&'a Field, bool),
+    Wide(bool),
+    /// The HD Sky section, as wide as the page.
+    HdSky(bool),
     /// A heading across the form (`_section`).
     Heading(&'static str),
 }
@@ -101,7 +113,8 @@ fn flatten<'a>(fields: &'a [Field], b: &Map, enabled: bool, out: &mut Vec<Item<'
             Field::Rows(fields) => flatten(fields, b, enabled, out),
             Field::Group { .. } => out.push(Item::Group(f, enabled)),
             Field::Section { .. } => out.push(Item::Section(f, enabled)),
-            Field::KeyValue | Field::HdSky => out.push(Item::Wide(f, enabled)),
+            Field::KeyValue => out.push(Item::Wide(enabled)),
+            Field::HdSky => out.push(Item::HdSky(enabled)),
             Field::Heading(text) => out.push(Item::Heading(text)),
             _ => out.push(Item::Row(f, enabled)),
         }
@@ -161,13 +174,13 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
                     });
                 }
             }
-            Item::Wide(Field::HdSky, enabled) => {
-                flush(ui, &mut run, b, st, &mut refused, &mut n);
-                crate::forms_extra_ui::hd_sky(ui, enabled, b, st);
-            }
-            Item::Wide(_, enabled) => {
+            Item::Wide(enabled) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
                 key_value(ui, enabled, b, st, &mut refused);
+            }
+            Item::HdSky(enabled) => {
+                flush(ui, &mut run, b, st, &mut refused, &mut n);
+                hd_sky(ui, enabled, b, st);
             }
             Item::Heading(text) => {
                 flush(ui, &mut run, b, st, &mut refused, &mut n);
@@ -180,6 +193,105 @@ pub(crate) fn draw(ui: &mut egui::Ui, salt: &str, fields: &[Field], b: &mut Map,
     refused
 }
 
+/// The HD Sky section (`build_hd_sky_section`): open from the start only on
+/// a map that has set something of it.
+fn hd_sky(ui: &mut egui::Ui, enabled: bool, b: &mut Map, st: &mut FormState) {
+    use crate::ui::surface_inspector_ui::{spin, Spin};
+    use fio_app::hd_sky_form::{NOTE, ROWS, SKIES};
+    use fio_sim::hd_sky::Kind;
+    let Some((stored, image)) = st.hd_sky.take() else { return };
+    const TITLE: &str = "HD Sky";
+    let open = *st.revealed.entry(TITLE).or_insert(!stored.is_empty());
+    ui.add_space(4.0);
+    if crate::props_ui::disclosure(ui, TITLE, open).clicked() {
+        st.revealed.insert(TITLE, !open);
+    }
+    let mut set: Vec<(&'static str, Option<Value>)> = Vec::new();
+    if open {
+        ui.add(egui::Label::new(egui::RichText::new(NOTE).color(crate::qt::p().note)).wrap());
+        let s = fio_sim::hd_sky::sky_settings(&stored, &image);
+        let now = s.to_value();
+        let field = |ui: &mut egui::Ui, w: f32| ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
+        egui::Grid::new("hd-sky").num_columns(2).spacing(vec2(8.0, 6.0)).min_col_width(crate::props_ui::LABEL_W).show(ui, |ui| {
+            for r in ROWS.iter().filter(|r| r.shown(&s)) {
+                tip(ui.add_enabled(enabled, egui::Label::new(format!("{}:", r.label))), r.tip);
+                let id = ui.make_persistent_id(r.key);
+                let value = now.get(&r.key[3..]);
+                match r.field().kind {
+                    Kind::Choice => {
+                        let mut i = SKIES.iter().position(|k| k.1 == s.sky).unwrap_or(0);
+                        if combo_tip(ui, r.key, 260.0, &mut i, &SKIES.map(|k| k.0), enabled, r.tip) {
+                            set.push((r.key, Some(Value::Str(SKIES[i].1.into()))));
+                        }
+                    }
+                    Kind::Bool => {
+                        let mut on = value.is_some_and(Value::truthy);
+                        let (rect, _) = field(ui, 26.0);
+                        if tip(ui.add_enabled_ui(enabled, |ui| crate::qt::check(ui, rect, id, &mut on, "")).inner, r.tip).clicked() {
+                            set.push((r.key, Some(Value::Bool(on))));
+                        }
+                    }
+                    Kind::Float => {
+                        let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
+                        let (rect, _) = field(ui, 130.0);
+                        let how = Spin::new(r.field().low, r.field().high, r.step, r.decimals);
+                        if ui.add_enabled_ui(enabled, |ui| spin(ui, rect, id, &mut v, &how, r.tip)).inner {
+                            set.push((r.key, r.stored(Value::Float(v))));
+                        }
+                    }
+                    Kind::Colour => {
+                        let auto = r.field().default == fio_sim::hd_sky::Default::None;
+                        ui.horizontal(|ui| {
+                            let held = r.rgb(&stored);
+                            // Opening the picker on "auto" starts from sunlight.
+                            let mut rgb = held.unwrap_or([255, 244, 220]);
+                            let c = ui.add_enabled_ui(enabled, |ui| egui::color_picker::color_edit_button_srgb(ui, &mut rgb)).inner;
+                            if tip(c, r.tip).changed() {
+                                set.push((r.key, Some(Value::Array(rgb.iter().map(|c| Value::Int(i64::from(*c))).collect()))));
+                            }
+                            if held.is_none() {
+                                ui.label("auto");
+                            }
+                            if ui.add_enabled(enabled, egui::Button::new(if auto { "From atmosphere" } else { "Default" })).clicked() {
+                                set.push((r.key, None));
+                            }
+                        });
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    }
+    // The primary owns them: an edit writes the map's values here, and
+    // `Editor::set_thing_props` clears them from the other starts.
+    if !set.is_empty() {
+        let mut all = stored.clone();
+        for (k, v) in set {
+            match v {
+                Some(v) => {
+                    all.insert(k, v);
+                }
+                None => {
+                    all.remove(k);
+                }
+            }
+        }
+        for f in &fio_sim::hd_sky::FIELDS {
+            match all.get(f.key) {
+                Some(v) => {
+                    b.insert(f.key, v.clone());
+                }
+                None => {
+                    b.remove(f.key);
+                }
+            }
+        }
+        st.hd_sky = Some((all, image));
+    } else {
+        st.hd_sky = Some((stored, image));
+    }
+}
+
 pub(crate) fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
     if text.is_empty() {
         ui.label("");
@@ -188,7 +300,7 @@ pub(crate) fn label_cell(ui: &mut egui::Ui, text: &str, enabled: bool) {
     }
 }
 
-pub(crate) fn tip(r: egui::Response, tip: &str) -> egui::Response {
+fn tip(r: egui::Response, tip: &str) -> egui::Response {
     if tip.is_empty() {
         r
     } else {
@@ -200,14 +312,14 @@ fn combo(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f
     combo_tip(ui, id, width, idx, labels, enabled, "")
 }
 
-pub(crate) fn combo_tip(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f32, idx: &mut usize, labels: &[&str], enabled: bool, t: &str) -> bool {
+fn combo_tip(ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, width: f32, idx: &mut usize, labels: &[&str], enabled: bool, t: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
     tip(resp, t);
     let id = ui.make_persistent_id(id);
     ui.add_enabled_ui(enabled, |ui| crate::qt::combo(ui, r, id, idx, labels)).inner
 }
 
-pub(crate) fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>) {
+fn put(thing: bool, b: &mut Map, key: &str, v: Value, refused: &mut Vec<String>) {
     if thing {
         forms::set_thing(b, key, v);
     } else if let Err(why) = forms::set(b, key, v) {
@@ -252,6 +364,68 @@ fn text_field(
     let buf = st.bufs.entry(slot).or_insert_with(initial);
     let r = tip(ui.add_enabled(enabled, egui::TextEdit::singleline(buf).desired_width(width).hint_text(hint)), t);
     r.lost_focus().then(|| buf.clone())
+}
+
+/// A [`Field::Spin`]'s number box.
+#[allow(clippy::too_many_arguments)]
+fn spin_box(
+    ui: &mut egui::Ui,
+    key: &'static str,
+    [min, max, step]: [f64; 3],
+    decimals: usize,
+    suffix: &str,
+    default: f64,
+    store: Store,
+    t: &str,
+    enabled: bool,
+    b: &mut Map,
+    st: &mut FormState,
+    refused: &mut Vec<String>,
+) {
+    let mut v = forms::number(b, key, default).clamp(min, max);
+    let r = ui.add_enabled(
+        enabled,
+        egui::DragValue::new(&mut v)
+            .range(min..=max)
+            .speed(step * 0.25)
+            .fixed_decimals(decimals)
+            .suffix(suffix)
+            // `setSpecialValueText`: 0 is the renderer's own size.
+            .custom_formatter(|v, _| match key {
+                "shadow_map_size" if v < 0.5 => "Default (settings)".into(),
+                _ => format!("{v:.decimals$}"),
+            }),
+    );
+    if tip(r, t).changed() {
+        let value = match store {
+            Store::Int => Value::Int(v.round() as i64),
+            // A QDoubleSpinBox's value has its decimals.
+            Store::Float => {
+                let f = 10f64.powi(decimals as i32);
+                Value::Float((v * f).round() / f)
+            }
+        };
+        put(st.thing, b, key, value, refused);
+    }
+}
+
+/// The eye button beside a reach (`eye.svg`): `colour` while it is on.
+fn eye(ui: &mut egui::Ui, on: bool, colour: [u8; 3], t: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 24.0), Sense::click());
+    let [red, g, b] = colour;
+    let fill = match (on, resp.hovered()) {
+        (true, _) => egui::Color32::from_rgb(red, g, b),
+        (false, true) => egui::Color32::from_rgb(0x5a, 0x7a, 0x82),
+        (false, false) => egui::Color32::from_rgb(0x42, 0x5f, 0x5d),
+    };
+    let p = ui.painter();
+    p.rect(r, 0.0, fill, egui::Stroke::new(1.0, egui::Color32::from_gray(0x55)), egui::StrokeKind::Inside);
+    let (c, white) = (r.center(), egui::Stroke::new(1.5, egui::Color32::WHITE));
+    let lid = |s: f32| (0..=12).map(|k| c + vec2(k as f32 - 6.0, s * 5.0 * (1.0 - ((k as f32 - 6.0) / 6.0).powi(2)))).collect::<Vec<_>>();
+    p.line(lid(1.0), white);
+    p.line(lid(-1.0), white);
+    p.circle_filled(c, 2.2, egui::Color32::WHITE);
+    tip(resp, t)
 }
 
 fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormState, refused: &mut Vec<String>) {
@@ -316,31 +490,7 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
         }
         Field::Spin { key, label, min, max, step, decimals, suffix, default, store, tip: t } => {
             label_cell(ui, label, enabled);
-            let mut v = forms::number(b, key, default).clamp(min, max);
-            let r = ui.add_enabled(
-                enabled,
-                egui::DragValue::new(&mut v)
-                    .range(min..=max)
-                    .speed(step * 0.25)
-                    .fixed_decimals(decimals)
-                    .suffix(suffix)
-                    // `setSpecialValueText`: 0 is the renderer's own size.
-                    .custom_formatter(|v, _| match key {
-                        "shadow_map_size" if v < 0.5 => "Default (settings)".into(),
-                        _ => format!("{v:.decimals$}"),
-                    }),
-            );
-            if tip(r, t).changed() {
-                let value = match store {
-                    Store::Int => Value::Int(v.round() as i64),
-                    // A QDoubleSpinBox's value has its decimals.
-                    Store::Float => {
-                        let f = 10f64.powi(decimals as i32);
-                        Value::Float((v * f).round() / f)
-                    }
-                };
-                put(st.thing, b, key, value, refused);
-            }
+            spin_box(ui, key, [min, max, step], decimals, suffix, default, store, t, enabled, b, st, refused);
         }
         Field::Slider { key, label, lo, hi, scale, default, decimals, tip: t } => {
             label_cell(ui, label, enabled);
@@ -714,15 +864,15 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 let line = egui::TextEdit::singleline(&mut shown).desired_width(w).hint_text(placeholder);
                 tip(ui.add_enabled(enabled, line), t);
                 let browse = ui.add_enabled(enabled, egui::Button::new("Browse...").min_size(vec2(80.0, 0.0)));
-                if browse.clicked() || !st.assets.contains_key(key) {
-                    let start = if dir.split(';').any(|d| st.root.join(d).is_dir()) { dir } else { fallback };
-                    st.assets.insert(key, forms::asset_files(&st.root, start, exts));
+                if browse.clicked() {
+                    let start = if st.root.join(dir).is_dir() { dir } else { fallback };
+                    st.assets.insert(key, forms::project_assets(&st.root, start, exts));
                 }
-                let files = &st.assets[key];
+                let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
                 let mut chosen = None;
                 egui::Popup::menu(&browse).id(ui.make_persistent_id(("asset", key))).show(|ui| {
                     if files.is_empty() {
-                        ui.label(format!("No files under {}", dir.replace(';', " or ")));
+                        ui.label(format!("No pictures under {dir}"));
                     }
                     egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                         for f in files {
@@ -841,12 +991,12 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     put(st.thing, b, "sky_image", Value::Str(forms::SKY_PRESETS[idx].1.into()), refused);
                 }
                 let browse = ui.add_enabled(enabled, egui::Button::new("Browse...")).on_hover_text("A panorama from assets/backgrounds/");
-                if browse.clicked() || !st.assets.contains_key("sky_image") {
+                if browse.clicked() {
                     let exts = ["png", "jpg", "jpeg", "bmp", "webp", "hdr", "exr"];
-                    st.assets.insert("sky_image", forms::asset_files(&st.root, "assets/backgrounds", &exts));
+                    st.assets.insert("sky_image", forms::project_assets(&st.root, "assets/backgrounds", &exts));
                 }
                 let mut chosen = None;
-                let files = &st.assets["sky_image"];
+                let files = st.assets.get("sky_image").map_or(&[][..], Vec::as_slice);
                 egui::Popup::menu(&browse).id(ui.make_persistent_id("sky-browse")).show(|ui| {
                     if files.is_empty() {
                         ui.label("No panoramas under assets/backgrounds");
@@ -1053,11 +1203,11 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     forms::choose_model(b, fio_entities::prop::MODEL_PRESETS[idx].1);
                 }
                 let browse = ui.add_enabled(enabled, egui::Button::new("Browse...")).on_hover_text("Load another model (.obj or .glb)");
-                if browse.clicked() || !st.assets.contains_key("model_path") {
-                    st.assets.insert("model_path", forms::asset_files(&st.root, "assets/models", &["obj", "glb"]));
+                if browse.clicked() {
+                    st.assets.insert("model_path", forms::project_assets(&st.root, "assets/models", &["obj", "glb"]));
                 }
                 let mut chosen = None;
-                let files = &st.assets["model_path"];
+                let files = st.assets.get("model_path").map_or(&[][..], Vec::as_slice);
                 egui::Popup::menu(&browse).id(ui.make_persistent_id("model-browse")).show(|ui| {
                     if files.is_empty() {
                         ui.label("No models under assets/models");
@@ -1131,10 +1281,10 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 let w = (ui.available_width() - 44.0).max(120.0);
                 ui.add_enabled(enabled, egui::TextEdit::singleline(&mut shown).desired_width(w));
                 let browse = ui.add_enabled(enabled, egui::Button::new("...").min_size(vec2(30.0, 0.0)));
-                if browse.clicked() || !st.assets.contains_key(key) {
-                    st.assets.insert(key, forms::asset_files(&st.root, dir, exts));
+                if browse.clicked() {
+                    st.assets.insert(key, forms::project_assets(&st.root, dir, exts));
                 }
-                let files = &st.assets[key];
+                let files = st.assets.get(key).map_or(&[][..], Vec::as_slice);
                 let mut chosen = None;
                 egui::Popup::menu(&browse).id(ui.make_persistent_id(("file", key))).show(|ui| {
                     if files.is_empty() {
@@ -1153,6 +1303,124 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                     put(st.thing, b, key, Value::Str(v), refused);
                 }
             });
+        }
+        Field::Sound { key } => {
+            label_cell(ui, "Sound File", enabled);
+            let current = forms::text_of(b, key, "");
+            ui.horizontal(|ui| {
+                let mut shown = current.as_str();
+                let w = (ui.available_width() - 90.0).max(120.0);
+                ui.add_enabled(enabled, egui::TextEdit::singleline(&mut shown).desired_width(w));
+                let browse = tip(
+                    ui.add_enabled(enabled, egui::Button::new("Browse...")),
+                    "Choose a sound from assets/sounds or assets/music\n(or double-click one in the Asset Browser's Audio tab).",
+                );
+                if browse.clicked() {
+                    st.assets.insert(key, fio_app::asset_browser::speaker_sounds(&st.root));
+                }
+                let mut chosen = None;
+                egui::Popup::menu(&browse).id(ui.make_persistent_id(("sound", key))).show(|ui| {
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        for f in st.assets.get(key).into_iter().flatten() {
+                            if ui.selectable_label(*f == current, f.as_str()).clicked() {
+                                chosen = Some(f.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+                if let Some(v) = chosen {
+                    put(st.thing, b, key, Value::Str(v), refused);
+                }
+            });
+        }
+        Field::Destination => {
+            label_cell(ui, "Destination Spawn", enabled);
+            let current = forms::text_of(b, "destination_spawn", "");
+            let mut names = forms::start_names(&st.root, &forms::text_of(b, "target_map", ""));
+            if !current.is_empty() && !names.contains(&current) {
+                // Never rewritten here: said to be missing.
+                names.push(current.clone());
+            }
+            let missing = forms::start_names(&st.root, &forms::text_of(b, "target_map", "")).len() < names.len();
+            let mut labels = vec!["<Primary>".to_string()];
+            labels.extend(names.iter().cloned());
+            if missing {
+                *labels.last_mut().unwrap() += " (missing)";
+            }
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let mut idx = names.iter().position(|n| *n == current).map_or(0, |i| i + 1);
+            let was = idx;
+            let t = "The PlayerStart the player arrives at in the target map: its primary start, or one by name.";
+            if combo_tip(ui, "destination", 200.0, &mut idx, &labels, enabled, t) && idx != was {
+                let name = idx.checked_sub(1).map(|i| names[i].clone()).unwrap_or_default();
+                put(st.thing, b, "destination_spawn", Value::Str(name), refused);
+            }
+        }
+        Field::Eye { spin, colour, tip: t } => {
+            // The spin's own two cells, the second shared with the eye.
+            let Field::Spin { key, label, min, max, step, decimals, suffix, default, store, tip: spin_tip } = *spin else { return };
+            label_cell(ui, label, enabled);
+            ui.horizontal(|ui| {
+                spin_box(ui, key, [min, max, step], decimals, suffix, default, store, spin_tip, enabled, b, st, refused);
+                if eye(ui, st.eye, colour, t).clicked() {
+                    st.eye_action = Some(!st.eye);
+                }
+            });
+        }
+        Field::Preview(what) => {
+            use forms::Preview as P;
+            ui.label("");
+            let (text, t) = match what {
+                P::Mover => ("Preview Movement", ""),
+                P::Door => ("Preview Door", ""),
+                P::Rotate => (
+                    "Preview Rotate",
+                    "Rotate the model in the 3D view, as it will in Play (Turn to angle: there and back again). Stops when pressed \
+                     again, the selection changes or Play starts; the model goes back as placed.",
+                ),
+                P::Shake => ("Test shake", "Shake the 3D view once, as it would in Play. Only the view moves."),
+                P::Explosion => (
+                    "Play explosion",
+                    "Play this Effect's explosion in the 3D view, with its light, sound and particles. In the editor it is a \
+                     preview (nothing changes, no outputs fire); in Play it sends Explode.",
+                ),
+            };
+            // The shake and the explosion are over by themselves.
+            let text = if st.previewing { "Stop Preview" } else { text };
+            if tip(ui.add_enabled_ui(enabled, |ui| crate::windows_ui::button(ui, text, st.previewing)).inner, t).clicked() && enabled {
+                st.preview = Some(what);
+            }
+        }
+        Field::DoorKey => crate::customise_ui::door_key(ui, enabled, b, st),
+        Field::CustomiseSprites => crate::customise_ui::row(ui, enabled, b, st),
+        Field::Flames(what) => {
+            ui.label("");
+            let on = st.flames.is_some();
+            let t = format!(
+                "When {what} explodes, fires are left burning around where it was: a LogicSpawner wired to its OnExplode output, \
+                 added for you (and removed again when this is unticked)."
+            );
+            if check(ui, "Leaves flames behind", on, enabled).on_hover_text(t).clicked() && enabled {
+                st.flames_action = Some(forms::Flames::Leave(!on));
+            }
+            if let Some((name, fire)) = &st.flames {
+                ui.end_row();
+                ui.label("");
+                let r = crate::windows_ui::button(ui, &format!("Select fire spawner ({name})"), false)
+                    .on_hover_text("Select the LogicSpawner that scatters the fires, to adjust it like any entity.");
+                if r.clicked() {
+                    st.flames_action = Some(forms::Flames::Select);
+                }
+                ui.end_row();
+                label_cell(ui, "Fires", enabled);
+                let mut idx = forms::FIRE_VARIANTS.iter().position(|(_, p)| p == fire).unwrap_or(0);
+                let labels: Vec<&str> = forms::FIRE_VARIANTS.iter().map(|(l, _)| *l).collect();
+                let was = idx;
+                if combo_tip(ui, "flames", 130.0, &mut idx, &labels, enabled, "Which fire the explosion's fire spawner scatters.") && idx != was {
+                    st.flames_action = Some(forms::Flames::Fire(forms::FIRE_VARIANTS[idx].1));
+                }
+            }
         }
         Field::PropCollision => {
             label_cell(ui, "Collision", enabled);
@@ -1306,18 +1574,8 @@ fn row(ui: &mut egui::Ui, f: &Field, enabled: bool, b: &mut Map, st: &mut FormSt
                 }
             }
         }
-        Field::Range { .. }
-        | Field::EyeSpin { .. }
-        | Field::Preview(_)
-        | Field::BurnsAgain
-        | Field::Flames(_)
-        | Field::DoorKey
-        | Field::DestinationSpawn
-        | Field::CustomiseSprites => {
-            crate::forms_extra_ui::row(ui, f, enabled, b, st, refused);
-        }
-        Field::Heading(_) | Field::HdSky => {}
-        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) => {}
+        Field::Heading(_) => {}
+        Field::Group { .. } | Field::Section { .. } | Field::When { .. } | Field::Enabled { .. } | Field::Rows(_) | Field::HdSky => {}
     }
 }
 
@@ -1394,11 +1652,11 @@ fn collect_row(ui: &mut egui::Ui, c: forms::Collect, enabled: bool, b: &mut Map,
                 let w = (ui.available_width() - 152.0).max(100.0);
                 ui.add_enabled(enabled, egui::TextEdit::singleline(&mut text).desired_width(w).hint_text("Choose a custom sprite"));
                 let choose = ui.add_enabled(enabled, egui::Button::new("Choose…").min_size(vec2(80.0, 0.0)));
-                if choose.clicked() || !st.assets.contains_key("collect_custom_sprite") {
-                    let files = forms::asset_files(&st.root, "assets/sprites", &["png", "jpg", "jpeg", "bmp", "tga"]);
+                if choose.clicked() {
+                    let files = forms::project_assets(&st.root, "assets/sprites", &["png", "jpg", "jpeg", "bmp", "tga"]);
                     st.assets.insert("collect_custom_sprite", files);
                 }
-                let files = &st.assets["collect_custom_sprite"];
+                let files = st.assets.get("collect_custom_sprite").map_or(&[][..], Vec::as_slice);
                 let mut chosen = None;
                 egui::Popup::menu(&choose).id(ui.make_persistent_id("collect-sprite")).show(|ui| {
                     if files.is_empty() {

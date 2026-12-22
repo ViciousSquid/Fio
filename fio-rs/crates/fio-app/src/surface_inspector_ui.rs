@@ -103,7 +103,7 @@ impl Default for SurfaceWin {
 
 /// How a [`spin`] behaves: a `QDoubleSpinBox`'s settings.
 #[derive(Clone, Copy)]
-pub(super) struct Spin {
+pub(crate) struct Spin {
     pub min: f64,
     pub max: f64,
     pub step: f64,
@@ -155,7 +155,7 @@ impl Spin {
 /// (held: again and again) and, while the field has the keyboard, the Up and
 /// Down keys and the wheel step it. Over a field that was not clicked into
 /// the wheel does nothing (`_guard_controls`). Whether the value changed.
-pub(super) fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut f64, s: &Spin, tip: &str) -> bool {
+pub(crate) fn spin(ui: &mut Ui, r: Rect, id: Id, v: &mut f64, s: &Spin, tip: &str) -> bool {
     let q = qt::p();
     let buttons = Rect::from_min_max(
         pos2(r.max.x - 21.0, r.min.y + 1.0),
@@ -335,11 +335,11 @@ pub(super) enum Do {
     Fit,
     Apply,
     Pick(bool),
+    /// The GUI Editor on the face shown.
+    Gui,
     Face(String),
     Copy,
     Paste,
-    /// The GUI Editor on the face.
-    Gui,
 }
 
 /// The Shift+arrow turns, and which way a plain arrow nudges.
@@ -701,8 +701,8 @@ impl App {
             Do::Pick(on) => return self.toggle_face_mode(on),
             Do::Fit => return self.fit_textures(),
             Do::Gui => {
-                if let Some(t) = self.ui.surface.target.clone() {
-                    self.open_gui_editor(fio_world::ObjectRef::Brush(t.brush), &t.face);
+                if let Some(t) = self.selected_face() {
+                    self.open_gui_editor(ObjectRef::Brush(t.brush), &t.face);
                 }
                 return;
             }
@@ -784,7 +784,7 @@ impl App {
                     ft::set_transform(rec, key, &s);
                 });
             }
-            Do::Pick(_) | Do::Fit | Do::Face(_) | Do::Copy | Do::Gui => {}
+            Do::Pick(_) | Do::Gui | Do::Fit | Do::Face(_) | Do::Copy => {}
         }
     }
 
@@ -810,6 +810,7 @@ impl App {
                 faces::face_keys(rec),
             ))
         });
+        let gui = target.as_ref().is_some_and(|t| self.face_record_of(t).is_some_and(|r| crate::gui_editor_ui::painted(r, &t.face)));
         let face_mode = self.ui.assets.face_mode;
         let mut asked: Option<Do> = None;
         let mut open = true;
@@ -825,7 +826,7 @@ impl App {
         let win = &mut self.ui.surface;
         window.show_dialog(ctx, |ui| {
             let (r, _) = ui.allocate_exact_size(vec2(W, PANEL_H), Sense::hover());
-            asked = panel(ui, r, win, target.as_ref(), shown.as_ref(), face_mode);
+            asked = panel(ui, r, win, target.as_ref(), shown.as_ref(), face_mode, gui);
         });
         if !open {
             self.close_surface_inspector();
@@ -948,6 +949,7 @@ fn panel(
     target: Option<&Target>,
     shown: Option<&(ft::Transform, Vec<String>)>,
     face_mode: bool,
+    gui: bool,
 ) -> Option<Do> {
     let q = qt::p();
     let id = ui.scope_id().with("surface");
@@ -1016,9 +1018,11 @@ fn panel(
     if pick.clone().on_hover_text(PICK_TIP).clicked() {
         asked = Some(Do::Pick(!face_mode));
     }
-    enabled(ui, live, |ui| {
-        let b = push(ui, c[3], id.with("gui"), "GUI", None, false);
-        if b.on_hover_text(GUI_TIP).on_disabled_hover_text(GUI_TIP).clicked() {
+    // In the tools/gui texture's blue while the face is painted with it.
+    let blue = gui.then_some(Color32::from_rgb(0x8C, 0xC8, 0xF0));
+    enabled(ui, gui, |ui| {
+        let b = push(ui, c[3], id.with("gui"), "GUI", blue, false).on_disabled_hover_text(GUI_TIP);
+        if b.on_hover_text(GUI_TIP).clicked() {
             asked = Some(Do::Gui);
         }
     });

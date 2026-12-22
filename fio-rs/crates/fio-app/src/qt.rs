@@ -846,6 +846,19 @@ pub fn halves(r: Rect) -> [Rect; 2] {
     [c[0], c[1]]
 }
 
+/// Every menu's spacing, called first in its body: lines of 21 px with
+/// nothing between them, one line an entry.
+pub fn menu(ui: &mut Ui) {
+    let line = (font(ui).size * 1.45).round();
+    let s = ui.spacing_mut();
+    s.item_spacing.y = 0.0;
+    s.interact_size.y = line;
+    s.button_padding = vec2(8.0, 0.0);
+    s.icon_width = 13.0;
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    ui.set_min_width(110.0);
+}
+
 /// The 2D views' right-click menu's strip along its top (Fio's orange),
 /// and its submenus' (Fio's green), as `view_2d.CONTEXT_MENU_STYLE`.
 pub const MENU_STRIP: Color32 = Color32::from_rgb(0xFF, 0x8C, 0x00);

@@ -435,64 +435,6 @@ impl Rotation {
             axis: self.axis,
         }
     }
-
-    /// The editor's Preview of a model's Rotate (`RotatePreview.start`),
-    /// from rest and set going, whether or not it rotates in Play. `None`
-    /// for a thing with no model, or one physics turns.
-    pub fn preview(world: &World, handle: Handle) -> Option<Self> {
-        let row = world.things.row(handle)?;
-        let props = &world.things.props[row];
-        if !truthy(props.get("model_path")) || truthy(props.get("physics_enabled")) {
-            return None;
-        }
-        let mut motion = RotateMotion::new(props);
-        (motion.velocity, motion.amount, motion.turned) = (0.0, 0.0, 0.0);
-        motion.running = true;
-        motion.sync();
-        Some(Rotation {
-            handle,
-            axis: axis_of(props, &mut None),
-            motion,
-            revision: world.things.revision[row],
-        })
-    }
-
-    /// One step of a Preview: a setting changed since is followed (another
-    /// mode or axis starts again). `Some(true)`: a Turn came to rest;
-    /// `None`: over, the model gone or no longer turned by Rotate.
-    pub fn preview_step(&mut self, world: &World, delta: f64) -> Option<bool> {
-        let row = world.things.row(self.handle)?;
-        if world.things.revision[row] != self.revision {
-            let fresh = Self::preview(world, self.handle)?;
-            if fresh.axis != self.axis || fresh.motion.settings.mode != self.motion.settings.mode {
-                *self = fresh;
-            } else {
-                self.motion.settings = fresh.motion.settings;
-                self.motion.speed = fresh.motion.speed;
-                self.revision = fresh.revision;
-            }
-        }
-        Some(self.motion.step(delta) && self.motion.settings.mode == Mode::Turn)
-    }
-}
-
-/// The model axis `props` turn about: named, or the model's thinnest.
-/// `root`: the project, found once.
-fn axis_of(props: &Map, root: &mut Option<Option<PathBuf>>) -> u8 {
-    let named = match props.get("rotate_axis") {
-        Some(v) => matches!(py_str(v).to_lowercase().as_str(), "x" | "y" | "z"),
-        None => false,
-    };
-    let bounds = if named {
-        None
-    } else {
-        let root = root.get_or_insert_with(model_bounds::project_root);
-        match (root, props.get("model_path")) {
-            (Some(root), Some(path)) => model_bounds::model_bounds(root, &py_str(path)),
-            _ => None,
-        }
-    };
-    axis_index(props.get("rotate_axis"), bounds)
 }
 
 /// `PropSession.rotations`: every Rotate of the session, in thing order.
@@ -517,9 +459,22 @@ impl Rotations {
             if !matches!(&*things.kind[row], "prop" | "propphysics") || !rotates_in_play(props) {
                 continue;
             }
+            let named = match props.get("rotate_axis") {
+                Some(v) => matches!(py_str(v).to_lowercase().as_str(), "x" | "y" | "z"),
+                None => false,
+            };
+            let bounds = if named {
+                None
+            } else {
+                let root = root.get_or_insert_with(model_bounds::project_root);
+                match (root, props.get("model_path")) {
+                    (Some(root), Some(path)) => model_bounds::model_bounds(root, &py_str(path)),
+                    _ => None,
+                }
+            };
             items.push(Rotation {
                 handle: things.handle(row),
-                axis: axis_of(props, &mut root),
+                axis: axis_index(props.get("rotate_axis"), bounds),
                 motion: RotateMotion::new(props),
                 revision: things.revision[row],
             });

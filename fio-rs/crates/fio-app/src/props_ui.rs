@@ -75,12 +75,6 @@ pub(crate) struct Page {
     next_tab: Option<&'static str>,
 }
 
-impl Page {
-    pub(crate) fn form_mut(&mut self) -> &mut crate::forms_ui::FormState {
-        &mut self.form
-    }
-}
-
 /// What the page's controls asked for this frame.
 enum Edit {
     Prop(String, Value),
@@ -110,13 +104,12 @@ impl App {
         let focus_free = ui.ctx().memory(|m| m.focused().is_none());
         self.refresh_page(focus_free);
         let Some((o, _)) = self.page.target else {
-            if self.selected_terrain().is_some() {
-                return self.terrain_page(ui);
+            if self.terrain_page(ui) {
+                return;
             }
             ui.label(if self.ed.selection.is_empty() { "Nothing selected" } else { "?" });
             return;
         };
-        self.read_around(o);
         let mut edits = Vec::new();
         self.page_header(ui, &mut edits);
         // A clip / nodraw brush or a collision piece: its section above the
@@ -139,6 +132,13 @@ impl App {
                 self.page.brush = Some(p);
             }
         }
+        self.page.form.previewing = self.ui.previews.of(o);
+        // Only while a key door is on show: the first Prop that opens it.
+        self.page.form.key = match o {
+            ObjectRef::Brush(h) if tab == "Door" => self.key_of_door(h).map(|(_, said)| said),
+            _ => None,
+        };
+        self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
                 self.general_tab(ui, &mut edits);
@@ -225,11 +225,27 @@ impl App {
                 }
             }
         }
+        if let Some(what) = self.page.form.preview.take() {
+            self.toggle_preview(o, what);
+        }
+        if let (true, ObjectRef::Brush(h)) = (std::mem::take(&mut self.page.form.key_action), o) {
+            if let Some((prop, _)) = self.key_of_door(h) {
+                self.edit(Command::Select(vec![ObjectRef::Thing(prop)]));
+            }
+        }
+        if let ObjectRef::Thing(h) = o {
+            if let Some(on) = self.page.form.eye_action.take() {
+                self.ui.previews.eye = on.then_some(h);
+            }
+            if let Some(what) = self.page.form.flames_action.take() {
+                self.flames_action(h, what);
+                self.page.target = None;
+            }
+        }
         // "Refresh Live Values": the page again.
         if std::mem::take(&mut self.page.form.refresh) {
             self.page.target = None;
         }
-        self.page_wants(o);
         // The Primary box: its own step (`_make_primary_start`).
         if std::mem::take(&mut self.page.form.make_primary) {
             if let ObjectRef::Thing(h) = o {
@@ -395,7 +411,19 @@ impl App {
                 if !fio_app::forms::thing_groups(&kind).is_empty() || !before.is_empty() {
                     page.form.lists = fio_app::forms::Lists::of(w, &self.root, class == props::Class::LogicCamera);
                 }
+                page.form.flames = self.ed.fire_spawner(h).and_then(|s| w.things.row(s)).map(|r| {
+                    let p = &w.things.props[r];
+                    let fire = p.get("spawn_properties").and_then(|v| v.get("fire_texture")).map(py_str);
+                    (p.get("name").map(py_str).unwrap_or_default(), fire.unwrap_or_default())
+                });
                 page.form.primary_start = self.ed.primary_start() == Some(h);
+                page.form.hd_sky = page.form.primary_start.then(|| {
+                    let mut set = fio_json::Map::new();
+                    for (k, v) in self.ed.hd_sky_properties() {
+                        set.insert(k, v);
+                    }
+                    (set, self.ed.sky_image_path())
+                });
                 if props::token(&kind) == "decal" {
                     page.form.lists.fonts = fio_app::forms::font_names_cached(&self.root);
                 }
@@ -407,7 +435,7 @@ impl App {
                 }
                 page.base = Some(p.clone());
                 page.brush = Some(p.clone());
-                let ported = !(fio_app::forms::thing_groups(&kind).is_empty() && before.is_empty()) && !props::has_unported_groups(class);
+                let ported = (props::token(&kind) == "effect" || !fio_app::forms::thing_groups(&kind).is_empty()) && !props::has_unported_groups(class);
                 if !ported && (props::has_unported_groups(class) || props::primary_properties(&kind).is_empty()) {
                     let mut grouped = Vec::new();
                     fio_app::forms::keys_of(fio_app::forms::thing_groups(&kind), &mut grouped);
@@ -641,10 +669,14 @@ impl App {
                             ObjectRef::Thing(thing) => Command::SetThingProperty { thing, key, value },
                         });
                     }
-                    cmds.extend(self.portal_sync(o, &key, &value));
-                    if !cmds.is_empty() {
-                        cmds.extend(self.goes_with(o, &key, &value));
+                    if key == "water_high_quality" {
+                        let waters: Vec<_> = cmds.iter().filter_map(|c| match c {
+                            Command::SetBrushField { brush, .. } => Some(ObjectRef::Brush(*brush)),
+                            _ => None,
+                        }).collect();
+                        cmds.extend(waters.into_iter().filter_map(|w| self.goes_with(w, &key, &value)));
                     }
+                    cmds.extend(self.portal_sync(o, &key, &value));
                     // One step, as Python's one save_state for the panel edit.
                     match cmds.len() {
                         0 => {}
@@ -703,9 +735,6 @@ impl App {
                             cmds.push(Command::SetThingProperty { thing, key: key.clone(), value });
                         }
                         _ => cmds.push(Command::SetThingProps { thing, label: label.clone(), props: record }),
-                    }
-                    if let Some(key) = changed.iter().find(|k| k.starts_with("hd_")) {
-                        cmds.extend(self.goes_with(o, key, &Value::Null));
                     }
                     // The rest of the selection, each by its own rules.
                     let w = &self.ed.world;

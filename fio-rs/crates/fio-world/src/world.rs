@@ -99,6 +99,17 @@ pub enum LoadError {
     BadRecord(&'static str, usize),
 }
 
+/// A brush record as `_serialize_brushes` writes it: its connections, if
+/// it has any, are the last key.
+pub fn saved_brush(mut rec: Map) -> Map {
+    if let Some(conns) = rec.remove("io_connections") {
+        if conns.as_array().is_none_or(|a| !a.is_empty()) {
+            rec.insert("io_connections", conns);
+        }
+    }
+    rec
+}
+
 impl World {
     pub fn new() -> Self {
         Self::default()
@@ -282,7 +293,7 @@ impl World {
                 .records
                 .iter()
                 .cloned()
-                .map(Value::Object)
+                .map(|r| Value::Object(saved_brush(r)))
                 .collect(),
         )
     }

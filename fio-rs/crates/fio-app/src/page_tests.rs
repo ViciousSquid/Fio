@@ -23,16 +23,16 @@ fn a_preview_changes_neither_the_map_nor_the_undo_history() {
     a.edit_now(Command::Select(vec![door]));
     let (before, undo_was) = (level(&a), a.ed.history.top_serial());
     a.toggle_preview(door, Preview::Door);
-    assert_eq!(a.previews.on(door), Some(Preview::Door));
+    assert!(a.ui.previews.of(door));
     for _ in 0..20 {
-        a.step_previews();
+        a.preview_frame();
     }
-    assert_eq!(a.previews.table.entries.len(), 1, "it is drawn moved");
+    assert!(a.ui.previews.brush().is_some(), "it is drawn moved");
     assert_eq!((level(&a), a.ed.history.top_serial(), a.ed.is_modified()), (before.clone(), undo_was, false));
     // The selection gone, it stops, back where it is authored.
     a.edit_now(Command::Select(Vec::new()));
-    a.step_previews();
-    assert!(a.previews.on(door).is_none() && a.previews.table.entries.is_empty());
+    a.preview_frame();
+    assert!(!a.ui.previews.of(door) && a.ui.previews.brush().is_none());
     assert_eq!(level(&a), before);
 }
 

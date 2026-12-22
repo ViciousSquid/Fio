@@ -203,7 +203,7 @@ impl ViewDistance {
             ("Fog Start", format!("{start:.0}{auto_s}")),
             ("Fog End", format!("{end:.0}{auto_e}")),
             ("Fog Density", format!("{:.4}", self.fog_density)),
-            ("Fog Color", format!("[{r:.2}, {g:.2}, {b:.2}]")),
+            ("Fog Colour", format!("[{r:.2}, {g:.2}, {b:.2}]")),
             ("Ambient Light", format!("[{ar:.2}, {ag:.2}, {ab:.2}]")),
         ]
     }
@@ -321,7 +321,7 @@ mod tests {
                 "Fog Start: 2458 (auto)",
                 "Fog End: 3000",
                 "Fog Density: 0.0000",
-                "Fog Color: [0.10, 0.10, 0.15]",
+                "Fog Colour: [0.10, 0.10, 0.15]",
                 "Ambient Light: [0.25, 0.25, 0.25]",
             ]
         );

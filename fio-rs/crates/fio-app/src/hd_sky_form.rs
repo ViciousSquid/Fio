@@ -1,127 +1,106 @@
-//! The primary PlayerStart's HD Sky section (`editor/hd_sky_panel.py`,
-//! `engine/hd_graphics.py`'s `FIELDS`): each field's label, step, the skies
-//! it shows for and what it does. Ranges and defaults are
-//! `fio_sim::hd_sky`'s. A field at its default is not stored.
+//! The primary PlayerStart's "HD Sky" section (`editor/hd_sky_panel.py`) as
+//! data: a row per `hd_*` property, which of them the chosen sky uses, and
+//! what an edit stores. Drawn by `forms_ui.rs`.
 
 use fio_json::{Map, Value};
-use fio_sim::hd_sky::{self, Default as Def, Kind, SKY_NONE, SKY_PANORAMA, SKY_PROCEDURAL};
+use fio_sim::hd_sky::{self, Default as Shipped, HdSky, Kind, SKY_NONE, SKY_PANORAMA, SKY_PROCEDURAL};
 
-pub struct Look {
+pub const NOTE: &str = "Drawn by the Advanced renderer (the Renderer box on the bottom bar). Classic keeps these with \
+     the map and changes nothing: it draws the Sky image only.";
+
+/// The sky's kinds as the Sky box lists them (`SKY_LABELS`).
+pub const SKIES: [(&str, &str); 3] =
+    [("None (indoor)", SKY_NONE), ("Panorama (the sky image)", SKY_PANORAMA), ("Procedural (sun, atmosphere, clouds)", SKY_PROCEDURAL)];
+
+/// The skies a row is shown for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    Always,
+    /// Any but None.
+    Lit,
+    Procedural,
+}
+
+pub struct Row {
     pub key: &'static str,
     pub label: &'static str,
     pub step: f64,
-    /// 0: every sky; 1: a panorama or procedural sky; 2: procedural only.
-    pub level: u8,
-    pub needs_sun: bool,
+    pub decimals: usize,
+    when: When,
+    needs_sun: bool,
     pub tip: &'static str,
 }
 
-const fn l(key: &'static str, label: &'static str, step: f64, level: u8, needs_sun: bool, tip: &'static str) -> Look {
-    Look { key, label, step, level, needs_sun, tip }
-}
-
-pub const SKIES: [(&str, &str); 3] = [
-    (SKY_NONE, "None (indoor)"),
-    (SKY_PANORAMA, "Panorama (the sky image)"),
-    (SKY_PROCEDURAL, "Procedural (sun, atmosphere, clouds)"),
+/// `hd_graphics.FIELDS`, as the section shows them.
+pub const ROWS: [Row; 27] = [
+    Row { key: "hd_sky", label: "Sky", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "What lights an HD frame from above. Default: Panorama when the map has a sky image, otherwise None." },
+    Row { key: "hd_sun", label: "Sun", step: 0.01, decimals: 2, when: When::Lit, needs_sun: false, tip: "A directional sun with a shadow map. On by default for a procedural sky, off for a panorama (which has no known sun)." },
+    Row { key: "hd_sun_azimuth", label: "Azimuth", step: 1.0, decimals: 1, when: When::Lit, needs_sun: true, tip: "Compass bearing of the sun in degrees: 0 is +Z, 90 is +X." },
+    Row { key: "hd_sun_elevation", label: "Elevation", step: 0.5, decimals: 1, when: When::Lit, needs_sun: true, tip: "Height of the sun above the horizon, in degrees." },
+    Row { key: "hd_sun_color", label: "Colour", step: 0.01, decimals: 2, when: When::Lit, needs_sun: true, tip: "Colour of sunlight. Blank takes it from the atmosphere." },
+    Row { key: "hd_sun_intensity", label: "Intensity", step: 0.1, decimals: 1, when: When::Lit, needs_sun: true, tip: "" },
+    Row { key: "hd_shadow_strength", label: "Shadow strength", step: 0.05, decimals: 2, when: When::Lit, needs_sun: true, tip: "" },
+    Row { key: "hd_turbidity", label: "Turbidity", step: 0.1, decimals: 1, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_rayleigh", label: "Rayleigh", step: 0.05, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_mie", label: "Mie", step: 0.001, decimals: 3, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_mie_g", label: "Mie direction", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_cloud_cover", label: "Cloud cover", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_cloud_softness", label: "Cloud softness", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
+    Row { key: "hd_wind_x", label: "Wind X", step: 1.0, decimals: 1, when: When::Procedural, needs_sun: false, tip: "Cloud drift along X, world units per second." },
+    Row { key: "hd_wind_z", label: "Wind Z", step: 1.0, decimals: 1, when: When::Procedural, needs_sun: false, tip: "Cloud drift along Z, world units per second." },
+    Row { key: "hd_cloud_shadows", label: "Cloud shadows", step: 0.05, decimals: 2, when: When::Procedural, needs_sun: false, tip: "How dark the clouds' moving shadows are on the ground (High and Ultra)." },
+    Row { key: "hd_ground_color", label: "Ground colour", step: 0.01, decimals: 2, when: When::Procedural, needs_sun: false, tip: "The ground's colour, for the light it bounces back up." },
+    Row { key: "hd_haze", label: "Haze density", step: 1e-05, decimals: 5, when: When::Lit, needs_sun: false, tip: "Aerial perspective: extinction per world unit. A map with distance fog switched on uses its fog instead." },
+    Row { key: "hd_haze_falloff", label: "Haze falloff", step: 0.0001, decimals: 4, when: When::Lit, needs_sun: false, tip: "How fast the haze thins with height." },
+    Row { key: "hd_exposure", label: "Exposure (EV)", step: 0.1, decimals: 1, when: When::Always, needs_sun: false, tip: "Exposure compensation in stops, on top of the exposure Fio works out from the map's sky and lights." },
+    Row { key: "hd_bloom", label: "Bloom", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_ao", label: "Ambient occlusion", step: 0.05, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_tint", label: "Tint", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "White balance: a colour multiplied in before tone mapping." },
+    Row { key: "hd_saturation", label: "Saturation", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_contrast", label: "Contrast", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_vignette", label: "Vignette", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "" },
+    Row { key: "hd_grain", label: "Film grain", step: 0.002, decimals: 3, when: When::Always, needs_sun: false, tip: "" },
 ];
 
-pub const NOTE: &str = "Drawn by the Advanced renderer (the Renderer box on the bottom bar). Classic keeps these with the map and changes nothing: it draws the Sky image only.";
+impl Row {
+    pub fn field(&self) -> &'static hd_sky::Field {
+        hd_sky::field(self.key).expect("a row per field")
+    }
 
-pub const LOOKS: [Look; 27] = [
-    l("hd_sky", "Sky", 0.0, 0, false, "What lights an Advanced frame from above. Default: Panorama when the map has a sky image, otherwise None."),
-    l("hd_sun", "Sun", 0.0, 1, false, "A directional sun with a shadow map. On by default for a procedural sky, off for a panorama (which has no known sun)."),
-    l("hd_sun_azimuth", "Azimuth", 1.0, 1, true, "Compass bearing of the sun in degrees: 0 is +Z, 90 is +X."),
-    l("hd_sun_elevation", "Elevation", 0.5, 1, true, "Height of the sun above the horizon, in degrees."),
-    l("hd_sun_color", "Colour", 0.0, 1, true, "Colour of sunlight. Blank takes it from the atmosphere."),
-    l("hd_sun_intensity", "Intensity", 0.1, 1, true, "How bright the sun is"),
-    l("hd_shadow_strength", "Shadow strength", 0.05, 1, true, "How dark the sun's shadows are"),
-    l("hd_turbidity", "Turbidity", 0.1, 2, false, "How hazy the air is: more is whiter"),
-    l("hd_rayleigh", "Rayleigh", 0.05, 2, false, "How blue the sky is"),
-    l("hd_mie", "Mie", 0.001, 2, false, "How strong the glow around the sun is"),
-    l("hd_mie_g", "Mie direction", 0.01, 2, false, "How tightly that glow keeps to the sun"),
-    l("hd_cloud_cover", "Cloud cover", 0.01, 2, false, "How much of the sky is cloud"),
-    l("hd_cloud_softness", "Cloud softness", 0.01, 2, false, "How soft the clouds' edges are"),
-    l("hd_wind_x", "Wind X", 1.0, 2, false, "Cloud drift along X, world units per second."),
-    l("hd_wind_z", "Wind Z", 1.0, 2, false, "Cloud drift along Z, world units per second."),
-    l("hd_cloud_shadows", "Cloud shadows", 0.05, 2, false, "How dark the clouds' moving shadows are on the ground (High and Ultra)."),
-    l("hd_ground_color", "Ground colour", 0.0, 2, false, "The ground's colour, for the light it bounces back up."),
-    l("hd_haze", "Haze density", 0.00001, 1, false, "Aerial perspective: extinction per world unit. A map with distance fog switched on uses its fog instead."),
-    l("hd_haze_falloff", "Haze falloff", 0.0001, 1, false, "How fast the haze thins with height."),
-    l("hd_exposure", "Exposure (EV)", 0.1, 0, false, "Exposure compensation in stops, on top of the exposure Fio works out from the map's sky and lights."),
-    l("hd_bloom", "Bloom", 0.01, 0, false, "How much bright things glow"),
-    l("hd_ao", "Ambient occlusion", 0.05, 0, false, "How dark corners and creases are"),
-    l("hd_tint", "Tint", 0.0, 0, false, "White balance: a colour multiplied in before tone mapping."),
-    l("hd_saturation", "Saturation", 0.01, 0, false, "How strong colours are: 0 is grey"),
-    l("hd_contrast", "Contrast", 0.01, 0, false, ""),
-    l("hd_vignette", "Vignette", 0.01, 0, false, "How dark the corners of the view are"),
-    l("hd_grain", "Film grain", 0.002, 0, false, ""),
-];
-
-/// What the section shows: the values in force and which rows they bring.
-pub struct Shown {
-    pub sky: &'static str,
-    pub sun: bool,
-    pub stored: Map,
-}
-
-/// `p`: the primary's properties; `rest`: what other starts still hold.
-pub fn shown(p: &Map, rest: &Map) -> Shown {
-    let stored = hd_sky::resolve_properties(Some(p), &[rest]);
-    let set = hd_sky::sky_settings(&stored, &crate::forms::text_of(p, "sky_image", ""));
-    Shown { sky: set.sky, sun: set.sun, stored }
-}
-
-impl Shown {
-    pub fn row(&self, look: &Look) -> bool {
-        let level = match self.sky {
-            SKY_PROCEDURAL => 2,
-            SKY_PANORAMA => 1,
-            _ => 0,
+    /// `refresh_visibility`.
+    pub fn shown(&self, s: &HdSky) -> bool {
+        let sky = match self.when {
+            When::Always => true,
+            When::Lit => s.sky != SKY_NONE,
+            When::Procedural => s.sky == SKY_PROCEDURAL,
         };
-        look.level <= level && (!look.needs_sun || self.sun)
+        sky && (!self.needs_sun || s.sun)
     }
 
-    /// A number field's value, in its range.
-    pub fn number(&self, key: &str) -> f64 {
-        let f = hd_sky::field(key).expect("an hd_ field");
-        let Def::Num(d) = f.default else { return 0.0 };
-        crate::forms::number(&self.stored, key, d).clamp(f.low, f.high)
-    }
-
-    /// The colour shown: stored, else the default (which is linear light),
-    /// else none ("from the atmosphere").
-    pub fn colour(&self, key: &str) -> Option<[u8; 3]> {
-        if let Some(c) = self.stored.get(key).and_then(hd_sky::colour) {
-            return Some(c.map(|v| (v * 255.0).round() as u8));
+    /// `_display_rgb`: the colour shown: the one stored, else the default
+    /// (which is linear light), else `None` for "from the atmosphere".
+    pub fn rgb(&self, stored: &Map) -> Option<[u8; 3]> {
+        if let Some(a) = stored.get(self.key).and_then(Value::as_array).filter(|a| a.len() >= 3) {
+            let c: Option<Vec<f64>> = a[..3].iter().map(Value::as_f64).collect();
+            if let Some(c) = c {
+                return Some([0, 1, 2].map(|i| c[i].round_ties_even().clamp(0.0, 255.0) as u8));
+            }
         }
-        match hd_sky::field(key)?.default {
-            Def::Rgb(d) => Some(d.map(|c| (255.0 * c.max(0.0).powf(1.0 / 2.2)).round() as u8)),
+        match self.field().default {
+            Shipped::Rgb(c) => Some(c.map(|x| (255.0 * x.max(0.0).powf(1.0 / 2.2)).round_ties_even() as u8)),
             _ => None,
         }
     }
-}
 
-/// Store `key` on the primary: the values in force become its own first
-/// (`canonicalize_hd_sky_ownership`); a number at its default is not kept,
-/// nor is `None`.
-pub fn store(p: &mut Map, rest: &Map, key: &'static str, value: Option<Value>) {
-    for (k, v) in hd_sky::resolve_properties(Some(p), &[rest]).iter() {
-        p.insert(k.as_str(), v.clone());
-    }
-    let f = hd_sky::field(key);
-    let step = LOOKS.iter().find(|l| l.key == key).map_or(0.0, |l| l.step);
-    let default = match (f.map(|f| (f.kind, f.default)), &value) {
-        (Some((Kind::Float, Def::Num(d))), Some(v)) => v.as_f64().is_some_and(|x| (x - d).abs() <= step * 1e-3),
-        _ => false,
-    };
-    match value {
-        Some(v) if !default => {
-            p.insert(key, v);
+    /// What is stored for `value`: nothing for the default, so the map keeps
+    /// only what its author set.
+    pub fn stored(&self, value: Value) -> Option<Value> {
+        if let (Kind::Float, Shipped::Num(d), Some(v)) = (self.field().kind, self.field().default, value.as_f64()) {
+            if (v - d).abs() <= self.step * 1e-3 {
+                return None;
+            }
         }
-        _ => {
-            p.remove(key);
-        }
+        Some(value)
     }
 }
 
@@ -129,35 +108,37 @@ pub fn store(p: &mut Map, rest: &Map, key: &'static str, value: Option<Value>) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_fields_are_the_renderers_in_its_order() {
-        let keys: Vec<&str> = hd_sky::FIELDS.iter().map(|f| f.key).collect();
-        assert_eq!(LOOKS.iter().map(|l| l.key).collect::<Vec<_>>(), keys);
+    fn shown(props: &str, image: &str) -> Vec<&'static str> {
+        let p = fio_json::parse(props).unwrap();
+        let s = hd_sky::sky_settings(p.as_object().unwrap(), image);
+        ROWS.iter().filter(|r| r.shown(&s)).map(|r| r.key).collect()
     }
 
     #[test]
-    fn a_sky_brings_its_rows_and_a_default_is_not_stored() {
-        let (mut p, rest) = (Map::new(), Map::new());
-        let rows = |p: &Map| LOOKS.iter().filter(|l| shown(p, &Map::new()).row(l)).count();
-        let indoor = rows(&p);
-        store(&mut p, &rest, "hd_sky", Some(Value::Str("procedural".into())));
-        // A procedural sky has a sun unless told otherwise.
-        assert!(shown(&p, &rest).sun);
-        assert_eq!(rows(&p), LOOKS.len());
-        assert!(indoor < LOOKS.len());
-        store(&mut p, &rest, "hd_bloom", Some(Value::Float(0.3)));
-        assert_eq!(p.get("hd_bloom"), Some(&Value::Float(0.3)));
-        store(&mut p, &rest, "hd_bloom", Some(Value::Float(0.1)));
-        assert_eq!(p.get("hd_bloom"), None);
+    fn a_row_for_every_field_in_order() {
+        assert!(ROWS.iter().map(|r| r.key).eq(hd_sky::FIELDS.iter().map(|f| f.key)));
     }
 
     #[test]
-    fn what_other_starts_hold_becomes_the_primarys() {
-        let mut p = Map::new();
-        let mut rest = Map::new();
-        rest.insert("hd_bloom", Value::Float(0.5));
-        assert_eq!(shown(&p, &rest).number("hd_bloom"), 0.5);
-        store(&mut p, &rest, "hd_grain", Some(Value::Float(0.05)));
-        assert_eq!(p.get("hd_bloom"), Some(&Value::Float(0.5)));
+    fn only_what_the_chosen_sky_uses_is_shown() {
+        let none = shown("{}", "");
+        assert!(none.contains(&"hd_sky") && none.contains(&"hd_bloom") && !none.contains(&"hd_sun") && !none.contains(&"hd_haze"));
+        let panorama = shown("{}", "assets/x.webp");
+        assert!(panorama.contains(&"hd_sun") && panorama.contains(&"hd_haze") && !panorama.contains(&"hd_sun_azimuth"));
+        // A procedural sky has its sun unless the author took it away.
+        assert_eq!(shown(r#"{"hd_sky": "procedural"}"#, "").len(), ROWS.len());
+        assert!(!shown(r#"{"hd_sky": "procedural", "hd_sun": false}"#, "").contains(&"hd_sun_azimuth"));
+    }
+
+    #[test]
+    fn a_default_is_not_stored_and_a_colour_shows_what_is_drawn() {
+        let row = |k: &str| ROWS.iter().find(|r| r.key == k).unwrap();
+        assert_eq!(row("hd_bloom").stored(Value::Float(0.1)), None);
+        assert_eq!(row("hd_bloom").stored(Value::Float(0.11)), Some(Value::Float(0.11)));
+        assert_eq!(row("hd_sun_color").rgb(&Map::new()), None);
+        assert_eq!(row("hd_ground_color").rgb(&Map::new()), Some([123, 120, 114]));
+        let mut m = Map::new();
+        m.insert("hd_tint", fio_json::parse("[300, 10.6, -4]").unwrap());
+        assert_eq!(row("hd_tint").rgb(&m), Some([255, 11, 0]));
     }
 }

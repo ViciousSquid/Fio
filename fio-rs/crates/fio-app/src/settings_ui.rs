@@ -326,6 +326,7 @@ impl App {
                     self.apply_audio_volumes();
                     self.apply_vsync();
                     self.apply_prefs();
+                    self.read_autosave_settings();
                 }
                 Err(e) => self.ui.status = format!("Settings not saved: {e}"),
             }

@@ -59,6 +59,8 @@ pub struct LevelChange {
     pub target_map: Option<String>,
     pub destination_spawn: String,
     pub generate: bool,
+    /// `generator_params`: the generator's settings for a generated level.
+    pub generator_params: Option<Map>,
 }
 
 /// Gameplay state owned by the session besides the player and the grid.
@@ -771,13 +773,13 @@ impl<'a> IoHost for Host<'a> {
             // `effect_explode`, `prop_explode`, `prop_damage`
             // (`editor/io_handlers.py`).
             ("effect", "explode") | ("prop", "explode") | ("prop", "damage") => {
-                use crate::explosions::Request;
+                use crate::explosions::{Asked, Request};
                 let Some(h) = self.index.thing_handle(target) else {
                     return Ok(());
                 };
-                let request = match call.input {
-                    "explode" if call.entity_type == "effect" => Request::ExplodeEffect(h),
-                    "explode" => Request::ExplodeProp(h),
+                let what = match call.input {
+                    "explode" if call.entity_type == "effect" => Asked::ExplodeEffect(h),
+                    "explode" => Asked::ExplodeProp(h),
                     _ => {
                         // `float(param) if str(param or '').strip() else 10.0`.
                         let amount = if call.parameter.trim().is_empty() {
@@ -788,10 +790,11 @@ impl<'a> IoHost for Host<'a> {
                                 None => return Ok(()),
                             }
                         };
-                        Request::DamageProp(h, amount)
+                        Asked::DamageProp(h, amount)
                     }
                 };
-                self.state.explosion_requests.push(request);
+                let context = io.interrupt();
+                self.state.explosion_requests.push(Request { what, context });
                 Ok(())
             }
             _ => {
@@ -879,12 +882,14 @@ pub fn level_change(props: &Map, parameter: &str) -> LevelChange {
             target_map: None,
             destination_spawn: String::new(),
             generate: true,
+            generator_params: props.get("generator_params").and_then(Value::as_object).cloned(),
         };
     }
     LevelChange {
         target_map: target,
         destination_spawn: spawn,
         generate: false,
+        generator_params: None,
     }
 }
 

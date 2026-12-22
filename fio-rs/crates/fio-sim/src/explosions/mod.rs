@@ -17,8 +17,10 @@
 //! `_spend_armed`, `_set_off_blasts`), a monster's hitscan
 //! (`crate::monsters`: `MonsterAI._shot_hits_barrel`), the I/O inputs
 //! Effect `Explode`, Prop `Explode` / `Damage` (`editor/io_handlers.py`:
-//! queued by the I/O host, run as soon as the phase that delivered them
-//! ends, [`Explosions::run_requests`]), and the tick
+//! taken by the I/O host, which has no physics world; the chain of
+//! connections they are in is held up until [`Explosions::run_requests`],
+//! as the phase that delivered them ends, has run them and what follows),
+//! and the tick
 //! (`LogicThread._tick`'s `finish_explosions` before the play tick,
 //! `explosion_runtime.update()` after the projectiles).
 //!
@@ -133,9 +135,15 @@ pub enum Blame {
 
 /// An explosions input the I/O host took (`effect_explode`,
 /// `prop_explode`, `prop_damage` of `editor/io_handlers.py`), for
-/// [`Explosions::run_requests`].
+/// [`Explosions::run_requests`], and the chain of connections it is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub what: Asked,
+    pub context: fio_logic::manager::ChainContext,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Request {
+pub enum Asked {
     ExplodeEffect(Handle),
     ExplodeProp(Handle),
     /// The amount (`param`, default 10).

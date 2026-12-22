@@ -402,8 +402,8 @@ pub struct Effects {
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
     scorch_seen: Option<(usize, u64, bool, bool)>,
-    /// Explosions played from the property editor (Edit only).
-    pub previews: Option<fio_sim::explosions::EffectStore>,
+    /// Explosions played from the Effect panel while editing.
+    played: Option<fio_sim::explosions::effects::EffectStore>,
     /// When the editor's clock started (its Effects animate from it).
     editor_start: Option<std::time::Instant>,
 }
@@ -418,14 +418,6 @@ impl Effects {
         }
     }
 
-    /// No explosion plays in the editor any more: every Effect as authored
-    /// (the table made again, on the same clock).
-    pub fn end_previews(&mut self) {
-        if self.previews.take().is_some() {
-            self.play = None;
-        }
-    }
-
     /// The editor's render clock: seconds since its first frame.
     pub fn editor_clock(&mut self) -> f64 {
         crate::clock::since(
@@ -433,6 +425,17 @@ impl Effects {
                 .editor_start
                 .get_or_insert_with(std::time::Instant::now),
         )
+    }
+
+    /// Play `thing`'s explosion while editing (`preview_explosion`): drawn
+    /// alone, and back to its type when it has played.
+    pub fn explode(&mut self, world: &World, thing: fio_world::Handle) {
+        let now = self.editor_clock();
+        let Some(r) = world.things.row(thing) else { return };
+        let kind = fio_sim::explosions::effects::authored_type(&world.things.props[r]);
+        let mut rng = fio_ai::rng::PyRandom::new(1);
+        let store = self.played.get_or_insert_with(Default::default);
+        store.trigger_explosion(world, thing, now, Some(&kind), &mut rng);
     }
 
     fn anim(
@@ -477,10 +480,13 @@ impl Effects {
             self.play = Some(play);
             self.full = true;
         }
-        let store = match session {
-            Some(s) => Some(&s.explosions.effects),
-            None => self.previews.as_ref(),
-        };
+        if let Some(p) = self.played.as_mut() {
+            p.finish_explosions(world, now, &mut fio_ai::rng::PyRandom::new(1));
+            if play || !p.has_returns() {
+                self.played = None;
+            }
+        }
+        let store = session.map(|s| &s.explosions.effects).or(self.played.as_ref());
         let changes = std::mem::take(&mut self.changes);
         let changed = if std::mem::take(&mut self.full) {
             None
@@ -543,7 +549,7 @@ impl Effects {
         self.sync_fires(eye, now, &mut textures);
         self.sync_scorches(session, now, &mut textures);
         self.sync_drops(session, now);
-        self.animating = any_alive || !self.particles.is_empty() || !self.drops.is_empty();
+        self.animating = any_alive || self.played.is_some() || !self.particles.is_empty() || !self.drops.is_empty();
     }
 
     /// The fire billboards (`draw_fire_effects_instanced`): every live

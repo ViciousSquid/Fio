@@ -1,0 +1,276 @@
+[
+ {
+  "class": "BigWorldSettings",
+  "props": {
+   "sprite_path": "plugins/bigworld/assets/bigworldsettings.png"
+  },
+  "files": [
+   "plugins/bigworld/assets/bigworldsettings.png"
+  ]
+ },
+ {
+  "class": "DeathmatchBot",
+  "props": {},
+  "files": [
+   "assets/sprites/monster.png"
+  ]
+ },
+ {
+  "class": "DeathmatchFlag",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "DeathmatchNode",
+  "props": {},
+  "files": [
+   "plugins/deathmatch/sprites/navigation_node.png"
+  ]
+ },
+ {
+  "class": "DeathmatchSettings",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_timer.png"
+  ]
+ },
+ {
+  "class": "DeathmatchSpawn",
+  "props": {},
+  "files": [
+   "assets/sprites/player.png"
+  ]
+ },
+ {
+  "class": "Decal",
+  "props": {},
+  "files": [
+   "assets/decal_button.png"
+  ]
+ },
+ {
+  "class": "Effect",
+  "props": {},
+  "files": [
+   "assets/sprites/fire.png"
+  ]
+ },
+ {
+  "class": "LevelChanger",
+  "props": {},
+  "files": [
+   "assets/sprites/levelchanger.png"
+  ]
+ },
+ {
+  "class": "Light",
+  "props": {},
+  "files": [
+   "assets/sprites/light.png"
+  ]
+ },
+ {
+  "class": "LightVolume",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "LogicCamera",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_camera.png"
+  ]
+ },
+ {
+  "class": "LogicCommand",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_command.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "AND"
+  },
+  "files": [
+   "assets/sprites/logic_and.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "OR"
+  },
+  "files": [
+   "assets/sprites/logic_or.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "xor"
+  },
+  "files": [
+   "assets/sprites/logic_xor.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "NAND"
+  },
+  "files": [
+   "assets/sprites/logic_nand.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "NOR"
+  },
+  "files": [
+   "assets/sprites/logic_nor.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "not"
+  },
+  "files": [
+   "assets/sprites/logic_not.png"
+  ]
+ },
+ {
+  "class": "LogicGate",
+  "props": {
+   "logic_type": "xnor"
+  },
+  "files": [
+   "assets/sprites/logic_xnor.png"
+  ]
+ },
+ {
+  "class": "LogicRelay",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_relay.png"
+  ]
+ },
+ {
+  "class": "LogicSpawner",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_spawner.png"
+  ]
+ },
+ {
+  "class": "LogicState",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_state.png"
+  ]
+ },
+ {
+  "class": "LogicTimer",
+  "props": {},
+  "files": [
+   "assets/sprites/logic_timer.png"
+  ]
+ },
+ {
+  "class": "Monster",
+  "props": {},
+  "files": [
+   "assets/sprites/monster.png"
+  ]
+ },
+ {
+  "class": "PathNode",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "PlayerStart",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "Portal",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "Prop",
+  "props": {
+   "sprite_path": "assets/sprites/pickup.png"
+  },
+  "files": [
+   "assets/sprites/pickup.png"
+  ]
+ },
+ {
+  "class": "Prop",
+  "props": {
+   "sprite_path": "assets/sprites/speaker.png"
+  },
+  "files": [
+   "assets/sprites/speaker.png"
+  ]
+ },
+ {
+  "class": "ReflectionProbe",
+  "props": {},
+  "files": [
+   "assets/sprites/reflection_probe.png"
+  ]
+ },
+ {
+  "class": "Shake",
+  "props": {},
+  "files": [
+   "assets/sprites/shake.png"
+  ]
+ },
+ {
+  "class": "Speaker",
+  "props": {},
+  "files": [
+   "assets/sprites/speaker.png"
+  ]
+ },
+ {
+  "class": "TidyGoal",
+  "props": {},
+  "files": [
+   "plugins/tidy/assets/tidygoal.png"
+  ]
+ },
+ {
+  "class": "TidyReceptacle",
+  "props": {},
+  "files": [
+   "plugins/tidy/assets/tidyreceptacle.png"
+  ]
+ },
+ {
+  "class": "Trigger",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "UnresolvedThing",
+  "props": {},
+  "files": []
+ },
+ {
+  "class": "prop_physics",
+  "props": {
+   "sprite_path": "assets/sprites/pickup.png"
+  },
+  "files": [
+   "assets/sprites/pickup.png"
+  ]
+ }
+]

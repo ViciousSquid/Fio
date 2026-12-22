@@ -109,6 +109,10 @@ pub struct Prefs {
     /// A middle drag pans the 2D views. (Python's fallback is off; this
     /// editor has always panned.)
     pub middle_click_drag: bool,
+    /// The links between wired objects are drawn in the 2D views.
+    pub show_connections: bool,
+    /// Arrows travel along them.
+    pub animate_connections: bool,
     /// Percent; `None`: auto, which is 100%.
     pub ui_scale: Option<u32>,
     /// The screen's own scale is followed.
@@ -140,6 +144,8 @@ impl Prefs {
             tool_opacity: (number(text, "Display", "ToolOpacity").unwrap_or(30.0) / 100.0).clamp(0.0, 1.0) as f32,
             camera_at_start: flag(text, "Display", "place_camera_at_player_start", true),
             middle_click_drag: flag(text, "Controls", "middle_click_drag", mid),
+            show_connections: flag(text, "Display", "show_connections", true),
+            animate_connections: flag(text, "Display", "animate_connections", false),
             ui_scale: get_ini(text, "Display", "ui_scale").and_then(|v| parse_ui_scale(&v)),
             high_dpi: flag(text, "Display", "high_dpi_scaling", true),
             gore: gore_level(text),

@@ -596,7 +596,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["portal_list"], "- List all portals and their links"),
         (&["portal_create"], "<name1> <name2> [x y z] - Create a linked portal pair"),
         (&["portal_link"], "<name> <target> - Link an existing portal to another"),
-        (&["portal_color"], "<name> <R> <G> <B> - Set rim color (0-255)"),
+        (&["portal_color"], "<name> <R> <G> <B> - Set rim colour (0-255)"),
         (&["portal_enable"], "<name> - Activate a portal"),
         (&["portal_disable"], "<name> - Deactivate a portal"),
         (&["portal_delete"], "<name> [and_pair] - Remove portal(s)"),

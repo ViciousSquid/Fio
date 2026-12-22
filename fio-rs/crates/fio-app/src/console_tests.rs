@@ -239,9 +239,9 @@ fn portal_commands_keep_linked_portals_in_one_state() {
         run(&mut a, "portal_list"),
         [
             "[Info] === PORTALS (3) ===",
-            "[Info]   'A' → 'B' [ACTIVE] at (10, 20, 30) color=(1, 2, 3)",
-            "[Info]   'B' → 'A' [ACTIVE] at (40, 20, 30) color=(255, 255, 255)",
-            "[Info]   'C' → '' [inactive] at (80, 20, 30) color=(255, 255, 255)",
+            "[Info]   'A' → 'B' [ACTIVE] at (10, 20, 30) colour=(1, 2, 3)",
+            "[Info]   'B' → 'A' [ACTIVE] at (40, 20, 30) colour=(255, 255, 255)",
+            "[Info]   'C' → '' [inactive] at (80, 20, 30) colour=(255, 255, 255)",
         ]
     );
     // Linking C to A brings A and B to C's state (inactive).
@@ -255,7 +255,7 @@ fn portal_commands_keep_linked_portals_in_one_state() {
     }
     assert_eq!(run(&mut a, "portal_disable nobody"), ["[Error] Portal 'nobody' not found"]);
     assert_eq!(run(&mut a, "portal_link A Z"), ["[Info] Portal 'A' linked to 'Z' (target does not exist yet)"]);
-    assert_eq!(run(&mut a, "portal_color B 0 128 999"), ["[Info] Portal 'B' color set to (0, 128, 255)"]);
+    assert_eq!(run(&mut a, "portal_color B 0 128 999"), ["[Info] Portal 'B' colour set to (0, 128, 255)"]);
     assert_eq!(run(&mut a, "portal_color lamp 1 1 1"), ["[Error] Portal 'lamp' not found"]);
     assert_eq!(
         run(&mut a, "portal_create P Q 100 0 -50"),
@@ -304,10 +304,10 @@ fn view_distance_and_fog_commands_say_what_python_says() {
     );
     assert_eq!(run(&mut a, "fogdensity"), ["[Info] Fog density: 0.0000  (linear ramp)"]);
     assert_eq!(run(&mut a, "fogdensity 0.002"), ["[Info] Fog density: 0.0020"]);
-    assert_eq!(run(&mut a, "r_fogcolor"), ["[Info] Fog color: [0.10, 0.10, 0.15]"]);
+    assert_eq!(run(&mut a, "r_fogcolor"), ["[Info] Fog colour: [0.10, 0.10, 0.15]"]);
     assert_eq!(
         run(&mut a, "r_clearcolor 255 128 0"),
-        ["[Info] Fog color: [1.00, 0.50, 0.00] (also the background past the far plane)"]
+        ["[Info] Fog colour: [1.00, 0.50, 0.00] (also the background past the far plane)"]
     );
     assert_eq!(run(&mut a, "fogcolour 1 2"), ["[Error] Usage: r_fogcolor <r> <g> <b>   (0-255 or 0.0-1.0)"]);
     assert_eq!(run(&mut a, "ambient 51"), ["[Info] Ambient light: [0.20, 0.20, 0.20]"]);
@@ -325,7 +325,7 @@ fn view_distance_and_fog_commands_say_what_python_says() {
     assert_eq!(u.color, [1.0, 128.0 / 255.0, 0.0].map(|c: f64| c as f32));
     assert_eq!(
         run(&mut a, "r_list"),
-        ["[Info] === Current Render Settings ===\n\nRenderer: Classic\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Color: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
+        ["[Info] === Current Render Settings ===\n\nRenderer: Classic\nDisplay: Textured\nShadows: OFF\nWater quality cap: per brush\n--- View Distance & Fog ---\nView Distance: 8000\nDistance Fog: ON\nFog Start: 4800 (auto)\nFog End: 7360 (auto)\nFog Density: 0.0020\nFog Colour: [1.00, 0.50, 0.00]\nAmbient Light: [0.00, 0.00, 0.00]"]
     );
 }
 
@@ -606,6 +606,7 @@ const IMP: &str = r#",
 #[test]
 fn debug_drawing_is_play_only_and_ends_with_it() {
     let mut a = app_with("debugdraw", IMP);
+    a.ui.ground_grid = false; // the editor's own lines
     assert_eq!(run(&mut a, "sg"), ["[Error] Command 'sg' can only be used in Play Mode."]);
     assert_eq!(run(&mut a, "hitboxes"), ["[Error] Command 'hitboxes' can only be used in Play Mode."]);
     assert_eq!(run(&mut a, "debugsounds maybe"), ["[Error] Usage: debugsounds [on|off]"]);
