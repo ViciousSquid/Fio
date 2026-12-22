@@ -1666,7 +1666,7 @@ impl App {
                                     .strong()
                                     .color(Color32::from_gray(0xcc)),
                             );
-                            ui.label(&version);
+                            ui.label(version);
                             ui.hyperlink_to(
                                 "https://github.com/ViciousSquid/Fio",
                                 "https://github.com/ViciousSquid/Fio",
