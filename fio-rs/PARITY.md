@@ -620,6 +620,13 @@ says `neon` keeps Neon.
 The interface says "colour" throughout (the owner is British). Keys in files
 keep Python's spelling, and so do inputs (`SetColor`).
 
+## Small differences (Rust-only)
+
+* The asset browser's button strip has one size; Python's right-click menu
+  for Small and Large is not there.
+* A cutscene takes the whole view in split screen.
+* While a corner or an edge is dragged in the 2D views, its mark follows it.
+
 ## Files: maps, packages, loading
 
 * **The file dialog is Fio's own** (`file_dialog.rs`), the same on each system
